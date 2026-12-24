@@ -27,7 +27,9 @@
  *     behind its records waits for the ack);
  *   - the trigger asks the Mac (`server.journal.due`) only while records wait,
  *     unless asked to always;
- *   - the journal and the kinds the Mac drains survive a restart of the module.
+ *   - the journal and the kinds the Mac drains survive a restart of the module;
+ *   - a task answered while its op still waits for a Mac that just left survives one too:
+ *     the Mac's next copy keeps its row, and the op goes to the Mac once.
  *
  * The relay to the Mac (v1-control-relay.ts callPrimaryControl) is the real one,
  * with no bridge connected, except where a case swaps in an answering Mac.
@@ -71,7 +73,8 @@ import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
 import {
   _resetCompanionJournalForTesting, companionJournalRecords, companionJournalTaskIds, macDrains, tellMacJournalDue,
 } from '../../../src/core/companion-journal.js'
-import { flushTaskQueue, listQueuedOps } from '../../../src/core/task-queue.js'
+import { _resetKnownTaskRowsForTesting, flushTaskQueue, listQueuedOps } from '../../../src/core/task-queue.js'
+import { _resetTaskReplicaStoreForTesting } from '../../../src/core/replication/task-replica-store.js'
 import { enqueueSessionPatch, flushControlQueue } from '../../../src/core/control-queue.js'
 import { CONTROL_QUEUE_DIR, HUMAN_INBOX_QUEUE_DIR } from '../../../src/constants.js'
 import { humanInboxPaths, sendLetter } from '../../../src/core/human-inbox/store.js'
@@ -87,6 +90,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const A = 'mjrn01-aaaa'
 const B = 'mjrn02-bbbb'
+const D = 'mjrn04-dddd'
 function task(id: string, title: string): Task {
   return { id, title, status: 'todo', phase: 'TODO', priority: 'none', project: 'Acme', source: 'local', session_ids: [], description: '', summary: '', note: '', created_at: NOW, updated_at: NOW } as Task
 }
@@ -451,5 +455,37 @@ describe('a restart', () => {
     expect(await save('mine', 'an older text')).toMatchObject({
       status: 409, body: { error: { code: 'conflict' }, currentHash: sha('Ask for a quote').slice(0, 12), serverContent: 'Ask for a quote' },
     })
+  })
+
+  it('a task answered while its op waits for a Mac that just left is not lost', async () => {
+    let answer: (r: Awaited<ReturnType<Relay>>) => void = () => {}
+    const waiting = new Promise<Awaited<ReturnType<Relay>>>((r) => { answer = r })
+    relayOverride = (async (action) => (action === 'server.tasks.apply'
+      ? waiting
+      : { ok: false, failure: { kind: 'bridge_offline', message: 'the Mac is away', notSent: true } })) as Relay
+    try {
+      const { id } = await createTask({ title: 'Acme offsite, made as the Mac left', project: 'Acme' })
+      expect(recordsFor(id)).toEqual([])
+      // The restart: what this process kept in memory is gone, the disk is all there is.
+      _resetKnownTaskRowsForTesting()
+      _resetTaskReplicaStoreForTesting()
+      _resetCompanionJournalForTesting()
+      // The Mac is back with a row of its own, and its copy has no such task.
+      macRows = [...macRows, task(D, 'Acme delta')]
+      await round()
+      expect((await call(`/api/tasks/${D}`)).status).toBe(200)
+      expect((await call(`/api/tasks/${id}`)).body.task).toMatchObject({ title: 'Acme offsite, made as the Mac left' })
+      const applied: string[] = []
+      relayOverride = (async (action, _sid, params) => {
+        if (action === 'server.tasks.apply') applied.push((params as { op: { task: { id: string } } }).op.task.id)
+        return { ok: true, result: { applied: true, reason: 'created' } }
+      }) as Relay
+      await flushTaskQueue()
+      expect(applied.filter((x) => x === id)).toEqual([id])
+      expect(await queuedFor(id)).toEqual([])
+    } finally {
+      answer({ ok: true, result: { applied: false, reason: 'unchanged' } })
+      relayOverride = null
+    }
   })
 })

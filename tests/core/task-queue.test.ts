@@ -6,7 +6,7 @@
  *      update-with-whitelist / delete / LWW-stale / replay short-circuit, all
  *      reported through the { applied, reason } contract the RPC returns.
  *   2. dispatchTaskOp (CLOUD side) happy path: one `server.tasks.apply` relay
- *      call, NOTHING written to disk — the dual-write is dead.
+ *      call, NOTHING left on disk. While the call is out, the op waits on disk in case this process stops (write-ahead).
  *   3. bridge_offline → the op lands in cache/task-queue/ (NON-git) and NOT in
  *      the git tasks/outbox/.
  *   4. needs_upgrade → the DUAL fallback: queue file AND the legacy git outbox
@@ -20,6 +20,7 @@
  * relay (network) is mocked, at the v1-control-relay seam.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createMockConstants } from '../helpers/mock-constants.js';
@@ -232,7 +233,7 @@ describe('applyTaskOp (primary apply core)', () => {
 // ── CLOUD side: dispatch + fallback ladder ──────────────────────────────────
 
 describe('dispatchTaskOp (cloud → primary RPC, with fallbacks)', () => {
-  it('happy path: one server.tasks.apply relay call and NOTHING written to disk', async () => {
+  it('happy path: one server.tasks.apply relay call and NOTHING left on disk', async () => {
     current = await load(true);
     const { queue } = current;
 
@@ -471,6 +472,69 @@ describe('flushTaskQueue', () => {
   });
 });
 
+// The relay may hold an op for seconds (a redial, a Mac asleep with its link open). A restart
+// then lost every write already answered to the phone (2026-12-24).
+describe('a restart while an op is on its way to the Mac', () => {
+  type Input = Parameters<Modules['queue']['dispatchTaskOp']>[0];
+  const update = snapshot({ id: 'away-1', title: 'renamed' }) as never;
+  const at = Date.UTC(2026, 11, 24);
+  // Every kind: a new one does not compile until it is here.
+  const inputs: Record<Input['type'] | 'update-append', Input> = {
+    create: { type: 'create', task: snapshot({ id: 'away-1' }) as never },
+    update: { type: 'update', task: update, touched: ['title'], fields: { title: { base: 'x', value: 'renamed', at } } },
+    'update-append': { type: 'update', task: update, touched: ['note'], append: { note: 'n' }, fields: { note: { base: '', value: 'n', at } } },
+    delete: { type: 'delete', id: 'away-1' },
+    reorder: { type: 'reorder', project: 'Acme', taskIds: ['away-1', 'away-2'] },
+    'reorder-pins': { type: 'reorder-pins', taskIds: ['away-1', 'away-2'] },
+  };
+
+  it.each(Object.entries(inputs))('%s: on disk before the route answers, sent once with its own id after', async (_kind, input) => {
+    current = await load(true);
+    let sent: Record<string, unknown> | undefined;
+    // The Mac never answers this process.
+    relayImpl = ((_action: string, params: unknown) => { sent = (params as { op: Record<string, unknown> }).op; return new Promise(() => {}); }) as never;
+    void current.queue.dispatchTaskOp(input);
+    // Nothing awaited since: the route that made the write has not answered yet.
+    const files = fs.readdirSync(QUEUE_DIR);
+    expect(files).toHaveLength(1);
+    await vi.waitFor(() => expect(sent).toBeDefined(), { timeout: 10_000, interval: 10 });
+    expect(files[0]).toBe(`${String(sent!.opId)}.json`);
+    // Still on its way: no reader takes it for a queued op, and no sweep sends it a second time.
+    expect(await current.queue.queuedTaskOpCount()).toBe(0);
+    expect(await current.queue.listQueuedOps()).toEqual([]);
+    expect(await current.queue.flushTaskQueue()).toBe(0);
+    expect(relayCalls).toHaveLength(1);
+
+    // The process stops here: the next one has only the disk.
+    current.taskDb.closeDb();
+    current = await load(true);
+    expect((await current.queue.listQueuedOps()).map((o) => o.opId)).toEqual([sent!.opId]);
+    relayCalls.length = 0;
+    relayImpl = null;
+    expect(await current.queue.flushTaskQueue()).toBe(1);
+    expect(relayCalls.map((c) => (c.params as { op: { opId: string } }).op.opId)).toEqual([sent!.opId]);
+    expect(fs.readdirSync(QUEUE_DIR)).toEqual([]);
+  });
+
+  it('a write waiting behind its task\'s create is on disk too, after it', async () => {
+    current = await load(true);
+    relayImpl = (() => new Promise(() => {})) as never;
+    void current.queue.dispatchTaskOp(inputs.create);
+    void current.queue.dispatchTaskOp(inputs.update);
+    current.taskDb.closeDb();
+    current = await load(true);
+    expect((await current.queue.listQueuedOps()).map((o) => o.type)).toEqual(['create', 'update']);
+  });
+
+  it('an op the disk refuses is still sent', async () => {
+    current = await load(true);
+    await fsp.mkdir(path.dirname(QUEUE_DIR), { recursive: true });
+    await fsp.writeFile(QUEUE_DIR, 'a file where the queue folder goes');
+    await current.queue.dispatchTaskOp(inputs.create);
+    expect(relayCalls).toHaveLength(1);
+  });
+});
+
 // ── PRIMARY side: the RPC entry point (payload validation) ──────────────────
 
 describe('server.tasks.apply relay handler', () => {
@@ -560,6 +624,22 @@ describe('startTaskQueueFlush drain triggers', () => {
     }
     // stop() unhooks so a stopped server can't be re-entered by a late redial.
     expect(bridgeConnectedHandler).toBeNull();
+  });
+
+  it('sends what the last process left at once, with no reconnect and no 60s wait', async () => {
+    current = await load(true);
+    relayReply = { ok: false, failure: { kind: 'bridge_offline', message: 'down' } };
+    await current.queue.dispatchTaskOp({ type: 'create', task: snapshot({ id: 'left-1' }) as never });
+    current.taskDb.closeDb();
+    current = await load(true);
+    const { queue } = current;
+    relayReply = { ok: true, result: { applied: true, reason: 'created' } };
+    const handle = queue.startTaskQueueFlush();
+    try {
+      await vi.waitFor(async () => expect(await queue.queuedTaskOpCount()).toBe(0), { timeout: 10_000, interval: 25 });
+    } finally {
+      handle.stop();
+    }
   });
 
   it('needs_upgrade keeps the queued copy and writes the legacy file exactly ONCE', async () => {
@@ -920,6 +1000,85 @@ describe('dispatchTaskOp: order ops and the legacy lane', () => {
     relayReply = { ok: false, failure: { kind: 'bridge_offline', message: 'down' } };
     await queue.dispatchTaskOp({ type: 'reorder-pins', taskIds: ['a'] });
     expect(await queue.queuedTaskOpCount()).toBe(2);
+  });
+
+  // The Mac takes an order by arrival, so an older one a restart or an outage left must never come last.
+  const orders = () => relayCalls.map((c) => (c.params as { op: { taskIds: string[] } }).op.taskIds);
+  const away: RelayReply = { ok: false, failure: { kind: 'bridge_offline', message: 'down' } };
+  const back: RelayReply = { ok: true, result: { applied: true, reason: 'reordered' } };
+  const project = (name: string, taskIds: string[]) => ({ type: 'reorder' as const, project: name, taskIds });
+  const pins = (taskIds: string[]) => ({ type: 'reorder-pins' as const, taskIds });
+  /** The queue as the last process left it, read by a new one. */
+  async function leftBehind(...ops: Array<ReturnType<typeof project> | ReturnType<typeof pins>>): Promise<Modules['queue']> {
+    current = await load(true);
+    relayReply = away;
+    for (const op of ops) await current.queue.dispatchTaskOp(op);
+    current.taskDb.closeDb();
+    current = await load(true);
+    relayCalls.length = 0;
+    relayReply = back;
+    return current.queue;
+  }
+  const settled = (queue: Modules['queue'], sent: number) => vi.waitFor(async () => {
+    expect(relayCalls).toHaveLength(sent);
+    expect(await queue.queuedTaskOpCount()).toBe(0);
+  }, { timeout: 10_000, interval: 10 });
+
+  it.each([
+    ['a project', project('Acme', ['ba', 'ab']), project('Acme', ['ab', 'ba'])],
+    ['a project spelled another way', project('Acme', ['ba', 'ab']), project('ACME', ['ab', 'ba'])],
+    ['the Inbox under its two names', project('', ['ba', 'ab']), project('Inbox', ['ab', 'ba'])],
+    ['the pins, with a task more', pins(['ba', 'ab']), pins(['ab', 'c', 'ba'])],
+  ])('a new order of %s replaces the older one left in the queue', async (_what, older, newer) => {
+    const queue = await leftBehind(older);
+    await queue.dispatchTaskOp(newer);
+    await queue.flushTaskQueue();
+    await settled(queue, 1);
+    expect(orders()).toEqual([newer.taskIds]);
+  });
+
+  it('an older order naming a task the new one does not is sent first, not dropped', async () => {
+    const queue = await leftBehind(project('Acme', ['c', 'ba', 'ab']));
+    await queue.dispatchTaskOp(project('Acme', ['ab', 'ba']));
+    await settled(queue, 2);
+    expect(orders()).toEqual([['c', 'ba', 'ab'], ['ab', 'ba']]);
+  });
+
+  it('an order of another project, or of the pins, is not replaced', async () => {
+    const queue = await leftBehind(project('Globex', ['x']), pins(['x']));
+    await queue.dispatchTaskOp(project('Acme', ['x', 'y']));
+    await settled(queue, 3);
+    expect(orders()).toEqual([['x', 'y'], ['x'], ['x']]);
+  });
+
+  it('an order made while an older one waits for the Mac goes after it, also when that one fails', async () => {
+    current = await load(true);
+    const { queue } = current;
+    let fail: (r: RelayReply) => void = () => {};
+    relayImpl = (() => (relayCalls.length === 1 ? new Promise<RelayReply>((r) => { fail = r; }) : back)) as never;
+    const older = queue.dispatchTaskOp(project('Acme', ['ba', 'ab']));
+    const newer = queue.dispatchTaskOp(project('Acme', ['ab', 'ba']));
+    await vi.waitFor(() => expect(relayCalls).toHaveLength(1), { timeout: 10_000, interval: 10 });
+    fail(away);
+    await Promise.all([older, newer]);
+    await queue.flushTaskQueue();
+    await settled(queue, 2);
+    expect(orders()).toEqual([['ba', 'ab'], ['ab', 'ba']]);
+  });
+
+  it('an order made while a sweep sends an older one goes after it', async () => {
+    const queue = await leftBehind(project('Acme', ['ba', 'ab']));
+    let answer: (r: RelayReply) => void = () => {};
+    relayImpl = (() => (relayCalls.length === 1 ? new Promise<RelayReply>((r) => { answer = r; }) : back)) as never;
+    const sweep = queue.flushTaskQueue();
+    await vi.waitFor(() => expect(relayCalls).toHaveLength(1), { timeout: 10_000, interval: 10 });
+    await queue.dispatchTaskOp(project('Acme', ['ab', 'ba']));
+    // Not on the wire beside the older one.
+    expect(orders()).toEqual([['ba', 'ab']]);
+    answer(back);
+    await sweep;
+    await settled(queue, 2);
+    expect(orders()).toEqual([['ba', 'ab'], ['ab', 'ba']]);
   });
 
   it('update dispatch carries touched + append through to the relay payload', async () => {

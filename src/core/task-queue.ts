@@ -16,6 +16,12 @@
  * HTTP response is unaffected either way: this whole module runs off a bus
  * subscriber, i.e. AFTER the route already answered 200 optimistically.
  *
+ * WRITE-AHEAD: the op is on disk (its queue file) before dispatchTaskOp first waits,
+ * so before the route answers, and leaves only once the Mac or the journal has it.
+ * The relay may hold it for seconds (a redial, a Mac that fell asleep with its link
+ * open): kept in memory only, a restart then lost a write already answered
+ * (2026-12-24). A file a stopped process left is a queued op like any other.
+ *
  * FALLBACK LADDER when the RPC does not land (this is the whole point of the
  * module — the old lane's one virtue was that git buffered offline):
  *
@@ -39,14 +45,19 @@
  * Ordering is deliberately NOT preserved: each op is a full absolute snapshot
  * and LWW discards anything older than the primary row, so an out-of-order
  * flush converges to the same state. Oldest-first sweep is just politeness
- * (opIds sort chronologically).
+ * (opIds sort chronologically). Not so for an order op, which has no clock: the Mac
+ * takes the last one to arrive, so those keep their order (behindOlderOrder).
  */
 
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CLOUD_MODE, TASK_QUEUE_DIR } from '../constants.js';
-import { writeJsonFile } from '../utils/fs.js';
+import { noteDiskWrite } from './observability/disk-writes.js';
+import { jsonFileText, writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
+import { projectOrInbox } from './inbox-project.js';
 import type { Task } from './types.js';
 import type { TaskOp } from './task-outbox.js';
 import { personWrote, type TaskWriter } from './user-ask-park.js';
@@ -163,8 +174,10 @@ const createsInFlight = new Set<string>();
  * the create first: the last one's hand-over (applied, journaled, queued or refused) per task. So a
  * write never reaches the Mac ahead of its create (a write to a row not there yet reads as a deleted
  * task and is dropped, while the create then lands open), and two such writes keep their order.
+ * Order ops wait the same way for the one before them that sets the same order (orderOf): the Mac
+ * takes an order by arrival, so an older one handed over later would win.
  */
-const pendingAfterCreate = new Map<string, Promise<void>>();
+const pendingInLine = new Map<string, Promise<void>>();
 
 /** A create of this task, made here, is on its way to the Mac (dispatchTaskOp has not handed it over yet). */
 export function createInFlight(id: string): boolean {
@@ -258,7 +271,8 @@ function changedFromBase(task: Task, base: Record<string, unknown>): string[] {
 export function _resetKnownTaskRowsForTesting(): void {
   liveInFlight.clear();
   createsInFlight.clear();
-  pendingAfterCreate.clear();
+  pendingInLine.clear();
+  onTheirWay.clear();
   _clearCompanionBasesForTesting();
 }
 
@@ -269,7 +283,53 @@ function queueFile(opId: string): string {
 /** Only ids we minted land in filenames — reject anything else outright. */
 const SAFE_OP_ID_RE = /^[A-Za-z0-9_-]+$/;
 
+/**
+ * Ops this process is handing over now: their file is on disk (writeAhead) in case it stops, but
+ * they are not queued, so no sweep sends one twice and no reader takes one for a queued op. In
+ * memory on purpose: after a restart every file left is a queued op.
+ */
+const onTheirWay = new Set<string>();
+
+/**
+ * Put the op on disk before anything waits. Synchronous, so it is there before the route that made
+ * the write answers. When the disk refuses it, the send goes on, and enqueue writes the file after it.
+ */
+function writeAhead(op: TaskOp): void {
+  const file = queueFile(op.opId);
+  // writeJsonFile's temp name: tmp-sweep.ts clears one a crash left.
+  const tmp = path.join(TASK_QUEUE_DIR, `.open-walnut-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.mkdirSync(TASK_QUEUE_DIR, { recursive: true });
+    const text = jsonFileText(op);
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+    noteDiskWrite(file, Buffer.byteLength(text));
+    onTheirWay.add(op.opId);
+  } catch (err) {
+    log.task.error('task-queue: could not save an op before sending it; a restart now would lose it', {
+      opId: op.opId, type: op.type, err: String(err),
+    });
+  }
+}
+
+/** The Mac or the journal has the op (or the Mac refused it): its file goes. */
+function dropAhead(op: TaskOp): void {
+  try { fs.rmSync(queueFile(op.opId), { force: true }); } catch { /* sent again by the sweep, applied once */ }
+  onTheirWay.delete(op.opId);
+}
+
+/** The queued ops' files, oldest first; not those of ops on their way. Throws when there is no queue dir. */
+async function queuedNames(): Promise<string[]> {
+  return (await fsp.readdir(TASK_QUEUE_DIR))
+    .filter((n) => n.endsWith('.json') && !onTheirWay.has(n.slice(0, -'.json'.length))).sort();
+}
+
+/** Leave the op to the sweeps: its write-ahead file becomes a queued op, or it is written now. */
 async function enqueue(op: TaskOp): Promise<void> {
+  if (onTheirWay.delete(op.opId)) {
+    log.task.info('task-queue: op queued for retry', { opId: op.opId, type: op.type });
+    return;
+  }
   if (!SAFE_OP_ID_RE.test(op.opId)) return;
   try {
     await writeJsonFile(queueFile(op.opId), op);
@@ -376,6 +436,7 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   if (input.type === 'delete') { recordDeleteTombstone(input.id); forgetCompanionBases([input.id]); }
   if (input.type === 'reorder' || input.type === 'reorder-pins') noteLocalOrderOp();
   const op = buildTaskOp(input);
+  writeAhead(op);
   // From here until the Mac applied it, refused it, or it is queued, the task's base is
   // held (liveInFlight above). Taken at once: the local write already happened.
   const heldId = taskIdOf(op);
@@ -383,18 +444,21 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   // Taken before the first await too: a start that follows the create at once finds it made here.
   const creating = op.type === 'create' && heldId && !createsInFlight.has(heldId) ? heldId : undefined;
   if (creating) createsInFlight.add(creating);
-  // In line behind the task's create and the writes made since (taken before any await, in call order).
+  // In line behind the task's create and the writes made since, or behind the same order set before
+  // (taken before any await, in call order).
+  const order = orderOf(op);
+  const line = heldId ?? order;
   let handedOver: (() => void) | undefined;
-  const ahead = heldId ? pendingAfterCreate.get(heldId) : undefined;
-  const mine = heldId && (creating || ahead) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
-  if (heldId && mine) pendingAfterCreate.set(heldId, mine);
+  const ahead = line ? pendingInLine.get(line) : undefined;
+  const mine = line && (creating || order || ahead) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
+  if (line && mine) pendingInLine.set(line, mine);
   liveOps++;
   try {
     if (ahead) await ahead;
     // An older op for the same task still queued goes first: the Mac applies them in
     // the order they were made (a newer edit ahead of an older one of the same field
     // would read as two writers), so this one joins the queue behind it.
-    if (await queuedForSameTask(op)) {
+    if (await queuedForSameTask(op) || await behindOlderOrder(op)) {
       await enqueue(op);
       void flushTaskQueue();
       return;
@@ -402,20 +466,22 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
     // Records of this task still in the journal go first too: this one joins them, or
     // waits in the queue until the Mac took them (flushTaskQueue holds it).
     if (heldId && (await journaledTaskIds()).has(heldId)) {
-      if (!(await journalOp(op))) await enqueue(op);
+      if (await journalOp(op)) dropAhead(op);
+      else await enqueue(op);
       return;
     }
     const outcome = await sendOp(op);
     if (outcome === 'applied') {
+      dropAhead(op);
       // A successful RPC means the bridge is up — good moment to drain anything
       // that piled up during an earlier outage.
       void flushTaskQueue();
       return;
     }
-    if (outcome === 'rejected') return;
+    if (outcome === 'rejected') { dropAhead(op); return; }
     // The Mac did not answer (or its relay predates the action, while it drains the
     // journal): a field write it merges goes into the journal it drains.
-    if ((outcome === 'retry' || outcome === 'needs_upgrade') && (await journalOp(op))) return;
+    if ((outcome === 'retry' || outcome === 'needs_upgrade') && (await journalOp(op))) { dropAhead(op); return; }
     await enqueue(op);
     if (outcome === 'needs_upgrade') await writeLegacyOutboxFallback(op);
   } catch (err) {
@@ -428,8 +494,8 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
     // Applied, refused, or queued (a queued op holds the task from its file).
     if (heldId) releaseLive(heldId);
     if (creating) createsInFlight.delete(creating);
-    if (heldId && mine) {
-      if (pendingAfterCreate.get(heldId) === mine) pendingAfterCreate.delete(heldId);
+    if (line && mine) {
+      if (pendingInLine.get(line) === mine) pendingInLine.delete(line);
       handedOver?.();
     }
     liveOps--;
@@ -560,6 +626,32 @@ async function queuedForSameTask(op: TaskOp): Promise<boolean> {
   return (await listQueuedOps()).some((q) => taskIdOf(q) === id && !(phaseOnly && isAppendedNote(q)));
 }
 
+/** Which order an order op sets, as the Mac groups it (task-manager.ts reorderTasks); none for a task's op. */
+function orderOf(op: TaskOp): string | undefined {
+  if (op.type === 'reorder-pins') return 'order:pins';
+  if (op.type === 'reorder') return `order:project:${projectOrInbox(op.project).toLowerCase()}`;
+  return undefined;
+}
+
+/**
+ * A new order replaces the queued older ones it fully decides: sent after it, they would win (the Mac
+ * takes an order by arrival). It does when it names every task they name: the tasks neither names keep
+ * their order either way. True when the new one must go behind: an older one names a task it does not,
+ * or a sweep is running and may have an older one on the wire.
+ */
+async function behindOlderOrder(op: TaskOp): Promise<boolean> {
+  const order = orderOf(op);
+  if (!order || !('taskIds' in op)) return false;
+  const named = new Set(op.taskIds);
+  let olderStays = false;
+  for (const q of await listQueuedOps()) {
+    if (orderOf(q) !== order || !('taskIds' in q)) continue;
+    if (q.taskIds.every((id) => named.has(id))) await fsp.rm(queueFile(q.opId), { force: true });
+    else olderStays = true;
+  }
+  return olderStays || flushing;
+}
+
 /**
  * Sweep cache/task-queue/ oldest-first: RPC each op, delete on success, keep on
  * transport failure. Single-flight (the 60s timer and a fresh op can both call
@@ -578,7 +670,7 @@ export async function flushTaskQueue(): Promise<number> {
   try {
     let names: string[];
     try {
-      names = (await fsp.readdir(TASK_QUEUE_DIR)).filter((n) => n.endsWith('.json')).sort();
+      names = await queuedNames();
     } catch {
       return 0; // no queue dir yet — nothing has ever failed
     }
@@ -590,6 +682,8 @@ export async function flushTaskQueue(): Promise<number> {
         op = JSON.parse(await fsp.readFile(file, 'utf-8')) as TaskOp;
         if (!op || !op.opId || !op.type) throw new Error('malformed op');
       } catch (err) {
+        // It was on its way when the names were read, and arrived since.
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
         // Unreadable/garbage — drop it, never wedge the queue behind it.
         log.task.warn('task-queue: unreadable queued op — removing', { file, err: String(err) });
         await fsp.rm(file, { force: true }).catch(() => {});
@@ -626,7 +720,7 @@ export async function flushTaskQueue(): Promise<number> {
 /** Pending queued ops (diagnostics/tests). */
 export async function queuedTaskOpCount(): Promise<number> {
   try {
-    return (await fsp.readdir(TASK_QUEUE_DIR)).filter((n) => n.endsWith('.json')).length;
+    return (await queuedNames()).length;
   } catch {
     return 0;
   }
@@ -639,7 +733,7 @@ export async function queuedTaskOpCount(): Promise<number> {
 export async function listQueuedOps(): Promise<TaskOp[]> {
   let names: string[];
   try {
-    names = (await fsp.readdir(TASK_QUEUE_DIR)).filter((n) => n.endsWith('.json')).sort();
+    names = await queuedNames();
   } catch {
     return [];
   }
@@ -702,14 +796,15 @@ export function _resetDeleteTombstonesForTesting(): void {
 }
 
 /**
- * CLOUD box: start the three drain triggers, fastest first.
+ * CLOUD box: start the drain triggers, fastest first.
  *   1. The primary's bridge (re)connects — the whole banked outage drains within
  *      a round trip. bridge-registry fires this from registerBridge() through
  *      the setPrimaryBridgeConnectedHandler callback seam (the same shape as its
  *      mobile-event sink, so transport never imports core/).
  *   2. Any successful dispatch (inside dispatchTaskOp) — covers the case where
  *      the socket was already up while individual RPCs were failing.
- *   3. This 60s interval — the floor for a quiet box. Unref'd: never holds the
+ *   3. Once at the start, for what the last process left.
+ *   4. This 60s interval — the floor for a quiet box. Unref'd: never holds the
  *      process open.
  */
 export function startTaskQueueFlush(): { stop: () => void } {
@@ -725,9 +820,11 @@ export function startTaskQueueFlush(): { stop: () => void } {
       });
       unhook = () => setPrimaryBridgeConnectedHandler(null);
     } catch (err) {
-      // Non-fatal: triggers 2 and 3 still drain the queue.
+      // Non-fatal: the other triggers still drain the queue.
       log.task.warn('task-queue: could not hook the bridge-connected trigger', { err: String(err) });
     }
+    // What the last process left goes now: a bridge that connected before the hook fired nothing here.
+    void flushTaskQueue();
   })();
   return {
     stop: () => {
