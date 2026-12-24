@@ -100,11 +100,11 @@ describe('a done thread is its own kind', () => {
     expect((await thread(review)).closed).toBeUndefined()
   }, 90_000)
 
-  it('the server decides the kind by meaning: a done line with a proof stays answered; an answered write ends an earlier done', async () => {
+  it('the server takes a done by its node at its word, a link in it or not; an answered write ends an earlier done', async () => {
     await switches(true)
-    // A status answer's words are written nowhere and judge nothing: the proof is in the chat answer his card shows.
-    const proof = await asked('Did the pond pump get replaced?', 'Yes, replaced this morning; the receipt is at /tmp/garden/pump-receipt.pdf', 'done', 'Replaced.')
-    expect((await thread(proof)).doneAt).toBeUndefined()
+    // A link in it asks nothing of him (2026-12-23: he had to acknowledge what he picked himself).
+    const proof = await asked('Replace the pond pump, please.', 'Replaced this morning; the receipt is at /tmp/garden/pump-receipt.pdf', 'done', 'Replaced.')
+    expect((await thread(proof)).doneAt).toBeTruthy()
     const fence = await asked('Paint the fence, please.', 'Painted the fence green.', 'done', 'The fence is painted green.')
     expect((await thread(fence)).doneAt).toBeTruthy()
     // The node writes the fence answered (thread_update): the mark ends. A status answer's line names the
