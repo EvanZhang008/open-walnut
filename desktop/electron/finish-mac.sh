@@ -26,9 +26,8 @@ INSTALLED="$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=
 if [ -n "$INSTALLED" ] && ! security find-identity -v -p codesigning | grep -F -- "\"$INSTALLED\"" > /dev/null; then INSTALLED=""; fi
 ID="${WALNUT_SIGN_IDENTITY:-${INSTALLED:--}}"
 OPTIONS=(--force --sign "$ID")
-# Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework. Nor has a
-# certificate a test made for itself: WALNUT_SIGN_NO_TEAM=1.
-if [ "$ID" != "-" ] && [ "${WALNUT_SIGN_NO_TEAM:-}" != 1 ]; then
+# Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework.
+if [ "$ID" != "-" ]; then
     if [ "${WALNUT_SIGN_TIMESTAMP:-}" = 1 ]; then OPTIONS+=(--options runtime --timestamp); else OPTIONS+=(--options runtime --timestamp=none); fi
     [ -z "${WALNUT_SIGN_KEYCHAIN:-}" ] || OPTIONS+=(--keychain "$WALNUT_SIGN_KEYCHAIN")
 fi

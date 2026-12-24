@@ -1,6 +1,6 @@
 #!/bin/bash
-# The Mac app on Chromium in the Swift app's place, on a CI Mac only: it starts apps, trusts a certificate
-# it makes for itself and turns desktop/electron/src/flavor.json on in this checkout. Made-up data only.
+# The Mac app on Chromium in the Swift app's place, on a CI Mac only: it starts apps, and turns
+# desktop/electron/src/flavor.json on in this checkout. Made-up data only.
 #  1. The Swift app updates to it, and the drafts it held are there, letter for letter.
 #  2. A version of it that does not start gives the place back to the one before it.
 #  3. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
@@ -13,57 +13,29 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(cd "$(mktemp -d "${RUNNER_TEMP:-/tmp}/walnut-electron.XXXXXX")" && pwd -P)"
 FLAVOR="$ROOT/desktop/electron/src/flavor.json"
 cp "$FLAVOR" "$OUT/flavor.json"
-KEYCHAIN="$OUT/test.keychain-db"
 cleanup() {
     cp "$OUT/flavor.json" "$FLAVOR"
-    security delete-keychain "$KEYCHAIN" 2>/dev/null || true
     rm -rf "$OUT"
 }
 trap cleanup EXIT
 cd "$ROOT"
 say() { echo "== $* ($(date -u +%T)Z)"; }
 
-say "a certificate of this run's own: an app takes only an update signed as it is itself"
-NAME="Walnut CI test"
-export WALNUT_SIGN_IDENTITY="$NAME" WALNUT_SIGN_NO_TEAM=1
-cat > "$OUT/cert.cnf" <<EOF
-[req]
-distinguished_name = dn
-x509_extensions = ext
-prompt = no
-[dn]
-CN = $NAME
-[ext]
-basicConstraints = critical,CA:false
-keyUsage = critical,digitalSignature
-extendedKeyUsage = critical,codeSigning
-EOF
-/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$OUT/cert.cnf" -keyout "$OUT/key.pem" -out "$OUT/cert.pem" 2>/dev/null
-/usr/bin/openssl pkcs12 -export -inkey "$OUT/key.pem" -in "$OUT/cert.pem" -out "$OUT/cert.p12" -passout pass:test
-security create-keychain -p test "$KEYCHAIN"
-security set-keychain-settings "$KEYCHAIN"
-security unlock-keychain -p test "$KEYCHAIN"
-security import "$OUT/cert.p12" -k "$KEYCHAIN" -P test -T /usr/bin/codesign > /dev/null
-security set-key-partition-list -S apple-tool:,apple: -s -k test "$KEYCHAIN" > /dev/null
-KEYCHAINS=()
-while IFS= read -r k; do KEYCHAINS+=("$k"); done < <(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
-security list-keychains -d user -s "$KEYCHAIN" ${KEYCHAINS[@]+"${KEYCHAINS[@]}"}
-sudo security authorizationdb write com.apple.trust-settings.admin allow
-# Trusted where it already is: a second copy, in the System keychain, would make the name ambiguous to codesign.
-sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$OUT/cert.pem"
-[ "$(security find-identity -v -p codesigning | tee /dev/stderr | grep -cF "\"$NAME\"")" = 1 ]
+# An app takes only an update that meets its own signature's requirement (AppUpdater.swift). An ad-hoc one asks for
+# its own hash, unless it is signed with another: here, the test copy's id. (No certificate made for the test:
+# macOS 26 on a CI Mac refuses to have one trusted.)
+ID=dev.openwalnut.replace-check
+export WALNUT_SIGN_IDENTITY=-
+sign() { codesign --force --sign - -r="designated => identifier \"$ID\"" --entitlements "$2" "$1" && codesign --verify --deep --strict "$1"; }
 
 say "the Swift app, as a test copy"
-ID=dev.openwalnut.replace-check
 WALNUT_APP_VERSION=1.0 bash desktop/build.sh
 SWIFT="$OUT/swift/Walnut.app"
 mkdir -p "$OUT/swift"
 mv desktop/Walnut.app "$SWIFT"
 rm -rf "$SWIFT/Contents/PlugIns" "$SWIFT/Contents/Resources/Metadata.appintents"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID" -c 'Add :LSUIElement bool true' "$SWIFT/Contents/Info.plist"
-for helper in "$SWIFT/Contents/Helpers"/*.app; do codesign --force --sign "$NAME" "$helper"; done
-codesign --force --entitlements desktop/Walnut.entitlements --sign "$NAME" "$SWIFT"
-codesign --verify --deep --strict "$SWIFT"
+sign "$SWIFT" desktop/Walnut.entitlements
 
 say "the app on Chromium: 9.0.1, and 9.0.2, which does not start"
 sed -i '' 's/"replacesInstalledApp": *false/"replacesInstalledApp": true/' "$FLAVOR"
@@ -81,6 +53,7 @@ for version in 9.0.1 9.0.2; do
         mv "dist/Walnut-darwin-$ARCH" "$OUT/$version"
     )
     bash "$OUT/$version/finish/finish-mac.sh" "$OUT/$version/Walnut.app"
+    sign "$OUT/$version/Walnut.app" desktop/electron/launcher.entitlements
 done
 CHROMIUM="$OUT/9.0.1/Walnut.app"
 
