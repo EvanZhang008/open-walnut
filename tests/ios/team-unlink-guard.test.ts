@@ -54,6 +54,7 @@ const ROW_HOME = 'Tasks/TeamStatusViews.swift'
 const READS_ONLY: Record<string, string> = {
   'Tasks/TaskDetailSheet.swift': 'its workers decide the Director menu (TaskDirectorMenu); the rows are drawn by TeamStatusSection and TaskDetailExtras',
   'Sessions/SessionConversationView.swift': 'an open worker decides whether the session menu offers Threads',
+  'Shared/TabBarReturn.swift': "looks for the tab bar among UIKit's view controllers (`root.children`), never tasks",
   'Tasks/WorkCardSheet.swift': "the work card's lists draw team rows by state (Working, Needs you, Completed), never a team",
 }
 
