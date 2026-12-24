@@ -124,9 +124,12 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
  * exactly when it has a key: its own Acknowledge, or the newest update's that reads this earlier one too
  * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. `greyed`: his press in this visit
  * greyed that key (the stay draws the box as at his press, key and all): it asks him nothing any more, so
- * the box says what the server says of it now, as the card's head reads it (cardHeadStatus). Pure.
+ * the box says what the server says of it now, as the card's head reads it (cardHeadStatus); the decision he answered
+ * (`greyed` asked by DECISION_KEY) says what a decision that stands no more says. Pure.
  */
-export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean }): ReturnType<typeof boxStatusOf> {
+export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
+  // His answer greyed the decision's box, drawn as at his press: it stands no more, and says what the one list says of a decision he answered.
+  if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0) };
   return boxStatusOf(c, refOf(boxes, b, at));
 }
 

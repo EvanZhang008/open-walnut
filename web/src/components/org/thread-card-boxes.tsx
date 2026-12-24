@@ -469,7 +469,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const byKey = new Map<string, Line>([...boxes.open.map((b): [string, Line] => [b.key, { b, earlier: false }]), ...boxes.earlier.map((b): [string, Line] => [b.key, { b, earlier: true }])]);
   const shownAt = (b: Box, earlier: boolean): Line => (b.answeredWith && !b.ack ? byKey.get(b.answeredWith) : undefined) ?? { b, earlier };
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
-  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? (a: { id: string; at: string }) => stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at) : null), [stay]);
+  // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
+  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? (a: { id: string; at: string }) => (a.id === DECISION_BOX ? !!stay.said && (stay.whole || stay.boxes.has(DECISION_BOX)) : stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at)) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (at: Box, was = false, kept = !!stay && at.kind !== 'decision'): ReactNode => {
     const { b, earlier } = shownAt(at, was);

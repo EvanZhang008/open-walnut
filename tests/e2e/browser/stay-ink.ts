@@ -5,7 +5,7 @@
  *   field or a key that is drawn, a box's drawn outline), from its top to its bottom. A part hidden with its room kept is such
  *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
  * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
- *   hit by a pointer at its middle nor greyed with the stay's own words colour (--ack-stay-words, read
+ *   hit by a pointer at its middle (where it stands, or scrolled into view when it is outside the viewport or under a pinned row) nor greyed with the stay's own words colour (--ack-stay-words, read
  *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). A key that looks live and does nothing (2026-12-11: "I can't seem to click
  *   the acknowledge").
  *
@@ -100,13 +100,29 @@ export function deadControls(el: Locator): Promise<string[]> {
     host.append(offProbe)
     const offWords = toRgba(getComputedStyle(offProbe).color).join(',')
     offProbe.remove()
+    const takesPointer = (e: HTMLElement): boolean => {
+      const r = e.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return !!hit && (hit === e || e.contains(hit))
+    }
+    // A key outside the viewport, or under a row pinned over the list it scrolls in, is hit by no pointer where it
+    // stands and is no dead key: he scrolls to it. So it is judged where he would press it, brought to the middle of
+    // its scrollers, and every scroller is put back as it was before the next read. A key that takes no pointer
+    // there either (covered, or with no pointer events) is dead.
+    const takesPointerInView = (e: HTMLElement): boolean => {
+      const was: Array<[Element, number, number]> = []
+      for (let x: Element | null = e.parentElement; x; x = x.parentElement) was.push([x, x.scrollTop, x.scrollLeft])
+      e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      const takes = takesPointer(e)
+      for (const [x, top, left] of was) { if (x.scrollTop !== top) x.scrollTop = top; if (x.scrollLeft !== left) x.scrollLeft = left }
+      return takes
+    }
     const out: string[] = []
     for (const e of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], [role="button"], input, textarea'))) {
       const s = getComputedStyle(e)
       const r = e.getBoundingClientRect()
       if (s.visibility !== 'visible' || s.display === 'none' || r.width === 0 || r.height === 0 || e.closest('[inert], [aria-hidden="true"]')) continue
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      if (hit && (hit === e || e.contains(hit))) continue
+      if (takesPointer(e) || takesPointerInView(e)) continue
       if (toRgba(s.color).join(',') === greyWords) continue
       const off = e.matches(':disabled, [aria-disabled="true"]')
       if (off && toRgba(s.color).join(',') === offWords) continue

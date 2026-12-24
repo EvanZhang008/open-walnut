@@ -247,4 +247,13 @@ describe('a message his press greys keeps its own status word', () => {
     expect(word('acknowledged', true), 'his Acknowledge filed').toBe('acknowledged')
     expect(word('read', true), 'his press still out: nothing asks him to read it').not.toBe('read')
   })
+  it('the decision he answered, its box drawn as at his press, says what a decision that stands no more says; standing, it asks him to decide', () => {
+    const of = { id: 'th-poles0000002', title: 'Bean poles', state: 'needs', ask: 'Hazel or bamboo?', createdAt: key.at, updatedAt: key.at, status5: { thread: 'decide', messages: { decision: 'decide' }, boxes: {} }, messages: [] } as unknown as Parameters<typeof conversationsOf>[0]
+    const decision = { key: 'decision', ackId: 'decision', kind: 'decision', text: 'Hazel or bamboo?', at: key.at }
+    const boxes = { decision, open: [], earlier: [] } as unknown as Parameters<typeof cardBoxStatus>[1]
+    const says = (greyed?: (a: { id: string }) => boolean) => cardBoxStatus(conversationsOf(of)!, boxes, boxes.decision!, { earlier: false, below: true, ...(greyed ? { greyed } : {}) })?.status
+    expect(says()).toBe('decide')
+    expect(says((a) => a.id === key.id), 'another box greyed: the decision still stands').toBe('decide')
+    expect(says((a) => a.id === 'decision'), 'his answer greyed it').toBe('acknowledged')
+  })
 })
