@@ -36,7 +36,8 @@ enum OrgThreadsFixture {
     static let slowTaskID = "task-fixture-slow"
     static let slowSessionID = "sess-fixture-slow"
     static let slowTitle = "Support lead"
-    static let slowSeconds: TimeInterval = 5
+    /// His own move has to come before it: on a busy runner the tap came 8 s after the push (2026-12-23).
+    static let slowSeconds: TimeInterval = 20
 
     /// `ChatPlaceFixtureServer.answerDelay`: the slow VP's task read waits.
     static func slowAnswer(method: String, path: String) -> TimeInterval {

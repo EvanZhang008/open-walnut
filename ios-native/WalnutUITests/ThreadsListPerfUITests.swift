@@ -443,6 +443,13 @@ final class ThreadsListPerfUITests: XCTestCase {
         shot(app, "back-from-home")
     }
 
+    private func flingAboveTheKeyboard(_ app: XCUIApplication, up: Bool) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.42 : 0.18))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.16 : 0.44))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 1.2)
+    }
+
     /// A card he wrote in keeps its words, however far he scrolls from it.
     func testWordsInAFieldAreThereAfterScrollingFarAway() throws {
         try startFixture()
@@ -453,11 +460,20 @@ final class ThreadsListPerfUITests: XCTestCase {
         tap(app, at: field.frame)
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard")
         app.typeText("Thanks, go ahead")
-        for _ in 0..<8 { fling(app, up: true) }
+        // Until its card is well past where a card he did not touch gives up its views. The keyboard is
+        // over the lower half, where `fling` starts: these stay above it.
+        let card = "org.thread." + (field.id.split(separator: ".").first { $0.hasPrefix("th-") }.map(String.init) ?? "")
+        func bottom() throws -> CGFloat { try XCTUnwrap(app.snapshot().first(id: card)?.frame.maxY, "\(card) is not in the list") }
+        for _ in 0..<30 where try bottom() > -9 * 874 { flingAboveTheKeyboard(app, up: true) }
+        XCTAssertLessThan(try bottom(), -8 * 874, "the list did not go far enough")
         shot(app, "far-away")
-        let el = element(app, field.id)
-        for _ in 0..<12 where !(el.exists && el.frame.minY > 100) { fling(app, up: false) }
+        // An input above the screen reads with an empty frame (`first(id:)` skips it), so by its words.
+        XCTAssertEqual(try app.snapshot().allNodes.first { $0.identifier == field.id }?.value as? String, "Thanks, go ahead",
+                       "the card he wrote in was taken away")
+        for _ in 0..<40 where (try app.snapshot().first(id: field.id)?.frame.minY ?? -1) < 100 { flingAboveTheKeyboard(app, up: false) }
         XCTAssertEqual(element(app, field.id).value as? String, "Thanks, go ahead")
+        app.typeText(" now")
+        XCTAssertEqual(element(app, field.id).value as? String, "Thanks, go ahead now", "the caret was lost on the way")
         shot(app, "back-again")
     }
 }

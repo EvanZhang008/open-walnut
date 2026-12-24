@@ -342,6 +342,11 @@ struct OrgCardWindowProbe: UIViewRepresentable {
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
         @objc private func readerChanged() { cards?.lookSoon() }
+        /// He writes in a card, however he came to its field (a keyboard's Tab and Voice Control touch nothing).
+        @objc private func began(_ n: Notification) {
+            guard let field = n.object as? UIView, let scroll = cards?.scroll, field.isDescendant(of: scroll) else { return }
+            cards?.touch(at: field.convert(field.bounds, to: scroll).midY)
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -360,6 +365,9 @@ struct OrgCardWindowProbe: UIViewRepresentable {
             NotificationCenter.default.removeObserver(self)
             for name in [UIAccessibility.voiceOverStatusDidChangeNotification, UIAccessibility.switchControlStatusDidChangeNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(readerChanged), name: name, object: nil)
+            }
+            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(began), name: name, object: nil)
             }
         }
     }

@@ -6,11 +6,17 @@ import XCTest
 /// "the first navigation bar button" and opens the sidebar instead of going back.
 extension XCUIApplication {
     /// Off any chat a previous run left over the chat, onto the chat itself.
-    func leaveChatPeerForTheChat(file: StaticString = #filePath, line: UInt = #line) {
+    /// `bySwipe`: from the screen's left edge, for a moment when a notice at the top is over the button.
+    func leaveChatPeerForTheChat(bySwipe: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         guard buttons["session.title"].exists else { return }
         let menu = buttons["chat.session.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "no sidebar button on the session's chat", file: file, line: line)
-        menu.tap()
+        if bySwipe {
+            coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        } else {
+            menu.tap()
+        }
         let picker = segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "the sidebar did not open", file: file, line: line)
         if !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }

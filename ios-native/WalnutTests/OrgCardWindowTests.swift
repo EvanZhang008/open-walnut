@@ -81,6 +81,23 @@ final class OrgCardWindowTests: XCTestCase {
         XCTAssertFalse(built(slots).contains(1))
     }
 
+    /// Focus that came by a keyboard's Tab or by Voice Control: no touch says so.
+    func testACardHeWritesInIsNeverTakenAwayHoweverTheFieldGotItsFocus() async throws {
+        host.makeKeyAndVisible()
+        let probe = OrgCardWindowProbe.Probe(cards: cards)
+        scroll.addSubview(probe)
+        let slots = layOut(60)
+        try await settle(slots)
+        let field = UITextView(frame: CGRect(x: 0, y: height + 300, width: 200, height: 40))
+        scroll.addSubview(field)
+        NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: field)
+        scroll.contentOffset.y = 50 * height
+        cards.scrolled()
+        try await settle(slots)
+        XCTAssertFalse(built(slots).contains(0))
+        XCTAssertTrue(built(slots).contains(1))
+    }
+
     func testACardThatChangedWhileAwayIsMeasuredAgain() async throws {
         let slots = layOut(60)
         try await settle(slots)

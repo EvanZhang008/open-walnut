@@ -110,6 +110,14 @@ final class ThreadPushStatesUITests: XCTestCase {
             .tap()
     }
 
+    /// The caret after a field's last word: a tap in the middle of two lines puts it between words, and
+    /// `clear` takes only what is before it.
+    private func touchEnd(_ e: XCUIElement) {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: e.frame.maxX - 8, dy: e.frame.maxY - 8))
+            .tap()
+    }
+
     /// `paired`: a relaunch of an app this test already paired, which shows no setup to wait for.
     private func launchPaired(_ extra: [String], paired: Bool = false) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
@@ -259,7 +267,7 @@ final class ThreadPushStatesUITests: XCTestCase {
         XCTAssertFalse(card(thread).buttons["org.thread.followUp"].exists, "M: a Follow up button is still on the card")
         bringIntoView(box)
         XCTAssertTrue(poll(5) { inView(input) }, "M: the Follow up box is not in view: \(whereIs(input))")
-        touch(input)
+        touchEnd(input)
         clear(input)
         let words = "Half a thought about the pricing page"
         input.typeText(words)
@@ -277,7 +285,7 @@ final class ThreadPushStatesUITests: XCTestCase {
         shot("M-kept")
 
         // Leave no draft behind for the next run.
-        touch(input)
+        touchEnd(input)
         clear(input)
         XCTAssertTrue(poll(5) { ((input.value as? String) ?? "").isEmpty }, "M: the box did not empty")
     }
@@ -340,8 +348,9 @@ final class ThreadPushStatesUITests: XCTestCase {
         let opening = el("chat.orgOpening")
         XCTAssertTrue(opening.waitForExistence(timeout: 4), "P: nothing says the chat is on its way")
         shot("P-opening-over-the-chat")
-        // The VP's chat is a peer of the sidebar with no Back: he leaves it through the sidebar.
-        app.leaveChatPeerForTheChat()
+        // The VP's chat is a peer of the sidebar with no Back: he leaves it through the sidebar. The
+        // notice that says "Opening…" is over the sidebar's button, so by the swipe.
+        app.leaveChatPeerForTheChat(bySwipe: true)
         XCTAssertTrue(el("chat.menu").waitForExistence(timeout: 10), "P: the sidebar did not reach the chat")
         XCTAssertTrue(opening.waitForNonExistence(timeout: 3), "P: the open still says it is on its way")
         // Past the slow read: nothing opens over where he went.
