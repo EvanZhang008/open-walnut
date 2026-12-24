@@ -2,8 +2,9 @@
  * The close motion (experiment threads_close_motion) on the surfaces beyond the flat Threads list,
  * measured frame by frame in the page (web/src/components/org/leave-handover.ts, leave-glide.ts):
  *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card
- *     has faded, then the chat takes the room back by the glide; nothing above moves.
- *  2. The same with the top floating on glass over the chat (chat_glass_edges).
+ *     has faded, then the chat's box takes the room in by the glide, and its words never move: a chat
+ *     too short to scroll keeps the room above its first row (SessionActionStrip.tsx keepRoom).
+ *  2. The top floating on glass over the chat (chat_glass_edges): the chat takes the room back by the glide.
  *  3. A task row's card in the lead's Tasks (the row is the card): it fades with its section, whose
  *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
  *     moves to another section, its asks with it: that is the row's move, never a close of the card.)
@@ -27,10 +28,11 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { setReport } from './agent-text-entry-helpers'
 import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
+import { FADE_MS } from '../../../web/src/components/org/close-motion'
 import { clickAt, endWithoutConclusion, judgeUnder } from './event-start'
 import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, goneBounds, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, fadeWaitedMs, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, goneBounds, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, unseenBounds, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -119,8 +121,9 @@ async function wrapOf(page: Page): Promise<{ copy: string; inGroup: boolean; par
  * the copy in its place, only growing fainter, until the glide; where frames are judged (framesJudged)
  * gone by closeEnd, `below` still until the copy is faint and never over about 20 px a frame.
  * `reasons`: event-start.ts's, for endWithoutConclusion at the test's end.
+ * `staysPut`: nothing he reads moves (`below` is empty), so the close is over for him once the card is out of sight.
  */
-function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string, reasons: string[]): Record<string, unknown> {
+function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string, reasons: string[], staysPut = false): Record<string, unknown> {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-${name}.json`, JSON.stringify(r))
   expect(r.frames.at(-1)!.ghosts.length, 'no copy left at the end').toBe(0)
@@ -140,8 +143,9 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
   // drawn: that wait (at most DENSE_FRAME_MS in a sample judged at all) counts on top.
   const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
   const lateMs = Math.max(0, longestFrame(r) - 50)
+  if (staysPut) judgeUnder(reasons, `${name}: out of his sight by the end of its fade`, unseenBounds(r), FADE_MS + 120 + fadeWaitedMs(r) + lateMs)
   const bound = closeEnd(r, below) + lateMs
-  judgeUnder(reasons, `${name}: gone by the end of its plan, for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`, goneBounds(r), bound)
+  if (!staysPut) judgeUnder(reasons, `${name}: gone by the end of its plan, for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`, goneBounds(r), bound)
   return {
     // The longest the page went without a frame from his action on (its own render work: the motion
     // is timed, so a late frame shows it as far as it has come).
@@ -206,7 +210,7 @@ test.afterAll(async ({ request }) => {
 })
 
 for (const glass of [false, true]) {
-  test(`the only card above the chat${glass ? ', on glass' : ''}: the chat keeps its room until the card faded, then takes it back by the glide`, async ({ page, request }) => {
+  test(`the only card above the chat${glass ? ', on glass' : ''}: ${glass ? 'the chat keeps its room until the card faded, then takes it back by the glide' : 'it fades in its place, and the words of the chat under it never move'}`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const label = glass ? 'Glass' : 'Top'
@@ -217,7 +221,7 @@ for (const glass of [false, true]) {
     await expect(chip).toBeVisible({ timeout: 30_000 })
     if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
     const top = panel.getByTestId('session-top')
-    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades in place, then the chat takes its room back`)
+    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades in place, ${glass ? 'then the chat takes its room back' : 'and the chat stays where it is'}`)
     const r = await denseSample(`the only card above the chat${glass ? ' on glass' : ''}`, async (n) => {
       if (n) await api.fresh(request, `${label}${n}`, 1)
       await expect(top).toBeVisible({ timeout: 15_000 })
@@ -238,7 +242,8 @@ for (const glass of [false, true]) {
     await expect(top).toHaveCount(0)
     expect(r.frames.at(-1)!.ghosts.length).toBe(0)
     const reasons: string[] = []
-    const m = expectClose(r, ['first', 'last'], ['chip', 'composer'], glass ? 'chat-top-glass' : 'chat-top', reasons)
+    const words = ['first', 'last'], frame = ['chip', 'composer']
+    const m = glass ? expectClose(r, words, frame, 'chat-top-glass', reasons) : expectClose(r, [], [...words, ...frame], 'chat-top', reasons, true)
     measured[glass ? 'chatTopGlass' : 'chatTop'] = m
     console.log(`close motion, the only card above the chat${glass ? ' on glass' : ''}`, JSON.stringify(m))
     await video.stop(glass ? 'close-motion-chat-top-glass' : 'close-motion-chat-top')

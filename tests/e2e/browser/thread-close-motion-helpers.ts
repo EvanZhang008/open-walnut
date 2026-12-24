@@ -234,6 +234,12 @@ export function goneBounds(r: Rec, below?: string): Bounds {
     && r.frames.slice(k).every((g) => g.ghosts.length === 0))
   return i < 0 ? { lower: Infinity, upper: Infinity } : sinceBounds(r, r.frames[i]!)
 }
+/** When the card was out of his sight for good: no copy left, or none that shows. */
+export function unseenBounds(r: Rec): Bounds {
+  const shows = (f: Rec['frames'][number]) => f.ghosts.some((g) => g.opacity > 0.02)
+  const i = r.frames.findIndex((f, k) => k > 0 && since(r, f) >= 0 && r.frames.slice(k).every((g) => !shows(g)))
+  return i < 0 ? { lower: Infinity, upper: Infinity } : sinceBounds(r, r.frames[i]!)
+}
 /**
  * When a close is over at the latest: the copy fades from his press (OUT_MS), then the glide
  * (close-motion.ts); a taller one glides further, at about 20 px a frame (glideMs: 1.35 ms a px from
