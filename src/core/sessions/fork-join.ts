@@ -260,6 +260,18 @@ export function forkReadPoints(own: readonly ForkRow[], o: Pick<ForkJoinOptions<
   return made && made !== began ? [made, began] : [began]
 }
 
+/**
+ * An older page of a fork that reached its start, from where its copy begins: without the lines the
+ * fork queued above it (`nextTime`: the time of the row the page's reader holds after it). What that
+ * reader is given when the fork's sources could not be read: it asks again before the first row it
+ * holds, and a page asked before one of those lines has its sources read where that line was sent
+ * (forkReadPoints), which is the end of a copy the reader already holds: nothing above the copy would
+ * come. Left off, the lines come with the page asked next, which is read where the copy begins.
+ */
+export function fromCopyStart<T extends ForkRow>(own: readonly T[], nextTime?: string): T[] {
+  return own.slice(linesAboveCopy(own, nextTime ? Date.parse(nextTime) : NaN))
+}
+
 export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o: ForkJoinOptions<T>): ForkJoin<T> {
   if (inherited.length === 0) return { messages: own }
   const place = new Map<string, number>()

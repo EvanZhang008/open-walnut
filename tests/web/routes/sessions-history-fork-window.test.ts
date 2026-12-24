@@ -25,6 +25,8 @@ let pageAnswer: { messages: Row[]; reachedStart: boolean } = { messages: [], rea
 
 /** The rows at the head of a session's transcript; none for one whose head cannot be read, an error for one whose read fails. */
 const heads = new Map<string, Row[] | Error>();
+/** Sessions whose whole read fails just now, and the failure it throws. */
+const failing = new Map<string, Error>();
 
 const windowedArrays = new WeakSet<object>();
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
@@ -33,6 +35,8 @@ vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
     ...actual,
     readSessionHistory: async (sessionId: string) => {
       reads.push(sessionId);
+      const failure = failing.get(sessionId);
+      if (failure) throw failure;
       const h = own.get(sessionId) ?? { messages: [], windowed: false };
       const arr = [...h.messages];
       if (h.windowed) windowedArrays.add(arr);
@@ -78,6 +82,8 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { readSessionRichHistory } from '../../../src/core/sessions/session-lifecycle.js';
 import { joinForkPrefix, FORK_SOURCES_UNREAD, _resetSourcePartsForTests } from '../../../src/core/sessions/fork-prefix.js';
+import { HostReconnectingError } from '../../../src/core/hosts/remote-read-bound.js';
+import { log } from '../../../src/logging/index.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 
 function app() {
@@ -94,11 +100,32 @@ const row = (id: string, minute: number): Row => ({
 const parent = [row('p1', 1), row('p2', 2), row('p3', 3)];
 const forkTail = [row('f80', 80), row('f81', 81), row('f82', 82)];
 
+/**
+ * A page's reader, as far as "Load earlier" goes (web/src/hooks/useSessionHistory.ts): it puts the
+ * rows of an older page that it does not hold above those it holds, and asks the next page before
+ * the first row it holds, of the source the last answer named for its own first row (`olderFrom`),
+ * else of the session. `asks`: the transcript it asks its first page of.
+ */
+function readerOf(sid: string, holds: Row[], asks = sid) {
+  let held = holds;
+  let from = asks;
+  return {
+    ids: () => held.map((m) => m.msgId),
+    loadEarlier: async (): Promise<Record<string, unknown>> => {
+      const res = await request(app()).get(`/api/sessions/${sid}/history`).query({ before: held[0]!.timestamp, beforeId: held[0]!.msgId, from });
+      const page: Row[] = res.body.messages;
+      held = [...page.filter((m) => !held.some((h) => h.msgId === m.msgId)), ...held];
+      from = res.body.olderFrom && (page.length === 0 || page[0]!.msgId === held[0]!.msgId) ? res.body.olderFrom : sid;
+      return res.body;
+    },
+  };
+}
+
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
   await fs.mkdir(WALNUT_HOME, { recursive: true });
   _resetSessionTrackerForTesting?.();
-  own.clear(); reads.length = 0; heads.clear();
+  own.clear(); reads.length = 0; heads.clear(); failing.clear();
   pageAsks.length = 0; transcripts.clear(); _resetSourcePartsForTests();
   pageAnswer = { messages: [], reachedStart: false };
   await createSessionRecord('fw-parent', 'task-parent', 'proj');
@@ -482,6 +509,75 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
     expect(rich).toMatchObject({ forkBoundaryIndex: 21, windowed: true });
   });
 
+  describe('an older page that reaches a transcript\'s start while that transcript\'s own sources cannot be read', () => {
+    // 2026-12-24: such a page said it had reached the start of everything. Its reader took "Load
+    // earlier" away for good, so what the fork inherited never came, also after its source could be
+    // read again. For a reader that pages on into a source it never says so: the reader keeps its
+    // button, asks again, and has the inherited rows by the ask after the source can be read.
+    const UNREADABLE = 'older page: fork ancestors unreadable, serving the page without them';
+    const childRows = [row('f1', 10), row('f2', 11), ...forkTail];
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('the fork\'s own start, its source too long to read whole: its rows from where the copy begins, and by the next ask what it inherited', async () => {
+      transcripts.set('fx-fork', { rows: forkRows });
+      transcripts.set('fx-source', new Error('the host is away'));
+      const reader = readerOf('fx-fork', forkRows.slice(-2));
+      expect(await reader.loadEarlier()).toEqual({ messages: copy, reachedStart: false, earlierNotReadable: FORK_SOURCES_UNREAD });
+      // Asked again while it lasts: the page holds only the line the fork queued above its copy, which
+      // stays for the page that joins the sources. Asked before that line, the source would be read
+      // where the line was sent, the end of a copy the reader already holds.
+      expect(await reader.loadEarlier()).toEqual({ messages: [], reachedStart: false, earlierNotReadable: FORK_SOURCES_UNREAD });
+      transcripts.set('fx-source', { rows: [...sourceRows, ...wroteLater], most: 8 });
+      expect(await reader.loadEarlier()).toEqual({ messages: [...sourceRows.slice(2, 10), forkRows[0]], reachedStart: false, forkBoundaryIndex: 8, olderFrom: 'fx-source' });
+      expect(await reader.loadEarlier()).toEqual({ messages: sourceRows.slice(0, 2), reachedStart: true });
+      // The rows, in the order, of a reader whose source could be read all along.
+      const fine = readerOf('fx-fork', forkRows.slice(-2));
+      await fine.loadEarlier();
+      await fine.loadEarlier();
+      expect(reader.ids()).toEqual(fine.ids());
+      expect(reader.ids()).toEqual([...sourceRows.slice(0, 10), ...forkRows].map((m) => m.msgId));
+    });
+
+    it('the fork\'s own start, its source read whole and its host away: the same, in the host\'s words', async () => {
+      transcripts.set('fw-child', { rows: childRows });
+      failing.set('fw-parent', new HostReconnectingError('devbox', 'Devbox'));
+      const reader = readerOf('fw-child', forkTail);
+      expect(await reader.loadEarlier()).toEqual({ messages: childRows.slice(0, 2), reachedStart: false, earlierNotReadable: 'Reconnecting to Devbox' });
+      expect(await reader.loadEarlier()).toEqual({ messages: [], reachedStart: false, earlierNotReadable: 'Reconnecting to Devbox' });
+      failing.clear();
+      expect(await reader.loadEarlier()).toEqual({ messages: parent, reachedStart: true, forkBoundaryIndex: 3 });
+      expect(reader.ids()).toEqual([...parent, ...childRows].map((m) => m.msgId));
+    });
+
+    it('a reader that names no transcript (a page open since before 2026-12-24) keeps the answer it knows', async () => {
+      transcripts.set('fw-child', { rows: childRows });
+      failing.set('fw-parent', new Error('the host is away'));
+      const page = await request(app()).get('/api/sessions/fw-child/history').query({ before: forkTail[0]!.timestamp, beforeId: 'f80' });
+      expect(page.body).toEqual({ messages: childRows.slice(0, 2), reachedStart: true });
+    });
+
+    it('told once at its level: the asks that repeat while it lasts are written below warn', async () => {
+      const warn = vi.spyOn(log.web, 'warn');
+      const info = vi.spyOn(log.web, 'info');
+      const told = (spy: typeof warn) => spy.mock.calls.filter(([m]) => m === UNREADABLE).length;
+      transcripts.set('fw-child', { rows: childRows });
+      const ask = () => request(app()).get('/api/sessions/fw-child/history').query({ before: forkTail[0]!.timestamp, beforeId: 'f80', from: 'fw-child' });
+      failing.set('fw-parent', new Error('the transcript could not be parsed'));
+      for (let i = 0; i < 3; i++) expect((await ask()).body.reachedStart).toBe(false);
+      expect([told(warn), told(info)]).toEqual([1, 2]);
+      // Read once, then failing again: another failure, told again.
+      failing.clear();
+      expect((await ask()).body.reachedStart).toBe(true);
+      failing.set('fw-parent', new Error('the transcript could not be parsed'));
+      await ask();
+      expect(told(warn)).toBe(2);
+      // A host that is away is the expected answer while it is: never a warn, the first time either.
+      failing.set('fw-parent', new HostReconnectingError('devbox', 'Devbox'));
+      await ask();
+      expect([told(warn), told(info)]).toEqual([2, 3]);
+    });
+  });
+
   describe('a fork of a fork', () => {
     // The middle one: made from the source at minute 40 as the fork above was, then its own rows
     // (minutes 41 to 70), compacted at minute 50, and two it wrote long after. Too long to read whole too.
@@ -532,6 +628,25 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
       // No row either source wrote after the session below it was made, on any page.
       const shown = [first, page, start, top].flatMap((r) => ids(r));
       for (const later of [...wroteLater, ...midLater]) expect(shown).not.toContain(later.msgId);
+    });
+
+    it('a page that reaches the middle one\'s first row while the first source cannot be read names the middle one again, never "the start", and the next ask goes on into the first source', async () => {
+      // 2026-12-24: that page said it had reached the start of everything, and the first source's rows never came.
+      transcripts.set('fy-mid', { rows: [...midRows, ...midLater], most: 100 });
+      transcripts.set('fx-source', new Error('the host is away'));
+      // The reader holds the middle one's own rows, and pages its transcript.
+      const reader = readerOf('fy-leaf', midOwn, 'fy-mid');
+      expect(await reader.loadEarlier()).toEqual({ messages: midRows.slice(1, 23), reachedStart: false, olderFrom: 'fy-mid', earlierNotReadable: FORK_SOURCES_UNREAD });
+      expect(await reader.loadEarlier()).toEqual({ messages: [], reachedStart: false, olderFrom: 'fy-mid', earlierNotReadable: FORK_SOURCES_UNREAD });
+      transcripts.set('fx-source', { rows: [...sourceRows, ...wroteLater], most: 8 });
+      expect(await reader.loadEarlier()).toEqual({ messages: [...sourceRows.slice(2, 10), midRows[0]], reachedStart: false, olderFrom: 'fx-source' });
+      expect(await reader.loadEarlier()).toEqual({ messages: sourceRows.slice(0, 2), reachedStart: true });
+      // The rows, in the order, of a reader whose sources could be read all along.
+      const fine = readerOf('fy-leaf', midOwn, 'fy-mid');
+      await fine.loadEarlier();
+      await fine.loadEarlier();
+      expect(reader.ids()).toEqual(fine.ids());
+      expect(reader.ids()).toEqual([...sourceRows.slice(0, 10), ...midRows].map((m) => m.msgId));
     });
   });
 });

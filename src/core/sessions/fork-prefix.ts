@@ -245,9 +245,9 @@ const sourcesUnread = new Map<string, { words: string; toldAt: number }>()
  * already told. The words are the storage's own sentence (stored-history-words.ts), else the
  * host's (`away`: "Reconnecting to <host>"), else FORK_SOURCES_UNREAD: never the error's own
  * text, which can be a whole ssh command.
- * The page that shows the fork asks again every few seconds while this lasts
- * (web/src/hooks/useSessionHistory.ts), so the route that logs the failure tells it once and
- * writes its repeats below warn, as the logger does for the outages it knows
+ * The page that shows the fork asks again every few seconds while this lasts, and its older page
+ * at every "Load earlier" (web/src/hooks/useSessionHistory.ts), so the route that logs the failure
+ * tells it once and writes its repeats below warn, as the logger does for the outages it knows
  * (logging/outage-repeat.ts): the same words for the same fork, until a read of its sources works
  * (readForkPrefix) or the logger's window is over.
  */
@@ -265,12 +265,12 @@ export function forkSourcesUnread(sessionId: string, err: unknown, away?: string
   return { reason, repeated }
 }
 
-/** Whether two runs of rows hold a row with the same id. */
-function sharesRow(a: readonly SessionHistoryMessage[], b: readonly SessionHistoryMessage[]): boolean {
-  if (a.length === 0 || b.length === 0) return false
+/** Where the last row of `a` that `b` holds too (by its id) stands in `a`; -1 when the two share no row. */
+function lastShared(a: readonly SessionHistoryMessage[], b: readonly SessionHistoryMessage[]): number {
   const ids = new Set<string>()
-  for (const m of b) if (m.msgId !== undefined) ids.add(m.msgId)
-  return a.some((m) => m.msgId !== undefined && ids.has(m.msgId))
+  if (a.length > 0) for (const m of b) if (m.msgId !== undefined) ids.add(m.msgId)
+  for (let i = a.length - 1; ids.size > 0 && i >= 0; i--) if (a[i]!.msgId !== undefined && ids.has(a[i]!.msgId!)) return i
+  return -1
 }
 
 /**
@@ -301,7 +301,7 @@ async function sourcesAtForkPoint(fetched: SourceRead[], at: ForkReadAt, shownBy
   for (let i = fetched.length - 1; i >= 0; i--) {
     const source = fetched[i]!
     if (source.windowed && await onlyInRemoteStorage(source.place)) return { from: 0 }
-    if (source.windowed && !sharesRow(source.messages, below.rows)) {
+    if (source.windowed && lastShared(source.messages, below.rows) < 0) {
       const part = await sourcePartAt(source.place, forkReadPoints(below.rows, below), below.rows, shownBy)
       if (!part) return { from: 0 }
       source.messages = part.rows
@@ -342,8 +342,8 @@ const SOURCE_PARTS_IDLE_MS = 30 * 60_000
  * The parts read at a fork point, as read, by the session that shows them, the transcript read and
  * the points. A fork's sources are joined again at every turn's end (the history route's delta),
  * and a part is the same each time: a transcript only grows at its end, and the part ends at a
- * fixed time. So it crosses to its host once, not at every turn.
- * Bounded: at most SOURCE_PARTS_MAX parts, each its newest SOURCE_PART_ROWS rows within
+ * fixed time or at the last row the fork copied. So it crosses to its host once, not at every turn.
+ * Bounded: at most SOURCE_PARTS_MAX parts, each at most SOURCE_PART_ROWS rows within
  * SOURCE_PART_CHARS characters (about 2 MB a part, 16 MB in all), and a part nobody read for
  * SOURCE_PARTS_IDLE_MS goes. One that is gone, or too large to keep, costs its read again.
  */
@@ -362,8 +362,8 @@ export function _resetSourcePartsForTests(): void {
 
 /**
  * `place`'s transcript up to the first of `points` whose rows the session below (`below`) shares
- * one with, else up to the last: its newest rows, as the session that shows them draws them. Null
- * when it cannot be read so at all; a read that fails throws (and is not kept: the next one asks again).
+ * one with, else up to the last: a page's worth there, as the session that shows them draws them.
+ * Null when it cannot be read so at all; a read that fails throws (and is not kept: the next asks again).
  */
 async function sourcePartAt(place: SessionRecord, points: readonly string[], below: readonly SessionHistoryMessage[], shownBy: ShownBy): Promise<SourcePart | null> {
   if (points.length === 0) return null
@@ -377,28 +377,28 @@ async function sourcePartAt(place: SessionRecord, points: readonly string[], bel
 /** That part as read from the transcript's host, kept under `key` when it is small enough. */
 async function readSourcePart(place: SessionRecord, points: readonly string[], below: readonly SessionHistoryMessage[], key: string): Promise<SourcePart | null> {
   const { readSessionHistoryBefore } = await import('../session-history-pages.js')
-  const want = {
-    minMessages: SOURCE_PART_ROWS, minText: 0, maxWindows: SOURCE_PART_WINDOWS,
-    isText: (m: SessionHistoryMessage) => m.text.trim() !== '',
-  }
+  const want = { minMessages: SOURCE_PART_ROWS, minText: 0, maxWindows: SOURCE_PART_WINDOWS, isText: (m: SessionHistoryMessage) => m.text.trim() !== '' }
   let page: Awaited<ReturnType<typeof readSessionHistoryBefore>> = null
   for (const point of points) {
     page = await readSessionHistoryBefore(place.claudeSessionId, place.cwd, place.host, point, want)
     // Not readable in windows (it went back in place, a journal), or nothing read though rows are left.
     if (!page || (page.messages.length === 0 && !page.reachedStart)) return null
-    if (sharesRow(page.messages, below)) break
+    if (lastShared(page.messages, below) >= 0) break
   }
   const rows = page!.messages
-  // Its newest rows: they hold what the session below copied last, and the rest is a page away.
+  // The part ends at the last row the session below copied and is counted back from there: what its source
+  // holds after that row is not its own (fork-join.ts rule 2). 2026-12-24: counted from the page's end, the
+  // part of a rewind's copy cut far back held no row of the copy, which said its earlier part was in its source.
+  const end = lastShared(rows, below) + 1 || rows.length // no row shared: the page's end
   let chars = 0
-  let from = rows.length
-  while (from > 0 && rows.length - from < SOURCE_PART_ROWS) {
+  let from = end
+  while (from > 0 && end - from < SOURCE_PART_ROWS) {
     const more = stringCharsOf(rows[from - 1])
-    if (from < rows.length && chars + more > SOURCE_PART_CHARS) break
+    if (from < end && chars + more > SOURCE_PART_CHARS) break
     chars += more
     from--
   }
-  const part: SourcePart = { rows: from > 0 ? rows.slice(from) : rows, reachedStart: page!.reachedStart && from === 0 }
+  const part: SourcePart = { rows: rows.slice(from, end), reachedStart: page!.reachedStart && from === 0 }
   if (chars <= SOURCE_PART_CHARS) {
     sourceParts.set(key, part, chars)
     sourceParts.fit(SOURCE_PARTS_MAX * SOURCE_PART_CHARS)

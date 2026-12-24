@@ -119,14 +119,18 @@ const root = (sid: string) => { records.set(sid, { claudeSessionId: sid, cwd: '/
 const fork = (sid: string, from: string, extra: Record<string, unknown> = {}) => {
   records.set(sid, { claudeSessionId: sid, forkedFromSessionId: from, cwd: '/work/a', ...extra })
 }
-/** A rewind's copy, as session-rewind.ts records it: the line its CLI resumes at and the last row it keeps. */
-function rewindCopy(sid: string, from: string, backTo?: string): void {
+/**
+ * A rewind's copy, as session-rewind.ts records it: the line its CLI resumes at and the last row it keeps.
+ * Answers where the message it went back to stands among its source's lines: its copy ends before it.
+ */
+function rewindCopy(sid: string, from: string, backTo?: string): number {
   const lines = own(from)!
   const rows = rowsOf(lines)
   const asks = rows.filter((r) => r.role === 'user')
   const target = backTo ? asks.find((r) => r.text === backTo)! : asks.at(-1)!
   const at = lines.findIndex((l) => l.uuid === target.msgId)
   fork(sid, from, { rewoundAtMessageUuid: lines[at - 1]!.uuid, rewoundAtRowId: lastRowKeptByRewind(rows, target) })
+  return at
 }
 
 /** What the session's panel is given: its own rows under what it inherits (the join every history read makes). */
@@ -365,10 +369,12 @@ const texts = (rows: ReadonlyArray<{ text: string }>): string[] => rows.map((r) 
  * the source's lines from `copyFrom` on, ids kept), then that message's turn. The copy is long
  * enough that the parser reads the queued line as a row of its own, as in a real fork.
  * `queued: false`: a fork whose first message was not queued above its copy.
+ * `backTo`: a rewind's copy that went back to that message of its source: its copy ends at the line before it.
  */
-async function forkAfterCompaction(sid: string, from: string, copyFrom: number, ask: string, o: { queued?: boolean } = {}): Promise<void> {
-  fork(sid, from)
-  const copy = own(from)!.slice(copyFrom).map((l) => ({ ...l, sessionId: sid }))
+async function forkAfterCompaction(sid: string, from: string, copyFrom: number, ask: string, o: { queued?: boolean; backTo?: string } = {}): Promise<void> {
+  let upTo: number | undefined
+  if (o.backTo) upTo = rewindCopy(sid, from, o.backTo); else fork(sid, from)
+  const copy = own(from)!.slice(copyFrom, upTo).map((l) => ({ ...l, sessionId: sid }))
   const above: Array<Record<string, unknown>> = []
   if (o.queued !== false) {
     seq++
@@ -503,6 +509,33 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
     expect(at.prefix).toMatchObject({ windowed: true, older: { sid: 'pa' } })
     expect(texts(at.messages)).toEqual([...span('pa', 61, 260), 'pb one', 're: pb one'])
     expect(at.forkBoundaryIndex).toBe(400)
+  })
+
+  it('a part ends at the last row the fork copied, however much its source wrote after that row before the fork was made (a rewind\'s copy cut far back)', async () => {
+    await longRoot('ea', 450)
+    // The copy went back to the source's 231st turn long after the source ran it. It holds turns 201 to
+    // 230 (the source was compacted before them), and 440 rows of the source stand after its last row.
+    await forkAfterCompaction('eb', 'ea', 400, 'eb one', { backTo: 'ea 231' })
+    await turns('ea', 'ea later one', 'ea later two')
+    windows.set('ea', 4)
+    const mine = rowsOf(own('eb')!)
+    expect(texts(mine)).toEqual(['eb one', ...span('ea', 201, 230), 'eb one', 're: eb one'])
+    const at = await answeredAtForkPoint('eb')
+    // One read, up to when the copy was made: all 900 rows the source held then.
+    expect(partReads).toEqual([{ sid: 'ea', before: mine[0]!.timestamp }])
+    // A page's worth counted back from the last row copied, and nothing the rewind took back.
+    // 2026-12-24: the part was the read's newest 400 rows (turns 251 to 450), none of them the copy's:
+    // the join found nothing shared and the copy said its earlier part was in its source.
+    expect(texts(at.prefix.messages)).toEqual(span('ea', 31, 230))
+    expect(at.prefix).toMatchObject({ windowed: true, older: { sid: 'ea' } })
+    expect(texts(at.messages)).toEqual([...span('ea', 31, 230), 'eb one', 're: eb one'])
+    expect(at.forkBoundaryIndex).toBe(400)
+    expect(at.earlierInSource).toBeUndefined()
+    // Kept as read: the same rows at the fork's next turn, with no second read of the source.
+    await turn('eb', 'eb two')
+    const next = await answeredAtForkPoint('eb')
+    expect(partReads.length).toBe(1)
+    expect(texts(next.messages)).toEqual([...texts(at.messages), 'eb two', 're: eb two'])
   })
 
   it('a part too large to keep is used and not kept', async () => {

@@ -1950,6 +1950,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         })
         let forkBoundary: number | undefined
         let earlierInSource: boolean | undefined
+        // Why, in words for the reader, when the page reached a transcript's start and that transcript's
+        // own sources could not be read now (the full answer's `earlierNotReadable`).
+        let earlierNotReadable: string | undefined
         // The transcript that holds what is above the page's first row, when it is not this session's own:
         // the source paged, until its start is reached; then the source of that one, when it has more.
         let olderFrom = !self && !page.reachedStart ? paged.claudeSessionId : undefined
@@ -1982,18 +1985,36 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
               logOlderPage('loading', own)
               return
             }
-            log.web.warn('older page: fork ancestors unreadable, serving the fork alone', {
-              sessionId, error: err instanceof Error ? err.message : String(err),
+            // The sources of the transcript paged could not be read NOW (a host away, a storage that does
+            // not answer, a read at the fork point that failed). Told once at its level and its repeats at
+            // info, as the full read tells it: a reader that asks again is no new failure.
+            const away = await hostAwayAnswer(err, record.host)
+            const unread = (await import('../../core/sessions/fork-prefix.js')).forkSourcesUnread(paged.claudeSessionId, err, away?.message)
+            log.web[unread.repeated ? 'info' : hostReadFailureLevel(away ?? err)]('older page: fork ancestors unreadable, serving the page without them', {
+              sessionId, ...(self ? {} : { from: paged.claudeSessionId }), error: err instanceof Error ? err.message : String(err),
             })
+            // A reader that pages on into a source (it names `from`) is never told that this is the start
+            // of everything. 2026-12-24: it was, so its "Load earlier" went for good and what the fork
+            // inherited never came, also after its source could be read again. It gets the page's rows from
+            // where the copy begins, and asks again above them: of the same source when it was reading one.
+            // The lines queued above the copy come with that next page, which then joins the sources read
+            // where the copy begins (fork-join.ts fromCopyStart). A reader that names none keeps its answer.
+            if (from !== undefined) {
+              earlierNotReadable = unread.reason
+              rows = (await import('../../core/sessions/fork-join.js')).fromCopyStart(rows, beforeRaw)
+              if (!self) olderFrom = paged.claudeSessionId
+            }
           }
         }
         // The join with a fork's ancestors marks the newest reply of the joined rows again: an older
         // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
         const { settledRows } = await import('../../core/history-parse.js')
-        // `reachedStart` is the start of everything: a source whose own source has more above it is not that.
-        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart && olderFrom === undefined,
+        // `reachedStart` is the start of everything: a source whose own source has more above it is not
+        // that, nor a transcript whose sources could not be read for a reader that pages on into them.
+        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart && olderFrom === undefined && earlierNotReadable === undefined,
           ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}), ...(earlierInSource !== undefined ? { earlierInSource } : {}),
           ...(page.windowStart ? { windowStart: page.windowStart } : {}), ...(olderFrom !== undefined ? { olderFrom } : {}),
+          ...(earlierNotReadable !== undefined ? { earlierNotReadable } : {}),
         })
         logOlderPage('page', own, { page, rows: rows.length, assemblyAt, images })
         // The read ahead and the kept probe are this session's own transcript's: a source's page starts neither.
@@ -2479,7 +2500,11 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           markHandledFailure(res).status(503).json({ error: forkLoadAway.message, code: HOST_RECONNECTING, ...loading })
           return
         }
-        res.status(503).json({ error: 'fork ancestor history unavailable (transient) — retry' })
+        // Any other cause: one fixed sentence for the reader, whose page puts a failed delta's text in its
+        // banner (2026-12-24: it read "fork ancestor history unavailable (transient)", a programmer's
+        // words). Not the storage's own sentence, which that page shows at once: the full read it makes
+        // next names the cause above the rows, so the banner would flash it at every turn's end.
+        res.status(503).json({ error: (await import('../../core/sessions/fork-prefix.js')).FORK_SOURCES_UNREAD })
         return
       }
       if (engineCaps(record?.engine).historySource !== 'acp-journal') {

@@ -47,7 +47,7 @@ import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../sr
 import { FORK_SOURCES_UNREAD, forkSourcesUnread, _resetSourcePartsForTests } from '../../../src/core/sessions/fork-prefix.js';
 import { HISTORY_STORAGE_NO_ANSWER, HISTORY_STORAGE_SIGNED_OUT, HISTORY_STORAGE_UNREADABLE } from '../../../src/core/history-remote/stored-history-words.js';
 import { REMOTE_CREDENTIALS_FAILED } from '../../../src/core/history-remote/credential-failure.js';
-import { HostReconnectingError } from '../../../src/core/hosts/remote-read-bound.js';
+import { HOST_RECONNECTING, HostReconnectingError } from '../../../src/core/hosts/remote-read-bound.js';
 import { OUTAGE_REPEAT_WINDOW_MS } from '../../../src/logging/outage-repeat.js';
 import { log } from '../../../src/logging/index.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
@@ -121,6 +121,24 @@ describe('a fork whose sources could not be read just now', () => {
     expect(ids(old)).toEqual(['f10', 'f11']);
     expect(old.body).toMatchObject({ total: 2, cursor: 2, earlierNotReadable: FORK_SOURCES_UNREAD });
     expect((await history({ since: 2, anchorMsgId: 'f11', anchorTail: 0, ...pagesOn })).status).toBe(503);
+  });
+
+  it('a turn\'s delta while it lasts answers 503 in one fixed sentence for the reader, whatever the cause; a host that is away answers for itself', async () => {
+    // 2026-12-24: the text was a programmer's ("fork ancestor history unavailable (transient)"), and the
+    // page puts a failed delta's text in its banner. Not the storage's own sentence either: the page
+    // shows that one at once, and the full read it makes next names the cause above the rows.
+    const delta = () => history({ since: 2, anchorMsgId: 'f11', anchorTail: 0, ...pagesOn });
+    for (const [what, failure, words] of FAILURES) {
+      if (words === 'Reconnecting to Devbox') continue;
+      own.set('fu-source', failure());
+      const res = await delta();
+      expect(res.status, what).toBe(503);
+      expect(res.body, what).toEqual({ error: FORK_SOURCES_UNREAD });
+    }
+    own.set('fu-source', new HostReconnectingError('devbox', 'Devbox'));
+    const away = await delta();
+    expect(away.status).toBe(503);
+    expect(away.body).toMatchObject({ error: 'Reconnecting to Devbox', code: HOST_RECONNECTING });
   });
 
   it('readable again: the next read brings what the fork inherited, and the word is gone', async () => {
