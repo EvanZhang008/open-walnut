@@ -358,6 +358,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
   'src/core/org/one-record-look-run.ts': 'the one look at the threads in flight (counts only), checked before each node and before its one write',
+  'src/core/org/thread-one-shape-run.ts': 'the change of every thread to today\'s shape, asked for by hand, writes one node after another: asked before each node, and the next run goes on from there',
   'src/core/org/thread-benchmark.ts': 'a Threads benchmark pass in flight (counts only, no model), checked before each node and before its one write of rows; a run-now checks before it counts and before it writes; its clock itself is stopped by stopServer',
   'src/web/routes/org-threads-sweep-v1.ts': 'the sweep\'s "Acknowledge all before" in flight writes one node after another (read marks only): asked before each node\'s write, and the answer says what is left',
   'src/core/org/thread-compact-run.ts': 'a compact of a node\'s threads in flight (one model read a thread): asked after each read, before that thread\'s record is written',

@@ -28,7 +28,7 @@ const SYNC = path.join('src', 'core', 'org', 'threads-sync.ts')
  * threads-sync.ts's exported database functions that only read. Every other `db*` export is a write.
  * dbPrefetchFileChecks only sends a read's file stats ahead (read-scope.ts); a change it finds is read in by dbReadThreads.
  */
-const DB_READS = ['dbReadThreads', 'dbThreadNodes', 'dbThreadsVersion', 'dbPrefetchFileChecks']
+const DB_READS = ['dbStoredNode', 'dbReadThreads', 'dbThreadNodes', 'dbThreadsVersion', 'dbPrefetchFileChecks']
 const dbWrites = (sync: string): string[] =>
   [...sync.matchAll(/export (?:async )?function (db\w+)\(/g)].map((m) => m[1]).filter((n) => !DB_READS.includes(n))
 
@@ -56,7 +56,9 @@ describe('every threads write reaches the search index', () => {
       const callers = sources('src').filter((p) => p !== SYNC && new RegExp(`\\b${name}\\(`).test(read(p)))
       expect(callers, name).toEqual([STORE])
     }
-    expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(1)
+    // mutateThreads, and rewriteThreads (the one change of the whole store): both tell every listener of a write.
+    expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(2)
+    expect(read(STORE).match(/\n  (?:if \(.*\) )?noteThreadsWritten\(taskId\);/g)?.length).toBe(2)
   })
 
   it('a database write outside the funnel runs beside a funnel write of the same node', () => {
@@ -68,7 +70,7 @@ describe('every threads write reaches the search index', () => {
       for (const at of [...store.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map((m) => m.index!)) {
         const fnStart = store.lastIndexOf('\nexport async function ', at)
         const fnEnd = store.indexOf('\nexport ', at)
-        expect(store.slice(fnStart, fnEnd), name).toMatch(/\bmutateThreads\(taskId,/)
+        expect(store.slice(fnStart, fnEnd), name).toMatch(name === 'dbRewriteNode' ? /\bnoteThreadsWritten\(taskId\)/ : /\bmutateThreads\(taskId,/)
       }
     }
   })

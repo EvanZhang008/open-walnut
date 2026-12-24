@@ -59,6 +59,10 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/one-record-look-run.ts': 1,
   'core/org/reflection/state.ts': 2,
   'core/org/thread-numbers.ts': 1,
+  // The copies of a node kept before the one change of the store, and what was done to each node: read by that run alone.
+  'core/org/thread-one-shape-run.ts': 4,
+  // A node as its file holds it, for that same run (storedThreads).
+  'core/org/threads-store.ts': 1,
   'core/plugin-sources.ts': 1,
   'core/plugins/boot-sentinel.ts': 1,
   'core/plugins/plugin-storage.ts': 4,

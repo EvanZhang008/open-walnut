@@ -26,6 +26,11 @@ function sources(dir: string): string[] {
 }
 
 describe('the requests layer sits in the one threads write', () => {
+  it('the write beside it has one caller, the change of the whole store asked for by hand', () => {
+    const callers = sources('src').filter((p) => /\b(rewriteThreads|dbRewriteNode)\(/.test(read(p))).sort()
+    expect(callers).toEqual(['threads-store.ts', 'threads-sync.ts', 'thread-one-shape-run.ts'].map((f) => path.join('src', 'core', 'org', f)).sort())
+  })
+
   it('the database write is called only by the funnel', () => {
     const callers = sources('src').filter((p) => p !== path.join('src', 'core', 'org', 'threads-sync.ts') && /\bdbMutateThreads\(/.test(read(p)))
     expect(callers).toEqual([path.join('src', 'core', 'org', 'threads-store.ts')])
@@ -33,7 +38,8 @@ describe('the requests layer sits in the one threads write', () => {
 
   it('the funnel writes the JSON file once and runs the layer on what the write left', () => {
     const store = read('src/core/org/threads-store.ts')
-    expect(store.match(/\bupdateJsonFile</g)?.length).toBe(1)
+    // The second is the one change of the whole store to today's shape (rewriteThreads), which files and numbers nothing.
+    expect(store.match(/\bupdateJsonFile</g)?.length).toBe(2)
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     expect(fn).toMatch(/withRequests\(read, made,/)
     expect(fn).toMatch(/dbMutateThreads\(taskId, step,/)

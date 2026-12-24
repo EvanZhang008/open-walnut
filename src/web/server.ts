@@ -3726,6 +3726,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-benchmark-v1.js')).threadBenchmarkV1Router)
   // What one stored record per message would do to his threads, in counts (core/org/one-record-look.ts).
   app.use('/api/v1', (await import('./routes/thread-one-record-v1.js')).threadOneRecordV1Router)
+  app.use('/api/v1', (await import('./routes/thread-one-shape-v1.js')).threadOneShapeV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
   app.use('/api/v1', (await import('./routes/thread-unfinished-v1.js')).threadUnfinishedV1Router)

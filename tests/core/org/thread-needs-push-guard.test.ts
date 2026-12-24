@@ -138,9 +138,11 @@ describe('what the phone gets', () => {
 
 describe('no write of a threads file goes around the push', () => {
   const src = fs.readFileSync(path.resolve('src/core/org/threads-store.ts'), 'utf8')
-  it('threads-store.ts writes the file in mutateThreads alone, and mutateThreads hands every move into needs on', () => {
+  it('threads-store.ts writes the file in mutateThreads, and mutateThreads hands every move into needs on; the change of the whole store beside it moves no state', () => {
     const writes = [...src.matchAll(/\b(?:updateJsonFile|writeJsonFile|writeFile|writeFileSync|rename)\s*[<(]/g)]
-    expect(writes).toHaveLength(1)
+    expect(writes).toHaveLength(2)
+    const rewrite = src.slice(src.indexOf('export async function rewriteThreads'), src.indexOf('async function mutateThreads'))
+    expect(rewrite.match(/\bupdateJsonFile</g)).toHaveLength(1)
     const body = src.slice(src.indexOf('async function mutateThreads'), src.indexOf('export async function markNeedsBuzzed'))
     expect(body).toContain('updateJsonFile')
     expect(body).toContain('enteredNeeds(cur, res.file)')

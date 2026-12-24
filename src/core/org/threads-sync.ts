@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
@@ -1155,6 +1155,36 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
     keepCache(node, stored.file, stored.file.threads.map((_, i) => i), stored.texts)
     changed(node)
     // No wait between writes (stopping, or a test's setting): the call returns once its file holds it.
+    if (exportEveryMs() === 0) await exportWaiting(node)
+  }
+  return true
+}
+
+/** A node as the database holds it, every closed thread too, and the same threads as a write reads them. Its file is taken in first when it changed. */
+export async function dbStoredNode(node: string): Promise<{ stored: unknown; file: ThreadsFile }> {
+  await syncFromJson(node)
+  return { stored: storedNode(node), file: loadNode(node, { all: true }).file }
+}
+
+/**
+ * A node's threads stored anew as `next` gives them, every closed one too, judged row by row against what is stored:
+ * for a change of the whole store that no reader's rule may touch (threads-store.ts rewriteThreads). `next` gets the
+ * node as stored, under the database's write lock; null writes nothing. false: the experiment went off before.
+ */
+export async function dbRewriteNode(node: string, next: (stored: unknown, file: ThreadsFile) => ThreadsFile | null, stillOn: () => boolean): Promise<boolean> {
+  const boot = bootReadOf(node)
+  if (boot) await boot
+  await syncFromJson(node)
+  if (!stillOn()) return false
+  const wrote = threadsDb().transaction(() => {
+    const snap = loadNode(node, { all: true })
+    const made = next(storedNode(node), snap.file)
+    return !!made && writeNode(node, snap, made, new Set())
+  })()
+  if (wrote) {
+    noteThreadsWrite()
+    dropCache(node)
+    changed(node)
     if (exportEveryMs() === 0) await exportWaiting(node)
   }
   return true

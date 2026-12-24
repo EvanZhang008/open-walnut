@@ -1,0 +1,68 @@
+/**
+ * Older threads brought to today's shape on a real server (src/web/routes/thread-one-shape-v1.ts): the numbers, the
+ * refusal of a write nobody counted, the write, the last report on GET, and the way back, with no word of a thread in
+ * any answer. The thread's words and its place in the lists stay. Mocked: constants.
+ */
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-one-shape-e2e'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask } from '../../src/core/task-manager.js'
+import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
+import { fileThreadMessage, setThreadAnswers } from '../../src/core/org/threads-store.js'
+
+let server: Server
+let root = ''
+let task = ''
+const SHAPE = '/api/v1/org/threads-one-shape'
+const call = async (method: string, to: string, body?: unknown) => {
+  const res = await fetch(`${root}${to}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const text = await res.text()
+  return { status: res.status, text, body: JSON.parse(text) as Record<string, any> }
+}
+const thread = async (id: string) => (await call('GET', `/api/v1/tasks/${task}/threads`)).body.threads.find((t: { id: string }) => t.id === id)
+
+beforeAll(async () => {
+  server = await startServer({ port: 0, dev: true })
+  root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  // Two tasks: a project of one has no lead of its own, and only a lead keeps threads.
+  for (const title of ['Look after the orchard', 'Mend the ladder']) await addTask({ title, source: 'local', project: 'Orchard' })
+  task = (await call('POST', '/api/v1/org/contact', { to: 'Orchard' })).body.task.id
+}, 120_000)
+afterAll(async () => { await stopServer() })
+
+it('counts, writes only what was counted, and takes it back', async () => {
+  const opened = await call('POST', `/api/v1/tasks/${task}/threads/open`, { title: 'Pruning the pears', text: 'The pears are bare now and can be pruned.', from: 'node', state: 'answered' })
+  expect(opened.status, opened.text).toBeLessThan(300)
+  const id = opened.body.thread.id as string
+  const { message } = await fileThreadMessage(task, { text: 'Are the plums next?', via: 'chat', at: new Date().toISOString(), threadId: id })
+  await setThreadAnswers(task, new Map([[message.id, { text: 'Fetching the ladder.', at: new Date().toISOString(), interim: true }]]))
+  await call('PATCH', `/api/v1/tasks/${task}/threads/${id}`, { state: 'answered' })
+  const words = async () => { const t = await thread(id); return JSON.stringify([t.state, t.title, t.messages.map((m: any) => [m.text, (m.replies ?? []).map((r: any) => r.text)])]) }
+  const before = await words()
+
+  expect((await call('POST', SHAPE, { dry: true })).status).toBe(400)
+  const refused = await call('POST', SHAPE, {})
+  expect([refused.status, refused.body.error.code]).toEqual([409, 'dry_run_first'])
+  const dry = await call('POST', SHAPE, { dry_run: true })
+  expect(dry.status, dry.text).toBe(200)
+  expect(dry.body).toMatchObject({ dry_run: true, nodes: { refused: 0, written: 0 }, not_adding_up: { count: 0 } })
+  const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at })
+  expect(wrote.status, wrote.text).toBe(200)
+  expect(wrote.body).toMatchObject({ dry_run: false, before: dry.body.before, after: dry.body.after, not_adding_up: { count: 0 } })
+  expect((await call('GET', SHAPE)).body).toEqual({ running: false, report: wrote.body })
+  expect(JSON.parse(await fsp.readFile(path.join(WALNUT_HOME, BEFORE_DIR, `${task}.json`), 'utf8')).threads.map((t: { id: string }) => t.id)).toContain(id)
+  expect(await words()).toBe(before)
+
+  const back = await call('POST', SHAPE, { restore: 'all' })
+  expect(back.status, back.text).toBe(200)
+  expect(back.body.after).toEqual({ ...dry.body.before, working: 0 })
+  expect(await words()).toBe(before)
+  for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
+})

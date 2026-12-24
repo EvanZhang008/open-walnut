@@ -305,6 +305,15 @@ export function loadNode(node: string, opts: { all?: boolean; rows?: NodeRows } 
   return { file: { version: 1, taskId: node, threads }, rows }
 }
 
+/**
+ * A node as its rows hold it, in the files' format and through no reader but the one that puts a shared answer back
+ * under its messages: what a copy kept before a change of every thread must be (thread-one-shape-run.ts).
+ */
+export function storedNode(node: string): { version: 1; taskId: string; threads: unknown[] } {
+  const { heads, byThread } = readNodeRows(node, keepFrom(true))
+  return { version: 1, taskId: node, threads: heads.map((r) => ({ ...JSON.parse(r.body) as object, messages: expandAnswerRefs((byThread.get(r.id) ?? []).map((t) => JSON.parse(t) as ThreadMessage)) })) }
+}
+
 /** Everything a node holds, closed threads past their week included: what the import compares with its file. */
 export function readNodeForCheck(node: string): ThreadsFile {
   return loadNode(node, { all: true }).file
