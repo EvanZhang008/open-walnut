@@ -125,6 +125,18 @@ describe('Walnut writes thread descriptions again', () => {
     expect((await run({ again: AT, dry: true })).json).toMatchObject({ written: 0, skipped: { done: 4 } })
     expect((await run({ again: new Date().toISOString(), dry: true })).json.written).toBe(4)
     expect((await api('POST', '/api/v1/org/organize/describe', { node: lead, model: 'no-such-model' })).status).toBe(400)
+    // A run writes unless told not to: a dry it cannot read, or a misspelt one, starts nothing.
+    for (const bad of [{ dry: 'true' }, { dry: 1 }, { dryrun: true }]) expect((await api('POST', '/api/v1/org/organize/describe', { node: lead, ...bad })).status).toBe(400)
+  })
+
+  it('a description he made his while the model read is left', async () => {
+    setAuditReadOverride('describe', async () => {
+      await store.writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === POND ? { ...t, descriptionBy: 'human' as const } : t)) }, out: null, changed: { kind: 'swept' as const } }))
+      return '{"description":"late"}'
+    })
+    expect((await run({ ids: [POND] })).json.changed).toEqual([POND])
+    await store.writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => { if (t.id !== POND) return t; const { descriptionBy: _b, ...rest } = t; return rest as OrgThread }) }, out: null, changed: { kind: 'swept' as const } }))
+    expect((await stored(POND)).description).toBe('Keep the pond from leaking.')
   })
 
   it('the model reads who keeps the thread and that he wrote nothing in it', async () => {

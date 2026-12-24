@@ -96,7 +96,7 @@ const logger = async () => (await import('../logging/index.js')).log;
 
 export async function callFastModel(c: FastModelCall): Promise<{ text: string; ms: number }> {
   const [{ ambientTestRun }, cheap] = await Promise.all([import('./test-run.js'), import('./cheap-model.js')]);
-  const { backgroundAiDisabled, fastModelFor, fastCallBudgetMs, fastCallText, fastCallRoute, directRouteBroken, noteDirectRouteFailed, noteDirectRouteTimedOut, noteDirectRouteAnswered, FastCallTimeoutError } = cheap;
+  const { backgroundAiDisabled, fastModelFor, fastCallBudgetMs, fastCallText, fastCallRoute, directFastRoute, fastModelRidesCli, directRouteBroken, noteDirectRouteFailed, noteDirectRouteTimedOut, noteDirectRouteAnswered, FastCallTimeoutError } = cheap;
   if (ambientTestRun() || backgroundAiDisabled()) throw new Error('the fast model is not available here');
   const [{ sendMessage }, { getConfig }] = await Promise.all([import('../model/model.js'), import('./config-manager.js')]);
   const config = await getConfig();
@@ -131,8 +131,15 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       return text;
     } finally { clearTimeout(timer); }
   };
-  const fast = fastCallRoute(config);
-  const direct = fast && c.model ? (MODEL_CATALOG[fast.provider]?.some((m) => m.id === c.model) ? { provider: fast.provider, model: c.model } : undefined) : fast;
+  if (c.model) {
+    // A model someone chose is the one that answers, or none does: the CLI would answer with its own
+    // default. What this call meets says nothing about the fast model's route, so nothing is noted on it.
+    if (!fastModelRidesCli(config)) return { text: await attempt(budget), ms: Date.now() - started };
+    const route = directFastRoute(config);
+    if (!route || !MODEL_CATALOG[route.provider]?.some((m) => m.id === c.model)) throw new Error(`no route here serves the model ${c.model}`);
+    return { text: await attempt(Math.min(budget, fastCallBudgetMs(config, c.directMs, route.provider)), { provider: route.provider, model: c.model }), ms: Date.now() - started };
+  }
+  const direct = fastCallRoute(config);
   if (!direct) return { text: await attempt(budget), ms: Date.now() - started };
   const directMs = Math.min(budget, fastCallBudgetMs(config, c.directMs, direct.provider));
   try {

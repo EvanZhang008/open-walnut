@@ -165,8 +165,14 @@ const isoOf = (raw: unknown, field: string): string | undefined => {
   return raw
 }
 
+const DESCRIBE_FIELDS = ['node', 'all', 'ids', 'leave', 'before', 'again', 'limit', 'dry', 'prompt', 'model']
+
 orgOrganizeV1Router.post('/org/organize/describe', route(async (req, res) => {
   const b = body(req)
+  // A run writes unless told not to, so a word it does not know, or a dry that is no boolean, starts none.
+  const unknown = Object.keys(b).filter((k) => !DESCRIBE_FIELDS.includes(k))
+  if (unknown.length) throw new RouteError(400, 'bad_request', `No such field: ${unknown.join(', ')}. One of ${DESCRIBE_FIELDS.join(', ')}.`)
+  for (const k of ['all', 'dry']) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw new RouteError(400, 'bad_request', `${k} must be true or false`)
   const task = b.all === true ? null : await nodeOf(req, b.node)
   await ready()
   const [ids, leave, before, again] = [idsOf(b.ids, 'ids'), idsOf(b.leave, 'leave'), isoOf(b.before, 'before'), isoOf(b.again, 'again')]

@@ -275,3 +275,29 @@ describe('setups with no direct route are unchanged', () => {
     expect(providerOf(1)).toBeUndefined();
   });
 });
+
+describe('a read on a model someone chose', () => {
+  const CHOSEN = 'global.anthropic.claude-opus-5-6';
+  const chosen = () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 20_000, model: CHOSEN });
+
+  it('rides the direct route with that model', async () => {
+    sendMessageMock.mockResolvedValue(text('ok'));
+    expect((await chosen()).text).toBe('ok');
+    expect((sendMessageMock.mock.calls[0]![0] as { config: object }).config).toMatchObject({ provider: 'bedrock', model: CHOSEN });
+  });
+
+  it('never goes on through the CLI, which would answer with its own default model, and leaves the fast route standing', async () => {
+    sendMessageMock.mockResolvedValue(timedOut);
+    for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP + 1; i++) await expect(chosen()).rejects.toThrow();
+    sendMessageMock.mockRejectedValue(Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' }));
+    await expect(chosen()).rejects.toThrow();
+    expect(sendMessageMock).toHaveBeenCalledTimes(DIRECT_TIMEOUTS_TO_SKIP + 2);
+    expect(routeOn()).toBe(true);
+  });
+
+  it('with no route that serves it, says so and asks nobody', async () => {
+    config.providers = { claude_cli: {} };
+    await expect(chosen()).rejects.toThrow(/no route here serves/);
+    expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+});

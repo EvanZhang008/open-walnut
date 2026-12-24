@@ -17,6 +17,7 @@
  * A run goes on after the call that started it (startDescribe); the caller reads how far it is.
  */
 import { log } from '../../logging/index.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { withoutCredentials } from '../credential-text.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
@@ -173,8 +174,13 @@ async function aboutOf(taskId: string, t: OrgThread): Promise<DescribeAbout> {
   return { ...(task ? { task: task.title, ...(task.project ? { project: task.project } : {}) } : {}), handed: handed.flatMap((x) => (x ? [x.title] : [])) };
 }
 
-async function describeOne(taskId: string, t: OrgThread, o: DescribeOptions): Promise<DescribeRow | DescribeSkip> {
+async function describeOne(taskId: string, id: string, o: DescribeOptions): Promise<DescribeRow | DescribeSkip> {
   const { by } = o;
+  const { readThreads, writeThreadsFor } = await import('./threads-store.js');
+  // Read again when its turn comes: on a large node that is minutes after the list was made.
+  const t = (await readThreads(taskId)).threads.find((x) => x.id === id);
+  const why = t ? describeSkip(t, o) : 'changed';
+  if (!t || why) return why ?? 'changed';
   const input = describeInput(t, newMarker(), await aboutOf(taskId, t));
   if (!input) return 'nothing';
   // A card that waits on him keeps its title: other words there are read as another ask (ask-read-mark.ts).
@@ -188,11 +194,12 @@ async function describeOne(taskId: string, t: OrgThread, o: DescribeOptions): Pr
   said.description = finished(t, said.description);
   if (said.description.length > THREAD_DESCRIPTION_MAX) return 'no_answer';
   if (o.dry) return { thread: t.id, from: { title: t.title, ...(t.description ? { description: t.description } : {}) }, to: { title: said.title ?? t.title, description: said.description } };
+  // The server stopped or handed the home over while the model read.
+  if (homeWritesStopped()) return 'later';
   const at = new Date().toISOString();
-  const { writeThreadsFor } = await import('./threads-store.js');
   return writeThreadsFor<DescribeRow | DescribeSkip>(taskId, (cur) => {
     const now = cur.threads.find((x) => x.id === t.id);
-    if (!now || now.title !== t.title || now.description !== t.description || now.descriptionBy === 'human') return { file: cur, out: 'changed' };
+    if (!now || now.title !== t.title || now.description !== t.description || describeSkip(now, o) || (said.title && now.state === 'needs')) return { file: cur, out: 'changed' };
     // After an earlier run: what still stands as that run wrote it goes back to what stood before it, what a node wrote since to that.
     const prev = now.describeWas;
     const titleOurs = prev?.wrote.title !== undefined && prev.wrote.title === now.title;
@@ -227,7 +234,7 @@ export async function describeNode(taskId: string, o: DescribeOptions): Promise<
   for (const t of todo.splice(o.limit ?? todo.length)) out.skipped.push({ thread: t.id, why: 'later' });
   const lane = async (): Promise<void> => {
     for (let t = todo.shift(); t; t = todo.shift()) {
-      const r = await describeOne(taskId, t, o).catch((): DescribeSkip => 'no_answer');
+      const r = await describeOne(taskId, t.id, o).catch((): DescribeSkip => 'no_answer');
       if (typeof r === 'string') out.skipped.push({ thread: t.id, why: r }); else out.written.push(r);
     }
   };
@@ -243,6 +250,8 @@ export async function describeNode(taskId: string, o: DescribeOptions): Promise<
  */
 export interface DescribeJob {
   id: string; running: boolean; started_at: string; ended_at?: string; dry: boolean;
+  /** Nodes whose threads could not be read or written, with why; the run went on with the others. */
+  errors: string[];
   written: number; later: number; no_answer: string[]; changed: string[]; skipped: Partial<Record<DescribeSkip, number>>;
   /** What it wrote or would write: on named threads or a dry run, at most ROWS_MAX. */
   rows: DescribeRow[];
@@ -253,13 +262,19 @@ export const describeJob = (): DescribeJob | undefined => job;
 /** Start a run on `node`, or on every node that keeps threads (null). Null when one is running. */
 export function startDescribe(node: string | null, o: DescribeOptions): DescribeJob | null {
   if (job?.running) return null;
-  const mine: DescribeJob = { id: newMarker().slice(2, 14), running: true, started_at: new Date().toISOString(), dry: !!o.dry, written: 0, later: 0, no_answer: [], changed: [], skipped: {}, rows: [] };
+  const mine: DescribeJob = { id: newMarker().slice(2, 14), running: true, started_at: new Date().toISOString(), dry: !!o.dry, errors: [], written: 0, later: 0, no_answer: [], changed: [], skipped: {}, rows: [] };
   job = mine;
   const run = async (): Promise<void> => {
     const nodes = node ? [node] : await (await import('./threads-store.js')).listThreadNodes();
     const lane = async (): Promise<void> => {
       for (let n = nodes.shift(); n !== undefined; n = nodes.shift()) {
-        const r = await describeNode(n, o);
+        const r = await describeNode(n, o).catch((err: unknown) => {
+          const why = err instanceof Error ? err.message : String(err);
+          log.task.warn('thread describe: a node was left', { taskId: n, error: why });
+          mine.errors.push(`${n}: ${why}`);
+          return null;
+        });
+        if (!r) continue;
         mine.written += r.written.length;
         if (o.dry || o.ids) mine.rows.push(...r.written.slice(0, ROWS_MAX - mine.rows.length));
         for (const { thread, why } of r.skipped) {
@@ -271,7 +286,7 @@ export function startDescribe(node: string | null, o: DescribeOptions): Describe
     };
     await Promise.all(Array.from({ length: NODES_AT_ONCE }, lane));
   };
-  void run().catch((err: unknown) => log.task.warn('thread describe: the run ended early', { error: err instanceof Error ? err.message : String(err) }))
+  void run().catch((err: unknown) => { mine.errors.push(err instanceof Error ? err.message : String(err)); log.task.warn('thread describe: the run ended early', { error: mine.errors.at(-1) }); })
     .finally(() => { mine.running = false; mine.ended_at = new Date().toISOString(); });
   return mine;
 }
