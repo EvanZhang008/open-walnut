@@ -160,7 +160,17 @@ export interface ReflectionState {
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
   limitsToTell?: string[];
   /** Lines and sentences a rewrite by the node took out of its guidance, word for word (guidance-waiting.ts), until a line says them again. */
-  setAside?: Array<{ at: string; text: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean }>;
+  setAside?: Array<{ at: string; text: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean; /** Dropped by the reflection's own rewrite and not named to the node yet (guidance-own-loss.ts). */ untold?: true }>;
+  /** Old lines the reflection's own merges and compactions replaced, until what they lost is weighed (guidance-own-loss.ts). */
+  ownRewrote?: Array<{ at: string; text: string; /** The line that says it now, normalized. */ into?: string }>;
+  /** Passes in a row whose question on them had no readable answer. */
+  ownLossUnread?: number;
+  /** Rules its own rewrites dropped in the last OWN_DROPPED_KEPT_MS: one the lead puts back is not dropped again. */
+  ownDropped?: Array<{ at: string; text: string }>;
+  /** The local date the day records past the ones read every pass were last read for lessons that stand nowhere (guidance-merge.ts carryLost). */
+  lessonsSwept?: string;
+  /** Every lesson and line placed or deleted so far, by a short hash: the lists that name them keep only the newest. */
+  lessonsPlaced?: string[];
   /** Rules the node dropped on purpose, with its reason (guidance-dropped.ts): never put back, named or taught again. */
   droppedOnPurpose?: Array<{ at: string; /** The rules still dropped. */ text: string; why: string; /** The line as marked, once guidance.md says one of its rules again. */ line?: string }>;
   /** Facts told to him and taken back later, counted once a day (told-wrong.ts): `from`..`to` read, `unread` replies the calls did not reach, `cut` older ones no page held, `failed` a day not counted. */
@@ -225,6 +235,18 @@ export function dailyCallsMax(fromIso: string | undefined, nowMs: number): numbe
  * stretch waited, and on 12-23, one count for both, his own words passed the asks' limit and one ask was judged all day.
  */
 export const DAILY_ASKS_MAX = 32;
+/** From this local hour on, calls the asks have not used and no waiting ask needs go to his own words (spareAskCalls). */
+export const ASKS_LEND_FROM_HOUR = 20;
+/** Asks' calls never lent, for an ask that comes later that evening. */
+export const ASKS_KEPT_IN_EVENING = 4;
+/**
+ * Calls of the asks' share his own words may use now: none before ASKS_LEND_FROM_HOUR, then what is left of it past the
+ * asks waiting (ASKS_KEPT_IN_EVENING at least). 2026-12-24 audit: a lead's 96 calls for his words were spent at 23:31 with 12 of his moments waiting,
+ * while 16 of the 32 for asks went unused. Pure.
+ */
+export function spareAskCalls(day: ReflectionState['day'], waitingAsks: number, nowMs: number): number {
+  return new Date(nowMs).getHours() < ASKS_LEND_FROM_HOUR ? 0 : Math.max(0, DAILY_ASKS_MAX - (day.asks ?? 0) - Math.max(waitingAsks, ASKS_KEPT_IN_EVENING));
+}
 /**
  * The day's calls open by the hour, not all at midnight: by local hour h, the share (h + 1 + PACE_AHEAD_HOURS) / 24 of
  * them (2026-12-12 audit: one node spent its day's calls by 08:00 and judged nothing for 16 hours; the next day 13 of
@@ -254,6 +276,8 @@ export const CARD_CORRECTION_GAP_MS = 6 * 3600_000;
 export const CARD_CORRECTIONS_MAX = 2;
 /** Lines kept that a rewrite took out of a guidance. */
 export const SET_ASIDE_MAX = 400;
+/** How long a rule the reflection's own rewrite dropped is remembered, so one the lead put back stays. */
+export const OWN_DROPPED_KEPT_MS = 30 * 24 * 3600_000;
 /** Waiting moments remembered (`leftAt`), oldest first to go: far past what a day leaves. */
 export const LEFT_KEPT = 2000;
 /** Keys of `budgetLeft` kept. */
@@ -347,6 +371,9 @@ export const localDate = (ms: number): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+const datedTexts = (raw: readonly unknown[]): Array<{ at: string; text: string }> =>
+  raw.filter((x): x is { at: string; text: string } => !!x && typeof (x as { at?: unknown }).at === 'string' && typeof (x as { text?: unknown }).text === 'string');
+
 function normalize(raw: unknown, nowMs: number): ReflectionState {
   const r = (raw ?? {}) as Partial<ReflectionState>;
   const today = localDate(nowMs);
@@ -357,6 +384,11 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Array.isArray(r.limitsToTell) ? { limitsToTell: r.limitsToTell.filter((x): x is string => typeof x === 'string').slice(-50) } : {}),
     ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.setAside) ? { setAside: r.setAside.filter((x: unknown): x is { at: string; text: string } => !!x && typeof (x as { at?: unknown }).at === 'string' && typeof (x as { text?: unknown }).text === 'string').slice(-SET_ASIDE_MAX) } : {}),
+    ...(Array.isArray(r.ownRewrote) ? { ownRewrote: datedTexts(r.ownRewrote).slice(-200) } : {}),
+    ...(Array.isArray(r.ownDropped) ? { ownDropped: datedTexts(r.ownDropped).slice(-100) } : {}),
+    ...(Number.isInteger(r.ownLossUnread) ? { ownLossUnread: r.ownLossUnread } : {}),
+    ...(typeof r.lessonsSwept === 'string' ? { lessonsSwept: r.lessonsSwept } : {}),
+    ...(Array.isArray(r.lessonsPlaced) ? { lessonsPlaced: r.lessonsPlaced.filter((x): x is string => typeof x === 'string') } : {}),
     ...(Array.isArray(r.droppedOnPurpose) ? { droppedOnPurpose: r.droppedOnPurpose.filter((x: unknown): x is { at: string; text: string; why: string; line?: string } => !!x && ['at', 'text', 'why'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string')) } : {}),
     ...(Array.isArray(r.toldWrong) ? { toldWrong: r.toldWrong.filter((x: unknown): x is NonNullable<ReflectionState['toldWrong']>[number] => !!x && ['date', 'from', 'to'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string') && Array.isArray((x as { items?: unknown }).items)) } : {}),
     ...(r.toldWrongFailed && typeof r.toldWrongFailed.date === 'string' && Number.isFinite(r.toldWrongFailed.n) ? { toldWrongFailed: r.toldWrongFailed } : {}),

@@ -26,15 +26,18 @@
 import crypto from 'node:crypto';
 import { answerObject } from './answer-json.js';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
-import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, withoutDropped, type GuidanceLine } from './records.js';
+import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, withoutDropped, type DayEntry, type GuidanceLine } from './records.js';
+import { keptAgain, noteOwnRewrite } from './own-rewrites.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft, quotedRoomLeft } from './team-guidance-hint.js';
+import { fromHim, userName } from './his-lines.js';
 import { contentTokens, kept } from './words.js';
 import { readOrgRules } from '../org-rules-store.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
@@ -237,7 +240,8 @@ async function tryMerge(
   // A line the step check let through only by his own rule keeps its words, as in the compaction: judged now when no
   // verdict is kept (a gate version reset empties them), and one that cannot be judged is no target (review of the 12-18 diff).
   const check = checkStepOf(deps);
-  const verdicts = await Promise.all(lines.map((l) => (rewritable(l, written, teamKept) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
+  const name = await userName();
+  const verdicts = await Promise.all(lines.map((l) => (rewritable(l, written, teamKept, name) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
   const targets = new Set(lines.flatMap((_, i) => (verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
   if (!targets.size) return { kind: 'failed', why: NO_OWN_LINE };
   const own = new Set(lines.map((_, i) => i + 1).filter((i) => !targets.has(i)));
@@ -277,14 +281,15 @@ async function tryMerge(
     // What the line forbids is kept too, as in the compaction (review of the 12-14 diff: a merge at no room is where a
     // line is most often squeezed): the check names each limit lost, so a second try mends them together.
     const asked = [{ old: [old.text], text: r.text }];
-    const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked), node.id).catch(() => ''), asked);
+    const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked, keptAgain(state, nowMs)), node.id).catch(() => ''), asked);
     if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
     const loss = checked.get(1);
     if (loss) return { kind: 'failed', why: loss.startsWith('the rewrite drops') ? loss : `the rewrite acts against the line: ${loss}` };
     // The new line is the reflection's before it is in the file: cut off between the two, it is never read
     // as a line the user wrote (guidance-compact.ts does the same).
+    // So is the old line noted first: a restart between the two leaves no rule of it unweighed.
     const had = state.written.includes(into);
-    if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
+    await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); noteOwnRewrite(s, [r.was], into, nowMs); }, nowMs);
     // The old line's source and date stay: a merge is no new line of today (records.ts day cap counts dates).
     const done = await replaceGuidanceLines(node.id, nodeName, [old], { text: r.text, from: old.from, date: old.date }, nowMs);
     if (done !== 'replaced') {
@@ -298,6 +303,8 @@ async function tryMerge(
       const was = normalizeForQuote(r.was);
       s.written = [...s.written.filter((k) => k !== was && k !== into), into];
       s.mergedLessons = (s.mergedLessons ?? []).map((m) => (m.line === was ? { ...m, line: into } : m));
+      // What the line does not say of the lesson is weighed too: the lesson is settled from here on.
+      noteOwnRewrite(s, [lesson.text], into, nowMs);
     }
     s.mergedLessons = [...(s.mergedLessons ?? []).filter((m) => m.lesson !== key), { lesson: key, line: into }].slice(-500);
   }, nowMs);
@@ -352,10 +359,11 @@ export function reflectionsOwn(l: GuidanceLine, written: ReadonlySet<string>): b
 /**
  * A line of the reflection's it may say in other words (a merge, a compaction): never one holding the user's own
  * words, nor one the node wrote or put back lately (`teamKept`, guidance-lost.ts teamKeptLines). 2026-12-08 audit:
- * a line quoting him became a paraphrase, and lessons a node had just put back were said shorter again. Pure.
+ * a line quoting him became a paraphrase, and lessons a node had just put back were said shorter again. Nor one whose
+ * source note names him (`name`, his-lines.ts): his rule in his words. Pure.
  */
-export function rewritable(l: GuidanceLine, written: ReadonlySet<string>, teamKept: ReadonlySet<string>): boolean {
-  return reflectionsOwn(l, written) && !quotesSomeone(l.text) && !teamKept.has(normalizeForQuote(l.text));
+export function rewritable(l: GuidanceLine, written: ReadonlySet<string>, teamKept: ReadonlySet<string>, name = ''): boolean {
+  return reflectionsOwn(l, written) && !fromHim(l.from, name) && !quotesSomeone(l.text) && !teamKept.has(normalizeForQuote(l.text));
 }
 
 /** A line quoting someone's words (the rule lives with the room his words take in the hint). */
@@ -390,6 +398,14 @@ export const lessonKeys = (l: Pick<DroppedLesson, 'text' | 'own'>, dropped: Refl
  * Every lesson the day records hold as not added, his own words first. One the node dropped on purpose is none any more
  * (state.ts droppedOnPurpose), but for those that quote the user: his are his to withdraw.
  */
+/** The lesson of a day entry that was not added, with the user's words it quotes; null when it has none. Pure. */
+function lessonOf(e: DayEntry, date: string): DroppedLesson | null {
+  if (e.rule.kind !== 'none' || !DROPPED_TEXT_RE.test(e.rule.text) || !e.finding?.guidance?.trim()) return null;
+  const quote = e.finding.user_quote?.trim();
+  return { text: e.finding.guidance.trim(), date, own: !!quote, ...(e.at ? { at: e.at } : {}),
+    ...(quote ? { said: { quote, ...(e.saidAt ? { at: e.saidAt } : {}), task: e.task.id, ...(e.thread?.id ? { thread: e.thread.id } : {}) } } : {}) };
+}
+
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
   const at = new Map<string, DroppedLesson>();
@@ -414,10 +430,8 @@ export async function droppedLessons(nodeId: string, nowMs: number): Promise<Dro
     const entries = await readDayEntries(nodeId, date);
     if (entries) {
       for (const e of entries) {
-        if (e.rule.kind !== 'none' || !DROPPED_TEXT_RE.test(e.rule.text) || !e.finding?.guidance) continue;
-        const own = !!e.finding.user_quote?.trim();
-        const said = own ? { quote: e.finding.user_quote!.trim(), ...(e.saidAt ? { at: e.saidAt } : {}), task: e.task.id, ...(e.thread?.id ? { thread: e.thread.id } : {}) } : undefined;
-        push(e.finding.guidance, date, own, said, false, e.at);
+        const l = lessonOf(e, date);
+        if (l) push(l.text, date, l.own, l.said, false, l.at);
       }
       continue;
     }
@@ -462,6 +476,8 @@ async function carryWaiting(node: Task, nodeName: string, todo: readonly Dropped
       const room = BACKFILL_CARRIED_MAX - own.length;
       const kept = [...own, ...rest.slice(Math.max(0, rest.length - room))].sort((a, b) => a.date.localeCompare(b.date));
       over = all.length - kept.length;
+      // Said below that they left it: never found again as lost (carryLost).
+      s.lessonsPlaced = [...new Set([...(s.lessonsPlaced ?? []), ...all.filter((l) => !kept.includes(l)).map((l) => placedKey(normalizeForQuote(l.text)))])];
       all = kept;
     }
     s.backfillCarried = all;
@@ -472,6 +488,48 @@ async function carryWaiting(node: Task, nodeName: string, todo: readonly Dropped
   log.task.warn('reflection: waiting lessons over the backlog left it unplaced', { nodeId: node.id, over });
   if (!await dayNoteSaid(node.id, date, 'Lessons over the backlog'))
     await appendDayNote(node.id, nodeName, date, `Lessons over the backlog's ${BACKFILL_CARRIED_MAX}: the ${over} oldest without the user's own words left it unplaced (the day records hold their words).`, nowMs).catch(() => {});
+}
+
+const placedKey = (k: string): string => crypto.createHash('sha256').update(k).digest('hex').slice(0, 16);
+
+/**
+ * Once a day, a lesson in the day records past the ones read every pass that stands nowhere (not in the guidance or
+ * merged into it, not said elsewhere, held, deleted or dropped on purpose, and not carried) is carried again, so it waits
+ * like any other. A lesson is settled by its key alone, so one let go of after its record left the 30 days read every
+ * pass was in no list (2026-12-24 audit: "said elsewhere" was taken back for 13 lessons of a month before, and those
+ * went nowhere; 23 stood nowhere in two leads' records). Read again the same day once settleCovered lets one go.
+ */
+async function carryLost(nodeId: string, nowMs: number): Promise<void> {
+  const today = localDate(nowMs);
+  const state = await readReflectionState(nodeId, nowMs);
+  if (state.lessonsSwept === today) return;
+  const edge = localDate(nowMs - (BACKFILL_OWN_WORDS_DAYS - 1) * 24 * 3600_000);
+  const days = (await fsp.readdir(path.dirname(reflectionDayFileOf(nodeId, today))).catch(() => [] as string[]))
+    .flatMap((f) => /^(\d{4}-\d\d-\d\d)\.json$/.exec(f)?.[1] ?? []).filter((d) => d < edge).sort();
+  const gaveUp = new Set(state.backfillGaveUp ?? []);
+  // Placed, or deleted by someone: for good, kept by a short hash past the lists' own caps, or a lesson placed long ago
+  // would be taken for a lost one and merged again, every day (review of this change).
+  const settled = new Set(state.lessonsPlaced ?? []);
+  for (const k of [...(state.backfilled ?? []).filter((x) => !gaveUp.has(x)), ...state.removed, ...state.written, ...(state.mergedLessons ?? []).map((m) => m.lesson)]) settled.add(placedKey(k));
+  const placed = new Set([...(state.covered ?? []), ...(state.stepHeld ?? []), ...(state.backfillCarried ?? []).map((l) => normalizeForQuote(l.text)), ...(await readGuidance(nodeId)).map((l) => normalizeForQuote(l.text))]);
+  const lost = new Map<string, DroppedLesson>();
+  for (const date of days) for (const e of (await readDayEntries(nodeId, date)) ?? []) {
+    const l = lessonOf(e, date);
+    if (!l || lessonKeys(l, state.droppedOnPurpose).some((k) => !k || placed.has(k) || settled.has(placedKey(k)))) continue;
+    const had = lost.get(normalizeForQuote(l.text));
+    // The user's words of any day it was learned stay with it.
+    lost.set(normalizeForQuote(l.text), had?.own ? had : l);
+  }
+  await updateReflectionState(nodeId, (s) => {
+    s.lessonsSwept = today;
+    s.lessonsPlaced = [...settled];
+    const had = new Set((s.backfillCarried ?? []).map((l) => normalizeForQuote(l.text)));
+    const add = [...lost].filter(([k]) => !had.has(k)).map(([, l]) => ({ text: l.text, date: l.date, own: l.own, ...(l.said ? { said: l.said } : {}) }));
+    // Within the backlog's cap, his own words first: the rest are found again on a later day.
+    const room = Math.max(0, BACKFILL_CARRIED_MAX - (s.backfillCarried ?? []).length);
+    if (add.length) s.backfillCarried = [...add.sort((a, b) => Number(b.own) - Number(a.own)).slice(0, room), ...(s.backfillCarried ?? [])];
+  }, nowMs);
+  if (lost.size) log.task.info('reflection: lessons that stood nowhere wait again', { nodeId, count: lost.size });
 }
 
 /**
@@ -502,6 +560,7 @@ async function retryGivenUp(nodeId: string, nowMs: number): Promise<void> {
  */
 export async function backfillDropped(node: Task, nodeName: string, deps: MergeDeps, nowMs: number): Promise<number> {
   await retryGivenUp(node.id, nowMs);
+  await carryLost(node.id, nowMs).catch((err) => log.task.warn('reflection: older lessons not read again', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   const state = await readReflectionState(node.id, nowMs);
   const done = new Set(state.backfilled ?? []);
   const covered = new Set([...(state.covered ?? []), ...(state.stepHeld ?? [])]);

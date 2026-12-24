@@ -20,6 +20,7 @@ import { normalizeForQuote, type CallModel } from './judge.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { QUOTE_SPAN_RE } from './guidance-budget.js';
+import { isHisLine, userName } from './his-lines.js';
 import { appendDayNote, DROPPED_FORM, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, withoutDropped, type GuidanceLine } from './records.js';
 import { limitsLeft as readLimitsLeft, type LimitLeft } from './guidance-check.js';
 import { localDate, noteTeamWrote, readReflectionState, SET_ASIDE_MAX, updateReflectionState } from './state.js';
@@ -61,16 +62,6 @@ export const MARK_TIME_EVERY_MS = 3600_000;
 /** When each node's guidance was last seen as its mark has it (ISO), in this process. */
 const seenAt = new Map<string, string>();
 
-/** The user's name in his settings ('' when he set none): a line whose source note names him is his. */
-const userName = async (): Promise<string> =>
-  import('../../config-manager.js').then(async (m) => (await m.getConfig()).user?.name?.trim() ?? '').catch(() => '');
-
-/** A line of the user's own: no source note (he wrote it), one that names him, or his words in quotes. Pure. */
-export function isHisLine(l: GuidanceLine, name = ''): boolean {
-  const from = l.from?.trim().toLowerCase();
-  return !from || from === 'the user' || (!!name && from === name.toLowerCase()) || quotesSomeone(l.text);
-}
-
 /**
  * The file becomes the mark the next pass compares with: `compared` as the pass compared them (2026-12-02 audit: a
  * re-read after the note took in what the node wrote meanwhile, and its losses were never named), or read now.
@@ -111,17 +102,22 @@ export const LOST_SYSTEM = [
  */
 export async function lostInMeaning(left: readonly string[], file: readonly string[], callModel: CallModel | undefined, nodeId: string): Promise<string[]> {
   if (!callModel || !left.length) return [...left];
+  return await lostInMeaningOrNull(left, file, callModel, nodeId) ?? [...left];
+}
+
+/** The same question; null when the call failed or its answer cannot be read. */
+export async function lostInMeaningOrNull(left: readonly string[], file: readonly string[], callModel: CallModel, nodeId: string): Promise<string[] | null> {
   const numbered = left.map((x, i) => `${i + 1}. ${x}`).join('\n');
   try {
     const raw = await callModel(LOST_SYSTEM, `SENTENCES:\n${numbered}\n\nNEW FILE:\n${file.map((l) => `- ${l}`).join('\n')}`, nodeId);
     const lost = (JSON.parse(answerObject(raw)) as { lost?: unknown }).lost;
-    if (!Array.isArray(lost)) return [...left];
+    if (!Array.isArray(lost)) return null;
     const nums = lost.map((n) => Number(n));
-    // A list it cannot read ("one", 0, 99) is no answer: all are named.
-    if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > left.length)) return [...left];
+    // A list it cannot read ("one", 0, 99) is no answer.
+    if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > left.length)) return null;
     const at = new Set(nums);
     return left.filter((_, i) => at.has(i + 1));
-  } catch { return [...left]; }
+  } catch { return null; }
 }
 
 /** Someone's quoted words in a line, blanked: what the line says besides them. */

@@ -28,7 +28,7 @@ import { writeWaitingFile } from '../../../src/core/org/reflection/guidance-wait
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { appendDayEntry, guidanceFileOf, parseGuidance, readDayEntries, readGuidance, readWaitingKept, reflectionDayFileOf, renderGuidance, waitingFileOf } from '../../../src/core/org/reflection/records.js'
 import { messageSignals, REFLECTION_SIGNALS } from '../../../src/core/org/reflection/signals.js'
-import { claimCandidate, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_MAX, DAILY_ASKS_MAX, JUDGE_TRIES_MAX, localDate, PENDING_STALE_MS, readReflectionState, releaseClaim, REFUSED_TRIES_MAX, UNREAD_WAIT_MAX_MS, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { ASKS_KEPT_IN_EVENING, ASKS_LEND_FROM_HOUR, claimCandidate, spareAskCalls, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_MAX, DAILY_ASKS_MAX, JUDGE_TRIES_MAX, localDate, PENDING_STALE_MS, readReflectionState, releaseClaim, REFUSED_TRIES_MAX, UNREAD_WAIT_MAX_MS, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { teamGuidanceIdentity, teamGuidanceText, waitingShown } from '../../../src/core/org/reflection/team-guidance-hint.js'
 
 const NOW = Date.parse('2026-12-22T22:00:00Z')
@@ -105,16 +105,32 @@ describe('his own words come first in the day\'s judge calls', () => {
 
   // 2026-12-23: one count for both; his own words passed the asks' limit and one ask was judged all day.
   it.each(NODES)('$title: with the calls for his own words spent, an ask is still judged and his words wait, said in the record', async (node) => {
-    await settle(node, 0)
-    await updateReflectionState(node.id, (s) => { s.day = { date: localDate(NOW), calls: DAILY_CALLS_MAX - DAILY_ASKS_MAX } }, NOW)
-    const asking = { ...workerOf(node), id: 'w-2', title: 'Name the dock', user_status: { state: 'needs', source: 'session', ask: 'Which name do you want?', at: iso(20), checkedAt: iso(20), askSessionId: 'sess-2' } } as unknown as Task
-    const { d } = deps(node, [{ id: 'm1', at: iso(30), text: 'this is stupid' }])
+    const noon = new Date(2026, 11, 22, 12).getTime()
+    await settle(node, 0, noon)
+    await updateReflectionState(node.id, (s) => { s.day = { date: localDate(noon), calls: DAILY_CALLS_MAX - DAILY_ASKS_MAX } }, noon)
+    const asking = { ...workerOf(node), id: 'w-2', title: 'Name the dock', user_status: { state: 'needs', source: 'session', ask: 'Which name do you want?', at: iso(20, noon), checkedAt: iso(20, noon), askSessionId: 'sess-2' } } as unknown as Task
+    const { d } = deps(node, [{ id: 'm1', at: iso(30, noon), text: 'this is stupid' }], { nowMs: () => noon })
     const r = await reflectForNode(node, node.title, [node, workerOf(node), asking], d)
     expect(r.findings.map((f) => f.candidate.signal)).toEqual(['needs_ask'])
     expect(r.skipped).toBe(1)
-    const s = await readReflectionState(node.id, NOW)
+    const s = await readReflectionState(node.id, noon)
     expect(s.day).toMatchObject({ calls: DAILY_CALLS_MAX - DAILY_ASKS_MAX + 1, asks: 1 })
-    expect(await dayText(node)).toContain(`${DAILY_CALLS_MAX - DAILY_ASKS_MAX} of today's ${DAILY_CALLS_MAX - DAILY_ASKS_MAX} judge calls for his own words and 1 of ${DAILY_ASKS_MAX} for asks are spent`)
+    expect(await dayText(node, noon)).toContain(`${DAILY_CALLS_MAX - DAILY_ASKS_MAX} of today's ${DAILY_CALLS_MAX - DAILY_ASKS_MAX} judge calls for his own words and 1 of ${DAILY_ASKS_MAX} for asks are spent`)
+  })
+
+  // 2026-12-24: his 96 calls were spent at 23:31 with 12 of his moments waiting, while 16 of the asks' 32 went unused.
+  it.each(NODES)('$title: in the evening his words use the calls the asks left, and an ask that waits keeps its own', async (node) => {
+    const late = new Date(2026, 11, 22, 23).getTime()
+    const his = DAILY_CALLS_MAX - DAILY_ASKS_MAX
+    await settle(node, 0, late)
+    await updateReflectionState(node.id, (s) => { s.day = { date: localDate(late), calls: his + DAILY_ASKS_MAX - ASKS_KEPT_IN_EVENING - 1, asks: DAILY_ASKS_MAX - ASKS_KEPT_IN_EVENING - 1 } }, late)
+    const asking = { ...workerOf(node), id: 'w-2', title: 'Name the dock', user_status: { state: 'needs', source: 'session', ask: 'Which name do you want?', at: iso(20, late), checkedAt: iso(20, late), askSessionId: 'sess-2' } } as unknown as Task
+    const { d } = deps(node, [{ id: 'm1', at: iso(50, late), text: 'this is stupid' }, { id: 'm2', at: iso(30, late), text: 'why is it wrong again' }], { nowMs: () => late })
+    const r = await reflectForNode(node, node.title, [node, workerOf(node), asking], d)
+    // One call past those kept for asks was left: his words got it, and the ask that waits one of its own.
+    expect(r.findings.map((f) => f.candidate.signal === 'needs_ask').sort()).toEqual([false, true])
+    expect((await readReflectionState(node.id, late)).day).toMatchObject({ calls: his + DAILY_ASKS_MAX - ASKS_KEPT_IN_EVENING + 1, asks: DAILY_ASKS_MAX - ASKS_KEPT_IN_EVENING })
+    expect(spareAskCalls({ date: '', calls: 0 }, 0, new Date(2026, 11, 22, ASKS_LEND_FROM_HOUR - 1, 59).getTime())).toBe(0)
   })
 
   it('reads as anger what he says when he is not understood', () => {

@@ -24,7 +24,8 @@
  * injection screen; and the new line reads as no other line of the file. Then by the check call
  * (guidance-check.ts), which refuses only a new line a reader would follow against an old one, or one that
  * joins rules of no common subject, or drops two or more steps of one rule; dropped examples and one lesser rule are no loss. The old lines are kept
- * in the day record, the undo; waiting lessons then go in by the backfill. At most
+ * in the day record, the undo, and each rule no line says any more stands in guidance-more.md
+ * (guidance-own-loss.ts); waiting lessons then go in by the backfill. At most
  * COMPACT_CALLS_PER_DAY_MAX edit calls a day, each with one check call. A new line passes the step check
  * as any line the reflection writes.
  */
@@ -39,6 +40,8 @@ import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor } from './guidance-budget.js';
+import { userName } from './his-lines.js';
+import { keptAgain, noteOwnRewrite } from './own-rewrites.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, LIMIT_ANSWER_TOKENS, readEditCheck } from './guidance-check.js';
 
 /**
@@ -168,6 +171,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
   let made = 0;
   // The lines this pass's edits made: never an edit's input again in the same pass (2026-12-09 audit), whatever the stamps say.
   const madeNow = new Set<string>();
+  const name = await userName();
   for (;;) {
     const lines = await readGuidance(node.id);
     const room = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
@@ -190,7 +194,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // said shorter and the node put back word for word holds nothing (state.ts PUT_BACK_UNHELD_MS), here and in a merge,
     // so the two never trade the same line back and forth.
     const teamKept = new Set([...teamKeptLines(state, nowMs, lines.map((l) => l.text), true), ...ownRecentLines(state, nowMs), ...madeNow]);
-    const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
+    const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept, name) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
     if (!targets.size) {
       // Said where the audit reads it: every line is the user's, quotes him, or was written lately.
       log.task.info('reflection: no guidance line to make room in: every line is kept as it is', { nodeId: node.id, lines: lines.length });
@@ -250,7 +254,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // The meaning check: an unreadable answer takes no edit (a lost rule costs more than a day's wait).
       let checked: string;
       const asked = edits.map((e) => ({ old: e.lines.map((n) => lines[n - 1]!.text), text: e.text }));
-      try { checked = await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked), node.id, { maxTokens: LIMIT_ANSWER_TOKENS }); } catch (err) { await failedCall(err); break; }
+      try { checked = await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked, keptAgain(state, nowMs)), node.id, { maxTokens: LIMIT_ANSWER_TOKENS }); } catch (err) { await failedCall(err); break; }
       const lost = readEditCheck(checked, asked);
       if (!lost) {
         log.task.warn('reflection: the guidance edits could not be checked', { nodeId: node.id, answer: checked.slice(0, 200) });
@@ -281,7 +285,8 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // The new line is the reflection's before it is in the file: cut off between the two, the old lines
       // are still in `written` and the file, never read as deleted by the user (review of 57063edbcd).
       const had = (await readReflectionState(node.id, nowMs)).written.includes(into);
-      if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
+      // So are the old lines noted first: a restart between the two leaves no rule of theirs unweighed.
+      await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); noteOwnRewrite(s, old.map((l) => l.text), into, nowMs); }, nowMs);
       const done = await replaceGuidanceLines(node.id, nodeName, old, next, nowMs);
       if (done !== 'replaced') {
         // Not written: the new line is not the reflection's after all, and the next call hears why.

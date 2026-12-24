@@ -243,6 +243,8 @@ export async function checkCached(nodeId: string, text: string, check: StepCheck
     if (!again || again.by === 'failed') g = { steps: [], why: `${g.why}; the second read failed`, by: 'failed' };
     else if (again.steps.length) g = { ...again, why: `${again.why}; not read the same twice` };
   }
+  // Said with its cause (2026-12-24 audit: a correction held as check_failed left no reason anywhere; a restart had cut the call).
+  if (g.by === 'failed') log.task.warn('reflection: the step check gave no verdict, asked again later', { nodeId, why: g.why.slice(0, 200), text: text.slice(0, 80) });
   if (g.by !== 'failed') {
     await updateReflectionState(nodeId, (s) => {
       // What his own rule let through is kept with the verdict (11-27 audit: it could not be counted).

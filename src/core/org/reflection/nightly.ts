@@ -8,11 +8,12 @@
  */
 import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
-import { handedToLine, readDayEntries, reflectionDayFileOf, ruleLine, type DayEntry } from './records.js';
+import { DROPPED_FORM, guidanceFileOf, handedToLine, readDayEntries, reflectionDayFileOf, ruleLine, waitingFileOf, type DayEntry } from './records.js';
 import { localDate, readReflectionState, updateReflectionState } from './state.js';
 import crypto from 'node:crypto';
 import { painsFileOf, painsNightlyText, painsReport } from './pains.js';
 import { readGuardRun, readPainsFile } from './pains-store.js';
+import { ownLossText } from './guidance-own-loss.js';
 import { settlePainRules } from './pain-rule.js';
 import { log } from '../../../logging/index.js';
 import { clause } from '../../../utils/format.js';
@@ -125,10 +126,17 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, s
   const pains = painsNow && painsHash !== (await readReflectionState(node.id, nowMs)).painsNote ? painsNow : '';
 
   const found = dayLines(record.markdown, record.entries).length > 0;
-  if (!found && !pains) return 'none';
-  const text = withPains(found ? nightlyText(nodeName, file, record) : '', pains, nodeName);
+  // The rules the reflection's own rewrites dropped since the last note, each named once.
+  const { setAside } = await readReflectionState(node.id, nowMs);
+  const dropped = ownLossText(setAside, guidanceFileOf(node.id), waitingFileOf(node.id), DROPPED_FORM);
+  if (!found && !pains && !dropped) return 'none';
+  const text = [found || pains ? withPains(found ? nightlyText(nodeName, file, record) : '', pains, nodeName) : '', dropped].filter(Boolean).join('\n\n');
   const ok = await send(node, text, `${nodeName}'s reflection: today's record`).catch(() => false);
   // Marked only once it went out: a failed send carries the same list again tomorrow.
   if (ok && pains) await updateReflectionState(node.id, (s) => { s.painsNote = painsHash; }, nowMs);
+  if (ok && dropped) {
+    const told = new Set((setAside ?? []).filter((x) => x.untold).map((x) => x.text));
+    await updateReflectionState(node.id, (s) => { for (const x of s.setAside ?? []) if (told.has(x.text)) delete x.untold; }, nowMs);
+  }
   return ok ? 'sent' : 'failed';
 }

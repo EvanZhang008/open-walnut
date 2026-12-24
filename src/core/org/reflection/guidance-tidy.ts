@@ -166,6 +166,8 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
     for (const [k, w] of confirmed) by[k] = w;
     for (const [l, w] of settled) by[normalizeForQuote(l)] = w;
     s.covered = [...new Set([...(s.covered ?? []).filter((k) => !gone.has(k)), ...[...settled.keys()].map(normalizeForQuote)])].slice(-1000);
+    // One whose day record is past those read every pass is found again on the next pass (guidance-merge.ts carryLost).
+    if (gone.size) delete s.lessonsSwept;
     const keep = new Set(s.covered);
     s.coveredBy = Object.fromEntries(Object.entries(by).filter(([k]) => keep.has(k)));
   }, nowMs);
