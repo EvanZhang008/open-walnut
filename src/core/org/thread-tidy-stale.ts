@@ -49,6 +49,6 @@ export function stalePileOf(file: Pick<ThreadsFile, 'taskId' | 'threads'>, nowMs
 /** What the inventory asks of a node holding this pile: one line. Pure. */
 export function staleLine(p: StalePile): string {
   const days = TIDY_STALE_MS / (24 * 3_600_000);
-  return `Tidy: ${p.ids.join(', ')}${p.more ? ` and ${p.more} more` : ''} stood answered ${days} days or more. Close what is over or no longer valid (${CLOSE_WHY_FIELD}), `
+  return `Tidy: ${p.ids.join(', ')}${p.more ? ` and ${p.more} more` : ''} held an answer he has not reacted to for ${days} days or more. Close what is over or no longer valid (${CLOSE_WHY_FIELD}), `
     + 'merge those on one subject; leave open only what he still has to read.';
 }

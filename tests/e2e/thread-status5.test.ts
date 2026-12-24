@@ -104,8 +104,8 @@ describe('the five statuses, served', () => {
     expect(t.status5).toMatchObject({ thread: 'read', messages: { [mid]: 'acknowledged', [r.id!]: 'read' } })
     expect((await listed(id)).status5, 'the list read says the same').toEqual(t.status5)
     const view = threadRead(t)
-    expect(view.status5, 'thread_get reads it').toBe('read')
-    expect((view.messages_shown as Array<{ replies?: Array<{ id?: string; status5?: string }> }>)[0]!.replies!.find((x) => x.id === r.id)!.status5).toBe('read')
+    expect(view.status5, 'thread_get says it in the page\'s words').toBe('Need you to read')
+    expect((view.messages_shown as Array<{ replies?: Array<{ id?: string; status5?: string }> }>)[0]!.replies!.find((x) => x.id === r.id)!.status5).toBe('Need you to read')
 
     const before = Date.now()
     const snoozed = await patch(id, { snooze_replies: [{ id: r.id, for: '10m' }] })
@@ -120,7 +120,7 @@ describe('the five statuses, served', () => {
     expect(until).toBeGreaterThanOrEqual(before + 10 * 60_000)
     expect(until).toBeLessThanOrEqual(after + 10 * 60_000)
     expect(t.status5!.messages[r.id!]).toBe('wait')
-    expect(threadRead(t).status5).toBe('wait')
+    expect(threadRead(t).status5).toBe('Wait')
 
     // The lead's session reads the thread whole (its seen marks): nothing moves.
     expect((await getThread(id, asLead)).status5).toEqual(t.status5)

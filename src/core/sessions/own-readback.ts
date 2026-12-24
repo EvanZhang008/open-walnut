@@ -59,7 +59,8 @@ export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = D
     const { readThreads } = await import('../org/threads-store.js');
     const { recentWorkLines, recentWorkText } = await import('../org/recent-work.js');
     const threads = await readThreads(task.id).catch(() => null);
-    const recent = threads ? recentWorkText(recentWorkLines(threads.threads, now), now) : '';
+    const { entryInputsFor } = await import('../org/thread-group-fields.js');
+    const recent = threads ? recentWorkText(recentWorkLines(threads.threads, now, undefined, await entryInputsFor(task.id)), now) : '';
     if (recent) parts.push(screenDocumentForPrompt(recent, 'recent work'));
   }
   if (!parts.length) return '';

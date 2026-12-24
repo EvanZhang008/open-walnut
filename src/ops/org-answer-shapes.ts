@@ -15,7 +15,7 @@ import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import type { ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
-import type { Status5 } from '../core/org/thread-status5.js'
+import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -159,8 +159,8 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.unread?.length ? { unread: t.unread } : {}),
     // The read names at most five (capUnread): how many there are when it names fewer.
     ...(t.unread?.length && (t.unreadTotal ?? 0) > t.unread.length ? { unread_total: t.unreadTotal } : {}),
-    // threads_conversation_status: the thread's five-status (decide, read, wip, wait, done), as his card says it.
-    ...(t.status5?.thread ? { status5: t.status5.thread } : {}),
+    // threads_conversation_status: the thread's five-status in his card's own words, so an agent repeats those and not `state`.
+    ...(t.status5?.thread ? { status5: STATUS5_WORDS[t.status5.thread] } : {}),
   }
 }
 
@@ -238,7 +238,7 @@ const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?:
   ...itemNo(r), ...(r.id ? { id: r.id } : {}), name: r.name, ...(head.req !== undefined ? { req: head.req } : {}), ...(head.reqNode ? { node: head.reqNode } : {}),
   kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}),
   // His messages are acknowledged from the start: only the node's say their status.
-  ...(r.id && s5?.messages[r.id] ? { status5: s5.messages[r.id] } : {}),
+  ...(r.id && s5?.messages[r.id] ? { status5: STATUS5_WORDS[s5.messages[r.id]!] } : {}),
 })
 
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */

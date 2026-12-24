@@ -737,9 +737,9 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
   // A session's new thread: its receipt lists the other open threads, so it may merge it if it judges them one matter.
   const others = out.created && filer !== 'human' && filer !== 'agent' && !askOnly
-    ? await import('../../core/org/thread-explicit-open.js').then((open) => readThreads(task.id).then((f) => {
+    ? await import('../../core/org/thread-explicit-open.js').then((open) => Promise.all([readThreads(task.id), entryInputsFor(task.id)]).then(([f, work]) => {
       const choices = open.chatOpenChoices(f.threads).filter((t) => t.id !== out.thread.id)
-      return choices.length ? { open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length, out.thread.id).trim() } : {}
+      return choices.length ? { open_threads: open.chatChoiceLines(choices, undefined, work), words: open.chatChoiceWords(choices.length, out.thread.id).trim() } : {}
     }))
     : {}
   res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: out.thread, message: out.message, created: out.created, duplicate: out.duplicate, ...others })
@@ -892,7 +892,7 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
   // The other open threads, the same lines a list gave, so it judges itself whether the new one repeats one.
   const others = choices.filter((t) => t.id !== opened.thread.id)
-  const held = others.length ? { open_threads: open.chatChoiceLines(others) } : null
+  const held = others.length ? { open_threads: open.chatChoiceLines(others, undefined, await entryInputsFor(taskId)) } : null
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })
   res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: `${open.chatOpenedWords(opened, input.tldr)}${others.length ? open.chatChoiceWords(others.length, opened.thread.id) : ''}`, ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }

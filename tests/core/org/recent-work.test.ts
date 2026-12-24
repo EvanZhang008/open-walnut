@@ -51,16 +51,27 @@ describe('recentWorkLines', () => {
     expect(recentWorkLines([thread({ opener: { text: 'x', at: iso(1), from: 'node', by: 'human' } })], NOW)).toEqual([])
   })
 
-  it('a closed thread reads closed; at most ten lines', () => {
+  it('a closed thread reads Done, as on his page; at most ten lines', () => {
     const many = Array.from({ length: 14 }, (_, i) => thread({ wrote: { text: 'q', h: i + 1 }, said: { text: `a${i}`, h: i + 0.5 } }))
     many[0] = { ...many[0]!, closed: { how: 'acknowledged', at: iso(0), by: 'human' } } as OrgThread
     const lines = recentWorkLines(many, NOW)
     expect(lines).toHaveLength(RECENT_WORK_MAX_LINES)
-    expect(lines[0]!.state).toBe('closed')
+    expect(lines[0]!.status).toBe('Done')
   })
 })
 
 describe('recentWorkText', () => {
+  // 2026-12-24: he asked why a thread was "answered" when he had read nothing of it: its status is his page's words.
+  it('names each thread\'s status in the words his page shows, never the node\'s own state', () => {
+    const answer = (acted: boolean) => [{ id: `tm-00000000000${acted ? 1 : 2}`, text: 'When do I prune the larch?', at: iso(3), via: 'chat', req: 1, round: 'A',
+      replies: [{ id: `rp-00000000000${acted ? 1 : 2}`, name: 'A1', kind: 'answer', from: 'summary', text: 'In late winter.', at: iso(2), filedAt: iso(2), ...(acted ? { acted: { how: 'ack', at: iso(1) } } : {}) }] }] as unknown as OrgThread['messages']
+    const said = { reply: 'In late winter.', replyAt: iso(2) }
+    const text = recentWorkText(recentWorkLines([thread({ title: 'Unread', ...said, messages: answer(false) }), thread({ title: 'Read', ...said, messages: answer(true) })], NOW), NOW)
+    expect(text).toContain('"Unread" (Need you to read)')
+    expect(text).toContain('"Read" (Done)')
+    expect(text).not.toMatch(/\(answered\)/)
+  })
+
   it('stays within its size, every line whole, its own words framed as not instructions', () => {
     const long = '\u8bed'.repeat(500)
     const lines = recentWorkLines(Array.from({ length: 10 }, (_, i) => thread({ wrote: { text: 'q', h: i + 1 }, said: { text: long, h: i + 0.5 } })), NOW)

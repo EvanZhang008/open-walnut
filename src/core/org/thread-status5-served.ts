@@ -7,7 +7,7 @@
  */
 import { log } from '../../logging/index.js';
 import { conversationStatusNow, conversationStatusOn } from './conversation-status-switch.js';
-import { status5Of, type Status5, type Status5Thread, type Work5 } from './thread-status5.js';
+import { status5Of, STATUS5_WORDS, type Status5, type Status5Thread, type ThreadStatus5, type Work5 } from './thread-status5.js';
 
 export { conversationStatusOn } from './conversation-status-switch.js';
 
@@ -25,6 +25,15 @@ export function status5Field(t: object, now: number, work: Work5 = {}): Status5F
     return {};
   }
 }
+
+/**
+ * The thread's status alone, for the texts that tell an agent of its threads (threads-held.ts, recent-work.ts,
+ * thread-explicit-open.ts): the page's judge, never the node's own "answered", which it would tell him back as the
+ * thread's status. A record the judge cannot read is told as work. `work`: entryInputsFor of the node read.
+ */
+export const pageStatusOf = (t: object, now: number, work: Work5 = {}): ThreadStatus5 => status5Field(t, now, work).status5?.thread ?? 'wip';
+/** The same in the words his page shows. */
+export const pageWordsOf = (t: object, now: number, work: Work5 = {}): string => STATUS5_WORDS[pageStatusOf(t, now, work)];
 
 /** The adder for one answer: `{ status5 }` of each thread at `now`, with who works then (`work`: thread-group-fields.ts entryInputsFor), or null with the switch off (as last read: conversation-status-switch.ts). */
 export function status5Adder(now: number = Date.now(), work: Work5 = {}): ((t: object) => Status5Field) | null {

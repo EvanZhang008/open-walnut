@@ -38,6 +38,8 @@ import { cutToWidth } from '../../lib/thread-latest.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
+import type { Work5 } from './thread-status5.js';
+import { pageWordsOf } from './thread-status5-served.js';
 
 /** `description`: absent when none was given, so a thread it takes keeps its own. */
 export interface ChatOpenInput {
@@ -139,18 +141,18 @@ export const DECIDES_MARK = '(his decision waits: not for into)';
 export const CHOICE_LIST_BYTES = 6_000;
 
 /**
- * One compact line per open thread: `th-... state "title": tldr`. One that waits on his decision is
+ * One compact line per open thread: `th-... [status on his page] "title": tldr` (`work`: entryInputsFor of its node). One that waits on his decision is
  * marked (DECIDES_MARK): his chat never goes on it as an `into` (review 2026-12-20 B7). Past
  * CHOICE_LIST_BYTES (a node with many open threads, or titles in a script of 3 bytes a character),
  * the rest are one last line of their ids, so the session still sees every one (review 2026-12-20 C17). Pure.
  */
-export function chatChoiceLines(threads: readonly OrgThread[]): string[] {
+export function chatChoiceLines(threads: readonly OrgThread[], now: number = Date.now(), work: Work5 = {}): string[] {
   const lines: string[] = [];
   let used = 0;
   for (const [i, t] of threads.entries()) {
     const title = JSON.stringify(cutToWidth(t.title.replace(/\s+/g, ' ').trim(), CHOICE_TITLE_MAX));
     const tldr = t.latest?.trim() ? `: ${cutToWidth(t.latest.replace(/\s+/g, ' ').trim(), CHOICE_TLDR_MAX)}` : '';
-    const line = `${t.id} ${t.state}${waitsOnHisDecision(t) ? ` ${DECIDES_MARK}` : ''} ${title}${tldr}`;
+    const line = `${t.id} [${pageWordsOf(t, now, work)}]${waitsOnHisDecision(t) ? ` ${DECIDES_MARK}` : ''} ${title}${tldr}`;
     // Printed as a JSON string in the list, with its comma.
     const cost = Buffer.byteLength(JSON.stringify(line), 'utf8') + 1;
     if (used + cost > CHOICE_LIST_BYTES) {

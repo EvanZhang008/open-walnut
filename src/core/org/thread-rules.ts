@@ -32,7 +32,7 @@ import { APART_ASKS, JOIN_ASKS, UNDER_ASKS } from './thread-asks.js';
  * When an answer counts as seen, the one wording of every form of the rules (2026-12-23, the user: "when I am plainly
  * asking on from it, I know it; in every other case I should not"). It is the agent's judgement: no code reads his words for it.
  */
-export const GOES_ON = 'plainly go on from it (he asks further about it, or says ok to it)';
+export const GOES_ON = 'plainly go on from it (he asks further, or says ok)';
 const KEPT_LEGACY = ', in place of the earlier rules that had you write each thread\'s summary, state and '
   + 'known mark with thread_update every turn (those no longer apply)';
 const KEPT_BODY = ': answer him in the chat first and write no thread for each '
@@ -187,25 +187,27 @@ export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its threa
  */
 const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `
   + ONE_TAG_HEAD_NOTE;
-/** The states, then the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
-const CARD_STATES = 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). ';
+/** The states, each the node's word on the reply that carries it, then the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
+const CARD_STATES = 'this reply\'s state: working (you are on it), waiting (on others), answered (the result he asked for is in) or done (finished). ';
 /** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */
-const CARD_ID = 'Use only a thread id Walnut gave you, never a made-up one. ';
+const CARD_ID = 'Use only a thread id Walnut gave you. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
 /** What the card read (card-full.ts) catches while threads_card_full is on: said only while it is off (withCardRead). */
-const CARD_READ_WORDS = 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. ';
+const CARD_READ_WORDS = 'Write to him as "you", others by role; point at nothing ("that one") the card lacks. ';
 const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal: it holds the turn's end on every first decision line.
   + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
   // 2026-12-23: asked and answered, he was asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
   + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
-  + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
-  + 'Never tell him what you did to a thread. '
+  + 'When he asks to close one or calls it done: state="done" words="<his words, exactly>". '
+  // 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing: the node had read its own state back
+  // to him as the thread's status. thread_get's status5 is that status in the words his page shows (thread-status5.ts STATUS5_WORDS).
+  + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read, "answered" sounds over. '
   + 'Write each line bare. '
   + 'thread_update: split, move or tidy. ';
-const ONE_TAG_CARD = `Answer in the chat and end the reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
+const ONE_TAG_CARD = `End your chat reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
   + 'summary: his card, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
   + CARD_READ_WORDS + CARD_STATES + cardRest(' summary="<what it is, your pick and why>"');
 /**

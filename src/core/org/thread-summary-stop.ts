@@ -84,7 +84,7 @@ export function answeredBeforeHim(threads: readonly OrgThread[], nowMs: number):
 }
 
 export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at: string; thread: OrgThread }): string {
-  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: answered ${nodeWordAt(t)}`);
+  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: you answered ${nodeWordAt(t)}`);
   return `Walnut: the user wrote to you after these answers (his message ${his.at}, filed in ${his.thread.id} ${JSON.stringify(his.thread.title)}), and their cards still show them as unread:\n`
     + `${lines.join('\n')}\n`
     + 'Check each against what he said since. '

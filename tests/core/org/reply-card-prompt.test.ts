@@ -143,7 +143,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     setThreadsKept(true)
     const today = threadHintText(s)
     const asked = threadHintText({ ...s, card: true })
-    expect(asked).toBe(`${today} End your reply with: ${cardTagLine('th-aaaaaa02')} (state: working, waiting, answered, done).`)
+    expect(asked).toBe(`${today} End your reply with: ${cardTagLine('th-aaaaaa02')} (reply state: working, waiting, answered, done).`)
     // The line it gives is one Walnut reads.
     expect(readCardTags(`Done.\n${cardTagLine('th-aaaaaa02')}`).cards).toEqual([{ thread: 'th-aaaaaa02', state: 'answered' }])
     expect(asked.length - today.length).toBeLessThan(130)
@@ -159,7 +159,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     it.each([[false], [true]])('a new thread, threads kept by Walnut %s: one instruction, in the line', (kept) => {
       setThreadsKept(kept)
       const text = threadHintText(fresh)
-      expect(text).toBe('filed as new thread th-aaaaaa02. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own).')
+      expect(text).toBe('filed as new thread th-aaaaaa02. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own).')
       expect(text).not.toMatch(/thread_update|Give it a short title/)
       // Filled in, it is a line Walnut reads, title and all.
       expect(readCardTags('Done.\n<walnut-card thread="th-aaaaaa02" state="working" title="Spring seed order"/>')).toMatchObject({ errors: [], cards: [{ thread: 'th-aaaaaa02', state: 'working', title: 'Spring seed order' }] })
@@ -173,7 +173,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
       setThreadsKept(kept)
       const text = threadHintText({ ...fresh, open })
       expect(text).toBe('filed as new thread th-aaaaaa02. Open: th-aaaaaa01 "Orchard fence"; th-aaaaaa03 "Shed colour". '
-        + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own). '
+        + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own). '
         + 'Same subject as an open one: thread_update {"id":"th-aaaaaa02","merge_into":"th-..."} instead.')
       expect(text).not.toMatch(/give it a short title/i)
       expect(text.match(/thread_update/g)).toHaveLength(1)
@@ -184,7 +184,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     it('a follow-up in a thread that still has none asks for it the same way, and one that has a title does not', () => {
       setThreadsKept(true)
       const follow = { ...fresh, created: false, followUp: true }
-      expect(threadHintText(follow)).toBe('a follow-up in thread th-aaaaaa02 "ok, now order the seeds", filed there. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own).')
+      expect(threadHintText(follow)).toBe('a follow-up in thread th-aaaaaa02 "ok, now order the seeds", filed there. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own).')
       const { untitled: _, ...titled } = follow
       expect(threadHintText(titled)).not.toContain('title=')
     })

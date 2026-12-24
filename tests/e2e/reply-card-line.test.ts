@@ -161,7 +161,7 @@ describe('a reply is its thread\'s reply', () => {
     const asRead = await typeIntoChat(FENCE_ASK)
     fence = filedUnder(asRead)
     // A new thread has no title of its own: the line it is asked for carries one.
-    expect(asRead).toContain(`End your reply with: ${cardTagLine(fence).replace('/>', ' title="..."/>')} (state: working, waiting, answered, done; title: a short one of your own).`)
+    expect(asRead).toContain(`End your reply with: ${cardTagLine(fence).replace('/>', ' title="..."/>')} (reply state: working, waiting, answered, done; title: a short one of your own).`)
     expect(await threadOf(fence)).toMatchObject({ state: 'new' })
     expect((await threadOf(fence)).titled).toBeFalsy()
 

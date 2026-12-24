@@ -4,6 +4,7 @@
  * threads a first call answers on a node that holds any, the rule and the note, and the open-thread
  * list with each one line.
  */
+import { choiceOptions } from '../../helpers/choice-card.js'
 import { describe, it, expect } from 'vitest'
 import { chatAttachedWords, chatChoiceLines, chatChoiceWords, chatOpenChoices, chatOpenRefusal, chatOpenedWords, chatTakes, openForChat, separateReasonGiven, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
 import { requestNumbers } from '../../../src/lib/card-said-places.js'
@@ -189,7 +190,8 @@ describe('the node reads each thread\'s one line', () => {
 
 describe('a chat open on a node with open threads lists them first', () => {
   const open = (n: number, over: Partial<OrgThread> = {}) => ({
-    id: `th-${String(n).padStart(6, '0')}`, title: `Bed ${n}`, state: 'working', messages: [], createdAt: at(1), updatedAt: at(n % 60), latest: `Bed ${n} is dug.`, ...over,
+    id: `th-${String(n).padStart(6, '0')}`, title: `Bed ${n}`, state: 'working', createdAt: at(1), updatedAt: at(n % 60), latest: `Bed ${n} is dug.`,
+    messages: [{ id: `tm-${String(n).padStart(12, '0')}`, text: `Dig bed ${n}.`, at: at(1), via: 'chat', req: n, round: 'A', replies: [] }], ...over,
   } as unknown as OrgThread)
   it('every open thread is a choice, newest first; closed, moved, merged and his held chat are none', () => {
     const threads = [
@@ -200,12 +202,12 @@ describe('a chat open on a node with open threads lists them first', () => {
     ]
     expect(chatOpenChoices(threads).map((t) => t.id)).toEqual(['th-000003', 'th-000001'])
   })
-  it('one compact line each: id, state, title and TL;DR, and no cap of rows', () => {
+  it('one compact line each: id, the status his page shows, title and TL;DR, and no cap of rows', () => {
     const many = Array.from({ length: 61 }, (_, i) => open(i + 1))
     const lines = chatChoiceLines(chatOpenChoices(many))
     expect(lines).toHaveLength(61)
-    expect(lines).toContain('th-000007 working "Bed 7": Bed 7 is dug.')
-    expect(chatChoiceLines([open(8, { latest: undefined, title: 'A very long title about the north beds and their compost heaps by the fence' })])[0]).toMatch(/^th-000008 working "A very long title[^"]*\u2026"$/)
+    expect(lines).toContain('th-000007 [WIP] "Bed 7": Bed 7 is dug.')
+    expect(chatChoiceLines([open(8, { latest: undefined, title: 'A very long title about the north beds and their compost heaps by the fence' })])[0]).toMatch(/^th-000008 \[WIP\] "A very long title[^"]*\u2026"$/)
     // 61 threads with full-size ids, titles and TL;DRs still fit thread_create's answer (8,000 characters: src/ops/org-threads.ts).
     const full = Array.from({ length: 61 }, (_, i) => open(i + 1, { id: `th-${i.toString(16).padStart(12, 'a')}`, state: 'answered', title: 'Which compost suits the raised tomato beds by the fence', latest: 'Turned weekly since the first frost; the north heap still needs more leaves.' } as Partial<OrgThread>))
     expect(JSON.stringify(chatChoiceLines(full)).length).toBeLessThan(7_500)
@@ -225,8 +227,8 @@ describe('a chat open on a node with open threads lists them first', () => {
   })
   // Review 2026-12-20 B7: a card waiting on his decision takes no chat of his by `into`, and the list says so.
   it('a card waiting on his decision is marked as no place for into', () => {
-    const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch' } as Partial<OrgThread>)])
-    expect(line).toBe('th-000009 needs (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
+    const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch', ask: 'Which mulch?', options: choiceOptions('Straw', 'Bark') } as Partial<OrgThread>)])
+    expect(line).toBe('th-000009 [Need you to decide] (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
   })
   it('the receipt\'s words name the merge, never a call again; only a reason that says something is kept as apart', () => {
     expect(chatChoiceWords(2, 'th-000042')).toContain('thread_update {"id":"th-000042","merge_into":"<its id>"}')

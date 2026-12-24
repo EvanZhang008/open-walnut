@@ -53,7 +53,7 @@ describe('the note says his number and update only with the contract in force', 
   it('a message that is no request (a reaction, a choice): no number, update still among the states', () => {
     const on = threadHintText({ ...base, joined: 'reaction', said: {} })
     expect(on).not.toMatch(/#\d/)
-    expect(on).toContain('state: working, update, waiting, answered, done')
+    expect(on).toContain('reply state: working, update, waiting, answered, done')
   })
 
   it('the place of the number reads as the note reads: right after where it went', () => {

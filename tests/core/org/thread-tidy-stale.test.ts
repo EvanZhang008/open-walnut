@@ -69,7 +69,7 @@ describe('the stale pile of answered threads', () => {
     expect(p.ids).toEqual(ids(pile).reverse().slice(0, TIDY_STALE_NAMED))
     expect(p.more).toBe(4)
     const line = staleLine(p)
-    expect(line).toContain(`${p.ids.join(', ')} and 4 more stood answered ${TIDY_STALE_MS / (24 * HOUR)} days or more`)
+    expect(line).toContain(`${p.ids.join(', ')} and 4 more held an answer he has not reacted to for ${TIDY_STALE_MS / (24 * HOUR)} days or more`)
     expect(line).toContain(CLOSE_WHY_FIELD)
     expect(line).toContain('leave open only what he still has to read')
     // A line or two: the ids and under 200 bytes of words.

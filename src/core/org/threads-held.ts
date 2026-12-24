@@ -6,8 +6,9 @@
  * the rest itself and judges a new subject by itself).
  *
  * Three texts, all pure, all from the same rows:
- *   - the inventory (`threadsHeldText`): counts, then the open threads grouped as waiting on him,
- *     answered, working or waiting, newest first, each `th-... "title"`, another task's (a task
+ *   - the inventory (`threadsHeldText`): counts, then the open threads grouped by the status his page
+ *     shows (thread-status5.ts, judged as the page judges it: "answered" is the node's word on one reply,
+ *     and told back to him as a thread's status it reads as finished, 2026-12-24), newest first, each `th-... "title"`, another task's (a task
  *     below's, or one handed to it: handedToTask) marked with that task, and its one line
  *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at session start, after a
  *     compaction (the restatement goes through it), every 10 messages and 4 hours after the last
@@ -18,7 +19,9 @@
  */
 import type { Task } from '../types.js';
 import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
-import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
+import type { OrgThread, ThreadWriter } from './threads-model.js';
+import { STATUS5_WORDS, THREAD_STATUSES5, type ThreadStatus5, type Work5 } from './thread-status5.js';
+import { pageStatusOf } from './thread-status5-served.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
 import { heldAsChat } from './thread-agent-files-switch.js';
@@ -27,7 +30,7 @@ import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
-export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** His unread replies on it. */ unread?: number; /** What an own thread's label lacks (thread-label-check.ts labelGaps). */ gaps?: LabelGap[] }
+export interface HeldRow { id: string; title: string; /** Its status on his page (thread-status5.ts). */ status: ThreadStatus5; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** His unread replies on it. */ unread?: number; /** What an own thread's label lacks (thread-label-check.ts labelGaps). */ gaps?: LabelGap[] }
 
 export interface ThreadsHeldState {
   node: string;
@@ -79,11 +82,11 @@ const cut = (s: string, n: number): string => {
 };
 const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
-const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => {
+const rowOf = (t: OrgThread, now: number, work: Work5, task?: HeldRow['task']): HeldRow => {
   const unread = unreadReplies(t).length;
   // A thread of a task below is asked for its description on that task's own list, not on this one.
   const gaps = !task ? labelGaps(t) : [];
-  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(gaps.length ? { gaps } : {}) };
+  return { id: t.id, title: t.title, status: pageStatusOf(t, now, work), updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(gaps.length ? { gaps } : {}) };
 };
 /** A row's count of replies he has not read ('' with none). */
 const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by him]` : '');
@@ -133,14 +136,11 @@ const tldrAsk = (rows: readonly HeldRow[]): string => {
   return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`);
 };
 
-const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
-  { head: 'Waiting on him (his Needs you)', has: (s) => s === 'needs' },
-  { head: 'Answered (he has not reacted)', has: (s) => s === 'answered' },
-  { head: 'Working or waiting', has: (s) => s !== 'needs' && s !== 'answered' },
-];
+/** The list's groups: the page's own words, most urgent first. Done here is one he read whose thread is still open. */
+const GROUPS = THREAD_STATUSES5.map((status) => ({ status, head: status === 'done' ? `${STATUS5_WORDS.done} (still open)` : STATUS5_WORDS[status] }));
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
-export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, held: (t: OrgThread) => boolean = heldAsChat): ThreadsHeldState {
+export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, held: (t: OrgThread) => boolean = heldAsChat, work: Work5 = {}): ThreadsHeldState {
   // `held` (heldAsChat): his chat message Walnut holds on its own while the turn
   // runs is no thread yet: never listed, never news (QA 2026-12-18: 2 to 5 such rows a list).
   const own = threads.filter((t) => !t.closed && !t.movedTo && !held(t));
@@ -159,9 +159,9 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
   const mine = new Set(own.map((t) => t.id));
   return {
     node,
-    own: own.map((t) => rowOf(t)).sort(newestFirst),
+    own: own.map((t) => rowOf(t, now, work)).sort(newestFirst),
     below: below.filter((t) => !t.closed && !mine.has(t.id) && t.owner && t.owner.task_id !== node)
-      .map((t) => rowOf(t, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
+      .map((t) => rowOf(t, now, work, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
     ...(stale ? { stale } : {}),
     openedBy, endedBy, endedAt,
@@ -176,12 +176,12 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const all = [...s.own, ...s.below];
   if (!all.length) return null;
   const maxBytes = THREADS_HELD_MAX_BYTES;
-  const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
-  const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
+  const counts = GROUPS.map((g) => ({ ...g, n: all.filter((r) => r.status === g.status).length })).filter((g) => g.n);
+  const head = `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
     + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
-    const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
+    const rows = all.filter((r) => r.status === g.status).sort(newestFirst);
     return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
   // An own thread whose label lacks a piece: the first LABEL_MARKS_MAX shown are marked, the ask's line counts all.
@@ -300,7 +300,7 @@ export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | un
   // "Off your list" claims no close: a thread of a task below is listed only while it waits on him.
   const text = [
     `Your list of open threads changed through someone else since you last read it (${s.own.length + s.below.length} on it now; thread_list reads them all):`,
-    ...(added.length ? ['New on it:', ...added.map((r) => `- ${r.id} [${r.state}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${unreadOf(r)}${onTask(r)}`)] : []),
+    ...(added.length ? ['New on it:', ...added.map((r) => `- ${r.id} [${STATUS5_WORDS[r.status]}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${unreadOf(r)}${onTask(r)}`)] : []),
     ...(left.length ? [`Off it now (closed, merged, or its task took it back to work; thread_get says which): ${left.join(', ')}.`] : []),
   ].join('\n');
   // A change as long as the list itself is told as the list.
@@ -308,7 +308,7 @@ export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | un
 }
 
 /** A row of the create answer. Pure. */
-const createdLine = (r: HeldRow): string => `${r.id} [${r.state}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${r.task ? ` on task ${r.task.id}` : ''}`;
+const createdLine = (r: HeldRow): string => `${r.id} [${STATUS5_WORDS[r.status]}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${r.task ? ` on task ${r.task.id}` : ''}`;
 
 /**
  * The create answer: the node's other open threads and the open threads of the tasks the new one
@@ -422,6 +422,9 @@ export function forgetOthersOf(nodeId: string): void { belowCache.delete(nodeId)
 /** Tests: forget the cached threads below. */
 export function resetThreadsHeldCacheForTests(): void { belowCache.clear(); }
 
+/** Who works now for the threads of `taskId`, as the page's read of it takes them (org-threads-v1.ts shapeAnswer). */
+const workOn = async (taskId: string): Promise<Work5> => (await import('./thread-group-fields.js')).entryInputsFor(taskId);
+
 /** The inventory's state for a task that keeps Threads, or null (none, no open thread, any error). Never throws. */
 export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'phase'> | null | undefined, now = Date.now()): Promise<ThreadsHeldState | null> {
   try {
@@ -429,7 +432,7 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
     if (!task || !keepsThreads(task) || task.phase === 'COMPLETE') return null;
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(task.id)).threads;
-    const s = heldStateOf(task.id, threads, await belowOf(task.id, now), now, nodeClosesNow());
+    const s = heldStateOf(task.id, threads, await belowOf(task.id, now), now, nodeClosesNow(), heldAsChat, await workOn(task.id));
     return s.own.length || s.below.length ? s : null;
   } catch {
     return null;
@@ -442,14 +445,17 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
     const [{ readThreads }, { listTasksByIds }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
     const tasks = await listTasksByIds([taskId, ...named.filter((id) => id !== taskId)]);
     // His chat Walnut holds while a turn runs is no open thread to join, here or on a task named (heldAsChat).
-    const rows: HeldRow[] = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && !heldAsChat(t)).map((t) => rowOf(t));
+    const now = Date.now();
+    const mine = await workOn(taskId);
+    const rows: HeldRow[] = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && !heldAsChat(t)).map((t) => rowOf(t, now, mine));
     for (const t of tasks) {
       if (t.id === taskId) continue;
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
-      for (const x of theirs) if (!x.closed && !x.movedTo && !heldAsChat(x)) rows.push(rowOf(x, { id: t.id, title: t.title }));
+      const work = await workOn(t.id);
+      for (const x of theirs) if (!x.closed && !x.movedTo && !heldAsChat(x)) rows.push(rowOf(x, now, work, { id: t.id, title: t.title }));
     }
     // The threads handed to it: one may be where this matter already lives.
-    for (const x of await handedToTask(taskId)) rows.push(rowOf(x, { id: x.owner!.task_id, title: x.owner!.title }));
+    for (const x of await handedToTask(taskId)) rows.push(rowOf(x, now, mine, { id: x.owner!.task_id, title: x.owner!.title }));
     return createdAnswer(thread.id, rows);
   } catch {
     return null;

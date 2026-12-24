@@ -11,7 +11,9 @@ import {
   CREATED_LINES_MAX, HELD_LINES_MAX, NO_DESCRIPTION, NO_TLDR, THREADS_HELD_MAX_BYTES, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldStateOf, threadsHeldText,
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
+import { choiceOptions } from '../../helpers/choice-card.js'
 import { effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { describeCall } from '../../../src/core/org/thread-label-check.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
 import type { SessionHintState } from '../../../src/core/types.js'
@@ -21,6 +23,10 @@ const ME = `task:${NODE}` as const
 const NOW = Date.parse('2026-11-29T12:00:00Z')
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString()
 const hex = (n: number) => n.toString(16).padStart(12, '0')
+/** A thread his question opened, with the node's `replies` on it. */
+const asked = (n: number, replies: unknown[] = []) => ({ opener: undefined, messages: [{ id: `tm-${hex(n)}`, text: 'When do I prune the larch?', at: at(50), via: 'chat', req: n, round: 'A', replies }] as never })
+/** A thread that waits on his decision, with its choices, as the store keeps one. */
+const DECIDE: Partial<OrgThread> = { state: 'needs', ask: 'Which hedge?', options: choiceOptions('Larch', 'Oak') }
 // The clock at NOW: a list told at NOW or minutes before it is not four hours old (threads-held.ts heldStale reads the clock).
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
 afterEach(() => { vi.useRealTimers() })
@@ -31,35 +37,56 @@ function thread(n: number, over: Partial<OrgThread> = {}): OrgThread {
     opener: { text: 'x', at: at(100 + n), from: 'node', by: ME }, ...over,
   } as OrgThread
 }
-const below = (n: number, state: OrgThread['state'] = 'needs') => ({ ...thread(n, { state }), owner: { task_id: 'sub-task-1', title: 'Fence repair' } })
+const below = (n: number, state: OrgThread['state'] = 'needs') => ({ ...thread(n, state === 'needs' ? DECIDE : { state }), owner: { task_id: 'sub-task-1', title: 'Fence repair' } })
 /** What an own row with no TL;DR and no description carries after its title. */
 const MARKS = `: ${NO_TLDR} ${NO_DESCRIPTION}`
 
 describe('the inventory text', () => {
-  it('counts, then groups the open threads by what each waits on, newest first, a task below marked', () => {
+  it('counts, then groups the open threads by the status his page shows, newest first, a task below marked', () => {
     const s = heldStateOf(NODE, [
-      thread(1, { state: 'needs' }), thread(2), thread(3, { state: 'working' }), thread(4, { state: 'pending' }),
+      // A first post of the node's he has not read is his to read, so the two with nothing for him start with his question.
+      thread(1, DECIDE), thread(2), thread(3, { state: 'working', ...asked(3) }), thread(4, { state: 'pending', ...asked(4) }),
       thread(5, { closed: { how: 'acked', at: at(60), by: 'human' } }), thread(6, { closed: { how: 'acked', at: at(3000), by: 'human' } }),
     ], [below(7)], NOW)
     const text = threadsHeldText(s)!
-    expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by other tasks, each marked with its task: your card line writes one there, as any task may; a decision by thread_update); '
+    expect(text.split('\n')[0]).toBe('Your 5 open threads by the status his page shows (thread_get reads one): 2 Need you to decide, 1 Need you to read, 1 WIP, 1 Wait (1 held by other tasks, each marked with its task: your card line writes one there, as any task may; a decision by thread_update); '
       + '1 closed in the last 24 hours. Check a new subject against them.'
       + ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.'
       + ' 4 of yours have no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.')
     expect(text.split('\n').slice(1)).toEqual([
-      'Waiting on him (his Needs you):',
+      'Need you to decide:',
       `- ${thread(1).id} "Garden row 1"${MARKS}`,
       `- ${thread(7).id} "Garden row 7" (task "Fence repair" sub-task-1)`,
-      'Answered (he has not reacted):',
+      'Need you to read:',
       `- ${thread(2).id} "Garden row 2"${MARKS}`,
-      'Working or waiting:',
+      'WIP:',
       `- ${thread(3).id} "Garden row 3"${MARKS}`,
+      'Wait:',
       `- ${thread(4).id} "Garden row 4"${MARKS}`,
       // The label ask after the list (thread-label-check.ts): each of the four is marked.
       `4 of yours to fix now (each marked [fix: ...]): 4 with no description: ${describeCall()}.`,
     ])
     // No description, no summary: the node fetches those itself.
     expect(text.split('\n').slice(1).join('\n')).not.toContain('reply')
+  })
+
+  /**
+   * 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing. The list called it so by the
+   * node's own state, and the node repeated it to him. It says what his page says, by the page's judge.
+   */
+  it('a thread the node called answered stands by what he read of it, and one a task holds by who works', () => {
+    const said = (n: number, acted: boolean) => asked(n, [{ id: `rp-${hex(n)}`, name: 'A1', kind: 'answer', from: 'summary', text: 'In late winter.', at: at(40), filedAt: at(40), by: ME, ...(acted ? { acted: { how: 'ack', at: at(30) } } : {}) }])
+    const threads = [
+      thread(1, said(1, false)),
+      thread(2, said(2, true)),
+      thread(3, { ...said(3, true), state: 'working', tasks: ['sub-task-1'] }),
+    ]
+    const groups = (s: ThreadsHeldState) => threadsHeldText(s)!.split('\n').slice(1).filter((l) => !/ of yours to fix /.test(l)).map((l) => /^- (th-\w+)/.exec(l)?.[1] ?? l)
+    const now = heldStateOf(NODE, threads, [], NOW)
+    expect(groups(now)).toEqual(['Need you to read:', thread(1).id, 'WIP:', thread(3).id, 'Done (still open):', thread(2).id])
+    expect(threadsHeldText(now)!).not.toMatch(/answered/i)
+    // The same threads, judged as the page judges them, whoever works.
+    for (const t of threads) expect(now.own.find((r) => r.id === t.id)!.status).toBe(status5Of(t, NOW).thread)
   })
 
   it('a node with no open thread hears nothing', () => {
@@ -79,7 +106,7 @@ describe('the inventory text', () => {
     // Titles are cut to 60 characters.
     expect(lines.every((l) => l.length < 3 + 15 + 66 + MARKS.length)).toBe(true)
     // The largest text (the measured cap) and a typical one, for the hint's byte budget.
-    const typical = threadsHeldText(heldStateOf(NODE, [thread(1, { state: 'needs' }), thread(2), thread(3), thread(4, { state: 'working' }), thread(5, { state: 'working' }), thread(6, { state: 'pending' })], [], NOW))!
+    const typical = threadsHeldText(heldStateOf(NODE, [thread(1, DECIDE), thread(2), thread(3), thread(4, { state: 'working' }), thread(5, { state: 'working' }), thread(6, { state: 'pending' })], [], NOW))!
     expect(Buffer.byteLength(typical, 'utf8')).toBeLessThan(1_200)
   })
 })
@@ -178,12 +205,12 @@ describe('the hint\'s schedule', () => {
     expect(lastText).toBe([
       'Your list of open threads changed through someone else since you last read it (2 on it now; thread_list reads them all):',
       'New on it:',
-      `- ${thread(7).id} [needs] "Garden row 7" (task "Fence repair" sub-task-1)`,
+      `- ${thread(7).id} [Need you to decide] "Garden row 7" (task "Fence repair" sub-task-1)`,
     ].join('\n'))
     // Another one right after: not twice in a row.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toBeNull()
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toEqual(['on_change'])
-    expect(lastText).toContain(`- ${thread(8).id} [needs] "Garden row 8"`)
+    expect(lastText).toContain(`- ${thread(8).id} [Need you to decide] "Garden row 8"`)
     expect(lastText).not.toContain(thread(7).id)
     // One that left: named by its id.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toBeNull()
@@ -243,10 +270,10 @@ describe('the hint\'s schedule', () => {
   it('a thread that moved to a task below is new on the list, never off it', () => {
     const rec: Rec = { claudeSessionId: 's-held-7' }
     send(rec, heldStateOf(NODE, [thread(1), thread(2)], [], NOW))
-    const moved = heldStateOf(NODE, [thread(1)], [{ ...thread(2, { state: 'needs' }), owner: { task_id: 'sub-task-1', title: 'Fence repair' } }], NOW)
+    const moved = heldStateOf(NODE, [thread(1)], [{ ...thread(2, DECIDE), owner: { task_id: 'sub-task-1', title: 'Fence repair' } }], NOW)
     send(rec, moved)
     expect(send(rec, moved)).toEqual(['on_change'])
-    expect(lastText).toContain(`- ${thread(2).id} [needs]`)
+    expect(lastText).toContain(`- ${thread(2).id} [Need you to decide]`)
     expect(lastText).not.toContain('Off it now')
   })
 
@@ -264,13 +291,13 @@ describe('the hint\'s schedule', () => {
 })
 
 describe('thread_create\'s answer', () => {
-  const row = (n: number, over: Partial<HeldRow> = {}): HeldRow => ({ id: `th-${hex(n)}`, title: `Garden row ${n}`, state: 'answered', updatedAt: at(n), ...over })
+  const row = (n: number, over: Partial<HeldRow> = {}): HeldRow => ({ id: `th-${hex(n)}`, title: `Garden row ${n}`, status: 'read', updatedAt: at(n), ...over })
 
   it('lists the other open threads newest first, a named task\'s marked, and how to join one', () => {
-    const r = createdAnswer(row(1).id, [row(1), row(3, { state: 'needs' }), row(2, { task: { id: 'sub-task-1', title: 'Fence repair' } })])!
+    const r = createdAnswer(row(1).id, [row(1), row(3, { status: 'decide' }), row(2, { task: { id: 'sub-task-1', title: 'Fence repair' } })])!
     expect(r.open_threads).toEqual([
-      `${row(2).id} [answered] "Garden row 2" on task sub-task-1`,
-      `${row(3).id} [needs] "Garden row 3"`,
+      `${row(2).id} [Need you to read] "Garden row 2" on task sub-task-1`,
+      `${row(3).id} [Need you to decide] "Garden row 3"`,
     ])
     expect(r.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${row(1).id}","merge_into":"<that id>"}.`)
     // A session that writes card lines is named the call too: a line's merge= merges nothing.

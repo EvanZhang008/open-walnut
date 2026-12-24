@@ -63,9 +63,11 @@ describe('the one-matter card-line block stays short', () => {
         expect(text).toContain('<walnut-card thread="th-..." state="answered" summary="..."/>')
         expect(text).toMatch(/working \(.*waiting \(.*answered \(.*done \(/)
         expect(text).toMatch(/state="needs" ask="[^"]*".*options="Larch; Oak" \(1 to 5, your pick first\) kind="<its user_kind>" why="<what makes it that kind>"/)
-        expect(text).toContain('Use only a thread id Walnut gave you, never a made-up one.')
+        expect(text).toContain('Use only a thread id Walnut gave you.')
         expect(text).toContain('proof\'s path or URL')
         expect(text).toContain('Never tell him what you did to a thread')
+        // 2026-12-24: a thread's own state read back to him as its status ("answered") told him it was over. Said once, with its why.
+        expect(text.split('its status only in his page\'s words: they count what he read, "answered" sounds over').length).toBe(2)
         // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.
         expect(text).toContain('Write each line bare.')
         expect(text).not.toContain('backticks')
@@ -158,7 +160,8 @@ describe('the one-matter card-line block stays short', () => {
 describe('with the reply as the card, the block says so in no more bytes', () => {
   // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
   // 2026-12-23: what a new question does to the one before, and when not to ask again, 57 and 61 bytes.
-  const TODAY = { task: { tag: 2_041 }, org: { tagOn: 1_949, tagOff: 1_932 } } as const
+  // 2026-12-24: a thread's status in his page's words, 4 bytes more: the other words of the card rules paid for it.
+  const TODAY = { task: { tag: 2_045 }, org: { tagOn: 1_953, tagOff: 1_936 } } as const
   // The reply form alone says where words go and why (SAY_ONCE): the rest of a session's Threads rules paid for it
   // (docs/reference/threads.md, "Said once": 2,393 to 2,382 bytes with every switch on).
   const SAY_ONCE_MORE = 165
@@ -226,7 +229,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
   const said = () => bytes(SAID_RULE) + bytes(SAID_STATES.to) - bytes(SAID_STATES.from)
-  const TODAY = { task: { tag: 2_170 }, org: { tagOn: 2_078, tagOff: 2_061 } } as const
+  const TODAY = { task: { tag: 2_191 }, org: { tagOn: 2_099, tagOff: 2_082 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],

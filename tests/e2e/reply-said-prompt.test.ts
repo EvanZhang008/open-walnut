@@ -63,7 +63,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     const second = await cliTakes()
     const compost = numberIn(hintOf(second[0]))
     expect(hintOf(second[0])).toContain(`filed there as #${compost}. End your reply with: `)
-    expect(hintOf(second[0])).toContain('(state: working, update, waiting, answered, done')
+    expect(hintOf(second[0])).toContain('(reply state: working, update, waiting, answered, done')
     // The notes' numbers are the store's.
     expect((await bed(id)).messages.map((m) => (m as { req?: number }).req)).toEqual([bulbs, compost])
     expect(compost).toBeGreaterThan(bulbs)
@@ -87,7 +87,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     const hint = hintOf(rows[0])
     expect(hint).toContain(`a follow-up in thread ${id} `)
     expect(hint).not.toMatch(/ as #\d/)
-    expect(hint).toContain('(state: working, waiting, answered, done')
+    expect(hint).toContain('(reply state: working, waiting, answered, done')
     await questionAfter(await turnEnds(rows, `In April, about three weeks after the daffodils.\n\n<walnut-card thread="${id}" state="answered"/>`))
   }, 90_000)
 })

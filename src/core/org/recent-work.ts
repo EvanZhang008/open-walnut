@@ -14,6 +14,8 @@
  */
 import { withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './threads-model.js';
+import type { Work5 } from './thread-status5.js';
+import { pageWordsOf } from './thread-status5-served.js';
 
 export const RECENT_WORK_WINDOW_MS = 48 * 3600_000;
 export const RECENT_WORK_MAX_LINES = 10;
@@ -25,7 +27,8 @@ export interface RecentWorkLine {
   threadId: string;
   at: number;
   title: string;
-  state: string;
+  /** Its status in the words his page shows (thread-status5-served.ts pageWordsOf). */
+  status: string;
   /** The node's newest words in it (its summary or its last answer), flattened and cut. */
   said?: string;
   /** The user's newest message there, when the node has said nothing since. */
@@ -66,7 +69,7 @@ function newestSaid(t: OrgThread): { text: string; at: number } | null {
 }
 
 /** One line per thread with something said in the window, newest first, at most RECENT_WORK_MAX_LINES. */
-export function recentWorkLines(threads: readonly OrgThread[], now = Date.now(), windowMs = RECENT_WORK_WINDOW_MS): RecentWorkLine[] {
+export function recentWorkLines(threads: readonly OrgThread[], now = Date.now(), windowMs = RECENT_WORK_WINDOW_MS, work: Work5 = {}): RecentWorkLine[] {
   const since = now - windowMs;
   const lines: RecentWorkLine[] = [];
   for (const t of threads) {
@@ -74,12 +77,12 @@ export function recentWorkLines(threads: readonly OrgThread[], now = Date.now(),
     const last = t.messages.reduce<{ text: string; at: number } | null>((acc, m) => (!acc || ms(m.at) >= acc.at ? { text: m.text, at: ms(m.at) } : acc), null);
     const at = Math.max(said?.at ?? 0, last?.at ?? 0);
     if (at < since || at > now + 60_000) continue;
-    const state = t.closed ? 'closed' : t.state;
+    const status = pageWordsOf(t, now, work);
     const title = foldPlain(t.title || '(untitled)', TITLE_CHARS);
     const saidText = said ? foldPlain(said.text, SAID_CHARS) : '';
     // A message of his newer than anything the node said is the news: the node has not answered it.
-    if (saidText && !(last && last.at > (said?.at ?? 0))) lines.push({ threadId: t.id, at, title, state, said: saidText });
-    else if (last?.text.trim()) lines.push({ threadId: t.id, at, title, state, wrote: foldPlain(last.text, SAID_CHARS) });
+    if (saidText && !(last && last.at > (said?.at ?? 0))) lines.push({ threadId: t.id, at, title, status, said: saidText });
+    else if (last?.text.trim()) lines.push({ threadId: t.id, at, title, status, wrote: foldPlain(last.text, SAID_CHARS) });
   }
   return lines.sort((a, b) => b.at - a.at).slice(0, RECENT_WORK_MAX_LINES);
 }
@@ -112,7 +115,7 @@ export function recentWorkText(lines: readonly RecentWorkLine[], now = Date.now(
     const what = l.wrote
       ? `the user wrote: ${JSON.stringify(l.wrote)}, not answered yet`
       : `you said: ${JSON.stringify(l.said)}`;
-    const entry = `\n- ${whenLabel(l.at, now)} · ${l.threadId} ${JSON.stringify(l.title)} (${l.state}) · ${what}`;
+    const entry = `\n- ${whenLabel(l.at, now)} · ${l.threadId} ${JSON.stringify(l.title)} (${l.status}) · ${what}`;
     if (used + entry.length > RECENT_WORK_MAX_CHARS) break;
     used += entry.length;
     text += entry;
