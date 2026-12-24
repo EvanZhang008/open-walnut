@@ -648,7 +648,7 @@ describe('every conditional write in src/ changes only what its functions declar
       Object.fromEntries([...UNREAD_ARGS].map(([site, { args }]) => [site, args])))
     // Each kept read-only call is still made (one no longer made comes off the list); one more changes this number.
     expect([...readOnlySeen].sort(), 'READ_ONLY_CALLS: an entry no call uses any more').toEqual([...READ_ONLY_CALLS.keys()].sort())
-    expect(READ_ONLY_CALLS.size).toBe(23)
+    expect(READ_ONLY_CALLS.size).toBe(27)
     expect([...repoScan.memosMet].sort(), 'MEMO_FUNCTIONS: an entry no call reaches any more').toEqual([...MEMO_FUNCTIONS.keys()].sort())
     expect([...repoScan.callbacksMet].sort(), 'CALLBACKS: an entry no call reaches any more').toEqual([...CALLBACKS.keys()].sort())
   })
