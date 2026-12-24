@@ -11,7 +11,7 @@ import { useAppUpdateActions } from '@/components/layout/useAppUpdateActions';
 import { getAppUpdateButtonTooltip, resolveAppUpdateButtonAction, shouldShowAppUpdateItem } from '@/components/layout/app-update-logic';
 import { ConfirmDialog } from './ConfirmDialog';
 import { setUpdateNoticeOccupied, useUpdateNoticeDock, useUpdateNoticeDockHandlers } from './update-notice-dock';
-import { isSnoozed, readSnooze, SNOOZE_KEY, writeSnooze, type UpdateSnooze } from './update-notice-snooze';
+import { isSnoozed, pickNoticeLine, readSnooze, SNOOZE_KEY, writeSnooze, type NoticeLine, type UpdateSnooze } from './update-notice-snooze';
 import { gatherUnsavedWork, hasAny, UnsavedWorkDialog, type UnsavedWork } from './UnsavedWorkDialog';
 import { installUpdateNow, restartIntoUpdate, UpdateActionError } from '@/api/update';
 import { applyUpdateStatus, useUpdateStatus } from '@/hooks/useUpdateStatus';
@@ -74,19 +74,27 @@ export function StaleBuildPill() {
   const shellVisible = shouldShowAppUpdateItem(shell);
   const shellAction = shell ? resolveAppUpdateButtonAction(shell) : 'none';
   const native = installedReady || installed.pending;
-  const kind = native ? 'app' : shellVisible ? 'release' : server ? 'server' : state ? 'web' : updatedTo ? 'updated' : null;
-  const pending = starting || (kind === 'app' ? installed.pending : kind === 'release' ? shellActions.pending || shell?.status === 'downloading'
-    : kind === 'server' ? server!.busy : false);
+  // What there is to say, the heaviest first. The announcement is said only when nothing else is.
+  const lines: Array<NoticeLine<'app' | 'release' | 'server' | 'web' | 'updated'>> = [
+    ...(native ? [{ kind: 'app' as const, identity: `app:${installed.update?.token ?? 'restarting'}`, pending: installed.pending }] : []),
+    // Download and Restart of one release are two asks: a × on the first must not hide the second.
+    ...(shellVisible ? [{ kind: 'release' as const, identity: `release:${shell?.downloadedVersion ?? shell?.availableVersion}:${shellAction === 'install' ? 'install' : 'download'}`, pending: shellActions.pending || shell?.status === 'downloading' }] : []),
+    ...(server ? [{ kind: 'server' as const, identity: server.identity, pending: server.busy }] : []),
+    ...(state ? [{ kind: 'web' as const, identity: state.served }] : []),
+  ];
+  const said: typeof lines = lines.length ? lines : updatedTo ? [{ kind: 'updated', identity: `updated:${updatedTo}` }] : [];
+  // On the minute clock, as the snooze is: a line put off gives way to a lighter one that is news
+  // (an app update put off, then a newer build of the page), not hiding it (pickNoticeLine).
+  const kind = useMinuteValue((now) => pickNoticeLine(said, snooze, now)?.kind ?? null);
+  const line = said.find((l) => l.kind === kind);
+  const pending = starting || !!line?.pending;
   const label = kind === 'app' ? (pending ? 'Restarting…' : 'Restart')
     : kind === 'release' ? shellAction === 'install' ? (pending ? 'Restarting…' : 'Restart')
       : shell?.status === 'downloading' && shell.downloadPercent != null ? `Downloading ${Math.floor(shell.downloadPercent)}%`
         : pending ? 'Downloading…' : 'Download'
     : kind === 'server' ? (starting ? (server!.action === 'restart' ? 'Restarting…' : 'Updating…') : server!.label)
     : kind === 'updated' ? 'Updated' : 'Reload';
-  const identity = kind === 'app' ? `app:${installed.update?.token ?? 'restarting'}`
-    // Download and Restart of one release are two asks: a × on the first must not hide the second.
-    : kind === 'release' ? `release:${shell?.downloadedVersion ?? shell?.availableVersion}:${shellAction === 'install' ? 'install' : 'download'}`
-    : kind === 'server' ? server!.identity : kind === 'web' ? state?.served : kind === 'updated' ? `updated:${updatedTo}` : undefined;
+  const identity = line?.identity;
   // The server's step with nothing to click (installing, restarting, an announcement).
   const noAction = (kind === 'server' && !server!.action) || kind === 'updated';
   // Work under way (the server installing or restarting, a download, a restart on its way):

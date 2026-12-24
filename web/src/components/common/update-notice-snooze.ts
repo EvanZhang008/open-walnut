@@ -36,3 +36,15 @@ export function isSnoozed(snooze: UpdateSnooze | null, identity: string, now: nu
   if (snooze.until - now > SNOOZE_MS) return snooze.identity === identity;
   return now < snooze.until || snooze.identity === identity;
 }
+
+/** One line the notice could show; the lines come in the order they are weighed. */
+export interface NoticeLine<K extends string = string> { kind: K; identity: string; pending?: boolean }
+
+/**
+ * Which line the notice shows: the first that is under way or not put off. A line put off must not
+ * hide a later one that is news: with an app update put off, a newer build of the page is still
+ * told. All of them put off: the first, which stays hidden.
+ */
+export function pickNoticeLine<L extends NoticeLine>(lines: readonly L[], snooze: UpdateSnooze | null, now: number): L | null {
+  return lines.find((l) => l.pending || !isSnoozed(snooze, l.identity, now)) ?? lines[0] ?? null;
+}
