@@ -208,6 +208,8 @@ export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=or
 
 /** A box's own Follow up field of an earlier drawing (none is drawn now: the card has one field, CARD_FIELD). */
 const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
+/** The place of a message's own Reply (thread-box-reply.tsx). */
+const BOX_REPLY = '[data-testid="org-thread-box-reply-field"]';
 /** The card's one reply field (thread-card-field.tsx CardField): his words from any box's place come from it. */
 const CARD_FIELD = '[data-testid="org-thread-follow-input"]';
 /** A card's own field, never one of a card drawn inside it. */
@@ -240,7 +242,7 @@ const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLEle
  * as the field empties, so the focus fell to the page and the list put it on the card's head
  * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
  */
-export interface BoxPress { typed: HTMLElement; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
+export interface BoxPress { typed: HTMLElement; /** From a message's own Reply. */ reply?: true; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
 
 /**
  * The press on the box `key` of the card `threadId` now (BoxPress), found by that box's key, never by
@@ -258,6 +260,7 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   const focused = inCard?.dataset.threadId === threadId ? inCard : null;
   let typed: HTMLElement | null = null;
   let card: HTMLElement | null = null;
+  let reply = false;
   if (key === undefined) [typed, card] = [focused ? active : null, focused];
   else {
     const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).filter((c) => !c.closest('[inert]'));
@@ -265,11 +268,11 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
       // The card's one field files under the box `key` (thread-card-field.tsx): it is the field he typed in.
       const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key) ?? ownFieldOf(c);
       const holder = field?.closest(BOX_ROW) ?? field?.closest('[data-testid="org-thread-follow"]');
-      if (field) { card = c; typed = active && holder?.contains(active) ? active : field; break; }
+      if (field) { card = c; typed = active && holder?.contains(active) ? active : field; reply = !!field.closest(BOX_REPLY); break; }
     }
   }
   if (!typed || !card) return null;
-  return { typed, key: key ?? keyOf(typed), card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
+  return { typed, ...(reply ? { reply: true as const } : {}), key: key ?? keyOf(typed), card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
 }
 
 /**
@@ -288,7 +291,9 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
 export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
   const at = press ?? boxPressOf(threadId);
-  if (!at) return;
+  // From a message's own Reply the focus is its own to place: on that Reply's key, or in it again as he types on
+  // (thread-box-reply.tsx parkAfterSend). The card's field, always drawn, would take his next words for the whole thread.
+  if (!at || at.reply) return;
   const { typed, key: typedKey, card: from, before, said } = at;
   const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
   const cardNow = () => (from.isConnected ? from : list.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));

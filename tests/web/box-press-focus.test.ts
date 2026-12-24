@@ -114,6 +114,27 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     expect(active, 'the focus in his new box\'s field').toBe(mine)
     c.list.remove()
   })
+  // 2026-12-24: the card's own field is always drawn, and took the words he typed on after a Reply.
+  it('from a message\'s own Reply the focus is the Reply\'s to place: the card\'s own field never takes it', async () => {
+    const c = card()
+    const place = document.createElement('div')
+    place.setAttribute('data-testid', 'org-thread-box-reply-field')
+    c.field.replaceWith(place)
+    place.appendChild(c.field)
+    const own = document.createElement('div')
+    own.innerHTML = '<textarea data-testid="org-thread-follow-input"></textarea>'
+    c.list.querySelector('[data-testid="org-thread"]')!.appendChild(own)
+    const cards = own.querySelector<HTMLElement>('textarea')!
+    cards.focus = () => { active = cards }
+    // As his Send goes the focus is on a key of that message, never in the field any more.
+    active = c.send
+    const press = boxPressOf(ID, 'tm-plums00001')
+    active = c.field
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active, 'his Reply, opened again as he types on').toBe(c.field)
+    c.list.remove()
+  })
   it('the server\'s record taking the place of the drawn box: the focus follows into it', async () => {
     const c = card()
     active = c.field
