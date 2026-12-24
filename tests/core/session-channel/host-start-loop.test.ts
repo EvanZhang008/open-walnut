@@ -41,8 +41,14 @@ const savedEnv = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let own: SessionRecord[] = []
 let dir = ''
 
-/** The longest turn of the loop, in its thread's CPU, while `run` runs. */
+/**
+ * The longest turn of the loop, in its thread's CPU, while `run` runs. The heap is collected first:
+ * the fixture leaves 150 MB or more behind, and its full collection, when it fell in a part measured
+ * here, was counted as the work's (2026-12-24, on a busy host: the longest turn of 60 parts, 16.4 ms
+ * of an 8 ms slice, held one; collected first, 12.4 ms). What `run` allocates is still collected in it.
+ */
 async function longestTurn<T>(run: () => Promise<T>): Promise<{ value: T; turnMs: number; turns: number }> {
+  (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true)
   let last = threadCpuMs()!
   let turnMs = 0
   let turns = 0
