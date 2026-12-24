@@ -5328,6 +5328,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }, {
         global: true,
         interest: ['task:created', 'task:updated', 'task:completed', 'task:deleted', 'task:reordered'],
+        // The write's only way to the Mac: it goes after the HTTP close, never before (stopServer).
+        keepsWrites: true,
         bootReplay: true,
       })
       // Drain ops banked during a bridge outage: every 60s (the floor for a
@@ -9316,7 +9318,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   shutdownWork('stopCompleteArchive', () => import('../core/human-inbox/complete-archive.js').then((m) => m.stopCompleteArchive()))
   shutdownWork('stopTriggerCompletionPause', () => import('../core/routines/trigger-completion-pause.js').then((m) => m.stopTriggerCompletionPause()))
   shutdownWork('stopLeadWaits', () => import('../core/org/lead-waits.js').then((m) => m.stopLeadWaits()))
-  bus.unsubscribe('board-store') // BOARD_SUBSCRIBER, core/boards/board-store.ts
   bus.unsubscribe('task-workspaces') // core/workspaces/watch.ts
   try {
     const { stopBoardReminders } = await import('../core/boards/board-reminders.js')
@@ -9536,10 +9537,12 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     humanInboxQueueFlushHandle.stop()
     humanInboxQueueFlushHandle = null
   }
+  // Its note source stays for the note saves still running; it goes after the HTTP close below.
+  let companionNotesIn = false
   if (companionJournalDueHandle) {
     companionJournalDueHandle.stop()
     companionJournalDueHandle = null
-    ;(await import('../core/companion-notes.js')).uninstallCompanionNotes()
+    companionNotesIn = true
   }
   if (companionCardsHandle) {
     companionCardsHandle.stop()
@@ -9613,7 +9616,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     claudeSettingsWatcherStop = null
   }
   bus.unsubscribe('web-ui')
-  bus.unsubscribe('task-outbox')
   bus.unsubscribe('main-ai')
   bus.unsubscribe('plugin-config-reload')
   bus.unsubscribe('focus-spaces-switch')
@@ -9665,6 +9667,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
         }), { budgetMs: graceMs + HTTP_CLOSE_AFTER_CUT_MS, afterClose: true })
       } finally { httpServer = null }
     }
+    // What a note save of the requests above still read (core/companion-notes.ts).
+    if (companionNotesIn) (await import('../core/companion-notes.js')).uninstallCompanionNotes()
     // Hidden notification cards that wait for a write of their conversation's store (core/chat-pending-cards.ts): first
     // after the close, so the cards of the requests it drained are in. Holding ends here, so a later card writes at once.
     // The budget fits several stores of a few MB, written side by side. A flush it cuts short loses nothing: each card is
@@ -9702,6 +9706,9 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
       await finalStop.run(writers).catch((err: unknown) => { log.web.warn('leader switch: the switch stop failed', { error: err instanceof Error ? err.message : String(err) }) })
     }
   } finally {
+    // The routes answer writes until the HTTP close, so what saves or hands one on goes only now. 2026-12-24: a
+    // companion dropped its task-outbox first, and 28 of 29 task writes it answered while stopping were lost.
+    bus.dropWriteKeepers()
     serverStopping = false
     releaseSelfApiRoot()
     // Last, when every clock is stopped: a job still waiting for its wake turn is told the server stopped and does

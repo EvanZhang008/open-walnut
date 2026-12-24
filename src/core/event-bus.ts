@@ -328,6 +328,8 @@ interface Subscriber {
    * so a full event name acts as an exact match and `'task:'` matches all task events.
    */
   interest?: string[];
+  /** SubscribeOptions.keepsWrites. */
+  keepsWrites?: boolean;
 }
 
 /** Options object form for {@link EventBus.subscribe}. */
@@ -342,6 +344,12 @@ export interface SubscribeOptions {
    * (a stream that sent its snapshot first) would see what the snapshot holds again.
    */
   bootReplay?: boolean;
+  /**
+   * The event is the write's only way on (into a queue for another server, out of a second store),
+   * and nothing at the next boot finds one that was missed. The server's stop keeps such a subscriber
+   * until its HTTP server has closed (dropWriteKeepers; guard: tests/web/stop-write-keepers.test.ts).
+   */
+  keepsWrites?: boolean;
 }
 
 // ── Event history ring buffer (for live debugging) ──
@@ -471,8 +479,8 @@ export class EventBus {
   subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
     const had = this.subscribers.has(name);
     let bootReplay = false;
-    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter || 'bootReplay' in filter)) {
-      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
+    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter || 'bootReplay' in filter || 'keepsWrites' in filter)) {
+      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest, keepsWrites: filter.keepsWrites });
       bootReplay = filter.bootReplay === true;
     } else {
       this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
@@ -504,6 +512,11 @@ export class EventBus {
   unsubscribe(name: string): void {
     this.subscribers.delete(name);
     this.boot.left(name);
+  }
+
+  /** The server stopped and its HTTP server has closed: the subscribers kept for its last writes go. */
+  dropWriteKeepers(): void {
+    for (const s of [...this.subscribers.values()]) if (s.keepsWrites) this.unsubscribe(s.name);
   }
 
   /** Whether `subscriber` gets `event` (the one routing rule, for an emit and a boot replay alike). */

@@ -927,7 +927,8 @@ function onTaskDeleted(event: BusEvent): void {
  */
 export function initBoardStore(): void {
   if (!bootPolicy('board-store-watch')) return;
-  bus.subscribe(BOARD_SUBSCRIBER, onTaskDeleted, { global: true, interest: [EventNames.TASK_DELETED] });
+  // keepsWrites: a deletion this never hears leaves the board's file for good, no boot looks for it.
+  bus.subscribe(BOARD_SUBSCRIBER, onTaskDeleted, { global: true, interest: [EventNames.TASK_DELETED], keepsWrites: true });
 }
 
 export function stopBoardStore(): void {
