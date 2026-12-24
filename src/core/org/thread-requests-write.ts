@@ -633,8 +633,9 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
 /**
  * Whether a reply is what the box `box` of `t` says: its answer (the same reply by the one rule, standsIn), or older
  * words of the node there that no other box's answer says (holding words it took the place of). Words kept from another
- * place, a summary or the first post, only when they are that answer's own. An answer that stands on another thread's
- * card (`shared`) has no box here to read it by, so it is read with the rest. A close reads all of it. Pure.
+ * place, a summary or the first post, only when they are that answer's own. An answer the write's read marks leave
+ * unread (it changed after he saw it) stays his to read. One that stands on another thread's card (`shared`) has no box
+ * here to read it by, so it is read with the rest. A close reads all of it. Pure.
  */
 function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply) => boolean {
   if (t.closed) return () => true;
@@ -642,10 +643,12 @@ function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (
   const mine = all.find((x) => (box === 'opener' ? !!x.opener : !!x.answer && x.messages.some((m) => m.id === box)));
   if (!mine) return () => false;
   const own = mine.opener ?? mine.answer!, from = mine.opener ? 'opener' : 'answer';
-  const inOther = (text: string) => all.some((x) => x !== mine && !!x.answer && same(text, x.answer.text) && !x.messages.some((m) => shared().has(m.id)));
+  const elsewhere = (x: (typeof all)[number]): boolean => x.messages.some((m) => shared().has(m.id));
   const same = (a: string, b: string): boolean => standsIn(a, b) || standsIn(b, a);
-  return (r) => says(r.text, own.text) || says(own.text, r.text)
-    || (r.from === from && (same(r.text, own.text) || (r.at <= own.at && !inOther(r.text))));
+  const inOther = (text: string) => all.some((x) => x !== mine && !!x.answer && same(text, x.answer.text) && !elsewhere(x));
+  const read = mine.known || elsewhere(mine);
+  return (r) => (says(r.text, own.text) || says(own.text, r.text) || (r.from === from && same(r.text, own.text))
+    ? read : r.from === from && r.at <= own.at && !inOther(r.text));
 }
 
 /**
