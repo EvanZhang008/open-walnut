@@ -21,7 +21,7 @@
  * Usage: bun scripts/build-extension.mjs [--out <dir>] [--no-zip]
  */
 import { mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, copyFileSync } from 'node:fs'
-import { join, dirname, relative } from 'node:path'
+import { join, dirname, relative, resolve, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
@@ -242,6 +242,32 @@ export function writeZip(dir, to) {
 
 // ── build ──
 
+/**
+ * The bundler heads each module with a comment naming its file, relative to the directory the
+ * build ran in: a path of this machine. 2026-12-23: a deploy that keeps its dependencies in a
+ * folder named after their lock wrote that folder's path into three scripts, so a change to a
+ * dependency patch gave the extension a new build id, and every browser reloaded an extension
+ * whose code had not changed. Here each such comment names the file from the repository's root,
+ * and a dependency from its `node_modules/`, wherever either is on disk: the same code gives
+ * the same scripts and the same build id on every machine.
+ */
+export function stableModulePaths(js, inputs, cwd = process.cwd(), root = ROOT) {
+  const posix = (p) => p.split(sep).join('/')
+  const stable = (file) => {
+    const abs = resolve(cwd, file)
+    const rel = relative(root, abs)
+    // In the repository (its own node_modules too): from its root.
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return posix(rel)
+    const at = posix(abs)
+    const dep = at.lastIndexOf('/node_modules/')
+    // A dependency kept elsewhere: from its node_modules. Anything else: its name alone, never where it is.
+    return dep >= 0 ? at.slice(dep + 1) : at.slice(at.lastIndexOf('/') + 1)
+  }
+  // Only the lines that are exactly the bundler's own (`inputs`: the files it says it bundled, as it names them).
+  const names = new Map(inputs.map((file) => [file, stable(file)]))
+  return js.replace(/^([ \t]*\/\/ )(.+)$/gm, (line, head, file) => (names.has(file) ? head + names.get(file) : line))
+}
+
 async function icons(dir) {
   const sharp = (await import('sharp')).default
   mkdirSync(join(dir, 'icons'), { recursive: true })
@@ -255,6 +281,7 @@ async function main() {
   const tmp = join(OUT, '.js')
   rmSync(OUT, { recursive: true, force: true })
   // Each entry on its own: one classic script per file, nothing shared at run time.
+  const bundled = new Set()
   for (const entry of ENTRIES) {
     const r = await Bun.build({
       entrypoints: [join(SRC, `${entry}.ts`)],
@@ -265,16 +292,21 @@ async function main() {
       minify: false,
       sourcemap: 'none',
       define: { 'process.env.NODE_ENV': '"production"' },
+      // The files it bundled, as its comments name them (stableModulePaths).
+      metafile: true,
     })
     if (!r.success) {
       for (const log of r.logs) console.error(log)
       throw new Error(`build-extension: ${entry} failed`)
     }
+    for (const file of Object.keys(r.metafile?.inputs ?? {})) bundled.add(file)
   }
   // content.js may be put into a page twice (at load by the browser, and by page-reach.ts into a
   // tab older than the extension): a second run where a live copy already runs does nothing.
   const contentJs = join(tmp, 'content.js')
   writeFileSync(contentJs, `if (!(globalThis.__walnutContentLive && globalThis.__walnutContentLive())) {\n${readFileSync(contentJs, 'utf8')}\n}\n`)
+  // No path of this machine in what ships, before the build id is taken from it.
+  for (const entry of ENTRIES) writeFileSync(join(tmp, `${entry}.js`), stableModulePaths(readFileSync(join(tmp, `${entry}.js`), 'utf8'), [...bundled]))
   const h = createHash('sha256')
   for (const entry of ENTRIES) h.update(readFileSync(join(tmp, `${entry}.js`)))
   h.update(readFileSync(join(SRC, 'ui.css')))
