@@ -65,6 +65,9 @@ describe('where the card stands', () => {
 describe('when it is held', () => {
   let root: ReturnType<typeof createRoot>, held: readonly Thread[] = [], top: Thread[] = [], show: (list: Thread[], all: Thread[]) => Promise<void>, active: Element | null = null
   let List: (p: { list: Thread[]; all: Thread[]; seen?: () => void }) => ReturnType<typeof h>
+  // The list's own marks of the cards he takes away (useOrgThreads.ts isLeft).
+  const gone = new Set<string>(), hears = new Set<() => void>()
+  let left = { isLeft: (id: string) => gone.has(id), subscribeLeft: (fn: () => void) => { hears.add(fn); return () => { hears.delete(fn) } } }
   const field = (id: string) => document.querySelector(`[data-thread-id="${id}"] textarea`) as HTMLTextAreaElement
   const fire = (el: Element, type: string) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event(type, { bubbles: true })) })
   const focus = async (el: Element | null) => { const was = active; active = el; if (was) await fire(was, 'focusout'); if (el) await fire(el, 'focusin') }
@@ -73,15 +76,16 @@ describe('when it is held', () => {
   const ids = () => held.map((t) => t.id)
   beforeEach(async () => {
     vi.useFakeTimers()
+    gone.clear()
     const { window, document } = parseHTML('<!doctype html><html><body><div id="r"></div></body></html>')
     active = null
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active ?? document.body })
     Object.assign(globalThis, { window: Object.assign(window, { setTimeout, clearTimeout, getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 }) }), document, IS_REACT_ACT_ENVIRONMENT: true })
     const ref = { current: null as HTMLElement | null }, place = { current: 1 }
     List = ({ list, all, seen }) => {
-      held = useReplyHeld(ref, all)
+      held = useReplyHeld(ref, all, left)
       useLayoutEffect(() => { seen?.() })
-      top = useReplyOnShow(ref, list, all, place)
+      top = useReplyOnShow(ref, list, all, place, left)
       return h('div', { ref }, ...[BEANS, PEAS].map((t) => h('li', { key: t.id, 'data-testid': 'org-thread', 'data-thread-id': t.id }, h('textarea'), h('span', { className: 'thread-words' }, h('textarea')))))
     }
     root = createRoot(document.getElementById('r') as never)
@@ -120,6 +124,26 @@ describe('when it is held', () => {
     await fire(f, 'keydown')
     f.value = ''
     await pass(2_200)
+    expect(ids()).toEqual([])
+  })
+
+  it('a send that takes the card away itself ends it at once: held on, the card was drawn back a frame later', async () => {
+    const f = field(BEANS.id)
+    await focus(f)
+    await type(f, 'Which fence?')
+    await fire(f, 'keydown')
+    f.value = ''
+    await act(async () => { gone.add(PEAS.id); hears.forEach((fn) => fn()) })
+    expect(ids(), 'another card he took away').toEqual([BEANS.id])
+    await act(async () => { gone.add(BEANS.id); hears.forEach((fn) => fn()) })
+    expect(ids()).toEqual([])
+  })
+
+  it('another chat drawn in this list\'s place (its own marks) holds no card of the last one', async () => {
+    await focus(field(BEANS.id))
+    await focus(null)
+    left = { ...left, isLeft: (id: string) => gone.has(id) }
+    await show([PEAS, BEANS], [PEAS, BEANS])
     expect(ids()).toEqual([])
   })
 

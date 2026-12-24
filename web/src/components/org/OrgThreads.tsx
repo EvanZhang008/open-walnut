@@ -784,7 +784,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const edited = useHeldRows();
   // So does the place of one he is replying on, its news drawn (thread-reply-held.ts).
   const rootRef = useRef<HTMLDivElement>(null);
-  const replying = useReplyHeld(rootRef, state.threads);
+  const replying = useReplyHeld(rootRef, state.threads, state);
   const writing = useMemo(() => (replying.length ? [...edited, ...replying] : edited), [edited, replying]);
   const drawnRows = useRef<OrgThread[] | null>(null);
   const all = useMemo(() => replyRows(heldRows(state.threads, edited, drawnRows.current), replying, drawnRows.current), [state.threads, edited, replying]);

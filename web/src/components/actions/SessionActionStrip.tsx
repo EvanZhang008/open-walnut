@@ -511,7 +511,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const topRef = useRef<HTMLElement | null>(null);
   const shownAt = useRef(-1);
   const given = useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]);
-  const { list, follow } = useKeptOnShow(useReplyOnShow(topRef, given, threads.threads, shownAt), threads.threads, greyed);
+  const { list, follow } = useKeptOnShow(useReplyOnShow(topRef, given, threads.threads, shownAt, threads), threads.threads, greyed);
   const paged = useTopCursor(list);
   follow(paged);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to

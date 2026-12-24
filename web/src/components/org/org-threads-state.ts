@@ -64,8 +64,8 @@ export interface OrgThreadsState {
   approvalsLive?: (threadId: string, ids: readonly string[]) => void;
   /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
   failureOf?: (threadId: string) => LeftFailure | null;
-  /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */
-  isLeft?: (threadId: string, card: string) => boolean;
+  /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. No `card`: any card of the thread. */
+  isLeft?: (threadId: string, card?: string) => boolean;
   /**
    * Subscribe to the marks and failures alone (isLeft, failureOf): his action redraws only the
    * cards of its thread in the frame of the action; the node's lists, counts and dots follow a frame later.

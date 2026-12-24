@@ -12,7 +12,9 @@
  * words in it never keeps such a waiting change back. A stay that lets the card go (his Clear all) ends
  * the hold with it, in the same commit, unless his caret stands on words there: held on alone, the card
  * he had sent words from left 2.1 s after his Clear all, which read as the agent's move, and "Moved to
- * Working" stood in its place (2026-12-24). Every list of cards he replies in uses it: the
+ * Working" stood in its place (2026-12-24). So does a send that takes the card away itself
+ * (threads_leave_at_once): the card went in the frame of his Enter, was drawn back for these 2 s in the next one
+ * and left again (2026-12-24). Every list of cards he replies in uses it: the
  * Threads list, grouped or plain (OrgThreads.tsx), and the card above a chat (useReplyOnShow).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -21,9 +23,11 @@ import type { OrgThread } from '@/api/org-threads';
 import { KEEP_MS } from '@/utils/composer-caret-keep';
 import { heldRows } from './thread-words-held';
 import { awaitsTriage } from './thread-triage';
+import type { OrgThreadsState } from './org-threads-state';
 import { withKeptOnShow } from './top-thread-model';
 import { onReleased } from './ack-stay-release';
 
+type LeftMarks = Pick<OrgThreadsState, 'isLeft' | 'subscribeLeft'>;
 const NONE: readonly OrgThread[] = [];
 /** A little past the caret keeper's own time, so a key it gives back finds the card. */
 const SETTLE_MS = KEEP_MS + 100;
@@ -47,8 +51,9 @@ export function replyRows(rows: OrgThread[] | null, held: readonly OrgThread[], 
   return waits(rows, h, now) ? heldRows(rows, [drawn?.find((r) => same(r, h)) ?? h], drawn) : rows;
 }
 
-/** The card of `root`'s list he is replying on (none, or one: the caret is in one field), as it was when he began. */
-export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: readonly OrgThread[] | null): readonly OrgThread[] {
+/** The card of `root`'s list he is replying on (none, or one: the caret is in one field), as it was when he began. `left`: the list's own marks of the cards he takes away. */
+export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: readonly OrgThread[] | null, left: LeftMarks): readonly OrgThread[] {
+  const { isLeft, subscribeLeft } = left;
   const [held, setHeld] = useState(NONE);
   const latest = useRef(rows);
   const look = useRef(() => {});
@@ -91,6 +96,8 @@ export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: reado
       const box = document.activeElement as HTMLTextAreaElement | null;
       if (now && ids.includes(now.row.id) && !(isOf(cardOf(box), now.row) && box!.value.trim())) letGo();
     });
+    // His own send took the card away: in the same commit, or it is drawn back for a moment.
+    const stays = subscribeLeft?.(() => { if (now && isLeft?.(now.row.id)) letGo(); });
     const heard = ['focusin', 'input', 'keydown'] as const;
     for (const t of heard) document.addEventListener(t, on, true);
     document.addEventListener('focusout', off, true);
@@ -98,15 +105,17 @@ export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: reado
       for (const t of heard) document.removeEventListener(t, on, true);
       document.removeEventListener('focusout', off, true);
       unheard();
-      window.clearTimeout(timer);
+      stays?.();
+      // Another chat's list in this one's place starts with no card of the last one held.
+      letGo();
     };
-  }, [rootRef]);
+  }, [rootRef, isLeft, subscribeLeft]);
   return held;
 }
 
 /** The card above a chat he is replying on stays the one on show, though its news takes it out of `list` (`all`: every thread of the chat). `at`: its place there. */
-export function useReplyOnShow(rootRef: RefObject<HTMLElement | null>, list: OrgThread[], all: readonly OrgThread[] | null, at: RefObject<number>): OrgThread[] {
-  const held = useReplyHeld(rootRef, all);
+export function useReplyOnShow(rootRef: RefObject<HTMLElement | null>, list: OrgThread[], all: readonly OrgThread[] | null, at: RefObject<number>, left: LeftMarks): OrgThread[] {
+  const held = useReplyHeld(rootRef, all, left);
   const drawn = useRef<readonly OrgThread[] | null>(null);
   const out = useMemo(() => {
     if (!held.length) return list;
