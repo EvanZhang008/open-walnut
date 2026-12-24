@@ -48,7 +48,9 @@ describe('the read of a Done card', () => {
   })
 
   it('only result and unsure leave the line alone', () => {
-    expect(DONE_KINDS.filter(asksTheNode)).toEqual(['handed', 'merged', 'ack', 'asks'])
+    expect(DONE_KINDS.filter((k) => asksTheNode(k))).toEqual(['handed', 'merged', 'ack', 'asks'])
+    // A done line says itself that it holds nothing new: only work that goes on, or a question, is asked about.
+    expect(DONE_KINDS.filter((k) => asksTheNode(k, true))).toEqual(['handed', 'asks'])
   })
 
   it('one call for all cards; none for no cards', async () => {

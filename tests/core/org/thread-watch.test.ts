@@ -213,7 +213,9 @@ describe('thread write fields', () => {
   const CARD_ONLY = new Set(['ack_answer_at', 'ack_answers', 'ack_skip_stale', 'unack'])
   // Read from the body by its own route (org-organize-v1.ts POST /org/organize/outdated), which the op thread_update calls for it.
   const ORGANIZE_ROUTE = new Set(['outdated'])
-  const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k) && !ORGANIZE_ROUTE.has(k))
+  // Said as the state `done` on the op and in the route's body, which stores it as answered with this mark.
+  const SAID_AS_STATE = new Set(['done'])
+  const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k) && !ORGANIZE_ROUTE.has(k) && !SAID_AS_STATE.has(k))
   it('lists the fields', () => {
     expect(fields).toEqual(expect.arrayContaining(['watch', 'watch_at', 'snooze', 'close', 'reopen', 'known']))
   })
@@ -232,5 +234,9 @@ describe('thread write fields', () => {
     const input = getOp('thread_update')!.input as Record<string, unknown>
     const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k) && !CARD_ONLY.has(k))
     expect(missing).toEqual([])
+  })
+  it('done is a state of the op, and the route stores it as answered with its mark, from a node alone', () => {
+    expect(code('src/ops/org-threads.ts')).toMatch(/state: z\.enum\(\[\.\.\.THREAD_STATES, 'waiting', 'done'\]\)/)
+    expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/=== 'done'\) \{ patch\.state = 'answered'; if \(by !== 'human'\) patch\.done = true \}/)
   })
 })

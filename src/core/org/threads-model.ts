@@ -103,7 +103,7 @@ import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import { normalizeRequestFields, validTno } from './thread-requests.js';
+import { normalizeRequestFields, stillHis, validTno } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { fullAnswer } from './thread-answer-earlier.js';
@@ -1817,8 +1817,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // Then the ones owed (no answer at all): after the held ones, so filling them never lets older holding words go (M1).
     next.messages = next.messages.map((m) => (owed(m) ? fileAnswer(m, said) : m));
   }
-  // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
-  if (opts.line && patch.line_done === true) next.doneAt = at;
+  // The node's done (thread-done-kind.ts): a status line or its thread_update says it; any other move of its state or words ends it.
+  if ((opts.line && patch.line_done === true) || (patch.done && by !== 'human' && next.state === 'answered' && (!!cur.doneAt || !stillHis(cur)))) next.doneAt = at;
   else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
   // was; a state anyone else sets (or a close, a reopen) is no longer the answer's.

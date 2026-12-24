@@ -29,8 +29,13 @@ import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-mes
 export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
 export type ReplyKind = typeof REPLY_KINDS[number];
 
-/** How he acted on a reply: the only thing that reads it (one rule for read). `legacy`: read by the rules before the switch. */
-export const REPLY_ACTS = ['ack', 'reply', 'choice', 'reaction', 'close', 'legacy'] as const;
+/**
+ * How he acted on a reply: the only thing that reads it (one rule for read). `legacy`: read by the rules before the switch.
+ * `done`: no act of his. The node said it is finished with nothing new for him (what he picked, carried out), so it is
+ * stored acknowledged (2026-12-23, the user: he picks, it is done, he never acknowledges his own choice). It reads only
+ * the reply it came with and settles no decision; an older build drops it and shows that reply unread.
+ */
+export const REPLY_ACTS = ['ack', 'reply', 'choice', 'reaction', 'close', 'legacy', 'done'] as const;
 export type ReplyAct = typeof REPLY_ACTS[number];
 
 /** Where a reply's words came from in the store: the slot the node's turn wrote. */
@@ -213,6 +218,22 @@ export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unkn
 
 /** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
 export const actSettlesDecision = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
+
+/** An act he made himself: neither the old marks read as one, nor the node's done. */
+export const hisOwnAct = (how: string | undefined): boolean => !!how && how !== 'legacy' && how !== 'done';
+
+/**
+ * Something on the thread, as stored, is still his: a decision that stands, or news he has not acted on.
+ * A done said over it is no done: it would fold the card, and a day later close it, with that unread
+ * (2026-12-23). A thread whose replies were never stored says nothing here. Pure.
+ */
+export function stillHis(t: RequestThread): boolean {
+  const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
+  return heads.some((h) => {
+    const rs = validReplies(h?.replies);
+    return !!standingAsk(rs, t) || rs.some((r) => !r.acted && (r.kind === 'answer' || r.kind === 'update'));
+  });
+}
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));

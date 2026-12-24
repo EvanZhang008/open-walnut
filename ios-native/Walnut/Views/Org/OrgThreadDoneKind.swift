@@ -63,7 +63,11 @@ enum OrgThreadDoneKind {
     /// node's `OrgThreadModel.sharedAnswers`). Else it waits, a result he already read (the server's
     /// WAIT_REASONS result_read). Read by the server's current rules (`OrgThreadEntries.exchanges`).
     static func listed(_ t: OrgThread, shared: Set<String>, now: Date) -> Bool {
-        guard t.closed == nil, !OrgThreadModel.snoozedNow(t, now: now) else { return false }
+        t.closed == nil && !OrgThreadModel.snoozedNow(t, now: now) && unread(t, shared: shared)
+    }
+
+    /// Something on it he has not read (the server's hasThreadNews).
+    static func unread(_ t: OrgThread, shared: Set<String>) -> Bool {
         if OrgThreadEntries.descriptionUnread(t) { return true }
         return OrgThreadEntries.exchanges(t).contains { x in
             (x.answer != nil || x.opener != nil) && !x.known && !OrgThreadEntries.isInterim(x)

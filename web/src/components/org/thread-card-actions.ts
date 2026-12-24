@@ -13,7 +13,8 @@
  *   Working, Waiting              Follow up
  *   Acknowledged (AI deciding)    Follow up
  *   Needs you                     its answer row: options or box, Snooze (one card off: Acknowledge, Follow up)
- *   Need you to read / Done (answered)       Acknowledge, Follow up
+ *   Need you to read (answered)              Acknowledge, Follow up
+ *   Done, nothing unread on it               Follow up (thread-card-ack.ts doneAndRead)
  *   Closed                        Reopen
  *
  * threads_reply_is_card (UI fixes after the proof, U1): an unread answer drawn as its own entry

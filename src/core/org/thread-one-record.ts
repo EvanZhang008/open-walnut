@@ -16,7 +16,7 @@
  */
 import type { ThreadsFile } from './threads-model.js';
 import { withRequests, type NumberMarks } from './thread-requests-write.js';
-import { actSettlesDecision, answerKind, answerMark, answerReply, higherKind, isPointerThread, openerReply, replyPlace, requestKey, splitRequestKey } from './thread-requests.js';
+import { actSettlesDecision, hisOwnAct, answerKind, answerMark, answerReply, higherKind, isPointerThread, openerReply, replyPlace, requestKey, splitRequestKey } from './thread-requests.js';
 import { askStands, comparing, decidesNow, holdsDecision, itemStatus, lineOf, notesIn, openingReply, paragraphsOf, says, saysDecision, threadItems, unsaid, type WordsKept, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
 import { CUT_MIN, standsIn } from './thread-text-stands.js';
 import { holdsWords as holdsParagraphs } from './one-reply.js';
@@ -172,7 +172,7 @@ export function signalsIn(raw: string): string[] {
 const onlyOnIt = (a: ThreadReply, b: ThreadReply): boolean => [a, b].some((r) => r.kind === 'working') && [a, b].every((r) => (r.kind === 'working' || r.kind === 'update') && !signalsIn(r.text).length);
 /** Words he read by a press of his own, and when. */
 export interface Pressed { text: string; at: string }
-const pressedOf = (r: ThreadReply): Pressed[] => (!!r.acted && r.acted.how !== 'legacy' && r.acted.at >= r.at ? [{ text: r.text, at: r.acted.at }] : []);
+const pressedOf = (r: ThreadReply): Pressed[] => (!!r.acted && hisOwnAct(r.acted.how) && r.acted.at >= r.at ? [{ text: r.text, at: r.acted.at }] : []);
 /** He read `u` by a press of his own after it was written. Older words that newer ones carry were written when their own message was. */
 export const readByPress = (x: Pick<Entry, 'pressed'>, u: Unread): boolean => x.pressed.some((p) => (holdsWords(p.text, u.text) || standsIn(u.text, p.text)) && (!!u.again || p.at >= u.at));
 
@@ -387,7 +387,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card): Generator<undefin
     const { acted: _a, for: _f, replaces, ...rest } = base;
     // What only the other says of it (who wrote it, a TL;DR, when he put it aside: never a decision) stays said.
     const { name: _n, id: _i, n: _p, acted: _b, for: _g, replaces: _r, snoozed, ...more } = base === a ? b : a;
-    const press = [a.acted, b.acted].filter((x) => x && x.how !== 'legacy').sort((x, y) => x!.at.localeCompare(y!.at)).pop();
+    const press = [a.acted, b.acted].filter((x) => hisOwnAct(x?.how)).sort((x, y) => x!.at.localeCompare(y!.at)).pop();
     const handedTo = [...new Set([...(a.handedTo ?? []), ...(b.handedTo ?? [])])];
     if (handedTo.length > (base.handedTo?.length ?? 0)) handedKept++;
     // Of a question, his answer stands; one that is over stays over, whatever he pressed on the other; one that waits is never read by the other's.
@@ -405,7 +405,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card): Generator<undefin
   /** The first post is the reply its write stored: read with it, unread when either is; its paragraphs nothing else says go to the Description. False: there is no room for them there, so it stays a message of its own, never cut. */
   const withPost = (beside: Entry, text: string, copy?: ThreadReply): boolean => {
     // Words he has not read never go with a message he has acted on himself.
-    if (beside.r.acted && beside.r.acted.how !== 'legacy' && unread.some((u) => u.kind === 'opener')) return false;
+    if (hisOwnAct(beside.r.acted?.how) && unread.some((u) => u.kind === 'opener')) return false;
     const rest = unsaid(text, [beside.r.text, ...asks(), description ?? '', t.title ?? '']);
     const next = [description?.trim(), rest].filter(Boolean).join('\n\n');
     if (rest && next.length > THREAD_DESCRIPTION_MAX) return false;
@@ -413,7 +413,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card): Generator<undefin
     beside.texts.push(text);
     starts = null;
     beside.r = { ...(copy?.snoozed && !beside.r.acted ? { snoozed: copy.snoozed } : {}), ...beside.r, kind: higherKind(beside.r.kind, 'update') };
-    if (copy?.acted && copy.acted.how !== 'legacy') postPress = { on: beside, acted: copy.acted };
+    if (copy?.acted && hisOwnAct(copy.acted.how)) postPress = { on: beside, acted: copy.acted };
     opening.joined = !!copy || !!rest;
     opening.unread = unread.some((u) => u.kind === 'opener');
     if (opening.unread) joinedUnread++;

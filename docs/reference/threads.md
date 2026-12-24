@@ -1304,10 +1304,19 @@ or verify the result, the other only tells him it is finished, matters less, bel
 folded by default, and should be acknowledged by itself after about a day;
 `src/core/org/thread-done-kind.ts`). The node's line names which: `answered` (the result is in and
 he has something to read or verify) and `done` (finished, nothing for him to look at). A `done`
-line on his own request records `doneAt` on the thread only when nothing says otherwise: the Done
-check (`done-has-result.ts`, its verdict kept per line, `doneReadKind`) did not read a result or a
-question for him in its words, and the words (or the chat answer his card shows) hold no proof to
-open and ask him to check nothing (`doneHoldsResult`); otherwise it is written as answered. Any
+line on his own request, or `thread_update` with `state: "done"`, records `doneAt` on the thread by the
+node's own word, and the reply it came with is stored acknowledged (`acted.how: "done"`, from
+`SaidLine.done` in `reply-said.ts`), with the card's older read marks beside it (`thread-done-marks.ts`: the
+page and an installed phone app draw the Acknowledge key from those): he picked, it was carried out, and he presses nothing (2026-12-23;
+until then `thread_update` had no done, a status rule read every reply but holding words as "Need you
+to read", and a link in a done line turned it back to answered). It reads that reply alone: any other
+unread reply stays his to read, and a decision still waits for his choice (`actSettlesDecision`). A done
+reply stored before 2026-12-23 stays as it was stored. A done card with nothing unread draws no
+Acknowledge at its foot either, on the web or the phone (`thread-card-ack.ts` `doneAndRead`). What is still his keeps a done answered: a decision
+not made, an earlier answer or update he has not read (`stillHis`, so no clock closes the card
+with it), a result an earlier message of the same turn gave there (`withTurnParts`), and words the Done
+check (`done-has-result.ts`, `doneReadKind`) read as asking him. The same words said again as a result are
+unread again. Words `thread_update` writes with `pending` or `waiting` are hidden from him, as a waiting line's are. Any
 other line or op state on it, or new words, ends the mark (`line_done: false`). The thread stays
 answered on disk (no new state
 an older release would not know; it keeps the field unread). Such a thread, while nothing came to

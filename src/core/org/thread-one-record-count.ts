@@ -4,6 +4,7 @@
  * look reads it (one-record-look.ts); the reading itself never does. Pure.
  */
 import { isOpenerCopy } from './thread-message-fields.js';
+import { hisOwnAct } from './thread-requests.js';
 import { cardView } from './thread-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { itemStatus, lineOf, paragraphsOf, saysDecision, threadItems, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
@@ -72,7 +73,7 @@ export interface OneRecordRow {
 
 /** Words as the report tells them, never themselves: which field or message has them, and what the reasons ask. */
 interface Told { what: string; text: string; at: string; /** The first post's paragraphs, each said by itself: some may be the decision's, the rest the Description's. */ parts?: string[] }
-const told = (r: ThreadReply): Told => ({ what: `${r.kind} from ${r.from}${r.acted && r.acted.how !== 'legacy' ? ` (his ${r.acted.how})` : ''}`, text: r.text, at: r.at });
+const told = (r: ThreadReply): Told => ({ what: `${r.kind} from ${r.from}${r.acted && hisOwnAct(r.acted.how) ? ` (his ${r.acted.how})` : ''}`, text: r.text, at: r.at });
 
 /** Every text the thread's own fields say today; one answer under several of his messages is one. */
 function saidNow(t: OrgThread): Told[] {
@@ -153,7 +154,7 @@ export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node'
   const asking = node.filter((x) => asked.has(named(x.r)));
   const ownOf = (u: Unread) => node.filter((x) => x.r.at === u.at && x.r.kind !== 'ask' && (u.kind !== 'description' || x.r.from === 'summary') && lineOf(x.r.text) === lineOf(u.text));
   // A question in words he acknowledged says them: he read them there, and they are only said again.
-  const acked = node.filter((x) => x.r.kind === 'ask' && !!x.r.acted && x.r.acted.how !== 'legacy');
+  const acked = node.filter((x) => x.r.kind === 'ask' && hisOwnAct(x.r.acted?.how));
   const unseen = was.filter((u) => {
     if (acked.some((x) => [...textsOf(x), x.r.ask ?? ''].some((w) => holdsWords(w, u.text)))) return false;
     const own = ownOf(u);

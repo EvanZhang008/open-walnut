@@ -82,7 +82,9 @@ export function withTurnParts(cards: readonly CardTag[], reads: readonly Pick<Ca
     if (c.merge) return c;
     const { words, total } = turnWordsOf(reads, c.thread, opts);
     if (!words || (words === (c.part ?? '').trim() && total === undefined)) return c;
-    return { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
+    // Words of an earlier message of the turn that were news for him are in this part: the card is his to read, whatever the last line says.
+    const news = c.state === 'done' && !c.words && reads.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!pieceOf(x) && (x.state === 'answered' || !!x.update)));
+    return { ...c, ...(news ? { state: 'answered' as const } : {}), part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
   });
 }
 

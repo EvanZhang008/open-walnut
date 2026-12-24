@@ -5,8 +5,11 @@
  *
  *   answered  the result is in and he has something to read or verify: in his sight with its answer,
  *             never closed by a clock (only the settled rule, thread-settle.ts, closes it unclicked);
- *   done      finished, nothing for him to look at: the node's status line said `done` on his own
- *             request (sessions/status-threads.ts patchForLine). Stored as answered with `doneAt`,
+ *   done      finished, nothing for him to look at: the node's status line or its thread_update said
+ *             `done` on his own request (sessions/status-threads.ts patchForLine). The node's word stands:
+ *             no code reads the words for a link or "check" (2026-12-23: "sent for review" with its link
+ *             was turned back to answered, and he had to acknowledge his own choice). The reply it came
+ *             with is stored acknowledged (thread-requests.ts REPLY_ACTS `done`). Stored as answered with `doneAt`,
  *             no new state an older release would not know. It stops counting as waiting for him
  *             (thread-groups.ts: its own group, never in FOR_HIM_GROUPS), and closes by itself
  *             DONE_DAY_MS after its newest answer when he did nothing (thread-settle.ts doneDayFile).
@@ -60,7 +63,10 @@ export function newestAnswerOf(t: DoneShape): string {
  * What a node is told the two words mean, with threads_close_settled on: each text that names the
  * line's states to a node says it in this one clause (withDoneKinds). Off, every text is as before.
  */
-export const DONE_KINDS_CLAUSE = { answered: 'the result is in and he has something to read or verify', done: 'finished and nothing for him to look at' } as const;
+export const DONE_KINDS_CLAUSE = {
+  answered: 'the result is in and he has something to read or verify',
+  done: 'finished and nothing for him to look at: what he picked, carried out as he picked, a link to it or not; he expects it done, so a card to read makes him acknowledge his own choice. Never done: an answer to his question, only started, failed, other than he picked, or news he does not have',
+} as const;
 /** Each older definition of the two words a node reads, and what it says with the switch on. */
 const DONE_DEFINITIONS: ReadonlyArray<readonly [string, string]> = [
   ['answered: the result he asked for is in (shown to him); done: finished, or nothing left for him', `answered: ${DONE_KINDS_CLAUSE.answered} (shown to him); done: ${DONE_KINDS_CLAUSE.done}`],
@@ -77,21 +83,11 @@ export function withDoneKinds(text: string, on: boolean): string {
 
 /** A link, or an absolute or home path (ask-card-context.ts PATH_OR_LINK): a proof he may open. */
 const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
-/** Words that ask him to look at or try the result (English, and Chinese as escapes). */
-const HIS_CHECK = /\b(?:check|verify|review|confirm|try|test|look at|take a look)\b|\u9a8c\u8bc1|\u68c0\u67e5|\u770b\u4e00\u4e0b|\u786e\u8ba4|\u8bd5\u4e00\u4e0b|\u5ba1\u6838|\u8fc7\u76ee/i;
 /** The proofs `text` names (links, absolute or home paths), trimmed of trailing marks. Pure. */
 export function proofsIn(text: string | undefined): string[] {
   if (!text) return [];
   const g = new RegExp(PROOF.source, 'g');
   return [...text.matchAll(g)].map((m) => m[0].replace(/^[^~/h]+/, '').replace(/[.,;:!?`*_]+$/, '')).filter(Boolean);
-}
-
-/**
- * A done line's words that still hold something for him: a proof to open, or a request to check
- * it. Such a line is the ordinary answered kind, whatever the word said. Pure.
- */
-export function doneHoldsResult(text: string | undefined): boolean {
-  return !!text && (PROOF.test(text) || HIS_CHECK.test(text));
 }
 
 /** A done thread whose newest answer is DONE_DAY_MS old. Pure. */

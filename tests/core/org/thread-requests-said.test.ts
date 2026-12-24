@@ -46,7 +46,7 @@ describe('a line\'s word, built from the line', () => {
       `<walnut-card thread="${T}" state="waiting" continues="#1"/>`,
       `<walnut-card thread="${OTHER}" state="done" replaces="#2 A1"/>`,
     ].join('\n'), { said: true })
-    expect(saidOfLines(read.cards)).toEqual([{ thread: T, kind: 'working', reqs: [1] }, { thread: OTHER, kind: 'answer', replaces: { req: 2, name: 'A1' } }])
+    expect(saidOfLines(read.cards)).toEqual([{ thread: T, kind: 'working', reqs: [1] }, { thread: OTHER, kind: 'answer', done: true, replaces: { req: 2, name: 'A1' } }])
     expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, kind: 'working' })
     expect(saidOfLine({ thread: T, state: 'answered' })).toEqual({ thread: T, kind: 'answer' })
     expect(saidOfLine({ thread: T, state: 'needs', ask: 'Now?' })).toEqual({ thread: T, kind: 'ask' })

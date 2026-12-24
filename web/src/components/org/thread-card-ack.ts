@@ -4,8 +4,8 @@
  * whether the card draws it. A card in the results group (`read`) always offers
  * an Acknowledge, a box's or this one (2026-12-08, the user, paraphrased): `ackOffer` says which. Pure.
  */
-import { isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';
-import type { ThreadGroup } from '@open-walnut/thread-groups';
+import { hasThreadNews, isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';
+import { doneKind, doneKindCounts, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
@@ -102,9 +102,19 @@ export function ackAllNow(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decis
   return boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => live(a) || greyed(a) });
 }
 
+/**
+ * Finished, with no word on it he has not read (thread-done-kind.ts doneKind): what he picked was carried
+ * out as he picked it. It draws no Acknowledge at all, the quiet one included (2026-12-23, the user: "you
+ * already done it, why do I have to acknowledge again"): it leaves by itself. News on it brings the key back.
+ */
+export function doneAndRead(t: object): boolean {
+  const own = t as Parameters<typeof doneKind>[0] & Parameters<typeof hasThreadNews>[0];
+  return doneKindCounts() && doneKind(own) && !hasThreadNews(own);
+}
+
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */
 export function cardAckDrawn(t: { closed?: unknown; state: string }, g: CardAckGates, patch: OrgThreadPatch | null): boolean {
-  return !g.needs && !g.choice && !t.closed && !g.letter && !g.known && showsAcknowledge(t) && !!patch;
+  return !g.needs && !g.choice && !t.closed && !g.letter && !g.known && showsAcknowledge(t) && !!patch && !doneAndRead(t);
 }
 
 /** An entry row of the card drawn without boxes has its own Acknowledge (thread-reply-entries.tsx): the card lets each row say it (`ackEach`), and it is no decision's question. */

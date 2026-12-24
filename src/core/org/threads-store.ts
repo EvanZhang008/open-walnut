@@ -42,7 +42,8 @@ import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
-import type { SaidLine } from './reply-said.js';
+import { withQuietRead } from './thread-done-marks.js';
+import { saidOfPatch, type SaidLine } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
@@ -269,7 +270,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const requests = threadsRequestsNow();
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
-  const said = requests && replySaidNow() ? opts.said ?? [] : null;
+  // An op's done is its own new word, on whatever the switch: with it off only those pass.
+  const doneSaid = opts.said?.filter((s) => s.done);
+  const said = !requests ? null : replySaidNow() ? opts.said ?? [] : doneSaid?.length ? doneSaid : null;
   // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, handed to `saidOut` once the write is down.
   let saidRefused: SaidRefusal[] = [];
   if (requests) await loadNumberMarks(taskId);
@@ -349,8 +352,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
     // the thread as it was before its own change keeps it from inside its mutate (moveThreadNow `left`).
-    out = freshOut(out, r.file);
-    return r.file;
+    const quiet = withQuietRead(read, r.file, new Date().toISOString());
+    out = freshOut(out, quiet);
+    return quiet;
   };
   const stepCore = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
@@ -967,6 +971,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
+  // The card line's word on its reply, else what this op's state says of its words (reply-said.ts saidOfPatch).
+  const said = door.said ?? (by === 'human' ? undefined : saidOfPatch(id, rest));
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && (rest.close || rest.state === 'pending')) ? await import('./thread-ack.js') : null;
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
@@ -1113,7 +1119,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const out = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
-    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });

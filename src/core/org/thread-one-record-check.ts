@@ -12,6 +12,7 @@
  *
  * Fixed words and numbers alone, NEVER a word of a thread. Pure.
  */
+import { hisOwnAct } from './thread-requests.js';
 import type { ThreadsFile } from './threads-model.js';
 
 type Raw = Record<string, unknown>;
@@ -65,7 +66,7 @@ const repliesOf = (h: Raw): Reply[] => (Array.isArray(h.replies) ? (h.replies as
 const choicesOf = (r: Pick<Reply, 'choices' | 'options'>): string[] => [...(r.choices ?? []).flatMap((c) => [c.label ?? '', c.detail ?? '']), ...(r.options ?? []).flatMap((o) => (typeof o === 'string' ? [o] : []))].map(line).filter(Boolean);
 /** His act on a question that ends it. */
 const ended = (r: Reply): boolean => ['choice', 'close', 'legacy', 'settled'].includes(r.acted?.how ?? '');
-const HIS = (r: Reply): boolean => !!r.acted && r.acted.how !== 'legacy' && r.acted.how !== 'settled' && r.acted.at >= r.at;
+const HIS = (r: Reply): boolean => !!r.acted && hisOwnAct(r.acted.how) && r.acted.how !== 'settled' && r.acted.at >= r.at;
 
 /** What the reading may put on a record that had none; what it may write anew. Every other field stays as it was. */
 const NUMBERS = ['req', 'reqNode', 'round', 'n', 'id', 'answerFiled'];

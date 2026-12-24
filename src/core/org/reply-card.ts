@@ -60,7 +60,7 @@ import { settledByWalnut, settleSeenOwnNow } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared } from './done-read.js';
 import { doneReadTimes } from './done-has-result.js';
-import { doneHeldLine, keepToldHeld, writeUnderDoneCheck } from './done-turn-end.js';
+import { doneAsksHim, doneHeldLine, keepToldHeld, writeUnderDoneCheck } from './done-turn-end.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready, underHisClose } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
@@ -329,7 +329,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });
     const { cards, all } = await (await import('./reply-card-merged.js')).afterMerges(task.id, older.cards, x.cards, closing, refuse, x.place, unridden); // a thread merged now, a merge line's words (reply-card-merged.ts)
-    const saidLines = saidLinesNow(all); // threads_reply_said: each line's word on its reply, for every write its lines make (reply-said.ts)
+    const saidLines = saidLinesNow(all, doneAsksHim(task.id, all)); // threads_reply_said: each line's word on its reply, for every write its lines make (reply-said.ts)
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
     const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));
     if (unders.length) {

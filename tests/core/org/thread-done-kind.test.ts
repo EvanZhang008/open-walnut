@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { DONE_DAY_MS, DONE_KINDS_CLAUSE, doneDayPassed, doneHoldsResult, doneKind, setDoneKindRead, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
+import { DONE_DAY_MS, DONE_KINDS_CLAUSE, doneDayPassed, doneKind, setDoneKindRead, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
 import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { doneDayFile, setSettle } from '../../../src/core/org/thread-settle.js'
@@ -55,32 +55,25 @@ describe('the finished kind', () => {
   })
 })
 
-describe('the server decides the kind by meaning, not by the word', () => {
+describe('the node says which kind it is, and its word stands', () => {
   const line = (t: OrgThread, progress?: string, state: 'done' | 'answered' | 'working' | 'waiting' = 'done') =>
     patchForLine(t, { id: t.id, state, ...(progress ? { progress } : {}) } as never, TASK)
 
-  it('a done line whose words hold a proof, or ask him to check it, is the ordinary answered kind', () => {
+  it('a link, a path or a word like "check" in a done line never turns it back to answered', () => {
     setSettle(true)
     const { t } = done({ doneAt: undefined })
-    expect(line(t, 'Twelve trays ordered; the receipt is at /tmp/garden/receipt.pdf')).toEqual({ state: 'answered', reply: 'Twelve trays ordered; the receipt is at /tmp/garden/receipt.pdf' })
-    expect(line(t, 'Twelve trays ordered: https://example.com/order/12')).not.toHaveProperty('line_done')
-    expect(line(t, 'Twelve trays ordered; please check the size before Friday.')).not.toHaveProperty('line_done')
-    // Chinese words that ask him to check it, as test data (escapes): "please verify".
-    expect(line(t, 'Twelve trays ordered, \u8bf7\u9a8c\u8bc1.')).not.toHaveProperty('line_done')
-    expect(line(t, 'Twelve trays ordered; they arrive Friday.')).toMatchObject({ line_done: true })
-    // No words: what his card shows, the chat answer, is read the same way.
-    const withProof = { ...t, reply: undefined, messages: [{ ...t.messages[0], answer: { text: 'Ordered. Receipt: /tmp/garden/receipt.pdf', at: at(1) } }] } as OrgThread
-    expect(line(withProof)).toBeNull()
-    expect(doneHoldsResult('Booked for Tuesday morning.')).toBe(false)
+    for (const words of ['Sent for review as you picked: https://example.com/reviews/12', 'Twelve trays ordered; the receipt is at /tmp/garden/receipt.pdf', 'Twelve trays ordered; the shop will check the size.']) {
+      expect(line(t, words), words).toMatchObject({ line_done: true })
+    }
   })
 
-  it('a done line the Done check read as a result for him, or as asking him, is answered; one it read as nothing new is done', () => {
+  it('a done line the Done check read as asking him is answered; any other verdict leaves the word of the node', () => {
     setSettle(true)
     const { t } = done({ doneAt: undefined })
+    rememberDoneRead(TASK, t.id, 'The hedge is booked: Tuesday or Friday?', 'asks')
+    expect(line(t, 'The hedge is booked: Tuesday or Friday?')).not.toHaveProperty('line_done')
     rememberDoneRead(TASK, t.id, 'The hedge is booked for Tuesday morning.', 'result')
-    expect(line(t, 'The hedge is booked for Tuesday morning.')).not.toHaveProperty('line_done')
-    rememberDoneRead(TASK, t.id, 'Handed the hedge to the garden crew.', 'handed')
-    expect(line(t, 'Handed the hedge to the garden crew.')).toMatchObject({ line_done: true })
+    expect(line(t, 'The hedge is booked for Tuesday morning.')).toMatchObject({ line_done: true })
   })
 
   it('any other line on a done thread ends the mark, even one that writes nothing else; an unchanged done keeps its clock', () => {
@@ -94,8 +87,6 @@ describe('the server decides the kind by meaning, not by the word', () => {
     }
     // The same done again writes nothing: the day still counts from its answer.
     expect(line(t, 'Ordered: twelve trays arrive Friday.')).toBeNull()
-    // A done that now holds something for him ends the mark too.
-    expect(line(t, 'Ordered: twelve trays arrive Friday. Receipt: /tmp/garden/receipt.pdf')).toMatchObject({ state: 'answered', line_done: false })
     // An op that says a state or new words ends it as well.
     expect(updateThread(file, t.id, { state: 'working' }, `task:${TASK}`, at(5)).thread.doneAt).toBeUndefined()
   })

@@ -299,11 +299,11 @@ const BRANCH_OF_ARG = z.string().max(40).optional().describe('Another question o
 /** Thread_update's arguments, named here so a refusal can list them. */
 const UPDATE_INPUT = {
   id: THREAD_ID.describe('The thread (th-...)'),
-  title: THREAD_TITLE.optional().describe('A few words, in the language you write to him'),
+  title: THREAD_TITLE.optional().describe('A few words naming the matter, in his language, never a question: it stays once he decided (one that still asks then: rename it)'),
   ask: z.string().max(400).optional().describe('One line: what he wants ("" clears it)'),
   // `waiting` is the status question's word for pending (2026-11-23: agents told the line states sent it here and were refused).
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
-  state: z.enum([...THREAD_STATES, 'waiting']).optional().describe('working (you are on it), needs (waits on him), answered (your answer is in; he may close it) or pending (or waiting: handed off, hidden); a new reply with no state sets answered'),
+  state: z.enum([...THREAD_STATES, 'waiting', 'done']).optional().describe('working (you are on it), needs (waits on him), answered (your answer is in, his to read), done (what he picked, carried out as he picked: he is not asked to read it; never an answer, a failure or news) or pending (or waiting: handed off, hidden); a new reply with no state sets answered'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
@@ -421,7 +421,7 @@ defineOp({
 
 /** Thread_create's arguments, named here so a refusal can list them. */
 const CREATE_INPUT = {
-  title: THREAD_TITLE.describe('A few words, in the language you write to the user'),
+  title: THREAD_TITLE.describe('A few words naming the matter, in the user\'s language, never a question (that is ask): it stays once he decided'),
   text: z.string().min(1).max(16000).optional().describe('The first post (not with chat): what reached you and what he needs to know or decide, Markdown. With reply, its other words go to the description'),
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Give it with answered too; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),

@@ -70,7 +70,7 @@ export const DONE_JUDGE_SYSTEM = [
 ].join('\n');
 
 /** One card as the read sees it. */
-export interface DoneCard { id: string; title: string; summary: string; his?: string }
+export interface DoneCard { id: string; title: string; summary: string; his?: string; /** Its line's state is done, not answered. */ done?: true }
 export interface DoneVerdict { kind: DoneKind; why: string }
 
 let override: ((input: string) => Promise<string>) | null = null;
@@ -86,8 +86,12 @@ export async function doneHasResultOn(): Promise<boolean> {
   }
 }
 
-/** A line the session is asked about: every kind but a result or one the model could not tell. */
-export const asksTheNode = (k: DoneKind): boolean => k !== 'result' && k !== 'unsure';
+/**
+ * A line the session is asked about: every kind but a result or one the model could not tell. A `done` line
+ * says itself that it holds nothing new for him and is put before him by nothing (2026-12-23), so words
+ * that only acknowledge are right there: it is asked about only when the work goes on elsewhere or it asks him.
+ */
+export const asksTheNode = (k: DoneKind, done = false): boolean => (done ? k === 'handed' || k === 'asks' : k !== 'result' && k !== 'unsure');
 
 const cut = (s: string) => (s.length > TEXT_MAX ? `${s.slice(0, TEXT_MAX)}...` : s);
 
@@ -156,7 +160,7 @@ export const DONE_SAYS: Record<DoneKind, string> = {
 
 /**
  * Line texts read with a verdict (task, thread, summary), with what the read said: one is read once,
- * so the node's next word stands, and a done line it read as a result is written as the answered
+ * so the node's next word stands, and a done line it read as asking him is written as the answered
  * kind (thread-done-kind.ts; status-threads.ts patchForLine reads it with doneReadKind). A line whose
  * read gave no answer is not kept here (it counts a try instead).
  */
@@ -201,7 +205,7 @@ export function doneCardsToRead(taskId: string, threads: readonly ThreadLike[], 
     const key = doneLineKey(taskId, t.id, summary);
     if (readOnce.has(key) || skip.has(key) || (tries.get(key) ?? 0) >= DONE_READ_TRIES) continue;
     const his = [...t.messages].reverse().find((m) => m.via !== 'letter')?.text;
-    cards.push({ id: t.id, title: t.title, summary, ...(his ? { his } : {}) });
+    cards.push({ id: t.id, title: t.title, summary, ...(his ? { his } : {}), ...(c.state === 'done' ? { done: true as const } : {}) });
     keys.set(t.id, key);
   }
   return { cards, keys };
@@ -228,7 +232,7 @@ export function noteDoneRead(taskId: string, cards: readonly DoneCard[], keys: R
     cards.forEach((c, i) => {
       const v = r.verdicts?.get(c.id);
       log.task.info('thread done check: read', { taskId, threadId: c.id, kind: kinds[i], why: v?.why ?? '', ms: r.ms, called: r.called, ...(isLate && v ? { late: true } : {}), ...(r.timedOut ? { timedOut: true } : {}) });
-      if (v && asksTheNode(v.kind)) out.set(c.id, v);
+      if (v && asksTheNode(v.kind, c.done)) out.set(c.id, v);
     });
     if (r.called) {
       // Counted now, written with the store's next flush (thread-audit-store.ts DONE_FLUSH_MS): never a write of the whole file per read.

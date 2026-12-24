@@ -56,6 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/thread-done-marks.ts > markOne': 'the card\'s older read marks of words the node said are not for him to read (a done, or handed on), holding words too: it reads those words alone and decides nothing about what is owed',
   'src/core/org/thread-agent-files.ts > newestNodeWord': 'reactionHomeClear: the time and words of the node\'s newest word on a card in his sight (answered or waiting on him), holding words too, only to tell whether his bare ok may be about that card; it decides nothing that is owed and writes nothing',
   'src/core/org/answered-since.ts > pastHeld': 'asked only by answeredSince (for heldOwed and owedAnswer) and thread-owed.ts summaryAnswers, each after the held fact was asked (heldOpen, waitsForAnswer): here the answer being there only tells a message with nothing filed under it (answered by a summary of the whole thread, owed when the summary\'s write answered other messages) from one with holding words, whose time is then compared',
   'src/core/org/thread-one-record.ts > prepared': 'the reading of an older thread: marks each stored answer filed, holding words too, so none is filed twice',

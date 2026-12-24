@@ -26,10 +26,11 @@ import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settleNow } from '../org/thread-settle.js';
 import { opensForLine } from '../org/thread-closed-by.js';
-import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
+import { doneKind } from '../org/thread-done-kind.js';
+import { stillHis } from '../org/thread-requests.js';
 import { doneReadKind } from '../org/done-has-result.js';
 import { earlierInline, earlierWholeRoom, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
-import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-over.js';
+import { heldResult, lineWordsCurrentNow, ownResult, wordsOverResult } from '../org/thread-words-over.js';
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
@@ -193,17 +194,15 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
 }
 
 /**
- * A done line on his request is the finished kind (nothing for him to look at) only when nothing
- * says otherwise: the Done check did not read a result or a question for him in its words, and the
- * words (or, with none, the chat answer his card shows) hold no proof to open and ask him to check
- * nothing. Otherwise it is written as answered, as before. Pure but for the check's read.
+ * A done line on his request is the finished kind (nothing for him to look at) by the node's own word
+ * (2026-12-23: a link in it, or the Done check's "he learns something", used to turn it back to answered,
+ * so he acknowledged what he had picked himself). What is still his holds it open: a decision not
+ * made, an earlier answer he has not read (stillHis), and words the Done check read as asking him. Pure but for the check's read.
  */
-function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined, card = reply): boolean {
-  const read = taskId && reply ? doneReadKind(taskId, t.id, reply) : undefined;
-  if (read === 'result' || read === 'asks') return false;
-  // `card`: the summary as it will stand (a kept result under the words holds its proof too).
-  const shown = card ?? t.reply ?? [...t.messages].reverse().find((m) => m.answer)?.answer?.text;
-  return !doneHoldsResult(shown);
+function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined): boolean {
+  // A decision stands, or an earlier answer is unread: still his.
+  if (t.state === 'needs' || (!doneKind(t) && stillHis(t))) return false;
+  return !(taskId && reply && doneReadKind(taskId, t.id, reply) === 'asks');
 }
 
 const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
@@ -237,8 +236,10 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
     const own = !('room' in summed) ? summed : lost ? { patch: { reply } as Pick<ThreadPatch, 'reply' | 'words_over'> } : { patch: {} as Pick<ThreadPatch, 'reply' | 'words_over'>, same: true as const };
     const card = own.same ? t.reply : own.patch.reply;
     // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts),
-    // judged on the card as it will stand. A done that holds something for him is answered, and ends an earlier done mark.
-    const kind = settleNow() && doneNothingToSee(t, reply, taskId, card);
+    // by the node's word. A done that still asks him something is answered, and ends an earlier done mark.
+    // An earlier result kept whole under the words is one he has not read.
+    const kept = own.same ? hasThreadNews(t) && wordsOverResult(t) : own.patch.words_over;
+    const kind = settleNow() && !kept && doneNothingToSee(t, reply, taskId);
     const mark = kind ? { line_done: true } : t.doneAt ? { line_done: false } : {};
     // The same words again: an unchanged done keeps its clock (the day counts from its newest answer).
     const nothing = room !== undefined ? ({ patch: null, why: 'kept_result', room } as const) : none('same');

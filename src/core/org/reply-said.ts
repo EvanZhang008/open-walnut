@@ -8,8 +8,8 @@
  * with every write the line makes, through each door's own options (threads-store.ts WriteOpts.said:
  * setThreadAnswers, writeOwnThreads, patchThread), so a door that does not pass it files by today's
  * rule, never by a stale word (tests/core/org/reply-said-doors-guard.test.ts). The store reads it only
- * with the switch on; a write that carries none (a status question's line, a thread_update op, the
- * switch off) files exactly as before.
+ * with the switch on; a write that carries none (a status question's line, the switch off) files exactly
+ * as before. A thread_update op says done or pending of its words the same way (saidOfPatch).
  *
  * A line's state="update" (news for him, the work goes on) is read as working by the parser itself
  * (lib/card-tag.ts, CardTag `update`), so every older consumer of a line (the status lines, the held
@@ -44,6 +44,8 @@ export interface SaidLine {
    * answer there said again (thread-requests-replies.ts restatedAnswer). Unset: today's place.
    */
   answeredNone?: true;
+  /** Finished with nothing new for him (state done): its reply is stored acknowledged (thread-requests.ts REPLY_ACTS `done`). */
+  done?: true;
 }
 
 /** The kind each state says: holding words (no card), the result, a decision; a working line marked `update` is news. */
@@ -53,7 +55,7 @@ const KIND_OF_STATE: Readonly<Record<string, ReplyKind>> = { working: 'working',
 export function saidOfLine(c: CardTag): SaidLine | null {
   const kind = c.update ? 'update' : c.state ? KIND_OF_STATE[c.state] : undefined;
   if (!kind || c.merge) return null;
-  return { thread: c.thread, kind, ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
+  return { thread: c.thread, kind, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */
@@ -63,9 +65,20 @@ export function saidOfLines(cards: readonly CardTag[]): SaidLine[] {
   return [...by.values()];
 }
 
-/** The lines' words with the switch on, else none: what a door is handed. */
-export function saidLinesNow(cards: readonly CardTag[]): SaidLine[] | undefined {
-  return replySaidNow() ? saidOfLines(cards) : undefined;
+/** The lines' words with the switch on, else none: what a door is handed. `asks`: threads whose done line asks him something (doneAsksHim): a result, his to read. */
+export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<string>): SaidLine[] | undefined {
+  if (!replySaidNow()) return undefined;
+  return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
+}
+
+/**
+ * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:
+ * done is finished with nothing new for him; pending (someone else has it) is hidden from him, as a
+ * waiting line is. Any other state says nothing here, and the kind is the rule's. Pure.
+ */
+export function saidOfPatch(thread: string, p: { state?: string; done?: true }): SaidLine[] | undefined {
+  if (p.done) return [{ thread, kind: 'answer', done: true }];
+  return p.state === 'pending' ? [{ thread, kind: 'working' }] : undefined;
 }
 
 /** The word one thread's line gave, of the words a write carries. Pure. */

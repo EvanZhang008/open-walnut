@@ -5,9 +5,11 @@
  * result is in; every other open card has Follow up alone. The source half fails when a new
  * Acknowledge button appears anywhere in the web without going through the one rule.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { cardAckDrawn, doneAndRead } from '../../web/src/components/org/thread-card-ack.js'
+import { setDoneKindRead } from '../../src/core/org/thread-done-kind.js'
 import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions.js'
 
 const STATES = ['new', 'working', 'pending', 'needs', 'answered'] as const
@@ -22,6 +24,28 @@ describe('Acknowledge is only on a card whose result is in', () => {
   })
   it('a state Walnut adds later is not acknowledgeable until it says so here', () => {
     expect(showsAcknowledge({ state: 'some-new-state' })).toBe(false)
+  })
+})
+
+describe('a done card he has nothing to read on has no Acknowledge, the quiet one included (2026-12-23)', () => {
+  const at = (m: number) => `2026-12-23T10:${String(m).padStart(2, '0')}:00.000Z`
+  const card = (bits: object) => ({
+    id: 'th-1', title: 'Seed trays', state: 'answered', createdAt: at(0), updatedAt: at(9), doneAt: at(9),
+    messages: [{ id: 'tm-1', at: at(1), text: 'Order them', via: 'chat', answer: { text: 'Ordered twelve trays.', at: at(8) }, readAt: at(8) }], ...bits,
+  })
+  const gates = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
+  const drawn = (bits: object) => cardAckDrawn(card(bits) as never, gates, { close: 'acked' })
+  afterEach(() => setDoneKindRead(() => ({ counts: false, group: false })))
+
+  it('done and read: none; news on it, or a result not said done: the key', () => {
+    setDoneKindRead(() => ({ counts: true, group: true }))
+    expect(doneAndRead(card({}))).toBe(true)
+    expect(drawn({})).toBe(false)
+    expect(drawn({ messages: card({}).messages.map(({ readAt: _r, ...m }) => m) })).toBe(true)
+    expect(drawn({ doneAt: undefined })).toBe(true)
+  })
+  it('with the finished kind switched off, as before', () => {
+    expect(drawn({})).toBe(true)
   })
 })
 

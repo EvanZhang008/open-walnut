@@ -2438,9 +2438,15 @@ struct OrgThreadCard: View {
     /// server lists for him to read always has a button (the one rule, 2026-12-08): with no box
     /// Acknowledge, the card's own, whatever its state.
     private var cardAckDrawn: Bool {
-        !closed && !known && !waitsOnHim && boxes?.hasAck != true
+        !closed && !known && !waitsOnHim && boxes?.hasAck != true && !doneAndRead
             && (OrgThreadTriage.showsAcknowledge(t) || (boxes != nil && t.group == "read"))
             && cardAck != nil
+    }
+
+    /// Finished, with no word on it he has not read: what he picked was carried out as he picked it, so it
+    /// asks no Acknowledge and leaves by itself (the web's thread-card-ack.ts doneAndRead).
+    private var doneAndRead: Bool {
+        OrgThreadDoneKind.finished(t, doneKinds) && !OrgThreadDoneKind.unread(t, shared: shared)
     }
 
     /// What it sends. A card drawn from the thread's list has each unread message's own key, so with none
