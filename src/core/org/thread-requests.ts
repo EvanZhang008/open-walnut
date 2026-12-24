@@ -245,10 +245,21 @@ export function stillHis(t: RequestThread): boolean {
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
 
+/**
+ * A reply as the next build stores one that only tells how the work goes: an `update` marked `told`, its act `told`
+ * and no act of his. This build says `working` for it. Read so here, that build can be taken back and nothing of it
+ * comes back to him unread (2026-12-24). Pure.
+ */
+function fromTold(r: Partial<ThreadReply> & { told?: unknown }): Partial<ThreadReply> {
+  if (r.told !== true) return r;
+  const { told: _told, acted, ...rest } = r;
+  return { ...rest, kind: 'working', ...(acted && (acted.how as string) !== 'told' ? { acted } : {}) };
+}
+
 /** One stored reply as kept, or null (a hand edit, a bad sync): a malformed reply is dropped, never thrown on. */
 function validReply(r: unknown): ThreadReply | null {
   if (!r || typeof r !== 'object') return null;
-  const x = r as Partial<ThreadReply>;
+  const x = fromTold(r as Partial<ThreadReply>);
   if (!isStr(x.name) || !isStr(x.text) || !isTime(x.at) || !isTime(x.filedAt)) return null;
   if (!(REPLY_KINDS as readonly string[]).includes(x.kind as string) || !(REPLY_SOURCES as readonly string[]).includes(x.from as string)) return null;
   let out = x as ThreadReply;
@@ -303,7 +314,7 @@ export function normalizeRequestFields<T extends RequestFields>(x: T): T {
   if (x.readable !== undefined && !(x.readable && typeof x.readable === 'object' && (['title', 'summary', 'lang', 'at', 'of'] as const).every((k) => isStr(x.readable![k])))) drop.push('readable');
   if (x.reactsTo !== undefined && !validReactsTo(x.reactsTo)) drop.push('reactsTo');
   const replies = x.replies === undefined ? undefined : validReplies(x.replies);
-  const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length);
+  const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length && replies!.every((r, i) => r === (x.replies as unknown[])[i]));
   if (!drop.length && !repliesBad) return x;
   const out = { ...x };
   for (const k of drop) delete out[k];
