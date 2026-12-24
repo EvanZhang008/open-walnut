@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { hostOfOutageCard } from '../../../src/core/notifications/error-cause.js';
 
 const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-logerr-bridge-'));
 process.env.OPEN_WALNUT_HOME = testHome;
@@ -815,6 +816,8 @@ describe('a host outage folds into one plain card', () => {
     const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].dedupKey).toBe('logerr:cause:host:devbox');
+    // The key health-investigate.ts knows an outage's card by: `host.down` looks into it when it watches the host.
+    expect(hostOfOutageCard(feed[0].dedupKey)).toBe('devbox');
     expect(feed[0].title).toBe('Cannot connect to devbox');
     expect(feed[0].body).toContain('devbox');
     expect(feed[0].category).toBe('Sessions');

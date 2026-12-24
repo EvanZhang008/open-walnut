@@ -36,7 +36,7 @@ import { redactSensitiveText } from '../../logging/redact.js';
 import { releaseOutageRepeats } from '../../logging/outage-repeat.js';
 import { upsertNotification } from './store.js';
 import { hostOutageCopy, humanizeErrorNotification, isManagedDaemonUpdateDeferred } from './humanize.js';
-import { causeKeyForError, hostOfCauseKey, linkCauseKey, namesLinkDown } from './error-cause.js';
+import { causeKeyForError, hostOfCauseKey, linkCauseKey, namesLinkDown, outageCardKey } from './error-cause.js';
 import { withOriginNote } from './origin.js';
 import { log } from '../../logging/index.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
@@ -360,7 +360,7 @@ export function installLogErrorNotifications(
     // out on a connected host stays its session's card, retired by that session.
     const outageHost = causeKey && isSessionFamilyKey(recoveryKey) && (noLink || namesLinkDown(redactedCause))
       ? hostOfCauseKey(causeKey) : null;
-    if (outageHost) dedupKey = `logerr:cause:${causeKey}`;
+    if (outageHost && causeKey) dedupKey = outageCardKey(causeKey);
 
     // The storm absorber, on the card's final key (so a host outage's card is
     // released by the host's recovery, not held by a per-session key).

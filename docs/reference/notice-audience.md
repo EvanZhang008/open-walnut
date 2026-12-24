@@ -90,7 +90,8 @@ Walnut Health's.
 
 Every minute `src/core/notifications/health-investigate.ts` counts, per category, Walnut
 Health's open errors that keep happening (3 times or more, or open for 30 minutes) and reports
-the gauge `health.errors{category=<slug>}`. The health monitor's built-in alarm `health.errors`
+the gauge `health.errors{category=<slug>}`. The outage of a host is left to the alarm `host.down`,
+which knows a sleeping laptop from a fault, when that alarm watches the host. The health monitor's built-in alarm `health.errors`
 reads it: one alarm instance per category, so one category is one investigation however many
 errors it holds, under the engine's own rules (one fix task per instance, the daily cap, the
 delay before a new one, and `health_monitor.fix_tasks`: `record` files the task, `start` starts

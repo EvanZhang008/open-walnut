@@ -27,6 +27,7 @@ import { log } from '../../logging/index.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { hostProblemNeedsYou } from '../notifications/audience.js'
 import { forgetDaemonUpdateWaits, noteDaemonUpdateWait } from './daemon-update-wait-health.js'
+import { reachedOnlyThroughDoor } from './host-transports.js'
 import { DARK_WAKE_HOLD_WHY, linkMayBeDarkWake } from '../../providers/daemon-update-wait.js'
 import type { HostStatus } from './host-status.js'
 import type { HostCapabilities } from './capabilities.js'
@@ -187,11 +188,23 @@ async function readMachine(host: string, linkedAt: number | undefined, watchedSi
 
 let latest = new Map<string, HostStatus>()
 let swept = new Set<string>()
+/** The hosts of the last sweep whose outage this gauge can report (hostDownWatches). */
+let watched = new Set<string>()
 /** When each host's link was last up at a sweep (a Power Nap link of a few minutes is seen). */
 let linkedAt = new Map<string, number>()
 /** The last sweep, and when this server last woke from its own sleep (a gap between sweeps). */
 let lastSweepAt: number | null = null
 let watchedSince: number | null = null
+
+/**
+ * Does the `host.down` alarm look into this host's outages? Not into those of a found host nobody
+ * connected explicitly (walnutHostDown), nor of one reached only through its door, which is never
+ * dialled; and of none before the first sweep. Walnut Health's own count of errors
+ * (health-investigate.ts) leaves a host's outage to this alarm only when it does.
+ */
+export function hostDownWatches(alias: string): boolean {
+  return watched.has(alias)
+}
 
 /** The brief's evidence for one host: what its status said at the last count. */
 export function hostDownEvidence(alias: string | undefined): string[] {
@@ -218,10 +231,12 @@ export async function reportHostDownGauges(): Promise<string[]> {
   watchedSince = watchStart(watchedSince, lastSweepAt, sweptAt, sweptAt - os.uptime() * 1000)
   lastSweepAt = sweptAt
   const listed = new Set<string>()
+  const watching = new Set<string>()
   for (const { key, def } of listStatusHosts(await getConfig())) {
     listed.add(key)
     const state = getDaemonConnectState(key)
     const status = buildHostStatus(key, def, state)
+    if (!status.discovered && !reachedOnlyThroughDoor(def)) watching.add(key)
     // The same sweep tells Walnut Health of an update that has waited long (daemon-update-wait-health.ts);
     // a host away says nothing new about it.
     // A link a dark wake may hold (a young one to a machine that sleeps: daemon-update-wait.ts
@@ -251,6 +266,7 @@ export async function reportHostDownGauges(): Promise<string[]> {
   forgetDaemonUpdateWaits(listed)
   for (const key of swept) if (!listed.has(key)) { reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, 0); linkedAt.delete(key) }
   swept = listed
+  watched = watching
   latest = next
   return down
 }
@@ -277,6 +293,7 @@ export function stopHostDownWatch(): void {
   beat?.stop()
   latest = new Map()
   swept = new Set()
+  watched = new Set()
   linkedAt = new Map()
   lastSweepAt = null
   watchedSince = null

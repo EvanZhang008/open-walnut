@@ -36,6 +36,18 @@ export function hostOfCauseKey(causeKey: string): string | null {
   return causeKey.slice('host:'.length) || null;
 }
 
+const OUTAGE_CARD_PREFIX = 'logerr:cause:';
+
+/** The dedupKey of the ONE card a cause's outage gets (log-error-bridge.ts folds every session's failure into it). */
+export function outageCardKey(causeKey: string): string {
+  return `${OUTAGE_CARD_PREFIX}${causeKey}`;
+}
+
+/** The host whose outage a card tells ("Cannot connect to <host>"), by the card's dedupKey; null for any other card. */
+export function hostOfOutageCard(dedupKey: string): string | null {
+  return dedupKey.startsWith(OUTAGE_CARD_PREFIX) ? hostOfCauseKey(dedupKey.slice(OUTAGE_CARD_PREFIX.length)) : null;
+}
+
 /**
  * Connectivity signatures — the error shapes the daemon/SSH layer actually
  * produces when a host link is down (each literal is pinned to a producer):

@@ -254,7 +254,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // category, so a category is one investigation however many errors it holds.
     id: 'health.errors',
     title: 'Background errors keep happening',
-    description: 'Walnut Health\'s errors of one kind that are still open and keep happening (3 times or more, or for 30 minutes). An agent looks into them: it fixes what is safe to undo by itself and tells you only about a possible problem.',
+    description: 'Walnut Health\'s errors of one kind that are still open and keep happening (3 times or more, or for 30 minutes), except a host that cannot be reached when the remote host alarm watches it. An agent looks into them: it fixes what is safe to undo by itself and tells you only about a possible problem.',
     metric: 'health.errors{category=*}', kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>=', threshold: 1,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'errors', action: { then: 'fix-task' },

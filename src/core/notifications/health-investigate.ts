@@ -5,7 +5,8 @@
  *
  * The existing health monitor does the work; this file only feeds it. Every minute it counts,
  * per category of Walnut Health's errors (audience.ts), the open ones that keep happening (3
- * times or more, or open for 30 minutes), and reports the count as the gauge
+ * times or more, or open for 30 minutes; not the outage of a host the `host.down` alarm
+ * watches, which looks into it), and reports the count as the gauge
  * `health.errors{category=<slug>}`. The built-in alarm `health.errors` (alarms.ts) reads it:
  * one alarm instance per category, so one category is one investigation however many errors
  * it holds, and the engine's own rules apply (one fix task per instance, its daily cap, the
@@ -16,6 +17,7 @@
  */
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { audienceOf } from './audience.js'
+import { hostOfOutageCard } from './error-cause.js'
 import { categoryFromRecoveryKey } from './humanize.js'
 import type { NotificationRecord } from './store.js'
 import { reportGauge } from '../health-monitor/gauges.js'
@@ -54,9 +56,13 @@ export function categorySlug(category: string): string {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'other'
 }
 
-/** The open Walnut Health errors that keep happening, by category. */
+/**
+ * The open Walnut Health errors that keep happening, by category. `hostWatched`: whether the
+ * `host.down` alarm watches a host (host-down-gauge.ts hostDownWatches).
+ */
 export function keepHappeningByCategory(
   records: readonly NotificationRecord[], now: number, awakeMs: (from: number, to: number) => number = awakeBetween,
+  hostWatched: (host: string) => boolean = () => false,
 ): HealthErrorCategory[] {
   const out = new Map<string, HealthErrorCategory>()
   for (const r of records) {
@@ -64,6 +70,12 @@ export function keepHappeningByCategory(
     if (r.resolved || r.fix || audienceOf(r) !== 'health') continue
     // A state said once, nothing failed (a host left on its own server until it is known): it stays on the page.
     if (r.severity === 'info') continue
+    // A host that cannot be reached has an alarm of its own (`host.down`), which knows a laptop asleep from
+    // a fault and dials again. Counted here too, a message waiting for a laptop that is off rang this one
+    // (2026-12-24: each restart of the server told the same outage once more). An outage nobody else looks
+    // into still counts: a host that alarm does not watch, or the companion's own card (its links are not ours).
+    const away = hostOfOutageCard(r.dedupKey)
+    if (away !== null && r.origin !== 'replica' && hostWatched(away)) continue
     const times = r.occurrences ?? r.count ?? 1
     const lastSeen = r.lastTimestamp ?? r.timestamp
     // Still happening: seen in the last hour. A card left open days after its one occurrence is not.
@@ -103,7 +115,8 @@ export function healthErrorEvidence(slug: string | undefined): string[] {
 export async function reportHealthErrorGauges(now = Date.now()): Promise<HealthErrorCategory[]> {
   const { listNotifications } = await import('./store.js')
   const { feed } = await listNotifications()
-  const groups = keepHappeningByCategory(feed, now)
+  const { hostDownWatches } = await import('../hosts/host-down-gauge.js')
+  const groups = keepHappeningByCategory(feed, now, awakeBetween, hostDownWatches)
   const next = new Map(groups.map((g) => [g.slug, g] as const))
   // A category that stopped reads 0 once (its alarm sees it end), then no data.
   for (const slug of latest.keys()) if (!next.has(slug)) reportGauge(`${HEALTH_ERRORS_METRIC}{category=${slug}}`, 0)

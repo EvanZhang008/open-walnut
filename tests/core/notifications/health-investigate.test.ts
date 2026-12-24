@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { categorySlug, keepHappeningByCategory, KEEPS_HAPPENING_MS } from '../../../src/core/notifications/health-investigate.js'
+import { hostCauseKey, outageCardKey } from '../../../src/core/notifications/error-cause.js'
 import { builtinAlarm } from '../../../src/core/health-monitor/alarms.js'
 import { fixBrief } from '../../../src/core/health-monitor/brief.js'
 import type { NotificationRecord } from '../../../src/core/notifications/store.js'
@@ -64,6 +65,22 @@ describe('which errors an agent looks into', () => {
     const said = rec({ ...open, dedupKey: 'one-service-offer:devbox', severity: 'info', occurrences: 9 })
     const warned = rec({ ...open, dedupKey: 'w', severity: 'warning' })
     expect(keepHappeningByCategory([said, warned], now).map(g => g.rows.map(r => r.dedupKey))).toEqual([['w']])
+  })
+
+  // 2026-12-24: a message waited for a laptop that was off; three server starts each told the outage, and this alarm rang.
+  it('never the outage of a host the host.down alarm watches; one nobody else looks into, or a session\'s own error, still counts', () => {
+    const outage = (host: string, over: Partial<NotificationRecord> = {}) => rec({
+      category: 'Sessions', occurrences: 3, causeKey: hostCauseKey(host), recoveryKey: hostCauseKey(host),
+      dedupKey: outageCardKey(hostCauseKey(host)), title: `Cannot connect to ${host}`, ...over,
+    })
+    const cards = [
+      outage('laptop'),
+      outage('found-host'),
+      outage('laptop', { origin: 'replica', title: 'the companion\'s own' }),
+      outage('laptop', { dedupKey: 'logerr:s1', title: 'a session\'s own error' }),
+    ]
+    const counted = keepHappeningByCategory(cards, now, (a, b) => b - a, (host) => host === 'laptop').flatMap(g => g.rows.map(r => r.title))
+    expect(counted.sort()).toEqual(['Cannot connect to found-host', 'a session\'s own error', 'the companion\'s own'])
   })
 
   it('counts open Walnut Health errors that keep happening, one group per category', () => {

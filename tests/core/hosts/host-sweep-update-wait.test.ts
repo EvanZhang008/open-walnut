@@ -27,7 +27,7 @@ vi.mock('../../../src/core/hosts/host-profile.js', async (orig) => ({ ...await o
 vi.mock('../../../src/core/hosts/capability-reader.js', () => ({ readHostCapabilities: async () => ({ alwaysOn: profile.alwaysOn }) }))
 vi.mock('../../../src/core/hosts/fleet-cache.js', async (orig) => ({ ...await orig<Record<string, unknown>>(), fleetCacheEntry: () => null }))
 
-import { hostDownEvidence, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
+import { hostDownEvidence, hostDownWatches, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
 import { setGaugeSink } from '../../../src/core/health-monitor/gauges.js'
 import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitHealthSettled, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { BEHIND_HEALTH_MS, DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS, LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
@@ -208,5 +208,25 @@ describe('the host sweep and a host that stays down', () => {
     } finally {
       setGaugeSink(null)
     }
+  })
+})
+
+describe('which hosts\' outages the host.down alarm looks into', () => {
+  it('a listed host it dials; not a found one nobody connected explicitly, one only its door reaches, or one turned off', async () => {
+    expect(hostDownWatches('devbox')).toBe(false)
+    hosts.list = {
+      devbox: { hostname: 'devbox.example.test' },
+      found: { hostname: 'found.example.test', discovered: true, connect: 'yes', connect_by: 'walnut' },
+      yes: { hostname: 'yes.example.test', discovered: true, connect: 'yes' },
+      off: { hostname: 'off.example.test', enabled: false },
+      door: { transport: 'door' },
+    }
+    conn.connected = false
+    await reportHostDownGauges()
+    expect(Object.keys(hosts.list).filter(hostDownWatches)).toEqual(['devbox', 'yes'])
+    // Removed from the config: nobody watches it.
+    hosts.list = {}
+    await reportHostDownGauges()
+    expect(hostDownWatches('devbox')).toBe(false)
   })
 })
