@@ -1,0 +1,79 @@
+/**
+ * Giving way: a task may point its decision at the place the standing pass told it to leave it to
+ * (standing-asks.ts marks), the one place of another team it may name. decision-owner.ts binds and
+ * resolves that pointer with every other; what is read of the mark is here. The mark alone ends it:
+ * runStandingEnded wakes the task once, and nothing else of the pointer tells it anything. Not one
+ * word of that place's question is copied onto the task, and its title only where it may be told.
+ */
+import { asksOnceOn, privacyAllows } from '../ask-repeat.js';
+import type { OrgThread } from '../org/threads-model.js';
+import { askKey } from '../same-ask.js';
+import type { Task } from '../types.js';
+import { endedHow, standingTellOn, standingPassKnownOff } from './standing-asks.js';
+import type { StandingAsk } from './task-record-types.js';
+
+/** A mark of the pass the task still follows, whose place `named` (lower case) says: its task or node id, or its card's. */
+const follows = (m: StandingAsk, named: string): boolean =>
+  !!m.ask && !m.ended && !!m.node && (m.node.toLowerCase() === named || m.threadId?.toLowerCase() === named);
+
+/** Whether `named` is a place the pass told `task` to leave its decision to, and it still follows. */
+export const namesFollowed = (task: Pick<Task, 'standing_asks'>, named: string): boolean =>
+  (task.standing_asks ?? []).some((m) => follows(m, named.toLowerCase()));
+
+/** Whether the place of `m` asks him that decision now (a snoozed one does), by its own record. */
+function asksThere(m: StandingAsk, keeper: Task, threads: readonly OrgThread[] | undefined): boolean {
+  if (endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []) !== null) return false;
+  if (!m.threadId) return keeper.status_report?.state === 'needs' && !keeper.status_report.decision_owner;
+  const card = threads?.find((t) => t.id === m.threadId);
+  return !!card && !card.closed && !card.movedTo && !card.mergedInto && card.state === 'needs';
+}
+
+export interface StandingPlace {
+  /** The place's task or org node. */
+  node: string;
+  /** The mark's `with`: how the pointer finds its mark again. */
+  with: string;
+  /** The place's title may not be told to this task (the privacy rule). */
+  quiet?: true;
+}
+
+/**
+ * The place `task` may point at by naming `named` with the words `ask`, or null. The one it points at
+ * already stays while its mark is open (the end note is on its way), and after he answered there for
+ * the very words it pointed with. A new pointer needs the place to ask him now, and the pass that tells
+ * its end on (else nobody would wake the task).
+ */
+export async function standingPlaceFor(task: Task, named: string, ask: string, all: readonly Task[]): Promise<StandingPlace | null> {
+  const marks = (task.standing_asks ?? []).filter((m) => m.ask && m.node);
+  if (!marks.length || !(await standingTellOn()) || !(await asksOnceOn())) return null;
+  const prev = task.status_report?.decision_owner;
+  const held = prev?.standing ? marks.filter((m) => m.with === prev.standing).at(-1) : undefined;
+  if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named)
+    && (!held.ended || (!!held.how && askKey(ask) === askKey(task.status_report?.ask)))) {
+    return { node: prev.taskId, with: held.with, ...(prev.quiet ? { quiet: true } : {}) };
+  }
+  const byId = new Map(all.map((t) => [t.id, t]));
+  // The newest first: of two places of one node, the one it was told of last.
+  for (const m of marks.filter((x) => follows(x, named)).reverse()) {
+    const keeper = byId.get(m.node!);
+    if (!keeper) continue;
+    const threads = m.threadId ? await (await import('../org/threads-store.js')).readThreads(keeper.id).then((f) => f.threads, () => undefined) : undefined;
+    if (!asksThere(m, keeper, threads)) continue;
+    const card = threads?.find((t) => t.id === m.threadId);
+    const { getStoreProjects } = await import('../task-manager.js');
+    const told = privacyAllows(task, { tasks: [...new Set([keeper.id, ...(card?.tasks ?? [])])] }, byId, await getStoreProjects());
+    return { node: keeper.id, with: m.with, ...(told ? {} : { quiet: true }) };
+  }
+  return null;
+}
+
+/**
+ * Where a standing pointer of `task` stands, by its mark `with`: held while the mark is open, answered
+ * once the place ended with his words there, else (closed, another decision, or the pass or its
+ * telling off, so no end is ever told) not at all, and the task's own ask is on him again.
+ */
+export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true } | null {
+  const m = (task.standing_asks ?? []).filter((k) => k.ask && k.with === withPlace).at(-1);
+  if (!m || standingPassKnownOff() || (m.ended && !m.how)) return null;
+  return m.ended ? { answered: true } : {};
+}

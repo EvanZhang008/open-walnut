@@ -372,6 +372,8 @@ async function asAnswerError<T>(run: () => Promise<T>): Promise<T> {
  * task held it, and the answer when one was recorded. A Walnut note, as the re-check sends it.
  */
 export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: SameAskFold): Promise<void> {
+  // A task that gave way to another team's place is told once by the standing pass (standing-asks.ts).
+  if (fold.elsewhere) return;
   const { listTasks } = await import('../task-manager.js');
   const all = await listTasks();
   const holder = all.find((t) => t.id === fold.id);

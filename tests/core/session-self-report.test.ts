@@ -77,6 +77,20 @@ describe('extractField', () => {
     expect(extractField(bare, 'USER_REQUEST')).toBe('unchanged');
   });
 
+  it('a labelled line with nothing after it reads as empty, whatever follows', () => {
+    // A status answer with an empty FOR_USER_ASK_NEW line read the next line as its value.
+    for (const gap of ['\n', '\r\n', '\n\n', '  \n  ']) {
+      const answer = `FOR_USER_ASK_NEW:${gap}FOR_USER_ASK_SAME: abcd1234-5678\nFOR_USER_NOW: sowing`;
+      expect(extractField(answer, 'FOR_USER_ASK_NEW')).toBe('');
+      expect(extractField(answer, 'FOR_USER_ASK_SAME')).toBe('abcd1234-5678');
+    }
+    expect(extractField('**WORK_LOG:**\n**STATUS**: succeeded', 'WORK_LOG')).toBe('');
+    expect(extractField('NEXT_STEPS:\nBLOCKERS:\nSTATUS: none', 'BLOCKERS')).toBe('');
+    // Its text on the lines below a label still reads whole, colon or none.
+    expect(extractField('NEXT_STEPS:\nWater the beds.\nThen mulch.\nBLOCKERS: none', 'NEXT_STEPS')).toBe('Water the beds.\nThen mulch.');
+    expect(extractField('EXEC_SUMMARY\n\nSowed the beans.\nUSER_REQUEST: unchanged', 'EXEC_SUMMARY')).toBe('Sowed the beans.');
+  });
+
   it('a prose line that merely STARTS with a label word is not a label', () => {
     // Content on the same line still requires the colon — otherwise a sentence
     // opening with a label word would both hijack and truncate a field.

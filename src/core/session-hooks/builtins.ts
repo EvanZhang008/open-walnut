@@ -539,7 +539,8 @@ function extractLabeledField(report: string, labelPattern: string): string {
     // those two stars belong to the label, not the value (2026-10-26: every Brief Main wrote
     // that way opened with a stray "**" line). A value's own bold follows a space or newline.
     + `(?:\\*\\*(?=\\s))?`
-    + `\\s*([\\s\\S]*?)`
+    // Never past the line here: an empty labelled line would then read the next label line as its value.
+    + `[^\\S\\n]*([\\s\\S]*?)`
     + `(?=\\n[^\\S\\n]*\\*{0,2}${NEXT_LABEL_LOOKAHEAD}\\*{0,2}[^\\S\\n]*${LABEL_END_IN_LOOKAHEAD}|$)`,
   );
   const m = report.match(re);

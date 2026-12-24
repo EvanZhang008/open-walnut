@@ -278,6 +278,9 @@ export interface SameAskFold {
   answered?: true;
   /** Folded under another team's ask about the same matter (ask-matter.ts): the key both name. */
   matter?: string;
+  /** The task gave way to another team's place (sessions/standing-pointer.ts): its pointer alone
+   *  says whether the fold holds, and the standing pass tells the task how it ends. */
+  elsewhere?: true;
   /** threads_reply_tag: the id of the decision it folded under, which the holder may carry on a
    *  needs thread of its own later (org/thread-held-decision.ts). Absent with the experiment off. */
   decision?: string;
@@ -334,6 +337,8 @@ export interface RelativeAsk extends RolledAsk {
   /** Another team's ask about the same matter (ask-matter.ts, the key both name): the same ask,
    *  whatever its words, unless either says it is another decision (ask_distinct). */
   matter?: string;
+  /** Another team's place this task gave way to (sessions/standing-pointer.ts): no word of its question. */
+  elsewhere?: true;
 }
 
 /** Of two teammates that both show the same ask, the one whose shows: the older task, then the lower id. */
@@ -351,8 +356,9 @@ function stampOf(status: UserStatus, report: FoldContext['report']): string {
 
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
  *  shows one line (2026-11-05 UI review: the title first left "same decision" cut off). */
-export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter'>): string {
+export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere'>): string {
   const title = f.title.replace(/\s+/g, ' ').slice(0, 80);
+  if (f.elsewhere) return `the same decision, ${f.answered ? 'answered' : 'asked'} in "${title}", another team`;
   const where = f.matter ? `"${title}", another team on ${matterWords(f.matter)}` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
   return f.answered
     ? `the same decision, answered in ${where}`
@@ -414,9 +420,10 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at,
       ...(picked.team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
+      ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
       ...(decision ? { decision } : {}),
     };
-  } else if (!ctx.cardPointer && (!prev || draftStillLocal(prev.ask))) {
+  } else if (!ctx.cardPointer && !prev?.elsewhere && (!prev || draftStillLocal(prev.ask))) {
     // An answer given there for the user that was taken back since the fold (sessions/ask-withdraw.ts):
     // only what reached that task after it counts (2026-11-09 review: a teammate read the withdrawn
     // answer as answered for good).

@@ -1,0 +1,386 @@
+/**
+ * A task told to leave its decision to another team's place can really give way
+ * (src/core/decision-owner.ts, src/core/sessions/standing-pointer.ts, standing-asks.ts).
+ *
+ * A replay of 2026-12-23 on invented garden data: the pass told a task to leave its decision to a task
+ * of another team. It ended its turn saying FOR_USER_ASK_SAME with that task's id, which was refused
+ * as outside its team, so its ask stayed on him beside the other one.
+ *
+ *   Orchard lead -> keeper tasks: each asks on a card of its own (one asks in its status)
+ *   Allotment lead -> follower tasks: each asks the same in its status, and is told by the pass
+ *
+ * What's real: server, task store, threads store, the routes, the switches, both passes, the status
+ * sync, the turn-end answer's store. Mocked: constants, the Claude CLI (no session runs), the send into
+ * a session (kept, to count the notes). No fast model: the asks repeat by their words.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-standing-give-way-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+const sent: Array<{ sid: string; text: string }> = []
+vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
+  ...(await orig() as object),
+  sendMessageToSession: vi.fn(async (sid: string, text: string) => { sent.push({ sid, text }); return { queued: true } }),
+}))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
+import { askKey } from '../../src/core/same-ask.js'
+import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
+import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
+import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
+import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
+import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
+import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
+
+const KIND = { user_kind: 'irreversible', user_kind_why: 'Seed that is sown cannot be taken back' }
+const MORE = 'The beds are ready and the frost has passed. Say which you want before the weekend.'
+const OPTIONS = [{ label: 'Do it this week' }, { label: 'Wait for March' }]
+
+let base = ''
+let n = 0
+let orchardLead = ''
+let allotmentLead = ''
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+
+async function call(method: string, p: string, body: unknown, sid?: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
+  return { status: res.status, text: await res.text() }
+}
+const setSwitches = async (flags: Record<string, boolean>) => expect((await call('PUT', '/api/config', { experimental: flags })).status).toBe(200)
+
+interface Worker { id: string; sid: string }
+async function worker(title: string, project: string, parent: string): Promise<Worker> {
+  n += 1
+  const id = (await addTask({ title, project, parent_task_id: parent } as never)).task.id
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
+  await createSessionRecord(sid, id, project, WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'idle' } as never)
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, threads_on: true } as never, { source: 'test' })
+  return { id, sid }
+}
+
+/** A card of `owner` that has asked him `ask` for two days. */
+const card = (owner: string, id: string, ask: string, title = ask.slice(0, 40)): OrgThread => ({
+  id, title, titled: true, ask, state: 'needs', askId: `ak-${id.slice(3)}`, needsAt: ago(2880), createdAt: ago(2890), updatedAt: ago(2880), by: `task:${owner}`,
+  reply: 'The details are on this card. Say which you want.', replyAt: ago(2880), reply_by: `task:${owner}`,
+  options: OPTIONS, opener: { text: 'The beds need an answer.', at: ago(2890), from: 'node', by: `task:${owner}` }, messages: [],
+} as OrgThread)
+const putCard = (taskId: string, c: OrgThread) => writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== c.id), c] }, out: null }))
+const changeCard = (taskId: string, id: string, over: Partial<OrgThread>) =>
+  writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, ...over, updatedAt: new Date().toISOString() } as OrgThread : t)) }, out: null }))
+/** He presses on the keeper's card from its lead's view (the card's reply route). */
+const reply = async (thread: string, text: string, askId: string) => {
+  const r = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text, thread, ask_id: askId })
+  expect(r.status, r.text).toBeLessThan(300)
+}
+
+/** The turn-end status answer of `t`, stored the way a real one is. */
+async function turnEnd(t: Worker, ask: string, same?: string): Promise<void> {
+  const answer = readStatusReport([
+    'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, `FOR_USER_ASK_OWN: irreversible: ${KIND.user_kind_why}`,
+    'FOR_USER_ASK_NEW:', ...(same ? [`FOR_USER_ASK_SAME: ${same}`] : []), 'FOR_USER_NOW: the beds are ready',
+  ].join('\n'))!
+  await new Promise((r) => setTimeout(r, 5))
+  expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
+  await settle()
+}
+const report = (t: Worker, ask: string, more: Record<string, unknown> = {}) =>
+  call('PUT', `/api/v1/tasks/${t.id}/report`, {
+    state: 'needs', ask, ask_more: `${MORE} Once you pick, I do it and show you the result.`, ask_kind: 'single',
+    ask_options: [{ label: 'Do it this week', recommended: true, detail: 'The work starts on Monday' }, { label: 'Wait for March', detail: 'Nothing is done until then' }],
+    ...KIND, ...more,
+  }, t.sid)
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
+  await settleUserStatusSync()
+  // A note is sent after the pass, not inside it.
+  await new Promise((r) => setTimeout(r, 300))
+}
+const sentTo = (t: Worker) => sent.filter((m) => m.sid === t.sid).map((m) => m.text)
+/** Every clock that could wake a task about its decision, once. */
+async function clocks(): Promise<void> {
+  await runStandingAsks()
+  await runStandingEnded()
+  await runCardAnswers()
+  await settle()
+}
+
+/** A keeper of the Orchard asking `ask` on a card, and a follower of the Allotment the pass told to leave it there. */
+async function told(cardId: string, ask: string, title: string): Promise<{ keeper: Worker; follower: Worker }> {
+  const keeper = await worker(`${title} keeper`, 'Orchard', orchardLead)
+  await putCard(keeper.id, card(keeper.id, cardId, ask))
+  const follower = await worker(`${title} follower`, 'Allotment', allotmentLead)
+  await turnEnd(follower, ask)
+  __resetStandingAsks()
+  expect(await runStandingAsks()).toEqual([follower.id])
+  expect((await getTask(follower.id)).standing_asks?.[0]).toMatchObject({ node: keeper.id, threadId: cardId })
+  sent.length = 0
+  return { keeper, follower }
+}
+
+/** It waits on the keeper: not on his Needs you, and nothing that would wake it on a clock. */
+async function gaveWay(follower: Worker, keeper: Worker): Promise<void> {
+  const t = await getTask(follower.id)
+  expect(t.user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, elsewhere: true } })
+  expect(t.user_status?.ask).toBeUndefined()
+  expect((t.user_status?.actions ?? []).filter((a) => a.kind === 'ask')).toEqual([])
+  expect(t.phase).toBe('NEED_ACTION')
+  expect(t.wait_until).toBeUndefined()
+  expect(recheckDue(t, { nowMs: Date.now() + 30 * 24 * 60 * 60_000 })).toBe(false)
+  expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toEqual([])
+  expect((await readThreads(follower.id)).threads.filter((c) => c.state === 'needs' && !c.closed)).toEqual([])
+}
+async function stillAsks(follower: Worker, ask: string): Promise<void> {
+  const t = await getTask(follower.id)
+  expect(t.status_report?.decision_owner).toBeUndefined()
+  expect(t.status_report?.same_as).toBeUndefined()
+  expect(t.user_status).toMatchObject({ state: 'needs', ask })
+}
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  orchardLead = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
+  allotmentLead = (await addTask({ title: 'Allotment lead', project: 'Allotment' })).task.id
+  for (const id of [orchardLead, allotmentLead]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
+  await setSwitches({ ask_threads: true, threads_pop_up: true, asks_once_across_org: true, asks_standing_tell: true })
+  await vi.waitFor(async () => expect(threadsPopUpNow() && await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+}, 120_000)
+
+afterAll(async () => {
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('the pass told it, and it says the same at its turn end', () => {
+  const ASK = 'Sow the broad beans in the south beds this week, or wait for March?'
+  let keeper: Worker
+  let follower: Worker
+
+  beforeAll(async () => { ({ keeper, follower } = await told('th-bea50001', ASK, 'Broad beans')) })
+
+  it('its ask leaves his Needs you, the keeper\'s stays, and no clock is put on it', async () => {
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ taskId: keeper.id, standing: expect.any(String) })
+    expect((await openAsksNow())!.open.filter((a) => a.node === keeper.id)).toHaveLength(1)
+  })
+
+  it('the keeper is snoozed: it stays given way, and nothing is sent', async () => {
+    await updateTaskRaw(keeper.id, { start_date: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString() } as never, { source: 'test' })
+    await clocks()
+    await gaveWay(follower, keeper)
+    expect(sentTo(follower)).toEqual([])
+    await updateTaskRaw(keeper.id, { start_date: undefined } as never, { source: 'test' })
+  })
+
+  it('the same turn end again changes nothing', async () => {
+    const before = (await getTask(follower.id)).status_report?.decision_owner
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    expect((await getTask(follower.id)).status_report?.decision_owner).toEqual(before)
+    expect(sentTo(follower)).toEqual([])
+  })
+
+  it('he answers there: one note with his choice, from one mechanism only', async () => {
+    await reply('th-bea50001', 'Wait for March', 'ak-bea50001')
+    await clocks()
+    await clocks()
+    const notes = sentTo(follower)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toContain('He answered it there')
+    expect(notes[0]).toContain('Wait for March')
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, answered: true } })
+  })
+
+  it('the same turn end after the note: still not on him, and no second note', async () => {
+    await turnEnd(follower, ASK, keeper.id)
+    await clocks()
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { answered: true } })
+    expect(sentTo(follower)).toHaveLength(1)
+  })
+
+  it('a new question after the note, still naming that place, is on him', async () => {
+    const next = 'The beans wait for March: shall the south beds take early spinach until then?'
+    await turnEnd(follower, next, keeper.id)
+    await stillAsks(follower, next)
+  })
+})
+
+describe('the keeper asks in its status, not on a card', () => {
+  it('it gives way, and hears his choice once when he answers there', async () => {
+    const ASK = 'Order the grey stone for the garden steps this week, or wait for the sale in February?'
+    const keeper = await worker('Stone steps keeper', 'Orchard', orchardLead)
+    await turnEnd(keeper, ASK)
+    const follower = await worker('Stone steps follower', 'Allotment', allotmentLead)
+    await turnEnd(follower, ASK)
+    __resetStandingAsks()
+    expect(await runStandingAsks()).toEqual([follower.id])
+    sent.length = 0
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    // His answer, recorded on the keeper as its doors record one.
+    const a = { key: askKey(ASK), ask: ASK, text: 'Wait for the sale', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
+    await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a], status_report: { ...(await getTask(keeper.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
+    await clocks()
+    await clocks()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('Wait for the sale')
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, answered: true } })
+  })
+})
+
+describe('the doors that name the place', () => {
+  it('task_report_set with the card\'s id gives way the same way', async () => {
+    const ASK = 'Buy straw mulch for the strawberry rows now, or use the leaves we have?'
+    const { keeper, follower } = await told('th-57aa0001', ASK, 'Strawberry straw')
+    const r = await report(follower, ASK, { same_as: 'th-57aa0001' })
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    await gaveWay(follower, keeper)
+  })
+
+  it('an ask it wrote itself in an earlier turn gives way at a turn end that names the place', async () => {
+    const ASK = 'Mend the pond pump before the weekend, or order a new one from the nursery?'
+    const follower = await worker('Pond pump follower', 'Allotment', allotmentLead)
+    const own = await report(follower, ASK)
+    expect(own.status, own.text).toBe(200)
+    await settle()
+    // It wrote that ten minutes ago, in a turn that ended then: the next answer is a later turn's.
+    const wrote = (await getTask(follower.id)).status_report!
+    await updateTaskRaw(follower.id, { status_report: { ...wrote, at: ago(10), turn_ended_at: ago(10), own_write_at: ago(10) } } as never, { source: 'test' })
+    await settle()
+    await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
+    const keeper = await worker('Pond pump keeper', 'Orchard', orchardLead)
+    await putCard(keeper.id, card(keeper.id, 'th-90ad0001', ASK))
+    __resetStandingAsks()
+    expect(await runStandingAsks()).toEqual([follower.id])
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+  })
+
+  it('a teammate already waiting on it keeps waiting on it', async () => {
+    const ASK = 'Net the cherry trees this week, or leave the first fruit to the birds?'
+    const keeper = await worker('Cherry net keeper', 'Orchard', orchardLead)
+    await putCard(keeper.id, card(keeper.id, 'th-c4e70001', ASK))
+    const follower = await worker('Cherry net follower', 'Allotment', allotmentLead)
+    await turnEnd(follower, ASK)
+    const mate = await worker('Cherry ladder', 'Allotment', allotmentLead)
+    const r = await report(mate, 'The ladder job cannot start until you have said how.', { same_as: follower.id })
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    __resetStandingAsks()
+    expect(await runStandingAsks()).toEqual([follower.id])
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    expect((await getTask(mate.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: follower.id } })
+  })
+})
+
+describe('nothing is hidden on a guess', () => {
+  it('a task of another team with no mark of the pass: the ask stays, and the door refuses it', async () => {
+    const ASK = 'Lime the north field this autumn, or test the soil first?'
+    const other = await worker('Lime keeper', 'Orchard', orchardLead)
+    await putCard(other.id, card(other.id, 'th-11e00001', 'Shall the hen house be moved to the far paddock?'))
+    const t = await worker('Lime follower', 'Allotment', allotmentLead)
+    await turnEnd(t, ASK, other.id)
+    await stillAsks(t, ASK)
+    const r = await report(t, ASK, { same_as: other.id })
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('in your team')
+  })
+
+  it('a place he snoozed still asks: it gives way to it at its first turn end', async () => {
+    const ASK = 'Move the compost bins behind the tool shed, or leave them by the gate?'
+    const { keeper, follower } = await told('th-c0b10001', ASK, 'Compost bins')
+    await updateTaskRaw(keeper.id, { start_date: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString() } as never, { source: 'test' })
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+  })
+
+  it('the place was answered before it pointed there: the ask stays', async () => {
+    const ASK = 'Prune the pear trees before the frost, or after the blossom?'
+    const { keeper, follower } = await told('th-9ea40001', ASK, 'Pear pruning')
+    await reply('th-9ea40001', 'Wait for March', 'ak-9ea40001')
+    await turnEnd(follower, ASK, keeper.id)
+    await stillAsks(follower, ASK)
+    const r = await report(follower, ASK, { same_as: keeper.id })
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('no longer asks him')
+  })
+
+  it('the place is closed with no answer: its own ask comes back, with one note', async () => {
+    const ASK = 'Rent the rotovator for the east plot, or dig it over by hand?'
+    const { keeper, follower } = await told('th-4070a001', ASK, 'Rotovator')
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    await changeCard(keeper.id, 'th-4070a001', { state: 'answered', options: undefined, closed: { at: new Date().toISOString(), by: 'agent' } } as never)
+    await clocks()
+    await clocks()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('no longer waits on him there')
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
+  })
+
+  it('one that gave way and his switch for one decision once is off: no end is ever told, so its ask is on him again', async () => {
+    const ASK = 'Rake the leaves off the lawn now, or leave them for the hedgehogs?'
+    const { keeper, follower } = await told('th-1eaf0001', ASK, 'Leaf raking')
+    await turnEnd(follower, ASK, keeper.id)
+    await gaveWay(follower, keeper)
+    for (const flag of ['asks_once_across_org', 'asks_standing_tell']) {
+      await setSwitches({ [flag]: false })
+      await vi.waitFor(async () => {
+        await settle()
+        expect((await getTask(follower.id)).user_status, flag).toMatchObject({ state: 'needs', ask: ASK })
+      }, { timeout: 20_000 })
+      await setSwitches({ [flag]: true })
+      await vi.waitFor(async () => {
+        await settle()
+        await gaveWay(follower, keeper)
+      }, { timeout: 20_000 })
+      await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+    }
+  })
+
+  it('telling off: nobody would wake it, so the ask stays', async () => {
+    const ASK = 'Paint the beehives white again, or oil the bare wood?'
+    const { keeper, follower } = await told('th-bee50001', ASK, 'Beehives')
+    await setSwitches({ asks_standing_tell: false })
+    await vi.waitFor(async () => expect(await standingTellOn()).toBe(false), { timeout: 5000 })
+    await turnEnd(follower, ASK, keeper.id)
+    await stillAsks(follower, ASK)
+    await setSwitches({ asks_standing_tell: true })
+    await vi.waitFor(async () => expect(await standingTellOn()).toBe(true), { timeout: 5000 })
+  })
+})
+
+describe('the place turned private since it was told', () => {
+  it('it gives way, and no word of that place is copied onto it', async () => {
+    const ASK = 'Book the village carpenter for the shed roof before the rains, or patch it ourselves?'
+    const { keeper, follower } = await told('th-5ced0001', ASK, 'Shed roof')
+    await updateTaskRaw(keeper.id, { title: 'Cedar plan', sync_hold: { reason: 'private', at: new Date().toISOString() } } as never, { source: 'test' })
+    const own = 'The gutter job cannot start until you have said who does the roof.'
+    await turnEnd(follower, own, keeper.id)
+    await gaveWay(follower, keeper)
+    const t = await getTask(follower.id)
+    const copied = JSON.stringify([t.user_status, t.status_report])
+    expect(copied).not.toContain('Cedar plan')
+    expect(copied).not.toContain('village carpenter')
+    expect(t.user_status?.waitingOn).toContain(keeper.id)
+  })
+})

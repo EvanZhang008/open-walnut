@@ -8,6 +8,25 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, p
 const root = task('root', { parent_task_id: undefined });
 const report = (same_as: string): StatusReport => ({ state: 'needs', ask: 'Confirm the already owned release decision?', same_as, at: '2026-11-15T00:00:00Z' });
 
+describe('a pointer through a task that gave way (sessions/standing-pointer.ts)', () => {
+  const ASK = 'Confirm the already owned release decision?';
+  const gaveWayTo = (keeper: string): Task => task('gave', {
+    standing_asks: [{ ask: 'gave:status', with: `${keeper}:status`, at: '2026-11-15T00:00:00Z', node: keeper }],
+    status_report: { ...report(keeper), decision_owner: { taskId: keeper, askKey: 'k', standing: `${keeper}:status` } },
+    user_status: { state: 'waiting' },
+  } as Partial<Task>);
+
+  it('a teammate waiting on it keeps waiting on it', () => {
+    const all = [root, gaveWayTo('elsewhere'), task('mate')];
+    expect(resolveDecisionOwner(all[2]!, 'gave', all)).toMatchObject({ id: 'gave', ask: ASK });
+  });
+
+  it('never the place it gave way to: each would wait on the other and nobody would show it', () => {
+    const all = [root, gaveWayTo('keeper'), task('keeper')];
+    expect(resolveDecisionOwner(all[2]!, 'gave', all)).toBeUndefined();
+  });
+});
+
 describe('explicit decision roots', () => {
   it('binds the current decision, including normalized empty areas', () => {
     const a = task('a', { router_area_id: '' }); const b = task('b');

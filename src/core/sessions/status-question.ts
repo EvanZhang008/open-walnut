@@ -133,6 +133,8 @@ async function turnEndReport(
   // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
   const { keepOwnAskWrite } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
+  // Naming the place the standing pass told it to leave the decision to gives way that earlier ask too.
+  if (settled.same_as && !report.same_as && (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as)) report = { ...report, same_as: settled.same_as };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
   // has it before the user, never a second ask on his Needs you (handed-asks.ts).
   if (report.same_as_request) {

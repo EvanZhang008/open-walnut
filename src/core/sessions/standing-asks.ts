@@ -37,6 +37,9 @@
  * mark. His own words on the card since the mark, with no decision named, are never "no answer": the
  * follower is told to read them first. A follower that asks the decision itself at another place
  * than the one it was told to give way at follows nothing: its mark is closed without a note.
+ *
+ * Giving way: naming the followed place as the same decision (FOR_USER_ASK_SAME, same_as) takes the
+ * task's ask off him until the place ends (standing-pointer.ts); the end note above is its one wake.
  */
 import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
@@ -131,6 +134,11 @@ export function __resetStandingAsks(): void { judged.clear(); same.clear(); seen
 const tellFlag = experimentCache('asks_standing_tell');
 /** Whether a pair found is told (the experiment), read from the config now. */
 export const standingTellOn = tellFlag.on;
+let passOff = false;
+/** The pass and its telling as each config change reads them (user-status-sync.ts). */
+export function noteStandingSwitches(on: boolean): void { passOff = !on; }
+/** Read and off: no end of a followed place is told, so nothing may stay hidden on one (standing-pointer.ts). */
+export const standingPassKnownOff = (): boolean => passOff;
 
 const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -143,13 +151,13 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
     : `on the Needs you of ${flat(keeperTitle, 40)} (${keeps.node})`;
   const off = gives.threadId
     ? `close your card or move it out of needs (thread_update ${gives.threadId}) with one line naming that ${keeps.threadId ? 'card' : 'task'}`
-    : 'report your status without the ask';
+    : `report needs with same_as ${keeps.node} (turn end: FOR_USER_ASK_SAME)`;
   return [
     `You ask the user ${mine}: "${flat(gives.ask, ASK_MAX)}".`,
     // Another team's words quoted here: never a code or a password (credential-text.ts).
     `${sure ? 'The same decision' : 'What looks like the same decision'} waits on him ${theirs} since ${keeps.at.slice(5, 16).replace('T', ' ')} UTC: "${withoutCredentials(keeps.ask).replace(/\s+/g, ' ').trim().slice(0, ASK_MAX)}".`,
     `${retells(gives, keeps) ? 'Your card lists that task, which does the work, so its ask is the one he answers.' : keeps.at <= gives.at ? 'That place asked first, so it keeps the ask.' : 'Your card lists a task that asks him something of its own, so the other place keeps the ask.'} Both are open asks of him now.`,
-    `${sure ? '' : `Read that ${keeps.threadId ? `card first (thread_get ${keeps.threadId})` : `task first (task_get ${keeps.node})`}. `}If yours is that decision, take yours off him in this turn: ${off}. Send that task what yours says that its ask lacks, ask it to put that ${keeps.threadId ? 'on its card' : 'in its ask'}, and ask it for his answer (task_send: it owes you a reply once he answers).`,
+    `${sure ? '' : `Read that ${keeps.threadId ? `card first (thread_get ${keeps.threadId})` : `task first (task_get ${keeps.node})`}. `}If yours is that decision, take yours off him in this turn: ${off}. Send that task what its ${keeps.threadId ? 'card' : 'ask'} lacks (task_send, expect_reply=false). Walnut tells you his answer.`,
     'If yours asks more than that one does, keep only the part it does not ask. If yours is another decision, leave it as it is: you are told this once.',
   ].join('\n');
 }

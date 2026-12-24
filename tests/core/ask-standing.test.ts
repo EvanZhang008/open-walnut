@@ -131,21 +131,23 @@ describe('the note', () => {
     expect(body).toContain(`(${own.threadId}) of Seed orders task (a1)`)
     expect(body).toContain('What looks like the same decision')
     expect(body).toContain(`Read that card first (thread_get ${own.threadId})`)
-    expect(body).toContain('ask it to put that on its card')
+    expect(body).toContain('Send that task what its card lacks (task_send, expect_reply=false)')
     expect(body).toContain('keep only the part it does not ask')
     expect(body).toContain('Your card lists that task')
     expect(body).toContain(`thread_update ${lead.threadId}`)
     expect(body).toContain('you are told this once')
   })
 
-  it('the same words: said as the same decision, with no read first; a status ask is reported without the ask', () => {
+  it('the same words: said as the same decision, with no read first; a status ask gives way by naming the place', () => {
     const status = open('b2', { threadId: '' })
     const body = standingBody(status, open('a1', { at: ago(40) }), 'words', 'Watering task')
     expect(body).toContain('in your status (Needs you)')
     expect(body).toContain('The same decision waits on him')
     expect(body).not.toContain('first (thread_get')
     expect(body).toContain('That place asked first')
-    expect(body).toContain('report your status without the ask')
+    // The one way that takes it off him: needs, naming the place (standing-pointer.ts).
+    expect(body).toContain('report needs with same_as a1 (turn end: FOR_USER_ASK_SAME)')
+    expect(body).toContain('Walnut tells you his answer')
   })
 
   it('never a code or a password of the other team\'s ask', () => {
