@@ -5,6 +5,7 @@
  * the attachment that hit it, or when one was refused: never as a standing line.
  */
 import { FileCard } from '@/components/common/FileCard';
+import { ComposerPicture } from '@/components/common/ComposerPicture';
 import { type ComposerAttachment, type ComposerAttachments } from '@/components/common/composer-attachments';
 import { formatBytes } from '@/api/file-upload';
 import { clipDetail } from '@/components/common/composer-clip';
@@ -51,7 +52,7 @@ function ImageTile({ a, onRetry, onRemove }: { a: ComposerAttachment; onRetry: (
   return (
     <div className={`chat-image-preview${busy ? ' is-uploading' : ''}${failed ? ' is-failed' : ''}${busy && a.waiting ? ' is-waiting' : ''}`} role="listitem"
       title={failed ? `${a.name}: ${a.error ?? 'not uploaded'}` : busy && a.waiting ? waitingTitle(a) : a.converted ? `${a.name} (converted to JPEG)` : a.name}>
-      {a.image && <img src={a.image.data ? `data:${a.image.mediaType};base64,${a.image.data}` : a.image.url} alt={a.name} />}
+      {a.image && <ComposerPicture src={a.image.data ? `data:${a.image.mediaType};base64,${a.image.data}` : a.image.url ?? ''} name={a.name} />}
       {busy && (
         <span className="attachment-ring" role="progressbar" aria-label={a.waiting ? `${a.name} is waiting to reconnect` : `Uploading ${a.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}>
           <svg viewBox="0 0 36 36" width="28" height="28">

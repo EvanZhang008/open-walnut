@@ -125,21 +125,14 @@ test.describe('image lightbox in chat', () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/step5-after-backdrop.png` })
   })
 
-  test('clicking the lightbox image does NOT close it', async ({ page }) => {
+  test('clicking the lightbox image closes it', async ({ page }) => {
     const images = page.locator('img[data-lightbox-src]')
     await expect(images.first()).toBeVisible({ timeout: 5000 })
-
-    // Open lightbox
     await images.first().click()
     const overlay = page.locator('.lightbox-overlay')
     await expect(overlay).toBeVisible({ timeout: 2000 })
-
-    // Click on the lightbox image itself (should NOT close — stopPropagation)
-    const lightboxImg = page.locator('.lightbox-image')
-    await lightboxImg.click()
-
-    // Overlay should still be visible
-    await expect(overlay).toBeVisible()
+    await page.locator('.lightbox-image').click()
+    await expect(overlay).not.toBeVisible({ timeout: 2000 })
   })
 
   test('different images open independently in lightbox', async ({ page }) => {

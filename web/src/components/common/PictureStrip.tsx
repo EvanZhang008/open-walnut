@@ -6,6 +6,7 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { IMAGE_ACCEPT, pastedImageFiles, type ImageAttachments } from './image-attachments';
 import { NoticeClose } from './NoticeClose';
+import { ComposerPicture } from './ComposerPicture';
 import '@/styles/picture-strip.css';
 import { ICON_CROSS } from '@/components/common/Icons';
 
@@ -36,7 +37,7 @@ export function PictureStrip({ pictures, className, testId, readOnly }: {
       <div className={`chat-image-previews picture-strip${className ? ` ${className}` : ''}`} data-testid={id}>
         {pictures.images.map((img, i) => (
           <div key={i} className="chat-image-preview">
-            <img src={`data:${img.mediaType};base64,${img.data}`} alt={img.name} />
+            <ComposerPicture src={`data:${img.mediaType};base64,${img.data}`} name={img.name} />
             {!readOnly && (
               <button type="button" className="chat-image-remove" aria-label="Remove image" onClick={() => pictures.remove(i)}>{ICON_CROSS}</button>
             )}

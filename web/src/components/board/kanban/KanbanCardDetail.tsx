@@ -66,7 +66,7 @@ export function KanbanCardDetail({ card, laneName, readOnly, onBack, onOpenSessi
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') && (t as HTMLInputElement).value.trim()) return;
-      if (document.querySelector('.task-kebab-menu, [role="menu"]')) return;
+      if (document.querySelector('.task-kebab-menu, [role="menu"], .lightbox-overlay')) return;
       e.preventDefault();
       onBack();
     };

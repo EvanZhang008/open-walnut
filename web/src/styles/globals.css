@@ -7418,6 +7418,7 @@ html .mic-retry-header.wn-menu-heading {
 
 /* Clickable images — cursor pointer for lightbox */
 img[data-lightbox-src],
+.composer-picture,
 .chat-message-image {
   cursor: pointer;
 }
@@ -7426,7 +7427,7 @@ img[data-lightbox-src],
 .lightbox-overlay {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 2147483001; /* over the box it was opened from: a dialog, the quick bar (quickbar.css) */
   display: flex;
   align-items: center;
   justify-content: center;
