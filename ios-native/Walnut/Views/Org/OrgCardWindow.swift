@@ -34,6 +34,8 @@ final class OrgCardWindow {
         @ObservationIgnored fileprivate var guess = false
         /// When it was first built from such a guess: its conversations, new with it, start as guesses too.
         @ObservationIgnored fileprivate var opened: Date?
+        /// A conversation's top in its card, from when the card became a space.
+        @ObservationIgnored fileprivate var within: CGFloat?
         fileprivate init(thread: String, card: String?) { self.thread = thread; self.card = card }
     }
 
@@ -53,10 +55,13 @@ final class OrgCardWindow {
 
     /// Built this many screens past what he sees: more while the list is still, so his next scroll meets
     /// what is there already, and only what he is about to reach while it moves. Taken away past
-    /// `dropScreens`: the room between keeps what is at the edge from coming and going.
+    /// `dropScreens`: the room between keeps what is at the edge from coming and going. Quick flings one
+    /// after another pass ten screens a second, and 1.5 of them were not enough to build a card in: he
+    /// saw it empty (2026-12-23). So the way he goes, it builds as far as he gets in `lead` seconds.
     nonisolated static let stillScreens: CGFloat = 5
     nonisolated static let movingScreens: CGFloat = 1.5
     nonisolated static let dropScreens: CGFloat = 7
+    nonisolated static let lead: TimeInterval = 0.4
     /// How long after its last move the list is still.
     nonisolated static let stillAfter: TimeInterval = 0.12
     /// The height taken for what was never laid out (a page just opened: only its first cards and what
@@ -67,21 +72,30 @@ final class OrgCardWindow {
     nonisolated static let opensWith = 2
     /// How far he scrolls before the list is looked over again.
     nonisolated static let step: CGFloat = 40
-    /// What is this close to his screen is built at once; the rest one a frame.
+    /// What is this close to his screen, or `soon` seconds from it, is built at once; the rest one a frame.
     nonisolated static let soonScreens: CGFloat = 0.25
+    nonisolated static let soon: TimeInterval = 0.05
 
     private var slots: [String: Slot] = [:]
     /// The cards he touched: always built from then on.
     private(set) var touched: Set<String> = []
     private var lookedAt: CGFloat?
     private var movedAt = Date.distantPast
+    /// Points a second he scrolls at, toward the list's end above 0.
+    private var speed: CGFloat = 0
+    private var movedTo: CGFloat?
     /// The page is opening on cards it never laid out: they start as guessed spaces (the feed keeper,
     /// `OrgThreadFeedHold`, holds what he sees as they take their own heights). Off without it.
     var opens = false
     private var next: Task<Void, Never>?
     /// The width and text size the heights were laid out at: on another, everything is laid out again.
     private var measuredAt: (width: CGFloat, text: UIContentSizeCategory)?
-    weak var scroll: UIScrollView? { didSet { if scroll !== oldValue { lookSoon() } } }
+    weak var scroll: UIScrollView? {
+        didSet {
+            OrgThreadsPerf.watch(self)
+            if scroll !== oldValue { lookSoon() }
+        }
+    }
 
     static var on: Bool {
         #if DEBUG
@@ -125,14 +139,23 @@ final class OrgCardWindow {
 
     /// What one look does: `build` of the empty spaces and `drop` of the built ones, by how many
     /// screens away each is. Everything close at once, else the nearest one alone; what is far goes
-    /// two at a time and only when nothing is to be built. `reach`: how far it builds. `more`: another look is needed. Pure.
-    nonisolated static func plan(blank: [(key: String, away: CGFloat)], built: [(key: String, away: CGFloat)], reach: CGFloat) -> (build: [String], drop: [String], more: Bool) {
+    /// two at a time and only when nothing is to be built. `reach`: how far it builds. `close`: what is
+    /// close. `more`: another look is needed. Pure.
+    nonisolated static func plan(blank: [(key: String, away: CGFloat)], built: [(key: String, away: CGFloat)], reach: CGFloat, close: CGFloat = soonScreens) -> (build: [String], drop: [String], more: Bool) {
         let due = blank.filter { $0.away <= reach }.sorted { $0.away < $1.away }
-        let soon = due.filter { $0.away <= soonScreens }
+        let soon = due.filter { $0.away <= close }
         let build = soon.isEmpty ? Array(due.prefix(1)) : soon
         if !build.isEmpty { return (build.map(\.key), [], true) }
         let far = built.filter { $0.away > dropScreens }.sorted { $0.away > $1.away }
         return ([], far.prefix(2).map(\.key), far.count > 2)
+    }
+
+    /// How many screens past what he sees it builds, the way he goes (`ahead`) and behind him, at `speed`
+    /// points a second over a screen of `height`; nil: the list is still. Pure.
+    nonisolated static func reach(_ speed: CGFloat?, height: CGFloat) -> (ahead: CGFloat, behind: CGFloat, close: CGFloat) {
+        guard let speed else { return (stillScreens, stillScreens, soonScreens) }
+        let screens = abs(speed) / max(1, height)
+        return (min(stillScreens, max(movingScreens, screens * lead)), movingScreens, min(1, max(soonScreens, screens * soon)))
     }
 
     func laidOut(_ slot: Slot, by view: Visit, frame: CGRect, shows: some Equatable) {
@@ -168,7 +191,12 @@ final class OrgCardWindow {
     /// The view moved. Cheap when it moved little.
     func scrolled() {
         guard let y = scroll?.contentOffset.y else { return }
-        movedAt = Date()
+        let now = Date(), took = now.timeIntervalSince(movedAt)
+        let v = movedTo.map { (y - $0) / max(took, 1.0 / 120) } ?? 0
+        // Up at once, down slowly: between two flings he is as good as on his way.
+        speed = took > 0.3 ? 0 : v * speed < 0 || abs(v) > abs(speed) ? v : speed * 0.9 + v * 0.1
+        movedAt = now
+        movedTo = y
         // Once it is still it looks further (a move says nothing when it ends).
         lookSoon()
         if let l = lookedAt, abs(y - l) < Self.step { return }
@@ -205,6 +233,8 @@ final class OrgCardWindow {
         let view = paging ? seen.map { ($0.lowerBound + 1)...max($0.lowerBound + 1, $0.upperBound - 1) } ?? y...y : y...(y + s.bounds.height)
         var blank: [(key: String, away: CGFloat)] = [], built: [(key: String, away: CGFloat)] = []
         var again = false
+        let moving = s.isTracking || s.isDecelerating || Date().timeIntervalSince(movedAt) < Self.stillAfter
+        let reach = Self.reach(moving ? speed : nil, height: view.upperBound - view.lowerBound)
         for (key, slot) in slots {
             if slot.view == nil {
                 // Out of the list with its card or its group: it comes back as its space.
@@ -218,7 +248,9 @@ final class OrgCardWindow {
             if whole || touched.contains(slot.thread) {
                 if slot.blank != nil { slot.blank = nil }
             } else if slot.blank != nil {
-                blank.append((key, Self.screens(frame, from: view)))
+                let away = Self.screens(frame, from: view)
+                let ahead = (frame.midY > view.lowerBound) == (speed >= 0)
+                if away <= (ahead ? reach.ahead : reach.behind) { blank.append((key, away)) }
             } else if slot.stale {
                 // Laid out in the frame it was built in; from the next look on it may go again.
                 slot.stale = false
@@ -227,15 +259,21 @@ final class OrgCardWindow {
                 built.append((key, Self.screens(frame, from: view)))
             }
         }
-        let moving = s.isTracking || s.isDecelerating || Date().timeIntervalSince(movedAt) < Self.stillAfter
         let plan = paging ? (build: blank.filter { $0.away == 0 }.map(\.key), drop: [], more: true)
-            : Self.plan(blank: blank, built: built, reach: moving ? Self.movingScreens : Self.stillScreens)
+            : Self.plan(blank: blank, built: built, reach: Self.stillScreens, close: reach.close)
         for key in plan.build {
             OrgThreadsPerf.count(key.contains("\n") ? .builtBox : .builtCard)
             OrgThreadsPerf.step(key.contains("\n") ? "box" : "card")
             if let slot = slots[key] {
                 if slot.guess, slot.card == nil { slot.opened = Date() }
                 slot.blank = nil
+                // What he is about to see of it comes with it: a look later it would show empty.
+                if slot.card == nil, let top = slot.frame?.minY {
+                    for part in slots.values where part.card == key {
+                        guard let h = part.blank, let y = part.within else { continue }
+                        if Self.screens(CGRect(x: 0, y: top + y, width: 1, height: h), from: view) <= reach.close { part.blank = nil }
+                    }
+                }
             }
         }
         for key in plan.drop {
@@ -244,13 +282,26 @@ final class OrgCardWindow {
             slot.blank = h
             // Its conversations go with it, and come back one by one.
             if slot.card == nil {
-                for part in slots.values where part.card == key && part.blank == nil {
-                    if let h = part.frame?.height, h > 0 { part.blank = h }
+                for part in slots.values where part.card == key {
+                    guard let f = part.frame, f.height > 0 else { continue }
+                    if let top = slot.frame?.minY { part.within = f.minY - top }
+                    if part.blank == nil { part.blank = f.height }
                 }
             }
         }
         if plan.more || again || moving { lookSoon() }
     }
+
+    #if DEBUG
+    /// He scrolls and sees an empty space where a card or a conversation belongs (`OrgThreadsPerf`).
+    var showsHole: Bool {
+        guard Date().timeIntervalSince(movedAt) < Self.stillAfter, let seen else { return false }
+        return slots.values.contains { slot in
+            guard slot.view != nil, slot.blank != nil, let f = slot.frame, slot.card.flatMap({ slots[$0]?.blank }) == nil else { return false }
+            return min(f.maxY, seen.upperBound) - max(f.minY, seen.lowerBound) > 40
+        }
+    }
+    #endif
 
     /// The card of thread `id` was brought to him: built from now on, as one he touched.
     func keep(_ id: String) {

@@ -180,6 +180,45 @@ final class OrgCardWindowTests: XCTestCase {
         XCTAssertEqual(told, [700 - OrgCardWindow.boxGuess])
     }
 
+    /// Quick flings one after another: what he reaches in a moment is built before he is there.
+    func testTheFasterHeScrollsTheFurtherAheadItBuilds() async throws {
+        let slow = OrgCardWindow.reach(800, height: 800), fast = OrgCardWindow.reach(-9000, height: 800)
+        XCTAssertEqual(slow.ahead, OrgCardWindow.movingScreens)
+        XCTAssertEqual(fast.ahead, 4.5, accuracy: 0.01)
+        XCTAssertEqual(fast.behind, OrgCardWindow.movingScreens)
+        XCTAssertGreaterThan(fast.close, slow.close)
+        XCTAssertLessThan(OrgCardWindow.reach(90000, height: 800).ahead, OrgCardWindow.dropScreens, "what it builds ahead is never what it takes away")
+
+        let slots = layOut(120)
+        try await settle(slots)
+        for _ in 0..<20 {
+            scroll.contentOffset.y += 150
+            cards.scrolled()
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        let sees = Int(scroll.contentOffset.y / height)
+        XCTAssertNil(slots[sees + 3].blank, "on his way at 9000 points a second: \(built(slots)), he sees \(sees)")
+    }
+
+    /// A card that comes back where he looks has its conversations there with it, not a look later.
+    func testACardThatComesBackWhereHeLooksIsNotEmpty() async throws {
+        let slots = layOut(60)
+        let boxes = (0..<4).map { slot("th-0\n\($0)", shows: $0, card: "th-0") }
+        for (i, b) in boxes.enumerated() { laidOut(b, "th-0\n\(i)", y: CGFloat(i) * 250, height: 250, shows: i) }
+        scroll.contentOffset.y = 40 * height
+        cards.scrolled()
+        try await settle(slots)
+        XCTAssertNotNil(slots[0].blank)
+        XCTAssertEqual(boxes.map(\.blank), Array(repeating: 250, count: 4))
+        // Its views left with it, and the list above it grew meanwhile.
+        for i in 0..<4 { views["th-0\n\(i)"] = nil }
+        laidOut(slots[0], "th-0", y: 100, height: height, shows: 0)
+        scroll.contentOffset.y = 0
+        cards.scrolled()
+        XCTAssertNil(slots[0].blank)
+        XCTAssertEqual(boxes.prefix(3).map(\.blank), [nil, nil, nil], "what he sees of it came with it")
+    }
+
     func testAPageThatOpensLaysOutItsFirstCardsAndGuessesTheRest() {
         cards.opens = true
         let slots = (0..<10).map { slot("th-\($0)", shows: $0) }

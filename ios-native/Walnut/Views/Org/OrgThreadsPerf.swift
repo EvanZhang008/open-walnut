@@ -61,6 +61,13 @@ enum OrgThreadsPerf {
         #endif
     }
 
+    /// The list whose empty spaces the frames look for.
+    @MainActor static func watch(_ cards: OrgCardWindow) {
+        #if DEBUG
+        Frames.shared.cards = cards
+        #endif
+    }
+
     #if DEBUG
     /// Every frame's gap, from a display link on the main run loop (it ticks while he drags).
     final class Frames: NSObject {
@@ -82,6 +89,12 @@ enum OrgThreadsPerf {
         private(set) var worstMs = 0.0
         private(set) var skipped = 0
         private(set) var taps: [Int] = []
+        /// Frames that showed him an empty space while the list moved, and how long in all and at a time.
+        nonisolated(unsafe) weak var cards: OrgCardWindow?
+        private(set) var holes = 0
+        private(set) var holeMs = 0.0
+        private(set) var worstHoleMs = 0.0
+        private var holeFor = 0.0
 
         func start() {
             guard link == nil else { return }
@@ -100,6 +113,14 @@ enum OrgThreadsPerf {
             guard last > 0 else { return }
             let gap = now - last
             frames += 1
+            if MainActor.assumeIsolated({ cards?.showsHole == true }) {
+                holes += 1
+                holeMs += gap * 1000
+                holeFor += gap * 1000
+                worstHoleMs = max(worstHoleMs, holeFor)
+            } else {
+                holeFor = 0
+            }
             let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120)
             guard gap > expected * 1.5 else { return }
             // A snapshot the test took in this gap: not counted.
@@ -122,6 +143,7 @@ enum OrgThreadsPerf {
         let c = Counter.allCases.map { "\($0.rawValue)=\(now[$0] ?? 0)" }
         let t = ["frames=\(f.frames)", "hitches=\(f.hitches)", "hitchMs=\(Int(f.hitchMs))", "over50=\(f.over50)",
                  "over100=\(f.over100)", "over250=\(f.over250)", "worstMs=\(Int(f.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
+                 "holes=\(f.holes)", "holeMs=\(Int(f.holeMs))", "worstHoleMs=\(Int(f.worstHoleMs))",
                  "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)",
                  "typed=\(Typer.shared.stats)",
                  "steps=\({ lock.lock(); defer { lock.unlock() }; return steps.joined(separator: ",") }())"]
@@ -159,6 +181,16 @@ enum OrgThreadsPerf {
         /// `-walnut.debugThreadsFlings YES`: a fling that slows down over a second, then a second's rest,
         /// over and over, as a person reads; only the frames of the flings are counted.
         private let flings = UserDefaults.standard.bool(forKey: "walnut.debugThreadsFlings")
+        /// `-walnut.debugThreadsFlicks YES`: fourteen quick flings half a second apart, each faster, as when
+        /// he looks for something far away; two seconds' rest, and back.
+        private let flicks = UserDefaults.standard.bool(forKey: "walnut.debugThreadsFlicks")
+        private func flickSpeed(_ t: Double) -> CGFloat {
+            let burst = t.truncatingRemainder(dividingBy: 9)
+            guard burst < 7 else { return 0 }
+            down = Int(t / 9) % 2 == 0
+            let n = (burst / 0.5).rounded(.down)
+            return CGFloat(min(6700 + 1500 * n, 20000) * exp(-2 * (burst - n * 0.5)))
+        }
 
         /// Its own frames while it scrolls: "frames/hitches/hitchMs/over50/over100/over250/worstMs/points".
         private(set) var stats = "none"
@@ -244,7 +276,7 @@ enum OrgThreadsPerf {
             let top = -s.adjustedContentInset.top
             let bottom = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
             // At most two frames' worth a step, so a long frame never jumps the page by a screen.
-            let now60 = flings ? (phase < 1 ? 5200 * CGFloat(exp(-3 * phase)) : 0) : speed
+            let now60 = flicks ? flickSpeed(now - startAt) : flings ? (phase < 1 ? 5200 * CGFloat(exp(-3 * phase)) : 0) : speed
             let step = now60 * CGFloat(min(now - last, 1.0 / 30))
             var y = s.contentOffset.y + (down ? step : -step)
             if y >= bottom { y = bottom; down = false }

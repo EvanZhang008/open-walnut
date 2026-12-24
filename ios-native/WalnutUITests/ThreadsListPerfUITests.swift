@@ -292,6 +292,20 @@ final class ThreadsListPerfUITests: XCTestCase {
         XCTAssertGreaterThan(Int(auto[7]) ?? 0, 5000, "the list hardly moved")
     }
 
+    /// Quick flings one after another, as when he looks for something far away (2026-12-23: cards came
+    /// by with nothing in them for a third of a second). The list scrolls itself, down and back.
+    func testQuickFlingsShowNoEmptyCards() throws {
+        try startFixture()
+        let app = try launch(["-walnut.debugThreadsAutoScroll", "36", "-walnut.debugThreadsFlicks", "YES"])
+        Thread.sleep(forTimeInterval: 48)
+        let after = perf(app)
+        let auto = (after["auto"] ?? "none").split(separator: "/").map(String.init)
+        XCTAssertEqual(auto.count, 8, "the driver did not run: \(after["auto"] ?? "nil")")
+        print("[evidence] quick flings 36 s: auto=\(after["auto"] ?? "?") holes=\(after["holes"] ?? "?") holeMs=\(after["holeMs"] ?? "?") worstHoleMs=\(after["worstHoleMs"] ?? "?") builtCard=\(after["builtCard"] ?? "?") builtBox=\(after["builtBox"] ?? "?") dropped=\(after["dropped"] ?? "?")")
+        XCTAssertGreaterThan(Int(auto.last ?? "") ?? 0, 60_000, "the list hardly moved")
+        XCTAssertLessThan(Int(after["worstHoleMs"] ?? "") ?? .max, 60, "an empty card stood where he looked")
+    }
+
     /// The first element of `type` whose identifier passes `match`, drawn whole where a tap reaches
     /// it (under the bar, clear of the scroll-edge pockets: `listBand`; a full touch target above
     /// the chat box) and holding still across two reads, each read ONE snapshot of the tree. Asking each of the page's dozens
