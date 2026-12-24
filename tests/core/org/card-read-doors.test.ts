@@ -87,6 +87,7 @@ describe('every door that hands him a card reads it', () => {
       'core/org/reply-card.ts': { author: 0, own: 1, why: 'a line\'s under="..." (threads_layers): branch_of alone, a row under a parent, no card handed to him' },
       'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
       'core/org/card-line-below.ts': { author: 1, own: 1, why: 'a card line for a thread another node holds, written as its thread_update would be; its close on his words hands him nothing' },
+      'core/org/thread-merge-left.ts': { author: 0, own: 1, why: 'what a merge leaves open, on the kept card (left_open): never a needs state; on a card in needs its own question, read at its own door, stays first with these words under it' },
       'core/org/thread-one-object-join.ts': { author: 1, own: 0, why: 'an agent\'s open written on the open thread about its object (threads_one_matter_open): its own update, read as its thread_update would be; a decision is refused before any write' },
     }
     const calls: Record<string, { author: number; own: number }> = {}

@@ -29,6 +29,7 @@ import { standingAsk, validReplies } from './thread-requests.js';
 import { mergeThreads, movedAway, THREAD_REPLY_MAX, ThreadError, threadIdNow, type MergeOptions, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { joinLaterNow } from './thread-one-matter.js';
 import { refusedJoinOf } from './thread-join-later.js';
+import { writtenByTurn, type TurnDoor } from './turn-wrote.js';
 import type { SaidLine } from './reply-said.js';
 import type { ThreadTextSource } from './thread-message-types.js';
 
@@ -129,14 +130,16 @@ export function leftWrite(t: OrgThread, from: LeftFrom, left: string, kept = tru
 /**
  * Write it on the kept thread, right after the merge. Returns the thread as it stands then, and when
  * the write was refused why: the merge is made, so the caller tells the session to write it itself.
+ * `turn`: the session's turn that said it, linked to the kept thread as any reply of it is (turn-wrote.ts);
+ * none when Walnut makes a join that waited (threads-store.ts sayLeft): that turn is long over.
  */
-export async function noteLeft(x: { node: string; into: string; from: LeftFrom; left: string; by: ThreadWriter; source?: ThreadTextSource }): Promise<{ thread?: OrgThread; unsaid?: string }> {
+export async function noteLeft(x: { node: string; into: string; from: LeftFrom; left: string; by: ThreadWriter; source?: ThreadTextSource; turn?: TurnDoor | null }): Promise<{ thread?: OrgThread; unsaid?: string }> {
   try {
     const store = await import('./threads-store.js');
     const kept = (await store.readThreads(x.node)).threads.find((t) => t.id === x.into);
     const write = kept && leftWrite(kept, x.from, x.left, threadsRequestsNow());
     if (!write) return {};
-    const thread = await store.patchThread(x.node, x.into, write.patch, x.by, x.source, write.said ? { said: write.said } : {});
+    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, write.said ? { said: write.said } : {}));
     // The task that holds the kept thread has that work to do now: it hears what is left (thread-holder-told.ts).
     if (x.by.startsWith('task:') && x.by !== `task:${x.node}`) await (await import('./thread-holder-told.js')).tellHolder(x.node, x.by.slice('task:'.length), kept, thread);
     return { thread };

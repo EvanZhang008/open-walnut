@@ -1136,7 +1136,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   if (mergeInto && leftOpen && thread) {
     const on = mergedOn?.task ?? task.id
-    const noted = await noteLeft({ node: on, into: thread.id, from: leftFrom, left: leftOpen, by, source })
+    const noted = await noteLeft({ node: on, into: thread.id, from: leftFrom, left: leftOpen, by, source, turn: opTurn(source, 'thread_update', req.headers['x-walnut-op-id']) })
     thread = noted.thread ?? thread
     leftUnsaid = noted.unsaid
   }

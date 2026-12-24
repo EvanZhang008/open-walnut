@@ -113,7 +113,7 @@ beforeAll(async () => {
     asked('th-e0000d', 'roof tiles', wrote('They come in May.')),
   ])
   await start()
-  await setFlags({})
+  await setFlags({ reply_thread_line: true, reply_turn_threads: true })
   await vi.waitFor(() => expect(joinLaterNow()).toBe(true), { timeout: 5000 })
 }, 60_000)
 
@@ -139,6 +139,8 @@ describe('a session that merges says what is left open', () => {
     expect(kept?.reply).toContain('He has not picked the roofer.')
     expect(kept?.reply).toContain('From "which roofer do we take" (th-e00002)')
     expect(kept?.was).toContain('th-e00002')
+    // The session's reply of this turn links to the card that holds it now (turn-wrote.ts).
+    expect(kept?.turnWrites?.map((w) => w.sid)).toEqual([parent.sid])
   })
 
   it('an answered card it goes into is open again', async () => {
