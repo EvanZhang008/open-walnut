@@ -188,6 +188,25 @@ describe('his own words end a held item in the one write that files them (thread
     expect([t.state, t.letter?.done, t.messages.length, !!t.entriesRead?.opener, t.closed]).toEqual(['working', true, 1, true, undefined])
   })
 
+  it('words of a choice whose thread left needs are filed only when he wrote them just now: a sync cannot tell them from old ones', () => {
+    const r = open()
+    const moved = { ...r.file, threads: r.file.threads.map((t) => ({ ...t, state: 'answered' as const, reply: 'Gravel it is.', replyAt: at(3) })) }
+    const end = (file: ThreadsFile, fresh?: boolean) => settleHeldInWords(file, r.thread.id, 'choice', choiceOutcome(board), choiceHisWords('task-lead', 'plant-when', board, (n) => n), at(5), fresh)
+    const synced = end(moved)!
+    expect([synced.thread.state, synced.thread.choice?.done, synced.thread.messages]).toEqual(['answered', true, []])
+    const now = end(synced.file, true)!
+    expect([now.thread.state, now.thread.messages.map((m) => m.text)], 'he answers again a choice that ended').toEqual(['working', [ASKS]])
+    expect(end(now.file, true), 'once').toBeNull()
+  })
+
+  it('with the switch off his words on a letter read its decision alone, never its first post too', () => {
+    const r = openLetterThread(emptyThreads('task-lead'), letterInput as never)
+    const read = () => fileMessage(r.file, { text: 'ok', via: 'follow-up', threadId: r.thread.id, at: at(5), newThreadId: 'th-00000000000a' }).thread.entriesRead?.opener
+    expect(read()).toBeDefined()
+    setAnswerBeforeAsk(false)
+    expect(read()).toBeUndefined()
+  })
+
   it('off, or an option picked, or answered for him: as before', () => {
     const r = open()
     expect(choiceHisWords('task-lead', 'plant-when', { ...board, option: 'later' }, (n) => n)).toBeUndefined()

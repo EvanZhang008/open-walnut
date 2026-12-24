@@ -85,7 +85,6 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
   const { keepsThreads } = await import('../org/keeps-threads.js');
   const keeps = on && openTask(task) && keepsThreads(task);
   const at = new Date().toISOString();
-  const { PICTURE_ALONE } = await import('./choice-follow-up.js');
   const settle = async (node: string, threadId: string, outcome: ChoiceOutcome, words?: HisHeldWords): Promise<void> => {
     const done = await writeHeldThread(node, threadId, (cur) => {
       const r = settleHeldInWords(cur, threadId, 'choice', outcome, words, at);
@@ -119,7 +118,8 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
       if (!holder || !liveHeld(holder.thread, 'choice')) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
       const outcome: ChoiceOutcome = answer ? choiceOutcome(answer) : { kind: 'off' };
-      await settle(holder.node, threadId, outcome, answer && choiceHisWords(owner, id, answer.images?.length && answer.text === PICTURE_ALONE ? { ...answer, text: '' } : answer, (n) => path.join(IMAGES_DIR, n)));
+      // On another task's card now, the Board's own session answers him, not that card's: it only ends there.
+      await settle(holder.node, threadId, outcome, answer && holder.node === owner ? await hisWords(owner, id, answer) : undefined);
       if (outcome.kind === 'off') await noteHeld(threadId, 'choice', `${owner}/${id}`, 'off');
       continue;
     }
@@ -149,6 +149,31 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
   const endedSet = new Set(ended);
   await forgetHeld((e) => e.kind === 'choice' && e.key.startsWith(`${owner}/`) && (endedSet.has(e.id) || !live.has(e.id)));
   return out;
+}
+
+/** His own words as the whole answer, as his message holds them: a picture sent alone has none. */
+async function hisWords(board: string, id: string, answer: BoardChoice): Promise<HisHeldWords | undefined> {
+  const { PICTURE_ALONE } = await import('./choice-follow-up.js');
+  return choiceHisWords(board, id, answer.images?.length && answer.text === PICTURE_ALONE ? { ...answer, text: '' } : answer, (n) => path.join(IMAGES_DIR, n));
+}
+
+/**
+ * He answered the choice in his own words just now: his message on its thread, wherever that stands (he may
+ * answer again a choice that ended: the prompt tells the Board's task his words are there). The sync files
+ * only the words of a choice still waiting, since it cannot tell new ones from old. Never throws.
+ */
+export async function fileChoiceWords(board: string, id: string, answer: BoardChoice): Promise<void> {
+  try {
+    const threadId = await choiceThreadOf(board, id);
+    const words = threadId && await hisWords(board, id, answer);
+    if (!threadId || !words) return;
+    await oneAtATime(`board:${board}`, () => writeHeldThread(board, threadId, (cur) => {
+      const r = settleHeldInWords(cur, threadId, 'choice', choiceOutcome(answer), words, new Date().toISOString(), true);
+      return r && { file: r.file, changed: 'settled' as const };
+    }));
+  } catch (err) {
+    log.task.warn('choice threads: his words not filed on the choice\'s thread', { taskId: board, choice: id, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /**

@@ -1133,7 +1133,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...heldAskSeen(target), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !keepsDecision && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named

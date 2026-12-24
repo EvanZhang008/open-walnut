@@ -11,7 +11,7 @@
  * Pure but for the switch. Runs under the threads file lock (held-threads.ts writeHeldThread).
  */
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { holdsHeld, liveHeld, settleHeldThread, type HeldKind, type HeldOutcome } from './held-thread-model.js';
+import { holdsHeld, settleHeldThread, type HeldKind, type HeldOutcome } from './held-thread-model.js';
 import { fileMessage, newThreadId, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 /** His words as the item's own record holds them. */
@@ -29,17 +29,18 @@ export interface HisHeldWords {
 
 /**
  * The item ended with `outcome`: settleHeldThread, his `words` filed first when they are how it ended.
- * A letter whose words the session's own row already filed (its thread left needs with them) only
- * ends; nothing else files a Board choice's, so they are filed wherever its thread stands.
+ * A sync reads a record that may be old, so it files them only while the thread still waits on him for
+ * the item: one that left needs has them already (the session's row, a drained send), or is history.
+ * `fresh`: he wrote them just now, so they are filed wherever the thread stands (choice-threads.ts fileChoiceWords).
  */
-export function settleHeldInWords(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, words: HisHeldWords | undefined, at: string): { file: ThreadsFile; thread: OrgThread } | null {
+export function settleHeldInWords(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, words: HisHeldWords | undefined, at: string, fresh = false): { file: ThreadsFile; thread: OrgThread } | null {
   const cur = file.threads.find((t) => t.id === threadId);
-  const files = !!words && outcome.kind === 'his' && answerBeforeAskNow() && !!cur && liveHeld(cur, kind) && (kind === 'choice' || holdsHeld(cur, kind));
+  const files = !!words && outcome.kind === 'his' && answerBeforeAskNow() && !!cur && (fresh || holdsHeld(cur, kind));
   if (!files) return settleHeldThread(file, threadId, kind, outcome, at);
   const { text, images, at: sent, key, letter, about } = words;
   const filed = fileMessage(file, {
     text, ...(images?.length ? { images } : {}), via: kind === 'letter' ? 'letter' : 'follow-up', threadId, at: sent,
     ...(key ? { key } : {}), ...(letter ? { letter } : {}), ...(about ? { about } : {}), newThreadId: newThreadId(),
   });
-  return settleHeldThread(filed.file, threadId, kind, outcome, at) ?? { file: filed.file, thread: filed.thread };
+  return settleHeldThread(filed.file, threadId, kind, outcome, at) ?? (filed.duplicate ? null : { file: filed.file, thread: filed.thread });
 }

@@ -361,6 +361,8 @@ export async function prepareThreadCapture(input: {
         if (planned.duplicate && !planned.message.sid && input.sid) await store.noteSentToSession(task.id, [planned.message.id], input.sid);
         if (!planned.duplicate) {
           const filed = await store.fileThreadMessage(task.id, draft);
+          // The letter ended with his words between the plan and this write (held-his-words.ts): this session is where they went.
+          if (filed.duplicate && filed.node === task.id && !filed.message.sid && input.sid) await store.noteSentToSession(task.id, [filed.message.id], input.sid);
           // Its ids were chosen ahead, so only a thread that moved in between (the Follow up's
           // target merged or closed a moment ago) lands elsewhere than the node was told.
           if (filed.thread.id !== planned.thread.id) {

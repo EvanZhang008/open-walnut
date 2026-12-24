@@ -34,6 +34,10 @@ export async function answerBoardChoice(
     writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}),
     ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}),
   })
+  // His words alone, new: on the choice's thread before the prompt that says they are there.
+  if (result.choice && result.changed && !opts.inSession && (input.text?.trim() || input.images?.length) && await wordsThread(boardTaskId, choiceId, result.choice)) {
+    await threadSettled(import('./choice-threads.js').then((m) => m.fileChoiceWords(boardTaskId, choiceId, result.choice!)))
+  }
   let delivery: ChoiceDelivery
   if (!result.choice) delivery = { state: 'skipped', reason: 'cleared' }
   // The same answer again: nothing to say, unless its last delivery did not go out.
@@ -48,18 +52,21 @@ export async function answerBoardChoice(
       caller.kind === 'human' ? (opts.relayed ? { relayed: opts.relayed } : undefined) : { callerSid: caller.sessionId })
     result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored')
   }
-  // brief_off: the choice's thread settles before the answer returns, so the card a click came from
-  // reads it at once; a slow store never holds the answer past CHOICE_THREAD_WAIT_MS (the sync goes on).
+  // brief_off: the choice's thread settles before the answer returns, so the card a click came from reads it at once.
   if (briefOffNow()) {
-    const sync = import('./choice-threads.js').then((m) => m.syncBoardChoiceThreads(boardTaskId)).catch(() => undefined)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([sync, new Promise<void>((resolve) => { timer = setTimeout(resolve, CHOICE_THREAD_WAIT_MS); timer.unref?.() })])
-    clearTimeout(timer)
+    await threadSettled(import('./choice-threads.js').then((m) => m.syncBoardChoiceThreads(boardTaskId)))
     // His own words are his message on that thread: it names the session they went to.
     const sid = 'sessionId' in delivery ? delivery.sessionId : undefined
     if (sid && result.choice && !result.choice.option) await (await import('./choice-threads.js')).noteChoiceWordsSent(boardTaskId, choiceId, result.choice, sid)
   }
   return { choice: result.choice, delivery }
+}
+
+/** Until `write` is done; a slow store never holds the answer past CHOICE_THREAD_WAIT_MS (the write goes on). */
+async function threadSettled(write: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([write.catch(() => undefined), new Promise<void>((resolve) => { timer = setTimeout(resolve, CHOICE_THREAD_WAIT_MS); timer.unref?.() })])
+  clearTimeout(timer)
 }
 
 /** The thread his words alone are filed on (choice-threads.ts), named to the session that answers them; undefined for a pick, an agent's words, or no such thread. */

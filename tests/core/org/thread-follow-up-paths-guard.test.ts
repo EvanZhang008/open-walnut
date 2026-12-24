@@ -220,7 +220,7 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
   'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId && !inBox\s*\?\s*await this\.answerRelayedFollowUp\([\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*relayed: \{ messageId, sessionId, stopFence \}/ },
   // Both drains (the companion's and a host's journal): after the fact, then not filed; the session is told in a quiet note.
-  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,260}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*return 'answered';/ },
+  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,260}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at, file: async \(decides\) => \{ await \(await capture\(decides\)\)\?\.commit\(\{ told: false \}\); onCard = true; \} \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*if \(onCard\) readAnswer\(\);\n\s*return 'answered';/ },
 }
 /** The prepareHintedSend paths (section 1) that are arrivals: the rest are reached after one judged it, or carry no Follow up. */
 const ARRIVING_CARRIES = new Set(['body', 'ws', 'frame'])

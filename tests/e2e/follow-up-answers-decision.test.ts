@@ -315,6 +315,93 @@ describe('threads_answer_before_ask: what his question on a held decision leaves
   }, 60_000)
 })
 
+describe('threads_answer_before_ask: his words are one message on the decision\'s card, whichever way and whenever they came', () => {
+  const line = (id: string, state: 'answered' | 'working', reply: string, atMs: number) => writeThreadsFor(lead.taskId, (cur) => ({
+    file: updateThread(cur, id, { state, reply }, `task:${lead.taskId}`, new Date(atMs).toISOString()).file, out: null,
+  }))
+  const boardChoice = async (name: string, title: string) => {
+    await setBoardHtml(lead.taskId, `<html><body><h1>Orchard</h1><walnut-choice id="${name}" title="${title}" options="yes:Yes,no:No"></walnut-choice></body></html>`, { by: `task:${lead.taskId}` } as never)
+    const id = choiceThreadId(lead.taskId, name)
+    await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
+    return id
+  }
+  const drain = (words: string, id: string, messageId: string, sentAt: number) => hostDrain([{ seq: 1, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId, words, threadId: id }], 2)
+  const kinds = [
+    ['a letter', async (n: string) => letterThreadId(await decide(`Net the ${n} against birds?`))],
+    ['a Board choice', (n: string) => boardChoice(`net-${n}`, `Net the ${n} against birds?`)],
+  ] as const
+
+  it.each(kinds)('%s: drained after the node answered it, his question keeps its time and its card stays answered', async (kind, make) => {
+    setAnswerBeforeAsk(true)
+    try {
+      const id = await make(`${kind.split(' ').pop()}-late`)
+      const sentAt = Date.now()
+      await line(id, 'answered', 'A net costs 30 and lasts five years.', sentAt + 500)
+      await drain('What does a net cost?', id, `qm-late-${kind.length}`, sentAt)
+      const t = (await threadOf(id))!
+      expect(t.messages.map((m) => [m.text, m.at, m.sid])).toEqual([['What does a net cost?', new Date(sentAt).toISOString(), lead.sid]])
+      expect([t.state, (t.letter ?? t.choice)?.done]).toEqual(['answered', true])
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+
+  it.each(kinds)('%s: drained while it still waits, his question ends it and waits for its answer', async (kind, make) => {
+    setAnswerBeforeAsk(true)
+    try {
+      const id = await make(`${kind.split(' ').pop()}-open`)
+      const sentAt = Date.now()
+      await drain('Which birds come here?', id, `qm-open-${kind.length}`, sentAt)
+      await until(async () => { const t = await threadOf(id); expect((t?.letter ?? t?.choice)?.done).toBe(true) })
+      const t = (await threadOf(id))!
+      expect(t.messages.map((m) => [m.text, m.at, m.sid])).toEqual([['Which birds come here?', new Date(sentAt).toISOString(), lead.sid]])
+      expect([t.state, t.closed]).toEqual(['working', undefined])
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+
+  it.each(kinds)('%s: asked again after his words and before the drain, the newer question stays on its card', async (kind, make) => {
+    setAnswerBeforeAsk(true)
+    try {
+      const id = await make(`${kind.split(' ').pop()}-stale`)
+      const sentAt = Date.now()
+      await writeThreadsFor(lead.taskId, (cur) => ({ file: updateThread(cur, id, { state: 'needs', reply: 'Green net or white net?', decision: 'same' }, `task:${lead.taskId}`, new Date(sentAt + 1000).toISOString()).file, out: null }))
+      await drain('Which birds?', id, `qm-stale-${kind.length}`, sentAt)
+      const t = (await threadOf(id))!
+      expect([t.state, (t.letter ?? t.choice)?.done]).toEqual(['needs', undefined])
+      expect(t.messages.map((m) => m.text)).toEqual(['Which birds?'])
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+
+  it('a Board choice he answers again on the Board after it ended: his new words are on its card too', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      const id = await boardChoice('net-again', 'Net the currants against birds?')
+      const { answerBoardChoice } = await import('../../src/core/boards/board-choice-answer.js')
+      await answerBoardChoice(lead.taskId, 'net-again', { text: 'What does it cost?' }, { kind: 'human' })
+      await line(id, 'answered', 'About 30.', Date.now() + 5)
+      await answerBoardChoice(lead.taskId, 'net-again', { text: 'And who puts it up?' }, { kind: 'human' })
+      const t = (await threadOf(id))!
+      expect(t.messages.map((m) => m.text)).toEqual(['What does it cost?', 'And who puts it up?'])
+      expect(t.state).toBe('working')
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+
+  it('a letter that ended with his words while their send was being filed: one message, and it names its session', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      const letter = await decide('Net the gooseberries against birds?')
+      const id = letterThreadId(letter)
+      const [{ prepareThreadCapture }, { buildLetterDeliveryText }, { listTasksByIds }] = await Promise.all([import('../../src/core/org/thread-capture.js'), import('../../src/core/human-inbox/letter-ops.js'), import('../../src/core/task-manager.js')])
+      const task = (await listTasksByIds([lead.taskId]))[0]!
+      const words = 'Do birds get caught in it?'
+      const planned = await prepareThreadCapture({ task, message: buildLetterDeliveryText((await getLetter(letter))!, { text: words } as never), inChat: true, key: 'qm-race-1', sid: lead.sid })
+      expect(planned?.hint.threadId).toBe(id)
+      await humanReplyTurn(letter, { text: words })
+      await until(async () => expect((await threadOf(id))?.messages.map((m) => m.text)).toEqual([words]))
+      await planned!.commit({ told: false })
+      expect((await threadOf(id))!.messages.map((m) => [m.text, m.sid])).toEqual([[words, lead.sid]])
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+})
+
 describe('a relayed Follow up with pictures is a follow-up, with them', () => {
   // The route's frame, the sweep's frame from a bank row and an older companion's all carry the paths
   // spliced into the text (cloud-session-send.ts withImagePaths): the judgment reads them with its inverse.

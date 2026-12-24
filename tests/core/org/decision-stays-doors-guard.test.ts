@@ -125,6 +125,7 @@ const SERVER_DOORS: Record<string, { walks: Walk[] } | { reason: string }> = {
     walks: [{ name: 'a Follow up delivered after a move', act: async () => { await store.fileThreadMessage(NODE, { text: 'How deep is the mulch?', via: 'follow-up', threadId: BED, key: 'fu-d5moved', at: new Date().toISOString(), notLive: true, re: M1 }) } }],
   },
   'src/core/org/threads-store.ts': { reason: 'the store itself: fileThreadMessage, and its hop to the node a thread moved to, passing its caller\'s input on' },
+  'src/core/org/held-his-words.ts': { reason: 'his answer to the letter or Board choice the thread holds, which ends it: never words about another box (choice-thread-model.test.ts, tests/e2e/follow-up-answers-decision.test.ts)' },
   'src/web/routes/org-threads-v1.ts': { reason: 'a post filed `via: import` on the node\'s own thread: an agent\'s or an import, never his words' },
 }
 

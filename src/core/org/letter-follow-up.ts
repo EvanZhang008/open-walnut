@@ -29,6 +29,7 @@
  * Called only through org/follow-up-answer.ts, the one judgment every arrival of a Follow up makes.
  */
 import { log } from '../../logging/index.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { holdsLetter } from './letter-thread-model.js';
 import { answersAfterTheFact } from './thread-late.js';
 import type { LetterDelivery } from '../human-inbox/letter-ops.js';
@@ -40,7 +41,14 @@ export interface LetterFollowUp { letterId: string; threadId: string; delivery: 
  * (`messageId`, in `sessionId`), and when they were sent if that was before this leader saw them
  * (`sentAt`, this leader's clock: the drain's measured offset).
  */
-export interface InSession { sessionId: string; messageId: string; sentAt?: number }
+export interface InSession {
+  sessionId: string; messageId: string; sentAt?: number;
+  /**
+   * File them on the decision's thread, before the decision ends with them (threads_answer_before_ask: his words are
+   * his message there), as the message they are. `decides`: the thread still waits on him, so they take it out of needs.
+   */
+  file?: (decides: boolean) => Promise<void>;
+}
 
 /** How long a send waits for the delivery before it answers "on its way" (the inbox route's budget). */
 export const LETTER_ANSWER_WAIT_MS = 10_000;
@@ -88,6 +96,7 @@ export async function answerLetterOnThread(input: {
       ...(input.clientId ? { clientId: input.clientId } : {}),
       ...(fresh ? { whileWaiting: true as const } : { repeatOnly: true as const }),
     };
+    if (fresh && s?.file && answerBeforeAskNow()) await s.file(holdsLetter(t));
     const delivery = isFollower()
       ? await viaLeader(t.letter.id, turn, !!input.images?.length)
       : (await (await import('../human-inbox/letter-ops.js')).humanReplyAndDeliver(t.letter.id, {

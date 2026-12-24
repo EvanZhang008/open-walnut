@@ -171,8 +171,9 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   const { WITHDRAWN_ACTION_ID } = await import('./store.js');
   const outcome: LetterOutcome | null = waits ? (on ? null : { kind: 'off' }) : letterOutcome(l, WITHDRAWN_ACTION_ID);
   if (!outcome) return null;
+  // On another task's card now, his words go on with the letter's own session (thread-capture.ts): it only ends there.
   const done = await writeHeldThread(holder.node, id, (cur) => {
-    const r = settleHeldInWords(cur, id, 'letter', outcome, letterHisWords(l), at);
+    const r = settleHeldInWords(cur, id, 'letter', outcome, holder.node === taskId ? letterHisWords(l) : undefined, at);
     return r && { file: r.file, changed: 'settled' as const };
   });
   if (!done) return null;

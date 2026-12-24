@@ -50,7 +50,7 @@ export function isInterim(x: WithAnswer): boolean {
 /** An answer as the held rule reads it: `handedAsks`, `handedSettledAt`, `resultOfAsks` as ThreadAnswer keeps them. */
 export interface HoldAnswer { interim?: boolean; part?: boolean; at?: string; text?: string; handedTo?: readonly string[]; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string; resultOfAsks?: readonly string[] }
 /** A thread as the held rule reads it: its state, its summary, its messages and the mark of a state its node's line moved. */
-export interface HoldThread { state?: string; lineState?: string; reply?: string; replyIs?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; arrivedAt?: string; readAt?: string; answer?: HoldAnswer }> }
+export interface HoldThread { state?: string; needsAt?: string; lineState?: string; reply?: string; replyIs?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; arrivedAt?: string; readAt?: string; answer?: HoldAnswer }> }
 
 /**
  * His messages sent this close together are one request typed in several messages (2026-12-04, the

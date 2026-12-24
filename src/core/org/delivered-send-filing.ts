@@ -21,7 +21,8 @@
  * First, as every arrival of a Follow up does (org/follow-up-answer.ts): his words on a thread that
  * holds a live decision letter or Board choice answer it, with nothing delivered (they are in the
  * session), only while nothing made them stale as its answer (thread-late.ts answersAfterTheFact),
- * and are then not filed as a follow-up or an ask, as on the leader's own route; the session is told
+ * and are then no follow-up and no ask, as on the leader's own route (with threads_answer_before_ask on they
+ * are his message on that thread, filed before the decision ends with them); the session is told
  * which decision its words settled in a quiet note that rides its next message. Only a person's
  * words come here (the journal's mark, the host's kept words).
  */
@@ -56,36 +57,42 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   // The companion composed the voice and sent-from blocks into the send: not his words (hint-send.ts upstreamBlocks).
   const [{ splitHinted }, { upstreamPersonBlocks }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/upstream-blocks.js')]);
   const words = splitHinted(input.text, upstreamPersonBlocks())?.text ?? input.text;
+  const { prepareThreadCapture } = await import('./thread-capture.js');
+  // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
+  // last ended a turn, as this leader heard it (its clock, as `at` is). Words that end the decision a
+  // card still waits on (`decides`) are not: they take it out of needs, as they would have then.
+  const nodeTurnEnd = record.turnEnds?.last;
+  const capture = (decides = false) => prepareThreadCapture({
+    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, fileOnly: true,
+    ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
+    ...(decides ? {} : { filedLate: nodeTurnEnd ? { nodeTurnEnd } : {} }),
+  });
+  // A turn of the node ended after it: its answer is in the session now (a read in the background, bounded there).
+  const readAnswer = (): void => {
+    if (nodeTurnEnd && Date.parse(nodeTurnEnd) > input.at) void import('./thread-answers.js').then((m) => m.resolveThreadAnswers(task.id, { endedAt: nodeTurnEnd }));
+  };
+  let onCard = false;
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
     taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { inBox: true } : {}) } : {}),
     ...(input.pictures ? { pictures: input.pictures } : {}),
-    inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at },
+    inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at, file: async (decides) => { await (await capture(decides))?.commit({ told: false }); onCard = true; } },
   });
   if (answer) {
     // The node has his words but not what they settled: told once, quietly (no turn starts).
     await (await import('./follow-up-answer.js')).tellSettledInSession(input.sessionId, input.messageId, words, answer);
+    if (onCard) readAnswer();
     return 'answered';
   }
   // Words with pictures on a thread whose decision is open stayed a follow-up: the node is told why, once, quietly.
   const left = input.threadId && !input.box ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
   if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);
-  const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
-  // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
-  // last ended a turn, as this leader heard it (its clock, as `at` is).
-  const nodeTurnEnd = record.turnEnds?.last;
-  const capture = await prepareThreadCapture({
-    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, fileOnly: true,
-    ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
-    filedLate: nodeTurnEnd ? { nodeTurnEnd } : {},
-  });
+  const { prepareUserAskCapture } = await import('../sessions/user-asks.js');
+  const filing = await capture();
   const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at });
-  if (!capture && !ask) return 'none';
-  await capture?.commit({ told: false });
+  if (!filing && !ask) return 'none';
+  await filing?.commit({ told: false });
   await ask?.commit();
-  // A turn of the node ended after it: its answer is in the session now (a read in the background, bounded there).
-  if (capture && nodeTurnEnd && Date.parse(nodeTurnEnd) > input.at) {
-    void import('./thread-answers.js').then((m) => m.resolveThreadAnswers(task.id, { endedAt: nodeTurnEnd }));
-  }
+  if (filing) readAnswer();
   return 'filed';
 }

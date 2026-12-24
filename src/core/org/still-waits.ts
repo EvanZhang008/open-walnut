@@ -15,6 +15,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from './thread-answer-facts.js';
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { flat, splitEarlier } from './thread-reply-view.js';
+import { onlyHoldsWork } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
@@ -23,13 +24,15 @@ type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message &
 /**
  * When the node's summary is a result of its own on `t`: a summary it wrote itself (ownResult: never a
  * status line's routine words), on a card it calls answered, as handedResultIn reads it (thread_update
- * with a reply and state answered). With threads_answer_before_ask on, the words of a decision it asks
- * count too: a card is put before him again only by a write that answers what he said since
- * (thread-return.ts), so his question under it read "WIP" over its own answer (2026-12-24). undefined
- * for none. Pure but for the switch.
+ * with a reply and state answered). With threads_answer_before_ask on, the words of a decision it put
+ * before him after `since` count too: a card is handed back only by a write that answers what he said
+ * (thread-return.ts), so his question under it read "WIP" over its own answer (2026-12-24). A decision
+ * that waited already (he asked in one box of its card) answers nothing by being reworded: no hand-back,
+ * so `needsAt` stands. undefined for none. Pure but for the switch.
  */
-function summaryResultAt(t: HoldThread): string | undefined {
-  return t.state === 'answered' || (t.state === 'needs' && answerBeforeAskNow()) ? ownResult(t)?.at : undefined;
+function summaryResultAt(t: HoldThread, since: string): string | undefined {
+  const handedBack = t.state === 'needs' && answerBeforeAskNow() && !!t.needsAt && t.needsAt > since && !onlyHoldsWork(t.reply);
+  return t.state === 'answered' || handedBack ? ownResult(t)?.at : undefined;
 }
 
 /**
@@ -50,7 +53,7 @@ export function stillWaits(t: HoldThread, m: Message): boolean {
   if (!since) return true;
   const sent = m.at ?? '';
   const answered = (t.messages ?? []).some((o) => hasOwnAnswer(o) && !!o.at && o.at >= sent && !!o.answer?.at && o.answer.at > since);
-  const own = summaryResultAt(t);
+  const own = summaryResultAt(t, since);
   return !answered && !(own && own > since);
 }
 

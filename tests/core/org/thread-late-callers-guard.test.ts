@@ -30,7 +30,7 @@ const code = (text: string) => text.split('\n').filter((line) => !/^\s*(\*|\/\/|
 /** The reviewed list: each file naming `filedLate`, how often, and the shape that use must keep. */
 const NAMED: Record<string, { n: number; does: string; re: RegExp }> = {
   // The one filer that states it: a send its session already has, filed at the drain.
-  'src/core/org/delivered-send-filing.ts': { n: 1, does: 'states it', re: /prepareThreadCapture\(\{[\s\S]*?filedLate: nodeTurnEnd \? \{ nodeTurnEnd \} : \{\},[\s\S]*?\}\)/ },
+  'src/core/org/delivered-send-filing.ts': { n: 1, does: 'states it', re: /prepareThreadCapture\(\{[\s\S]*?\(decides \? \{\} : \{ filedLate: nodeTurnEnd \? \{ nodeTurnEnd \} : \{\} \}\),[\s\S]*?\}\)/ },
   // Passes its caller's word on, to the node's own filing and to the two filed elsewhere (moved, popped up).
   'src/core/org/thread-capture.ts': { n: 8, does: 'passes its input on', re: /\.\.\.\(input\.filedLate \? \{ filedLate: input\.filedLate \} : \{\}\)/ },
   'src/core/org/thread-follow.ts': { n: 3, does: 'passes its input on, a file-only filing only', re: /\.\.\.\(input\.fileOnly && input\.filedLate \? \{ filedLate: \{\} \} : \{\}\)/ },

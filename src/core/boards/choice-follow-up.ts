@@ -94,10 +94,9 @@ export async function answerChoiceOnThread(input: {
       const same = !!had && ('option' in pick ? !had.by && had.option === pick.option : !had.text_by && (had.text ?? '') === pick.text);
       if (!same) return null;
     } else {
+      if (s?.file && replyEnds && !('option' in pick)) await s.file(holdsChoice(t));
       const { answerBoardChoice } = await import('./board-choice-answer.js');
-      const { choice } = await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
-      // The session has these words already (nothing was delivered above): his message on the thread names it.
-      if (s && choice && !choice.option) await (await import('./choice-threads.js')).noteChoiceWordsSent(t.choice.board, t.choice.id, choice, s.sessionId);
+      await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {

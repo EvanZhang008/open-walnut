@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, heldOpen, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 import { waitsForAnswer } from '../../../src/core/org/thread-answer-facts'
 import { stillWaits, toldWaits, withResultSince } from '../../../src/core/org/still-waits'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch'
 import { status5Of } from '../../../src/core/org/thread-status5'
 import { setReadsNothingRead } from '../../../src/core/org/reads-nothing'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck'
@@ -125,6 +126,18 @@ describe('stillWaits: a message waits until the node spoke a result after it', (
       { ...t.messages[1]!, answer: { ...t.messages[1]!.answer!, resultOfAsks: [RQ] } },
     ])
     expect(stillWaits(settled, settled.messages[0]!)).toBe(false)
+  })
+
+  it('a decision put before him after his question answers it; one that waited already, reworded, does not', () => {
+    const asked = (extra: object) => card([ask('tm-q1', at(TODAY, '10:00'), 'which is cheaper?')], 'needs', { reply: 'Gravel, about 20 a year. Gravel or bark?', replyAt: at(TODAY, '10:05'), ...extra } as never)
+    const waits = (extra: object) => { const t = asked(extra); return stillWaits(t, t.messages[0]!) }
+    setAnswerBeforeAsk(true)
+    try {
+      expect(waits({ needsAt: at(TODAY, '10:05') })).toBe(false)
+      expect(waits({ needsAt: at(TODAY, '09:00') }), 'he asked in one box of its card').toBe(true)
+      expect(waits({ needsAt: at(TODAY, '10:05'), reply: 'Let me check.' }), 'holding words').toBe(true)
+    } finally { setAnswerBeforeAsk(false) }
+    expect(waits({ needsAt: at(TODAY, '10:05') }), 'off: as before').toBe(true)
   })
 
   it('a message that reached the thread after the result (a merge) still waits', () => {
