@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { PLACES_MAX, firstShown, inFamilies, parentsHere, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { PLACES_MAX, firstShown, inFamilies, parentsHere, restoredTop, rowReadIn } from '../../web/src/components/org/thread-cards-tree-model'
 import { forgetPlaces, keepPlace, placesOf } from '../../web/src/components/org/thread-place-store'
 import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
 import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
@@ -51,6 +51,14 @@ describe('each view keeps its own place', () => {
     // Entered somewhere else (the other view's scroll): the same place.
     expect(restoredTop({ root: -900 }, { top: 300, root: -300, row: null })).toBe(900)
     expect(restoredTop({ root: 12 }, { top: 0, root: 0, row: null })).toBe(0)
+  })
+
+  it('the row a place is read by is one whose head he sees, never one cut by the edge that may come back shorter', () => {
+    const rows = [{ id: 'above', top: -400, bottom: 20 }, { id: 'cut', top: 20, bottom: 320 }, { id: 'typing', top: 328, bottom: 900 }]
+    expect(rowReadIn(rows, 100, 900)?.id).toBe('typing')
+    // One tall card he reads, the next one's head only at the foot of the view: the tall one.
+    expect(rowReadIn([{ id: 'tall', top: -400, bottom: 780 }, { id: 'next', top: 788, bottom: 1_200 }], 100, 900)?.id).toBe('tall')
+    expect(rowReadIn([], 100, 900)).toBeNull()
   })
 
   it('the place is what he saw, whatever room the box\'s keeper kept above the list', () => {

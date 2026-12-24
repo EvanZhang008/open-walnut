@@ -126,6 +126,7 @@ export function ThreadNews({ name, threads, root, forHim, owner, shared, onGo }:
   const sig = list.map((c) => `${c.id} ${c.said} ${c.quiet} ${c.decides}`).join('\n');
   const [held, setHeld] = useState({ sig, list });
   if (held.sig !== sig) setHeld({ sig, list });
-  const { unseen } = useNews(`${name}/thread`, held.list, root, '[data-testid="org-thread"]:not([data-copy])', 'data-thread-id', true);
-  return <NewsDot list={held.list} unseen={unseen} root={root} onGo={onGo} />;
+  const { unseen, clear } = useNews(`${name}/thread`, held.list, root, '[data-testid="org-thread"]:not([data-copy])', 'data-thread-id', true);
+  // Pressed, it has said it: gone at once, whatever the cards at the top turn out to be.
+  return <NewsDot list={held.list} unseen={unseen} root={root} onGo={() => { clear(); onGo(); }} />;
 }

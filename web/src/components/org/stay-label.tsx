@@ -249,6 +249,9 @@ export function UndoneWord() {
 export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: string; place?: 'start' | 'end' }) {
   const m = useAckStaysFor(threadId);
   const clear = useStayClear();
+  const alone = useContext(BoxAloneContext);
+  // Drawn with no card around it (ThreadTimeList.tsx) there is no tools row, so what CardStayTools says there is said here.
+  if (alone && cardGreyed(m, threadId) && typedOf(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place={place} />;
   if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} place={place} />;
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
@@ -413,13 +416,18 @@ function ClearKey({ clear }: { clear: StayClear }) {
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
+  if (!cardGreyed(m, threadId) || !typedOf(m, threadId)) return null;
+  return <TypedStayLabel m={m} threadId={threadId} place="tools" />;
+}
+
+/** The label of a card held by his typed reply. */
+function TypedStayLabel({ m, threadId, place }: { m: AckStays; threadId: string; place: 'start' | 'end' | 'tools' }) {
   const clear = useStayClear();
   const undo = useContext(AckUndoContext);
-  if (!cardGreyed(m, threadId) || !typedOf(m, threadId)) return null;
   const can = !!undo && !!undoOf(m, threadId);
   // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
   // word (2026-12-12: the old cards' reply stay lost it in that move).
-  return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /**

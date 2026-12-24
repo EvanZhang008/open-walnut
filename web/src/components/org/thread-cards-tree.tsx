@@ -50,7 +50,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
@@ -157,11 +157,11 @@ const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: 
   list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: { rows: cardRowsOf, id: 'data-thread-id' }, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
 };
 
-/** The row he reads in `view` of the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
-function rowRead(view: PlacedView, root: Element, edge: number): { id: string; offset: number; owner?: string } | null {
+/** The row he reads in `view` of the list `root` (rowReadIn), below its bar row, with how far its top stands from `edge` (the box's top; `end`: its bottom). */
+function rowRead(view: PlacedView, root: Element, edge: number, end: number): { id: string; offset: number; owner?: string } | null {
   const by = READ_BY[view];
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
-  const row = firstShown(by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below);
+  const row = rowReadIn(by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below, end);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
 }
 
@@ -349,7 +349,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     const box = scrollBoxOf(root.current);
     // A box with no height is not on screen (a hidden pane): it shows no place to keep.
     if (!box || !box.clientHeight) return null;
-    const edge = box.getBoundingClientRect().top;
+    const { top: edge, bottom: end } = box.getBoundingClientRect();
     const seen = listTopIn(box, root.current);
     // A place the box never reached is the place he leaves while the list stands where the restore
     // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
@@ -359,7 +359,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // Not a List at its very start (what lands above its first card while he is away shows when he
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
     const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
-      : !held && box.scrollTop > 0.5 && root.current ? rowRead(shown, root.current, edge) : null;
+      : !held && box.scrollTop > 0.5 && root.current ? rowRead(shown, root.current, edge, end) : null;
     return { ...(held ?? { root: seen }), ...(by ? { row: by } : {}) };
   }, [shown, list]);
   // The place read last while the page was at rest, with the list and view it is of. Read after each

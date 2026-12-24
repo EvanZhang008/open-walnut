@@ -135,10 +135,13 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   const card = hit && root.contains(hit) ? hit.closest(THREAD_CARD_ROWS) : null;
   if (card) return card;
+  // Over the bar row (he pressed a key of it): the rows run under it, so what he reads starts below it, never the one it cuts.
+  const bar = hit && root.contains(hit) ? hit.closest(`[${LIST_BAR}]`)?.getBoundingClientRect().bottom : undefined;
   let above: Element | null = null;
   for (const el of root.querySelectorAll(THREAD_CARD_ROWS)) {
     if (el.getClientRects().length === 0) continue;
-    if (el.getBoundingClientRect().bottom > pointer.y) return el;
+    const r = el.getBoundingClientRect();
+    if (bar === undefined ? r.bottom > pointer.y : r.top >= bar - 1) return el;
     above = el;
   }
   return above ?? root;

@@ -77,6 +77,10 @@ test('a decision answered in his own words: greyed where it stands, his words in
     }
     expect(await held.locator('.thread-stay-foot').evaluate((el) => el.clientWidth), '"Sent" has its room').toBeGreaterThan(20)
     expect(Math.abs(now.y - was.y) + Math.abs(now.height - was.height), 'the item stands where it was').toBeLessThan(2)
+    // As a picked one: its foot says what he did with his Clear all, and what he chose among are keys that are off.
+    await expect(path.getByTestId('thread-ack-stay-clear')).toBeVisible()
+    await expect(path.getByTestId('thread-ack-stay-label')).toContainText('Replied')
+    for (const key of await path.locator('.org-answer-options .btn').all()) await expect(key).toHaveAttribute('aria-disabled', 'true')
   }
 })
 
@@ -310,6 +314,13 @@ for (const width of [1440, 390, 320]) {
       return [...cut, ...over, ...past.map((k) => `past its edge: ${k.textContent!.slice(0, 40)}`)]
     }))
     expect(out).toEqual([])
+    // One right edge for every time, and one place every name starts at, whatever the row is.
+    const edges = await at(page, 'thread-time-list').evaluate((list) => {
+      const seen = (sel: string) => [...list.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
+      return { times: [...new Set(seen('.thread-time-when').map((r) => Math.round(r.right)))], names: [...new Set(seen('.thread-time-name, .thread-time-line-name').map((r) => Math.round(r.left)))] }
+    })
+    expect(edges.times, 'times end at one edge').toHaveLength(1)
+    expect(edges.names, 'names start at one place').toHaveLength(1)
     await item.getByRole('button', { name: 'Undo', exact: true }).click()
   })
 }
