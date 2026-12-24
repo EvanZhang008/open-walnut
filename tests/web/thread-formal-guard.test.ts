@@ -272,9 +272,9 @@ describe('every surface draws the formal thread', () => {
     expect(read('web/src/components/org/thread-card-decision.tsx')).toContain('<ThreadCardBoxes {...box}')
     expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('<ThreadCardBoxes t={t} boxes={beside.boxes}')
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
-    expect(chat).toContain('const description = useChatCardDescription(t, words);')
+    expect(chat).toContain('const description = useChatCardDescription(here, words);')
     expect(chat).toContain('drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null })')
-    expect(chat).toContain('<ChatCardDescription t={t} state={state} row={seenCard.row} description={description} />')
+    expect(chat).toContain('<ChatCardDescription t={here} state={state} row={seenCard.row} description={description} />')
   })
   it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place, folded again by the same control', () => {
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')

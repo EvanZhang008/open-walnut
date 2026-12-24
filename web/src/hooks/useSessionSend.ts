@@ -388,19 +388,24 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   const { touch, retire, hold, release, request: requestQueueRead } = sync;
 
   /** The bubble `clientId` after its accepted answer (a lost answer's stand-in included: api/session-send.ts). */
-  const adoptAnswer = useCallback((clientId: string, res: SendAck, mine = true) => {
+  const adoptAnswer = useCallback((clientId: string, res: SendAck) => {
     const adopted = statusOnAdopt(res.messageId, deliveredEarlyRef.current);
     touch([res.messageId]);
-    // `mine` false: a panel opened since the send holds the queue's row and no bubble to take its place.
-    setOptimisticMsgs((prev) => (mine || prev.some((m) => m.queueId === clientId) ? adoptSendAnswer(prev, clientId, res, adopted) : prev));
+    setOptimisticMsgs((prev) => adoptSendAnswer(prev, clientId, res, adopted));
   }, [touch]);
 
   // A send made on a card of this chat (chat-row-sends.ts): its bubble here, settled by its own answer.
-  useEffect(() => (activeSessionId && !sendOnly ? onChatRow(activeSessionId, (news) => {
-    if (news.kind === 'took') adoptAnswer(news.clientId, news.res, false);
-    else if (news.kind === 'sent') setOptimisticMsgs((prev) => [...prev, { ...news.bubble, adopted: true }]);
-    else setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== news.clientId));
-  }) : undefined), [activeSessionId, sendOnly, adoptAnswer]);
+  // A panel opened since the send was not told of it: it holds the queue's row and no bubble to take its place.
+  useEffect(() => {
+    if (!activeSessionId || sendOnly) return;
+    const told = new Set<string>();
+    return onChatRow(activeSessionId, (news) => {
+      if (news.kind === 'took') { if (told.has(news.clientId)) adoptAnswer(news.clientId, news.res); return; }
+      if (news.kind === 'gone') { setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== news.clientId)); return; }
+      told.add(news.bubble.queueId);
+      setOptimisticMsgs((prev) => [...prev, { ...news.bubble, adopted: true }]);
+    });
+  }, [activeSessionId, sendOnly, adoptAnswer]);
 
   // A refused send the server proves it kept after all (its queued event came late): accepted
   // like any other, so its words leave the composer it was restored to (utils/drafts.ts).
