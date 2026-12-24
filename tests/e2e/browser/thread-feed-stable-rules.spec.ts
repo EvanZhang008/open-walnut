@@ -843,74 +843,108 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
 })
 
 // The tester's finding on the live build (2026-12-23): while he is away the node answers a card in
-// his view that waited on his decision, so it leaves Needs you; at his return the card vanished from
-// its place and the next card moved up into it. By the rule nothing he sees moves at his return and
-// the card stays drawn in its place (greyed, saying where it went) until he clears it.
-// OPEN (2026-12-23): red, so it does not run. Measured here mid-list: the card below went up 315 px,
-// and the same with the page never hidden (the pointer away from the list, no focus in it), so in
-// this setup the node's move leaves no greyed copy at all. Keeping a card another's write took out
-// of its group is the stays' work (leave-motion.ts, leave-motion-stay.ts, stay-clock.ts,
-// useAckStay.tsx), which another change owns; this case is its guard once that holds.
+// his view that waited on his decision; at his return the card vanished from its place and the next
+// card moved up into it. With his switches on (threads_feed_stable, threads_ack_stays,
+// threads_ack_clear) the card keeps its place through the node's write, whether the page is shown,
+// hidden or its window unfocused: it is drawn there with the node's answer, which he is to read,
+// in the group it stood in. Its own height follows its words (the decision's keys went, the answer
+// came), so the cards below it move by exactly that and the cards above it not at all; and from
+// then on nothing moves: not at his return, not seven minutes of the page's clock later.
 for (const where of ['mid-list', 'at the very top'] as const) {
-  // skip: 2026-12-23 the answered card is not held in its place yet: that is the stays' fix (useAckStay.tsx, leave-motion.ts), in work
-  test.fixme(`while he is away the node answers a card he sees that waited on his decision, ${where}: at his return every card he sees stands where it stood and that card is still in its place`, async ({ page, request }) => {
-    for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
-    // Two cards that wait on his decision (the newer one is drawn first): the lower one is answered
-    // while he is away, a card above it and cards below it in view.
-    // Cards below them, so the list is longer than its view whichever cases ran before.
-    for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
-    const answered = await nodeThread(request, lead, 'needs')
-    const upper = await nodeThread(request, lead, 'needs')
-    needsMade.push(upper, answered)
-    await isolateUiPrefs(page)
-    await pinPageFlags(page, [...FLAGS, 'threads_ack_stays'])
-    await keepSocket(page)
-    await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
-    await seedColumns(page, [lead.sid])
-    await loadHome(page)
-    const box = '[data-testid="threads-only-view"]'
-    await expect(page.locator(sel(box, answered))).toBeVisible({ timeout: 30_000 })
-    await settled(page, box)
-    if (where === 'mid-list') {
-      // The answered card's head a little below the view's top: scrolled, cards above and below it in view.
-      await page.locator(box).evaluate((el, id) => {
-        const card = el.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!
-        el.scrollTop += card.getBoundingClientRect().top - (el.getBoundingClientRect().top + 60)
-      }, answered)
+  for (const away of ['the page hidden then shown', 'the window unfocused then focused'] as const) {
+    test(`while he is away (${away}) the node answers a card he sees that waited on his decision, ${where}: the card keeps its place, and at his return and seven minutes on no card he sees moves`, async ({ page, request }) => {
+      for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+      // Two cards that wait on his decision (the newer one is drawn first): the lower one is answered
+      // while he is away, a card above it and cards below it in view.
+      // Cards below them, so the list is longer than its view whichever cases ran before.
+      for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
+      const answered = await nodeThread(request, lead, 'needs')
+      const upper = await nodeThread(request, lead, 'needs')
+      needsMade.push(upper, answered)
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, [...FLAGS, 'threads_ack_stays', 'threads_ack_clear'])
+      await keepSocket(page)
+      await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+      await seedColumns(page, [lead.sid])
+      await loadHome(page)
+      const box = '[data-testid="threads-only-view"]'
+      await expect(page.locator(sel(box, answered))).toBeVisible({ timeout: 30_000 })
       await settled(page, box)
-      expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeGreaterThan(1)
-    } else {
-      await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+      if (where === 'mid-list') {
+        // The answered card's head a little below the view's top: scrolled, cards above and below it in view.
+        await page.locator(box).evaluate((el, id) => {
+          const card = el.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!
+          el.scrollTop += card.getBoundingClientRect().top - (el.getBoundingClientRect().top + 60)
+        }, answered)
+        await settled(page, box)
+        expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeGreaterThan(1)
+      } else {
+        await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+        await settled(page, box)
+        expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+      }
+      await page.mouse.move(5, 5)
+      const shown = await inView(page, box)
+      expect(shown).toContain(answered)
+      expect(shown.length).toBeGreaterThan(2)
+      // Each card he sees: where it stands, how tall it is and the group it is drawn in.
+      const read = () => page.evaluate(({ box, ids }) => ids.map((id) => {
+        const el = document.querySelector<HTMLElement>(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+        const r = el && el.getClientRects().length ? el.getBoundingClientRect() : null
+        return r ? { top: r.top, height: r.height, group: el!.closest<HTMLElement>('section[data-group]')?.dataset.group ?? '' } : null
+      }), { box, ids: shown })
+      const at = shown.indexOf(answered)
+      const t0 = await read()
+      expect(t0.every((c) => c !== null)).toBe(true)
+      let t1: Awaited<ReturnType<typeof read>> = []
+      const write = async () => {
+        await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${answered}`, { reply: longReply(77, 3), state: 'answered' }, lead.sid)
+        await expect(page.locator(sel(box, answered))).toContainText('Row 77', { timeout: 15_000 })
+        await page.waitForTimeout(1_500)
+        t1 = await read()
+      }
+      if (away === 'the page hidden then shown') await awayAndBack(page, write)
+      else {
+        await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')) })
+        await write()
+        await page.evaluate(() => { delete (document as unknown as Record<string, unknown>).hasFocus; window.dispatchEvent(new Event('focus')) })
+      }
+      // The node's write, while he was away: the card stands where it stood, in the group it stood in.
+      expect(t1[at], 'the answered card is still drawn').not.toBeNull()
+      expect(Math.abs(t1[at]!.top - t0[at]!.top), 'the answered card keeps its place').toBeLessThanOrEqual(1)
+      expect(t1[at]!.group).toBe(t0[at]!.group)
+      // Its own height follows its words; the cards below it moved by exactly that, the cards above it not at all.
+      const grew = t1[at]!.height - t0[at]!.height
+      shown.forEach((id, k) => {
+        if (k === at) return
+        expect(t1[k], `card ${id} is still drawn`).not.toBeNull()
+        const moved = t1[k]!.top - t0[k]!.top
+        expect(Math.abs(moved - (t0[k]!.top > t0[at]!.top ? grew : 0)), `card ${id} at the node's write (the answered card's height changed by ${grew} px)`).toBeLessThanOrEqual(1)
+      })
+      // His return: nothing he sees moves.
       await settled(page, box)
-      expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
-    }
-    await page.mouse.move(5, 5)
-    const shown = await inView(page, box)
-    expect(shown).toContain(answered)
-    expect(shown.length).toBeGreaterThan(1)
-    const before = await topsOf(page, box, shown)
-    // Any drawing of the card, its greyed copy included: where the thread's row stands.
-    const rowTop = () => page.evaluate(({ box, id }) => {
-      const rows = [...document.querySelectorAll(`${box} [data-thread-id="${id}"]`)].filter((e) => e.getClientRects().length > 0 && !e.closest('[data-group="read"], [data-group="working"], [data-group="waiting"], [data-group="done"]'))
-      return rows.length ? rows[0]!.getBoundingClientRect().top : null
-    }, { box, id: answered })
-    const top0 = await rowTop()
-    expect(top0).not.toBeNull()
-    await awayAndBack(page, async () => {
-      await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${answered}`, { reply: longReply(77, 3), state: 'answered' }, lead.sid)
+      const t2 = await read()
+      shown.forEach((id, k) => {
+        expect(t2[k], `card ${id} at his return`).not.toBeNull()
+        expect(Math.abs(t2[k]!.top - t1[k]!.top), `card ${id} at his return`).toBeLessThanOrEqual(1)
+        expect(Math.abs(t2[k]!.height - t1[k]!.height), `card ${id}'s height at his return`).toBeLessThanOrEqual(1)
+      })
+      expect(t2[at]!.group).toBe(t0[at]!.group)
+      // Seven minutes of the page's clock on, the page told it is shown again (what a stay's clock reads): still nothing.
+      await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 7 * 60_000; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
       await page.waitForTimeout(1_500)
+      await settled(page, box)
+      const t3 = await read()
+      shown.forEach((id, k) => {
+        expect(t3[k], `card ${id} seven minutes on`).not.toBeNull()
+        expect(Math.abs(t3[k]!.top - t1[k]!.top), `card ${id} seven minutes on`).toBeLessThanOrEqual(1)
+      })
+      expect(t3[at]!.group).toBe(t0[at]!.group)
+      await still(page, box, `away-answered-${where === 'mid-list' ? 'mid' : 'top'}-${away.startsWith('the page') ? 'hidden' : 'unfocused'}`)
+      needsMade.splice(needsMade.indexOf(answered), 1)
+      await ackHim(request, lead, answered).catch(() => undefined)
     })
-    await settled(page, box)
-    const others = shown.filter((id) => id !== answered)
-    const after = await topsOf(page, box, others)
-    after.forEach((y, k) => expect(Math.abs(y - before[shown.indexOf(others[k]!)]!), `card ${others[k]} at his return`).toBeLessThanOrEqual(1))
-    const top1 = await rowTop()
-    expect(top1, 'the answered card is still drawn in its place').not.toBeNull()
-    expect(Math.abs(top1! - top0!)).toBeLessThanOrEqual(1)
-    needsMade.splice(needsMade.indexOf(answered), 1)
-    await ackHim(request, lead, answered).catch(() => undefined)
-    await still(page, box, `away-answered-${where === 'mid-list' ? 'mid' : 'top'}`)
-  })
+  }
 }
 
 test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card then moves nothing either and waits behind a dot at its place', async ({ page, request }) => {
