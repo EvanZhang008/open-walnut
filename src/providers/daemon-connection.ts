@@ -145,7 +145,7 @@ import type { HostSlice } from './offline-host-core.js'
 import { pacedForward } from './paced-forward.js'
 import { uploadPaceFor } from './upload-pace.js'
 import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
-import { ANSWERS_FIRST, ChunkTurns, chunkPlan, writeChunks } from './paced-chunk-send.js'
+import { ANSWERS_FIRST, AnswerLateError, ChunkTurns, chunkPlan, uploadShareBeside, writeChunks } from './paced-chunk-send.js'
 import { FRAME_CHUNKS_CAPABILITY } from './frame-chunks.js'
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
@@ -848,6 +848,9 @@ function jsonBytes(params: Record<string, unknown>): number {
   try { return JSON.stringify(params).length } catch { return 0 }
 }
 
+/** On a relay answer's fields, never on the wire (JSON leaves a symbol out): when its caller stops waiting. */
+const ANSWER_BY = Symbol('answerBy')
+
 /** A relay answer's size: its gzipped result, else its plain one (an older daemon takes no gzip). */
 function gatewayResultBytes(params: Record<string, unknown>): number {
   if (typeof params.resultGz === 'string') return params.resultGz.length
@@ -1290,7 +1293,7 @@ export class DaemonConnection {
   private _pacedGate: PacedSendGate | null = null
   /** Big uploads on the own paced connection go as chunks one message at a time (paced-chunk-send.ts). */
   private readonly chunkTurns = new ChunkTurns()
-  /** The big relay answers' own: one goes up beside a chunked upload, never behind all of it. */
+  /** The big relay answers' own: one goes ahead of a chunked upload, chunk by chunk. */
   private readonly answerTurns = new ChunkTurns()
   private get pacedGate(): PacedSendGate { return (this._pacedGate ??= new PacedSendGate(this.hostKey, this.pacedLink())) }
   /** Bytes written to the own bulk connection that its pacer has not let go up yet: what a new request waits behind. */
@@ -4401,8 +4404,9 @@ export class DaemonConnection {
         const socketOpen = () => this.bulkWs === bulkSocket && bulkSocket.readyState === WebSocket.OPEN
         void writeChunks({
           message, key: id, chunkBytes, what: cmd, turns: ANSWERS_FIRST.has(cmd) ? this.answerTurns : this.chunkTurns,
-          admit: (bytes) => this.pacedGate.admit(bytes, { ...gateOpts, yieldable: true }),
+          admit: (bytes) => this.pacedGate.admit(bytes, { ...gateOpts, yieldable: true, answerChunk: ANSWERS_FIRST.has(cmd) }),
           socketOpen,
+          check: (left) => this.stopLateAnswer(params as { [ANSWER_BY]?: number }, wireBytes, left),
           // A binary part goes only to the daemon instance it was built for, as a whole one does (rawFor
           // above); once its first chunk went, the rest goes on the same socket, to the same daemon.
           stopped: (i) => !socketOpen() ? `the upload channel to ${this.hostKey} dropped`
@@ -5122,7 +5126,9 @@ export class DaemonConnection {
         if (late) log.session.info('DaemonConnection: tool catalog sent past its caller, for the host to keep', { host: this.hostKey, relayId, ...late, ...said })
         if (catalog) this.catalogsGoingUp += 1
         try {
-          const ack = await this.send('gateway-result', packed) as { ok?: unknown } | undefined
+          // A catalog is worth having late: only another answer, big enough for the bulk channel, is stopped between its chunks.
+          const stops = !catalog && answerBy !== undefined && DaemonConnection.isUpload('gateway-result', packed)
+          const ack = await this.send('gateway-result', stops ? { ...packed, [ANSWER_BY]: answerBy } : packed) as { ok?: unknown } | undefined
           return ack?.ok === true
         } finally {
           if (catalog) this.catalogsGoingUp -= 1
@@ -5131,6 +5137,9 @@ export class DaemonConnection {
         // Sent, it would end the paced connection (the host's keepalive) and every answer on it.
         if (err instanceof PacedFrameTooSlowError) {
           return await answerSmall('gateway answer too slow for the paced link alone', neverFitsGatewayReply(relayId, this.hostKey, err.bytes, err.bytesPerSec), { bytes: err.bytes, paceKBps: kbps(err.bytesPerSec) })
+        }
+        if (err instanceof AnswerLateError) {
+          return await answerSmall('gateway answer stopped, the rest could not go up in time', tooSlowGatewayReply(relayId, this.hostKey, err.late), { ...err.late })
         }
         // Sent, it would close the link and come back asked again on the next one, forever.
         if (err instanceof DaemonFrameTooLargeError) {
@@ -5158,8 +5167,8 @@ export class DaemonConnection {
    * rides another socket, or the link is unpaced). Judged as the frame would go: behind the bytes
    * already written to the connection, plus the chunk it waits for once a chunked upload held the
    * head long enough (paced-send-gate.ts answerWaitsBehind); never behind other frames not written yet.
-   * A big one goes as chunks (paced-chunk-send.ts): behind the big answers before it, and sharing the
-   * pace with a chunked upload.
+   * A big one goes as chunks (paced-chunk-send.ts): behind the big answers before it, and with a
+   * chunk of a big upload let by now and then.
    */
   private lateRelayAnswer(packed: Record<string, unknown>, answerBy: number | undefined): LateAnswer | null {
     if (answerBy === undefined || !DaemonConnection.isUpload('gateway-result', packed)) return null
@@ -5172,12 +5181,27 @@ export class DaemonConnection {
     const bytes = Buffer.byteLength(json) + 128
     const inChunks = chunkPlan({ cmd: 'gateway-result', bytes, pace, takesChunks: this.hasCapability(FRAME_CHUNKS_CAPABILITY) }) !== null
     const answers = this.answerTurns.bytesLeft
-    const behind = inChunks ? answers + Math.min(this.chunkTurns.bytesLeft, answers + bytes) : this.pacedGate.answerWaitsBehind()
+    const behind = inChunks && pace !== null ? answers + Math.min(this.chunkTurns.bytesLeft, uploadShareBeside(answers + bytes, pace)) : this.pacedGate.answerWaitsBehind()
     const need = relayAnswerSecs(link, bytes, behind)
     if (pace === null || need === null) return null
     const left = (answerBy - Date.now()) / 1000 - DaemonConnection.RELAY_ANSWER_SPARE_SECS
     if (need <= left) return null
     return { bytes, aheadKB: Math.round((link.aheadBytes() + behind) / 1024), paceKBps: kbps(pace), needSecs: Math.round(need), leftSecs: Math.max(0, Math.round(left)) }
+  }
+  /**
+   * Before each chunk of a big answer: throws once its last `left` bytes can no longer arrive in its
+   * caller's time. It was judged in time when it began, and what went up between its chunks since
+   * took that time; the rest would only hold the link for nobody.
+   */
+  private stopLateAnswer(params: { [ANSWER_BY]?: number }, bytes: number, left: number): void {
+    const answerBy = params[ANSWER_BY]
+    const pace = this.pacedLink().bytesPerSec()
+    if (answerBy === undefined || pace === null) return
+    const ahead = this.pacedLink().aheadBytes()
+    const needSecs = Math.round((ahead + left) / Math.max(1, pace))
+    const leftSecs = (answerBy - Date.now()) / 1000
+    if ((ahead + left) / Math.max(1, pace) <= leftSecs) return
+    throw new AnswerLateError({ bytes, aheadKB: Math.round(ahead / 1024), paceKBps: kbps(pace), needSecs, leftSecs: Math.max(0, Math.round(leftSecs)) })
   }
   /** What an answer keeps of its relay's time for the host to take it and hand it on. */
   static RELAY_ANSWER_SPARE_SECS = 1

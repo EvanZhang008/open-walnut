@@ -34,8 +34,10 @@
  *     at the gate (PacedGateWaitError), and the bulk channel and its uploads are not cut;
  *   - P16: a big answer goes in chunks, so a tool list asked for while it goes up arrives first, and
  *     the big one whole after it (2026-12-24: one 1.1 MB answer held a dev host's link for 80 s and
- *     every tool list behind it was late); P17: a second big one is judged behind the first, and
- *     one beside a chunked upload by the pace they share.
+ *     every tool list behind it was late); P17: a second big one is judged behind the first, and one
+ *     beside a chunked upload goes ahead of it;
+ *   - P18: a big answer made late by what passed between its chunks is stopped and its caller told,
+ *     a tool catalog never is; P19: one cut halfway by a drop comes whole when the host asks again.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -456,7 +458,7 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
     expect(forwards).toHaveLength(1)
   }, 60_000)
 
-  it('P17: a big answer is judged behind the big one before it, and by the pace it shares with an upload', async () => {
+  it('P17: a big answer is judged behind the big one before it, and goes ahead of an upload going up', async () => {
     const link = await connectPaced()
     const first = link.sendGatewayResult(big(41), 41, undefined, { answerBy: Date.now() + 60_000 })
     await waitFor(() => link.answerTurns.bytesLeft > 0, 5_000, 'the big answer going up')
@@ -468,16 +470,56 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
     expect(link.answerTurns.bytesLeft).toBe(0)
     const manifest = conn.send('attachments.sync', { home: '/h', entries, asOf: Date.now() }, 60_000)
     await waitFor(() => link.chunkTurns.bytesLeft > 0, 5_000, 'the manifest going up')
-    // Sharing the pace with the manifest it needs about twice its own time.
+    // Behind all of the manifest, or sharing the pace with it, it would need over 25 s.
     const beside = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
-    await link.sendGatewayResult(big(43), 43, beside, { answerBy: Date.now() + 18_000 })
-    expect(small(await beside.reply)).toMatchObject({ relayId: 43, detail: { tooSlow: true } })
-    // With time for both, it arrives beside the upload, not after all of it.
-    const real = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
-    expect(await link.sendGatewayResult(big(44), 44, real, { answerBy: Date.now() + 60_000 })).toBe(true)
-    expect(small(await real.reply)).toBeNull()
+    expect(await link.sendGatewayResult(big(43), 43, beside, { answerBy: Date.now() + 24_000 })).toBe(true)
+    expect(small(await beside.reply)).toBeNull()
+    expect(daemon.getCommandHistoryFor('attachments.sync')).toHaveLength(0)
     await manifest
     expect(daemon.getCommandHistoryFor('attachments.sync')[0]!.payload.entries).toEqual(entries)
+  }, 120_000)
+
+  it('P18: a big answer that what came after made late is stopped, its caller told at once; a catalog goes on', async () => {
+    const link = await connectPaced()
+    // About 13 s at the pace, for a caller that waits 18 s: in time when it begins.
+    const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    const first = link.sendGatewayResult(big(51), 51, kept, { answerBy: Date.now() + 18_000 })
+    await waitFor(() => link.answerTurns.bytesLeft > 0, 5_000, 'the big answer going up')
+    // Four small answers of over 2 s each pass between its chunks.
+    const passed = [52, 53, 54, 55].map((id) => link.sendGatewayResult(answer(id), id, undefined, { answerBy: Date.now() + 40_000 }))
+    expect(await Promise.all(passed)).toEqual([true, true, true, true])
+    expect(await first).toBe(true)
+    expect(small(await kept.reply)).toMatchObject({ relayId: 51, errorCode: 'bad_request', detail: { tooSlow: true } })
+    const of51 = daemon.getCommandHistoryFor('gateway-result').filter((c) => c.payload.relayId === 51)
+    expect(of51).toHaveLength(1)
+    expect(of51[0]!.payload.errorCode).toBe('bad_request')
+    // Nothing of it is left to go, and the connection goes on: a big catalog, late as it is, comes whole.
+    expect(link.answerTurns.bytesLeft).toBe(0)
+    const ops = [{ name: 'task_get', description: crypto.randomBytes(300 * KB).toString('base64') }]
+    expect(await link.sendGatewayResult({ relayId: 56, result: { ops, catalogHash: 'aaaa', listingKey: '1111111111111111' } }, 56, undefined, { answerBy: Date.now() + 1_500 })).toBe(true)
+    const catalog = daemon.getCommandHistoryFor('gateway-result').filter((c) => c.payload.relayId === 56)
+    expect(catalog.map((c) => c.payload.errorCode)).toEqual([undefined])
+    expect(forwards).toHaveLength(1)
+  }, 120_000)
+
+  it('P19: the connection dropped halfway through a big answer; the host asks again and gets it whole, once', async () => {
+    const saved = statics.BULK_REDIAL_DELAY_MS
+    statics.BULK_REDIAL_DELAY_MS = 300
+    try {
+      const link = await connectPaced()
+      const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+      const first = link.sendGatewayResult(big(61), 61, kept, { answerBy: Date.now() + 80_000 })
+      await waitFor(() => link.answerTurns.bytesLeft > 0, 5_000, 'the big answer going up')
+      await new Promise((r) => setTimeout(r, 2_000))
+      forwards[0]!.cut()
+      expect(await first).toBe(false)
+      expect(small(await kept.reply)).toBeNull()
+      expect(link.answerTurns.bytesLeft).toBe(0)
+      await waitFor(() => forwards.length === 2 && conn.bulkChannelActive, 20_000, 'the channel back')
+      expect(await link.sendGatewayResult(big(61), 61, kept, { answerBy: Date.now() + 80_000 })).toBe(true)
+      const got = daemon.getCommandHistoryFor('gateway-result').filter((c) => c.payload.relayId === 61)
+      expect(got.map((c) => c.payload.errorCode)).toEqual([undefined])
+    } finally { statics.BULK_REDIAL_DELAY_MS = saved }
   }, 120_000)
 
   it('P12: to a daemon without chunks the manifest goes in one frame, and the answer is the small error at once', async () => {

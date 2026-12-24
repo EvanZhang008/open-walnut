@@ -13,7 +13,8 @@
  *     sender gets why at once, and nothing else on the connection is cut;
  *   - a relay's answer (`first`) never waits behind frames not written yet: its sender judges
  *     whether it can arrive in time (relayAnswerSecs) and answers a small error when not. A big
- *     one goes as chunks like an upload, so it never holds the smaller ones (paced-chunk-send.ts);
+ *     one goes as chunks (`answerChunk`, paced-chunk-send.ts), so it never holds the smaller ones:
+ *     each waits for the bytes ahead like an upload, in line before the uploads;
  *   - any other upload is written only once what is still going up ahead of it is a few seconds
  *     of the pace (AHEAD_MAX_SECS), so an answer written later waits behind one frame at most;
  *     it waits in order, as long as the bytes ahead keep moving. A big upload goes as chunks
@@ -111,14 +112,17 @@ interface Waiter {
   deadline: number
   /** A relay's answer that waits only for the head upload it yielded to (YIELD_MAX_SECS). */
   first?: boolean
-  /** A chunk of a big upload: an answer may be made to wait for it once it held the head YIELD_MAX_SECS. */
+  /** A chunk of a big message: an answer may be made to wait for it once it held the head YIELD_MAX_SECS. */
   yieldable?: boolean
+  /** A chunk of a big answer: in line before the uploads, until the first of them waited YIELD_MAX_SECS. */
+  answerChunk?: boolean
 }
+type Line = 'answers' | 'uploads'
 
 export class PacedSendGate {
   private waiters: Waiter[] = []
-  /** The waiter at the head of the line and since when it is there (its yield clock). */
-  private head: { w: Waiter; at: number } | null = null
+  /** The first big answer's chunk and the first upload waiting, and since when each is first (its yield clock). */
+  private heads: Record<Line, { w: Waiter; at: number } | null> = { answers: null, uploads: null }
   private timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -133,49 +137,70 @@ export class PacedSendGate {
   /** Frames waiting now. */
   get waiting(): number { return this.waiters.length }
 
-  /** The head upload has waited its turn behind answers long enough: the next answer goes after it. */
-  private headYielded(now = this.now()): boolean {
-    const head = this.waiters[0]
-    if (!head || head.first) return false
-    if (this.head?.w !== head) this.head = { w: head, at: now }
-    if (!head.yieldable || this.link.bytesPerSec() === null) return false
-    return now - this.head.at >= (this.opts.yieldMaxSecs ?? YIELD_MAX_SECS) * 1000
+  private firstOf(line: Line): number {
+    return this.waiters.findIndex((w) => !w.first && !!w.answerChunk === (line === 'answers'))
+  }
+
+  /**
+   * The place in line of the last head that waited its turn behind answers long enough, so the next
+   * answer goes after it; -1: none. A big answer's chunk (`forChunk`) gives way to any upload, a
+   * whole answer to a chunk only.
+   */
+  private yieldedAt(now = this.now(), forChunk = false): number {
+    let at = -1
+    const paced = this.link.bytesPerSec() !== null
+    for (const line of ['answers', 'uploads'] as const) {
+      const i = this.firstOf(line)
+      const w = this.waiters[i]
+      if (!w) { this.heads[line] = null; continue }
+      if (this.heads[line]?.w !== w) this.heads[line] = { w, at: now }
+      const waited = now - this.heads[line]!.at >= (this.opts.yieldMaxSecs ?? YIELD_MAX_SECS) * 1000
+      if (paced && waited && (w.yieldable || forChunk)) at = Math.max(at, i)
+    }
+    return at
+  }
+
+  /** The place right after the waiter at `at` and the answers already queued behind it. */
+  private after(at: number): number {
+    let i = at + 1
+    while (i < this.waiters.length && this.waiters[i]!.first) i++
+    return i
   }
 
   /**
    * Bytes a relay answer written now waits behind besides what is already on the connection: none,
-   * unless the head upload has yielded long enough, then it and the answers already queued after it.
+   * unless a head has yielded long enough, then the line up to it and the answers already queued after it.
    */
   answerWaitsBehind(): number {
-    if (!this.headYielded()) return 0
-    let n = 0
-    for (const [i, w] of this.waiters.entries()) { if (i > 0 && !w.first) break; n += w.bytes }
-    return n
+    const at = this.yieldedAt()
+    if (at < 0) return 0
+    return this.waiters.slice(0, this.after(at)).reduce((n, w) => n + w.bytes, 0)
   }
 
   /**
    * May a frame of `bytes` be written now? null: write it now, in this same tick. A promise: write
    * it once that resolves. Throws PacedFrameTooSlowError for one that may never go.
-   * `first`: a relay's answer, never behind a waiting frame. `yieldable`: a chunk of a big upload,
-   * which an answer stops skipping once it held the head YIELD_MAX_SECS. `stallMs`: how long it
+   * `first`: a relay's answer, never behind a waiting frame. `yieldable`: a chunk of a big message,
+   * which an answer stops skipping once it held the head YIELD_MAX_SECS. `answerChunk`: a chunk of a
+   * big answer, in line before the uploads by the same rule. `stallMs`: how long it
    * waits while nothing ahead moves; `maxMs`: how long it waits at most.
    */
-  admit(bytes: number, o: { what: string; first?: boolean; yieldable?: boolean; stallMs: number; maxMs: number }): Promise<void> | null {
+  admit(bytes: number, o: { what: string; first?: boolean; yieldable?: boolean; answerChunk?: boolean; stallMs: number; maxMs: number }): Promise<void> | null {
     const pace = this.link.bytesPerSec()
     if (pace === null) return null
     if (!fitsAlone(bytes, pace)) throw new PacedFrameTooSlowError(o.what, this.host, bytes, pace)
     const now = this.now()
-    if (o.first && !this.headYielded(now)) return null
+    const yielded = o.first || o.answerChunk ? this.yieldedAt(now, !o.first) : -1
+    if (o.first && yielded < 0) return null
     if (!o.first && this.waiters.length === 0 && this.link.aheadBytes() <= this.aheadMax(pace)) return null
     return new Promise<void>((resolve, reject) => {
-      const w: Waiter = { bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs, ...(o.first ? { first: true } : {}), ...(o.yieldable ? { yieldable: true } : {}) }
-      // An answer goes right after the head it yielded to (and the answers already there), before every other upload.
-      if (o.first) {
-        let at = 1
-        while (at < this.waiters.length && this.waiters[at]!.first) at++
-        this.waiters.splice(at, 0, w)
-      } else this.waiters.push(w)
-      this.headYielded(now)
+      const w: Waiter = { bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs, ...(o.first ? { first: true } : {}), ...(o.yieldable ? { yieldable: true } : {}), ...(o.answerChunk ? { answerChunk: true } : {}) }
+      // An answer goes right after the head it yielded to (and the answers already there), a big one's chunk before every other upload.
+      const upload = this.firstOf('uploads')
+      if (yielded >= 0) this.waiters.splice(this.after(yielded), 0, w)
+      else if (o.answerChunk && upload >= 0) this.waiters.splice(upload, 0, w)
+      else this.waiters.push(w)
+      this.yieldedAt(now)
       this.schedule()
     })
   }
@@ -216,8 +241,8 @@ export class PacedSendGate {
       this.waiters = this.waiters.filter((x) => x !== w)
       w.reject(new PacedGateWaitError(w.what, this.host, now - w.since, this.link.aheadBytes(), pace ?? 0))
     }
-    // The new head's yield clock starts now.
-    this.headYielded(now)
+    // A new head's yield clock starts now.
+    this.yieldedAt(now)
     this.schedule()
   }
 }

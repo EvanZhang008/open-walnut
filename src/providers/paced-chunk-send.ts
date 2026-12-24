@@ -24,7 +24,7 @@
  */
 import { abortChunkFrame, frameChunks } from './frame-chunks.js'
 import { markLinkFailure } from './link-failure.js'
-import { fitsAlone, upSecs } from './paced-send-gate.js'
+import { fitsAlone, upSecs, YIELD_MAX_SECS, type LateAnswer } from './paced-send-gate.js'
 
 /** A chunk is about this much time at the pace: what an answer written after it waits for at most. */
 export const CHUNK_SECS = 1
@@ -32,9 +32,10 @@ export const CHUNK_MIN_BYTES = 16 * 1024
 export const CHUNK_MAX_BYTES = 256 * 1024
 /**
  * The longest an answer may hold the connection as one frame. A tool list (about 90 KB, 7 s at a dev
- * host's pace, its caller waits 20 s) is under it and keeps going whole and first.
+ * host's pace, its caller waits 20 s) is under it and keeps going whole and first; behind another
+ * answer this long, and what the gate lets ahead, it still arrives in time.
  */
-export const ANSWER_WHOLE_MAX_SECS = 10
+export const ANSWER_WHOLE_MAX_SECS = 8
 
 /**
  * The commands that carry an answer a caller on the host waits for. Each goes on the paced
@@ -70,10 +71,23 @@ export function chunkPlan(o: { cmd: string; bytes: number; pace: number | null; 
 }
 
 /**
+ * The most bytes of uploads that go up between the chunks of `bytes` of big answers: the gate puts
+ * the answers' chunks first, and lets one upload chunk by each YIELD_MAX_SECS.
+ */
+export function uploadShareBeside(bytes: number, pace: number): number {
+  return Math.ceil(upSecs(bytes, pace) / YIELD_MAX_SECS) * chunkBytesAt(pace)
+}
+
+/** A big answer stopped between two chunks: what went up beside it left too little time for the rest. */
+export class AnswerLateError extends Error {
+  constructor(readonly late: LateAnswer) { super('gateway-result: the rest of it can no longer arrive before its caller stops waiting'); this.name = 'AnswerLateError' }
+}
+
+/**
  * One chunked message at a time per bulk socket, in the order they came: big uploads keep their
  * order among themselves (they shared one stream before too, so it costs nothing), and the daemon
  * holds at most one message's chunks of them. A smaller upload or an answer still goes between its
- * chunks. Big answers have turns of their own: one shares the pace with an upload, chunk by chunk.
+ * chunks. Big answers have turns of their own, and go ahead of the uploads (paced-send-gate.ts).
  */
 export class ChunkTurns {
   private tail: Promise<void> = Promise.resolve()
@@ -103,6 +117,8 @@ export interface ChunkWrite {
    * before the first chunk only, the daemon it was built for replaced), or null.
    */
   stopped(index: number): string | null
+  /** Throws when the `left` bytes not written yet should not go (an answer that would come too late). */
+  check?(left: number): void
   /** The socket is still open (an abort can go on it). */
   socketOpen(): boolean
   /** Writes one chunk frame to that socket. */
@@ -136,6 +152,7 @@ export async function writeChunks(o: ChunkWrite): Promise<void> {
     for (; i < chunks.count; i++) {
       const chunk = chunks.at(i)
       stop()
+      o.check?.(left)
       const turn = o.admit(chunk.length)
       if (turn) await turn
       stop()

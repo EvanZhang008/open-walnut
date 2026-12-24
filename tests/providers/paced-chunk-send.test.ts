@@ -17,13 +17,15 @@
  *     channel is an ANSWERS_FIRST one (a source scan, with a sample that proves it catches a miss);
  *   - C6: the class guard for size: at any pace, no message to a daemon that takes chunks holds a
  *     later one longer than ANSWER_WHOLE_MAX_SECS, an answer included, and big answers' bytes not
- *     written yet are counted (2026-12-24: a 1.1 MB answer in one frame held a dev host's link 80 s).
+ *     written yet are counted (2026-12-24: a 1.1 MB answer in one frame held a dev host's link 80 s);
+ *   - C7: a big answer's chunks go before the waiting uploads and small answers skip them; an upload
+ *     still gets one chunk by each YIELD_MAX_SECS, and that share is what the answer's time counts.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
-  ANSWER_WHOLE_MAX_SECS, ANSWERS_FIRST, CHUNK_MAX_BYTES, CHUNK_MIN_BYTES, CHUNK_SECS, ChunkTurns, chunkBytesAt, chunkPlan, writeChunks, type ChunkWrite,
+  ANSWER_WHOLE_MAX_SECS, ANSWERS_FIRST, CHUNK_MAX_BYTES, CHUNK_MIN_BYTES, CHUNK_SECS, ChunkTurns, chunkBytesAt, chunkPlan, uploadShareBeside, writeChunks, type ChunkWrite,
 } from '../../src/providers/paced-chunk-send.js'
 import {
   AHEAD_MAX_SECS, FRAME_ALONE_MAX_SECS, PacedSendGate, relayAnswerSecs, YIELD_MAX_SECS, type PacedLink,
@@ -264,6 +266,45 @@ describe('C6: a big answer never holds the link for the smaller ones after it', 
     await Promise.all([a, b])
     expect(seen.slice(0, 4)).toEqual([60 * KB, 44 * KB, 28 * KB, 20 * KB])
     expect(turns.bytesLeft).toBe(0)
+  })
+})
+
+describe('C7: a big answer beside a big upload', () => {
+  it('its chunks go first, small answers skip both, and the upload still moves by each YIELD_MAX_SECS', async () => {
+    const pace = 14 * KB
+    const { gate, state, clock, drain } = gateOf(pace)
+    const chunk = chunkBytesAt(pace)
+    const wire: string[] = []
+    const stop = { on: false }
+    const send = (name: 'answer' | 'upload', bytes: number) => write({
+      message: 'x'.repeat(bytes), key: name === 'answer' ? 1 : 2, chunkBytes: chunk, what: name, stopped: () => (stop.on ? 'the test ended' : null),
+      admit: (n) => gate.admit(n, { what: name, yieldable: true, answerChunk: name === 'answer', stallMs: 600_000, maxMs: 600_000 }),
+      write: (c) => { wire.push(name); state.ahead += c.length },
+    }).catch(() => {})
+    const upload = send('upload', 100 * chunk)
+    await tick(); await tick()
+    // Three seconds of the pace are ahead: the upload waits at the head, and the answer comes.
+    const before = wire.length
+    const answer = send('answer', 30 * chunk)
+    let secs = 0
+    for (; wire.filter((w) => w === 'answer').length < 30 && secs < 200; secs++) {
+      drain(1)
+      gate.tick()
+      await tick(); await tick(); await tick()
+      // A small answer never waits for more than the chunk its head yielded to, and one more.
+      expect(gate.answerWaitsBehind()).toBeLessThanOrEqual(2 * (chunk + FRAME_CHUNK_HEADER_BYTES))
+    }
+    await answer
+    const beside = wire.slice(before)
+    const uploads = beside.slice(0, beside.lastIndexOf('answer')).filter((w) => w === 'upload').length
+    expect(uploads).toBeGreaterThanOrEqual(2)
+    expect(uploads * chunk).toBeLessThanOrEqual(uploadShareBeside(30 * chunk, pace) + chunk)
+    // About its own time and that share, not twice its own.
+    expect(secs).toBeLessThan((30 * chunk + uploadShareBeside(30 * chunk, pace)) / pace + AHEAD_MAX_SECS + 3)
+    expect(clock.t).toBeGreaterThan(0)
+    stop.on = true
+    for (let i = 0; i < 5; i++) { drain(3); gate.tick(); await tick(); await tick() }
+    await upload
   })
 })
 
