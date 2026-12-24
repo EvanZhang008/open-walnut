@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type ElementHandle, type Locator,
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, sessionOf, startNode } from './thread-reply-card-helpers'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -220,23 +220,37 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   await inPlace(N, 'progress while its node works', '1 / 2')
   await shot(page, 'top-e-progress')
   // News that needs him: drawn live, in place, his to answer.
-  await nodeSays(request, news.task, N, { reply: 'TS_NEEDS The third row has a torn net. A new one costs forty and comes on Friday; mending it takes a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'It spends his own money.', ask: 'TS_ASK3 Buy a new net for the third row?', options: [{ id: 'o-buy', label: 'Buy it' }, { id: 'o-mend', label: 'Mend it' }] })
+  await nodeSays(request, news.task, N, { reply: 'TS_NEEDS The third row has a torn net. A new one costs forty and comes on Friday; mending it takes a day.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only he knows what the net may cost him.', ask: 'TS_ASK3 Buy a new net for the third row?', options: [{ id: 'o-buy', label: 'Buy it' }, { id: 'o-mend', label: 'Mend it' }] })
   await expect(t.card(N)).toContainText('TS_ASK3', { timeout: 30_000 })
   await inPlace(N, 'a reply that needs him', '1 / 2')
   await expect(t.card(N).getByTestId('org-answer-option').filter({ hasText: 'Buy it' })).toBeEnabled()
   await shot(page, 'top-e-needs')
 
-  // The same for a card he acknowledged: progress of its node leaves it on show, and his arrow lets it go.
+  // A card he acknowledged closes its thread: the node writes nothing more on it, and it stays as he left it.
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', N2)
   await t.card(N2).getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
   await expect(t.card(N2)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
   watch = await watchCard(t, N2)
-  // Named by no session: his Acknowledge closed it, and the server takes nothing more from the node on a thread he closed.
-  await send(request, 'patch', `/api/v1/tasks/${news.task}/threads/${N2}`, { reply: 'TS_PROG2 The south rows are being raked again.', state: 'working' })
-  await expect(t.card(N2)).toContainText('TS_PROG2', { timeout: 30_000 })
-  await inPlace(N2, 'progress on a card he acknowledged', '2 / 2')
+  // Since 2026-12-11 (67011fec06) the server refuses the node's words on a thread he closed.
+  const sid = await sessionOf(request, news.task)
+  const late = await request.patch(`/api/v1/tasks/${news.task}/threads/${N2}`, { data: { reply: 'TS_LATE The south rows are being raked again.', state: 'working' }, headers: { 'x-walnut-caller-sid': sid } })
+  expect([late.status(), ((await late.json()) as { error?: { code?: string } }).error?.code]).toEqual([409, 'thread_closed'])
+  await inPlace(N2, 'the node may not write on a card he acknowledged', '2 / 2')
+  await expect(t.card(N2)).toHaveAttribute('data-ack-stay', '')
+  await expect(t.card(N2)).not.toContainText('TS_LATE')
   await t.top.getByTestId('top-thread-prev').click()
   await expect(t.top).toHaveAttribute('data-thread-id', N)
+  await expect(t.pos).toHaveText('1 / 2')
+
+  // A card he answered: progress of its node ends its grey and leaves it on show, and his arrow lets it go.
+  watch = await watchCard(t, N)
+  await t.card(N).getByTestId('org-answer-option').filter({ hasText: 'Buy it' }).click()
+  await expect(t.card(N)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
+  await nodeSays(request, news.task, N, { reply: 'TS_PROG2 The new net is ordered.', state: 'working' })
+  await expect(t.card(N)).toContainText('TS_PROG2', { timeout: 30_000 })
+  await inPlace(N, 'progress on a card he answered', '1 / 2')
+  await t.top.getByTestId('top-thread-next').click()
+  await expect(t.top).toHaveAttribute('data-thread-id', N2)
   await expect(t.pos).toHaveText('1 / 1')
 })

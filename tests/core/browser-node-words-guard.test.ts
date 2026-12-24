@@ -21,7 +21,6 @@ const DIR = path.resolve(__dirname, '../e2e/browser')
 const HIS_OWN: ReadonlyArray<{ file: string; has: string; why: string }> = [
   { file: 'top-thread-one-ask.spec.ts', has: "{ reply: '' }", why: 'his own write takes the summary off a card, the one write that may leave it answered with no summary' },
   { file: 'reply-turn-threads.spec.ts', has: 'title: PLAN', why: 'a thread to merge into that no turn of the session wrote: named as its caller, the reply on screen would list it' },
-  { file: 'top-thread-stays.spec.ts', has: 'TS_PROG2', why: 'a write on a thread his Acknowledge closed: the node\'s own is refused there (thread_closed)' },
 ]
 /** The node's words still written with no session, in a file another change is moving to nodeSays: it may only shrink. */
 const MOVING: ReadonlyArray<{ file: string; has: string }> = [
