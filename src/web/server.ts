@@ -6088,10 +6088,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     void broadcastDaemonStatus()
   }
 
-  // Before a host is dialled: its service asks for the current prompt of the sessions it runs, and whether their tasks are open.
+  // Before a host is dialled: its service asks for the current prompt of the sessions it runs, whether
+  // their tasks are open, and whether a conversation it is about to copy may be copied.
   if (!isFollower()) {
     ;(await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
     ;(await import('../core/sessions/task-standing-door.js')).installHostTaskOpenAsk()
+    ;(await import('../core/sessions/copy-scope-door.js')).installHostCopyScopeAsk()
   }
 
   // -- Remote host connect status: live push + startup warmup (primary only) --

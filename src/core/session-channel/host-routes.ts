@@ -65,7 +65,7 @@ export async function sweepSpilledPrompts(dir: string, now = Date.now()): Promis
 type AnyFn = (...args: unknown[]) => unknown
 /** The runner as the routes use it (SessionRunner). */
 export interface HostRunnerLike {
-  startSession(data: Record<string, unknown> & { taskId: string; message: string }, framedBy?: string): Promise<{ claudeSessionId: string; title: string }>
+  startSession(data: Record<string, unknown> & { taskId: string; message: string }, framedBy?: string, handed?: { sourceScope?: 'shared' }): Promise<{ claudeSessionId: string; title: string }>
   findSessionByClaudeId(sid: string): object | undefined
   findAcpSession(sid: string): object | undefined
   getOrAttachLiveSession?(sid: string): Promise<object | undefined | null>
@@ -275,7 +275,11 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
     let runner: HostRunnerLike | null = null
     try {
       runner = await o.runner()
-      const r = await o.bundles.run(startId, () => runner!.startSession(data, busSource))
+      // What the leader read of a copied session's scope, said in its bundle and nowhere in the
+      // start's own data: the runner takes it only where this host's copies cannot say
+      // (claude-code-session.ts assertCopySource). No word: this host's own read decides.
+      const handed = startBundle?.sourceScope === 'shared' ? { sourceScope: 'shared' as const } : {}
+      const r = await o.bundles.run(startId, () => runner!.startSession(data, busSource, handed))
       return { status: 200, body: { ok: true, sessionId: r.claudeSessionId, title: r.title } }
     } catch (err) {
       // A start that threw after its session came up here is this host's: said as taken, so the

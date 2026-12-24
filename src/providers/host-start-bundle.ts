@@ -24,12 +24,14 @@ export interface StartData {
 
 /**
  * The leader's data a host needs to assemble this start (host-api.ts StartBundle): the task, its
- * project's metadata, the session context the leader builds, the place, the profile. A part that
- * fails is left out; the host then answers it from its own copies.
+ * project's metadata, the session context the leader builds, the place, the profile, and what the
+ * leader's start check read of a copied session's scope (`read`). A part that fails is left out;
+ * the host then answers it from its own copies.
  */
-export async function startBundle(data: StartData): Promise<StartBundle> {
+export async function startBundle(data: StartData, read: { sourceScope?: 'shared' } = {}): Promise<StartBundle> {
   const bundle: StartBundle = {
     hintsApplied: true,
+    ...(read.sourceScope === 'shared' ? { sourceScope: 'shared' as const } : {}),
     ...(data.cwd ? { place: { cwd: data.cwd, ...(data.host ? { host: data.host } : {}) } } : {}),
     ...(data.profile ? { profile: data.profile } : {}),
   }

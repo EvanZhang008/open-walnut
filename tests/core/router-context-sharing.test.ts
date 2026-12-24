@@ -6,7 +6,7 @@ import type { RouterAreasFile } from '../../src/core/router/areas.js';
 vi.mock('../../src/constants.js', () => createMockConstants('router-context-sharing'));
 
 import { WALNUT_HOME } from '../../src/constants.js';
-import { mayShareTaskContext, type ContextSharingDeps } from '../../src/core/router/context-sharing.js';
+import { mayShareTaskContext, taskContextSharing, type ContextSharingDeps } from '../../src/core/router/context-sharing.js';
 
 type FakeTask = { id: string; router_area_id?: string; org_role?: string };
 const h = {
@@ -148,6 +148,19 @@ describe('context sharing around routers', () => {
     expect(await share('plain', 'plain2')).toBe(false);
     expect(await share('plain2', 'plain')).toBe(false);
     expect(await share('plain', 'rp')).toBe(false);
+  });
+
+  it('says a scope that forbids it apart from one that could not be read, with why', async () => {
+    const read = (from: string, to: string | undefined) => taskContextSharing(from, to, deps);
+    expect(await read('plain', undefined)).toEqual({ sharing: 'shared' });
+    expect(await read('rp', undefined)).toEqual({ sharing: 'scoped' });
+    expect(await read('rp', 'rw')).toEqual({ sharing: 'scoped' });
+    // A task that is not in this store, sessions that cannot be read, a broken registry.
+    expect(await read('gone', undefined)).toEqual({ sharing: 'unreadable', why: 'No task found with ID "gone"' });
+    h.sessionsBroken.add('plain2');
+    expect(await read('plain2', undefined)).toEqual({ sharing: 'unreadable', why: 'Session store unreadable' });
+    h.broken = true;
+    expect(await read('rp', undefined)).toEqual({ sharing: 'unreadable', why: 'Registry unreadable' });
   });
 
   it('does not let an unassigned router share ordinary context or reach a taskless session', async () => {

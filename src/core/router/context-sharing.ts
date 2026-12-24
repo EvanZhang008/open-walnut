@@ -46,6 +46,38 @@ async function taskScopes(id: string, file: RouterAreasFile, deps: ContextSharin
 }
 
 /**
+ * What the stores here say of sharing one task's words with another task's model (or, with no
+ * target, a taskless session): `shared`, `scoped` (a router is on one side and they are not the
+ * same router), or `unreadable` with why (a task that is not in this store, an area file that
+ * cannot be read). The two are told apart for the one caller that may take another server's word
+ * for what it cannot read itself (a copy of a conversation on a host: sessions/copy-scope.ts);
+ * everyone else asks mayShareTaskContext, where unreadable withholds.
+ */
+export async function taskContextSharing(
+  fromTaskId: string,
+  toTaskId: string | undefined,
+  deps: ContextSharingDeps = defaultDeps,
+): Promise<{ sharing: 'shared' | 'scoped' } | { sharing: 'unreadable'; why: string }> {
+  try {
+    const file = await deps.readAreas(WALNUT_HOME);
+    const [from, to] = await Promise.all([
+      taskScopes(fromTaskId, file, deps),
+      toTaskId ? taskScopes(toTaskId, file, deps) : Promise.resolve(new Set<string>()),
+    ]);
+    const shared = (): boolean => {
+      if (from.size === 0) return to.size === 0;
+      if (from.size !== 1 || to.size !== 1) return false;
+      const [f] = from;
+      const [t] = to;
+      return f === t && f !== NO_AREA_ROUTER;
+    };
+    return { sharing: shared() ? 'shared' : 'scoped' };
+  } catch (err) {
+    return { sharing: 'unreadable', why: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
  * May one task's words reach another task's model (or, with no target, a taskless session)?
  * A router keeps to itself (it reads outside content with only its router tools): neither side a
  * router, or both the same router. Anything that could not be read withholds it.
@@ -55,18 +87,5 @@ export async function mayShareTaskContext(
   toTaskId: string | undefined,
   deps: ContextSharingDeps = defaultDeps,
 ): Promise<boolean> {
-  try {
-    const file = await deps.readAreas(WALNUT_HOME);
-    const [from, to] = await Promise.all([
-      taskScopes(fromTaskId, file, deps),
-      toTaskId ? taskScopes(toTaskId, file, deps) : Promise.resolve(new Set<string>()),
-    ]);
-    if (from.size === 0) return to.size === 0;
-    if (from.size !== 1 || to.size !== 1) return false;
-    const [f] = from;
-    const [t] = to;
-    return f === t && f !== NO_AREA_ROUTER;
-  } catch {
-    return false;
-  }
+  return (await taskContextSharing(fromTaskId, toTaskId, deps)).sharing === 'shared';
 }

@@ -1615,6 +1615,16 @@ compaction, and two turns a restart cut were never resumed. Ratchet:
 `tests/core/sessions/missing-task-is-not-complete-ratchet.test.ts`; E2E:
 `tests/e2e/kept-local-task-on-host-e2e.test.ts`.
 
+The same holds for a copy of a conversation (a fork, a rewind into a copy, an untouched fork forked
+again by a send or a Restart). Whether a session's conversation may be copied is said once, in
+`src/core/sessions/copy-scope.ts`: a router's is never copied, and a scope nobody could read
+withholds the copy. A host that cannot read the session's task takes the leader's word: the one
+that came with the start (`StartBundle.sourceScope`), else asked over its link (`host/copy-scope`,
+`copy-scope-door.ts`: one session id out, one word back, only about a session that host runs or
+one a session it runs is a copy of). No answer (away, an older leader, 5 s) withholds the copy, and
+the message waits parked for the next try. 2026-12-23: read as "scoped", a copy of a session made
+seconds after its task was refused on its host. Tests: `tests/core/sessions/copy-scope.test.ts`.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)

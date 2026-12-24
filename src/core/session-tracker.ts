@@ -6,6 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
+import { turnEvidenceAt } from './sessions/turn-evidence.js';
 import { acpPromptOverPersonEnd, endedByPerson, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
@@ -3118,6 +3119,9 @@ function expireErrorNotificationsOnDeath(sessionId: string): void {
     }));
 }
 
+// Kept under this module's name for its readers: the rule itself is sessions/turn-evidence.ts.
+export { turnEvidenceAt };
+
 /**
  * Apply the patch to `session` in-place and produce the `lastActiveAt`-bumped
  * final state. Shared by updateSessionRecord + updateSessionRecordConditionally
@@ -3126,18 +3130,6 @@ function expireErrorNotificationsOnDeath(sessionId: string): void {
  *
  * Returns `false` when the patch is a no-op (caller should skip write entirely).
  */
-/**
- * When a record's facts show a model turn ran, else undefined: a turn's speed with a finished message
- * (from its start), the prompt cache facts of a main-loop request (Claude Code), an ACP turn's context.
- */
-export function turnEvidenceAt(r: Partial<SessionRecord>): string | undefined {
-  const speed = r.lastTurnSpeed;
-  if (speed && speed.messages > 0) return new Date(speed.startedAt ?? Date.now()).toISOString();
-  if (r.promptCache?.requestAt) return r.promptCache.requestAt;
-  if (r.contextTokens != null) return new Date().toISOString();
-  return undefined;
-}
-
 function applyUpdateToSession(
   session: SessionRecord,
   updates: SessionRecordUpdates,

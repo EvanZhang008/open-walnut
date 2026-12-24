@@ -207,6 +207,8 @@ export async function startOnJudgingHost<T extends StartData>(
   data: T, commit: (sid: string, confirmed?: boolean) => Promise<void>, source?: string,
   /** A start whose answer was lost and whose born row never came: fail it as a start that never ran. */
   onLost?: (err: Error) => Promise<void>,
+  /** What this server's start check read (assertStartRouting): it rides the bundle, never the start's data. */
+  read: { sourceScope?: 'shared' } = {},
 ): Promise<{ claudeSessionId: string; title: string }> {
   // Another name of a machine whose one service goes by its own name starts there, under that
   // name (judge-of.ts hostServiceKeyOf): its seeded row moves to it with the hand-over
@@ -240,7 +242,7 @@ export async function startOnJudgingHost<T extends StartData>(
     await fsp.rm(largePromptFile.localPath, { force: true }).catch(() => {})
   }
   if (data.message) payload.message = await forHost(data.message)
-  payload.startBundle = await startBundle(data)
+  payload.startBundle = await startBundle(data, read)
   if (source) payload.busSource = source
   const side = await leaderSide()
   // A row seeded for this start (task-start.ts makes one under the id it answers with) is the

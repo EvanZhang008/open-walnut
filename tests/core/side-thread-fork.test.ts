@@ -28,9 +28,16 @@ vi.mock('../../src/providers/daemon-connection.js', () => ({
   probeDaemonSessionArgs: async () => liveArgs,
 }))
 
+/** What this server reads of the parent's task (the test home holds no task, so each test says it). */
+const scope = vi.hoisted(() => ({ sharing: 'shared' as 'shared' | 'scoped' }))
+vi.mock('../../src/core/router/context-sharing.js', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  taskContextSharing: async () => ({ sharing: scope.sharing }),
+}))
+
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../src/constants.js'
-import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, getSessionByLane } from '../../src/core/session-tracker.js'
 import {
   forkSideThreadSession, parseSideLaneKey, sideThreadLaneKey, isSideThreadLane,
   cachedSettingsReader, STANDBY_THREAD_ID, type LiveSettingsSource,
@@ -45,6 +52,7 @@ beforeEach(async () => {
   bus.clear()
   started = []
   liveArgs = null
+  scope.sharing = 'shared'
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   const [sessionDb, sessionTracker] = await Promise.all([
@@ -354,6 +362,16 @@ describe('forkSideThreadSession', () => {
     expect((err as SessionControlError).statusCode).toBe(409)
     expect((err as SessionControlError).extra?.code).toBe('ACP_FORK_UNSUPPORTED')
     expect(started).toHaveLength(0)
+  })
+
+  it('refuses a copy of a router\'s conversation before a row is seeded for it', async () => {
+    // The session runner refuses that copy at its start (core/sessions/copy-scope.ts); asked here
+    // first, nothing is left behind for a later message to turn into the copy.
+    await seedParent()
+    scope.sharing = 'scoped'
+    await expect(forkSideThreadSession(PARENT, 'sth-router')).rejects.toMatchObject({ statusCode: 409, extra: { code: 'area_scoped' } })
+    expect(started).toHaveLength(0)
+    expect(await getSessionByLane(sideThreadLaneKey(PARENT, 'sth-router'))).toBeFalsy()
   })
 
   it('refuses a parent with no working directory', async () => {

@@ -25,6 +25,8 @@ export const BACKEND_LEADER_PREFIX = '/plugin-backend/'
 export const HOST_CURRENT_PROMPT_ASK = 'host/current-prompt'
 /** The same, whether a task of its sessions that its copies do not hold is still open (core/sessions/task-standing.ts). */
 export const HOST_TASK_OPEN_ASK = 'host/task-open'
+/** The same, whether the conversation of a session it runs, or copies, may be copied (core/sessions/copy-scope.ts). */
+export const HOST_COPY_SCOPE_ASK = 'host/copy-scope'
 
 /**
  * The op id of one outward send of a placed plugin, as both ends and the write permission know it:

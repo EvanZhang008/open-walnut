@@ -70,6 +70,9 @@ export const NOT_LOST_REASON_PREFIXES: readonly string[] = [
  */
 export const NEEDS_A_PERSON_CODES: ReadonlySet<string> = new Set([
   'cwd_missing', 'session_missing', 'too_large', 'inherited_session', 'acp_session', 'session_stopped',
+  // A copy of a router's conversation: refused by rule, the same on every try. (A scope that could
+  // not be read yet, 'scope_unreadable', is tried again: the task's copy reaches the host in seconds.)
+  'area_scoped',
 ]);
 
 /** The wait before the try after `tries` automatic ones. */

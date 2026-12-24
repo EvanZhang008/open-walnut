@@ -18,7 +18,7 @@
  * file and the host gate are fakes; the transport factory is a stub that is asserted never to
  * run, so no daemon, CLI, socket or network is touched and no process is signalled.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -216,7 +216,8 @@ describe('forkSessionToTask from an area source', () => {
   it('fails closed on an unreadable area file, reading only the source task', async () => {
     h.areas.error = new Error('corrupt areas.json')
     h.records.set(SRC, { claudeSessionId: SRC, taskId: 't-work', cwd: WALNUT_HOME })
-    await expect(forkSessionToTask(SRC, { task_id: 't-plain' })).rejects.toMatchObject({ statusCode: 409 })
+    // Said as what it is (not read, try again), never as a router's conversation.
+    await expect(forkSessionToTask(SRC, { task_id: 't-plain' })).rejects.toMatchObject({ statusCode: 409, extra: { code: 'scope_unreadable' } })
     expect(m.getTask.mock.calls.map(([id]) => id)).not.toContain('t-plain')
     expectUntouched()
   })
@@ -295,6 +296,103 @@ describe('runner spawn sites stay behind the shared gates', () => {
       expect(before, `${owner.name} must run the shared gate before ${FRESH_START}`).toMatch(/await this\.assertStartRouting\(/)
     }
     expect([...new Set(entries)].sort()).toEqual(['init', 'startSession'])
+  })
+
+  /** Every .ts file under src/ whose code matches `re`, as paths from src/. */
+  function srcFilesMatching(re: RegExp): string[] {
+    const src = path.resolve(import.meta.dirname, '../../src')
+    const out: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (e.name.endsWith('.ts') && re.test(readFileSync(p, 'utf8'))) out.push(path.relative(src, p))
+      }
+    }
+    walk(src)
+    return out.sort()
+  }
+
+  it('a start is handed to the host that judges it only after the shared gate ran here, with what the gate read', () => {
+    // The host takes the leader's read of a copied session's scope for what its own copies cannot
+    // say yet (assertCopySource, `sourceScope`), so every hand-over comes after the gate and
+    // carries the gate's own answer, never a word made up at the call.
+    const calls = linesMatching(/startOnJudgingHost\(/)
+    expect(calls.length).toBeGreaterThan(0)
+    const entries: string[] = []
+    for (const call of calls) {
+      const owner = enclosingMethod(call)
+      entries.push(owner.name)
+      const caseStart = owner.name === 'init'
+        ? LINES.slice(owner.start, call + 1).map((l, k) => [l, owner.start + k] as const)
+          .filter(([l]) => l.includes('case EventNames.SESSION_START:')).at(-1)?.[1]
+        : owner.start
+      expect(caseStart, `${owner.name} must hand the start over from its SESSION_START case`).toBeDefined()
+      const before = textBetween(caseStart!, call)
+      expect(before.slice(before.indexOf('\n') + 1)).not.toMatch(/\bcase EventNames\./)
+      expect(before, `${owner.name} must keep what the shared gate read before it hands the start to a host`).toMatch(/\brouted = await this\.assertStartRouting\(/)
+      expect(LINES[call], `${owner.name} must hand the gate's own answer to the host`).toMatch(/, routed\)\s*$/)
+    }
+    expect([...new Set(entries)].sort()).toEqual(['init', 'startSession'])
+    // Who starts a session on a host at all: the runner's start (above), and a resume, whose body
+    // names the session it resumes and copies nothing. A new caller is a new way past the gate.
+    expect(srcFilesMatching(/(?<!function )\bstartOnJudgingHost\(/)).toEqual(['providers/claude-code-session.ts'])
+    expect(srcFilesMatching(/(?<!function )\bstartOnHostCatchingUp\(/)).toEqual(['providers/host-judged-runner.ts', 'providers/host-resume.ts'])
+    // The leader's word is made in one place (the gate's answer), rides the start's bundle, and is
+    // read by the host's start route: no other file writes or reads it.
+    expect(srcFilesMatching(/\bsourceScope\b/)).toEqual([
+      'core/session-channel/host-api.ts', 'core/session-channel/host-routes.ts',
+      'providers/claude-code-session.ts', 'providers/host-judged-runner.ts', 'providers/host-start-bundle.ts',
+    ])
+  })
+
+  it('every way a CLI is made to copy a conversation passes the copy check', () => {
+    // Two ways exist: a fork's own start (the fresh start above, behind assertStartRouting, which
+    // asks assertCopySource), and an untouched fork forked again from its parent on a later send
+    // or Restart (untouched-fork.ts). 2026-12-23: the second asked nothing, so a copy the gate had
+    // refused was made by the next message to its row. A third way is a new member of the class:
+    // it must ask assertCopySource too, and be named here.
+    const forkFlag = /['"]--fork-session['"]/
+    const writers = srcFilesMatching(forkFlag).filter((f) => {
+      const text = readFileSync(path.resolve(import.meta.dirname, '../../src', f), 'utf8')
+      // A file that only reads the flag off a command line (includes, drop, a Set of flags) makes no copy.
+      return text.split('\n').some((l) => forkFlag.test(l) && /\.push\(|\[\s*'--resume'/.test(l))
+    })
+    expect(writers).toEqual(['providers/claude-code-session.ts', 'providers/untouched-fork.ts'])
+    expect(linesMatching(/\.push\(['"]--fork-session['"]\)/).map((i) => enclosingMethod(i).name)).toEqual(['send'])
+    const again = linesMatching(/\bforkAgainArgs\(args,/)
+    expect(again.length).toBe(2)
+    for (const call of again) {
+      const from = LINES.slice(0, call).map((l, k) => [l, k] as const).filter(([l]) => /\bforkAgainFrom\(/.test(l)).at(-1)![1]
+      expect(textBetween(from, call), `line ${call + 1}: an untouched fork is forked again only after the copy check`)
+        .toMatch(/await assertCopySource\(again\.parent, /)
+    }
+    // The fork's own start asks the same check, inside the shared gate.
+    const gate = linesMatching(/private async assertStartRouting\(/)[0]
+    const gateEnd = LINES.findIndex((l, k) => k > gate && /^ {2}\}$/.test(l))
+    expect(textBetween(gate, gateEnd)).toMatch(/await assertCopySource\(data\.forkedFromSessionId, /)
+  })
+
+  it('every door that seeds a row for a copy asks the copy rule first', () => {
+    // A row seeded for a copy the session runner then refused stayed behind as a fork of its
+    // source, with a task made for it (2026-12-23). A new door that seeds one is a new member of
+    // the class: it asks first (session-controls.ts assertMayCopy), and is named here.
+    const text = (f: string): string => readFileSync(path.resolve(import.meta.dirname, '../../src', f), 'utf8')
+    const seeders = srcFilesMatching(/\bcreateSessionRecord\(/).filter((f) => /\bforkedFromSessionId\b/.test(text(f)))
+    const DOORS = ['core/sessions/lane-fork.ts', 'core/sessions/session-controls.ts', 'core/sessions/session-rewind.ts', 'core/sessions/side-thread-fork.ts']
+    expect(seeders).toEqual([
+      'core/session-tracker.ts', // where a row is made
+      ...DOORS,
+      'core/sessions/task-start.ts', // seeds the start its caller asked for; a copy's caller is one of the doors
+      'providers/claude-code-session.ts', // the runner, behind assertStartRouting (above)
+    ].sort())
+    for (const f of DOORS) {
+      const src = text(f)
+      const asks = src.indexOf('await assertMayCopy(')
+      const seeds = src.indexOf('await createSessionRecord(')
+      expect(asks, `${f} asks the copy rule`).toBeGreaterThanOrEqual(0)
+      expect(asks, `${f} asks before it seeds a row`).toBeLessThan(seeds)
+    }
   })
 
   it('every resume resolves its launch policy before it spawns', () => {

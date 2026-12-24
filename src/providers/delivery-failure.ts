@@ -33,7 +33,7 @@ export type DeliveryFailureKind = 'permanent' | 'transient';
 export interface DeliveryFailureVerdict {
   kind: DeliveryFailureKind;
   /** Stable label for logs/tests. Absent for transient failures. */
-  code?: 'cwd_missing' | 'session_missing' | 'session_stopped' | 'budget_paused' | 'inherited_session' | 'session_live' | 'too_large' | 'acp_session' | 'claude_missing' | 'history_unavailable' | 'host_revoked' | typeof ENGINE_CONFIG_CODE | 'sign_in_required';
+  code?: 'cwd_missing' | 'session_missing' | 'session_stopped' | 'budget_paused' | 'inherited_session' | 'session_live' | 'too_large' | 'acp_session' | 'claude_missing' | 'history_unavailable' | 'host_revoked' | typeof ENGINE_CONFIG_CODE | 'sign_in_required' | 'area_scoped' | 'scope_unreadable';
   /** Human-readable cause, stored on the parked row and shown in the UI. */
   reason: string;
   /**
@@ -99,6 +99,12 @@ export function classifyDeliveryFailure(err: unknown): DeliveryFailureVerdict {
   if (err instanceof SessionHeldElsewhereError) return { kind: 'permanent', code: 'session_live', reason: err.message.slice(0, HELD_REASON_MAX) };
   // A Claude CLI under an ACP session's id: refused the same way on every try, so the batch waits (acp-native-guard.ts).
   if (err instanceof AcpSessionNotNativeError) return { kind: 'permanent', code: 'acp_session', reason };
+  // An untouched copy's first line, where the copy may not be made (claude-code-session.ts
+  // assertCopySource). A router's conversation: the same on every try, so it waits for a person
+  // (delivery-retry.ts NEEDS_A_PERSON_CODES). A scope this server could not read: the row waits
+  // parked and the delivery clock tries it again, by which time the task's copy is here.
+  const copy = err instanceof CopyRefusedError ? err.code : COPY_SCOPED.test(message) ? 'area_scoped' : COPY_UNREADABLE.test(message) ? 'scope_unreadable' : null;
+  if (copy) return { kind: 'permanent', code: copy, reason };
   if (err instanceof CwdMissingError) return { kind: 'permanent', code: 'cwd_missing', reason };
   if (CWD_MISSING.test(message)) return { kind: 'permanent', code: 'cwd_missing', reason };
   if (SESSION_MISSING.test(message)) return { kind: 'permanent', code: 'session_missing', reason };
@@ -282,6 +288,29 @@ export function engineSignInOf(err: unknown): EngineSignInRequiredError | null {
   }
   return null;
 }
+
+/**
+ * A copy of a conversation that may not be made (claude-code-session.ts assertCopySource): the
+ * source is a router's (`scoped`), which keeps to itself, or this server could not read whether
+ * its task shares its conversations (`unreadable`: withheld until it can). Nothing was spawned.
+ * A refusal by rule, with its status and the code the copy controls answer it under (the fork
+ * control and a rewind into a copy: `area_scoped`, `scope_unreadable`), so every door says the
+ * same, and a parked row keeps the same code.
+ */
+export class CopyRefusedError extends Error {
+  readonly status = 409;
+  readonly code: 'area_scoped' | 'scope_unreadable';
+  constructor(scope: 'scoped' | 'unreadable') {
+    super(scope === 'scoped' ? COPY_SCOPED_WORDS : COPY_UNREADABLE_WORDS);
+    this.name = 'CopyRefusedError';
+    this.code = scope === 'scoped' ? 'area_scoped' : 'scope_unreadable';
+  }
+}
+const COPY_SCOPED_WORDS = 'A scoped conversation cannot be copied into another task';
+const COPY_UNREADABLE_WORDS = 'This conversation was not copied: whether its task shares its conversations could not be read here. Try again in a moment.';
+/** The same two refusals read from their words (a reason stored on a row, an error that crossed from a host). */
+const COPY_SCOPED = /^A scoped conversation cannot be copied into another task/;
+const COPY_UNREADABLE = /^This conversation was not copied: whether its task shares its conversations could not be read here/;
 
 /**
  * The host's daemon refused to start the CLI because Claude Code cannot run there

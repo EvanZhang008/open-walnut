@@ -118,7 +118,7 @@
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { withoutCredentials } from '../credential-text.js';
 import { randomUUID } from 'node:crypto';
-import { SessionControlError } from './session-controls.js';
+import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { readProviderSessionHistory } from './session-lifecycle.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
@@ -613,6 +613,11 @@ async function rewindNow(
   );
   const droppedMessages = Math.max(0, messages.length - index);
   const inPlace = (input.mode ?? 'in-place') === 'in-place';
+
+  // A rewind into a copy the session runner would refuse is refused here, as a fork's is
+  // (session-controls.ts assertMayCopy): before a file is restored, the source is stopped, a task
+  // is made for the copy and its row is seeded.
+  if (!inPlace) await assertMayCopy(record);
 
   // A session its host runs and judges: that host rewinds it in place, whole
   // (see the header). Asked before the file restore, which is a step of the

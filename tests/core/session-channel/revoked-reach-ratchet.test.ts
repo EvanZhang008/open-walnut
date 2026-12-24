@@ -257,6 +257,7 @@ describe('a ban is read only through the one alias-aware function', () => {
       'src/core/session-tracker.ts': 'a seed of another name of one daemon moves to its service\'s name (handSeedToHost, oneDaemonNow)',
       'src/core/sessions/leader-prompt-door.ts': 'a session under another name of the asking host\'s daemon is that host\'s (oneDaemonNow); a revoked host\'s stream is cut before it (plugPluginBackendStream)',
       'src/core/sessions/task-standing-door.ts': 'a task with a session under another name of the asking host\'s daemon is that host\'s to ask about (oneDaemonNow); a revoked host\'s stream is cut before it (plugPluginBackendStream)',
+      'src/core/sessions/copy-scope-door.ts': 'a session under another name of the asking host\'s daemon, or a copy of it there, is that host\'s to ask about (oneDaemonNow); a revoked host\'s stream is cut before it (plugPluginBackendStream)',
       'src/providers/codex-engine-source.ts': 'a host\'s Codex provider written under another name of one daemon, and a host key that is this machine\'s own daemon (sameDaemonKeysNow), never the ban',
       'src/core/replication/kinds/config.ts': 'a host\'s engine settings copied under each name of one daemon (sameDaemonKeysNow), never the ban',
       'src/core/session-channel/start-task-rows.ts': 'a start\'s carried rows of a kept task go by every name of the host (hostAliasesNow), never the ban',

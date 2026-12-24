@@ -57,6 +57,22 @@ export class SessionControlError extends Error {
   }
 }
 
+/**
+ * A control's door of the copy rule (copy-scope.ts): a copy of `source`'s conversation the session
+ * runner would refuse is refused here, before a task is made for it, a row is seeded or a file is
+ * restored. A row seeded for a refused copy stayed behind as a fork of the source (2026-12-23).
+ */
+export async function assertMayCopy(source: import('./copy-scope.js').CopySource): Promise<void> {
+  const scope = await (await import('./copy-scope.js')).copyScopeOf(source);
+  if (scope.scope === 'scoped') {
+    throw new SessionControlError('An area conversation cannot be copied into another task.', 409, { code: 'area_scoped' });
+  }
+  if (scope.scope === 'unreadable') {
+    log.session.warn('no copy made: the scope of the session\'s task could not be read', { sessionId: source.claudeSessionId, taskId: source.taskId, why: scope.why.slice(0, 300) });
+    throw new SessionControlError('This conversation was not copied: whether its task shares its conversations could not be read. Try again in a moment.', 409, { code: 'scope_unreadable' });
+  }
+}
+
 // ── The live CLI, without letting an unreachable host hold the request ──────
 
 type LiveSession = NonNullable<Awaited<ReturnType<
@@ -868,10 +884,7 @@ export async function forkSessionToTask(
 
   const sourceRecord = await getSessionByClaudeId(sourceSessionId);
   if (!sourceRecord) throw new SessionControlError('Source session not found', 404);
-  const { mayShareTaskContext } = await import('../router/context-sharing.js');
-  if (sourceRecord.profile?.areaId || (sourceRecord.taskId && !await mayShareTaskContext(sourceRecord.taskId, undefined))) {
-    throw new SessionControlError('An area conversation cannot be copied into another task.', 409, { code: 'area_scoped' });
-  }
+  await assertMayCopy(sourceRecord);
 
   // Codex sessions run through ACP. The installed adapter does not advertise
   // ACP session.fork, and falling through to Claude's native --fork-session

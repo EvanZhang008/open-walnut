@@ -14,6 +14,10 @@ const rec = vi.hoisted(() => ({
   starts: [] as string[][],
   /** Session ids whose transcript the host has. */
   written: new Set<string>(),
+  /** What this server reads of a task's scope, for the tasks a test names (task id → the read). */
+  scope: new Map<string, { sharing: 'shared' | 'scoped' }>(),
+  /** Session ids whose row carries a router's profile (a real one needs its area and its task: router/history-write.ts). */
+  routers: new Set<string>(),
 }))
 
 vi.mock('../../src/constants.js', () => createMockConstants())
@@ -40,8 +44,26 @@ vi.mock('../../src/core/daemon-file-reader.js', async (orig) => ({
   },
 }))
 
+// A row a test names as a router's is read with a router's profile; every other read and write is the store's own.
+vi.mock('../../src/core/session-tracker.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/session-tracker.js')>()
+  return {
+    ...real,
+    getSessionByClaudeId: async (sid: string) => {
+      const row = await real.getSessionByClaudeId(sid)
+      return row && rec.routers.has(sid) ? { ...row, profile: { ...row.profile, areaId: 'area-1', areaRole: 'router' } } : row
+    },
+  }
+})
+// A task a test names answers the scope it gave; any other is read as it is (the test home holds no task).
+vi.mock('../../src/core/router/context-sharing.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/router/context-sharing.js')>()
+  return { ...real, taskContextSharing: async (from: string, to: string | undefined) => rec.scope.get(from) ?? real.taskContextSharing(from, to) }
+})
+
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
-import { createSessionRecord } from '../../src/core/session-tracker.js'
+import { CopyRefusedError } from '../../src/providers/delivery-failure.js'
+import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { forkAgainArgs, forkAgainFrom } from '../../src/providers/untouched-fork.js'
 
 // Each test its own ids and tasks (the records stay in the test home, and a task has one active session).
@@ -63,7 +85,7 @@ const after = (args: string[], f: string) => args[args.indexOf(f) + 1]
 
 describe('a fork that never wrote its conversation', () => {
   beforeEach(() => {
-    rec.starts = []; rec.written = new Set()
+    rec.starts = []; rec.written = new Set(); rec.scope = new Map(); rec.routers = new Set()
     n++
     OWN = id(1); PARENT = id(2); ROOT = id(3); TASK = `t-fork-${n}`
   })
@@ -122,6 +144,98 @@ describe('a fork that never wrote its conversation', () => {
   })
 })
 
+/**
+ * Forked again from its parent, an untouched fork copies that conversation: the copy a fork's
+ * start makes, made later by a send or a Restart. 2026-12-23: a copy the start's check refused
+ * (its row was kept) was made by the next message to it, which asked nothing.
+ */
+describe('an untouched fork forked again passes the check a fork\'s start passes', () => {
+  const HOW: Array<[string, string]> = [['a message to it', 'the first message after the move'], ['a restart with no message', '']]
+
+  beforeEach(() => {
+    rec.starts = []; rec.written = new Set(); rec.scope = new Map(); rec.routers = new Set()
+    n++
+    OWN = id(1); PARENT = id(2); ROOT = id(3); TASK = `t-fork-${n}`
+  })
+
+  /** The untouched fork OWN of PARENT, whose transcript its host has. */
+  async function untouchedForkOf(parent: Parameters<typeof createSessionRecord>[4]): Promise<void> {
+    await createSessionRecord(PARENT, `${TASK}-parent`, 'proj', '/work', parent)
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT })
+    rec.written.add(PARENT)
+  }
+  /** What a start of OWN that the check refuses fails with. Nothing was spawned. */
+  async function refusal(message: string): Promise<unknown> {
+    const s = new ClaudeCodeSession(TASK, 'proj')
+    s.send(message, '/work', OWN, undefined, 'claude-opus-4-8')
+    const err = await s.sessionReady.then(() => undefined, (e: unknown) => e)
+    expect(rec.starts).toEqual([])
+    return err
+  }
+
+  it.each(HOW)('a router\'s conversation, told by its session\'s profile, is not copied by %s', async (_how, message) => {
+    rec.routers.add(PARENT)
+    // Its task would let it through: the session's own profile says it first.
+    rec.scope.set(`${TASK}-parent`, { sharing: 'shared' })
+    await untouchedForkOf({})
+    const err = await refusal(message)
+    expect(err).toBeInstanceOf(CopyRefusedError)
+    expect(err).toMatchObject({ status: 409, code: 'area_scoped' })
+  })
+
+  it.each(HOW)('nor the conversation of a router\'s task, by %s', async (_how, message) => {
+    rec.scope.set(`${TASK}-parent`, { sharing: 'scoped' })
+    await untouchedForkOf({})
+    expect(await refusal(message)).toMatchObject({ status: 409, code: 'area_scoped' })
+  })
+
+  it.each(HOW)('a parent whose task this server cannot read is not copied either, and the refusal says to try again, by %s', async (_how, message) => {
+    // No such task in this store: the read answers that it could not tell.
+    await untouchedForkOf({})
+    const err = await refusal(message)
+    expect(err).toBeInstanceOf(CopyRefusedError)
+    expect(err).toMatchObject({ status: 409, code: 'scope_unreadable' })
+    expect((err as Error).message).toMatch(/could not be read here\. Try again in a moment\.$/)
+  })
+
+  it.each(HOW)('an ordinary task\'s conversation is copied as before, by %s', async (_how, message) => {
+    rec.scope.set(`${TASK}-parent`, { sharing: 'shared' })
+    await untouchedForkOf({})
+    const args = await startWithMessage(message)
+    expect(after(args, '--resume')).toBe(PARENT)
+    expect(args).toContain('--fork-session')
+    expect(after(args, '--session-id')).toBe(OWN)
+  })
+
+  it('with a delivery behind it, the refusal is told to the delivery, and the session is left stopped with the cause', async () => {
+    rec.scope.set(`${TASK}-parent`, { sharing: 'scoped' })
+    await untouchedForkOf({})
+    const s = new ClaudeCodeSession(TASK, 'proj')
+    const settled = new Promise<{ ok: boolean; err?: Error }>((resolve) => {
+      s.send('a message to it', '/work', OWN, undefined, 'claude-opus-4-8', undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        (ok, err) => resolve({ ok, err }))
+    })
+    const { ok, err } = await settled
+    expect(ok).toBe(false)
+    expect(err).toBeInstanceOf(CopyRefusedError)
+    expect(rec.starts).toEqual([])
+    // Not the "running" its spawn claimed, and the row says why the message was not delivered.
+    expect(s.processStatus).toBe('stopped')
+    await vi.waitFor(async () => {
+      expect(await getSessionByClaudeId(OWN)).toMatchObject({ process_status: 'stopped', status_reason: 'message_not_delivered' })
+    })
+  })
+
+  it('the parent it walks to is the one checked: a router two forks up is not copied', async () => {
+    rec.routers.add(ROOT)
+    await createSessionRecord(ROOT, `${TASK}-root`, 'proj', '/work', {})
+    await createSessionRecord(PARENT, `${TASK}-parent`, 'proj', '/work', { forkedFromSessionId: ROOT })
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT })
+    rec.written.add(ROOT)
+    expect(await refusal('a message to it')).toMatchObject({ status: 409, code: 'area_scoped' })
+  })
+})
+
 describe('forkAgainFrom / forkAgainArgs', () => {
   const found = (have: string[]) => async (sid: string) => have.includes(sid)
   it('keeps a rewind\'s cut, and never walks past a rewind\'s own parent', async () => {
@@ -141,11 +255,11 @@ describe('forkAgainFrom / forkAgainArgs', () => {
 
 describe('a move\'s fork on the session-server path', () => {
   it('is refused (the session server starts a fresh session, which would lose the conversation), not started fresh', async () => {
-    const s = new SessionRunner() as unknown as { sdkClient: unknown; assertStartRouting(d: Record<string, unknown>): Promise<void> }
+    const s = new SessionRunner() as unknown as { sdkClient: unknown; assertStartRouting(d: Record<string, unknown>): Promise<unknown> }
     s.sdkClient = { connected: true }
     await expect(s.assertStartRouting({ forkedFromSessionId: PARENT_ID, attributionSource: 'engine-switch' })).rejects.toThrow(/cannot fork/)
-    // Without the session server the move's fork goes through the CLI.
+    // Without the session server the move's fork goes through the CLI (no row of the parent here: nothing was read of it).
     s.sdkClient = null
-    await expect(s.assertStartRouting({ forkedFromSessionId: PARENT_ID, attributionSource: 'engine-switch' })).resolves.toBeUndefined()
+    await expect(s.assertStartRouting({ forkedFromSessionId: PARENT_ID, attributionSource: 'engine-switch' })).resolves.toEqual({})
   })
 })

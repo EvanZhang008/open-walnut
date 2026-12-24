@@ -38,6 +38,7 @@ import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
+import { turnEvidenceAt } from '../core/sessions/turn-evidence.js'
 import { endedByPerson, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
@@ -188,7 +189,7 @@ import { CRON_JOB_LIFETIME_MS, cronEndOf, cronJobFactsOf, cronJobUntil, cronOneS
 import { resumesEndedCall } from './bg-task-resume.js'
 import { outlivingOf, type OutlivingSource } from '../core/sessions/outliving-work.js'
 import { getSnapshotStatusMode, isSnapshotCovered, noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
-import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, classifyDeliveryFailure, EngineSignInRequiredError, isDaemonCommandOutcomeUnknown, isHostLinkFailure, isPermanentDeliveryFailure, isSlowHostFailure, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
+import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, CopyRefusedError, classifyDeliveryFailure, EngineSignInRequiredError, isDaemonCommandOutcomeUnknown, isHostLinkFailure, isPermanentDeliveryFailure, isSlowHostFailure, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
@@ -4189,6 +4190,8 @@ export class ClaudeCodeSession {
             parentOf: async (sid) => (await refusedRecord(sid).catch(() => null))?.forkedFromSessionId,
           })
           if (again) {
+            // The copy made later is still a copy: it passes the check a fork's start passes, or nothing is spawned.
+            await assertCopySource(again.parent, { taskId: this.taskId, copy: resumeSessionId })
             forkAgainArgs(args, resumeSessionId!, again)
             // A fork's first line is not a line a plain resend could repeat (as at a fork's own start).
             this._spawnFirstLine = null
@@ -4242,8 +4245,11 @@ export class ClaudeCodeSession {
               parentOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.forkedFromSessionId,
             })
             const fresh = !again && marked
-            if (again) forkAgainArgs(args, resumeSessionId!, again)
-            else if (fresh) freshStartArgs(args, resumeSessionId!)
+            if (again) {
+              // As with a message above: a copy only where a fork's start would be let through (assertCopySource).
+              await assertCopySource(again.parent, { taskId: this.taskId, copy: resumeSessionId })
+              forkAgainArgs(args, resumeSessionId!, again)
+            } else if (fresh) freshStartArgs(args, resumeSessionId!)
             if (again || fresh) {
               if (marked) this._clearStartRefusedAtInit = true
               resumeNow = false
@@ -4540,7 +4546,10 @@ export class ClaudeCodeSession {
       // Claude Code cannot run on the host yet (not installed): nothing was spawned, and
       // nothing restart recovery could fix. The user's install step is the way on.
       const runtimeMissing = err instanceof ClaudeRuntimeMissingError
-      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !folderGone && !runtimeMissing)
+      // A copy that may not be made (assertCopySource: an untouched fork forked again): a rule's
+      // answer before anything was spawned, never a fault and nothing a recovery could send again.
+      const copyRefused = err instanceof CopyRefusedError
+      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !folderGone && !runtimeMissing && !copyRefused)
       // A fresh start that never reached its host ran no CLI, so no conversation exists under its
       // id: the mark makes its next delivery start it under the same id, wherever that delivery
       // runs (here, or on the host a resume is handed to, which reads this row and may not be able
@@ -4567,7 +4576,7 @@ export class ClaudeCodeSession {
       }
       // A missing Claude Code is a setup step, not a Walnut fault: the session's own row and
       // the setup banner say it (no "Couldn't start a session" card on top).
-      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing
+      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused
       log.session[quiet ? 'warn' : 'error']('transport start failed', {
         taskId: this.taskId, host: host ?? 'local', cwd, isRemote: !!sshTarget,
         error: err instanceof Error ? err.message : String(err),
@@ -4656,10 +4665,11 @@ export class ClaudeCodeSession {
           } else {
             bus.emit(EventNames.SESSION_ERROR, startError, ['main-ai', 'session-runner'], { source: 'session-runner' })
           }
-        } else if ((err instanceof SessionHeldElsewhereError || folderGone) && this._transport === transport) {
+        } else if ((err instanceof SessionHeldElsewhereError || folderGone || copyRefused) && this._transport === transport) {
           // The host refused the spawn: another process runs this session there, or
           // its folder is gone (the panel then offers to continue in a new folder,
-          // core/sessions/folder-gone.ts). Nothing started, so the session is stopped
+          // core/sessions/folder-gone.ts); or the copy it would make is refused
+          // (assertCopySource). Nothing started, so the session is stopped
           // again (not the 'running' this spawn claimed, which a later sweep reads as a
           // death) and the task waits on the user, with the cause. settleResumeFailure
           // parked the batch.
@@ -14023,6 +14033,34 @@ async function taskMayBeInArea(taskId: string | undefined): Promise<boolean> {
 /** A runner's drains nobody awaits (SessionRunner.armedDrains), every runner's (lib/kept-work.ts). */
 const runnerWork = keptWork('sessionRunner')
 
+/**
+ * The session runner's door of the copy rule (core/sessions/copy-scope.ts): may the conversation of
+ * `sourceSid` be copied into another session? Asked for a fork's start, and again for an untouched
+ * fork forked again from its parent (untouched-fork.ts): that is the same copy made later, by a
+ * send or a Restart, and went unasked (2026-12-23: a copy this check refused was made by the next
+ * message to it). `leaderRead`: what the leader that handed this server the start read itself
+ * (its start bundle); a copy made later has no such word, and a host asks its leader then.
+ * Answers the source's row, and `read: 'shared'` when this server read that itself: only that
+ * goes on with a start it hands to a host.
+ */
+async function assertCopySource(sourceSid: string, o: { leaderRead?: 'shared'; taskId?: string; copy?: string } = {}): Promise<{ source: SessionRecord | null; read?: 'shared' }> {
+  const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+  const source = (await getSessionByClaudeId(sourceSid)) ?? null
+  const said = { taskId: o.taskId, ...(o.copy ? { copy: o.copy } : {}), forkedFromSessionId: sourceSid, sourceTaskId: source?.taskId }
+  const scope = await (await import('../core/sessions/copy-scope.js')).copyScopeOf(source, { leaderSaid: o.leaderRead, copy: o.copy })
+  if (scope.scope === 'scoped') {
+    log.session.warn('copy refused: the source is a router\'s conversation', said)
+    throw new CopyRefusedError('scoped')
+  }
+  if (scope.scope === 'unreadable') {
+    log.session.warn('copy refused: the scope of the source\'s task could not be read here', { ...said, why: scope.why.slice(0, 300) })
+    throw new CopyRefusedError('unreadable')
+  }
+  if (scope.read === 'handed') log.session.info('copy: the scope of the source\'s task could not be read here; the leader that handed the start read it as shared', said)
+  if (scope.read === 'asked') log.session.info('copy: the scope of the source\'s task could not be read here; the leader, asked, read it as shared', said)
+  return { source, ...(scope.read === 'here' ? { read: 'shared' as const } : {}) }
+}
+
 export class SessionRunner {
   private sessions = new Map<string, ClaudeCodeSession>()
   /** Restarts old-build Walnut MCP servers of idle processes (core/sessions/stale-build-sweep.ts). */
@@ -14653,8 +14691,9 @@ export class SessionRunner {
           // Text no emitter attributed is framed as Walnut's before any engine reads it (sessions/send-frame.ts).
           const startData = frameStartData(eventData<'session:start'>(event), event.source)
           log.session.info('session start requested', { taskId: startData.taskId, host: startData.host, cwd: startData.cwd, mode: startData.mode, engine: startData.engine })
+          let routed: { sourceScope?: 'shared' }
           try {
-            await this.assertStartRouting(startData)
+            routed = await this.assertStartRouting(startData)
             assertDemoAdmission() // a stopping Demo starts no session (core/sessions/demo-admission.ts)
           } catch (err) {
             // A throw here ends in the bus's log; a transfer waiting for this
@@ -14675,7 +14714,7 @@ export class SessionRunner {
             const { withStartLine } = await import('../core/sessions/delivery-ledger.js')
             const started = withStartLine(await prepareStartHints(startData), startData, event.source, !startGoesToHost(startData.host) && isAcpEngine(startData.engine))
             if (startGoesToHost(started.data.host)) {
-              await startOnJudgingHost(started.data, (sid, confirmed) => started.commit(sid, confirmed), event.source, (err) => this.failUnspawnedStart(startData, err))
+              await startOnJudgingHost(started.data, (sid, confirmed) => started.commit(sid, confirmed), event.source, (err) => this.failUnspawnedStart(startData, err), routed)
             } else if (isAcpEngine(startData.engine)) {
               log.session.info('session routing', { taskId: startData.taskId, type: 'acp' })
               void started.commit((await this.handleAcpStart(started.data)).claudeSessionId)
@@ -15712,10 +15751,12 @@ export class SessionRunner {
     attributionSource?: string
     /** The uuid the first message's user line goes out under (task-start.ts firstLineUuid). */
     firstLineUuid?: string
-  }, framedBy?: string): Promise<{ claudeSessionId: string; title: string }> {
+  }, framedBy?: string,
+  /** What the leader that handed this server the start read of it (its start bundle, session-channel/host-routes.ts): see assertCopySource. */
+  handed: { sourceScope?: 'shared' } = {}): Promise<{ claudeSessionId: string; title: string }> {
     // Text no caller attributed is framed as Walnut's before any engine reads it (sessions/send-frame.ts).
     data = frameStartData(data, framedBy)
-    await this.assertStartRouting(data)
+    const routed = await this.assertStartRouting(data, handed)
     // A new conversation's first message carries the hints due at its start (hints/hint-send.ts).
     const { prepareStartHints } = await sessionPort().messages.loadHintSend()
     // Its first line in the delivery ledger once the start has its id (sessions/delivery-ledger.ts).
@@ -15723,7 +15764,7 @@ export class SessionRunner {
     const started = withStartLine(await prepareStartHints(data), data, framedBy, !startGoesToHost(data.host) && isAcpEngine(data.engine))
     data = started.data
     assertDemoAdmission() // a stopping Demo starts no session (core/sessions/demo-admission.ts)
-    if (startGoesToHost(data.host)) return startOnJudgingHost(data, (sid, confirmed) => started.commit(sid, confirmed), framedBy, (err) => this.failUnspawnedStart(data, err))
+    if (startGoesToHost(data.host)) return startOnJudgingHost(data, (sid, confirmed) => started.commit(sid, confirmed), framedBy, (err) => this.failUnspawnedStart(data, err), routed)
     if (isAcpEngine(data.engine)) {
       const r = await this.handleAcpStart(data)
       void started.commit(r.claudeSessionId)
@@ -15797,7 +15838,7 @@ export class SessionRunner {
     resumeFile?: string
     transferAttemptId?: string
     attributionSource?: string
-  }): Promise<void> {
+  }, handed: { sourceScope?: 'shared' } = {}): Promise<{ sourceScope?: 'shared' }> {
     // A revoked host takes no new session on any path, its service's or the leader's own (revoked-hosts.ts).
     assertHostNotRevoked(data.host, 'The session was not started')
     if (data.profile?.areaRole === 'router' && !data.taskId) throw new Error('An area session must name its task')
@@ -15831,7 +15872,7 @@ export class SessionRunner {
         }
       }
     }
-    if (!data.forkedFromSessionId) return
+    if (!data.forkedFromSessionId) return {}
     if (isAcpEngine(data.engine)) {
       throw new AcpForkUnsupportedError(data.forkedFromSessionId, resolveEngine(data.engine))
     }
@@ -15845,13 +15886,10 @@ export class SessionRunner {
     if (data.attributionSource === 'engine-switch' && this.sdkClient?.connected) {
       throw new Error('A move continues the conversation through the Claude Code CLI, and this server starts sessions through the session server, which cannot fork')
     }
-    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
-    const source = await getSessionByClaudeId(data.forkedFromSessionId)
-    if (source?.profile?.areaId || (source?.taskId
-      && !await (await import('../core/router/context-sharing.js')).mayShareTaskContext(source.taskId, undefined))) {
-      throw new Error('A scoped conversation cannot be copied into another task')
-    }
+    const { source, read } = await assertCopySource(data.forkedFromSessionId, { leaderRead: handed.sourceScope, taskId: data.taskId })
     if (source) assertSessionForkSupported(source)
+    // What this server read itself goes with a start it hands to a host (host-judged-runner.ts startOnJudgingHost).
+    return read ? { sourceScope: read } : {}
   }
 
   /**
@@ -18945,6 +18983,15 @@ export class SessionRunner {
     opts: { by: 'user' | 'system'; prompt?: string; quietCheck?: (target: ClaudeCodeSession) => Promise<boolean>; stillWanted?: () => boolean; launched?: (prompt: string | undefined) => void }): Promise<void> {
     const by = opts.by
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    // A fork that never took a turn may be forked again from its parent by the respawn below, and
+    // that copy passes the copy check (assertCopySource). Asked here, ahead of the last looks: a
+    // host may wait on its leader for the answer, and nothing waits between those looks and the
+    // stop. Refused here, a CLI that waits for its first message is left running. The respawn asks
+    // again for the ancestor it really copies from; refused there, the session is stopped and its
+    // next message tries again. A row older than firstTurnAt shows its turn by its other facts.
+    if (record.forkedFromSessionId && !record.firstTurnAt && !turnEvidenceAt(record)) {
+      await assertCopySource(record.forkedFromSessionId, { taskId: record.taskId, copy: sessionId })
+    }
     // The last look before the first destructive step: the batch of a delivery preparing now is not settled here.
     if (this.nativeDeliveryPreps.has(sessionId)) return by === 'system' ? undefined : this.refusePreparing()
     // Mid-turn guard: if the session was actively processing a turn when Restart

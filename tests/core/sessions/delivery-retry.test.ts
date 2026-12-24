@@ -107,11 +107,14 @@ describe('a park a retry can fix goes back in line by itself, for good', () => {
     }
   });
 
-  it('a session held elsewhere, a paused budget, unread history, a loop-park and a cancel or teardown that was no Stop are tried again', async () => {
+  it('a session held elsewhere, a paused budget, unread history, a copy whose scope could not be read yet, a loop-park and a cancel or teardown that was no Stop are tried again', async () => {
     const causes: Array<Parameters<typeof parkMessages>[1]> = [
       { reason: 'held by another process', code: 'session_live' },
       { reason: 'Not sent: the session budget is paused. Raise or remove the limit, then retry.', code: 'budget_paused' },
       { reason: 'history could not be read', code: 'history_unavailable' },
+      // A host's copy of the source's task follows it by seconds: the next try reads it (a router's
+      // conversation, 'area_scoped', is refused the same on every try and waits for a person).
+      { reason: 'This conversation was not copied: whether its task shares its conversations could not be read here. Try again in a moment.', code: 'scope_unreadable' },
       'Walnut stopped sending this message: it tried 8 times in 30 seconds and every try ended at once. Retry sends it again.',
       CANCELLED_UNRUN_REASON,
       'The session ended before Claude Code ran this message',

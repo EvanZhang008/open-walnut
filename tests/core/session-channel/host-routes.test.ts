@@ -31,7 +31,7 @@ let channel: HostChannel
 let bundles: StartBundles
 const emitted: Array<{ name: string; data: unknown; source: string }> = []
 const runnerCalls: string[] = []
-let seenAtStart: { bundle: StartBundle | null; data: Record<string, unknown>; hand?: string } | null = null
+let seenAtStart: { bundle: StartBundle | null; data: Record<string, unknown>; hand?: string; handed?: { sourceScope?: 'shared' } } | null = null
 let undone = 0
 const dropped: string[][] = []
 const terminated: Array<{ sid: string; opts: unknown }> = []
@@ -56,8 +56,8 @@ const session = {
 }
 const acp = { setModel: async (m: string) => { runnerCalls.push(`acp:${m}`); return { ok: true } } }
 const runner: HostRunnerLike & Record<string, unknown> = {
-  startSession: async (data) => {
-    seenAtStart = { bundle: bundles.get(data.taskId), data, hand: bundles.handFor(data.taskId) }
+  startSession: async (data, _framedBy, handed) => {
+    seenAtStart = { bundle: bundles.get(data.taskId), data, hand: bundles.handFor(data.taskId), handed }
     if (data.message === 'fail') throw Object.assign(new Error('no claude here'), { why: 'cli_missing' })
     if (data.message === 'up-then-throw') throw new Error('a step after the spawn failed')
     return { claudeSessionId: 'sid-started-1', title: 'Started' }
@@ -280,6 +280,19 @@ describe('start, send, interrupt', () => {
     expect(fs.readFileSync(spill.localPath, 'utf8')).toBe('L'.repeat(5000))
     expect(fs.statSync(spill.localPath).mode & 0o777).toBe(0o600)
     expect(bundles.get('task-1')).toBeNull()
+  })
+
+  it('what the leader read of a copied session\'s scope reaches the runner from the start\'s bundle, never from its data', async () => {
+    // The runner takes it only where this host's copies cannot say (claude-code-session.ts assertCopySource).
+    await post('/host-api/sessions/start', { taskId: 'task-j', message: 'hi', forkedFromSessionId: 'sid-source', startBundle: { hintsApplied: true, sourceScope: 'shared' } })
+    expect(seenAtStart!.handed).toEqual({ sourceScope: 'shared' })
+    expect(seenAtStart!.data.sourceScope).toBeUndefined()
+    // No word in the bundle (a leader that read nothing, or one from before the field): none is made up here.
+    await post('/host-api/sessions/start', { taskId: 'task-k', message: 'hi', forkedFromSessionId: 'sid-source', startBundle: { hintsApplied: true } })
+    expect(seenAtStart!.handed).toEqual({})
+    // Nor from a word placed in the start's own data, or one that is not the leader's `shared`.
+    await post('/host-api/sessions/start', { taskId: 'task-l', message: 'hi', forkedFromSessionId: 'sid-source', sourceScope: 'shared', startBundle: { hintsApplied: true, sourceScope: 'anything' } })
+    expect(seenAtStart!.handed).toEqual({})
   })
 
   it('a start\'s hand is kept for its born row to echo while it runs, never passed to the runner; a malformed one is dropped (S2)', async () => {

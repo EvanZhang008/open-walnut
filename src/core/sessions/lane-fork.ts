@@ -20,9 +20,9 @@
 import { keepStoreWork } from '../../lib/kept-work.js';
 import crypto from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
-import { getSessionByLane, createSessionRecord } from '../session-tracker.js';
+import { getSessionByClaudeId, getSessionByLane, createSessionRecord } from '../session-tracker.js';
 import { createConversation, listConversations } from '../conversations.js';
-import { SessionControlError } from './session-controls.js';
+import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { log } from '../../logging/index.js';
 import type { ConversationMeta } from '../types.js';
 
@@ -71,6 +71,9 @@ export async function forkLaneConversation(
     if (err instanceof SessionControlError) throw err;
     /* title/guard read failed — cosmetic; never block the fork on it */
   }
+  // A copy the session runner would refuse is refused here, before a conversation, a task or a row
+  // is made for it (copy-scope.ts).
+  await assertMayCopy(resumeFromId === source.claudeSessionId ? source : (await getSessionByClaudeId(resumeFromId)) ?? source);
   // Strip a previous fork decoration so titles don't compound without bound
   // ("Fork of Fork of Fork of …" — same rule task forks apply).
   const { forkTitleOf } = await import('../fork-base-title.js');

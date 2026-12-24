@@ -77,6 +77,13 @@ export interface StartBundle {
   profile?: SessionProfile
   /** The leader already ran prepareStartHints on the message: the host adds none. */
   hintsApplied?: boolean
+  /**
+   * A start that copies a session: what the leader read of that session's task, when it read
+   * `shared` (the tasks and the areas are the leader's stores). The host takes it only where its
+   * own copy of that task cannot say (a copy follows a task's creation by seconds); a host that
+   * reads `scoped` itself still refuses. Left out, the host goes by its own copies alone.
+   */
+  sourceScope?: 'shared'
 }
 
 /**

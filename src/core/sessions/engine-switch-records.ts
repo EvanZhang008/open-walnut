@@ -127,9 +127,11 @@ export async function carryForMove(o: {
   const { normalizeHost } = await import('../transfer/planner.js');
   // The second tier, decided at this run (the target's CLI may have changed since the move was asked for).
   let resume = await resumeTranscriptOn(o.host);
-  // A scoped conversation is never forked (the runner refuses it: assertStartRouting), so it goes as text.
-  if (resume.ok && (o.old.profile?.areaId || (o.old.taskId && !await (await import('../router/context-sharing.js')).mayShareTaskContext(o.old.taskId, undefined).catch(() => false)))) {
-    resume = { ok: false, why: 'a scoped conversation is not forked' };
+  // A conversation that may not be copied is never forked (the runner refuses it: copy-scope.ts), so it goes as text.
+  if (resume.ok) {
+    const { copyScopeOf } = await import('./copy-scope.js');
+    const scope = await copyScopeOf(o.old).catch((): { scope: 'unreadable' } => ({ scope: 'unreadable' }));
+    if (scope.scope !== 'shared') resume = { ok: false, why: scope.scope === 'scoped' ? 'a scoped conversation is not forked' : 'whether the conversation may be forked could not be read' };
   }
   if (!resume.ok) log.session.info('task move: the conversation goes as text (first tier)', { sessionId: o.old.claudeSessionId, switchId: o.state.id, why: resume.why });
   return carryEngineRecords({

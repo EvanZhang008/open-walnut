@@ -12,8 +12,9 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BudgetCheckingError, BudgetPausedError, classifyDeliveryFailure, heldByAnotherProcess, holderKindOf, holderPidOf, isPermanentDeliveryFailure, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SessionHeldElsewhereError } from '../../src/providers/delivery-failure.js';
+import { BudgetCheckingError, BudgetPausedError, CopyRefusedError, classifyDeliveryFailure, heldByAnotherProcess, holderKindOf, holderPidOf, isPermanentDeliveryFailure, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SessionHeldElsewhereError } from '../../src/providers/delivery-failure.js';
 import { isHeldElsewhereReason } from '../../src/core/sessions/undelivered-requests.js';
+import { codedRefusalOf } from '../../src/lib/coded-refusal.js';
 import { CwdMissingError } from '../../src/providers/cwd-check.js';
 import { SessionStopSupersededError } from '../../src/core/sessions/session-stop.js';
 
@@ -54,6 +55,28 @@ describe('classifyDeliveryFailure — permanent', () => {
     const verdict = classifyDeliveryFailure(new Error('No active session found for session ID: abc-123'));
     expect(verdict.kind).toBe('permanent');
     expect(verdict.code).toBe('session_missing');
+  });
+});
+
+describe('classifyDeliveryFailure: a copy that may not be made (an untouched fork forked again)', () => {
+  it('parks it by its class, a router\'s conversation and an unread scope under their own codes', () => {
+    expect(classifyDeliveryFailure(new CopyRefusedError('scoped'))).toMatchObject({ kind: 'permanent', code: 'area_scoped' });
+    expect(classifyDeliveryFailure(new CopyRefusedError('unreadable'))).toMatchObject({ kind: 'permanent', code: 'scope_unreadable' });
+  });
+  it('reads the same refusal come back as its words alone, never a message that only quotes them', () => {
+    expect(classifyDeliveryFailure(new Error(new CopyRefusedError('scoped').message))).toMatchObject({ kind: 'permanent', code: 'area_scoped' });
+    expect(classifyDeliveryFailure(new Error(new CopyRefusedError('unreadable').message))).toMatchObject({ kind: 'permanent', code: 'scope_unreadable' });
+    expect(classifyDeliveryFailure(new Error(`ssh: connection refused while saying "${new CopyRefusedError('scoped').message}"`)).kind).toBe('transient');
+  });
+  it('is a refusal by rule at every door: its status, and the code the copy controls answer it under', () => {
+    expect(codedRefusalOf(new CopyRefusedError('scoped'))).toMatchObject({ status: 409, code: 'area_scoped' });
+    expect(codedRefusalOf(new CopyRefusedError('unreadable'))).toMatchObject({ status: 409, code: 'scope_unreadable' });
+    // Never the `why` a host's start route copies from an error into its answer (session-channel/host-routes.ts).
+    expect('why' in new CopyRefusedError('scoped')).toBe(false);
+  });
+  it('the sentence a person reads says what to do, with no code in it', () => {
+    expect(new CopyRefusedError('unreadable').message).toMatch(/could not be read here\. Try again in a moment\.$/);
+    expect(new CopyRefusedError('scoped').message).toBe('A scoped conversation cannot be copied into another task');
   });
 });
 

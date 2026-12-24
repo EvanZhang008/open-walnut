@@ -58,6 +58,8 @@ const patches: Array<{ sessionId: string; patch: Record<string, unknown> }> = []
 const created: Array<Record<string, unknown>> = [];
 vi.mock('../../src/core/session-tracker.js', () => ({
   getSessionByClaudeId: vi.fn(async (sessionId: string) => records.get(sessionId)),
+  // Read by the scope check of a rewind into a copy (router/context-sharing.ts).
+  getSessionsForTask: vi.fn(async (taskId: string) => [...records.values()].filter((r) => r.taskId === taskId)),
   createSessionRecord: vi.fn(async (
     sessionId: string, taskId: string, project: string, cwd: string, extra: Record<string, unknown>,
   ) => { created.push({ sessionId, taskId, project, cwd, ...extra }); }),
@@ -709,6 +711,37 @@ describe('fork mode rewinds to the same point as in-place', () => {
       expect(started[0]).toMatchObject({ forkedFromSessionId: sid, resumeSessionAtMessageUuid: A1, rewoundAtRowId: 'msg_answer_one' });
     } finally {
       bus.unsubscribe('rewind-start-probe');
+    }
+  });
+
+  it('a copy that may not be made is refused before anything is touched: a router\'s conversation, and a scope that cannot be read', async () => {
+    // The session runner refuses such a copy at its start (claude-code-session.ts assertCopySource).
+    // Refused only there, the source was already stopped and the copy's row seeded as a fork of it,
+    // and the next message to that row made the copy after all (2026-12-23).
+    const started: Array<Record<string, unknown>> = [];
+    bus.subscribe('rewind-refused-probe', (event) => { if (event.name === EventNames.SESSION_START) started.push(event.data as Record<string, unknown>); }, { global: true });
+    const terminate = vi.spyOn(await import('../../src/core/sessions/session-lifecycle.js'), 'terminateSession');
+    try {
+      const { task: plain } = await addTask({ title: 'Plain task', project: 'Demo' });
+      const cases: Array<{ sid: string; record: Record<string, unknown>; code: string }> = [
+        { sid: 'rw-fork-router', record: { taskId: plain.id, profile: { areaId: 'area-1', areaRole: 'router' } }, code: 'area_scoped' },
+        { sid: 'rw-fork-unreadable', record: { taskId: 'no-such-task' }, code: 'scope_unreadable' },
+      ];
+      for (const c of cases) {
+        records.set(c.sid, { sessionId: c.sid, cwd: CWD, engine: 'claude', title: 'Refused', ...c.record });
+        historyMessages = [{ msgId: U1, role: 'user', text: 'first' }, { msgId: U2, role: 'user', text: 'second' }];
+        await writeTranscript(c.sid, [U1, U2]);
+        await expect(rewindSessionToMessage(c.sid, { messageUuid: U2, mode: 'fork', keepSource: true, restoreFiles: true }))
+          .rejects.toMatchObject({ statusCode: 409, extra: { code: c.code } });
+      }
+      // No file restored, no CLI stopped, no task or row made for the copy, no start sent, the source not archived.
+      expect(sessionRunner.getOrAttachLiveSession).not.toHaveBeenCalled();
+      expect(terminate).not.toHaveBeenCalled();
+      expect(created).toEqual([]);
+      expect(started).toEqual([]);
+      expect(lifecyclePatches).toEqual([]);
+    } finally {
+      bus.unsubscribe('rewind-refused-probe');
     }
   });
 

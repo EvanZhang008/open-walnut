@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
 import { getSessionByClaudeId, createSessionRecord, updateSessionRecord } from '../session-tracker.js';
 import { engineCaps } from '../agents/engine-registry.js';
-import { SessionControlError } from './session-controls.js';
+import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { log } from '../../logging/index.js';
 import type { SessionEffort, SessionOutputMode, SessionRecord } from '../types.js';
 import { attributedUnlessAutomated } from './send-frame.js';
@@ -156,6 +156,8 @@ export async function forkSideThreadSession(
     // resumed; by induction that one has a transcript.
     resumeFrom = parent.forkedFromSessionId;
   }
+  // A copy the session runner would refuse is refused here, before a row is seeded for it (copy-scope.ts).
+  await assertMayCopy(resumeFrom === parent.claudeSessionId ? parent : (await getSessionByClaudeId(resumeFrom)) ?? parent);
 
   const title = (opts?.title ?? `Side: ${parent.title ?? parentSid.slice(0, 8)}`).slice(0, 60);
   const sessionId = crypto.randomUUID();

@@ -118,6 +118,8 @@ import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-cod
 import { routerAreaProfile } from '../../src/core/router/session-policy.js'
 import { hostWalnutMcpServer } from '../../src/core/sessions/walnut-mcp-mount.js'
 import { WALNUT_HOME } from '../../src/constants.js'
+import { _resetServerRoleForTesting } from '../../src/core/server-role.js'
+import { setHostLeaderClient } from '../../src/replica/backend-leader-client.js'
 
 const MOCK_CLI = '/nonexistent/claude-never-run'
 const AREA_ID = 'personal'
@@ -300,7 +302,10 @@ describe('user settings env cache', () => {
 
 describe('shared direct and event launch guard', () => {
   const runner = sessionRunner as unknown as {
-    assertStartRouting(data: Record<string, unknown>): Promise<void>
+    assertStartRouting(data: Record<string, unknown>, handed?: { sourceScope?: 'shared' }): Promise<{ sourceScope?: 'shared' }>
+    restartThrough(target: unknown, record: Record<string, unknown>, sessionId: string, stopFence: null, cfg: unknown, sshTarget: undefined, modeOverride: undefined,
+      beforeSend: () => void, onSent: () => void, opts: { by: 'user' | 'system' }): Promise<void>
+    nativeDeliveryPreps: Map<string, { token: symbol; stopped: boolean }>
   };
   it('rejects a router task from the quick launcher without an isolated profile', async () => {
     h.tasks.set('t-router', { id: 't-router', source: 'local', router_area_id: AREA_ID, org_role: 'router' });
@@ -309,7 +314,7 @@ describe('shared direct and event launch guard', () => {
   });
   it('accepts the same isolated profile through the shared start gate', async () => {
     h.tasks.set('t-router', { id: 't-router', source: 'local', router_area_id: AREA_ID, org_role: 'router' });
-    await expect(runner.assertStartRouting({ taskId: 't-router', mode: 'dontAsk', profile: routerAreaProfile(AREA_ID) })).resolves.toBeUndefined();
+    await expect(runner.assertStartRouting({ taskId: 't-router', mode: 'dontAsk', profile: routerAreaProfile(AREA_ID) })).resolves.toEqual({});
   });
   it('rejects a daemon without the isolated MCP capability before creating a manager', async () => {
     h.tasks.set('t-router', { id: 't-router', source: 'local', router_area_id: AREA_ID, org_role: 'router' });
@@ -320,23 +325,128 @@ describe('shared direct and event launch guard', () => {
   it('starts work an older build marked and listed in the area as an ordinary task', async () => {
     h.tasks.set('t-legacy', { id: 't-legacy', source: 'local', router_area_id: AREA_ID });
     h.daemon.mcp = false;
-    await expect(runner.assertStartRouting({ taskId: 't-legacy', mode: 'bypassPermissions' })).resolves.toBeUndefined();
+    await expect(runner.assertStartRouting({ taskId: 't-legacy', mode: 'bypassPermissions' })).resolves.toEqual({});
   });
   it('does not require isolated MCP support for an ordinary task', async () => {
     h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
     h.daemon.mcp = false;
-    await expect(runner.assertStartRouting({ taskId: 't-plain' })).resolves.toBeUndefined();
+    await expect(runner.assertStartRouting({ taskId: 't-plain' })).resolves.toEqual({});
   });
   it('rejects a fork out of an area even when the target task is ordinary', async () => {
     h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
     h.records.set('source-area', { taskId: 't-router', profile: routerAreaProfile(AREA_ID) });
     await expect(runner.assertStartRouting({ taskId: 't-plain', forkedFromSessionId: 'source-area' })).rejects.toThrow('cannot be copied');
   });
+  it('a copy of an ordinary task\'s session passes, and the gate answers what it read of the source', async () => {
+    // The answer rides a start this server hands to a host (its bundle's sourceScope).
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.tasks.set('t-other', { id: 't-other', source: 'local' });
+    h.records.set('source-plain', { taskId: 't-other' });
+    await expect(runner.assertStartRouting({ taskId: 't-plain', forkedFromSessionId: 'source-plain' })).resolves.toEqual({ sourceScope: 'shared' });
+    // A source this server holds no row of: nothing read, no word to hand on.
+    await expect(runner.assertStartRouting({ taskId: 't-plain', forkedFromSessionId: 'source-unknown' })).resolves.toEqual({});
+    // A row that names no task (its task was deleted, which unlinks it here): read, and shared. The
+    // host's own row may still name the task, so the word goes with the start.
+    h.records.set('source-no-task', { claudeSessionId: 'source-no-task' });
+    await expect(runner.assertStartRouting({ taskId: 't-plain', forkedFromSessionId: 'source-no-task' })).resolves.toEqual({ sourceScope: 'shared' });
+  });
+  it('a copy whose source task is not in this store is refused, unless the leader that handed this host the start read it as shared', async () => {
+    // A host's copy of a task follows the task by seconds, and the leader read the scope first
+    // against its own stores. 2026-12-23: a copy made of a host's session seconds after its task
+    // was made was refused there as scoped.
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.records.set('source-new', { taskId: 't-not-here-yet' });
+    const copy = { taskId: 't-plain', forkedFromSessionId: 'source-new' };
+    // Said as what it is (not readable here, try again), never as a router's conversation.
+    await expect(runner.assertStartRouting(copy)).rejects.toThrow('could not be read here');
+    // The leader's word lets it through; this host read nothing itself, so it answers no read of its own.
+    await expect(runner.assertStartRouting(copy, { sourceScope: 'shared' })).resolves.toEqual({});
+  });
+  it('with no word in the start, a host asks its leader, and withholds the copy unless it says shared', async () => {
+    // A copy made later (an untouched fork forked again) has no start bundle, and a task kept
+    // local never reaches the host's copy: reading "not here" as a refusal held such a copy for good.
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.records.set('source-kept', { claudeSessionId: 'source-kept', taskId: 't-kept-local' });
+    const copy = { taskId: 't-plain', forkedFromSessionId: 'source-kept' };
+    process.env.WALNUT_HOST_SERVER = '1';
+    _resetServerRoleForTesting();
+    try {
+      const call = vi.fn(async () => ({ status: 200, json: { scope: 'shared' } as Record<string, unknown> }));
+      setHostLeaderClient({ call });
+      // Let through on the leader's word; this host read nothing itself, so it hands no read on.
+      await expect(runner.assertStartRouting(copy)).resolves.toEqual({});
+      expect(call).toHaveBeenCalledWith('host/copy-scope', { sessionId: 'source-kept' }, expect.any(Number));
+      setHostLeaderClient({ call: async () => ({ status: 200, json: { scope: 'scoped' } }) });
+      await expect(runner.assertStartRouting(copy)).rejects.toThrow('cannot be copied');
+      setHostLeaderClient(null);
+      await expect(runner.assertStartRouting(copy)).rejects.toThrow('could not be read here');
+    } finally {
+      delete process.env.WALNUT_HOST_SERVER;
+      _resetServerRoleForTesting();
+      setHostLeaderClient(null);
+    }
+  });
+  it('a Restart of a fork that never took a turn asks before it stops the CLI that waits for its first message', async () => {
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.tasks.set('t-router', { id: 't-router', source: 'local', router_area_id: AREA_ID, org_role: 'router' });
+    h.records.set('source-router-task', { claudeSessionId: 'source-router-task', taskId: 't-router' });
+    const restart = async (record: Record<string, unknown>) => {
+      const target = { gracefulStop: vi.fn(async () => { throw new Error('stopped: the test ends here') }) };
+      const err = await runner.restartThrough(target, record, 'copy-1', null, {}, undefined, undefined, () => {}, () => {}, { by: 'user' }).then(() => null, (e: Error) => e);
+      return { err, stops: target.gracefulStop.mock.calls.length };
+    };
+    // The respawn would fork it again from its parent, a router's task's session: refused, and nothing was stopped.
+    const untouched = await restart({ claudeSessionId: 'copy-1', taskId: 't-plain', forkedFromSessionId: 'source-router-task' });
+    expect(untouched.err?.message).toContain('cannot be copied');
+    expect(untouched.stops).toBe(0);
+    // One that took a turn holds its own conversation: its Restart copies nothing and asks nothing.
+    const turned = await restart({ claudeSessionId: 'copy-1', taskId: 't-plain', forkedFromSessionId: 'source-router-task', firstTurnAt: '2026-12-23T00:00:00Z' });
+    expect(turned.err?.message).toBe('stopped: the test ends here');
+    expect(turned.stops).toBe(1);
+    // A row older than firstTurnAt shows its turn by the facts a turn leaves: it is not asked about either.
+    const older = await restart({ claudeSessionId: 'copy-1', taskId: 't-plain', forkedFromSessionId: 'source-router-task', promptCache: { requestAt: '2026-10-01T00:00:00Z' } });
+    expect(older.err?.message).toBe('stopped: the test ends here');
+    expect(older.stops).toBe(1);
+  });
+  it('a delivery that begins preparing while the copy is asked about is left its CLI: the ask comes before the last look', async () => {
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.records.set('source-plain', { claudeSessionId: 'source-plain', taskId: 't-plain' });
+    const { getTask } = await import('../../src/core/task-manager.js');
+    let asked!: () => void;
+    const asking = new Promise<void>((resolve) => { asked = resolve; });
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    // The read of the source's task is the wait a host spends on its leader.
+    vi.mocked(getTask).mockImplementationOnce(async (id) => { asked(); await answered; return h.tasks.get(String(id)) as never; });
+    const target = { gracefulStop: vi.fn(async () => undefined) };
+    const going = runner.restartThrough(target, { claudeSessionId: 'copy-1', taskId: 't-plain', forkedFromSessionId: 'source-plain' },
+      'copy-1', null, {}, undefined, undefined, () => {}, () => {}, { by: 'system' });
+    try {
+      await asking;
+      runner.nativeDeliveryPreps.set('copy-1', { token: Symbol('prep'), stopped: false });
+      answer();
+      await expect(going).resolves.toBeUndefined();
+      expect(target.gracefulStop).not.toHaveBeenCalled();
+    } finally {
+      answer();
+      runner.nativeDeliveryPreps.delete('copy-1');
+    }
+  });
+  it('a scope this host can read refuses the copy, whatever the leader that handed it the start said', async () => {
+    h.tasks.set('t-plain', { id: 't-plain', source: 'local' });
+    h.tasks.set('t-router', { id: 't-router', source: 'local', router_area_id: AREA_ID, org_role: 'router' });
+    // By the source's own row, and by its task with a row that names no area.
+    h.records.set('source-area', { taskId: 't-router', profile: routerAreaProfile(AREA_ID) });
+    h.records.set('source-router-task', { taskId: 't-router' });
+    for (const forkedFromSessionId of ['source-area', 'source-router-task']) {
+      await expect(runner.assertStartRouting({ taskId: 't-plain', forkedFromSessionId }, { sourceScope: 'shared' })).rejects.toThrow('cannot be copied');
+    }
+  });
   it('the direct and event start sites both use the shared gate before hints or engine selection', () => {
     const source = readFileSync(path.resolve(import.meta.dirname, '../../src/providers/claude-code-session.ts'), 'utf8');
     const event = source.slice(source.indexOf('case EventNames.SESSION_START:'), source.indexOf('case EventNames.SESSION_SEND:'));
     expect(event.indexOf('await this.assertStartRouting(startData)')).toBeLessThan(event.indexOf('await prepareStartHints(startData)'));
-    expect(source).toContain('await this.assertStartRouting(data)');
+    expect(source).toContain('const routed = await this.assertStartRouting(data, handed)');
   });
 });
 

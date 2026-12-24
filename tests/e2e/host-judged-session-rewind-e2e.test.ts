@@ -20,6 +20,13 @@
  *                 inherited history ends at: `rewoundAtMessageUuid`, `rewoundAtRowId`, host fields
  *                 too); its history ends before the ask, before its first turn (read from its
  *                 source, cut at that row) and after it; the source keeps its own
+ *   R6 a copy of  a copy made of a copy that ran turns of its own: before its first turn and after, its
+ *      a copy     history is what both rewinds kept, each row once (sessions/fork-prefix.ts inheritedRows)
+ *   R7 a kept     a copy of a session whose task the Mac keeps local (the host's copy never holds it,
+ *      task       so the host cannot read whether its conversation may be copied): the copy's start
+ *                 goes on the Mac's word; its CLI is ended before its first line, and its first
+ *                 message forks it again from its source, for which the host asks the Mac over its
+ *                 link (sessions/copy-scope.ts). 2026-12-23: with nobody to ask, that message waited for good
  *   R5 local      the same in-place rewind on a session of the Mac's own machine (the Mac runs and
  *                 judges it): the same history, step by step, as R1 and R2 read
  *   R4 legacy     the same in-place rewind on a session the Mac runs on the host's daemon (the switch
@@ -42,6 +49,9 @@ const RUN = !!BUN && process.platform !== 'win32'
 const LEFT_OUT = 'session write left out fields another server owns'
 /** The fields of the row a rewind writes: each the host's on a session it judges (sessions/session-row-owner.ts). */
 const REWIND_FIELDS = /inPlaceRewinds|pendingResumeSessionAt|rewoundAtMessageUuid/
+
+/** The task the Mac keeps local (R7): the host's copy never holds it. */
+const KEPT_TITLE = 'Kept copy words'
 
 interface Row { role: string; text?: string; msgId?: string }
 
@@ -85,11 +95,14 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
   }
   const lineOf = (s: string, uuid: string) => transcript(s).find((l) => l.uuid === uuid)
 
-  /** A session answered once: on the host (the default), or on the Mac's own machine. */
-  async function startSession(title: string, word: string, where: 'host' | 'mac' = 'host'): Promise<{ taskId: string; sid: string }> {
-    const t = await h.c.mac('POST', '/api/tasks', { title, project: 'Acme' })
-    expect(t.status, JSON.stringify(t.json)).toBe(201)
-    const taskId = t.json.task.id as string
+  /** A session answered once: on the host (the default), or on the Mac's own machine; of a new task, or of `ofTask`. */
+  async function startSession(title: string, word: string, where: 'host' | 'mac' = 'host', ofTask?: string): Promise<{ taskId: string; sid: string }> {
+    let taskId = ofTask ?? ''
+    if (!taskId) {
+      const t = await h.c.mac('POST', '/api/tasks', { title, project: 'Acme' })
+      expect(t.status, JSON.stringify(t.json)).toBe(201)
+      taskId = t.json.task.id as string
+    }
     const st = await h.c.mac('POST', `/api/v1/tasks/${taskId}/start`, { ...(where === 'host' ? { host: HOST_KEY, cwd: hostCwd } : {}), mode: 'bypass', message: `ROUND ${word}` })
     expect(st.status, JSON.stringify(st.json)).toBe(202)
     const sid = st.json.sessionId as string
@@ -143,7 +156,21 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
   /** What both servers logged of `sids` (a failed wait's own evidence: the tails `steps.fail` shows are other sessions' by then). */
   const about = (...sids: string[]): string => {
     const of = (text: string) => text.split('\n').filter((l) => sids.some((s) => l.includes(s))).slice(-70).map((l) => l.slice(0, 700)).join('\n')
-    return `--- the Mac, of ${sids.join(', ')} ---\n${of(h.macLogSince(logMark))}\n--- the host ---\n${of(h.c.logs({ whole: true }).replica)}`
+    return `--- the Mac, of ${sids.join(', ')} ---\n${of(h.macLogSince(logMark))}\n--- the host ---\n${of(`${hostServerLog()}\n${hostServiceLog()}`)}`
+  }
+  /** What the runtime in the host's service wrote (its CLI processes): its files are under the cluster's `hd`. */
+  const hostServiceLog = (): string => {
+    try {
+      const dir = path.join(h.c.base, 'hd')
+      return fs.readdirSync(dir).filter((n) => /^daemon-.*\.log$/.test(n)).map((n) => fs.readFileSync(path.join(dir, n), 'utf8')).join('\n')
+    } catch { return '' }
+  }
+  /** The host server's own log (its run dir, JSON lines), whole: what it decided of a session, a copy's start included. */
+  const hostServerLog = (): string => {
+    try {
+      const run = path.join(path.dirname(h.c.replicaData), 'run')
+      return fs.readdirSync(run).filter((n) => /^open-walnut-.*\.log$/.test(n)).sort().map((n) => fs.readFileSync(path.join(run, n), 'utf8')).join('')
+    } catch { return '' }
   }
   /** What each server's row says of `sid`: a start that failed says why there, in no log line. */
   const rowsOf = async (sid: string): Promise<string> => {
@@ -163,7 +190,13 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
   }
 
   beforeAll(async () => {
-    h = await startHostJudgeCluster()
+    // A task held from its birth, for R7: a project that syncs nowhere holds no task by itself (task-manager.ts makeTaskLocal).
+    h = await startHostJudgeCluster({
+      macBootExtra: `
+const keptTask = (await tm.addTask({ title: '${KEPT_TITLE}', project: 'Acme' })).task
+await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tracker', reason: 'Kept local when it was created', at: new Date().toISOString() })
+`,
+    })
     process.stdout.write(`host-judged-session-rewind-e2e: cluster at ${h.c.base}\n`)
     hostCwd = fs.realpathSync(path.join(h.c.base, 'hh', 'work'))
     await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.active && s.linked && s.judges }, 120_000, 'the Mac to link the host\'s session channel')
@@ -215,6 +248,73 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
     const four = askOf((await history(copy)).rows, 'four')
     expect(lineOf(copy, four!.msgId!)?.parentUuid, 'the copy\'s first turn hangs off the row before the ask').toBe(anchor)
     expect((await history(s.sid)).words).toEqual(before)
+    await hostDidIt(s.sid, copy)
+    // Which read let the copy start on the host, said for the record (either is right): its own
+    // read of the source's task, or the leader's where the host's copy of that task was not there yet.
+    const byLeader = hostServerLog().split('\n').some((l) => l.includes('the leader that handed the start read it as shared') && l.includes(s.sid))
+    process.stdout.write(`host-judged-session-rewind-e2e: the copy of ${s.sid} started on the host by ${byLeader ? 'the leader\'s read of its source\'s scope (the host could not read it yet)' : 'the host\'s own read of its source\'s scope'}\n`)
+  }, 600_000)
+
+  it('R6: a copy of a copy shows what both rewinds kept, each row once, before its first turn and after', async () => {
+    // 2026-12-23: a copy's ancestors were laid end to end, whole, and only its own rewind cut them. Until its first
+    // turn a copy of a copy showed its source twice, with the turns the first rewind had taken back.
+    const s = await threeTurns('Host judged copy of a copy')
+    const copyAt = async (sid: string, word: string): Promise<string> => {
+      const ask = askOf((await history(sid)).rows, word)
+      expect(ask?.msgId, `the ask ROUND ${word} has its transcript id`).toBeTruthy()
+      const r = await h.c.mac('POST', `/api/sessions/${sid}/rewind`, { message_uuid: ask!.msgId, mode: 'fork', keep_source: true })
+      expect(r.status, steps.say(JSON.stringify(r.json))).toBe(200)
+      const copy = r.json.sessionId as string
+      await waitFor(async () => (await h.mac(`/judge?sid=${copy}`)).judge === 'host', 150_000, 'the copy to be the host\'s').catch(failAbout(copy, sid))
+      await waitFor(async () => { const row = await steps.macRow(copy); return !!row?.pid && !!row?.rewoundAtRowId }, 60_000, 'the Mac\'s row of the copy, with the host\'s row here').catch(failAbout(copy))
+      return copy
+    }
+    const copyA = await copyAt(s.sid, 'three')
+    expect((await history(copyA)).words, steps.say('the first copy before its first turn')).toEqual([...turn('one'), ...turn('two')])
+    for (const word of ['four', 'five']) {
+      await steps.send(copyA, `ROUND ${word}`)
+      await answered(copyA, `ROUND ${word}`)
+    }
+    expect((await history(copyA)).words).toEqual([...turn('one'), ...turn('two'), ...turn('four'), ...turn('five')])
+    const copyB = await copyAt(copyA, 'five')
+    expect((await history(copyB)).words, steps.say('the copy of the copy before its first turn')).toEqual([...turn('one'), ...turn('two'), ...turn('four')])
+    await steps.send(copyB, 'ROUND six')
+    await answered(copyB, 'ROUND six')
+    expect((await history(copyB)).words, steps.say('the copy of the copy')).toEqual([...turn('one'), ...turn('two'), ...turn('four'), ...turn('six')])
+    await hostDidIt(s.sid, copyA, copyB)
+  }, 900_000)
+
+  it('R7: a copy of a kept task\'s session whose CLI ended before its first line takes its first message, on the Mac\'s word', async () => {
+    const tasks = await h.c.mac('GET', '/api/tasks')
+    const kept = ((Array.isArray(tasks.json) ? tasks.json : tasks.json?.tasks ?? []) as Array<{ id: string; title: string }>).find((t) => t.title === KEPT_TITLE)?.id
+    expect(kept, 'the task the Mac keeps local').toBeTruthy()
+    const offHost = async (): Promise<void> => {
+      expect((await h.c.mac('GET', `/api/v1/tasks/${kept}`)).json.task?.sync_hold?.state).toBe('chosen')
+      expect(await h.host(`/task?id=${kept}`)).toMatchObject({ phase: null })
+    }
+    await offHost()
+    const s = await startSession(KEPT_TITLE, 'one', 'host', kept)
+    await steps.send(s.sid, 'ROUND two')
+    await answered(s.sid, 'ROUND two')
+    const ask = askOf((await history(s.sid)).rows, 'two')
+    expect(ask?.msgId, 'the second ask has its transcript id').toBeTruthy()
+    const r = await h.c.mac('POST', `/api/sessions/${s.sid}/rewind`, { message_uuid: ask!.msgId, mode: 'fork', keep_source: true })
+    expect(r.status, steps.say(JSON.stringify(r.json))).toBe(200)
+    const copy = r.json.sessionId as string
+    await waitFor(async () => (await h.mac(`/judge?sid=${copy}`)).judge === 'host', 150_000, 'the copy to be the host\'s').catch(failAbout(copy, s.sid))
+    await waitFor(async () => !!(await steps.macRow(copy))?.pid, 60_000, 'the copy\'s CLI, waiting for its first message').catch(failAbout(copy, s.sid))
+    // Its CLI ends before its first line: it wrote no conversation of its own, so its first message
+    // forks it again from its source. No start carries the Mac's word this time: the host asks for it.
+    await steps.stop(copy)
+    await steps.send(copy, 'ROUND three')
+    await waitFor(async () => {
+      const events = (await h.mac(`/events?sid=${copy}`)) as ProbeEvent[]
+      return events.find((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes('echo: ROUND three')) ?? null
+    }, 120_000, 'the answer to the copy\'s first message').catch(failAbout(copy, s.sid))
+    expect((await history(copy)).words, steps.say('the copy\'s history')).toEqual([...turn('one'), ...turn('three')])
+    const asked = hostServerLog().split('\n').filter((l) => l.includes('the leader, asked, read it as shared') && l.includes(s.sid))
+    expect(asked.length, `the host asked the Mac whether the conversation may be copied\n${about(copy, s.sid)}`).toBeGreaterThanOrEqual(1)
+    await offHost()
     await hostDidIt(s.sid, copy)
   }, 600_000)
 
