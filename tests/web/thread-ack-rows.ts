@@ -39,7 +39,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     TopicThreadBadge: card('its topic\'s mark, on a card that is open: by the topic, never by an acknowledge'),
     ThreadParentLine: card('the thread it hangs under (threads_layers): by its stored parent'),
     ThreadOutdated: card('the line saying its words no longer hold (threads_organize): by the node\'s flag'),
-    TaskChips: card('the tasks it went to: by its stored tasks'),
+    TaskChips: card('the tasks it went to: none once he acknowledged it at work, whose own block names them (KnownBlock)'),
     ThreadSweepFoot: card('the sweep\'s own line while its frame has the focus: by the sweep, and the mark of the card\'s end, out of the layout'),
     'org-thread-closed': card('a closed card\'s words in its actions row: drawn once a press closed it, in the card\'s own row'),
     'org-thread-reopen': card('a closed card\'s Reopen, beside those words'),
