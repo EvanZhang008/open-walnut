@@ -48,7 +48,7 @@ describe('a clicked Send leaves the focus in the field he writes in', () => {
   const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
   it('one rule holds it for every input box, and a card\'s composer has no copy of its own, only its word for a finger', () => {
     const rule = strip(fs.readFileSync(path.resolve(ROOT, '../utils/composer-caret-keep.ts'), 'utf8'))
-    expect(rule).toMatch(/keepsCaret\(at, doc\.activeElement\)\) \{\n[^\n]*!composing\) e\.preventDefault\(\)/)
+    expect(rule).toMatch(/keepsCaret\(at, doc\.activeElement\)\) \{\n[^\n]*!\(composing && sends\)\) e\.preventDefault\(\)/)
     expect(rule).toMatch(/doc\.addEventListener\('click', intoOwnBox, true\)/)
     const card = strip(fs.readFileSync(path.join(ROOT, 'chat/ReplyComposer.tsx'), 'utf8'))
     expect(card).toMatch(/data-testid="reply-composer" \{\.\.\.FINGER_KEEPS\}/)

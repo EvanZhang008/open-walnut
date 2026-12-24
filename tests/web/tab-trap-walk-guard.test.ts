@@ -48,6 +48,7 @@ const PICKED = /\][!?]?\)?\??\.focus\(|\.at\(-?\d+\)[!?]?\??\.focus\(|\b(?:first
 const NOT_A_TRAP: Record<string, string> = {
   'web/src/components/settings/inputs/SecretInput.tsx': 'Tab leaves the field as anywhere: any other key selects a masked secret first, so typing replaces it whole',
   'web/src/components/chat/ChatInput.tsx': 'Tab takes a completion or a mention, Shift+Tab steps the mode: the composer keeps the focus',
+  'web/src/components/org/ack-stay-focus.ts': 'Tab is only heard: a Tab pressed while an Undo is on its way ends the watch that keeps the focus on that card, and moves as anywhere',
   'web/src/components/common/ContextMenu.tsx': 'Tab steps the highlighted row, an index and not the focus; its focus() calls put the focus on the menu and back on the row it came from',
   'web/src/components/hosts/MachinePicker.tsx': 'Tab closes the picker',
   'web/src/components/notes/NoteZoom.tsx': "Tab goes to the zoom's one key, Close",
