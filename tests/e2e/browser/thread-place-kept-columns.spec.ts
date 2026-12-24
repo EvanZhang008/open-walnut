@@ -20,6 +20,7 @@
  */
 import { expect, test, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'
+import { holdPanelCountLock } from './panel-count-lock'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ALL_FLAGS, MEASURE, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, keptPlace, openOnly, openPane, openTask, panelOf, readAtMiddle, rowOf, scrollsSeen, seedPlaces, setFull, showPane, walked, watchScrolls, type Made, type Scope, type Seeded, type View } from './thread-place-helpers'
 
@@ -29,6 +30,8 @@ let s: Seeded | undefined
 test.setTimeout(20 * 60_000)
 // A key that is not there fails its walk, never the whole test's time.
 test.use({ actionTimeout: 20_000 })
+// The panel count is one value the whole fixture shares: hold it while each test here runs.
+holdPanelCountLock('test')
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(600_000)

@@ -16,6 +16,7 @@
  */
 import { expect, test, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'
+import { holdPanelCountLock } from './panel-count-lock'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { LIMIT_PX, VIEWS, WIDE, back, blankRow, cleanPlaces, openOnly, openTask, panelOf, readAtMiddle, seedPlaces, type Made, type Seeded } from './thread-place-helpers'
 
@@ -25,6 +26,8 @@ let s: Seeded | undefined
 
 test.setTimeout(15 * 60_000)
 test.use({ actionTimeout: 20_000, deviceScaleFactor: 1 })
+// The panel count is one value the whole fixture shares: hold it while each test here runs.
+holdPanelCountLock('test')
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(600_000)
