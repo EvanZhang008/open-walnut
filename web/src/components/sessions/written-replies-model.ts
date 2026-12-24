@@ -234,10 +234,10 @@ export function pageHop(want: WrittenRead, answer: { messages: readonly { msgId?
   return { at: edge.timestamp, ...(edge.msgId ? { id: edge.msgId } : {}) };
 }
 
-/** The read marks after an answer settled `ids`: the rows it settled as they stood when asked, the others as they were; rows the chat no longer holds are dropped. Pure. */
-export function marksAfter(prev: ReadonlyMap<string, string>, want: Pick<WrittenRead, 'marks'>, ids: readonly string[]): Map<string, string> {
+/** The read marks after an answer settled `ids`: the rows it settled as they stood when asked, the others as they were; rows the chat no longer holds (`held`: its rows now, else those it had when asked) are dropped. Pure. */
+export function marksAfter(prev: ReadonlyMap<string, string>, want: Pick<WrittenRead, 'marks'>, ids: readonly string[], held: { has(id: string): boolean } = want.marks): Map<string, string> {
   const next = new Map<string, string>();
-  for (const [id, mark] of prev) if (want.marks.has(id)) next.set(id, mark);
+  for (const [id, mark] of prev) if (held.has(id)) next.set(id, mark);
   for (const id of ids) {
     const mark = want.marks.get(id);
     if (mark !== undefined) next.set(id, mark);

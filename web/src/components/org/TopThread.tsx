@@ -152,7 +152,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [folded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   // The chat's cards mode draws the top as one row (topForm), never folded: the row is one line already.
-  const form = topForm(useChatCardsOn() === true, folded);
+  const form = topForm(useChatCardsOn(), folded);
   const hidden = form === 'line';
   const row = form === 'row';
   // The row's card floating over the chat now (TopThreadRow): a passing popover, never kept.

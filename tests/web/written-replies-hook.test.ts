@@ -360,6 +360,31 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(out!.asides.get('msg_4')).toEqual([DURATION])
   })
 
+  it.each(['answers', 'fails'])("the reader's own read, asked before the whole read and in after it, takes nothing away when it %s", async (end) => {
+    const first = chat(20, 40)
+    const all = chat(0, 40)
+    let answer!: (ok: boolean) => void
+    tailRead.mockImplementationOnce(() => new Promise((done, fail) => { answer = (ok) => (ok ? done({ messages: served(first.map((m) => ({ ...m, text: 'as it was' }))) }) : fail(new Error('host away'))) }))
+      .mockImplementation(() => never())
+    const copy = writtenReadSent('s-garden')
+    await draw('s-garden', first)
+    await act(async () => { copy(brought(first), 'stopgap') })
+    await advance(300)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    // Asked later, in first: more rows, and the turn's closing line.
+    const whole = writtenReadSent('s-garden')
+    await act(async () => { whole(closed(all), 'current') })
+    await draw('s-garden', all, null)
+    expect(unread.current).toBe(false)
+    await act(async () => { answer(end === 'answers') })
+    expect(unread.current, 'every row stays read').toBe(false)
+    expect(out!.byId.get('msg_30')).toBe('Bed 30 is weeded.')
+    expect(out!.asides.get('msg_39')).toEqual([DURATION])
+    await advance(10_000)
+    expect(tailRead, 'and nothing is asked again').toHaveBeenCalledTimes(1)
+    expect(pageRead).not.toHaveBeenCalled()
+  })
+
   it("a copy shown while its host is asked: the reader still asks for its rows once, and the open is done when the whole read is in", async () => {
     const rows = chat(0, 40)
     // The one read left: between the copy's answer and the page's next ask nothing is on its way. It is slow as the host is.

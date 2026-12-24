@@ -269,8 +269,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   const needKey = need?.key ?? '';
   // An answer settles only the rows it covered (settledBy); the others stay to be read.
   // `sid`: the session it was asked for (this function always runs the latest commit's, which may draw another).
-  // `asked`: when each row's answer was asked (`said`); none for rows given up.
-  const settle = useLeanCallback((sid: string, want: Pick<WrittenRead, 'before' | 'marks'>, ids: readonly string[], got: ReadRows, asked?: (id: string) => number, floor?: string) => {
+  // `asked`: when each row's answer was asked. A row held from an answer asked later (`said`) stays as it is.
+  const settle = useLeanCallback((sid: string, want: Pick<WrittenRead, 'before' | 'marks'>, answered: readonly string[], brought: ReadRows, asked: (id: string) => number, floor?: string) => {
     const w = work.current;
     const at = drawn.current;
     // The chat drew another session since this read was asked (its cleanup, which aborts it, runs
@@ -278,9 +278,14 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     // nothing, never this read's rows under the other session's entry, nor its generation.
     if (!at.entry || at.entry.sid !== sid) return;
     const before = read.current.entry === at.entry ? read.current : { marks: at.seedMarks, said: at.entry.seed?.said ?? NEVER_SAID, floor: at.entry.seed?.floor };
-    const marks = marksAfter(before.marks, want, ids);
-    const said = new Map([...before.said].filter(([id]) => want.marks.has(id)));
-    if (asked) for (const id of ids) said.set(id, asked(id));
+    const speaks = (id: string) => (before.said.get(id) ?? -1) <= asked(id);
+    const ids = answered.filter(speaks);
+    const got = brought === NO_ROWS ? NO_ROWS : { written: onlyOf(brought.written, speaks), asides: onlyOf(brought.asides, speaks) };
+    // The rows drawn now, not those of the ask: an answer asked later may have brought more since.
+    const here = new Set(at.rows.map((r) => r.msgId));
+    const marks = marksAfter(before.marks, want, ids, here);
+    const said = onlyOf(before.said, (id) => here.has(id));
+    if (got !== NO_ROWS) for (const id of ids) said.set(id, asked(id));
     read.current = { entry: at.entry, marks, said, floor: floor ?? before.floor };
     w.fails = { ...w.fails, [kindOf(want)]: 0 };
     for (const id of ids) { if (got === NO_ROWS) w.gaveUp.add(id); else w.gaveUp.delete(id); }
@@ -328,7 +333,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       // The open's own read went out meanwhile: what it does not bring is asked when it is in.
       if (!want || writtenAnswersOf(sessionId).waiting) return;
       // Only rows no read can reach are unread: they fall back, no request.
-      if (want.tail === 0 && !want.before) { settle(sessionId, want, want.ids, NO_ROWS); return; }
+      if (want.tail === 0 && !want.before) { settle(sessionId, want, want.ids, NO_ROWS, askOrder); return; }
       const ac = new AbortController();
       w.ac = ac;
       const asked = askOrder();
@@ -338,7 +343,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       const kind = kindOf(want);
       const failed = () => {
         w.fails = { ...w.fails, [kind]: w.fails[kind] + 1 };
-        if (w.fails[kind] > (kind === 'page' ? PAGE_RETRIES : RETRIES)) { settle(sessionId, want, kind === 'page' ? want.own ?? want.ids : want.ids, NO_ROWS); return; }
+        if (w.fails[kind] > (kind === 'page' ? PAGE_RETRIES : RETRIES)) { settle(sessionId, want, kind === 'page' ? want.own ?? want.ids : want.ids, NO_ROWS, () => asked); return; }
         w.timer = setTimeout(() => { w.timer = undefined; setAgain((n) => n + 1); }, RETRY_MS);
       };
       readWritten(sessionId, want, ac.signal)
@@ -347,7 +352,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           w.ac = undefined;
           // A page this session can never have (a journal, the record gone): no page reaches its rows.
           // Any other (`unreadable`: the host could not read it now) is a failed read.
-          if (res.unavailable) { if (FINAL_UNAVAILABLE.has(res.unavailable)) settle(sessionId, want, want.ids, NO_ROWS); else failed(); return; }
+          if (res.unavailable) { if (FINAL_UNAVAILABLE.has(res.unavailable)) settle(sessionId, want, want.ids, NO_ROWS, () => asked); else failed(); return; }
           if (res.messages.length === 0 && !want.before) { failed(); return; }
           const rowsGot = rowsRead(res.messages);
           const got = settledBy(want, new Set(rowsGot.asides.keys()), res);
@@ -408,6 +413,11 @@ function rowsRead(messages: readonly SessionHistoryMessage[]): ReadRows {
     asides.set(m.msgId, m.asides?.length ? m.asides : null);
   }
   return { written, asides };
+}
+
+/** The entries of the ids that pass. */
+function onlyOf<T>(map: ReadonlyMap<string, T>, keep: (id: string) => boolean): Map<string, T> {
+  return new Map([...map].filter(([id]) => keep(id)));
 }
 
 /** The id of the chat's last row that has one. */

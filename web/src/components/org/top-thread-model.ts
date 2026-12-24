@@ -112,7 +112,7 @@ export function hiddenLine(list: readonly Pick<OrgThread, 'state'>[]): string {
  * chose before: the row is already one line. Off: today's card, or the line that key folded it to. Pure.
  */
 export type TopForm = 'row' | 'card' | 'line';
-export function topForm(cardsOn: boolean, hidden: boolean): TopForm {
+export function topForm(cardsOn: boolean | undefined, hidden: boolean): TopForm {
   if (cardsOn) return 'row';
   return hidden ? 'line' : 'card';
 }
