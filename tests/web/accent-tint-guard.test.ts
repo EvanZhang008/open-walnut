@@ -122,8 +122,6 @@ const POINTER_TINTS: Record<string, string> = {
   'styles/globals.css | .task-group-header:hover': 'a header tinted at rest: the stronger step',
   'styles/globals.css | .task-group-header:disabled:hover': 'a header tinted at rest, kept as it is while off',
   'styles/thread-stack-page.css | .thread-quote-head:hover': 'a header tinted at rest: the stronger step',
-  'styles/globals.css | .todo-tier-resize-handle:hover': 'a resize handle lights in the accent, as it does while dragged',
-  'styles/globals.css | .global-notes-resize-handle:hover': 'a resize handle lights in the accent, as it does while dragged',
   'styles/globals.css | .chat-tool-block-header:hover': 'in the chat, where the accent tint is the chat’s own grey, over a header filled at rest',
   'styles/globals.css | .chat-tool-group-toggle:hover': 'in the chat, where the accent tint is the chat’s own grey, over a key filled at rest',
   '../../examples/plugins/walnut-time/src/web/styles-task.ts | .wt-pill .wt-chip:hover': 'the time pill is tinted at rest: the stronger step',

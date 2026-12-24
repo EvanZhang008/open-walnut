@@ -7765,6 +7765,28 @@ img[data-lightbox-src],
 .mail-pane-splitter:focus-visible::after {
   opacity: 0.5;
 }
+/* The same line lying down, for a seam between two panes one above the other that has no grip; it
+   says where the seam is in it with --seam-line-top. */
+.dock-resize-handle::after,
+.session-terminal-dock-resize::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--seam-line-top, -1px);
+  height: 3px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.dock-resize-handle:hover::after,
+.dock-resize-handle:active::after,
+.session-terminal-dock-resize:hover::after,
+.session-terminal-dock-resize:focus-visible::after,
+.session-terminal-dock.is-resizing .session-terminal-dock-resize::after {
+  opacity: 0.5;
+}
 
 /* Between two session columns there is no adjacent panel border, so this handle
    draws the 1px line itself — painted by the ABSOLUTE ::before overlay above, never
@@ -8969,7 +8991,6 @@ body.walnut-dragging {
   margin: 1px -12px 0;
   cursor: row-resize;
   position: relative;
-  transition: background 0.15s;
 }
 
 /* the hairline */
@@ -8981,7 +9002,6 @@ body.walnut-dragging {
   top: 50%;
   height: 1px;
   background: var(--border);
-  transition: background 0.15s;
 }
 
 /* the grip pill — always visible so the line is discoverably draggable */
@@ -8999,18 +9019,24 @@ body.walnut-dragging {
   transition: background 0.15s, opacity 0.15s;
 }
 
-.todo-tier-resize-handle:hover,
-.todo-tier-resize-handle.dragging {
-  background: var(--accent-subtle);
-}
-
-.todo-tier-resize-handle:hover::before,
-.todo-tier-resize-handle.dragging::before {
-  background: color-mix(in srgb, var(--accent) 50%, transparent);
-}
-
+/* A bar with a grip (it resizes two panes one above the other) answers the pointer one way: its
+   grip one step darker under the pointer, the accent while dragged, and no fill on the bar. A new
+   bar joins both lists (tests/web/grip-bar-guard.test.ts). */
 .todo-tier-resize-handle:hover::after,
-.todo-tier-resize-handle.dragging::after {
+.todo-detail-splitter:hover::after,
+.todo-pinned-splitter:hover::after,
+.global-notes-resize-handle:hover::after,
+.cal-allday-resize-handle:hover::after,
+.hib-thread-bar:hover::after {
+  background: var(--fg-secondary);
+  opacity: 1;
+}
+.todo-tier-resize-handle.dragging::after,
+.todo-detail-splitter:active::after,
+.todo-pinned-splitter:active::after,
+.global-notes-resize-handle:active::after,
+.cal-allday-resize-handle.dragging::after,
+.hib-thread-bar:active::after {
   background: var(--accent);
   opacity: 1;
 }
@@ -10285,12 +10311,7 @@ body.walnut-dragging {
   cursor: row-resize;
   position: relative;
   z-index: 5;
-  transition: background 0.15s;
   border-top: 1px solid var(--border-strong);
-}
-.todo-detail-splitter:hover,
-.todo-pinned-splitter:hover {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .todo-detail-splitter::after,
 .todo-pinned-splitter::after {
@@ -10304,11 +10325,7 @@ body.walnut-dragging {
   border-radius: 2px;
   background: var(--fg-muted);
   opacity: 0.3;
-  transition: opacity 0.15s;
-}
-.todo-detail-splitter:hover::after,
-.todo-pinned-splitter:hover::after {
-  opacity: 0.6;
+  transition: background 0.15s, opacity 0.15s;
 }
 
 /* Disable transitions while dragging splitter */
@@ -10802,11 +10819,6 @@ body.walnut-dragging {
   touch-action: none;
 }
 
-.global-notes-resize-handle:hover,
-.global-notes-resize-handle.dragging {
-  background: var(--accent-subtle);
-}
-
 .global-notes-resize-handle::after {
   content: '';
   width: 40px;
@@ -10814,12 +10826,6 @@ body.walnut-dragging {
   border-radius: 2px;
   background: var(--border-strong);
   opacity: 0.6;
-}
-
-.global-notes-resize-handle:hover::after,
-.global-notes-resize-handle.dragging::after {
-  opacity: 1;
-  background: var(--accent);
 }
 
 /* ── Tiptap editor base styles (shared inline + popup) ── */
@@ -16701,16 +16707,11 @@ a.tag-chip:hover .tag-chip-value,
 
 .dock-resize-handle {
   height: 6px;
+  position: relative;
   cursor: row-resize;
-  background: transparent;
   flex-shrink: 0;
-  transition: background 0.15s;
-}
-
-.dock-resize-handle:hover,
-.dock-resize-handle:active {
-  background: var(--accent);
-  opacity: 0.3;
+  /* The dock's top line is right above this strip: the seam's line is drawn over it. */
+  --seam-line-top: -2px;
 }
 
 /* ── Content row (chat + cards) ── */
@@ -20365,13 +20366,10 @@ a.file-link:hover {
   z-index: 7;
   cursor: row-resize;
   touch-action: none;
+  /* The dock's top line is 3 px into this strip: the seam's line is drawn over it. */
+  --seam-line-top: 2px;
 }
-.session-terminal-dock-resize:hover,
-.session-terminal-dock-resize:focus-visible,
-.session-terminal-dock.is-resizing .session-terminal-dock-resize {
-  outline: none;
-  background: linear-gradient(to bottom, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
-}
+.session-terminal-dock-resize:focus-visible { outline: none; }
 .session-terminal-dock.is-resizing { user-select: none; }
 .session-terminal-panel.is-docked .session-terminal-header { min-height: 36px; padding: 4px 10px; }
 
@@ -24163,12 +24161,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   opacity: 0.3;
   transform: translateX(-50%);
   transition: background 0.15s, opacity 0.15s;
-}
-
-.cal-allday-resize-handle:hover::after,
-.cal-allday-resize-handle.dragging::after {
-  background: var(--accent);
-  opacity: 0.8;
 }
 
 .cal-dropover {

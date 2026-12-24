@@ -55,6 +55,7 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/globals.css .chat-image-remove transition", 'leaf'],
   ["styles/globals.css .lightbox-overlay animation", 'overlay'],
   ["styles/globals.css .todo-resize-handle::after, .session-resize-handle::after, .memory-resize-handle::after, .notes-resize-handle::after, .session-col-resize-handle::after, .cal-side-resize-handle::after, .session-panel-chat-resize::after, .session-diff-tree-resize::after, .notes-chat-divider::after, .sfe-divider::after, .tp-rail-resizer::after, .org-pane-handle::after, .side-bar-pane-resize::after, .mail-pane-splitter::after transition", 'leaf'],
+  ["styles/globals.css .dock-resize-handle::after, .session-terminal-dock-resize::after transition", 'leaf'],
   ["styles/globals.css .plan-card-expand-btn transition", 'leaf'],
   ["styles/globals.css .task-quick-star transition", 'leaf'],
   ["styles/globals.css .task-quick-attention transition", 'leaf'],

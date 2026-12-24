@@ -821,9 +821,12 @@ room; Org names were cut at every tree level while right-edge counts stayed.
   band, a line at full strength or a grip pill. The line is one rule in `globals.css`; a handle
   joins it and, when it is not a box of no width on the seam, says where the seam is in it with
   `--seam-line-left`. A full-screen sheet's edge and the notes table's column handle draw the same
-  line themselves; a dialog's edge keeps the 2 px of the outline it draws while dragged. The handles
-  that resize up and down are a bar with a grip, another look.
-  Guard: `tests/web/seam-line-guard.test.ts`.
+  line themselves; a dialog's edge keeps the 2 px of the outline it draws while dragged. Between
+  two panes one above the other, a seam with no grip draws the same line lying down
+  (`--seam-line-top`), and a bar with a grip answers the pointer one way, by two rules in
+  `globals.css`: its grip one step darker (`--fg-secondary`) under the pointer, the accent while
+  dragged, and no fill on the bar (the reader's divider, a band, steps its band too).
+  Guards: `tests/web/seam-line-guard.test.ts`, `tests/web/grip-bar-guard.test.ts`.
 
 ## Page grounds
 
