@@ -134,6 +134,9 @@ const pageKeys = () => {
 const askedHere = pageKeys();
 /** Those of them he chose on: such a card says so for good, its thread's newer cards below or not. */
 const chosenHere = pageKeys();
+/** The words a card said when he chose on it, by the same key: the turn's end joins what its reply said on the thread later. */
+const chosenWords = new Map<string, string>();
+const CHOSEN_WORDS_MAX = 200;
 
 export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
@@ -208,7 +211,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || (at.gone ? GONE_TITLE : UNKNOWN_TITLE);
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
-  const shown = bodyWithoutTitle(words, title);
+  // Once he chose, those it said then stay over its decision, and what the turn said on the thread after them stands under it.
+  const askKey = `${at.id}\n${piece.tag?.ask ?? words}`;
+  const wordsThen = chosenWords.get(askKey);
+  const saidThen = wordsThen && words.startsWith(wordsThen) ? wordsThen : words;
+  const saidSince = words.slice(saidThen.length).trim();
+  const shown = bodyWithoutTitle(saidThen, title);
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const fullBadge = t ? (bare ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, backing, shared) : null;
@@ -228,7 +236,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const askStored = !!t && piece.closed && piece.tag?.state === 'needs' && offersDecision(t) && sameWords(piece.tag.ask, t.ask)
     && (piece.tag.options ?? []).join('\n') === (t.options ?? []).map((o) => o.label).join('\n');
   // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
-  const askKey = `${at.id}\n${piece.tag?.ask ?? words}`;
   const decided = useSyncExternalStore(askedHere.subscribe, () => askedHere.has(askKey));
   const chosen = useSyncExternalStore(chosenHere.subscribe, () => chosenHere.has(askKey));
   const going = !!t && inTurn && !bare && !standing?.foot && !askStored && !decided;
@@ -351,7 +358,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
   // His choice holds the chat where it stands, as his Reply from a card does: his words, a new row at its end, moved the card he pressed on.
   const holdAtCard = useContext(ChatCardHoldContext);
-  useLayoutEffect(() => { if (chose === undefined || chosenHere.has(askKey)) return; holdAtCard?.(); chosenHere.add(askKey); }, [chose, askKey, holdAtCard]);
+  const wordsNow = useRef(words);
+  wordsNow.current = words;
+  useLayoutEffect(() => { if (chose === undefined || chosenHere.has(askKey)) return; holdAtCard?.(); if (chosenWords.size >= CHOSEN_WORDS_MAX) chosenWords.clear(); chosenWords.set(askKey, wordsNow.current); chosenHere.add(askKey); }, [chose, askKey, holdAtCard]);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.
@@ -424,7 +433,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
   const quiet = look?.kind === 'line' ? (past && standing?.foot === 'kept' ? PAST_LINE : look) : null;
-  const line = decides && !away ? null : goingLong ? GOING_LINE : away ? AWAY_FOOTS[away] : grey?.seat !== 'foot' ? quiet : null;
+  const line = (decides || keyInBox) && !away ? null : goingLong ? GOING_LINE : away ? AWAY_FOOTS[away] : grey?.seat !== 'foot' ? quiet : null;
   // A folded row always links to the newest card of its thread; a light row when newer words exist.
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
   // The white card's Acknowledge, its box's: only on a card that asks. Its one answer is AI words he has not
@@ -472,9 +481,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && !boxSays && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
-        {here && host && <TaskChips t={here} state={state} node={holder} words={drawnWords} />}
+        {here && host && <TaskChips t={here} state={state} node={holder} words={saidSince ? `${drawnWords}\n\n${saidSince}` : drawnWords} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
+        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
+        {saidSince && <div className="chat-thread-card-words" data-testid="chat-thread-card-words-since"><RichMarkdown text={saidSince} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={`${scope}:since`} /></div>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (
           <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>

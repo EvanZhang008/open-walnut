@@ -72,7 +72,7 @@ test('a card with a newer one below keeps its own words, and the same words twic
 })
 
 /** A thread of his answered, then a reply on it that asks him a decision and is held by the stop check, its turn going on until `end`. */
-async function heldDecision(page: Page, title: string, gate: string) {
+async function heldDecision(page: Page, title: string, gate: string, after: string[] = []) {
   const chat = await gardenChat(page, title)
   const { cards, open, say, sessionId } = chat
   await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Tulip bulbs" latest="They came this morning"/>'], await open(`${gate}1`), 'are the bulbs here?')
@@ -80,7 +80,7 @@ async function heldDecision(page: Page, title: string, gate: string) {
   const id = (await cards.first().getAttribute('data-thread-id'))!
   const line = `<walnut-card thread="${id}" state="needs" ask="Which day do we plant the bulbs?" options="1 November; 15 November" kind="user_own" why="only you know your free days" latest="Pick a planting day"/>`
   const last = await open(`${gate}2`, false)
-  await say([`<walnut-card open="${id}"/>`, 'Which day do we plant the bulbs? The soil is ready on both. Once you pick, I plant them that morning.', line, '', `Next [[gate]] ${REST}`], last, 'when do we plant them?')
+  await say([`<walnut-card open="${id}"/>`, 'Which day do we plant the bulbs? The soil is ready on both. Once you pick, I plant them that morning.', line, '', `Next [[gate]] ${REST}`, ...after.map((l) => l.replaceAll('{it}', id))], last, 'when do we plant them?')
   await expect(cards).toHaveCount(2, { timeout: 90_000 })
   const card = cards.nth(1)
   const choices = card.getByTestId('org-answer-option').filter({ visible: true })
@@ -164,6 +164,7 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     expect(await cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'what he chose stays').toBe(1)
     expect(await asked(), 'its question, its words and its line stay as they were at his press').toEqual(was)
     expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
+    expect(await chosen.getByTestId('chat-thread-card-foot-line').count(), 'and adds no line to it').toBe(0)
   }, 3_000)
   // His Reply from it: how it stands is said in that same row, so it keeps its height. Read in the frame that says it:
   // the next turn's reply folds the card here, as the mock session keeps no row of his between the two.
@@ -176,6 +177,30 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   }) }))
   await chosen.getByTestId('org-thread-box-follow-input').press('Enter')
   expect(await after.evaluate((x) => x.tall), 'as tall as before his Reply').toBe(before)
+})
+
+test('the same turn says more on the thread he chose on: the card stays as it was at his press, and what is new stands under it', async ({ page }) => {
+  test.setTimeout(300_000)
+  const more = 'Both mornings look dry, so the soil will hold.'
+  const { cards, choices, end } = await heldDecision(page, 'Mornings', 'm', ['', '<walnut-card open="{it}"/>', more, '<walnut-card thread="{it}" state="update" latest="Both look dry"/>'])
+  await choices.first().click()
+  const card = cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })
+  await expect(card).toHaveCount(1, { timeout: 20_000 })
+  const until = () => card.evaluate((e) => {
+    const top = e.getBoundingClientRect().top, box = e.querySelector('[data-decision-box]')!.getBoundingClientRect()
+    return { words: e.querySelector('[data-testid="chat-thread-card-words"]')?.textContent, box: [Math.round(box.top - top), Math.round(box.height)] }
+  })
+  await holdsStill(page, async () => expect(await until()).toEqual(await until()), 1_000)
+  const was = await until()
+  end()
+  // The turn's end joins the reply's two parts on the thread in one card.
+  await expect(card.getByTestId('chat-thread-card-words-since')).toContainText(more, { timeout: 60_000 })
+  const asWas = async () => {
+    expect(await until(), 'its words and its decision stand where they stood').toEqual(was)
+    await expect(card.getByTestId('chat-thread-card-foot-line')).toHaveCount(0)
+    expect(await card.getByTestId('chat-thread-card-ack').filter({ visible: true }).count(), 'nothing left to press on it').toBe(0)
+  }
+  await holdsStill(page, asWas, 2_000)
 })
 
 for (const width of [1440, 390]) test(`his Reply from a card stands in the chat once and leaves the card as tall as it was, after a reload too, at ${width} px`, async ({ page }) => {
