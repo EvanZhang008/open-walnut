@@ -11661,7 +11661,7 @@ export async function deleteTasksBulk(ids: string[]): Promise<{ deleted: Task[] 
 
 /** Prepared-statement cache, keyed on `${source}|${jsonPath}` so multiple
  *  plugins (and multiple paths per plugin) share one cache without colliding. */
-const findByExtIdStmts: Map<string, ReturnType<import('../lib/sqlite.js').Database['prepare']>> = new Map();
+const findByExtIdStmts: Map<string, import('../lib/sqlite.js').Statement> = new Map();
 /** The handle every cached statement above was prepared against. A prepared
  *  statement dies with its connection, so a cache that outlives a reopen hands
  *  back statements that throw "The database connection is not open" forever —

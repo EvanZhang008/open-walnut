@@ -2296,7 +2296,7 @@ const differSql = new Map<string, string>();
 
 /** The most UPDATE statements putSessionRow keeps per connection, one per set of columns that differ (a turn's, a status change's, a title's: a few dozen in practice). */
 const UPDATE_STATEMENTS_MAX = 64;
-const updateStatements = new WeakMap<DatabaseType, Map<string, ReturnType<DatabaseType['prepare']>>>();
+const updateStatements = new WeakMap<DatabaseType, Map<string, import('../lib/sqlite.js').Statement>>();
 
 /** Keep `text` as `sid`'s prompt `k`, unless the table holds it already (its hash). True: written. */
 function writePromptRow(handle: DatabaseType, sid: string, k: PromptKey, text: string): boolean {
