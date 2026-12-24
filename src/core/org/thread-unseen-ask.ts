@@ -119,6 +119,10 @@ export const UNSEEN_HEAD = 'The threads listed first hold several replies he has
   + '"latest" only when each earlier reply is an older step of the same work that the newest moved past. '
   + 'Nothing is deleted or marked read; the earlier replies stay in a fold he can open or undo. With no answer they stay as they are.';
 
+/** What stands for UNSEEN_HEAD once the conversation holds it (hints/standing-lines.ts). */
+export const UNSEEN_HEAD_SHORT = 'The threads listed first hold several replies he has not read. Choose with thread_compact "keep" how he reads each, so nothing he needs stays hidden: '
+  + '"apart" for different things, "combined" with "text" when the newest lacks what an earlier one holds, "latest" only for older steps of the same work.';
+
 /** One thread's line. Pure. */
 export function unseenLine(t: Pick<AskThread, 'id' | 'title'>, b: UnseenBatch, ago: string): string {
   const earlier = b.count - b.openings.length;

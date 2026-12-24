@@ -76,6 +76,9 @@ export const WRITE_STILL_FAILS = 'if a write still fails after its fix, one line
  */
 export const THREADS_WRITE_END = 'Each thread\'s result goes on the thread itself; a write that is refused names its fix: write it again with that fix. '
   + `Then ${ACK_LINE_ONLY}, or, ${WRITE_STILL_FAILS}.`;
+/** What stands for THREADS_WRITE_END once the conversation holds it (core/hints/standing-lines.ts). */
+export const THREADS_WRITE_END_SHORT = 'Each result goes on its thread, where he reads it. Then end on the agent-ack line alone, so his chat gets no line; '
+  + 'only a write that still fails after its fix is said there.';
 /** The line's first name, still written by sessions spawned on the old prompt. */
 export const LEGACY_NO_ACTION_TAG = '<walnut-turn status="no-action"/>';
 const TAGS = [NO_ACTION_TAG, LEGACY_NO_ACTION_TAG];

@@ -47,8 +47,9 @@ import { handedWorkOf } from './thread-at-work.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
-import { THREADS_WRITE_END } from '../../lib/turn-end-marker.js';
-import { UNSEEN_HEAD, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
+import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
+import { standingLine } from '../hints/standing-lines.js';
+import { UNSEEN_HEAD, UNSEEN_HEAD_SHORT, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
 
 /** The send source of the threads reminder's notes (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_RECHECK_SOURCE = 'thread-recheck';
@@ -274,6 +275,10 @@ export async function noteReasonsOn(): Promise<NoteReasonName[]> {
   }
 }
 
+// The note's own standing sentences: whole once in a conversation, then short (hints/standing-lines.ts).
+standingLine('threads-unseen', UNSEEN_HEAD, UNSEEN_HEAD_SHORT);
+standingLine('threads-write-end', THREADS_WRITE_END, THREADS_WRITE_END_SHORT);
+
 /** What the envelope says of the overdue lines, and the rest of their head line. */
 const OVERDUE_ABOUT = 'threads with no reply for too long';
 const OVERDUE_HEAD = 'are due a check. Answer missing replies; an unchanged ask is not a reason to remind him again.';
@@ -319,7 +324,8 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extr
   // A thread that waits on him may have been answered where it lives (answered-there.ts).
   const there = due.some((d) => d.overdue.why === 'needs') ? `\n${ANSWERED_THERE_RECHECK}` : '';
   // How the turn ends: its result is on the threads, so his chat gets no line (2026-12-13).
-  return `${heads.join(' ')}${there}\n${[...extra.map((l) => l.text), ...lines].join('\n')}\n${THREADS_WRITE_END}`;
+  // Each head on a line of its own: a standing line is swapped only as a whole line.
+  return `${heads.join('\n')}${there}\n${[...extra.map((l) => l.text), ...lines].join('\n')}\n${THREADS_WRITE_END}`;
 }
 
 /**
