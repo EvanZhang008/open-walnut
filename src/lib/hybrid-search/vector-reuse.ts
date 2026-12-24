@@ -4,26 +4,27 @@
  * A changed doc used to lose EVERY vector, so a session that gained two turns
  * paid for all of its passages again: up to 40 inferences of a 1400-char
  * passage, minutes on a loaded machine, every time the 10-minute session sync
- * re-read it. Most of those passages had the same text as before. Measured on
- * synthetic transcripts through the real body builder and splitter
- * (buildIndexedContent + passagesForDoc): a growing session keeps about 77% of
- * its passages, or 39% once its transcript is past the 4 MB tail read (the
- * window's start moves, and with it every "## Turn N" header); a task note that
- * gains a paragraph keeps 79 to 97%; a change to meta only (project, tags,
- * host) keeps all of them.
+ * re-read it. Most of those passages have the same text as before, and the
+ * splitter keeps it so: a chunk's boundaries depend on the text near them
+ * (split-anchors.ts), not on where a session's window starts. Measured on
+ * made-up sessions and tasks (tests/lib/passage-day-sim.ts, 2026-12-24): a
+ * session changes 3.2 of its 32 passages an upsert (4.5 of 31 with the splitter
+ * before), a task 2 of its 15 (as before). A change to meta only (project, tags, host)
+ * keeps all of them, and is not split at all (sameText).
  *
  * A passage's identity is the hash of its TEXT (`passageKey`). A vector the
  * backfill or this reuse writes carries the key of the text it embeds
- * (doc_vec.pkey). A row without one (written by an older build, or a copy's
- * import) is keyed from the stored doc row before the update: stored vector
- * `seq` is the embedding of `passagesOf(old doc)[seq]`, because every vector
- * write is guarded by the doc's content hash (writer.ts). Rows written before
- * that guard existed may hold an embed that raced an upsert; reusableVectors
- * drops a doc's rows when their layout shows it.
+ * (doc_vec.pkey). A row without one (written by a build before 2026-12-14, or by
+ * a copy's import from a source that sent none) is keyed from the stored doc row
+ * before the update: stored vector `seq` is the embedding of passage `seq` of the
+ * old text under the splitter of THAT build (`keylessPassagesOf`, chunk.ts
+ * passagesFromStart), because every vector write is guarded by the doc's content
+ * hash (writer.ts). Through today's splitter it would name another text. Rows
+ * written before that guard existed may hold an embed that raced an upsert;
+ * reusableVectors drops a doc's rows when their layout shows it.
  * After the update, each new passage whose text hash has a stored vector keeps
- * that vector; a stored row stays where it is, and one that would move goes to a
- * slot once (vector-slots.ts: the layout, and why older builds still read it
- * right). seq 0 is restored only when EVERY new passage got one, so seq 0 still
+ * that vector, in a slot row that stays where it is from then on (vector-slots.ts:
+ * the layout, and why older builds still read it right). seq 0 is restored only when EVERY new passage got one, so seq 0 still
  * means "fully vectored" and the backfill's resume path (heldPassages) embeds
  * exactly the passages that are missing.
  *
@@ -63,8 +64,10 @@ import { isZeroVector, planChangedRows, type VecRow } from './vector-slots.js';
  * their vectors wait as spares, and the backfill, which splits the doc anyway to
  * embed it, places them (no inference for a passage whose text it had). The
  * upsert runs on the host's event loop, and the reuse splits the new text into
- * passages (and the old one when its keys are not kept) and copies the kept rows. Measured on one changed session upsert: p50
- * 0.9 ms without the reuse, 2.9 ms with it at 50 KB, 6.7 ms at 95 KB. The worst
+ * passages (and the old one when its keys are not kept) and copies the kept rows.
+ * Measured on one changed session upsert: p50 0.9 ms without the reuse, 2.9 ms with
+ * it at 50 KB, 6.7 ms at 95 KB (the splitter of 2026-12-24 takes about two thirds
+ * of the time of the one before on those, and 0.6 ms more on the next). The worst
  * shape under the bound, a 63.9k-character note of 3-character paragraphs, took
  * 141 ms an upsert with the old splitter and takes 4.4 ms, 2.9 to 3.5 ms when
  * its keys are kept (measured 2026-10-09, load 16 to 20). A session body is
@@ -95,6 +98,9 @@ export interface DocText {
   summary: string;
   note: string;
 }
+
+/** The doc whose text the rows embed, as the writer sees it. */
+export interface TextDoc { kind: string; title: string; summary?: string; note?: string }
 
 /** A doc's passage texts in seq order, under the index's passage policy. */
 export type PassagesOf = (doc: DocText & { kind: string }) => string[];
@@ -161,6 +167,8 @@ export interface RestorePlan {
   passages: number;
   /** Keys of the new text's passages. */
   keys: Set<string>;
+  /** The same by position, the digest at 0. */
+  order: string[];
 }
 
 export interface VectorReuse {
@@ -186,6 +194,12 @@ export interface VectorReuse {
   /** The keys of the passages of the doc's stored text, by position (the ones kept from its last
    *  split, else split now). Call BEFORE the doc row is updated. Null past REUSE_MAX_TEXT_CHARS. */
   storedKeys(docId: number): string[] | null;
+  /** storedKeys, only when they are kept: it never splits. */
+  keptKeys(docId: number, kind: string, hash: string): string[] | null;
+  /** The doc's stored title, summary and note are `doc`'s: only its meta, names or identifiers
+   *  change, and `rows` (complete, each with its key) embed the text it keeps, whichever splitter
+   *  laid it out. Its keys go on under `hash`. Call BEFORE the doc row is updated. */
+  sameText(docId: number, doc: TextDoc, hash: { was: string; now: string }, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>): boolean;
 }
 
 /**
@@ -249,10 +263,19 @@ export function createSpareStore(db: SearchDb, kept: (kind: string, passages: nu
   };
 }
 
-/** The writer's side of the reuse, inside its upsert transaction. */
-export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?: SpareStore): VectorReuse {
+/**
+ * The writer's side of the reuse, inside its upsert transaction. `keylessPassagesOf`: the passages a
+ * row without a key was embedded from (default: `passagesOf`, an index whose splitter never changed).
+ */
+export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?: SpareStore, keylessPassagesOf?: PassagesOf): VectorReuse {
   const selectText = db.prepare(`SELECT kind, title, summary, note, hash FROM doc WHERE id = ?`);
   const selectSpares = db.prepare(`SELECT pkey, vec, at FROM vec_spare WHERE doc_id = ?`);
+  // The lengths first (read from the row's header): most changes are of another length, and then no
+  // text is read. The compare itself runs in SQLite.
+  const selectSame = db.prepare(
+    `SELECT 1 FROM doc WHERE id = ? AND octet_length(note) = ? AND octet_length(summary) = ? AND octet_length(title) = ?
+       AND title = ? AND summary = ? AND note = ?`,
+  );
   // Insertion order is recency: a hit or a write moves the doc to the end.
   const keyCache = new Map<number, { kind: string; hash: string; keys: string[] }>();
   const keep = (docId: number, kind: string, hash: string, keys: string[]): void => {
@@ -266,15 +289,16 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
     const out = new Map<string, Buffer>();
     for (const row of rows) if (row.pkey && !isZeroVector(row.vec)) out.set(row.pkey, row.vec);
     if (rows.some((r) => !r.pkey)) {
-      // Rows of an older build or a copy's import: keyed by the split of the text they embed.
+      // Rows of an older build or a copy's import: keyed by the split of the text they embed, as
+      // the build that wrote them split it.
       const old = selectText.get(docId) as (DocText & { kind: string; hash: string }) | undefined;
       if (old && docTextChars(old) <= REUSE_MAX_TEXT_CHARS) {
         // The hash covers every text field, and the kind picks the policy: the
         // same pair is the same passages.
-        const kept = keyCache.get(docId);
+        const kept = keylessPassagesOf ? undefined : keyCache.get(docId);
         const oldKeys = kept && kept.hash === old.hash && kept.kind === old.kind
           ? kept.keys
-          : passagesOf(old).map(passageKey);
+          : (keylessPassagesOf ?? passagesOf)(old).map(passageKey);
         // The rows without a key only: a slot row beside them (seq past the old layout) would make
         // reusableVectorsByKey distrust them all.
         const keyless = rows.filter((r) => !r.pkey);
@@ -300,7 +324,7 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       const newKeys = passagesOf(text).map(passageKey);
       keep(docId, doc.kind, hash, newKeys);
       const plan = planChangedRows(stored, newKeys, reuse);
-      return { rows: plan.rows, kept: plan.kept, complete: plan.complete, placed: plan.placed, passages: newKeys.length, keys: new Set(newKeys) };
+      return { rows: plan.rows, kept: plan.kept, complete: plan.complete, placed: plan.placed, passages: newKeys.length, keys: new Set(newKeys), order: newKeys };
     },
     remember(docId, kind, hash, passages) {
       keep(docId, kind, hash, passages.map(passageKey));
@@ -310,6 +334,20 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       if (!old || docTextChars(old) > REUSE_MAX_TEXT_CHARS) return null;
       const kept = keyCache.get(docId);
       return kept && kept.hash === old.hash && kept.kind === old.kind ? kept.keys : passagesOf(old).map(passageKey);
+    },
+    keptKeys(docId, kind, hash) {
+      const kept = keyCache.get(docId);
+      return kept && kept.hash === hash && kept.kind === kind ? kept.keys : null;
+    },
+    sameText(docId, doc, hash, rows) {
+      if (!rows.some((r) => r.seq === 0) || rows.some((r) => !r.pkey || isZeroVector(r.vec))) return false;
+      const text = { title: doc.title, summary: doc.summary ?? '', note: doc.note ?? '' };
+      if (docTextChars(text) > REUSE_MAX_TEXT_CHARS) return false;
+      const bytes = (s: string): number => Buffer.byteLength(s);
+      if (!selectSame.get(docId, bytes(text.note), bytes(text.summary), bytes(text.title), text.title, text.summary, text.note)) return false;
+      const kept = keyCache.get(docId);
+      if (kept && kept.hash === hash.was && kept.kind === doc.kind) keep(docId, doc.kind, hash.now, kept.keys);
+      return true;
     },
   };
 }

@@ -190,8 +190,8 @@ describe('what the backfill and the upserts report for the log', () => {
     index.upsert(session);
     // New docs: nothing to place again, not split by the upsert.
     expect(index.takeUpsertVectorCounts()).toEqual({
-      task: { docs: 1, passages: 0, reused: 0, unsplit: 1 },
-      session: { docs: 1, passages: 0, reused: 0, unsplit: 1 },
+      task: { docs: 1, passages: 0, reused: 0, unsplit: 1, same: 0, compared: 0 },
+      session: { docs: 1, passages: 0, reused: 0, unsplit: 1, same: 0, compared: 0 },
     });
     const r = await index.backfillVectors({ batchDocs: 16 });
     expect(r.passagesByKind).toEqual({ task: passagesOfDoc(task).length, session: passagesOfDoc(session).length });
@@ -203,7 +203,10 @@ describe('what the backfill and the upserts report for the log', () => {
     const kept = passagesOfDoc(grown).filter((p, seq) => seq > 0 && before.has(keysOf([p])[0]!)).length;
     expect(index.upsert(grown).reusedVectors).toBe(kept);
     index.upsert(session); // unchanged: not counted
-    expect(index.takeUpsertVectorCounts()).toEqual({ task: { docs: 1, passages: passagesOfDoc(grown).length, reused: kept, unsplit: 0 } });
+    expect(index.takeUpsertVectorCounts()).toEqual({
+      // `same` counts the digest too, whose vector waits for the new passages.
+      task: { docs: 1, passages: passagesOfDoc(grown).length, reused: kept, unsplit: 0, same: kept + 1, compared: passagesOfDoc(grown).length },
+    });
     expect(index.takeUpsertVectorCounts()).toEqual({}); // taken
     const after = await index.backfillVectors({ batchDocs: 16 });
     expect(after.passagesByKind).toEqual({ task: after.passages });

@@ -5,6 +5,7 @@
  */
 import type { SearchDb } from './db.js';
 import { passageKey } from './vector-reuse.js';
+import { slotBase } from './vector-slots.js';
 
 export interface StoredPassage {
   kind: string;
@@ -62,7 +63,9 @@ export async function sampleStoredPassages(
     last = at.doc_id;
     const doc = head.get(at.doc_id) as { kind: string; ref: string } | undefined;
     if (!doc || !allow({ kind: doc.kind, ref: doc.ref })) continue;
-    if (at.seq >= SHORT_PASSAGES) { long.push({ id: at.doc_id, seq: at.seq, doc }); continue; }
+    // Slot rows (vector-slots.ts) are given out from slotBase up, so the last one says about the same.
+    const seq = at.seq < slotBase(0) ? at.seq : at.seq - slotBase(0) + 1;
+    if (seq >= SHORT_PASSAGES) { long.push({ id: at.doc_id, seq, doc }); continue; }
     if (!await goOn()) return [];
     const got = sampleOf(at.doc_id, doc);
     if (got) out.push(got);

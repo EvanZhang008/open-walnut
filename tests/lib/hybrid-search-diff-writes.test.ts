@@ -30,7 +30,7 @@ import { openSearchDb, type SearchDb } from '../../src/lib/hybrid-search/db.js';
 import { createWriter, identRowsAfter, syncIdentRows, type Doc, type Writer } from '../../src/lib/hybrid-search/writer.js';
 import Database from '../../src/lib/sqlite.js';
 import { createReplicaWriter, type ReplicaDoc } from '../../src/lib/hybrid-search/replica.js';
-import { passagesForDoc, type PassagePolicy } from '../../src/lib/hybrid-search/chunk.js';
+import { passagesFromStart, type PassagePolicy } from '../../src/lib/hybrid-search/chunk.js';
 import { passageKey } from '../../src/lib/hybrid-search/vector-reuse.js';
 import { TOKENIZER_VERSION } from '../../src/lib/hybrid-search/tokenizer.js';
 import { paragraphs } from './text-embed-index.js';
@@ -45,8 +45,9 @@ import { rowsByPosition } from './vec-layout.js';
  */
 const GOLDEN = path.join(__dirname, 'fixtures', 'hybrid-search-diff-writes-golden.json');
 const POLICIES: Record<string, Partial<PassagePolicy>> = { session: { overflow: 'tail' } };
+/** The splitter of the golden's day (chunk.ts): what is compared is what the writer writes, whatever cuts the text. */
 const passagesOf = (doc: { kind: string; title: string; summary: string; note: string }): string[] =>
-  passagesForDoc(doc, POLICIES[doc.kind]).passages;
+  passagesFromStart(doc, POLICIES[doc.kind]).passages;
 /** The index's rule (index.ts): a spread doc past the cap keeps its spares. */
 const sparesKept = (kind: string, passages: number): boolean => (POLICIES[kind]?.overflow ?? 'spread') === 'spread' && passages >= 40;
 

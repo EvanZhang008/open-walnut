@@ -46,24 +46,24 @@ describe('reusableVectors / planChangedRows (vector-slots.ts)', () => {
       { seq: 0, vec: buf(1, 1, 1, 1) }, { seq: 1, vec: buf(2, 2, 2, 2) }, { seq: 2, vec: buf(3, 3, 3, 3) },
     ])!;
     // 'a' moved from seq 1 to seq 2, 'b' is gone, 'c' is new, the digest changed. A vector of a row
-    // without a key goes to its position.
+    // without a key goes to a slot, named by its key from then on.
     const plan = planChangedRows([], ['d2', 'c', 'a'].map(key), reuse);
-    expect(plan.rows).toEqual([{ seq: 2, vec: buf(2, 2, 2, 2), pkey: key('a') }]);
+    expect(plan.rows).toEqual([{ seq: slotBase(3), vec: buf(2, 2, 2, 2), pkey: key('a') }]);
     expect(plan.complete).toBe(false);
   });
 
   it('restores seq 0 only when every passage has a vector', () => {
-    const rows = [row(0, 'd', 1, 0, 0, 0), row(1, 'a', 0, 1, 0, 0)];
+    const rows = [row(0, 'd', 1, 0, 0, 0), row(slotBase(2), 'a', 0, 1, 0, 0)];
     const reuse = new Map(rows.map((r) => [r.pkey, r.vec]));
     expect(planChangedRows(rows, ['d', 'a'].map(key), reuse)).toMatchObject({ rows: [rows[1], rows[0]], complete: true });
     // Same digest, one cover passage new: seq 0 waits, so the doc stays listed.
-    expect(planChangedRows(rows, ['d', 'a', 'z'].map(key), reuse).rows.map((r) => r.seq)).toEqual([1]);
+    expect(planChangedRows(rows, ['d', 'a', 'z'].map(key), reuse).rows.map((r) => r.seq)).toEqual([slotBase(3)]);
   });
 
-  it('a kept row stays where it is: at its position, or in its slot; a moved vector goes to a slot', () => {
+  it('a kept row stays in its slot; a vector an older build left at a position goes to a slot, once', () => {
     const rows = [row(0, 'd', 1, 1, 1, 1), row(1, 'a', 2, 2, 2, 2), row(2, 'b', 3, 3, 3, 3), row(3, 'c', 4, 4, 4, 4)];
     const reuse = new Map(rows.map((r) => [r.pkey, r.vec]));
-    // 'a' gone off the front, 'e' new at the end: 'b' and 'c' move, so they go to slots, once.
+    // 'a' gone off the front, 'e' new at the end: 'b' and 'c' go to slots.
     const first = planChangedRows(rows, ['d2', 'b', 'c', 'e'].map(key), reuse);
     expect(first.rows).toEqual([
       { seq: slotBase(4), vec: rows[2]!.vec, pkey: key('b') },
@@ -73,15 +73,16 @@ describe('reusableVectors / planChangedRows (vector-slots.ts)', () => {
     const slotted = [...first.rows, { seq: slotBase(4) + 2, vec: buf(5, 5, 5, 5), pkey: key('e') }];
     const next = planChangedRows(slotted, ['d3', 'c', 'e', 'f'].map(key), new Map(slotted.map((r) => [r.pkey, r.vec])));
     expect(next.rows).toEqual([slotted[1], slotted[2]]);
-    // A doc that only grows at its end stays positional.
+    // Also where a passage did not move: the release before reads a row below the slot base of a doc
+    // still to finish by its position alone, in the layout of its own splitter.
     const grown = planChangedRows(rows, ['d', 'a', 'b', 'c', 'g'].map(key), reuse);
-    expect(grown.rows).toEqual([rows[1], rows[2], rows[3]]);
+    expect(grown.rows).toEqual([1, 2, 3].map((i) => ({ ...rows[i]!, seq: slotBase(5) + i - 1 })));
   });
 
-  it('the resume puts a new vector at its position, or in a slot when the doc holds slot rows', () => {
+  it('the resume puts a new vector in a free slot', () => {
     const keys = ['d', 'a', 'b'].map(key);
     const positional = planResumedRows([row(1, 'a', 1, 1, 1, 1)], keys, new Map([[2, buf(2, 2, 2, 2)], [0, buf(3, 3, 3, 3)]]));
-    expect(positional).toEqual({ complete: true, drops: [], writes: [{ seq: 2, vec: buf(2, 2, 2, 2), pkey: keys[2] }, { seq: 0, vec: buf(3, 3, 3, 3), pkey: keys[0] }] });
+    expect(positional).toEqual({ complete: true, drops: [], writes: [{ seq: slotBase(3), vec: buf(2, 2, 2, 2), pkey: keys[2] }, { seq: 0, vec: buf(3, 3, 3, 3), pkey: keys[0] }] });
     // A row of a passage the text no longer has is written over, or goes once the doc is complete.
     const gone = [row(slotBase(3), 'a', 1, 1, 1, 1), row(slotBase(3) + 1, 'gone', 9, 9, 9, 9), row(5, 'old', 8, 8, 8, 8)];
     const slotted = planResumedRows(gone, keys, new Map([[2, buf(2, 2, 2, 2)], [0, buf(3, 3, 3, 3)]]));

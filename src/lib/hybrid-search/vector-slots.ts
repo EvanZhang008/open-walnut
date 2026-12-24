@@ -12,18 +12,26 @@
  *
  * The layout. Seq 0 is the digest, written last, as before: its presence still means "fully
  * vectored". Every other row is either
- *   - POSITIONAL: at seq p, the embedding of passage p (every row an older build wrote), or
- *   - a SLOT row: at a seq >= slotBase(n), any of the doc's passages, named by its pkey.
- * A vector that would move goes to a slot row once, and stays there through later changes while
- * its passage is still in the doc. A doc whose passages only grow at the end stays positional.
+ *   - a SLOT row: at a seq >= slotBase(n), any of the doc's passages, named by its pkey, or
+ *   - POSITIONAL: at seq p below slotBase, the embedding of passage p. Only a build before 2026-12-24
+ *     wrote these, so p is a position the splitter of then gave (chunk.ts passagesFromStart) in the
+ *     text the doc still has.
+ * A change of the doc's text, and the backfill before it goes on with a half-embedded doc (writer.ts
+ * relayOut), move the positional vectors the doc still needs to slots, once. A slot row stays where it
+ * is through later changes while its passage is in the doc.
+ *
+ * Why every new row is a slot row since 2026-12-24 (a doc that only grew at its end used to stay
+ * positional): the splitter changed, and the release before reads a row below slotBase of a
+ * half-embedded doc as the position ITS splitter gives, without looking at its key. A slot row it
+ * reads by its key, whichever splitter made the passage, so going back to it puts no vector on
+ * another text. A follower of that release, whose copy holds no keys, reuses none of them.
  *
  * Why slots start at slotBase (not at any free seq): a build from before this file reads a row's
  * seq as its position (the last release's reuse and backfill resume, vector-reuse.ts before
  * 2026-12-14). A row at seq >= n, where n is the passage count, tells such a build the layout is
  * not positional: its reuse drops the doc's vectors (they are embedded again), and its resume
  * embeds every position and deletes seq >= n at the end. A permuted layout inside 0..n-1 would
- * instead be read as the wrong vector for each passage, silently. So a row below slotBase is
- * always at its own position, and slotBase is never below n.
+ * instead be read as the wrong vector for each passage, silently. So slotBase is never below n.
  */
 
 import { MAX_CHUNKS_PER_DOC } from './chunk.js';
@@ -99,11 +107,8 @@ export interface SlotPlan {
 /**
  * The rows a changed doc keeps (upsert, vector-reuse.ts): `stored` its rows before the change,
  * `keys` its new passage keys, `reuse` the vectors it can give them by key (its stored ones and its
- * spares). Rows describe the doc's OLD text, so a row without a key holds nothing here (its vector,
- * keyed by the old text's split, is in `reuse`). A row that still holds a passage stays where it is. A vector that would move from a
- * stored row of the doc goes to a slot; one from a spare (or a row without a key) goes to its
- * position when the doc holds no slot row, else to a slot. Seq 0 is placed only when every
- * position is, as before.
+ * spares). A slot row that still holds a passage stays where it is; every other vector goes to a free
+ * slot. Seq 0 is placed only when every position is, as before.
  */
 export function planChangedRows(
   stored: readonly VecRow[],
@@ -111,7 +116,7 @@ export function planChangedRows(
   reuse: ReadonlyMap<string, Uint8Array>,
 ): SlotPlan {
   const n = keys.length;
-  const covered = coveredPositions(stored, keys, false);
+  const covered = coveredPositions(stored.filter((r) => r.seq === 0 || r.seq >= slotBase(n)), keys, false);
   const rows: SlotPlan['rows'] = [];
   const placed = new Set<string>();
   const taken = new Set<number>();
@@ -121,9 +126,6 @@ export function planChangedRows(
     taken.add(row.seq);
     placed.add(keys[p]!);
   }
-  const storedKeys = new Set<string>();
-  for (const row of stored) if (row.pkey) storedKeys.add(row.pkey);
-  const slotted = rows.some((r) => r.seq >= slotBase(n));
   const slot = freeSlots(n, taken);
   let complete = n > 0;
   for (let p = 1; p < n; p++) {
@@ -131,10 +133,7 @@ export function planChangedRows(
     const key = keys[p]!;
     const vec = reuse.get(key);
     if (!vec) { complete = false; continue; }
-    // Moved from a stored row: the doc shifts, so a slot keeps it from moving again next time.
-    const seq = slotted || storedKeys.has(key) ? slot() : p;
-    taken.add(seq);
-    rows.push({ seq, vec, pkey: key });
+    rows.push({ seq: slot(), vec, pkey: key });
     placed.add(key);
   }
   if (complete) {
@@ -160,28 +159,25 @@ export interface ResumePlan {
 
 /**
  * The backfill's resumable write (writer.ts writeVectorsResumable) under this layout: `vectors` by
- * position, for positions no stored row holds. A new vector goes to its position, or to a slot when
- * the doc already holds slot rows (it shifts). Seq 0 is written only once every other position is
- * held; then the rows that hold nothing go.
+ * position, for positions no stored row holds. A new vector goes to a free slot. Seq 0 is written only
+ * once every other position is held; then the rows that hold nothing go.
  */
 export function planResumedRows(
   stored: readonly HeldRow[],
   keys: readonly string[],
   vectors: ReadonlyMap<number, Uint8Array>,
+  keylessIsPositional = true,
 ): ResumePlan {
   const n = keys.length;
-  const covered = coveredPositions(stored, keys);
+  const covered = coveredPositions(stored, keys, keylessIsPositional);
   // The seqs of the rows that hold a passage, then of the rows written: the rest go once complete.
   const held = new Set<number>();
   for (const [p, row] of covered) if (p !== 0) held.add(row.seq);
-  const base = slotBase(n);
-  const slotted = [...covered.entries()].some(([p, row]) => p !== 0 && row.seq >= base);
   const slot = freeSlots(n, held);
   const writes: ResumePlan['writes'] = [];
   for (const [p, vec] of vectors) {
     if (p <= 0 || p >= n || covered.has(p)) continue;
-    const seq = slotted ? slot() : p;
-    held.add(seq);
+    const seq = slot();
     writes.push({ seq, vec, pkey: keys[p] ?? null });
     covered.set(p, { seq, pkey: keys[p] ?? null, zero: false });
   }
@@ -243,13 +239,12 @@ const heldStmts = new WeakMap<SearchDb, Statement<unknown[]>>();
 /**
  * A doc's rows without their vectors (heldPassages, the resume). A row keeps about 490 bytes in
  * place and the rest of its vector, and its pkey (a column added after vec), on an overflow page:
- * seq 0's vector is read for the zero-marker test, a slot row's pkey because it names the row's
- * passage, and nothing more of a row below the slot base, which sits at its own position.
+ * every row's pkey is read, which names its passage, and seq 0's vector for the zero-marker test.
  */
 export function readHeldRows(db: SearchDb, docId: number): HeldRow[] {
   let s = heldStmts.get(db);
   if (!s) {
-    s = db.prepare(`SELECT seq, CASE WHEN seq >= ${MAX_CHUNKS_PER_DOC} THEN pkey END AS pkey,
+    s = db.prepare(`SELECT seq, pkey,
       CASE WHEN seq = 0 THEN ${ZERO_VEC_SQL} ELSE 0 END AS zero FROM doc_vec WHERE doc_id = ?`);
     heldStmts.set(db, s);
   }

@@ -80,6 +80,7 @@ import { SCOPED_RECALL_MAX_DOCS, scopedRecall } from './scoped-recall.js';
 import { passageKey } from './vector-reuse.js';
 import {
   passagesForDoc,
+  passagesFromStart,
   DEFAULT_PASSAGE_POLICY,
   PASSAGE_POLICY_VERSION,
   type PassagePolicy,
@@ -271,6 +272,10 @@ export interface UpsertVectorCounts {
   passages: number;
   reused: number;
   unsplit: number;
+  /** Of `compared` passages (of upserts that knew the passages before), the ones whose text was there
+   *  before: what the splitter kept, where `reused` also needs that text to have had its vector. */
+  same: number;
+  compared: number;
 }
 
 export interface BackfillVectorsOptions {
@@ -685,7 +690,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   // text it did not change (vector-reuse.ts), from the same passage function
   // the backfill embeds with.
   const writer: Writer = createWriter(db, {
-    ...(model ? { passagesOf } : {}),
+    ...(model ? { passagesOf, keylessPassagesOf: (doc) => passagesFromStart(doc, kindPolicies.get(doc.kind)).passages } : {}),
     // A structured doc past the passage cap shows a different stride of its chunks after a change,
     // so a chunk it stops showing may come back: it keeps those vectors (vector-reuse.ts SpareStore).
     sparesKept: (kind, passages) => {
@@ -1032,10 +1037,14 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       else if (res.touched) c.touched++;
       else c.same++;
       if (res.changed && embedder) {
-        const v = (upsertCounts[doc.kind] ??= { docs: 0, passages: 0, reused: 0, unsplit: 0 });
+        const v = (upsertCounts[doc.kind] ??= { docs: 0, passages: 0, reused: 0, unsplit: 0, same: 0, compared: 0 });
         v.docs++;
         if (res.passages === undefined) v.unsplit++;
-        else { v.passages += res.passages; v.reused += res.reusedVectors ?? 0; }
+        else {
+          v.passages += res.passages;
+          v.reused += res.reusedVectors ?? 0;
+          if (res.same !== undefined) { v.same += res.same; v.compared += res.passages; }
+        }
       }
       return res;
     },
@@ -1465,6 +1474,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // Each vector is written with the key of its text, and a passage whose text the doc had a
         // vector for (a spare: vector-reuse.ts) takes it instead of an inference.
         const keys = passages.map(passageKey);
+        // Vectors an older build left at its own splitter's positions: to slots, by their text.
+        if (passages.length > 1 && await whenUnlocked(() => writer.relayOut(doc.id, doc.hash, keys))) { embedded++; continue; }
         const spare = writer.spareVectors(doc.id);
         const spareOf = (seq: number): Int8Array | undefined => {
           const vec = spare.get(keys[seq]!);
