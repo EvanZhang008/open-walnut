@@ -57,7 +57,7 @@ export function endWords(e: CardEnd): string {
 }
 
 /** Words in a note, masked before the cut so no part of a value survives it. */
-const quoted = (s: string, max: number): string => {
+export const quoted = (s: string, max: number): string => {
   const chars = Array.from(withoutCredentials(s).replace(/\s+/g, ' ').trim());
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}\u2026` : chars.join('');
 };
@@ -155,13 +155,14 @@ export async function pointedCard(
 }
 
 /**
- * For a task whose pointer to a card holds nothing any more with no word of his there: its own ask is
+ * For a task whose pointer to a card, or a letter, holds nothing any more with no word of his there: its own ask is
  * back on him by itself, so no note wakes it. What reaches its session anyway (the re-check of that
  * ask, the question at its next turn end) says why with this line; the report written then drops the
  * dead pointer, and the line with it. '' otherwise.
  */
 export async function pointerEndLine(task: Task | null | undefined): Promise<string> {
   const ref = task?.status_report?.state === 'needs' ? task.status_report.decision_owner : undefined;
+  if (task && ref?.letter && !ref.told_at) return (await import('./letter-answered.js')).letterEndLine(task, ref, await (await import('../task-manager.js')).taskStoreSnapshot());
   if (!task || !ref?.thread || ref.told_at) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);
   const all = await taskStoreSnapshot();

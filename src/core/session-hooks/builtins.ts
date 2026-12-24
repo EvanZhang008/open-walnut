@@ -46,6 +46,7 @@ import { detachTurnWork } from './detached-turn-work.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
 import { sentByPerson } from '../sessions/send-sent-by.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { LETTER_ID_SRC } from '../../lib/letter-id-shape.js';
 
 /** The summary's own hold on the report: a session whose status the turn-end side question asks
  *  (sessions/status-question.ts) has its report pending kept by that ask instead. */
@@ -590,6 +591,7 @@ const FOR_USER_FIELD_MAX = 240;
  * wait on its lead Needs you).
  */
 const WAIT_KIND_PREFIX_RE = /^(outside|own|task|time|machine|you|user|lead|other)\s*[:\uff1a]\s*(.+)$/i;
+const LETTER_NAMED = new RegExp(LETTER_ID_SRC, 'i');
 /** The kinds whose next move is another's than the user's: an "ask" naming one is a wait on it. */
 const OTHERS_KINDS = new Set(['lead', 'task', 'outside', 'machine', 'own']);
 
@@ -644,8 +646,11 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     const request = /\b(rq-[0-9a-f]{12})\b/i.exec(same)?.[1];
     // A card on a Threads list (org/card-pointer.ts), named over the task id beside it.
     const card = /\b(th-[0-9a-f]{6,32})\b/i.exec(same)?.[1];
+    // An open letter (sessions/letter-pointer.ts): read first, since its id holds what reads as a task's.
+    const letter = LETTER_NAMED.exec(same)?.[0];
     if (/^different\b/i.test(same)) out.ask_distinct = true;
     else if (request) out.same_as_request = request.toLowerCase();
+    else if (letter) out.same_as = letter.toLowerCase();
     else if (card) out.same_as = card.toLowerCase();
     else if (id) out.same_as = id;
     // Its word on its own decision (ask-decision.ts), as said: the store resolves it (stampSaidDecision).

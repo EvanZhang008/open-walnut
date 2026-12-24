@@ -1,6 +1,10 @@
 /**
  * Resolve a same-decision pointer to its open root, within one task team and incoming-item area, or
- * to the place the standing pass told the task to leave its decision to (sessions/standing-pointer.ts).
+ * to the place the standing pass told the task to leave its decision to (sessions/standing-pointer.ts),
+ * or to an open letter that asks it (sessions/letter-pointer.ts).
+ *
+ * Every kind of place in POINTER_KINDS has an end that reaches the task: a note, or its own ask back on
+ * him (tests/e2e/ask-points-at-letter.test.ts fails for a kind with neither).
  */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
@@ -12,9 +16,13 @@ import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
 import { cardAsk, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
+import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
+import { log } from '../logging/index.js';
 
 type Ref = DecisionPointer;
+/** The kinds of place a stored pointer names, by the field that says so (`task`: none of them). */
+export const POINTER_KINDS = ['task', 'thread', 'standing', 'letter'] as const;
 /** What a fold reads of a holder's threads (org/thread-held-decision.ts), by task id. */
 export type HolderThreadsOf = (taskId: string) => HolderThreads | undefined;
 
@@ -48,6 +56,11 @@ function reachOf(task: Task, all: readonly Task[]): Set<string> {
   return ids;
 }
 
+/** A pointer to a place no task tree reaches: another team's, or a letter. */
+const leftOutside = (ref: Ref | undefined): boolean => !!ref?.standing || !!ref?.letter;
+const outsidePointed = (task: Task, owner: Task | undefined, ref: Ref, lettersOf: LettersOf | undefined): PointedAsk | undefined =>
+  (ref.letter ? letterPointed(ref, lettersOf) : standingPointed(task, owner, ref));
+
 /** A standing pointer as a fold reads it: another team's place, so no word of its question, and its title only where it may be told. */
 function standingPointed(task: Task, owner: Task | undefined, ref: Ref): PointedAsk | undefined {
   const held = standingHeld(task, ref.standing!);
@@ -59,10 +72,10 @@ function standingPointed(task: Task, owner: Task | undefined, ref: Ref): Pointed
  * owner's needs threads, the one asking that in other words is the decision it names, else the only
  * one that names the asking task.
  */
-export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>): PointedAsk | undefined {
+export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>, lettersOf?: LettersOf): PointedAsk | undefined {
   // `tasksById`: the tasks as the caller reads them now (a pass that wrote onto copies of some of `all`'s rows); `all` is for the tree.
   const byId = tasksById ?? tasksByIdOf(all);
-  if (binding?.standing) return standingPointed(task, byId.get(ownerId), binding);
+  if (binding && leftOutside(binding)) return outsidePointed(task, byId.get(ownerId), binding, lettersOf);
   const allowed = reachOf(task, all);
   const seen = new Set([task.id]);
   let id = ownerId;
@@ -88,11 +101,11 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (finished(owner)) return undefined;
     const s = owner.user_status;
     const stored = owner.status_report?.state === 'needs' ? owner.status_report.decision_owner : undefined;
-    // It gave way to another team's place: whoever waits on it keeps waiting on it. Once that pointer
-    // holds nothing, the decision is its own again, never a hop into that team.
-    if (stored?.standing) {
+    // It gave way to another team's place, or to a letter: whoever waits on it keeps waiting on it. Once
+    // that pointer holds nothing, the decision is its own again, never a hop into that team.
+    if (stored && leftOutside(stored)) {
       // Never back to the asker: each would wait on the other, and nobody would show the decision.
-      const held = seen.has(stored.taskId) ? undefined : standingPointed(owner, byId.get(stored.taskId), stored);
+      const held = seen.has(stored.taskId) ? undefined : outsidePointed(owner, byId.get(stored.taskId), stored, lettersOf);
       if (held) return { id: owner.id, title: owner.title, ask: owner.status_report!.ask!, ...(held.answered ? { answered: true } : {}) };
     } else {
       if (s?.sameAsk?.answered) {
@@ -119,9 +132,9 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
   return undefined;
 }
 
-export function bindDecisionOwner(task: Task, report: StatusReport, all: readonly Task[], threadsOf?: HolderThreadsOf): StatusReport | null {
+export function bindDecisionOwner(task: Task, report: StatusReport, all: readonly Task[], threadsOf?: HolderThreadsOf, lettersOf?: LettersOf): StatusReport | null {
   if (!report.same_as || report.state !== 'needs') return report;
-  const owner = resolveDecisionOwner(task, report.same_as, all, undefined, threadsOf, report.ask);
+  const owner = resolveDecisionOwner(task, report.same_as, all, undefined, threadsOf, report.ask, undefined, lettersOf);
   if (!owner || owner.answered) return null;
   return { ...report, same_as: owner.id, decision_owner: pointerTo(owner) };
 }
@@ -164,13 +177,15 @@ const pointedThreads = (tasks: readonly Task[]) => holderThreadsOf(tasks, undefi
 
 /**
  * The one way a report's same_as becomes a stored pointer (tests/core/decision-pointer-doors.test.ts).
- * It names a task (its shown ask, or a card of its) or a card (`th-...`); what the named tasks'
- * threads carry is read at any hop. `task.status_report` is the report before this one. Null: no
+ * It names a task (its shown ask, or a card of its), a card (`th-...`) or a letter (`lt-...`); what the
+ * named tasks' threads carry is read at any hop. `task.status_report` is the report before this one. Null: no
  * pointer (unboundReason says why).
  */
 export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all: readonly Task[]): Promise<StatusReport | null> {
   if (!report.same_as || report.state !== 'needs') return report;
   let named = report.same_as.toLowerCase();
+  const letter = letterIdOf(named);
+  if (letter) return bindLetter(task, report, letter, all);
   // The place the standing pass told it to leave its decision to, first: one note tells it how that ends.
   const place = await standingPlaceFor(task, named, report.ask ?? '', all);
   if (place) {
@@ -200,27 +215,58 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
     const ask = cardAsk(found.owner, found.card);
     return { ...report, same_as: found.owner.id, decision_owner: pointerTo(ask) };
   }
-  const held = await pointedThreads(ownerChain(report.same_as, tasksByIdOf(all)));
-  return bindDecisionOwner(task, report, all, (id) => held.get(id));
+  const chain = ownerChain(report.same_as, tasksByIdOf(all));
+  const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);
+  return bindDecisionOwner(task, report, all, (id) => held.get(id), lettersOf);
 }
 
-/** Why `sameAs` bound to nothing, and what to pass instead. */
-export async function unboundReason(task: Task, sameAs: string, all: readonly Task[]): Promise<string> {
+/** The letters the stored pointers of `tasks` name. */
+export const pointedLettersOf = (tasks: readonly Task[]): string[] => tasks.flatMap((t) => t.status_report?.decision_owner?.letter ?? []);
+
+/** The pointer to that letter it holds already stays while it stands and was told no end (its note is on its way), or when its own write is carried over a turn end. */
+async function bindLetter(task: Task, report: StatusReport, letter: string, all: readonly Task[]): Promise<StatusReport | null> {
+  const prev = task.status_report?.decision_owner;
+  if (prev?.letter === letter && (!prev.told_at || report.decision_owner?.letter === letter) && letterPointed(prev, await readPointedLetters([letter]))) {
+    return { ...report, same_as: letter, decision_owner: prev };
+  }
+  const at = await letterFor(task, letter, report.session_id ?? task.session_id, all);
+  if ('why' in at) return null;
+  return { ...report, same_as: letter, decision_owner: { taskId: letter, letter, askKey: askKey(report.ask ?? ''), at: new Date().toISOString(), ...at } };
+}
+
+/**
+ * Why `sameAs` bound to nothing, and what to pass instead: both doors say it to the session (a
+ * refusal of task_report_set, a line after a turn end), so it is logged here, ids alone.
+ */
+export async function unboundReason(task: Task, sameAs: string, all: readonly Task[], sessionId = task.session_id): Promise<string> {
+  const letter = letterIdOf(sameAs);
+  const at = letter ? await letterFor(task, letter, sessionId, all) : undefined;
+  const no: Unbound = !at ? await unboundPlace(task, sameAs, all)
+    // It asks him by now: it did when read again, not when it was named.
+    : 'why' in at ? { code: at.why, say: `${LETTER_REFUSALS[at.why](letter!)} Ask what is still open in your own words, without same_as.` }
+      : { code: 'letter_asks_now', say: `Letter ${letter} did not ask him that when it was read, and does now: pass it as same_as again.` };
+  const kind = letter ? 'letter' : THREAD_ID_RE.test(sameAs.toLowerCase()) ? 'card' : tasksByIdOf(all).has(sameAs) ? 'task' : 'unknown';
+  log.task.info('same_as named no place to leave the decision to', { taskId: task.id, kind, ...(kind === 'unknown' ? {} : { named: sameAs }), reason: no.code });
+  return no.say;
+}
+
+interface Unbound { code: string; say: string }
+async function unboundPlace(task: Task, sameAs: string, all: readonly Task[]): Promise<Unbound> {
   const named = sameAs.toLowerCase();
-  if (namesFollowed(task, named)) return 'That place no longer asks him that: it is no pointer. Ask what is still open in your own words, without same_as.';
+  if (namesFollowed(task, named)) return { code: 'standing_ended', say: 'That place no longer asks him that: it is no pointer. Ask what is still open in your own words, without same_as.' };
   if (THREAD_ID_RE.test(named)) {
     const found = await cardInReach(task, named, all);
     return found
-      ? `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. Ask what is still open in your own words, without same_as.`
-      : `No card ${named} on a Threads list in your team. Pass the id of a card or task above or beside you that asks this decision.`;
+      ? { code: 'card_ended', say: `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. Ask what is still open in your own words, without same_as.` }
+      : { code: 'card_unknown', say: `No card ${named} on a Threads list in your team. Pass the id of a card or task above or beside you that asks this decision.` };
   }
   const owner = reachOf(task, all).has(sameAs) ? tasksByIdOf(all).get(sameAs) : undefined;
-  if (!owner || !sameTaskArea(task, owner)) return `No task or card ${sameAs.slice(0, 40)} in your team.`;
+  if (!owner || !sameTaskArea(task, owner)) return { code: 'task_unknown', say: `No task or card ${sameAs.slice(0, 40)} in your team.` };
   const held = (await pointedThreads([owner])).get(owner.id);
   const cards = held ? openCardsOf(owner, held.threads) : [];
   const { naming } = cardsFor(cards, task.id, undefined);
   const ids = (list: readonly OrgThread[]) => `${list.slice(0, 20).map((c) => c.id).join(', ')}${list.length > 20 ? ', ...' : ''}`;
-  if (naming.length > 1) return `Several open cards of "${owner.title.slice(0, 80)}" name you (${ids(naming)}): pass the id of the one that asks your decision as same_as.`;
-  if (cards.length && !naming.length) return `No open card of "${owner.title.slice(0, 80)}" names you or asks your words. Open there: ${ids(cards)}. If one of them asks your decision, pass its id as same_as; else ask in your own words, without same_as.`;
-  return 'same_as must name the open task in this team that owns the decision, not another pointer, or the id (th-...) of the card that asks it.';
+  if (naming.length > 1) return { code: 'cards_several', say: `Several open cards of "${owner.title.slice(0, 80)}" name you (${ids(naming)}): pass the id of the one that asks your decision as same_as.` };
+  if (cards.length && !naming.length) return { code: 'cards_none_match', say: `No open card of "${owner.title.slice(0, 80)}" names you or asks your words. Open there: ${ids(cards)}. If one of them asks your decision, pass its id as same_as; else ask in your own words, without same_as.` };
+  return { code: 'task_asks_nothing', say: 'same_as must name the open task in this team that owns the decision, not another pointer, or the id of the card (th-...) or the letter (lt-...) that asks it.' };
 }

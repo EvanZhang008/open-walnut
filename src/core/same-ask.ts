@@ -281,6 +281,8 @@ export interface SameAskFold {
   /** The task gave way to another team's place (sessions/standing-pointer.ts): its pointer alone
    *  says whether the fold holds, and the standing pass tells the task how it ends. */
   elsewhere?: true;
+  /** `id` is a letter's (sessions/letter-pointer.ts): `elsewhere` too, and its own note tells the end. */
+  letter?: true;
   /** threads_reply_tag: the id of the decision it folded under, which the holder may carry on a
    *  needs thread of its own later (org/thread-held-decision.ts). Absent with the experiment off. */
   decision?: string;
@@ -339,6 +341,8 @@ export interface RelativeAsk extends RolledAsk {
   matter?: string;
   /** Another team's place this task gave way to (sessions/standing-pointer.ts): no word of its question. */
   elsewhere?: true;
+  /** A letter it left its decision to (sessions/letter-pointer.ts): `elsewhere` too. */
+  letter?: true;
 }
 
 /** Of two teammates that both show the same ask, the one whose shows: the older task, then the lower id. */
@@ -356,8 +360,9 @@ function stampOf(status: UserStatus, report: FoldContext['report']): string {
 
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
  *  shows one line (2026-11-05 UI review: the title first left "same decision" cut off). */
-export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere'>): string {
+export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere' | 'letter'>): string {
   const title = f.title.replace(/\s+/g, ' ').slice(0, 80);
+  if (f.letter) return `the same decision, ${f.answered ? 'answered' : 'asked'} in the letter "${title}"`;
   if (f.elsewhere) return `the same decision, ${f.answered ? 'answered' : 'asked'} in "${title}", another team`;
   const where = f.matter ? `"${title}", another team on ${matterWords(f.matter)}` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
   return f.answered
@@ -421,6 +426,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       ...(picked.team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
+      ...((hit as RelativeAsk).letter ? { letter: true as const } : {}),
       ...(decision ? { decision } : {}),
     };
   } else if (!ctx.cardPointer && !prev?.elsewhere && (!prev || draftStillLocal(prev.ask))) {

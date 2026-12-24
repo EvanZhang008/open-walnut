@@ -407,6 +407,15 @@ export async function refuseSignInLetter(
   throw new SameAskError(signInWorksRefusal(works), { taskId, title: '', ask: '', where: 'status', relation: 'elsewhere' });
 }
 
+/** The part on the open letters that may already ask what it asks (sessions/letter-pointer.ts lettersToName); '' when none. */
+async function letterQuestion(self: Task, everything: readonly Task[]): Promise<string> {
+  const { letterTitle, lettersToName } = await import('./sessions/letter-pointer.js');
+  const letters = (await lettersToName(self, everything)).slice(0, 3);
+  if (!letters.length) return '';
+  return `\n\nOpen letters to the user that may already ask what you ask:\n${letters.map(({ letter, signIn }) => `- ${letter.id} "${letterTitle(letter).slice(0, 80)}"${signIn ? ' (a sign-in on your machine)' : ' (you left your ask to it)'}`).join('\n')}\n`
+    + 'If one asks your FOR_USER_ASK, answer needs-you with its id in FOR_USER_ASK_SAME: he is asked once, and you are told when that letter ends.';
+}
+
 const WHO: Record<TreeAsk['relation'], string> = { descendant: 'your subtask', team: 'your team', ancestor: 'above you', elsewhere: 'another team' };
 
 /**
@@ -433,7 +442,7 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   }
   // Its own decision first: the id it keeps across rewordings (ask-decision.ts).
   const ended = await (await import('./sessions/card-end.js')).pointerEndLine(self).catch(() => '');
-  const own = `${askDecisionQuestion(self?.status_report)}${ended && `\n\n${ended}`}`;
+  const own = `${askDecisionQuestion(self?.status_report)}${ended && `\n\n${ended}`}${self ? await letterQuestion(self, everything).catch(() => '') : ''}`;
   // A stored fold names its task only when that task is known and in the same area (one stored
   // before the area mark, or naming a task gone from the store, is left out).
   const stored = self?.user_status?.sameAsk;

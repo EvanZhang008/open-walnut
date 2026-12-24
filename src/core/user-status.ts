@@ -225,8 +225,12 @@ export interface StatusReport {
   /** `thread`: the card it points at (org/card-pointer.ts), `at` when it was set,
    *  `told_at` when the task was told he replied there (sessions/card-answered.ts).
    *  `standing`: the mark of the standing pass it gives way by (sessions/standing-pointer.ts), another
-   *  team's place; `quiet` when that place's title may not be told. */
-  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true };
+   *  team's place; `quiet` when that place's title may not be told.
+   *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
+   *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for. */
+  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string };
+  /** needs: the place this ask named that was no pointer, once its session was told so (sessions/status-question.ts). */
+  same_as_unbound?: string;
   /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one
    *  only when the session says so (FOR_USER_ASK_ID: new). Absent on a report an older Walnut stored. */
   ask_id?: string;

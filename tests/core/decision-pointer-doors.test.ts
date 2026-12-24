@@ -1,6 +1,6 @@
 /**
  * A report's `same_as` becomes a stored pointer in one place (src/core/decision-owner.ts), so a new
- * door cannot skip the card form (`th-...`) or the refusal that says what to pass instead.
+ * door cannot skip the card form (`th-...`), the letter form (`lt-...`) or the refusal that says what to pass instead.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,5 +28,6 @@ describe('the doors of a same-decision pointer', () => {
 
   it('the clock tries an answered pointer again until its note went', () => {
     expect(where(/\brunCardAnswers\(/)).toEqual(['core/sessions/card-answered.ts', 'core/sessions/needs-recheck.ts'])
+    expect(where(/\brunLetterEnds\(/)).toEqual(['core/sessions/letter-answered.ts', 'core/sessions/needs-recheck.ts'])
   })
 })

@@ -37,7 +37,8 @@ import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeArou
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
-import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
+import { ownerChain, pointedLettersOf, resolveDecisionOwner } from './decision-owner.js';
+import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
 import { noteNothingWakes } from './sessions/nothing-wakes.js';
 import { wakesTask, wakeWordsOf } from './routines/routine-wake-target.js';
@@ -219,6 +220,8 @@ export interface StatusFacts {
   threads?: Map<string, ThreadCounts>;
   /** threads_reply_tag: what a fold's holder's threads carry (org/thread-held-decision.ts; readFoldEvidence). */
   holderThreads?: Map<string, HolderThreads>;
+  /** The letters pointers name (sessions/letter-pointer.ts; readFoldEvidence). */
+  pointedLetters?: LettersOf;
   /** ask_threads: task id -> the thread holding each of its asks now, by decision id (org/ask-threads.ts askPlacesOf). */
   askPlaces?: Map<string, Map<string, string>>;
 }
@@ -1126,6 +1129,7 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   const carded = new Set(targets.flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
   const holders = foldHolders(facts, targets, ids);
   facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? holders : holders.filter((t) => carded.has(t.id)), nodeThreadRows, carded));
+  facts.pointedLetters = await timedRead(took, 'pointed-letters', () => safely('pointed-letters', () => readPointedLetters(pointedLettersOf([...targets, ...holders])), undefined));
   if (!ids.size) return;
   await timedRead(took, 'fold-evidence', () => safely('fold-evidence', async () => {
     const { listSessionsForTasks } = await import('./session-tracker.js');
@@ -1346,7 +1350,7 @@ function explicitDecisionOwner(task: Task, facts: StatusFacts): RelativeAsk | un
   const ref = task.status_report?.decision_owner;
   if (!reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at })) return undefined;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById);
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById, facts.pointedLetters);
 }
 
 /** The asks beside its own a task's may fold under: its teammates', and another team's about the same matter. */
@@ -1655,6 +1659,9 @@ async function derivePass(
     const pointed = task.status_report?.decision_owner;
     if (next.sameAsk?.answered && pointed?.thread && pointed.taskId === next.sameAsk.id) {
       if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
+    } else if (pointed?.letter) {
+      // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
+      if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
@@ -2166,6 +2173,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       // Answered, read or archived by hand: its sender's task alone, now. An event that names
       // no task (an older emitter, a plugin's letter) is a whole pass.
       if (typeof d.taskId === 'string' && d.taskId) markNow(d.taskId); else markAll();
+      // The tasks that left their decision to it (sessions/letter-pointer.ts).
+      if (typeof d.letterId === 'string') for (const id of foldedUnder.get(d.letterId) ?? []) markNow(id);
       return;
     // A Board or a trigger can name any task of a team: a whole pass, still one read per store.
     case EventNames.BOARD_CHANGED:

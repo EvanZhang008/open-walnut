@@ -161,6 +161,10 @@ export async function storedCredentialAskOf(letter: LetterRecord, context: Crede
   return undefined
 }
 
+/** A sign-in ask still before the user: words written back do not end one (open-decision.ts). */
+export const signInAskOpen = (letter: Pick<LetterRecord, 'credentialAsk' | 'archived' | 'answered'>): boolean =>
+  !!letter.credentialAsk && !letter.archived && !letter.answered
+
 /**
  * The letter an ask folds into, from any sender, Walnut's own certificate alert included. One still
  * before the user (not archived, not answered) takes every ask about any machine it names, whatever
@@ -180,7 +184,7 @@ export function findCredentialLetter(ask: CredentialAsk, letters: readonly Lette
   return ordered.find((letter) => {
     const scope = letter.credentialAsk
     if (!scope) return false
-    if (!letter.archived && !letter.answered) {
+    if (signInAskOpen(letter)) {
       const held = credentialScopes(scope)
       return asked.some((s) => held.some((h) => h.host === s.host && inSignInRound(letter, h, now, s)))
     }

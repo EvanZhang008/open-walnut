@@ -42,7 +42,7 @@ export interface ReportChange {
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
   ask_new?: string;
-  /** needs: the existing task that owns this same decision, or the card (`th-…`) that asks it. Walnut stores a pointer, not another ask.
+  /** needs: the existing task that owns this same decision, or the card (`th-…`) or open letter (`lt-…`) that asks it. Walnut stores a pointer, not another ask.
    *  Or the request (`rq-…`) the task handed a node above it to put before the user: stored as a wait on it (handed-asks.ts). */
   same_as?: string;
   /** needs: why it asks what a task in its tree already asks the user (same-ask.ts). Never stored. */
@@ -205,16 +205,17 @@ export async function keepReportRead(taskId: string, mark: AskReadMark): Promise
 }
 
 /**
- * Mark the report's pointer to card `thread` as told at `toldAt` (sessions/card-answered.ts), or with
+ * Mark the report's pointer to `place`, a card or a letter, as told at `toldAt` (sessions/card-answered.ts,
+ * sessions/letter-answered.ts), or with
  * `undo` take that very mark off again (the send failed), under the task's lock. False when the
  * report points there no more, or the mark is not this one's to set or take. Quiet.
  */
-export async function markCardAnswerTold(taskId: string, thread: string, toldAt: string, undo = false): Promise<boolean> {
+export async function markCardAnswerTold(taskId: string, place: string, toldAt: string, undo = false): Promise<boolean> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const marked = await updateTaskRaw(taskId, (cur) => {
     const r = cur.status_report;
     const held = r?.decision_owner;
-    if (!r || !held || held.thread !== thread || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;
+    if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;
     const { told_at: _was, ...pointer } = held;
     return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } } };
   }, { push: false, source: 'card-answered' });

@@ -44,7 +44,7 @@ const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointer
 const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at);
 
 /** The session a note to `task` goes into, or null: none yet, a team he stopped (team_stop), an Org node while the org is off. */
-async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
+export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
   if (all.some((t) => t.team_stop?.members?.some((m) => m.id === task.id))) return null;
   const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
   const orgOff = !(await isOrgEnabled());
@@ -59,7 +59,7 @@ async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: s
 interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: boolean }
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
-function wordsOf(replies: readonly ThreadMessage[]): { words: string; cut: boolean } {
+export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]): { words: string; cut: boolean } {
   const said = Array.from(withoutCredentials([...replies].sort((a, b) => a.at.localeCompare(b.at)).map((m) => m.text.replace(/\s+/g, ' ').trim()).join(' / ')));
   const cut = said.length > WORDS_MAX;
   return { words: cut ? `\u2026${said.slice(1 - WORDS_MAX).join('')}` : said.join(''), cut };
@@ -108,19 +108,22 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
   };
 }
 
-/** The one send about a card into the session of a task that pointed at it. False: not delivered. */
-async function sendNews(task: Task, sid: string, card: OrgThread, node: string, all: readonly Task[], news: CardNews): Promise<boolean> {
-  const { body, ...attrs } = noteOf(card, node, all, news);
+/** What the task is told about a card, sent. False: not delivered. */
+const sendNews = (task: Task, sid: string, card: OrgThread, node: string, all: readonly Task[], news: CardNews): Promise<boolean> =>
+  sendPointerNote(task, sid, noteOf(card, node, all, news), { holder: node, threadId: card.id, again: !!news.again, words: news.replies.length, end: news.end?.how ?? null });
+
+/** The one send about a place into the session of a task that pointed at it: a card, or a letter (letter-answered.ts). `about`: ids and counts for the log. False: not delivered. */
+export async function sendPointerNote(task: Task, sid: string, { body, ...attrs }: { from: string; note: string; body: string }, about: Record<string, string | number | boolean | null>): Promise<boolean> {
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
   const { sendMessageToSession } = await import('../session-message-queue.js');
   const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
   try {
     await sendMessageToSession(sid, buildWalnutMessage({ kind: 'trigger', attrs, body }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
   } catch (err) {
-    log.task.warn('card answered: note not delivered', { taskId: task.id, threadId: card.id, error: err instanceof Error ? err.message : String(err) });
+    log.task.warn('card answered: note not delivered', { taskId: task.id, ...about, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
-  log.task.info('card answered: the task that pointed at it told', { taskId: task.id, holder: node, threadId: card.id, again: !!news.again, words: news.replies.length, end: news.end?.how ?? null });
+  log.task.info('card answered: the task that pointed at it told', { taskId: task.id, ...about });
   return true;
 }
 

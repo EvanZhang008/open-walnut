@@ -65,7 +65,7 @@ export type OpenAsk = { ask: string; where: AskWhere; choice?: { board: string; 
  */
 export function openAskOf(t: Pick<Task, 'user_status' | 'status_report'>): OpenAsk {
   const us = t.user_status;
-  if (us?.sameAsk) return { none: `its ask shows on "${us.sameAsk.title}" (${us.sameAsk.id}), which asks the user the same: answer that task` };
+  if (us?.sameAsk) return { none: `its ask shows on "${us.sameAsk.title}" (${us.sameAsk.id}), which asks the user the same: answer that ${us.sameAsk.letter ? 'letter' : 'task'}` };
   if (us?.state === 'needs' && us.ask) {
     if (us.source === 'session') return { ask: us.ask, where: 'report' };
     if (us.source === 'choice') return us.choice ? { ask: us.ask, where: 'choice', choice: { ...us.choice } } : { none: 'its Board choice names no Board: answer it on the Board (board_get)' };

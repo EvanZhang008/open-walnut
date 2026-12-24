@@ -123,18 +123,19 @@ export async function applyStatusAnswer(
  * The answer as the report a turn end stores, when the session wrote none itself this turn: the ask
  * it wrote itself earlier kept while it still asks it, a handed or thread-carried ask read as such,
  * stamped, its decision kept across rewordings, and admitted only if this turn asked it. Null: kept out.
+ * `o.unbound` is set when the place it named was no pointer: a line for the session, once per ask and place.
  */
 async function turnEndReport(
   current: Task, sessionId: string, settled: StatusReport, prev: StatusReport | undefined, rec: SessionRecord | null,
-  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean },
+  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean; unbound?: string },
 ): Promise<StatusReport | null> {
   const { taskId } = o;
   let report = settled;
   // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
   const { keepOwnAskWrite } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
-  // Naming the place the standing pass told it to leave the decision to gives way that earlier ask too.
-  if (settled.same_as && !report.same_as && (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as)) report = { ...report, same_as: settled.same_as };
+  // Naming the place the standing pass told it to leave the decision to, or a letter, gives way that earlier ask too.
+  if (settled.same_as && !report.same_as && ((await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
   // has it before the user, never a second ask on his Needs you (handed-asks.ts).
   if (report.same_as_request) {
@@ -162,15 +163,19 @@ async function turnEndReport(
   if (!admitted) return null;
   report = admitted;
   if (report.same_as) {
-    const { bindDecisionOwnerNow } = await import('../decision-owner.js');
+    const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
     const { taskStoreSnapshot } = await import('../task-manager.js');
-    const bound = await bindDecisionOwnerNow(current, report, await taskStoreSnapshot());
-    if (bound) report = bound;
-    else {
-      // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
-      const { same_as: _same, decision_owner: _owner, ...local } = report;
-      report = local;
-    }
+    const all = await taskStoreSnapshot();
+    const bound = await bindDecisionOwnerNow(current, report, all);
+    if (bound) return bound;
+    // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
+    const { same_as: named, decision_owner: owner, ...local } = report;
+    const why = await unboundReason(current, named!, all, sessionId);
+    // Kept on the report with the ask, so the same ask naming the same place again is not told again.
+    const same_as_unbound = `${named} ${local.ask_id ?? ''}`;
+    // An end its pointer's own note told already is no news.
+    if (!owner?.told_at && prev?.same_as_unbound !== same_as_unbound) o.unbound = `- You named ${named!.slice(0, 40)} as the place that already asks the user your decision, and it does not hold: ${why} Your own ask is before him now.`;
+    report = { ...local, same_as_unbound };
   }
   return report;
 }
@@ -219,13 +224,14 @@ async function saveStatusAnswer(
   const endedAt = opts.midTurn ? prev?.turn_ended_at : new Date(turnEndedMs).toISOString();
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
   const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId });
+  const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
   const { ownWriteOfTurn, keepOwnTurnWrite } = await import('./own-ask-write.js');
   if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs)) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));
   } else {
-    const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, { taskId, holdsAsk, midTurn: opts.midTurn });
+    const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, derive);
     if (!derived) return false;
     report = derived;
   }
@@ -243,6 +249,7 @@ async function saveStatusAnswer(
   });
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
+  if (derive.unbound) (await import('./status-riding.js')).rideLine(sessionId, `same-as:${taskId}`, derive.unbound);
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');

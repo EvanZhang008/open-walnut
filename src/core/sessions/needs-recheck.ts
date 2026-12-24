@@ -268,6 +268,8 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
       part('standing asks', async () => { const m = await import('./standing-asks.js'); await m.runStandingAsks(); await m.runStandingEnded(); }),
       // A task that pointed at a card he answered and was not told yet (card-answered.ts).
       part('card answers', async () => (await import('./card-answered.js')).runCardAnswers()),
+      // A task that left its decision to a letter that ended (letter-answered.ts).
+      part('letter ends', async () => (await import('./letter-answered.js')).runLetterEnds()),
     ]),
   ])), SCAN_MS);
   timer.unref?.();
