@@ -209,7 +209,7 @@ describe('what the keeper lets in at the very top: a change in which rows stand 
   })
   it('the rows above are recorded whenever the box has the rule, whatever it says then: a dictation ending brings no new pick', () => {
     const keeper = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
-    expect(keeper).toContain('if (a) a.above = topFreeRef.current ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current) : undefined;')
+    expect(keeper).toContain('if (a) a.above = topFreeRef.current ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current, a.line) : undefined;')
     expect(keeper).not.toContain('a.above = topFreeRef.current?.()')
   })
   it('room kept at the top goes to the row let in first: no blank band above it (roomAfterLetIn)', () => {
@@ -224,7 +224,7 @@ describe('what the keeper lets in at the very top: a change in which rows stand 
   })
   it('the keeper asks only while the list may show new things at its top, and reads the pointer\'s row as ever', () => {
     const keeper = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
-    expect(keeper).toContain('const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current));')
+    expect(keeper).toContain('const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current, held.line));')
     expect(keeper).toContain('if (held && place && !letIn) {')
     expect(keeper).toContain('pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look())')
   })

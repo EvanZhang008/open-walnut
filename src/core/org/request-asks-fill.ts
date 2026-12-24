@@ -7,8 +7,8 @@
  * It adds that line and touches nothing else: his words, the replies, what he read and the order stay. A
  * line goes only on a question whose Request has none, so a head he has read is never reworded. Undo
  * takes off exactly the lines it is given, and only where they still stand as written: give it the lines a
- * write answered as `written`, and an agent's own line is never taken. Quiet: no event, no mark, no time
- * moves; an open page draws the line at its next read.
+ * write answered as `written`, and an agent's own line is never taken. No mark and no time
+ * moves; the page that shows the card is told, so it draws the line at once.
  */
 import { asksLine } from '../../lib/card-said-places.js';
 import { headsOf } from './same-question.js';

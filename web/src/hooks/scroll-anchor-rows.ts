@@ -39,10 +39,11 @@ export interface Anchor extends AnchorMark {
 export type RowId = string | Element;
 
 /** The rows of `box` drawn before `el`, in their order, each by what it is known by. */
-export function rowsAbove(box: HTMLElement, rows: string, el: Element, key?: (row: Element) => string | null): RowId[] {
+export function rowsAbove(box: HTMLElement, rows: string, el: Element, key?: (row: Element) => string | null, line = false): RowId[] {
   const out: RowId[] = [];
   for (const r of box.querySelectorAll(rows)) {
-    if (r === el) break;
+    // A held line (pickLine) is no row: the rows above it end at the first that stands after it.
+    if (r === el || (line && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)) break;
     out.push(key?.(r) ?? r);
   }
   return out;

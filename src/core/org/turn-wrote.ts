@@ -7,7 +7,8 @@
  * The write side. Each thread a session's turn wrote for him keeps a mark `{ sid, at }` on the
  * thread itself (`turnWrites`, threads-store.ts mutateThreads, inside the write that changed it):
  * the session and when. Only a write that changed something he sees counts (`linkingWrite`): a new
- * thread, a new summary, or a move of the state to answered or needs. A close, a merge, `known`,
+ * thread, a new summary, or a move of the state to answered or needs. A close, a merge
+ * (but for what it leaves open, a new summary: thread-merge-left.ts), `known`,
  * `add_tasks`, a title, a watch or a snooze leaves no mark. The card lines of a turn's end are the
  * one door that marks without a change too: every line it accepted is the turn's word on that thread,
  * so a line that repeats what the thread holds is listed as well (markTurnLines; 2026-12-10, a reply

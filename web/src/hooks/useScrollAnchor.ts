@@ -213,7 +213,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // Which rows stand above it, in a box that may show new rows at its top (keepAt lets one in, and
     // asks the rule itself then). Recorded whatever the rule says now: typing or a dictation can end
     // with no new pick, and a row held with no record was held on when a card entered above it.
-    if (a) a.above = topFreeRef.current ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current) : undefined;
+    if (a) a.above = topFreeRef.current ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current, a.line) : undefined;
     return a;
   };
   const pick = (box: HTMLElement) => {
@@ -227,7 +227,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).
   const standIn = (box: HTMLElement, el: Element, read: boolean, stand: boolean) => {
     const a = readAnchor(box, rowsRef.current, el, look());
-    if (a) { a.stand = stand; a.read = read; }
+    if (a) { a.stand = stand; a.read = read; if (linesRef.current && el.matches(linesRef.current)) a.line = true; }
     return stampEnd(box, a);
   };
   // The place held read again where its rows stand now, at the box's scroll now: the same row, the
@@ -279,7 +279,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     let wanted: number | null = null;
     // The box may show new rows at its top, and a row entered or was placed again above the held one:
     // nothing is put back, so that row is drawn in view; the row is held from where it stands now.
-    const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current));
+    const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current, held.line));
     // Room kept at the top (a row above left at scroll 0) goes to the row let in first: no blank band above it.
     const went = letIn ? place!.el.getBoundingClientRect().top - box.getBoundingClientRect().top - (place!.top - (box.scrollTop - held!.scrollTop)) : 0;
     if (letIn && room.top.px > 0) room.top.set(box, roomAfterLetIn(room.top.px, went));
