@@ -47,15 +47,17 @@ async function get(url: string, ms: number): Promise<{ status: number; text: str
   } catch { return null }
 }
 
-/** Nothing listens there. A server too busy to answer still does. */
-function refused(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port, host: 'localhost' })
-    const say = (closed: boolean): void => { socket.destroy(); resolve(closed) }
-    socket.setTimeout(1000, () => say(false))
-    socket.once('connect', () => say(false))
-    socket.once('error', (err: NodeJS.ErrnoException) => say(err.code === 'ECONNREFUSED'))
-  })
+/** Whether something listens there, on either address the console's `localhost` means. Null: not told (no answer in time from a server too busy, another error). */
+async function listensOn(port: number): Promise<boolean | null> {
+  const told = await Promise.all(['127.0.0.1', '::1'].map((host) => new Promise<string>((resolve) => {
+    const socket = net.connect({ port, host })
+    const say = (what: string): void => { socket.destroy(); resolve(what) }
+    socket.setTimeout(1000, () => say('late'))
+    socket.once('connect', () => say('open'))
+    socket.once('error', (err: NodeJS.ErrnoException) => say(err.code ?? ''))
+  })))
+  if (told.includes('open')) return true
+  return !told.includes('late') && told.includes('ECONNREFUSED') ? false : null
 }
 
 export class ServerKeeper {
@@ -144,7 +146,7 @@ export class ServerKeeper {
   }
 
   private async isGone(setup: Setup, port: number): Promise<boolean> {
-    if (!await refused(port) || comesBack(setup.walnutHome)) return false
+    if (await listensOn(port) !== false || comesBack(setup.walnutHome)) return false
     // A look that failed proves nothing.
     return this.holder(setup).then((h) => h === null, () => false)
   }
@@ -345,6 +347,14 @@ export class ServerKeeper {
     if (port === undefined) {
       return this.startFailed(run, setup, `Could not start the Walnut server on ports ${this.o.ports.join(', ')}.${this.lastOutput ? `\n\nLast server output:\n${this.lastOutput}` : ''}`)
     }
+    // Whoever answers there keeps it. A server's own bind does not tell: on a Mac it gets a port another program
+    // has on ::1 only, and `localhost` then opens that program. Looked at twice: one that ends may still hold it.
+    if (await listensOn(port) && (await sleep(this.c.readyPoll), await listensOn(port))) {
+      if (this.past(run)) return
+      this.o.log('server_port_taken', { port })
+      return this.launch(run, setup, index + 1)
+    }
+    if (this.past(run)) return
     this.o.waiting(`Starting server on port ${port}...`)
     let how: Launch
     try { how = await this.o.core.launch(setup, port) } catch (err) { return this.startFailed(run, setup, (err as Error).message) }

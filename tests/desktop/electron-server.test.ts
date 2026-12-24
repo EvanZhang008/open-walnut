@@ -397,16 +397,40 @@ describe('a server of our own', () => {
     expect(seen.launched).toHaveLength(6)
   })
 
-  it('takes the next port only when the first is in use', async () => {
-    // Something that is no web server at all has the first port.
-    const taken = net.createServer((s) => s.destroy()).listen(ports[0], 'localhost')
+  // Something that is no web server at all has the first port, on either address `localhost` can mean. A
+  // server of ours could still bind the other one (2026-12-24, where localhost is ::1 first), and nobody would see it.
+  it.each(['127.0.0.1', '::1'])('takes the next port only when the first is in use on %s', async (address) => {
+    const taken = net.createServer((s) => s.destroy())
+    const has = await new Promise<boolean>((r) => { taken.once('error', () => r(false)).listen(ports[0], address, () => r(true)) })
+    // A machine with no IPv6 has no ::1 to take.
+    if (!has) return expect(address).toBe('::1')
     try {
       const { keeper, seen, setup } = make()
       keeper.start(setup)
       await until('the console', () => seen.opened.length)
       expect(seen.opened).toEqual([ports[1]])
-      expect(seen.launched).toEqual(ports)
+      expect(seen.launched).toEqual([ports[1]])
     } finally { taken.close() }
+  })
+
+  it('takes the next port when the first was taken as it started', async () => {
+    const { keeper, seen, setup } = make({ starts: [{ exit: 1, say: 'listen EADDRINUSE' }, {}] })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    expect(seen.opened).toEqual([ports[1]])
+    expect(seen.launched).toEqual(ports)
+  })
+
+  it('waits for a port that is given up a moment later, and keeps to it', async () => {
+    const { keeper, seen, setup } = make({}, {}, { readyPoll: 100 })
+    // It ends at the first look that is no longer the one for a server that runs already.
+    const ending = net.createServer((s) => { s.destroy(); if (seen.said.includes(`Checking port ${ports[1]}...`)) ending.close() })
+    await new Promise<void>((r) => { ending.listen(ports[0], '127.0.0.1', r) })
+    try {
+      keeper.start(setup)
+      await until('the console', () => seen.opened.length)
+    } finally { ending.close() }
+    expect(seen.opened).toEqual([ports[0]])
   })
 
   it('that exits before it listens is an error at once, with its own last words', async () => {
