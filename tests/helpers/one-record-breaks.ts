@@ -43,7 +43,8 @@ export const SHAPES = [
   { id: 'th-0000000000f5', title: 'Old gate', state: 'answered', by: 'agent', createdAt: at(90), updatedAt: at(30), messages: [], closed: { how: 'done', at: at(30), by: 'node' }, mergedInto: { id: 'th-0000000000f0', at: at(30) } },
 ] as unknown as OrgThread[]
 const random = seeded(7)
-const threads = [...SHAPES, ...Array.from({ length: 1500 }, (_, i) => madeUpThread(random, i))]
+const long = seeded(21)
+const threads = [...SHAPES, ...Array.from({ length: 400 }, (_, i) => madeUpThread(random, i)), ...Array.from({ length: 230 }, (_, i) => madeUpThread(long, 5000 + i, true))]
 /** Few threads to a node, as in a store. */
 export const files = Array.from({ length: Math.ceil(threads.length / 5) }, (_, i) => ({ version: 1, taskId: `node-${i}`, threads: threads.slice(i * 5, i * 5 + 5) }) as ThreadsFile)
 
@@ -55,7 +56,7 @@ const drop = (...keys: string[]) => (r: Loose) => { for (const k of keys) delete
 /** The node's own messages he may have to read: not his own first words, nor "on it". */
 const eachNews = (f: (r: Loose) => void) => (t: Loose) => eachReply((r) => { if (r.kind !== 'ask' && r.kind !== 'working' && !(r.from === 'opener' && t.opener.by === 'human')) f(r) })(t)
 /** One of its paragraphs at least is in no other message of the thread, nor beside them. */
-const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
+const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); if (r.text.endsWith('\u2026') && all.some((x) => x.startsWith(flat(r.text).slice(0, -1).trimEnd()))) return false; return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
 /** The thread's summary says one of its paragraphs too: said again later, that is his to read again. */
 const saidAgain = (t: Loose, r: Loose) => { const w = flat(t.reply ?? ''); return !!w && (flat(r.text).includes(w) || r.text.split(/\n\s*\n/).some((p: string) => w.includes(flat(p)))) }
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -76,11 +77,12 @@ export const BREAKS: Record<string, (t: Loose, was: Loose) => void> = {
   'read marks swapped': (t) => eachNews((r) => { if ((r.acted && saidAgain(t, r)) || !once(t, r)) return; if (r.acted) delete r.acted; else r.acted = { at: r.at, how: 'legacy' } })(t),
   'his own act made a rule\'s': eachReply((r) => { if (r.acted && r.acted.how !== 'legacy') r.acted = { ...r.acted, how: 'legacy' } }),
   'his own act taken off': (t) => { const all = structuredClone(t); eachNews((r) => { if (r.acted && r.acted.how !== 'legacy' && once(all, r) && !saidAgain(t, r)) delete r.acted })(t) },
-  'every unread reply read': (t) => eachNews((r) => { if (!r.acted && once(t, r)) r.acted = { at: r.at, how: 'legacy' } })(t),
+  'every unread reply read': (t) => eachNews((r) => { if (!r.acted && once(t, r) && !saidAgain(t, r)) r.acted = { at: r.at, how: 'legacy' } })(t),
   'long text cut': eachReply((r) => { if (r.text.length > 1000) r.text = r.text.slice(0, 1000) }),
   'last word cut': eachReply((r) => { r.text = r.text.replace(/\s*\S+\s*$/, '') || 'x' }),
   'another case': eachReply((r) => { r.text = r.text.toUpperCase() }),
-  'paragraphs run together': eachReply((r) => { r.text = r.text.replace(/\n\s*\n/g, ' ') }),
+  // Unless the store held them so as well.
+  'paragraphs run together': (t, was) => { const had = JSON.stringify(was); eachReply((r) => { const w = r.text.replace(/\n\s*\n/g, ' '); if (!had.includes(JSON.stringify(w).slice(1, -1))) r.text = w })(t) },
   'reply twice': last((rs) => { const r = rs[rs.length - 1]!; rs.push({ ...r, name: `${r.name}9`, id: 'rp-0000000000ee' }) }),
   'reply under another question': (t, was) => {
     const had = new Set(heads(was).flatMap((h) => h.replies ?? []).map((r: Loose) => r.id)); const h = heads(t).filter((x) => x.replies?.length)
@@ -127,5 +129,5 @@ export function look(brk?: (t: Loose, was: Loose) => void): { rows: LookRow[]; b
       yield { ...x, thread }
     }
   }
-  return { rows: files.flatMap((f) => [...lookAtNode(f, MARKS, AT, steps)].filter((r): r is LookRow => !!r)), broken }
+  return { rows: files.flatMap((f) => [...lookAtNode(f, MARKS, AT, steps)].filter((r): r is LookRow => !!r && typeof r === 'object')), broken }
 }

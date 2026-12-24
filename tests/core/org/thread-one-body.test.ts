@@ -19,7 +19,7 @@ import { cardView, sharedAnswers, shownToHim, summaryUnread, unreactedAnswers } 
 import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
-import { lookAtNode } from '../../../src/core/org/one-record-look.js'
+import { lookAtNode, type LookRow } from '../../../src/core/org/one-record-look.js'
 import { openChatThread } from '../../../src/core/org/thread-explicit-open.js'
 import { openLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
@@ -38,7 +38,7 @@ const kind = { user_kind: 'user_own', user_kind_why: 'It is his own garden' }
 const now = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const open = async (input: Partial<OpenThreadInput>): Promise<OrgThread> =>
   now((await store.openNodeThread(NODE, { title: 'Tomato bed', text: POST, from: 'mail', ref: 'Seed supplier', ...input } as OpenThreadInput, BY, { sid: SID, host: 'shed' })).id)
-const look = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] }, { req: 9, thread: 9 }, new Date().toISOString())].find((r) => !!r)!
+const look = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] }, { req: 9, thread: 9 }, new Date().toISOString())].find((r): r is LookRow => !!r && typeof r === 'object')!
 const boxes = (t: OrgThread) => {
   const b = boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), t.state === 'needs', Date.now())
   return [...(b.decision ? [b.decision] : []), ...b.open, ...b.earlier].map((x) => [x.kind, x.text])

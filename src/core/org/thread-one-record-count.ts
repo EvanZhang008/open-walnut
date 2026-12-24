@@ -3,10 +3,10 @@
  * field names, NEVER a word of a thread (tests/core/org/thread-one-record.test.ts searches them). The
  * look reads it (one-record-look.ts); the reading itself never does. Pure.
  */
-import type { OrgThread } from './threads-model.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView } from './thread-view.js';
-import { itemStatus, lineOf, paragraphsOf, threadItems, validReplies, type ThreadReply } from './one-record-look-parts.js';
+import { standsIn } from './thread-text-stands.js';
+import { itemStatus, lineOf, paragraphsOf, saysDecision, threadItems, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
 import { entriesOf, headsOf, holdsWords, keptIn, oneThing, placeOf, readByPress, readNow, SAME_WORDS_MIN, sameWords, signalsIn, unreadNow, type Card, type Converted, type Entry, type OneRecordOpts, type Unread } from './thread-one-record.js';
 
 /** One thread's numbers, before and after. */
@@ -39,6 +39,10 @@ export interface OneRecordRow {
   postMarks: number;
   /** Joins that kept a task the other record said it was handed to. */
   handedKept: number;
+  /** Joined: one reply an older release stored in two, under two messages of his. */
+  inTwo: number;
+  /** Of an open thread, the messages to read whose words today's card shows none of as unread: new to him. */
+  fresh: number;
   /** Replies moved under the message of his whose answer they are; and those under a number of several messages that no answer names, which stay. */
   under: number;
   unnamed: number;
@@ -70,7 +74,7 @@ function saidNow(t: OrgThread): Told[] {
 
 /** What was said before and is nowhere after, whole or inside longer words, and what is there after that nobody said. Pure. */
 export function wordsLostAndExtra<T extends { text: string; parts?: readonly string[] }>(before: readonly T[], after: { messages: readonly T[]; beside: readonly string[] }): { lost: T[]; extra: T[] } {
-  const holds = (xs: readonly { text: string }[], w: string) => xs.some((x) => holdsWords(x.text, w));
+  const holds = (xs: readonly { text: string }[], w: string) => xs.some((x) => holdsWords(x.text, w)) || xs.some((x) => x.text.length > w.length && standsIn(w, x.text));
   const found = (w: string) => holds(after.messages, w) || after.beside.some((b) => holdsWords(b, w));
   return {
     lost: before.filter((x) => !found(x.text) && !(x.parts?.length && x.parts.every(found))),
@@ -90,6 +94,8 @@ function reason(x: Told, others: readonly Told[], t: OrgThread): string {
   const o = near && [near.what, size(near.text), starts(near) ? 'starts the same' : 'starts otherwise', holds(near) ? 'one holds the other' : 'neither holds', near.at.slice(0, 16) === x.at.slice(0, 16) ? 'same minute' : near.at > x.at ? 'later' : 'earlier'].join(', ');
   return `${x.what}, ${size(x.text)}, ${t.closed ? 'closed' : 'open'}; beside ${o ?? 'nothing'}`;
 }
+/** The letter or the Board choice `t` holds: live or over, with something to pick or not. */
+const heldBy = (t: OrgThread): string => (['letter', 'choice'] as const).flatMap((k) => { const h = t[k] as { done?: unknown; off?: unknown; options?: unknown[] } | undefined; return h ? [`, a ${k} ${h.done || h.off ? 'that is over' : 'that is live'}${h.options?.length ? ' with buttons' : ''}`] : []; }).join('');
 /** What of a list there is more or less of after: kinds and sources alone. */
 function movedIn(before: readonly string[], after: readonly string[]): string {
   const n = (xs: readonly string[], w: string) => xs.filter((x) => x === w).length;
@@ -110,7 +116,7 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   // The decision's own words are his to decide on, never to read.
   // What stood on a thread he closed with Acknowledge is read.
   const closedAt = t.closed?.how === 'acked' && t.closed.by === 'human' ? t.closed.at : '';
-  const was = unreadNow(t, card).filter((u) => !(u.asks && stand.length) && u.at > closedAt);
+  const was = unreadNow(t, card).filter((u) => !((u.asks && stand.length) || (u.kind !== 'exchange' && saysDecision(u.text, t))) && u.at > closedAt);
   const named = (r: ThreadReply) => `${r.name} ${r.at}`;
   const waits = new Set(list.flatMap((x) => (x.reply && x.item.kind !== 'ask' && itemStatus(x, now) !== 'acknowledged' ? [named(x.reply)] : [])));
   const unread = node.filter((x) => waits.has(named(x.r)));
@@ -122,7 +128,10 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   // A message of its own must be unread, unless the decision that waits says its words. With none: a message in his sight says them, or he read them elsewhere.
   const asking = node.filter((x) => asked.has(named(x.r)));
   const ownOf = (u: Unread) => node.filter((x) => x.r.at === u.at && x.r.kind !== 'ask' && (u.kind !== 'description' || x.r.from === 'summary') && lineOf(x.r.text) === lineOf(u.text));
+  // A question in words he acknowledged says them: he read them there, and they are only said again.
+  const acked = node.filter((x) => x.r.kind === 'ask' && !!x.r.acted && x.r.acted.how !== 'legacy');
   const unseen = was.filter((u) => {
+    if (acked.some((x) => [...textsOf(x), x.r.ask ?? ''].some((w) => holdsWords(w, u.text)))) return false;
     const own = ownOf(u);
     if (own.length) return own.every((x) => !!x.r.acted) && !asking.some((x) => textsOf(x).some((w) => holdsWords(w, u.text)));
     const known = [...seen, ...read, ...entriesOf(t).flatMap((x) => (x.r.acted ? [x.r.text] : []))];
@@ -135,7 +144,10 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   const missing = unseen.filter((u) => !press(u));
   const onIt = (u: Unread) => !signalsIn(u.text).length && (ownOf(u).length ? ownOf(u) : node).some((x) => x.r.kind === 'working' && holdsWords(x.r.text, u.text));
   const gone = missing.filter((u) => !onIt(u));
-  const back = [...unread.filter((x) => !was.some((u) => holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || (u.kind === 'description' && paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(closedAt ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his && x.r.at <= closedAt) : [])];
+  // One that has a message of its own to read is no reason for another to be.
+  const mine = (u: Unread, x: Entry) => lineOf(x.r.text) !== lineOf(u.text) && unread.some((y) => y !== x && y.r.at === u.at && lineOf(y.r.text) === lineOf(u.text));
+  const back = [...unread.filter((x) => !was.some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(closedAt ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his && x.r.at <= closedAt) : [])];
+  const fresh = t.closed ? 0 : unread.filter((x) => !was.some((u) => !u.missed && textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p))))).length;
   const readAtClose = closedAt ? unreadNow(t, card).filter((u) => u.at <= closedAt).length : 0;
   const pairs = (xs: readonly Entry[], f: (a: Entry, b: Entry) => boolean) => xs.flatMap((b, i) => { const a = xs.slice(0, i).find((x) => f(x, b)); return a ? [[a, b] as const] : []; });
   const again = pairs(node, (a, b) => a.r.text.length >= SAME_WORDS_MIN && (sameWords(a.r.text, b.r.text) || holdsWords(a.r.text, b.r.text) || holdsWords(b.r.text, a.r.text)) && !oneThing(a, b));
@@ -145,7 +157,7 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   const because = (what: string, x: Told, others: readonly Told[]) => add(`${what}: ${reason(x, others, t)}`);
   for (const x of words.lost) because('lost', x, after);
   for (const x of words.extra) because('extra', x, said);
-  for (const u of gone) because('gone', { what: u.kind, text: u.text, at: u.at }, after);
+  for (const u of gone) because(`gone, ${t.state}${u.asks ? ', the decision it waits on' : ''}${heldBy(t)}`, { what: u.kind, text: u.text, at: u.at }, after);
   for (const x of back) because('back', told(x.r), [...was.map((u): Told => ({ what: `unread ${u.kind}`, text: u.text, at: u.at })), ...read.map((text): Told => ({ what: 'words he read', text, at: '' }))]);
   for (const [a, b] of twice) because('twice', told(b.r), [told(a.r)]);
   for (const [a, b] of again) because('again', told(b.r), [told(a.r)]);
@@ -164,7 +176,7 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
     decisions: [numbered.some((x) => x.item.kind === 'ask' && itemStatus(x, now) !== 'acknowledged') ? 1 : 0, !t.closed && stand.length ? 1 : 0],
     gone: gone.length, holding: missing.length - gone.length, back: back.length,
     twice: [pairs(entriesOf(c.numbered), oneThing).length, twice.length], again: again.length,
-    joined: c.joined, joinedUnread: c.joinedUnread, added: c.added, readAtClose, marked, postMarks, handedKept: c.handedKept, under: c.moved, unnamed: c.unnamed,
+    joined: c.joined, joinedUnread: c.joinedUnread, added: c.added, readAtClose, marked, postMarks, handedKept: c.handedKept, inTwo: c.inTwo, fresh, under: c.moved, unnamed: c.unnamed,
     lost: words.lost.length, extra: words.extra.length, ...(Object.keys(why).length ? { why } : {}),
   };
 }
@@ -175,8 +187,8 @@ export const notable = (r: OneRecordRow): boolean => !!r.lost || !!r.extra || !!
 /** The sums of `rows`. Pure. */
 export function totalsOf(rows: readonly OneRecordRow[]): Record<string, unknown> {
   const pair = (k: 'messages' | 'unread' | 'decisions' | 'twice'): [number, number] => [0, 1].map((i) => rows.reduce((n, x) => n + x[k][i]!, 0)) as [number, number];
-  const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'readAtClose' | 'marked' | 'postMarks' | 'handedKept' | 'under' | 'unnamed' | 'gone' | 'holding' | 'back' | 'again' | 'lost' | 'extra'): number => rows.reduce((n, x) => n + x[k], 0);
+  const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'readAtClose' | 'marked' | 'postMarks' | 'handedKept' | 'inTwo' | 'fresh' | 'under' | 'unnamed' | 'gone' | 'holding' | 'back' | 'again' | 'lost' | 'extra'): number => rows.reduce((n, x) => n + x[k], 0);
   const why: Record<string, number> = {};
   for (const x of rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
-  return { threads: rows.length, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
+  return { threads: rows.length, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
 }

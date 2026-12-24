@@ -150,6 +150,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/thread-follow-up-send.ts#replyBelow': { how: 'own', why: 'his reply on a card of a task below names the ask that card showed' },
   'web/src/components/org/ThreadRefCard.tsx#useRefParts': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },
   'src/core/org/thread-one-record.ts#prepared': { how: 'own', why: 'a question among the card\'s own messages is over once the card asks another' },
+  'src/core/org/thread-one-record-check.ts#checkThread': { how: 'own', why: 'the check of that reading: whether a question of the thread\'s own waits still' },
   'src/core/org/thread-one-record-check.ts#standing': { how: 'own', why: 'the check of that reading: a thread\'s own questions, those under the id its card holds' },
   'src/core/org/thread-one-record.ts#converted': { how: 'own', why: 'of a thread\'s own questions under one id, the newest stands' },
   'src/core/org/thread-one-record.ts#oneThing': { how: 'own', why: 'two questions in one thread\'s own messages are one only under the id both carry' },

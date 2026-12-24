@@ -72,10 +72,11 @@ describe('what it counts', () => {
     expect(r).toMatchObject({ messages: [2, 2], lost: 1, extra: 1 })
     expect(notable(r)).toBe(true)
   })
-  it('a paragraph is kept whole in a longer text, by a message or beside them; inside a sentence it is not', () => {
+  it('a paragraph is kept whole in a longer text, by a message or beside them, as whole sentences too; a part of a sentence is not', () => {
     const said = [{ text: 'The gate shuts.' }, { text: 'The hinge is new.' }]
     expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts.\n\nThe latch too.' }], beside: ['The hinge  is\nnew.'] })).toEqual({ lost: [], extra: [{ text: 'The gate shuts.\n\nThe latch too.' }] })
-    expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts. The latch too.' }], beside: ['The hinge is new.'] }).lost).toEqual([said[0]])
+    expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts. The latch too.' }], beside: ['The hinge is new.'] }).lost).toEqual([])
+    expect(wordsLostAndExtra(said, { messages: [{ text: 'He asks whether The gate shuts.' }], beside: ['The hinge is new.'] }).lost).toEqual([said[0]])
     expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts.' }], beside: [] })).toEqual({ lost: [said[1]], extra: [] })
   })
 })
@@ -100,8 +101,34 @@ const FENCE = 'The fence posts are in, and the wire goes up when the weather is 
 const NEWS = 'On it. Do 3 screws suit you?'
 const LATCH = 'The latch sticks in the rain, so it gets a drop of oil in the spring.'
 
+/** Longer than an older note keeps of it, and that note's cut (thread-answer-max.ts). */
+const ROWS = Array.from({ length: 12 }, (_, i) => `Row ${i} of the beans is dry and gets its water at noon today.`).join('\n\n')
+const CUT = clipTo(ROWS, 400)
+/** Its paragraphs the cut does not hold whole. */
+const REST = ROWS.split('\n\n').slice(6).join('\n\n')
+
 /** What older releases stored: each is a real shape of the store the counts found, in made-up words. */
 const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list: unknown[]; description?: string }> = [
+  {
+    name: 'an older note whose cut alone is a message: what the cut does not say is a message too',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: CUT, at: ago(50) }, answerFiled: 'x', readAt: ago(40), replies: [rp('A1', 50, CUT, { acted: { at: ago(40), how: 'legacy' } })] })], reply: `${FENCE}\n\n**Earlier on this card:** ${ROWS}`, replyAt: ago(20) },
+    want: { gone: 0, lost: 0 }, list: [['answer', 'answer', CUT, 'acknowledged'], ['update', 'summary', REST, 'read'], ['working', 'summary', FENCE, 'acknowledged']],
+  },
+  {
+    name: 'an unread text whose start he read: the message with the rest is his to read, not the one that is its cut',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: CUT, at: ago(50) }, answerFiled: 'x', readAt: ago(40), replies: [rp('A1', 50, CUT, { acted: { at: ago(40), how: 'legacy' } })] })], reply: ROWS, replyAt: ago(20) },
+    want: { gone: 0, lost: 0 }, list: [['answer', 'answer', CUT, 'acknowledged'], ['update', 'summary', REST, 'read']],
+  },
+  {
+    name: 'his press on a reply that is one with a question that is history stays',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 50, HINGE, { kind: 'update', acted: { at: ago(45), how: 'ack' } }), rp('A2', 50, HINGE, { kind: 'ask', from: 'ask', ask: 'Which side?', acted: { at: ago(50), how: 'legacy' } })] })] },
+    want: { gone: 0, lost: 0, joined: 1 }, list: [['ask', 'ask', HINGE, 'acknowledged']],
+  },
+  {
+    name: 'a letter with nothing to pick is his to read',
+    t: { ...base, state: 'needs', letter: { id: 'lt-shed' }, opener: { text: FENCE, at: ago(90), from: 'node', by: 'agent' }, messages: [] },
+    want: { gone: 0, lost: 0 }, list: [['update', 'opener', FENCE, 'read']],
+  },
   {
     name: 'one answer under two of his lines is one message',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, HINGE)] }), his('02', 59, 'And the hinge?', { req: 1, answer: { text: HINGE, at: ago(50) } })] },
@@ -340,10 +367,11 @@ const rowAt = (t: OrgThread, o: Parameters<typeof converting>[1]): OneRecordRow 
 describe('any stored shape', () => {
   // The switches his server reads with are off here; both readings of holding words are looked at.
   afterEach(() => { setHoldingAckRead(() => undefined) })
-  it.each([[1, false], [2, true]])('3,000 made-up threads add up, each by itself (seed %i, holding words read: %s)', (seed, holding) => {
+  // The long ones hold texts over 400, 2,000 and 16,000 characters, cut by the store and whole, and letters and Board choices.
+  it.each([[1, false, false], [2, true, false], [3, false, true], [4, true, true]])('3,000 made-up threads add up, each by itself (seed %i, holding words read: %s, long texts: %s)', (seed, holding, long) => {
     setHoldingAckRead(() => (holding ? '2026-01-01T00:00:00.000Z' : undefined))
     const random = seeded(seed)
-    const rows = Array.from({ length: 3000 }, (_, i) => madeUpThread(random, i)).map((t) => rowAt(t, { node: NODE, marks: { req: 1, thread: 1 }, at: new Date(MADE_UP_NOW).toISOString(), shared: sharedAnswers([t]) }))
+    const rows = Array.from({ length: 3000 }, (_, i) => madeUpThread(random, i, long)).map((t) => rowAt(t, { node: NODE, marks: { req: 1, thread: 1 }, at: new Date(MADE_UP_NOW).toISOString(), shared: sharedAnswers([t]) }))
     expect(rows.filter(notable)).toEqual([])
     const told = JSON.stringify(rows).toLowerCase()
     for (const w of MADE_UP_WORDS) expect(told).not.toContain(w)

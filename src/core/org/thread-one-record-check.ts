@@ -16,7 +16,7 @@ import type { ThreadsFile } from './threads-model.js';
 
 type Raw = Record<string, unknown>;
 interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string } }
-export interface Checked { faults: Record<string, number>; left: Record<string, number> }
+export interface Checked { faults: Record<string, number>; left: Record<string, number>; /** The shape of what a fault is of, in fixed words and sizes. */ why: Record<string, number> }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : x);
@@ -26,17 +26,37 @@ const once = <T>(f: (s: string) => T): ((s: string) => T) => { const had = new M
 const line = once((s) => s.split(/\s+/).filter(Boolean).join(' '));
 const paragraphs = once((s) => s.split(/\n\s*\n/).map((p) => line(p)).filter(Boolean));
 const apart = once((s) => new Set(paragraphs(s)));
-const LABEL = /\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\*/g;
+/** The head of an earlier note as the store writes it: after an empty line. The same words inside a sentence are the node's own. */
+const LABEL = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
 const CUT = '\u2026';
 
+/** `part` stands in `text` as whole sentences, one after another, line breaks aside. */
+const within = (text: string, part: string): boolean => {
+  const [t, p] = [line(text), line(part)];
+  const over = (s: string) => /[.!?\u2026\u3002\uFF01\uFF1F]["')\]*_]*$/.test(s);
+  for (let i = p ? t.indexOf(p) : -1; i >= 0; i = t.indexOf(p, i + 1)) if ((!i || (t[i - 1] === ' ' && over(t.slice(0, i - 1)))) && (i + p.length === t.length || (t[i + p.length] === ' ' && over(p)))) return true;
+  return false;
+};
 /** `text` holds every paragraph of `part`, each whole: never a part of a sentence. */
-const stands = (text: string, part: string): boolean => { const held = apart(text); return line(text) === line(part) || paragraphs(part).every((p) => held.has(p)); };
+const stands = (text: string, part: string): boolean => { const held = apart(text); return line(text) === line(part) || paragraphs(part).every((p) => held.has(p) || within(text, p)); };
 /** `part` is `text` cut short: it ends with the store's cut mark, and `text` starts with it and goes on. */
 const cutOf = (text: string, part: string): boolean => {
   const p = line(part), t = line(text);
   const head = p.endsWith(CUT) ? p.slice(0, -1).trimEnd() : '';
   return head.length >= 40 && t.length > p.length - 1 && t.startsWith(head);
 };
+
+const SIZES = [40, 200, 400, 1000, 2000, 8000, 16_000];
+const size = (w: string): string => { const i = SIZES.findIndex((n) => w.length <= n); return i < 0 ? 'over 16000' : `to ${SIZES[i]}`; };
+const told = (r: Reply): string => `${r.kind} from ${r.from}${r.acted ? ` (${r.acted.how})` : ''}`;
+/** A text's size and marks, and the one of `others` nearest to it: fixed words alone. */
+function beside(text: string, others: ReadonlyArray<readonly [string, string]>): string {
+  const w = line(text), start = w.slice(0, 40);
+  const how = (o: string) => (o === w ? 'the same words' : o.startsWith(start) ? (o.includes(w) ? 'starts with it' : w.includes(o) ? 'its start' : 'starts the same') : o.includes(w) ? 'holds it' : w.includes(o) ? 'a part of it' : o.includes(start) ? 'holds its start' : '');
+  const ranks = ['the same words', 'starts with it', 'holds it', 'its start', 'a part of it', 'starts the same', 'holds its start'];
+  const near = others.filter(([, o]) => o.trim()).map(([from, o]) => ({ from, o, how: how(line(o)) })).filter((x) => x.how).sort((x, y) => ranks.indexOf(x.how) - ranks.indexOf(y.how))[0];
+  return `${size(w)}${w.endsWith(CUT) ? ', cut short' : ''}${/\*\*(?:Earlier on this card|\u8fd9\u5f20\u5361\u4e4b\u524d)/.test(text) ? ', a note\'s head in it' : ''}; ${near ? `${near.from} ${near.how}, ${size(line(near.o))}${line(near.o).endsWith(CUT) ? ', cut short' : ''}` : 'nothing like it'}`;
+}
 
 const heads = (t: Raw): Raw[] => [(t.opener ?? {}) as Raw, ...((t.messages ?? []) as Raw[])];
 const repliesOf = (h: Raw): Reply[] => (Array.isArray(h.replies) ? (h.replies as Reply[]).filter((r) => r && typeof r === 'object' && typeof r.text === 'string') : []);
@@ -65,7 +85,8 @@ function textsOf(t: Raw): Text[] {
     if (typeof text !== 'string' || !text.trim()) return;
     const [head, ...notes] = text.split(LABEL);
     if (head!.trim()) out.push({ from, text: head!, at: String(at ?? '') });
-    for (const n of notes) for (const p of n.split(/\n\s*\n/)) if (p.trim()) out.push({ from: 'earlier note', text: p, at: String(at ?? '') });
+    // Whole: the store cuts a note as one text, so only its end is cut.
+    for (const n of notes) if (n.trim()) out.push({ from: 'earlier note', text: n, at: String(at ?? '') });
   };
   say('first post', (t.opener as Raw | undefined)?.text, (t.opener as Raw | undefined)?.at);
   for (const m of (t.messages ?? []) as Raw[]) say('answer', (m.answer as Raw | undefined)?.text, (m.answer as Raw | undefined)?.at);
@@ -81,16 +102,19 @@ const standing = (t: Raw, all: readonly Reply[], strict = false): boolean => {
   if (t.closed || t.state !== 'needs') return false;
   const asks = all.filter((r) => r.kind === 'ask' && (!t.askId || !r.askId || r.askId === t.askId));
   const said = [t.ask, t.reply].some((w) => typeof w === 'string' && !!w.trim()) && heads(t).some((h) => h.id || h.req !== undefined);
-  return asks.length ? asks.some((r) => !ended(r)) : !(strict && said) && !!((t.options as unknown[] | undefined)?.length || t.letter || t.choice || t.heldAsk || t.ask);
+  // A letter or a Board choice waits while it is live and offers him something to pick.
+  const held = [t.letter, t.choice].some((x) => { const h = x as { done?: unknown; off?: unknown; options?: unknown[] } | undefined; return !!h && !h.done && !h.off && !!h.options?.length; });
+  return held || (asks.length ? asks.some((r) => !ended(r)) : !(strict && said) && !!((t.options as unknown[] | undefined)?.length || t.heldAsk || t.ask));
 };
 
 /** What is wrong with thread `a` read as `b`, and what became of each of its texts. Pure. */
 export function checkThread(a: Raw, b: Raw): Checked {
   for (const x of kept) x.clear();
-  const faults: Record<string, number> = {}, left: Record<string, number> = {};
+  const faults: Record<string, number> = {}, left: Record<string, number> = {}, why: Record<string, number> = {};
+  const because = (k: string) => { why[k] = (why[k] ?? 0) + 1; };
   const fault = (k: string, n = 1) => { if (n > 0) faults[k] = (faults[k] ?? 0) + n; };
   const gone = (k: string) => { const key = `${k}, ${a.closed ? 'closed' : 'open'}`; left[key] = (left[key] ?? 0) + 1; };
-  if (a.mergedInto || a.movedTo) { if (!same(a, b)) fault('a merged or moved thread changed'); return { faults, left }; }
+  if (a.mergedInto || a.movedTo) { if (!same(a, b)) fault('a merged or moved thread changed'); return { faults, left, why }; }
 
   for (const k of changed('thread', a, b)) fault(`thread field changed: ${k}`);
   const [mine, now] = [(a.messages ?? []) as Raw[], (b.messages ?? []) as Raw[]];
@@ -116,7 +140,7 @@ export function checkThread(a: Raw, b: Raw): Checked {
   for (const x of has) {
     if (!times.has(x.r.at)) fault('a message with a time nobody wrote');
     // Of a summary, what no other message says already: paragraphs of one text, each whole.
-    if (x.w && !wrote.has(x.w.trim()) && ![...wrote].some((w) => paragraphs(x.w).every((p) => apart(w).has(p)))) fault('a message with words nobody wrote');
+    if (x.w && !wrote.has(x.w.trim()) && ![...wrote].some((w) => paragraphs(x.w).every((p) => apart(w).has(p)))) { fault('a message with words nobody wrote'); because(`words nobody wrote: ${told(x.r)}, ${beside(x.w, texts.map((y) => [y.from, y.text]))}`); }
   }
   const here = (y: { on: number; r: Reply }) => (y.r.id ? ids.get(y.r.id) : undefined) ?? has.find((x) => x.on === y.on && x.r.name === y.r.name);
   for (const { on, r, w } of had) {
@@ -128,6 +152,9 @@ export function checkThread(a: Raw, b: Raw): Checked {
     if (r.ask && r.kind === 'ask' && !all.some((x) => x.ask && line(x.ask) === line(r.ask!))) fault('a question is gone');
     // The message it is now: itself, or the one that says its words since the two are one; and what else is that one now.
     const near = it ? [it] : hosts;
+    if (it && line(it.w) === line(head) && paragraphs(it.w).length < paragraphs(head).length) fault('paragraphs of a message were run together');
+    // A first post that only says the decision that waits is no message: he answers the decision.
+    const said = !it && r.from === 'opener' && standing(a, had.map((x) => x.r)) && [a.title, a.ask].some((x) => stands(String(x ?? ''), head));
     const others = had.filter((y) => y.r !== r && !here(y) && near.some((x) => says(x, y.w)) || (!it && y.r !== r && near.some((x) => x.r.id && x.r.id === y.r.id)));
     for (const k of ['choices', 'options'] as const) if (r[k]?.length && !near.some((x) => same(x.r[k], r[k]))) fault('a choice is gone or changed');
     // Only under the message whose stored answer it is: the same moment, the same whole text, one number.
@@ -135,16 +162,21 @@ export function checkThread(a: Raw, b: Raw): Checked {
     const number = (i: number) => JSON.stringify([now[i - 1]?.req, now[i - 1]?.reqNode]);
     if (it && it.on !== on && !(on > 0 && it.on > 0 && names(it.on) && !names(on) && number(on) === number(it.on))) fault('a message stands under another of his');
     if (!(r.handedTo ?? []).every((id) => near.some((x) => x.r.handedTo?.includes(id)))) fault('a task a message was handed to is gone');
-    if (!near.length && r.snoozed && !all.some((x) => same(x.snoozed, r.snoozed))) fault('a field of a message changed: snoozed');
+    // One that went to the Description with its write's reply is marked read by the old mark.
+    const there = !it && r.from === 'opener' && !!(a.opener as Raw | undefined)?.at && (b.entriesRead as Raw | undefined)?.opener === (a.opener as Raw).at;
+    if (!near.length && !said && !there && r.snoozed && !all.some((x) => same(x.snoozed, r.snoozed))) fault('a field of a message changed: snoozed');
     for (const k of Object.keys(r)) if (near.length && !OWN.has(k) && !near.some((x) => same(x.r[k], r[k]))) {
-      // Put aside, and one with the decision that waits: that is never put aside by it.
-      if (k === 'snoozed' && near.some((x) => x.r.kind === 'ask' && !x.r.acted)) continue;
+      // Put aside, and one with a decision: that is never put aside by it.
+      if (k === 'snoozed' && (said || there || near.some((x) => x.r.kind === 'ask'))) continue;
       // The one it was made one with said another thing of it.
       if (!others.some((y) => y.r[k] !== undefined && near.some((x) => same(x.r[k], y.r[k])))) fault(`a field of a message changed: ${k}`);
     }
     // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. (A first post that went to the Description with its write's reply is read there.)
     const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && !x.r.acted));
-    if (near.length && !stood && !(near.some((x) => !x.r.acted) && texts.some((x) => (stands(x.text, head) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && stands(head, x.text))))) fault('a press of his is gone');
+    if (near.length && !stood && !said && !there && !(near.some((x) => !x.r.acted) && texts.some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
+      fault('a press of his is gone');
+      because(`press gone: ${told(r)}, ${a.closed ? 'closed' : 'open'}, ${it ? 'it is' : 'one with'} ${near.map((x) => `${told(x.r)}${line(x.w) === line(head) ? '' : ', other words'}`).join(' and ')}; ${beside(head, near.map((x) => [told(x.r), x.w]))}`);
+    }
   }
 
   // His marks in the old fields: the answer he read under his message, the first post.
@@ -152,11 +184,15 @@ export function checkThread(a: Raw, b: Raw): Checked {
   const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) ? ans : null; };
   // The very same words under another line of his, not read there, are one message he has still to read.
   const again = (m: Raw, ans: Raw) => mine.some((o) => o !== m && !readOf(o) && line(String((o.answer as Raw | undefined)?.text ?? '')) === line(String(ans.text)));
-  for (const m of mine) { const ans = readOf(m); if (ans && !again(m, ans) && !read(ans)) fault('an answer he read is unread'); }
+  // Made one with a part of it he has not read, it is that one message, not read.
+  const part = (ans: Raw) => texts.some((y) => line(y.text) !== line(String(ans.text)) && (stands(String(ans.text), y.text) || cutOf(String(ans.text), y.text)));
+  for (const m of mine) { const ans = readOf(m); if (ans && !again(m, ans) && !part(ans) && !read(ans)) fault('an answer he read is unread'); }
 
   // What waits on him.
   const was = standing(a, had.map((x) => x.r)), is = standing(b, all, true);
-  if (was && !is) fault('a decision no longer waits');
+  // One it holds beside a question of its own that waits too: the question waits still.
+  const asks = (t: Raw, rs: readonly Reply[]) => rs.some((r) => r.kind === 'ask' && !ended(r) && (!t.askId || !r.askId || r.askId === t.askId));
+  if (was && (!is || (asks(a, had.map((x) => x.r)) && !asks(b, all)))) fault('a decision no longer waits');
   if (!was && is) fault('a decision waits that did not');
   if (was && is) {
     // It is asked by a message, whole; or the thread asks with no words of the node (a letter, a Board choice).
@@ -170,13 +206,14 @@ export function checkThread(a: Raw, b: Raw): Checked {
   const title = String(a.title ?? ''), described = String(a.description ?? '');
   const question = is ? [String(a.ask ?? ''), ...all.flatMap((r) => (r.kind === 'ask' && !ended(r) ? [r.ask ?? ''] : []))] : [];
   const count = new Map<string, number>();
-  for (const x of has) count.set(line(x.w), (count.get(line(x.w)) ?? 0) + 1);
+  // His own first words, said again by the node, are two messages.
+  const hisPost = (a.opener as Raw | undefined)?.by === 'human';
+  for (const x of has) if (!(hisPost && x.r.from === 'opener')) count.set(line(x.w), (count.get(line(x.w)) ?? 0) + 1);
   // As many messages with one text at most as were written: an old field and the message filed from it are one writing.
   const written = (w: string) => new Set([...texts.flatMap((y) => (line(y.text) === w ? [y.from === 'first post' || y.from === 'earlier note' ? `${y.from} ${y.at}` : y.at] : [])), ...(a.state === 'needs' && (line(String(a.ask ?? '')) === w || texts.some((y) => y.from === 'summary' && line(y.text) === w)) ? ['ask'] : [])]).size;
   has.forEach((x, i) => { if (!had.some((y) => (y.r.id ? y.r.id === x.r.id : y.on === x.on && y.r.name === x.r.name)) && has.some((y, k) => k !== i && y.on === x.on && y.r.at === x.r.at && y.r.from === x.r.from && line(y.w) === line(x.w))) fault('one message twice'); });
   for (const [w, n] of count) fault('one message twice', n - Math.max(1, written(w), had.filter((y) => line(y.w) === w).length));
   // The node saying what he said first says it itself.
-  const hisPost = (a.opener as Raw | undefined)?.by === 'human';
   for (const x of texts) {
     const w = line(x.text);
     const theirs = has.filter((y) => !(hisPost && y.r.from === 'opener') || x.from === 'first post' || x.from === 'message' || x.at === y.r.at);
@@ -186,16 +223,21 @@ export function checkThread(a: Raw, b: Raw): Checked {
     if (as.length) { gone(`${x.from}: the same words are another message`); continue; }
     if (theirs.some((y) => stands(y.w, x.text))) { gone(`${x.from}: whole inside a longer message`); continue; }
     if (theirs.some((y) => cutOf(y.w, x.text))) { gone(`${x.from}: cut short, its whole is a message`); continue; }
-    const beside = (p: string) => (described && stands(described, p) ? 'said by the Description' : stands(description, p) ? 'moved to the Description' : stands(title, p) ? 'said by the title' : question.some((q) => stands(q, p)) ? 'said by the question' : null);
-    const whole = beside(x.text);
+    const elsewhere = (p: string) => (described && (stands(described, p) || cutOf(described, p)) ? 'said by the Description' : stands(description, p) || cutOf(description, p) ? 'moved to the Description' : stands(title, p) ? 'said by the title' : question.some((q) => stands(q, p) || cutOf(q, p)) ? 'said by the question' : null);
+    const whole = elsewhere(x.text);
     if (whole) { gone(`${x.from}: ${whole}`); continue; }
+    // The very words of another text, which is judged itself.
+    if (x.from === 'earlier note' && texts.some((y) => y.from !== 'earlier note' && line(y.text) === w)) { gone(`${x.from}: the same words as another text`); continue; }
     for (const p of paragraphs(x.text)) {
-      const where = theirs.some((y) => stands(y.w, p)) ? 'said by a message' : beside(p);
-      if (where) gone(`${x.from}: a paragraph ${where}`); else fault('words left out, not found word for word');
+      const where = theirs.some((y) => stands(y.w, p)) ? 'said by a message' : elsewhere(p);
+      if (where) { gone(`${x.from}: a paragraph ${where}`); continue; }
+      fault('words left out, not found word for word');
+      const all = paragraphs(x.text), i = all.indexOf(p);
+      because(`left out: ${x.from}, ${all.length === 1 ? 'all of it' : i === 0 ? 'its first paragraph' : i === all.length - 1 ? 'its last paragraph' : 'a paragraph in it'}, ${a.closed ? 'closed' : 'open'}, ${beside(p, has.map((y) => [told(y.r), y.w]))}`);
     }
   }
   if (described && !stands(description, described)) fault('words of the Description are gone');
-  return { faults, left };
+  return { faults, left, why };
 }
 /** The fields of a message of the node read by a rule of their own above, or that the reading may give anew. */
 const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'n']);

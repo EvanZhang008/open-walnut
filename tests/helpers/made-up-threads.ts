@@ -4,6 +4,7 @@
  * replies numbered once and then pressed, reworded or snoozed. For tests of what reads the store as a
  * whole: `madeUpThread(random, i)` is one thread, the same for the same seed.
  */
+import { clipTo, oneNote } from '../../src/core/org/thread-answer-max.js'
 import { withRequests } from '../../src/core/org/thread-requests-write.js'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
 
@@ -31,11 +32,29 @@ export function seeded(seed: number): () => number {
 
 type Loose = Record<string, unknown> & { replies?: Array<Record<string, unknown>> }
 
-export function madeUpThread(random: () => number, i: number): OrgThread {
+/**
+ * A long text as a real store holds one: some paragraphs, a version of it written on since (the same start), one
+ * run together on a line, the store's own cut of any of these at each of its caps, a few whole sentences of it,
+ * and one that speaks of the earlier note's label in its own words.
+ */
+function longWords(random: () => number): string {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)]!
+  const text = (from: number, n: number) => Array.from({ length: n }, (_, k) => `${LINES[(from + k) % LINES.length]!} Row ${from + k} is ${k % 2 ? 'dry' : 'wet'}.${k % 3 ? ` ${LINES[(from + k + 2) % LINES.length]!}` : ''}`)
+  const from = pick([0, 0, 0, 40])
+  const parts = text(from, pick([1, 3, 3, 6, 6, 9, 9, 30, random() < 0.2 ? 130 : 20]))
+  // No field of the store holds more (thread-answer-max.ts).
+  const whole = clipTo(parts.join('\n\n'), 16_000)
+  const cut = (s: string) => clipTo(pick([s, s, oneNote(s), s.replace(/\s+/g, ' ')]), pick([400, 400, 2000, 16_000]))
+  return pick([() => whole, () => whole, () => whole.replace(/\s+/g, ' '), () => clipTo(oneNote(whole), 16_000), () => cut(whole), () => cut(whole), () => cut(whole), () => parts.slice(1, 3).join('\n\n') || whole,
+    () => `${parts[0]!.split('. ')[0]!}.`, () => `The label **Earlier on this card:** stands in ${parts[0]!}`, () => `${parts[0]}\n\nA line of its own, ${Math.floor(random() * 9)} of nine.`])()
+}
+
+/** `long`: its texts are long ones (longWords), so the store's cuts are among them, and it may hold a letter or a Board choice. */
+export function madeUpThread(random: () => number, i: number, long = false): OrgThread {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)]!
   const often = (p: number) => random() < p
   const lines = (n: number) => Array.from({ length: n }, () => pick(LINES)).join('\n\n')
-  const words = (): string => pick([
+  const words = (): string => long && often(0.8) ? longWords(random) : pick([
     () => pick(LINES), () => 'On it.', () => 'Done.', () => 'I am on it, back shortly.', () => lines(2), () => lines(3), () => 'On it, see notes/plan.md first.',
     () => `${pick(LINES)} ${pick(LINES)}`, () => `${lines(3).slice(0, 90)}\u2026`, () => `${pick(LINES).slice(0, 50)} but other words follow here now.`,
   ])()
@@ -49,7 +68,7 @@ export function madeUpThread(random: () => number, i: number): OrgThread {
     const min = 200 - j * pick([1, 20, 40])
     return {
       id: `tm-00000000000${j}`, at: at(min), text: `Question ${j} about the orchard?`,
-      ...(often(0.6) ? { answer: { text: say(), at: at(min - pick([0.5, 5, 15])), ...pick([{}, { part: true }, { part: true, interim: true }]) } } : {}),
+      ...(often(0.6) ? { answer: { text: say(), at: at(min - pick([0.5, 5, 15])), ...pick([{}, { part: true }, { part: true, interim: true }]), ...(long && often(0.7) ? { sid: pick(['s-1', 's-1', 's-2']) } : {}) } } : {}),
       ...(often(0.25) ? { readAt: at(min - pick([1, 16, 60])) } : {}),
     } as Loose & { id: string; at: string; answer?: { at: string } }
   })
@@ -60,6 +79,7 @@ export function madeUpThread(random: () => number, i: number): OrgThread {
     id: `th-${String(i).padStart(12, '0')}`, title: often(0.2) ? pool[0]!.slice(0, 200) : 'Orchard', state, by: pick(['agent', 'human']), createdAt, updatedAt, messages,
     ...(count === 0 || often(0.4) ? { opener: { text: say(), at: createdAt, from: 'node', by: pick(['agent', 'agent', 'human']) } } : {}),
     ...(often(0.7) ? { reply: `${say()}${often(0.15) ? `\n\n**Earlier on this card:** ${words()}` : ''}`, replyAt: often(0.3) ? last?.answer?.at ?? updatedAt : often(0.2) ? createdAt : updatedAt, reply_by: 'agent' } : {}),
+    ...(long && often(0.15) ? { [pick(['letter', 'choice'])]: { id: 'lt-orchard', board: 'orchard', ...(often(0.3) ? { done: true } : {}), ...(often(0.5) ? { options: [{ value: 'a', label: 'Thick' }] } : {}) } } : {}),
     ...(often(0.2) ? { replyEarlier: say() } : {}), ...(often(0.1) ? { description: say() } : {}),
     ...(state === 'needs' && often(0.9) ? { needsAt: updatedAt, ask: pick(['Thick or thin?', say()]), ...(often(0.6) ? { options: [{ id: 'a', label: 'Thick' }, { id: 'b', label: 'Thin' }] } : {}) } : {}),
     ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), ...pick([{ how: 'done', by: 'node' }, { how: 'acked', by: 'human' }]) } } : {}),
@@ -72,11 +92,12 @@ export function madeUpThread(random: () => number, i: number): OrgThread {
   const numbered = structuredClone(withRequests(file, file, { node: 'orchard', marks: { req: 1, thread: 1 }, at: at(0.5) }).file.threads[0]!)
   for (const head of [numbered.opener, ...numbered.messages] as unknown as Array<Loose | undefined>) {
     for (const r of head?.replies ?? []) {
-      if (r.kind === 'ask') continue
+      if (r.kind === 'ask') { if (long && often(0.3)) r.acted = { at: [at(pick([1, 40])), r.at].sort().pop(), how: pick(state === 'needs' ? ['ack', 'reply'] : ['ack', 'reply', 'choice']) }; continue }
       if (often(0.2)) r.acted = { at: [at(pick([1, 40, 150, 300])), r.at].sort().pop(), how: pick(['ack', 'reply', 'legacy']) }
       else if (often(0.2)) delete r.acted
       if (often(0.1) && r.from !== 'opener') r.text = say()
-      if (often(0.1)) r.kind = pick(['working', 'update', 'answer'])
+      // Holding words are few (thread-requests.ts BARE_HOLDING_MAX).
+      if (often(0.1)) r.kind = pick(long && String(r.text).length > 120 ? ['update', 'answer'] : ['working', 'update', 'answer'])
       if (often(0.05)) r.snoozed = { until: at(-60), at: at(5), by: 'human' }
     }
   }

@@ -75,6 +75,16 @@ export function openingReply<R extends { at?: string; sid?: string; kind?: strin
   return one.find((r) => r.kind === 'ask') ?? one[one.length - 1];
 }
 
+export { decidesNow };
+/** `t` waits on a decision it holds by reference: its own choices, a letter's or a Board choice's, or a task's held ask. Pure. */
+export function holdsDecision(t: OrgThread): boolean {
+  const x = t as OrgThread & AskPlace & { heldAsk?: unknown };
+  const held = (['letter', 'choice'] as const).some((k) => liveHeld(t, k) && !!(t[k] as { options?: unknown[] } | undefined)?.options?.length);
+  return !t.closed && t.state === 'needs' && !(x.askedIn && !x.askedIn.answered) && !!(t.options?.length || held || x.heldAsk);
+}
+/** `text` only says the decision `t` holds again (a Board choice's thread opens with its title): he answers it and never acknowledges it. Pure. */
+export const saysDecision = (text: string, t: OrgThread): boolean =>
+  holdsDecision(t) && [t.title, t.ask, (t as { heldAsk?: { ask?: string } }).heldAsk?.ask].some((x) => !!x?.trim() && says(x, text));
 
 /** One message of the list: his, or the node's with what its status is read from. */
 export interface ThreadItem { at: string; message?: OrgThread['messages'][number]; reply?: ThreadReply; item: StatusItem }
@@ -102,7 +112,6 @@ export function threadItems(thread: OrgThread): ThreadItem[] {
     from((m as { replies?: unknown }).replies, false);
   }
   // A decision held on the thread with no reply of its own (a letter, a Board choice, a task's held ask).
-  const held = (['letter', 'choice'] as const).some((k) => liveHeld(thread, k) && !!(thread[k] as { options?: unknown[] } | undefined)?.options?.length);
-  if (!standing && !thread.closed && thread.state === 'needs' && !((t as AskPlace).askedIn && !(t as AskPlace).askedIn!.answered) && (thread.options?.length || held || (thread as { heldAsk?: unknown }).heldAsk)) out.push({ at: thread.needsAt ?? '', item: { author: 'node', kind: 'ask', decision: true } });
+  if (!standing && holdsDecision(thread)) out.push({ at: thread.needsAt ?? '', item: { author: 'node', kind: 'ask', decision: true } });
   return out.map((x, i) => ({ x, i })).sort((a, b) => a.x.at.localeCompare(b.x.at) || a.i - b.i).map(({ x }) => x);
 }

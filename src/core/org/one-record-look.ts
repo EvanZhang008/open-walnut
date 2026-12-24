@@ -23,6 +23,8 @@ export interface LookRow extends OneRecordRow {
   left?: Record<string, number>;
   /** An open thread in another group after: the one it was in, the one it is in. */
   moved?: [ThreadGroup, ThreadGroup];
+  /** Why it stood where it did, and what of it is to read now. */
+  movedWhy?: string;
   /** A combined reply made before, whose parts now stand on their own (they name his messages, not the node's). */
   combinedApart?: true;
   /** Unread messages under one of his, of one session, that stand whole in another there: read as two for now. */
@@ -61,42 +63,53 @@ const insideAnother = (t: OrgThread): number => [t.opener, ...t.messages].reduce
   return n + rs.filter((r) => rs.some((o) => o !== r && o.sid === r.sid && standsInside(r.text, o.text))).length;
 }, 0);
 
+/** One of its messages is snoozed now. */
+const putAside = (t: OrgThread, now: number): boolean => threadItems(t).some((x) => itemStatus(x, now) === 'wait');
+
 const partsApart = (t: OrgThread): boolean => !!t.compact && !t.compact.undone && (t.compact.parts as ReadonlyArray<{ id?: string }>).some((p) => !!p.id && !REPLY_ID_RE.test(p.id));
+
+/** Which part of a thread's look a step was: the reading itself, which a later release does, or the look's own check and counts. */
+export type LookStage = 'reading' | 'check';
 
 /**
  * A node's threads as stored (`file`), each looked at: the caller sets the pace between its reading, the
- * check and the counts (`undefined`: not done with that thread yet), so a long thread is no one step.
+ * check and the counts (a stage: that part of it, not done with that thread yet), so a long thread is no one step.
  * The last holds what is wrong with the node itself, under no thread's id. Pure.
  */
-export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, steps: typeof oneRecordSteps = oneRecordSteps): Generator<LookRow | null | undefined> {
+export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, steps: typeof oneRecordSteps = oneRecordSteps): Generator<LookRow | null | LookStage> {
   const now = Date.parse(at);
   const shared = sharedAnswers(file.threads);
   const threads: OrgThread[] = [];
   for (const x of steps(file, marks)) {
-    if (!x) { yield undefined; continue; }
+    if (!x) { yield 'reading'; continue; }
     const { was, thread, made, failed } = x;
     threads.push(thread);
     if (failed) { yield { ...rowOfNode(file.taskId), thread: was.id, faults: { 'could not be read as one record per message': 1 } }; continue; }
-    if (made) yield undefined;
-    const { faults, left }: Checked = thread === was ? { faults: {}, left: {} } : checkThread(was as unknown as Record<string, unknown>, thread as unknown as Record<string, unknown>);
+    if (made) yield 'reading';
+    const { faults, left, why }: Checked = thread === was ? { faults: {}, left: {}, why: {} } : checkThread(was as unknown as Record<string, unknown>, thread as unknown as Record<string, unknown>);
     if (!made) { yield Object.keys(faults).length ? { ...rowOfNode(file.taskId), thread: was.id, faults } : null; continue; }
-    yield undefined;
+    yield 'check';
     const row: LookRow = comparing(() => rowOf(was, { ...made, thread }, { node: file.taskId, at, shared }));
     if (Object.keys(faults).length) row.faults = faults;
     if (Object.keys(left).length) row.left = left;
+    if (Object.keys(why).length) row.why = { ...row.why, ...why };
     if (partsApart(thread)) row.combinedApart = true;
     const inside = comparing(() => insideAnother(thread));
     if (inside) row.inside = inside;
     if (!was.closed) {
-      const [before, after] = [threadGroupWhy(was as unknown as GroupedThread, shownToHim(was, shared, now), now, undefined, file.taskId, shared).group, groupAfter(thread, now, file.taskId)];
-      if (before !== after) row.moved = [before, after];
+      const now5 = threadGroupWhy(was as unknown as GroupedThread, shownToHim(was, shared, now), now, undefined, file.taskId, shared) as { group: ThreadGroup; why?: string };
+      const after = groupAfter(thread, now, file.taskId);
+      if (now5.group !== after) {
+        row.moved = [now5.group, after];
+        row.movedWhy = `${now5.group}${now5.why ? ` (${now5.why})` : ''} > ${after}: ${after !== 'read' ? 'nothing to read' : row.fresh < row.unread[1] ? 'his card shows it unread today' : 'new to him: no card shows it today'}${putAside(thread, now) ? ', and one message is snoozed' : ''}`;
+      }
     }
     yield row;
   }
   const node = checkNode(file, { ...file, threads });
   if (Object.keys(node).length) yield { ...rowOfNode(file.taskId), faults: node };
 }
-const rowOfNode = (node: string): LookRow => ({ thread: '', node, messages: [0, 0], unread: [0, 0], decisions: [0, 0], gone: 0, holding: 0, back: 0, twice: [0, 0], again: 0, joined: 0, joinedUnread: 0, added: 0, readAtClose: 0, marked: 0, postMarks: 0, handedKept: 0, under: 0, unnamed: 0, lost: 0, extra: 0 });
+const rowOfNode = (node: string): LookRow => ({ thread: '', node, messages: [0, 0], unread: [0, 0], decisions: [0, 0], gone: 0, holding: 0, back: 0, twice: [0, 0], again: 0, joined: 0, joinedUnread: 0, added: 0, readAtClose: 0, marked: 0, postMarks: 0, handedKept: 0, inTwo: 0, fresh: 0, under: 0, unnamed: 0, lost: 0, extra: 0 });
 /** The threads of a node still as an older release stored them. */
 export const oldThreads = (file: ThreadsFile): number => file.threads.filter((t) => !listed(t)).length;
 
@@ -112,6 +125,7 @@ export function lookTotals(rows: readonly LookRow[]): Record<string, unknown> {
   return {
     ...totalsOf(rows), bad: rows.filter(bad).length, faults: add((r) => r.faults), left: add((r) => r.left),
     moved: add((r) => (r.moved ? { [`${r.moved[0]} > ${r.moved[1]}`]: 1 } : undefined)),
+    movedWhy: add((r) => (r.movedWhy ? { [r.movedWhy]: 1 } : undefined)),
     // Open threads that worked or waited, and stand under Needs you after, by node.
     toNeedsYou: { count: come.length, nodes: come.reduce<Record<string, number>>((n, r) => ({ ...n, [r.node]: (n[r.node] ?? 0) + 1 }), {}) },
     inside: rows.reduce((n, r) => n + (r.inside ?? 0), 0),

@@ -14,12 +14,12 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { isFollower } from '../server-role.js';
-import { bad, lookAtNode, lookTotals, notable, type LookRow } from './one-record-look.js';
+import { bad, lookAtNode, lookTotals, notable, type LookRow, type LookStage } from './one-record-look.js';
 import { loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { listThreadNodes, readThreads } from './threads-store.js';
 
 /** Raised when the rule changes, so the counts are made again. */
-export const LOOK_RULES = 4;
+export const LOOK_RULES = 5;
 const FIRST_MS = 3 * 60_000;
 /** The longest it holds the loop between two steps; it then rests as long. */
 const SLICE_MS = 8;
@@ -29,6 +29,8 @@ export interface LookReport {
   at: string;
   /** From start to end, the time it worked in that, and the longest single step. */
   seconds: number; workSeconds: number; longestMs: number;
+  /** The longest single step of the reading itself, which a later release does, and of the look's own check and counts. */
+  longest: Record<LookStage, number>;
   nodes: number;
   rows: LookRow[];
   failed: Array<{ thread: string; node: string; error: string }>;
@@ -43,7 +45,7 @@ export const readLook = (): Promise<LookReport | null> => readJsonFile<LookRepor
 export async function runLook(look: typeof lookAtNode = lookAtNode): Promise<LookReport | null> {
   const from = performance.now();
   const at = new Date().toISOString();
-  const report: LookReport = { rules: LOOK_RULES, at, seconds: 0, workSeconds: 0, longestMs: 0, nodes: 0, rows: [], failed: [] };
+  const report: LookReport = { rules: LOOK_RULES, at, seconds: 0, workSeconds: 0, longestMs: 0, longest: { reading: 0, check: 0 }, nodes: 0, rows: [], failed: [] };
   let work = 0;
   let slice = 0;
   for (const node of await listThreadNodes()) {
@@ -54,13 +56,21 @@ export async function runLook(look: typeof lookAtNode = lookAtNode): Promise<Loo
     const steps = look(file, numberMarksNow(node), at);
     for (let done = false, i = 0; !done;) {
       const began = performance.now();
-      try { const x = steps.next(); done = !!x.done; if (x.value !== undefined) i++; if (x.value) report.rows.push(x.value); }
+      let stage: LookStage = 'check';
+      try {
+        const x = steps.next();
+        done = !!x.done;
+        const row: LookRow | LookStage | null = x.done ? null : x.value;
+        if (typeof row === 'string') stage = row;
+        else if (!x.done) { i++; if (row) report.rows.push(row); }
+      }
       // The threads after it were not looked at: the node goes no further.
       catch (err) { report.failed.push({ thread: file.threads[i]?.id ?? '', node, error: err instanceof Error ? err.name : 'unknown' }); done = true; }
       const took = performance.now() - began;
       work += took;
       slice += took;
       report.longestMs = Math.max(report.longestMs, Math.round(took));
+      report.longest[stage] = Math.max(report.longest[stage], Math.round(took));
       if (slice >= SLICE_MS) { await new Promise<void>((r) => setTimeout(r, slice)); slice = 0; }
     }
   }
@@ -68,7 +78,7 @@ export async function runLook(look: typeof lookAtNode = lookAtNode): Promise<Loo
   report.workSeconds = Math.round(work / 100) / 10;
   if (homeWritesStopped()) return null;
   await updateJsonFile<LookReport>(reportPath(), report, () => report);
-  log.task.info('org threads: looked at one record per message', { nodes: report.nodes, threads: report.rows.length, failed: report.failed.length, seconds: report.seconds, workSeconds: report.workSeconds, longestMs: report.longestMs });
+  log.task.info('org threads: looked at one record per message', { nodes: report.nodes, threads: report.rows.length, failed: report.failed.length, seconds: report.seconds, workSeconds: report.workSeconds, longestMs: report.longestMs, longest: report.longest });
   return report;
 }
 
