@@ -22,6 +22,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
+import { useKeysBelow } from './keys-below';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /** The boxes drawn with no card around them (ThreadTimeList.tsx): what greys the card whole greys each of them, and each says so itself. */
@@ -420,11 +421,13 @@ function ClearKey({ clear }: { clear: StayClear }) {
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
   const clear = useStayClear();
+  const below = useKeysBelow();
   if (!typedOf(m, threadId)) return null;
   // His typed reply greyed the decision's box alone (something else on the card is still unread by him): its word stands
   // here too, as on a card greyed whole: his words fill the held field, which says only "Sent" (2026-12-24). It quiets
   // the decision's box alone (`within`): every other key of the card stays live, the unread answer's Acknowledge first.
-  if (!cardGreyed(m, threadId) && boxGreyed(m, threadId, DECISION_BOX)) return <StayLabel on scope={CARD_ROWS} within={DECISION_ROWS} place="tools" word={choseWordOf(m, threadId, DECISION_BOX) ?? ACK_WORD} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} />;
+  // With the keys below the decision's own last row says it (thread-decision-box.tsx): said here too it stood twice on the card.
+  if (!below && !cardGreyed(m, threadId) && boxGreyed(m, threadId, DECISION_BOX)) return <StayLabel on scope={CARD_ROWS} within={DECISION_ROWS} place="tools" word={choseWordOf(m, threadId, DECISION_BOX) ?? ACK_WORD} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} />;
   if (!cardGreyed(m, threadId)) return null;
   return <TypedStayLabel m={m} threadId={threadId} place="tools" />;
 }
