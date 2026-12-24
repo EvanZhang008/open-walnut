@@ -114,7 +114,7 @@ import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { inTime, threadsByTime } from './thread-time-model';
 import { useCardFieldSlot } from './card-field-slot';
-import { SentSaidContext, boxesBesideSent } from './sent-in-place';
+import { boxesBesideSent } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
@@ -399,12 +399,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const below = useKeysBelow() && boxed;
   const headRef = useRef<HTMLDivElement>(null);
   const boxInput = boxInputOn && takesBoxInput(t);
-  // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
-  const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
   // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds.
   const fieldSlot = useCardFieldSlot();
   // What he just sent from a Reply is said there, or by its box: never both (sent-in-place.ts).
   const beside = useMemo(() => boxesBesideSent(boxes, fieldSlot.sent), [boxes, fieldSlot.sent]);
+  // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
+  const boxReply: BoxReplyTo | null = boxInputOn ? { owner, said: beside.said, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
@@ -557,10 +557,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} t={t} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
-        <SentSaidContext.Provider value={beside.said}>
         <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={beside.boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: true } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />}
           {...(boxInput ? { slot: fieldSlot.slot, field: <CardField t={t} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} slot={fieldSlot} /> } : {})} />
-        </SentSaidContext.Provider>
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />

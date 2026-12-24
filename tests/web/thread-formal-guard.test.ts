@@ -265,13 +265,13 @@ describe('every surface draws the formal thread', () => {
     const popped = read('web/src/components/org/PoppedThreadCard.tsx')
     expect(popped).toContain('cardDescriptionOf(t)')
     expect(popped).toContain('description: description?.text }')
-    expect(popped).toContain('<ThreadCardBoxes t={t} boxes={boxes} description={description}')
+    expect(popped).toContain('<ThreadCardBoxes t={t} boxes={beside.boxes} description={description}')
     // Drawn before the ground, so it is above every conversation.
     expect(boxes.indexOf('{descriptionRow}')).toBeGreaterThan(0)
     expect(boxes.indexOf('{descriptionRow}')).toBeLessThan(boxes.indexOf('<div ref={groundRef}'))
     // Both card kinds draw their boxes through this one door.
     expect(read('web/src/components/org/thread-card-decision.tsx')).toContain('<ThreadCardBoxes {...box}')
-    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('<ThreadCardBoxes t={t} boxes={boxes}')
+    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('<ThreadCardBoxes t={t} boxes={beside.boxes}')
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(chat).toContain('const description = useChatCardDescription(t, words);')
     expect(chat).toContain('drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null })')

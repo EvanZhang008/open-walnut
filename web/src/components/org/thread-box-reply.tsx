@@ -35,7 +35,7 @@ import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-fie
 import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useKeysBelow } from './keys-below';
-import { SentSaidContext, filedAs, sentNow, type SentInPlace } from './sent-in-place';
+import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -49,6 +49,8 @@ export interface BoxReplyTo {
   send: (b: Box, text: string, images?: ImageAttachment[]) => Promise<boolean>;
   /** The open decision's own send, where it is not registered with the card's slot (a task below's own ask). */
   answer?: WordsSend;
+  /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
+  said?: ReadonlySet<SentInPlace>;
 }
 
 /**
@@ -128,8 +130,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const below = useKeysBelow();
   const [sent, setSent] = useState<SentInPlace | null>(null);
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
-  const said = useContext(SentSaidContext);
-  const elsewhere = !!sent && (said ? said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
+  const elsewhere = !!sent && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
   useLayoutEffect(() => {
     if (!slot || !sent) return undefined;
     slot.sent(sent, true);

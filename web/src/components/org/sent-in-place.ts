@@ -6,7 +6,6 @@
  * is left out; the moment that box has more to say (an answer, one being written, "on it", a picture) it is drawn, and
  * the place only says they were sent.
  */
-import { createContext } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 
@@ -35,6 +34,3 @@ export function boxesBesideSent(boxes: CardBoxes<OrgThreadMessage>, sent: readon
   return { said, boxes: out.size ? { ...boxes, open: boxes.open.filter((b) => !out.has(b)), earlier: boxes.earlier.filter((b) => !out.has(b)) } : boxes };
 }
 export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
-
-/** The sent words a box of this card says (boxesBesideSent). None provided: boxes drawn apart, each message its own item, so filed words are said there. */
-export const SentSaidContext = createContext<ReadonlySet<SentInPlace> | null>(null);
