@@ -371,7 +371,7 @@ const writesOf = (f: string) => [...[...code(f).matchAll(WRITES)].map((m) => (m[
 const LISTED: Record<string, [number, string]> = {
   'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry\'s state, not a thread'],
   'src/core/human-inbox/letter-to-thread.ts': [2, 'opened with its summary in the same write; and the receipt\'s copy of the thread\'s state'],
-  'src/lib/card-turn.ts': [1, 'a card line of a turn that gave him news first: read as answered, written through the line plan (readablePlan)'],
+  'src/core/org/turn-words.ts': [1, 'a card line of a turn that gave him news first: read as answered, written through the line plan (readablePlan)'],
   'src/core/org/card-line-below.ts': [1, 'a line for a thread another node holds: its state (or none, an unread answer kept) handed to patchThread, so updateThread\'s rule'],
   'src/core/org/held-thread-model.ts': [1, 'written with its reply'],
   'src/core/org/held-threads.ts': [1, 'a held ledger entry\'s state (LedgerState), not a thread'],

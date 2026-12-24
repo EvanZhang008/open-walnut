@@ -219,6 +219,15 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(states(line('working'), last)).toEqual(['done'])
     })
 
+    it('a result on his question\'s thread, joined into one that ends done: the card is his to read', () => {
+      const [bed, drain] = ['th-aaaaaaaaaaaa', 'th-bbbbbbbbbbbb']
+      const after = { threads: [{ id: bed, was: [drain], messages: [] }] } as unknown as ThreadsFile
+      const last = { thread: bed, state: 'done', part: 'The drain is cleared.' } as const
+      const states = (state: 'answered' | 'working') => cardsWithWords(after, [last], linesByMessage([[{ thread: drain, state, part: 'Bed 3 has rust: the cause is the drain.' }], [last]])).cards.map((c) => [c.thread, c.state])
+      expect(states('answered')).toEqual([[bed, 'answered']])
+      expect(states('working')).toEqual([[bed, 'done']])
+    })
+
     it('pending never hides an update he has not read, also when it says its words again', async () => {
       const q = await asked()
       await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by())
