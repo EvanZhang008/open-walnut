@@ -81,6 +81,7 @@ describe('every stay* writer on a card whose Undo is out', () => {
     stayBoxes: (m) => [press(stay.stayBoxes(m, BEANS, ['tm-beans001'], t)), press(stay.stayBoxes(m, BEANS, ['tm-beans001'], t, true))],
     stayLastBox: (m) => [press(stay.stayLastBox(m, BEANS, 'tm-beans001', t))],
     stayFollowed: (m) => [press(stay.stayFollowed(m, BEANS, 'tm-beans001', t, false)), press(stay.stayFollowed(m, BEANS, 'tm-beans001', t, true, 'Water them at dusk.'))],
+    stayFollowedCard: (m) => [press(stay.stayFollowedCard(m, BEANS, t, 'Water them at dusk.'))],
     staySnoozed: (m) => [press(stay.staySnoozed(m, BEANS, t))],
     stayFolded: (m) => [press(stay.stayFolded(m, BEANS, t))],
     stayGone: (m) => [{ next: gone.stayGone(m, [[BEANS, { ...BEANS, closed: { how: 'finished', at: '2026-12-14T09:00:02.000Z', by: 'node' } } as unknown as Thread]], t), his: false }],

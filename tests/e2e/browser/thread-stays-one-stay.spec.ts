@@ -1,0 +1,295 @@
+/**
+ * A card his press holds is one stay till his Clear all: his question on a decision greys it "Replied",
+ * the node's answer never moves it, and his next words (from the card's field or a box's own, the answer
+ * read or not) grey it again where it stands. Walked on invented garden threads of a lead, every write
+ * to the real test server, his words typed in the real field. Never production.
+ */
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { cardSel, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
+import { loadHome } from './draft-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { gates, sayDirective } from './card-stream-helpers'
+
+const GATES = gates(`undecided-${Date.now().toString(36)}`)
+const ANSWER = ['It fits: the sill is 24 cm deep and the pot 22 cm. With wet soil it weighs about 9 kg.', '<walnut-card thread="{thread}" state="answered" latest="The big pot fits the sill"/>']
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const OUT = process.env.STAYS_OUT ?? 'test-results/thread-stays'
+/** The switches he runs with: every Threads one but the three he keeps off. */
+const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
+const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
+const WALKS = (process.env.STAYS_WALKS ?? 'foot,box,unread,clear').split(',')
+const WIDTHS = (process.env.STAYS_WIDTHS ?? '1560').split(',').map(Number)
+const made: string[] = []
+let restore: RestoreServerFlags | null = null
+const walks = new Map<string, { project: string; lead: string; sid: string; pot: string; hose: string }>()
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(300_000)
+
+const taskOf = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/tasks/${id}`)).json()) as { task?: { session_id?: string } }).task
+const threadOf = async (request: APIRequestContext, lead: string, id: string) =>
+  (((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads?: Array<Record<string, unknown> & { id: string }> }).threads ?? []).find((t) => t.id === id)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(600_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  restore = await holdServerFlags(request, walnutHome, Object.fromEntries(FLAGS.map((f) => [f, true])))
+  const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  let i = 0
+  for (const walk of WIDTHS.flatMap((w) => WALKS.map((k) => `${k}@${w}`))) {
+    i++
+    const project = `Balcony ${walk} ${STAMP}`
+    const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Balcony work ${i} ${STAMP}`, project, source: 'local' })).task.id
+    made.push(below)
+    const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(lead)
+    const pot = `th-${`0e${i.toString(16)}a1`.padStart(12, '0')}`
+    const hose = `th-${`0e${i.toString(16)}a2`.padStart(12, '0')}`
+    const decision = (id: string, title: string, ask: string, a: string, b: string, minAgo: number) => ({
+      id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(minAgo + 5), updatedAt: at(minAgo), needsAt: at(minAgo),
+      opener: { text: ask, at: at(minAgo + 5), by: `task:${lead}` }, reply: ask, ask,
+      user_kind: 'spending', user_kind_why: 'the dearer choice costs twice the budget he set',
+      options: [{ id: 'o-a', label: a, recommended: true }, { id: 'o-b', label: b }], messages: [],
+    })
+    const threads = [
+      decision(pot, 'Basil pots', 'One big pot or three small ones for the basil?', 'One big pot', 'Three small pots', 10),
+      decision(hose, 'Garden hose', 'A long hose or two short ones for the beds?', 'One long hose', 'Two short hoses', 20),
+      decision(`th-${`0e${i.toString(16)}a3`.padStart(12, '0')}`, 'Seed trays', 'Peat trays or plastic ones for the seedlings?', 'Peat trays', 'Plastic trays', 30),
+    ]
+    fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
+    await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
+    walks.set(walk, { project, lead, sid: '', pot, hose })
+  }
+  for (const w of walks.values()) {
+    await expect.poll(async () => (w.sid = (await taskOf(request, w.lead))?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  }
+  fs.mkdirSync(OUT, { recursive: true })
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+  await restore?.(request)
+})
+
+async function open(page: Page, walk: string, width: number): Promise<{ rail: Locator; w: NonNullable<ReturnType<typeof walks.get>> }> {
+  const w = walks.get(walk)!
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, FLAGS, OFF)
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  const key = `project:${w.project.trim().toLowerCase()}`
+  await page.locator(`[data-testid="org-channel"][data-key="${key}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', key)
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  const rail = page.getByTestId('org-rail')
+  await expect(rail.getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(cardSel(w.pot))).toBeVisible({ timeout: 30_000 })
+  // The Threads screen at the page's whole width (STAYS_FULL): the card's rows are as wide as the window.
+  if (process.env.STAYS_FULL) { await page.getByTestId('org-rail-fullscreen').click(); await page.waitForTimeout(500) }
+  await resting(page, rail)
+  if (width < 800) await page.setViewportSize({ width, height: 844 })
+  return { rail, w }
+}
+
+/** What he reads of the card and its group now. */
+async function look(page: Page, id: string) {
+  return page.evaluate((id) => {
+    const card = document.querySelector<HTMLElement>(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+    if (!card) return null
+    const group = card.closest<HTMLElement>('[data-testid="org-thread-group"]')
+    const cards = group ? Array.from(group.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')) : []
+    const text = (sel: string) => Array.from(card.querySelectorAll<HTMLElement>(sel)).map((e) => (e.textContent ?? '').trim())
+    return {
+      group: group?.dataset.group ?? null,
+      at: cards.indexOf(card),
+      count: group?.querySelector('[data-testid="org-thread-group-count"]')?.textContent?.trim() ?? null,
+      counts: Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread-group"]')).map((g) => [g.dataset.group, g.querySelector('[data-testid="org-thread-group-count"]')?.textContent?.trim() ?? null])),
+      greyed: card.hasAttribute('data-ack-stay'),
+      top: Math.round(card.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0)),
+      height: Math.round(card.getBoundingClientRect().height),
+      below: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0))),
+      drain: (card.innerText ?? '').includes('drain well'),
+      sill: (card.innerText ?? '').includes('how heavy is it'),
+      note: (card.querySelector<HTMLElement>('[data-testid="org-thread-follow-note"], .follow-up-note, [data-testid="thread-sending"]')?.innerText ?? '').slice(0, 80),
+      until: card.dataset.ackUntil ?? null,
+      state: card.dataset.state ?? null,
+      cardGroup: card.dataset.group ?? null,
+      head: (card.querySelector<HTMLElement>('[data-testid="org-thread-head"]')?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      undecided: !!card.querySelector('[data-testid="org-thread-undecided"]'),
+      labels: text('[data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"], .thread-ack-stay-word, .thread-ack-stay-said'),
+      boxStays: Array.from(card.querySelectorAll<HTMLElement>('[data-ack-stay-box]')).map((b) => b.dataset.ackId ?? ''),
+      moved: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid*="moved"]')).map((e) => `${e.dataset.testid}: ${(e.textContent ?? '').trim()}`),
+      filesUnder: card.querySelector<HTMLElement>('[data-files-under]')?.dataset.filesUnder ?? null,
+      background: getComputedStyle(card).backgroundColor,
+      focusIn: card.contains(document.activeElement),
+    }
+  }, id)
+}
+
+async function typeAndSend(card: Locator, words: string, typed?: () => Promise<void>): Promise<void> {
+  const field = card.getByTestId('org-thread-follow-input')
+  await field.click()
+  if (words.length > 80) await field.fill(words); else await field.pressSequentially(words)
+  await typed?.()
+  await card.getByTestId('org-thread-follow-send').click()
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  await page.getByTestId('org-rail').screenshot({ path: `${OUT}/${name}.png` })
+}
+
+const ANSWER2 = ['Yes: it has three holes and a saucer, so basil roots do not sit in water.', '<walnut-card thread="{thread}" state="answered" latest="The big pot drains well"/>']
+const FOR_HIM = ['needs', 'read']
+const sameGroup = (a: string | null, b: string | null) => a === b || (FOR_HIM.includes(a ?? '') && FOR_HIM.includes(b ?? ''))
+
+for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear')) {
+  const walk = `${kind}@${WIDTH}`
+  test(`${kind} at ${WIDTH} px: his next words on a card his reply holds grey it where it stands`, async ({ page, request }) => {
+    const { w } = await open(page, walk, WIDTH)
+    // What his Send moves: the card's height and the cards below it, read with his words in the field and again after the send.
+    let typedAt: Awaited<ReturnType<typeof look>> = null
+    const typed = async () => { typedAt = await look(page, w.pot); await shot(page, `${kind}-${WIDTH}-typed`) }
+    const moved = (step: string, after: NonNullable<Awaited<ReturnType<typeof look>>>) => {
+      const b = typedAt!
+      const d = { card: after.height - b.height, below: after.below.map((y, i) => y - (b.below[i] ?? y)) }
+      console.log(`[${walk}] ${step}: his Send moved ${JSON.stringify(d)} px`)
+      return d
+    }
+    const say = async (step: string) => {
+      const seen = await look(page, w.pot)
+      const t = await threadOf(request, w.lead, w.pot)
+      console.log(`[${walk}] ${step}: page ${JSON.stringify(seen)}\n[${walk}] ${step}: server ${JSON.stringify({ state: t?.state, messages: (t?.messages as Array<Record<string, unknown>> | undefined)?.map((m) => ({ text: String(m.text).slice(-30), readAt: !!m.readAt, answer: m.answer ? String((m.answer as { text: string }).text).slice(0, 20) : null, answerRead: !!(m.answer as { readAt?: string } | undefined)?.readAt })) })}`)
+      return seen!
+    }
+    const card = await openCard(page, w.pot)
+    const first = await say('1 asks')
+    // 2. He asks about it instead of deciding.
+    const gate = await GATES.make(walk)
+    await typeAndSend(card, `${sayDirective(ANSWER, gate)} Wait, does the big pot fit on the sill, and how heavy is it with soil?`, typed)
+    await expect.poll(async () => !!(await threadOf(request, w.lead, w.pot))?.askAfterAnswer, { timeout: 30_000 }).toBe(true)
+    await page.waitForTimeout(700)
+    const asked = await say('2 asked')
+    await shot(page, `${kind}-${WIDTH}-2-asked`)
+    expect.soft(moved('2 asked', asked).below.every((y) => y === 0), 'the cards below at his question').toBe(true)
+    expect.soft(asked.sill, 'his question is drawn').toBe(true)
+    expect.soft(asked.greyed, 'greyed at his question').toBe(true)
+    expect.soft(asked.top - first.top, 'top at his question').toBe(0)
+    // 3. The node answers his question.
+    await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ answer?: unknown }> | undefined)?.some((m) => !!m.answer) ?? false, { timeout: 90_000 }).toBe(true)
+    const here = page.locator(cardSel(w.pot))
+    await expect(here.getByText('the sill is 24 cm deep').first()).toBeVisible({ timeout: 30_000 })
+    const answered = await say('3 answered')
+    expect.soft(sameGroup(answered.group, first.group), `group after the answer: ${answered.group}`).toBe(true)
+    expect.soft(answered.top - first.top, 'top after the answer').toBe(0)
+    if (kind !== 'unread') {
+      // 3b. The answer is read on another surface, once the turn that wrote it is over.
+      await expect.poll(async () => {
+        const t = await threadOf(request, w.lead, w.pot)
+        const now = ((t?.messages ?? []) as Array<{ id: string; answer?: { at: string; readAt?: string } }>).filter((m) => m.answer && !m.answer.readAt).map((m) => ({ id: m.id, at: m.answer!.at }))
+        if (!now.length) return 200
+        return (await request.patch(`/api/v1/tasks/${w.lead}/threads/${w.pot}`, { data: { ack_answers: now } })).status()
+      }, { timeout: 60_000, intervals: [1_500] }).toBe(200)
+      await expect(here.getByTestId('org-thread-entry-ack')).toHaveCount(0, { timeout: 30_000 })
+      await page.waitForTimeout(1_500)
+      const read = await say('3b read')
+      expect.soft(sameGroup(read.group, first.group), `group once read: ${read.group}`).toBe(true)
+      expect.soft(read.top - first.top, 'top once read').toBe(0)
+      expect.soft(read.greyed, 'read elsewhere, it needs him no more: greyed again').toBe(true)
+      await shot(page, `${kind}-${WIDTH}-3b-read`)
+    }
+    // 4. His next words.
+    const before = await say('4 before his words')
+    const words = `${sayDirective(ANSWER2, gate)} And does it drain well enough for basil?`
+    const key = here.getByTestId('org-thread-box-reply')
+    const boxField = kind === 'box' && (await key.count()) > 0
+    if (boxField) {
+      await key.last().click()
+      const field = here.getByTestId('org-thread-box-reply-field').last()
+      await field.locator('textarea').fill(words)
+      console.log(`[${walk}] box field: ${await field.evaluate((el) => Array.from(el.querySelectorAll('[data-testid]')).map((e) => (e as HTMLElement).dataset.testid).join(' '))}`)
+      await typed()
+      await field.locator('textarea').press('Enter')
+    } else {
+      if (kind === 'box') console.log(`[${walk}] no box Reply key on the card: the card's own field`)
+      await typeAndSend(here, words, typed)
+    }
+    await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ text: string }> | undefined)?.some((m) => m.text.includes('drain well')) ?? false, { timeout: 30_000 }).toBe(true)
+    await page.waitForTimeout(700)
+    const after = await say('4 sent')
+    const went = moved('4 sent', after)
+    // His words from a box's own field are a new box at the card's end (the card grows below); from the card's field nothing moves.
+    if (kind === 'foot') expect.soft(went.below.every((y) => y === 0), 'the cards below at his words').toBe(true)
+    await shot(page, `${kind}-${WIDTH}-4-sent`)
+    expect.soft(sameGroup(after.group, before.group), `group after his words: ${after.group}`).toBe(true)
+    expect.soft(after.top - before.top, 'top after his words').toBe(0)
+    expect.soft(after.greyed || after.boxStays.length > 0, 'greyed after his words').toBe(true)
+    expect.soft(after.labels.join(' '), 'label after his words').toMatch(/Replied|Followed up/)
+    expect.soft(after.drain, 'his words are drawn').toBe(true)
+    expect.soft(after.moved, 'no moved line').toEqual([])
+    // 5. The node's next answer.
+    await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ answer?: { text: string } }> | undefined)?.some((m) => m.answer?.text.includes('three holes')) ?? false, { timeout: 90_000 }).toBe(true)
+    await expect(here.getByText('three holes').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(1_500)
+    const next = await say('5 answered again')
+    await shot(page, `${kind}-${WIDTH}-5-answered-again`)
+    expect.soft(sameGroup(next.group, before.group), `group after the next answer: ${next.group}`).toBe(true)
+    expect.soft(next.top - before.top, 'top after the next answer').toBe(0)
+  })
+}
+
+for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH} px: two cards he chose on stay greyed through his clicks and keys elsewhere, and leave at his Clear all`, async ({ page }) => {
+  const { rail, w } = await open(page, `clear@${WIDTH}`, WIDTH)
+  const trays = w.pot.replace(/a1$/, 'a3')
+  const tops = () => page.evaluate((ids) => ids.map((id) => {
+    const c = document.querySelector<HTMLElement>(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+    const g = document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')!.getBoundingClientRect().top
+    return c ? { count: c.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-count"]')?.textContent?.trim() ?? null, top: Math.round(c.getBoundingClientRect().top - g), height: Math.round(c.getBoundingClientRect().height), greyed: c.hasAttribute('data-ack-stay'), group: c.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null, label: (c.querySelector<HTMLElement>('[data-testid="thread-ack-stay-label"]')?.innerText ?? '').trim() } : null
+  }), [w.pot, w.hose, trays])
+  await openCard(page, w.hose)
+  const start = await tops()
+  await page.locator(cardSel(w.pot)).getByTestId('org-answer-option').first().click()
+  await page.waitForTimeout(1_500)
+  await page.locator(cardSel(w.hose)).getByTestId('org-answer-option').first().click()
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForTimeout(2_500)
+  const greyed = await tops()
+  console.log(`[clear] start ${JSON.stringify(start)}\n[clear] greyed ${JSON.stringify(greyed)}`)
+  await shot(page, `clear-${WIDTH}-1-two-greyed`)
+  // Elsewhere in the list: a click on the third card's head, words typed in its field, the wheel, a key.
+  const other = page.locator(cardSel(trays))
+  await other.getByTestId('org-thread-head').click()
+  const field = other.getByTestId('org-thread-follow-input')
+  if (await field.count()) { await field.click(); await field.pressSequentially('not yet') ; await field.fill('') }
+  await other.getByTestId('org-thread-head').hover()
+  await page.mouse.wheel(0, 30)
+  await page.keyboard.press('Shift')
+  await page.waitForTimeout(2_500)
+  const after = await tops()
+  console.log(`[clear] after his input elsewhere ${JSON.stringify(after)}`)
+  await shot(page, `clear-${WIDTH}-2-after-input`)
+  expect.soft(after[0]?.count, 'the head counts the one card still live').toBe('1')
+  for (const i of [0, 1]) {
+    expect.soft(greyed[i]?.greyed, `card ${i} greyed at his choice`).toBe(true)
+    expect.soft((greyed[i]?.top ?? -1) - (start[i]?.top ?? 0), `card ${i} top at his choice`).toBe(0)
+    expect.soft(after[i]?.greyed, `card ${i} still greyed after his input elsewhere`).toBe(true)
+    expect.soft(after[i]?.group, `card ${i} group after his input elsewhere`).toBe(start[i]?.group)
+  }
+  // His Clear all.
+  const clear = rail.getByTestId('thread-ack-stay-clear').first()
+  await clear.scrollIntoViewIfNeeded()
+  await clear.click()
+  await page.waitForTimeout(3_000)
+  const cleared = await tops()
+  console.log(`[clear] after Clear all ${JSON.stringify(cleared)}`)
+  await shot(page, `clear-${WIDTH}-3-cleared`)
+  for (const i of [0, 1]) expect.soft(!cleared[i] || (!cleared[i]!.greyed && cleared[i]!.group !== start[i]?.group), `card ${i} left at his Clear all`).toBe(true)
+})
