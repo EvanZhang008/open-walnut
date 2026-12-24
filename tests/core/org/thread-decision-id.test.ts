@@ -209,7 +209,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
 describe('the rule sits in the one write of a threads file (N1: no writer goes around it)', () => {
   it('mutateThreads runs keepThreadDecisions on every write, before the pop-up stamp', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/threads-store.ts'), 'utf8')
-    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?replyTagNow\(\) \? keepThreadDecisions\(cur, res\.file\) : res\.file;[\s\S]*?stampAskIds\(cur, file\)/)
+    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?replyTagNow\(\) \? giveOwnCardsDecisions\(cur, keepThreadDecisions\(cur, res\.file, undefined, opts\.named\)\) : res\.file;[\s\S]*?stampAskIds\(cur, file\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write).
     expect(src.match(/updateJsonFile/g)?.length).toBe(2)
     expect(src.match(/dbMutateThreads\(/g)?.length).toBe(1)

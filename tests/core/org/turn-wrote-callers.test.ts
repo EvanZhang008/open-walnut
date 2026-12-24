@@ -76,6 +76,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-handoff-run.ts noteHandQuoted': [1, BOOK],
   'src/core/org/card-owed-doors.ts markAskRead': [1, BOOK],
   'src/core/org/reply-card-decision.ts patchThread': [3, INSIDE_CARDS],
+  'src/core/org/reply-card-decision.ts writeThreadsFor': [1, 'quiet: names the question of a card the turn\'s own op put up with none; the op, inside writtenByTurn, linked the reply, and no word of the card changes but that question'],
   'src/core/org/reply-card-decision.ts openNodeThreadChecks': [1, INSIDE_CARDS],
   'src/core/org/reply-card-decision.ts openNodeThread': [1, INSIDE_CARDS],
   'src/core/org/thread-audit-merge.ts writeThreadsFor': [1, MERGE],

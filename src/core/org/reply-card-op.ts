@@ -1,7 +1,8 @@
 /**
  * One turn writes a thread through one path, and the node's own op (thread_update, thread_create) is
  * its fuller word (2026-11-30, his standing ask): a card line of the turn that called the op takes
- * no state, no summary, no question and no choices on that thread. A state line is held to it by
+ * no state, no summary, no question and no choices on that thread (but for a question the op gave
+ * none of, under the same choices: reply-card-decision.ts giveLineQuestion). A state line is held to it by
  * reply-card.ts cardLines, a decision line by reply-card-decision.ts applyNeedsCard (both at the
  * check before the turn's end and at its end); a line that says what stands is quiet (`opWon`), any
  * other is refused (`refusal.yielded`) and told to its session.

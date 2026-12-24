@@ -99,6 +99,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
   'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; likeness only keeps the card\'s own id' },
+  'card-decision.ts#giveOwnCardsDecisions': { how: 'certain', why: 'mints a new id for a card its own task\'s session puts before him with none' },
   'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, declareTaskDecision)' },
   'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..."' },
   'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said' },
@@ -146,6 +147,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-popup-rules.ts#stampAskIds': { how: 'own', why: 'keeps or mints the card\'s own id' },
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': { how: 'own', why: 'the same card asking another question gets a new id' },
   'src/core/org/card-decision.ts#cardDecision': { how: 'own', why: 'a card asking its own question again keeps its id, with how it was given (askIdHow)' },
+  'src/core/org/card-decision.ts#giveOwnCardsDecisions': { how: 'own', why: 'whether the card holds a decision id of its own already' },
   'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },
   'web/src/components/org/thread-follow-up-send.ts#replyBelow': { how: 'own', why: 'his reply on a card of a task below names the ask that card showed' },
   'web/src/components/org/ThreadRefCard.tsx#useRefParts': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },

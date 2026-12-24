@@ -64,6 +64,7 @@ const WRITES = /\b(patchThread|updateThread|openThread|openNodeThread|openNodeTh
 const STORE_WRITES: Record<string, string> = {
   'src/core/org/reply-card-decision.ts applyCloseCard patchThread': 'a close on his own words: EXEMPT below (applyCloseCard)',
   'src/core/org/reply-card-decision.ts applyNeedsCard patchThread': 'after its opWroteThisTurn check (checked below)',
+  'src/core/org/reply-card-decision.ts giveLineQuestion writeThreadsFor': 'a line that yielded to the op: only the question of a card the op gave none, never its summary, state or choices',
   'src/core/org/reply-card-decision.ts openNewDecision openNodeThreadChecks': 'reached only from applyNeedsCard, after its check',
   'src/core/org/reply-card-decision.ts openNewDecision patchThread': 'reached only from applyNeedsCard, after its check',
   'src/core/org/reply-card-decision.ts openNewDecision openNodeThread': 'reached only from applyNeedsCard, after its check',

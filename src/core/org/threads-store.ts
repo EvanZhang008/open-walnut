@@ -61,6 +61,7 @@ import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
+import { giveOwnCardsDecisions } from './card-decision.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { ReplyTurn } from './thread-question.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
@@ -226,6 +227,8 @@ interface WriteOpts {
   said?: readonly SaidLine[] | null;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
   items?: ItemStamps | null;
+  /** The thread whose write only names its decision's question: its decision id stays (keepThreadDecisions). */
+  named?: string;
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
   saidOut?: SaidRefusal[];
   /**
@@ -366,8 +369,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const res = mutate(cur);
     out = res.out;
     entered = enteredNeeds(cur, res.file);
-    // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts).
-    const file = replyTagNow() ? keepThreadDecisions(cur, res.file) : res.file;
+    // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts),
+    // and a card its own session puts before him has one (card-decision.ts).
+    const file = replyTagNow() ? giveOwnCardsDecisions(cur, keepThreadDecisions(cur, res.file, undefined, opts.named)) : res.file;
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
     // Each thread this write moved to another group says since when (thread-entered.ts: his lists' order).
     // Off: no stamp (the write costs what it did before the experiment); a stamp left from a time it
@@ -480,7 +484,7 @@ type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKE
  * thread that holds a decision letter): `mutate` under the lock, then one change event when it says
  * which thread changed.
  */
-export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps; /** The write only moves what the threads hold (a merge taken back): the requests layer files no reply for it. */ move?: true } = {}): Promise<R> {
+export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps; /** The write only moves what the threads hold (a merge taken back): the requests layer files no reply for it. */ move?: true; named?: string } = {}): Promise<R> {
   let changed: WrittenFor | undefined;
   // `marksOnly`: told quietly (THREADS_MARKED) when the write changed nothing but marks, as any update when it changed more (WriteOpts.marksOnly).
   const marks = opts.marksOnly ? { moved: false } : undefined;
@@ -488,7 +492,7 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: {} } : {}), identityTold: () => changed?.kind === 'merged' });
+  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: {} } : {}), ...(opts.named ? { named: opts.named } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }

@@ -28,7 +28,7 @@
  */
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
@@ -159,3 +159,21 @@ export function endedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | nul
 
 /** Whether a report asks him a decision of the task's own (never one it folded under another task's). */
 export const asksOwn = (r: StatusReport | null | undefined): r is StatusReport => !!r && r.state === 'needs' && !!r.ask?.trim() && !r.same_as && !r.decision_owner;
+
+/**
+ * A card the task's own session puts before him carries a decision id from that write on, whichever
+ * door wrote it (a card line's write then names its own: cardDecision). 2026-12-24: a thread_update
+ * put one up with none, so the status question listed it with no id to name, and the status answer
+ * asking the same decision in other words opened a second card. Only a card entering needs: one
+ * already up keeps what it has. Pure but for the new id.
+ */
+export function giveOwnCardsDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId): ThreadsFile {
+  const up = new Set(before.threads.filter((t) => !t.closed && t.state === 'needs').map((t) => t.id));
+  let changed = false;
+  const threads = after.threads.map((t) => {
+    if (up.has(t.id) || !asksHim(t) || isDecisionId(t.askId) || !putUpByTask(t, after.taskId)) return t;
+    changed = true;
+    return { ...t, askId: mint() };
+  });
+  return changed ? { ...after, threads } : after;
+}
