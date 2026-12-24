@@ -151,6 +151,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LiveRoom: card('the room of a box\'s Acknowledge while its answer is written (threads_card_stream, card-live-words.tsx): by the stream, never by an acknowledge'),
     RowWords: card('a box\'s answer, stored or being written (card-live-words.tsx): by the box\'s answer, never by an acknowledge'),
     'org-thread-ack': card('the boxed card\'s own Acknowledge in its foot (CardBoxFootAck), or its room while a reply is written: by the card\'s answers and the stream'),
+    'span.org-thread-entry-by': card('a box\'s time line, on every card; left out where the item\'s own head says the time (the Time view), which his acknowledge does not change'),
+    LiveWhen: card('that line\'s words: with it or without it, never by his acknowledge'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     DecisionRow: card('the decision\'s one box (thread-decision-box.tsx), among the boxes by when it was asked: drawn while the card waits on his decision, by its state, never by an acknowledge (it has none)'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),

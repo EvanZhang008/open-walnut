@@ -398,6 +398,8 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     const first = await top.getAttribute('data-thread-id')
     const held = at(page, 'thread-time-list').locator(`> li[data-thread-id="${first}"]`).first()
     for (const [n, away] of [[1, true], [2, false]] as const) {
+      // On a phone the bar row is as tall as an item, so one that came in would take its place and be in view: he has read on past it.
+      if (phone) { const gap = (await held.boundingBox())!.y - (await scroller(page).boundingBox())!.y; await scroller(page).evaluate((el, by) => { el.scrollTop += by }, gap - 12); await framesDrawn(page, 6) }
       const box = (await held.boundingBox())!
       await page.mouse.move(...(away ? [4, 4] as const : [box.x + 60, box.y + 30] as const))
       const y = box.y
