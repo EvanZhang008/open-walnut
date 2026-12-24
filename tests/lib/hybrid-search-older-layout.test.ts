@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import type { Doc, SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { passagesFromStart } from '../../src/lib/hybrid-search/chunk.js';
-import { passageKey } from '../../src/lib/hybrid-search/vector-reuse.js';
+import { passageKey, REUSE_MAX_TEXT_CHARS } from '../../src/lib/hybrid-search/vector-reuse.js';
 import { slotBase } from '../../src/lib/hybrid-search/vector-slots.js';
 import {
   drainBackfill, expectedRows, keysOf, makeTempDir, openTextIndex, paragraphs, passagesOfDoc, TEXT_KINDS, vecRows, type TextIndexHandle,
@@ -49,9 +49,9 @@ const rowsOf = (index: SearchIndex, docId: number) =>
 const plain = (b: Buffer): number[] => [...new Int8Array(b.buffer, b.byteOffset, b.byteLength)];
 
 /** A doc the two splitters cut apart: at a position both have a passage, and not the same one. */
-function docOf(kind: string, ref: string): Text {
+function docOf(kind: string, ref: string, size = 34): Text {
   for (let i = 0; i < 20; i++) {
-    const d: Text = { kind, ref, title: ref, note: body(`${ref}${i}`, 34), updatedAt: 1 };
+    const d: Text = { kind, ref, title: ref, note: body(`${ref}${i}`, size), updatedAt: 1 };
     const [now, older] = [passagesOfDoc(d), olderPassages(d)];
     if (now.filter((p, at) => older[at] !== undefined && older[at] !== p).length > 3) return d;
   }
@@ -92,7 +92,44 @@ describe.each(['task', 'session'])('rows of an older build (%s)', (kind) => {
   });
 });
 
+/** Paragraphs of a text past REUSE_MAX_TEXT_CHARS, which an upsert does not split. */
+const LONG = 150;
+
+it.each(['task', 'session'])('a half-embedded doc too long for an upsert to split keeps its vectors when the backfill goes on (%s)', async (kind) => {
+  const h = open();
+  const v = docOf(kind, 'long', LONG);
+  expect(v.note.length).toBeGreaterThan(REUSE_MAX_TEXT_CHARS);
+  const { docId } = h.index.upsert(v);
+  const older = olderPassages(v);
+  const held = older.map((_, i) => i).filter((i) => i > 0 && i % 3 !== 0);
+  storeAsOlderBuild(h.index, docId, older, held, false);
+  await drainBackfill(h.index);
+  const now = passagesOfDoc(v);
+  const had = new Set(held.map((i) => older[i]!));
+  expect(now.filter((p) => had.has(p)).length).toBeGreaterThan(1);
+  expect(vecRows(h.index, docId)).toEqual(expectedRows(now));
+  expect(h.embedded().sort()).toEqual(keysOf(now.filter((p) => !had.has(p))).sort());
+});
+
 describe('a change to meta only', () => {
+  it.each([
+    ['no keys', 34, false, true], ['no keys, too long to split', LONG, false, true], ['keys, too long to split', LONG, true, true],
+    ['no keys, half embedded', 34, false, false],
+  ])('leaves every vector where it is (%s)', async (_, size, keyed, complete) => {
+    const h = open();
+    const v1 = docOf('task', 'meta', size);
+    const { docId } = h.index.upsert({ ...v1, meta: 'Project: one' });
+    const older = olderPassages(v1);
+    storeAsOlderBuild(h.index, docId, older, older.map((__, i) => i).filter((i) => complete || i % 3 !== 0), keyed);
+    const before = rowsOf(h.index, docId);
+    expect(h.index.upsert({ ...v1, meta: 'Project: two', updatedAt: 2 })).toMatchObject({ changed: true, reusedVectors: before.length });
+    expect(rowsOf(h.index, docId)).toEqual(before);
+    if (!complete) return;
+    await drainBackfill(h.index);
+    expect(h.embedded()).toEqual([]);
+    expect(rowsOf(h.index, docId)).toEqual(before);
+  });
+
   it('keeps the passages an older build laid out, and embeds nothing', async () => {
     const h = open();
     const v1 = docOf('task', 'meta');

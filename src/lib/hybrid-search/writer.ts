@@ -376,7 +376,10 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       deleteVec.run(docId);
       return { docId, changed: true };
     }
-    if (sameText) return { docId, changed: true, reusedVectors: stored.length, passages: stored.length, same: stored.length };
+    if (sameText) {
+      const n = stored.length;
+      return { docId, changed: true, reusedVectors: n, ...(stored.some((r) => r.seq === 0) ? { passages: n, same: n } : {}) };
+    }
     const plan = reuse ? reuser.restore(docId, doc, hash, reuse.vectors, stored) : null;
     // The rows the new layout holds; every other row goes. A row that stays as it is is not written:
     // a vector whose passage is still in the doc keeps its slot (vector-slots.ts).
@@ -422,7 +425,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     const target = vecTarget(docId, expectedHash);
     if (target.state !== 'ok' || !reuser) return false;
     const stored = readVecRows(db, docId);
-    const reuse = reuser.collect(docId, stored) ?? { vectors: new Map<string, Buffer>(), sparedAt: new Map<string, number>() };
+    const reuse = reuser.collect(docId, stored, true) ?? { vectors: new Map<string, Buffer>(), sparedAt: new Map<string, number>() };
     const plan = planChangedRows(stored, keys, reuse.vectors);
     writeVecRows(db, docId, stored, plan.rows);
     spareTheRest(docId, target.kind, reuse, { ...plan, passages: keys.length }, null);

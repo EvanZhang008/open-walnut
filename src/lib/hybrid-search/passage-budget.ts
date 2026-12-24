@@ -23,23 +23,25 @@ export const CHARS_PER_TOKEN_OTHER = 3;
  * requirement is that it does not UNDER-estimate.
  */
 export function estimateTokens(text: string): number {
-  return tokensOf(charCounts(text));
+  return tokensOf(charCounts(text, isAscii(text)));
 }
 
 /** The two counts estimateTokens reads: CJK code points and every other one. */
 export interface CharCounts { cjk: number; other: number }
 
-/** By code units, not by code points: a doc's text is counted three times in an upsert, on the host's
- *  event loop, and this walk costs a third of the other. Nothing below U+3040 is CJK. */
-export function charCounts(text: string): CharCounts {
+// eslint-disable-next-line no-control-regex
+const ASCII_ONLY = /^[\x00-\x7f]*$/;
+/** Most text is ASCII, and a scan by regex costs a tenth of the walk over its code points. */
+export const isAscii = (text: string): boolean => ASCII_ONLY.test(text);
+
+/** `ascii`: the caller knows the text is (a splitter asks once for all of its paragraphs). */
+export function charCounts(text: string, ascii = false): CharCounts {
+  if (ascii) return { cjk: 0, other: text.length };
   let cjk = 0;
   let other = 0;
-  for (let i = 0; i < text.length; i++) {
-    const unit = text.charCodeAt(i);
-    if (unit < 0x3040) { other++; continue; }
-    const code = text.codePointAt(i)!;
-    if (code > 0xffff) i++;
-    if (isCjkCodePoint(code)) cjk++; else other++;
+  for (const ch of text) {
+    if (isCjkCodePoint(ch.codePointAt(0)!)) cjk++;
+    else other++;
   }
   return { cjk, other };
 }

@@ -175,7 +175,7 @@ export interface VectorReuse {
   /** Reusable vectors of a doc about to change, from its stored `rows`. Call
    *  BEFORE the doc row is updated: the stored seqs describe the old text.
    *  Null: none. */
-  collect(docId: number, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>): ReuseSet | null;
+  collect(docId: number, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>, anyLength?: boolean): ReuseSet | null;
   /** The doc's vector rows for its new text (vector-slots.ts planChangedRows: a
    *  row that still holds a passage stays where it is), for the caller to write
    *  (it leaves a row that stays as it is). `stored`: its rows before the change.
@@ -197,8 +197,9 @@ export interface VectorReuse {
   /** storedKeys, only when they are kept: it never splits. */
   keptKeys(docId: number, kind: string, hash: string): string[] | null;
   /** The doc's stored title, summary and note are `doc`'s: only its meta, names or identifiers
-   *  change, and `rows` (complete, each with its key) embed the text it keeps, whichever splitter
-   *  laid it out. Its keys go on under `hash`. Call BEFORE the doc row is updated. */
+   *  change, and `rows` embed the text it keeps, whichever splitter laid it out, with a key or
+   *  without, all of its passages or some, and however long it is. Its keys go on under `hash`. Call
+   *  BEFORE the doc row is updated. */
   sameText(docId: number, doc: TextDoc, hash: { was: string; now: string }, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>): boolean;
 }
 
@@ -284,7 +285,7 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
     if (keyCache.size > KEY_CACHE_DOCS) keyCache.delete(keyCache.keys().next().value!);
   };
   /** The stored rows by key: from the keys they carry, and the rest from the old text's split. */
-  const storedByKey = (docId: number, rows: Array<StoredVecRow & { pkey: string | null }>): Map<string, Buffer> | null => {
+  const storedByKey = (docId: number, rows: Array<StoredVecRow & { pkey: string | null }>, anyLength: boolean): Map<string, Buffer> | null => {
     if (rows.length === 0) return null;
     const out = new Map<string, Buffer>();
     for (const row of rows) if (row.pkey && !isZeroVector(row.vec)) out.set(row.pkey, row.vec);
@@ -292,7 +293,7 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       // Rows of an older build or a copy's import: keyed by the split of the text they embed, as
       // the build that wrote them split it.
       const old = selectText.get(docId) as (DocText & { kind: string; hash: string }) | undefined;
-      if (old && docTextChars(old) <= REUSE_MAX_TEXT_CHARS) {
+      if (old && (anyLength || docTextChars(old) <= REUSE_MAX_TEXT_CHARS)) {
         // The hash covers every text field, and the kind picks the policy: the
         // same pair is the same passages.
         const kept = keylessPassagesOf ? undefined : keyCache.get(docId);
@@ -308,8 +309,8 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
     return out.size > 0 ? out : null;
   };
   return {
-    collect(docId, rows) {
-      const stored = storedByKey(docId, rows as Array<StoredVecRow & { pkey: string | null }>);
+    collect(docId, rows, anyLength = false) {
+      const stored = storedByKey(docId, rows as Array<StoredVecRow & { pkey: string | null }>, anyLength);
       const spared = spares ? selectSpares.all(docId) as Array<{ pkey: string; vec: Buffer; at: number }> : [];
       if (!stored && spared.length === 0) return null;
       const vectors = new Map<string, Buffer>();
@@ -340,9 +341,9 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       return kept && kept.hash === hash && kept.kind === kind ? kept.keys : null;
     },
     sameText(docId, doc, hash, rows) {
-      if (!rows.some((r) => r.seq === 0) || rows.some((r) => !r.pkey || isZeroVector(r.vec))) return false;
+      // A zero marker (quarantine, no text) goes: the change is its retry.
+      if (rows.length === 0 || rows.some((r) => isZeroVector(r.vec))) return false;
       const text = { title: doc.title, summary: doc.summary ?? '', note: doc.note ?? '' };
-      if (docTextChars(text) > REUSE_MAX_TEXT_CHARS) return false;
       const bytes = (s: string): number => Buffer.byteLength(s);
       if (!selectSame.get(docId, bytes(text.note), bytes(text.summary), bytes(text.title), text.title, text.summary, text.note)) return false;
       const kept = keyCache.get(docId);

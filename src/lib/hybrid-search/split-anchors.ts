@@ -17,7 +17,7 @@
  */
 
 import {
-  budgetedEnd, charCounts, PASSAGE_MAX_CHARS, PASSAGE_TOKEN_BUDGET, tokensOf, type CharCounts,
+  budgetedEnd, charCounts, isAscii, PASSAGE_MAX_CHARS, PASSAGE_TOKEN_BUDGET, tokensOf, type CharCounts,
 } from './passage-budget.js';
 
 /**
@@ -83,6 +83,7 @@ function unitsOf(text: string): Units {
     u.rank.push(rank);
     at += t.length;
   };
+  const ascii = isAscii(text);
   // The paragraphs of text.split(/\n{2,}/), at a third of its time.
   for (let from = 0; from < text.length;) {
     let end = text.indexOf('\n\n', from);
@@ -91,7 +92,7 @@ function unitsOf(text: string): Units {
     from = end + 2;
     while (text.charCodeAt(from) === 10) from++;
     if (blank(para)) continue;
-    const counts = charCounts(para);
+    const counts = charCounts(para, ascii);
     if (fits(para.length, counts)) { push(para, '\n\n', counts, rankOf(para, false)); continue; }
     let first = true;
     for (const line of para.split('\n')) {
@@ -99,14 +100,14 @@ function unitsOf(text: string): Units {
       const sep = first ? '\n\n' : '\n';
       const rank = rankOf(line, !first);
       first = false;
-      const lineCounts = charCounts(line);
+      const lineCounts = charCounts(line, ascii);
       if (fits(line.length, lineCounts)) { push(line, sep, lineCounts, rank); continue; }
       // An unbroken wall (a transcript's, a tool's output) is cut from its own start.
       for (let cut = 0; cut < line.length;) {
         const stop = budgetedEnd(line, cut, PASSAGE_TOKEN_BUDGET, PASSAGE_MAX_CHARS);
         // Guard against a zero-width step on a pathological budget.
         const piece = line.slice(cut, stop > cut ? stop : cut + 1);
-        push(piece, cut === 0 ? sep : '', charCounts(piece), cut === 0 ? rank : Infinity);
+        push(piece, cut === 0 ? sep : '', charCounts(piece, ascii), cut === 0 ? rank : Infinity);
         cut += piece.length;
       }
     }
