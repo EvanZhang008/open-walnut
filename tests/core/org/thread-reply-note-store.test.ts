@@ -20,7 +20,7 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { withEarlierWhole } from '../../../src/core/org/thread-one-matter.js'
-import { EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
+import { descriptionOf, EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 
 const RESULT = 'The new seal is in the pump and it holds water since this morning.'
 const NEWS = 'The hose at the greenhouse leaks at its joint; a washer is on order.'
@@ -122,5 +122,45 @@ describe('the earlier note never goes into a stored reply', () => {
     await store.patchThread(NODE, id, { state: 'answered', reply: `The wire came.\n\n${EARLIER_LABEL.en} ${cut}` }, by())
     await store.patchThread(NODE, id, { state: 'answered', reply: `The wire is up.\n\n${EARLIER_LABEL.en} ${cut}` }, by())
     expect(texts(await read(id)).filter((x) => x.startsWith('Which wire'))).toEqual([cut])
+  })
+})
+
+describe('a summary longer than the short field holds keeps its end', () => {
+  const LONG = Array.from({ length: 60 }, (_, i) => `Row ${i} of the long bed is weeded and watered today.`).join(' ')
+  it('written on a card: the stored reply, the answer under his message and the description hold all of it, the short field its head', async () => {
+    const { thread, message } = await store.fileThreadMessage(NODE, { text: 'How is the long bed?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.patchThread(NODE, thread.id, { state: 'answered', reply: LONG }, by())
+    let t = await read(thread.id)
+    expect(t.messages.find((m) => m.id === message.id)).toBeDefined()
+    expect(texts(t)).toEqual([LONG])
+    expect(descriptionOf(t)).toBe(LONG)
+    expect(t.reply!.length).toBeLessThanOrEqual(2000)
+    // The same words again are no news.
+    const at = t.replyAt
+    await store.patchThread(NODE, thread.id, { state: 'answered', reply: LONG }, by())
+    t = await read(thread.id)
+    expect([texts(t), t.replyAt]).toEqual([[LONG], at])
+    // A short one after it leaves nothing of the long one in the summary; the reply stays.
+    await store.patchThread(NODE, thread.id, { state: 'working', reply: 'Row 60 is next.' }, by())
+    t = await read(thread.id)
+    expect(t.replyWhole).toBeUndefined()
+    expect(texts(t)).toContain(LONG)
+  })
+
+  it('given when the card is opened', async () => {
+    const { id } = await store.openNodeThread(NODE, { title: 'The long bed', text: 'The long bed was due for weeding.', from: 'node', state: 'answered', reply: LONG } as never, by())
+    const t = await read(id)
+    expect(descriptionOf(t)).toBe(LONG)
+    expect(texts(t).some((x) => x === LONG)).toBe(true)
+  })
+
+  it('a merge that puts it on top keeps it whole, and calls it no chat reply', async () => {
+    const open = (title: string, text: string, more: object) => store.openNodeThread(NODE, { title, text, from: 'node', state: 'answered', ...more } as never, by())
+    const kept = await open('The pump', 'The pump has a worn seal and leaks a little.', { reply: 'The seal is new.' })
+    const from = await open('The long bed', 'The long bed was due for weeding.', { reply: LONG })
+    await store.mergeThread(NODE, from.id, kept.id, 'human')
+    const t = await read(kept.id)
+    expect(descriptionOf(t)).toContain('Row 59 of the long bed')
+    expect(t.replyIs).toBeUndefined()
   })
 })

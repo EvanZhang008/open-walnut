@@ -32,7 +32,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
-  'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, the drop of one written beside another reply, and a merge\'s carry keeping the whole the card on top already held (applyCarry, thread-merge-carry.ts)',
+  'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops the old one and keeps a summary longer than `reply` holds whole, the drop of one written beside another reply, and a merge\'s carry keeping the whole the card on top already held (applyCarry, thread-merge-carry.ts)',
   'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, every field as the merge found it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
@@ -57,7 +57,7 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(6)
     // A merge keeps the part whole the card on top held, beside the reply it writes (thread-merge-carry.ts).
     expect(model).toMatch(/next\.replyWhole = s\.whole;\s*if \(s\.earlier\) next\.replyEarlier = s\.earlier;\s*next\.replyKey = replyKeyOf\(s\.reply\);/)
     expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
@@ -99,7 +99,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier-of.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
   'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
-  'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note (updateThread)'],
+  'src/core/org/threads-model.ts descriptionOf': [2, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note; and a summary that answers his message fills it whole (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
   'src/core/org/card-whole.ts descriptionNow': [1, 'the card check reads the summary the card draws (threadFace): while the switch is in force a part kept whole beside its head is read whole, never the head cut short; handed only to the fast model in the card read, which reads at most FACE_MAX'],

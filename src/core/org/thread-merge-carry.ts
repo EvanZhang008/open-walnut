@@ -171,8 +171,8 @@ export function carriedSummaryOf(from: Card, into: Card, plan: MergeCarry): Carr
   };
   if (plan.top === 'opener') return write(from.opener!.text.trim(), plan.under, unreadResult(from, 'opener'));
   const note = joined(ownNote, plan.under);
-  // A reply's part kept whole beside its head (threads_reply_is_card): it stays whole, the note beside it.
-  const whole = top.replyIs === 'reply' && heldResult(top) === undefined ? descriptionOf(top) : undefined;
+  // Words kept whole beside their head (a reply's part, a long summary): they stay whole, the note beside them.
+  const whole = heldResult(top) === undefined ? descriptionOf(top) : undefined;
   if (whole !== undefined && whole !== top.reply) {
     const lost = note.length > THREAD_REPLY_MAX && plan.underUnread;
     return { reply: replyWithEarlier(whole, note || undefined, THREAD_REPLY_MAX), whole, ...(note ? { earlier: note.slice(0, cutEnd(note, THREAD_REPLY_MAX)) } : {}), ...cut(lost), ...known(note) };

@@ -25,7 +25,7 @@ export interface ReplyCardThreadFields {
    */
   replyIs?: 'reply';
   /**
-   * The reply's part whole (up to THREAD_ANSWER_MAX), only when it is longer than `reply` holds:
+   * The reply's part, or a summary written apart, whole (up to THREAD_ANSWER_MAX), only when it is longer than `reply` holds:
    * `reply` then holds its head (at most THREAD_REPLY_MAX, cut at a line or sentence end), the
    * bounded text every other reader knows. Read only through thread-reply-view.ts descriptionOf;
    * any other write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.

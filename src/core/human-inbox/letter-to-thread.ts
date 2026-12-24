@@ -155,7 +155,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const tasks = [...(input.taskRefs ?? input.task_refs ?? [])].filter((t): t is string => typeof t === 'string');
   const { oneSendPerNode } = await import('./away-thread.js');
   const threads = await import('../org/threads-store.js');
-  const { ThreadError, THREAD_REPLY_MAX } = await import('../org/threads-model.js');
+  const { ThreadError, THREAD_ANSWER_MAX } = await import('../org/threads-model.js');
   const { textSimilarity, SIMILAR_SUBJECT_MIN } = await import('./duplicate-letter.js');
   const { resolveThreadCaller } = await import('../org/thread-caller.js');
   // One update at a time per task: two at once with one subject must not open two threads.
@@ -169,7 +169,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
       const read = await (await import('../org/card-full.js')).opCardRead({ taskId, by, ...(sender.sessionId ? { sessionId: sender.sessionId } : {}), before: hit ?? undefined, after: thread, door: 'letter' });
       return {
         taskId, threadId: thread.id, title: thread.title, created: !hit, state: thread.state, ...ignored,
-        ...(reply.length > THREAD_REPLY_MAX ? { clipped: true as const } : {}),
+        ...(reply.length > THREAD_ANSWER_MAX ? { clipped: true as const } : {}),
         ...(read.card_note ? { card_note: read.card_note } : {}),
       };
     };

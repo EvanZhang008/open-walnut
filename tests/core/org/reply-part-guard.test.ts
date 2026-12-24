@@ -159,14 +159,14 @@ describe('class guard: a line\'s words become a description only through the rep
     expect(body(read(`${SESSIONS}/status-threads.ts`), 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, \[\], a\.marks, !from,/)
   })
 
-  it('a part written as a description is marked as the reply, so the store keeps it whole; a decision\'s part too', () => {
+  it('a part written as a description is marked as the reply, never as a summary written apart; a decision\'s part too', () => {
     const line = read(`${SESSIONS}/status-thread-line.ts`)
     expect(body(line, 'withReplyMarks')).toMatch(/line\.part && plan\.patch\.reply \? \{ reply_is: 'reply' as const \}/)
     expect(body(line, 'planThreadWrites')).toMatch(/line\.part \? \{ patch: \{ reply: words, reply_is: 'reply' as const \} \}/)
     expect(body(read(`${ORG}/reply-card-decision.ts`), 'needsPatch')).toMatch(/part \? \{ reply: part, reply_is: 'reply' as const \}/)
-    // The store keeps a reply whole only when it is marked so; every other write of the summary drops the mark.
+    // The store keeps any summary whole up to an answer's cap (2026-12-24); only a marked one is the chat reply itself, and every other write drops the mark.
     const model = read(`${ORG}/threads-model.ts`)
-    expect(model).toMatch(/clip\(patch\.reply, whole \? THREAD_ANSWER_MAX : THREAD_REPLY_MAX\)/)
+    expect(model).toMatch(/clip\(patch\.reply, THREAD_ANSWER_MAX\)/)
     expect(body(model, 'setReply')).toMatch(/delete next\.replyIs/)
     // No route or op passes the mark: only Walnut's own writes from a reply give it.
     for (const f of ['src/web/routes/org-threads-v1.ts', 'src/ops/org-threads.ts']) expect(read(f), f).not.toMatch(/\breply_is\b(?!_card)/)

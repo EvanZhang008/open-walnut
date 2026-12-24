@@ -407,6 +407,8 @@ function normalizeReplySource(t: OrgThread): void {
  * The summary written: its writer goes with it. Called only when the words change. The one writer of
  * a thread's `reply` (tests/core/org/reply-writers-guard.test.ts).
  * `by` null: a word whose writer was never recorded stays unknown (mergeThreads), never guessed.
+ * `text` is kept whole up to an answer's cap: `reply` holds its head, and `replyWhole` all of it when it
+ * is longer (2026-12-24: a summary over 2,000 characters lost its end, also in the reply filed from it).
  */
 export function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
   // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
@@ -423,7 +425,8 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.reply_sid;
   delete next.reply_host;
   if (!text) { delete next.reply; return; }
-  next.reply = text;
+  next.reply = text.length > THREAD_REPLY_MAX ? clip(text, THREAD_REPLY_MAX) : text;
+  if (text.trim().length > THREAD_REPLY_MAX) { next.replyWhole = clip(text, THREAD_ANSWER_MAX); next.replyKey = replyKeyOf(next.reply); }
   if (by === null) return;
   next.reply_by = by;
   const s = by === 'human' ? undefined : verifiedSource(source);
@@ -1822,7 +1825,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.reply !== undefined) {
     const whole = patch.reply_is === 'reply';
     // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
-    const full = patch.reply.trim() ? clip(patch.reply, whole ? THREAD_ANSWER_MAX : THREAD_REPLY_MAX) : undefined;
+    const full = patch.reply.trim() ? clip(patch.reply, THREAD_ANSWER_MAX) : undefined;
     // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
     const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : undefined;
     const text = full && whole ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
@@ -1875,7 +1878,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const owed = (m: ThreadMessage) => owedIds.has(m.id);
   // threads_answer_before_ask: a decision's summary is never the answer to his question (thread-held-ask.ts).
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || (next.state === 'needs' && !answerBeforeAskNow())) && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
-    const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
+    const said: ThreadAnswer = { text: descriptionOf(next) ?? next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
     // A reply that handed his request on (handedTo) is filled only by the node's own word: a reply's
     // part (words above a card line) or its own thread_update. A line (a status answer, a bare card
@@ -2272,7 +2275,8 @@ function applyCarry(next: OrgThread, from: OrgThread, into: OrgThread, plan: Mer
   const host = o ? o.host : top.reply_host;
   setReply(next, s.reply, by, sid ? { sid, ...(host ? { host } : {}) } : undefined);
   if (s.whole !== undefined) {
-    next.replyIs = 'reply';
+    // A summary written apart is kept whole too, and is no chat reply.
+    if (top.replyIs === 'reply') next.replyIs = 'reply';
     next.replyWhole = s.whole;
     if (s.earlier) next.replyEarlier = s.earlier;
     next.replyKey = replyKeyOf(s.reply);
@@ -2549,7 +2553,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (typeof input.text !== 'string' || !input.text.trim()) throw new ThreadError('bad_input', 400, 'text (what reached you, for him) is required.');
   if (!THREAD_SOURCES.includes(input.from)) throw new ThreadError('bad_input', 400, `from must be one of ${THREAD_SOURCES.join(', ')}.`);
   if (input.state !== undefined && !THREAD_STATES.includes(input.state)) throw new ThreadError('bad_input', 400, `state must be one of ${THREAD_STATES.join(', ')}.`);
-  const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_REPLY_MAX) : undefined;
+  const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_ANSWER_MAX) : undefined;
   if (quiet && input.state !== undefined && input.state !== 'pending') throw new ThreadError('bad_input', 400, 'A quiet thread opens pending.');
   const options = optionsOf(input.options);
   // The card's shape first (no summary hides all below the first line), then the question's words.
@@ -2579,7 +2583,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
     ...(!quiet && waitsOnUser(input.state ?? 'needs') && isStr(input.ask) && input.ask.trim() ? { ask: clip(input.ask, THREAD_ASK_MAX) } : {}),
   };
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
-  else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, clip(input.reply, THREAD_REPLY_MAX), by, source); thread.replyAt = at; }
+  else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, input.reply.trim(), by, source); thread.replyAt = at; }
   if (isStr(input.description)) applyDescription(thread, input.description);
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
 }
