@@ -21,16 +21,14 @@ import { useStayHeld } from './ConversationStatus';
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
 
-export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, children }: {
+export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   b: CardBox<OrgThreadMessage>; t: OrgThread; now: number; quiet: boolean; status: ReactNode;
-  /** Open till he folds it: the card has no other message to show. */
-  starts?: boolean;
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
   const wrote = () => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
   const quiet = useStayHeld(t.id, isQuiet);
-  const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}${starts ? '\nnewest' : ''}`, starts);
+  const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}`, false);
   if (!quiet) return children(null);
   const whole = open || wrote();
   const turn = () => setOpen(!whole);

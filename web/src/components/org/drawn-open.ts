@@ -34,6 +34,8 @@ export function cardFolds(id: string, folds: boolean, own: boolean): boolean {
   const d = of(id);
   if (folds && !own && d.open && releasedAt([id]) === null) return false;
   d.open = !folds;
+  // Folded, it is drawn anew as he opens it again.
+  if (folds) d.first = null;
   return folds;
 }
 
@@ -46,13 +48,7 @@ export function firstDrawn<B extends { key: string; ackId?: string }>(id: string
     d.first = { lines: quiet, past: new Set(past) };
   } else {
     // One with something for him again is drawn whole, and stays so.
-    for (const k of d.first.lines) if (!quiet.has(k)) d.first.lines.delete(k);
+    for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
   }
   return d.first;
-}
-
-/** `hidden` and `shown` of a card's time line with what was drawn in front of him kept there: only the ones in `past` hide. Pure. */
-export function keepShown<B extends { key: string }, L extends { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }>(line: L, past: ReadonlySet<string>): L {
-  const stay = line.hidden.filter((b) => !past.has(b.key));
-  return stay.length ? { ...line, hidden: line.hidden.filter((b) => past.has(b.key)), shown: [...stay.map((b) => ({ b, earlier: true })), ...line.shown] } : line;
 }

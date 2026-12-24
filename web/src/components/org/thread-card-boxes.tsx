@@ -81,19 +81,21 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
+import { shownDraft } from '@/utils/drafts';
+import { boxReplyDraftKey } from './thread-box-draft';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
-import { firstDrawn, keepShown, useDrawnOpen, type FirstDrawn } from './drawn-open';
+import { firstDrawn, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { cardBoxStatus, quietBox } from './conversation-status';
+import { cardBoxStatus, doneBox, greyBox, quietBox } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -133,6 +135,8 @@ interface BoxProps {
   earlier: boolean; chatSid: string | null;
   /** Its own status (ConversationWord), in its head row; none: no word. */
   status: ReactNode;
+  /** threads_keys_below: it asks him nothing (conversation-status.ts greyBox), so it is grey. */
+  grey: boolean;
   /** What takes his Reply from a box (thread-box-reply.tsx); none: no Reply key. */
   reply: BoxReplyTo | null;
 }
@@ -142,7 +146,7 @@ interface BoxProps {
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps, 'b' | 't' | 'status' | 'reply' | 'now'> & { parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
+function DecisionRow({ b, t, parts, onShow, status, grey, reply, now }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'now'> & { parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
   const words = own ? b.text : parts.description;
@@ -158,7 +162,7 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   // A card another's write took holds no choice of his in its field: its label stands over the choices (stay-label.tsx GoneLabel).
   const { stayInField, ...open } = parts;
   const gone = useAckStaysOf((all) => !!all.stays.get(t.id)?.gone);
-  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={stayInField && gone ? open : parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
+  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={stayInField && gone ? open : parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs: { ...greyAttr(grey), ...attrs }, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
 }
 
 
@@ -168,10 +172,12 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
  * plain dot); what it means is its hover title (earlierNewTitle), as the folded card's dot says it
  * (thread-fold.tsx). The row's own name says the number to a screen reader, so the dot is hidden from it.
  */
+const greyAttr = (grey: boolean): Record<`data-${string}`, string> => (grey ? { 'data-grey': '' } : {});
+
 function EarlierNew({ n }: { n: number }) {
   return <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" title={earlierNewTitle(n)} data-testid="org-thread-earlier-unread" />;
 }
-function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, grey, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
   const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask, useOtherWriter(t.reply_by, cardTask));
@@ -205,7 +211,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // threads_keys_below: its status beside its keys at its foot.
   const below = useKeysBelow();
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {fold}
       {(label || (status && !below)) && (
@@ -214,7 +220,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {!below && status}
           {label}
           {/* Not read yet (the carried note while its summary is unread): the one unread dot every list uses. */}
-          {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
+          {b.unread && !grey && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
         </div>
       )}
       {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
@@ -243,12 +249,6 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       </AtPressRoot>
     </li>
   );
-}
-
-/** A time line that hides every message shows the newest of them. Pure. */
-function withNewest<L extends { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }, B>(line: L): L {
-  const last = line.hidden[line.hidden.length - 1];
-  return line.shown.length || last === undefined ? line : { ...line, hidden: line.hidden.slice(0, -1), shown: [{ b: last, earlier: true }] };
 }
 
 /** Whether an element's top is inside its scroller's view (the window's when nothing scrolls it). */
@@ -402,12 +402,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useDrawnOpen(folds ? t.id : '');
   let first: FirstDrawn | null = null;
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
+  const greyOf = (b: Box, earlier: boolean): boolean => below && !b.live && (conv ? greyBox(conv, boxes, b, earlier) : earlier);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
+    ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} grey={greyOf(b, false)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} starts={b === newestRead} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
@@ -426,25 +427,31 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const fieldSlot = useContext(CardFieldSlotContext);
   useKeysFoot(groundRef, useKeysBelow());
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
-  // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
-  // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
-  const timeLine = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };
-  // threads_keys_below: a card opened with everything read still shows its newest message, whole; Load earlier has only what came before it.
-  const ruled = below && !compact ? withNewest(timeLine) : timeLine;
-  // What he has in front of him stays as drawn: a message folds, or goes behind Load earlier, only as the card is first drawn (drawn-open.ts).
-  if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, (b, earlier) => quietBox(conv, boxes, b, earlier), ruled.hidden.map((b) => b.key));
-  const { hidden, shown } = first ? keepShown(ruled, first.past) : ruled;
-  const newestRead = shown.length === 1 && shown[0]!.earlier ? shown[0]!.b : null;
-  // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
-  const fresh = earlierNew({ earlier: hidden });
+  // threads_keys_below: the status word says what hides, whatever the message is (doneLineOf). His decision and words he
+  // is writing under a message stay in view; so does what he has in front of him: it goes only as the card is drawn anew
+  // (drawn-open.ts). An item shown alone (the Time view) hides nothing.
+  // Before it: a formal thread's ONE time line (timeLineOf), only its read boxes older than every box shown behind Load
+  // earlier; elsewhere every read box is behind Earlier, under the drawn ones.
+  const byStatus = below && !compact;
+  const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) : earlier);
+  const done = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && (conv ? doneBox(conv, boxes, b, earlier) : earlier) && !shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, quiet, doneLineOf(drawn, boxes.earlier, done).hidden.map((b) => b.key));
+  const whole = byStatus ? doneLineOf(drawn, boxes.earlier, done, (b) => !!first && !first.past.has(b.key)) : null;
+  const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) });
+  // Open, each earlier one is in its place by time: those before the first shown above it, the others among the shown.
+  const above = whole ? hidden.slice(0, shown.length ? whole.all.findIndex((x) => x.b === shown[0]!.b) : undefined) : hidden;
+  const inLine = whole && earlierOpen ? whole.all.slice(above.length) : shown;
+  // What Earlier holds that he has not read (the carried earlier note while its summary is unread); by status, none is.
+  const fresh = whole && conv ? 0 : earlierNew({ earlier: hidden });
   // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means (2026-12-23, "what is this red dot").
   const dotSays = fresh > 0 && !earlierOpen ? `${fresh} here you have not read` : undefined;
   // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
   // drawn only if it was at his press (useStayHeld). What his press read is behind it now (the old words
   // of a box the stay draws greyed as he saw them), and a row coming in would push that box down
   // (2026-12-18: 32 px on the leave-stay walks 1, 2 and 5). The stay ends: the row as the line says.
+  const atTop = formal || byStatus;
   const topRowAtPress = useStayHeld(t.id, hidden.length > 0);
-  const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
+  const earlierRow = hidden.length > 0 && !compact && (!atTop || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
@@ -455,26 +462,26 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}
-      {formal && earlierRow && (
+      {atTop && earlierRow && (
         <div className="org-thread-boxes-earlier-row is-top">
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)} title={dotSays} onClick={foldEarlier}>
             {earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <EarlierNew n={fresh} />}</span>
           </DisclosureButton>
         </div>
       )}
-      {/* On a formal thread the earlier ones show above the rest of the line (oldest at the top); else under the Earlier row. */}
-      {formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
+      {/* The earlier ones show above the rest of the line (oldest at the top); without a line, under the Earlier row. */}
+      {atTop && earlierRow && earlierOpen && above.length > 0 && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{above.map((b) => row(b, true))}</ol>}
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
           {line.text}{line.dot && <EarlierNew n={fresh} />}
         </DisclosureButton>
       )}
-      <ol className="org-thread-boxes">
-        {shown.map(({ b, earlier }) => row(b, earlier))}
-      </ol>
+      {inLine.length > 0 && <ol className="org-thread-boxes">
+        {inLine.map(({ b, earlier }) => row(b, earlier))}
+      </ol>}
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
-      {!formal && earlierRow && (
+      {!atTop && earlierRow && (
         <div className="org-thread-boxes-earlier-row">
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} title={dotSays} onClick={() => setEarlierOpen(!earlierOpen)}>
             {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
@@ -483,7 +490,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           </DisclosureButton>
         </div>
       )}
-      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
+      {!atTop && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
     </div>
   </>);
 }

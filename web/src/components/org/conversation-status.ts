@@ -135,6 +135,24 @@ export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
 }
 
 /**
+ * threads_keys_below: he is through with message `b` (acknowledged, or replied to): behind Load earlier as the card is
+ * drawn (2026-12-24, the user: "acknowledge itself means I do not need to look at it again"). One he snoozed comes back
+ * to him, so it stays, as a line. Pure.
+ */
+export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
+  return quietBox(c, boxes, b, earlier) && cardBoxStatus(c, boxes, b, { earlier, below: true })?.status !== 'wait';
+}
+
+/**
+ * threads_keys_below: message `b` asks him nothing, so it is grey wherever it shows: every status but the two that ask
+ * (2026-12-24, the user: "grey means I have already clicked it"). His own question still waiting is grey and in view. Pure.
+ */
+export function greyBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
+  const s = b.live ? null : cardBoxStatus(c, boxes, b, { earlier, below: true });
+  return !!s && s.status !== 'read' && s.status !== 'decide';
+}
+
+/**
  * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its
  * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
  * draws an Acknowledge of its own for words no box shows (cardAckKept), which keeps a served read. The

@@ -1,6 +1,6 @@
 /** What was drawn whole stays whole (web/src/components/org/drawn-open.ts; 2026-12-23, the user: "this page must be static"). */
 import { describe, expect, it } from 'vitest'
-import { cardFolds, firstDrawn, keepShown } from '../../web/src/components/org/drawn-open'
+import { cardFolds, firstDrawn } from '../../web/src/components/org/drawn-open'
 import { noteReleased } from '../../web/src/components/org/ack-stay-release'
 
 const box = (key: string) => ({ key, ackId: `ack-${key}` })
@@ -24,11 +24,13 @@ describe('a card and its messages stay as the page first drew them', () => {
       expect([...firstDrawn(id, { open: [], earlier: [box('a')] }, quiet('a'), ['a']).lines], id).toEqual(['a'])
     }
   })
-  it('Load earlier takes no message he had in front of him, and opens for no other', () => {
-    const line = { head: null, hidden: [box('a'), box('b'), box('c')], shown: [{ b: box('d'), earlier: false }] }
-    const kept = keepShown(line, new Set(['a', 'c']))
-    expect([kept.hidden.map((b) => b.key), kept.shown.map((x) => x.b.key)]).toEqual([['a', 'c'], ['b', 'd']])
-    expect(keepShown(line, new Set(['a', 'b', 'c']))).toBe(line)
+  it('his own fold, opened again, draws its messages anew: what he read meanwhile is behind Load earlier', () => {
+    cardFolds('th-f', false, false)
+    firstDrawn('th-f', { open: [box('a')], earlier: [] }, quiet(), [])
+    expect(firstDrawn('th-f', { open: [], earlier: [box('a')] }, quiet('a'), ['a']).past.size, 'in front of him it stays').toBe(0)
+    cardFolds('th-f', true, true)
+    cardFolds('th-f', false, true)
+    expect([...firstDrawn('th-f', { open: [], earlier: [box('a')] }, quiet('a'), ['a']).past]).toEqual(['a'])
   })
   it('a card folds by its word only until it is drawn open; his own fold and Clear all still fold it', () => {
     expect(cardFolds('th-e', true, false)).toBe(true)

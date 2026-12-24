@@ -149,6 +149,28 @@ export function timeLineOf<B extends { asked?: string; at: string }>(drawn: read
   return { hidden: line.slice(0, n).map((x) => x.b), shown: line.slice(n) };
 }
 
+/**
+ * threads_keys_below: every message of a card in ONE line by time, and one judge of it, `done` (its status word says he
+ * is through with it): a done one is behind Load earlier wherever it stands, the rest show (2026-12-24, the user: "if
+ * you do not put the acknowledged ones there, what is Load earlier for?"). `keeps`: a done one that stays in front of
+ * him all the same (drawn-open.ts). An earlier note has no time of its own: it goes before the words it sits under. Pure.
+ */
+export function doneLineOf<B extends { key: string; asked?: string; at: string; before?: string }>(drawn: readonly B[], earlier: readonly B[], done: (b: B, earlier: boolean) => boolean, keeps: (b: B) => boolean = () => false): TimeLine<B> & { all: Array<{ b: B; earlier: boolean; done: boolean }> } {
+  const when = (b: B): string => b.asked || b.at || b.before || '';
+  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
+  const line: Array<{ b: B; earlier: boolean }> = [];
+  let i = 0;
+  for (const d of drawn) {
+    const k = when(d);
+    while (i < read.length && (!k || when(read[i]!) <= k)) line.push({ b: read[i++]!, earlier: true });
+    line.push({ b: d, earlier: false });
+  }
+  while (i < read.length) line.push({ b: read[i++]!, earlier: true });
+  const all = line.map((x) => ({ ...x, done: done(x.b, x.earlier) }));
+  const past = (x: { b: B; done: boolean }) => x.done && !keeps(x.b);
+  return { all, hidden: all.filter(past).map((x) => x.b), shown: all.filter((x) => !past(x)) };
+}
+
 /** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
 export const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
 /** The Acknowledge that reads `b` with no key of its own: an earlier update he has not read, by the newest one that carries it. Pure. */

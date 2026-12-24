@@ -127,6 +127,16 @@ const headCard = (w: Width) => ({
     message(msg(w, HEAD, 'mine'), 4, 30, 'And the old poles?', 'Stacked behind the shed.'),
   ],
 })
+/** His decision card of 2026-12-24: a first post another thread brought, older questions he acknowledged from before and after it, his decision asked among them, and an update a newer one took the place of. */
+const DONE = 21, DONE_ASKS = 12
+const doneMsg = (w: Width, n: number) => `tm-0000000d${TAG[w]}21${String(n).padStart(2, '0')}`
+const doneCard = (w: Width) => ({
+  ...base(threadId(w, DONE), `Fence posts ${w}`), ...decision(`ask-0000000d${TAG[w]}${DONE}`, 'Cedar or larch for the gate?'), createdAt: at(9000), needsAt: at(3000),
+  reply: 'The posts are cut and lie by the gate.', replyAt: at(6), replyEarlier: 'Both kinds of wood are priced, and the shop has them.',
+  opener: { at: at(5000), from: 'task', by: `task:${lead.below}`, ref: lead.below, text: 'The fence plan moved here: posts first, then the gate.', req: 90, round: 'A', replies: [{ name: 'A1', id: `rp-0000000d${TAG[w]}2190`, at: at(5000), filedAt: at(5000), kind: 'update', text: 'The fence plan moved here: posts first, then the gate.', from: 'opener', acted: { how: 'ack', at: at(4900) } }] },
+  entriesRead: { opener: at(5000), description: at(6) },
+  messages: Array.from({ length: DONE_ASKS }, (_, i) => message(doneMsg(w, i + 1), i + 1, 8000 - i * 600, `Question ${i + 1} on the fence?`, `Answer ${i + 1}: yes, as planned.`, { readAt: at(7900 - i * 600) }, { acted: { how: i % 2 ? 'reply' : 'ack', at: at(7900 - i * 600) } })),
+})
 const tallCard = (w: Width) => ({
   ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
   messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
@@ -158,7 +168,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -943,6 +953,41 @@ for (const width of WIDTHS) {
       }
       if (steps[1]) await notice(false)
     }
+  })
+  // 2026-12-24, the user, of a card with ten acknowledged messages all spread out and white: "what is Load earlier for?"
+  test(`${width}: every message he is through with is behind Load earlier, and grey wherever it shows`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, DONE), true, false)
+    const entries = card.getByTestId('org-thread-entry')
+    /** Each message in view: what it says of itself, its time, and whether its ground is the card family's white. */
+    const drawn = () => entries.evaluateAll((els) => els.map((el) => ({
+      key: (el as HTMLElement).dataset.entry!, at: (el as HTMLElement).dataset.at ?? '', says: el.querySelector('.org-conversation-status')?.textContent?.trim() ?? '',
+      white: !el.hasAttribute('data-folded') && getComputedStyle(el).backgroundColor === getComputedStyle(document.querySelector('.org-thread-box.is-decision')!).backgroundColor,
+    })))
+    await page.screenshot({ path: `${STILLS}/done-${width}.png` })
+    const shut = await drawn()
+    expect(shut.map((x) => x.key), JSON.stringify(shut)).toEqual(['decision'])
+    const more = card.getByTestId('org-thread-history')
+    await expect(more).toContainText('Load earlier')
+    await more.click()
+    await openLines(card)
+    await page.screenshot({ path: `${STILLS}/done-open-${width}.png` })
+    const all = await drawn()
+    expect(all.length, 'all of them are there').toBeGreaterThan(DONE_ASKS + 1)
+    expect(all.filter((x) => x.white).map((x) => x.key), 'white is what asks him').toEqual(['decision'])
+    const times = all.filter((x) => x.at && x.key !== 'decision').map((x) => x.at)
+    expect(times, 'by time, the first post too').toEqual([...times].sort())
+    await more.click()
+    await expect(entries).toHaveCount(1)
+  })
+  test(`${width}: what he acknowledges greys where it stands, and is behind Load earlier once the card is drawn anew`, async ({ page }) => {
+    const id = threadId(width, HEAD), card = await openCard(page, width, id), box = boxOf(card, msg(width, HEAD, 'long'))
+    const moved = await movedBy(page, () => ackKey(box).click())
+    expect(moved.px, moved.what).toBeLessThanOrEqual(1)
+    await expect(box).toHaveAttribute('data-ack-stay-box', '')
+    const again = await openCard(page, width, id)
+    await expect(boxOf(again, msg(width, HEAD, 'long'))).toHaveCount(0)
+    await expect(boxOf(again, msg(width, HEAD, 'mine')), 'the one to read is there').toBeVisible()
+    await expect(again.getByTestId('org-thread-history')).toContainText('Load earlier')
   })
   // 2026-12-23, QA: his send and then its answer moved what stood in the card up to 192 px.
   test(`${width}: his question and the answer the session writes move no message already on the card`, async ({ page, request }) => {

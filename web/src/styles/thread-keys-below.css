@@ -106,13 +106,17 @@
 /* What he sent, greyed where he wrote it, at the field's height (thread-box-reply.tsx): words longer than that scroll in it, as they did in the field. */
 .org-thread.is-keys-below .org-thread-box-sent { box-sizing: border-box; overflow-y: auto; padding: 8px 12px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* A message that asks him nothing is grey wherever it shows (conversation-status.ts greyBox), the grey of his press
+   (thread-ack-stay.css): the ground from edge to edge, the words on it. White is only what he is to read or decide. */
+.org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) { --fg: var(--ack-stay-words); background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
+.org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) .session-msg-user { background-color: var(--ack-stay-line); }
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
 /* The pinned rows keep a ground of their own, the stay's: the words scroll under them, never through them. */
-.org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta,
+.org-thread.is-keys-below .org-thread-box:is([data-ack-stay-box], [data-grey]) > .org-thread-entry-meta,
 .org-thread.is-keys-below[data-ack-stay] .org-thread-box > .org-thread-entry-meta,
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
-.org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
+.org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 /* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
 .org-thread.is-keys-below .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 /* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field.
