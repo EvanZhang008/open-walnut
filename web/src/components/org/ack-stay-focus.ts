@@ -161,6 +161,55 @@ export function focusCard(card: HTMLElement): void {
   card.focus({ preventScroll: true });
 }
 
+/** A folded card's one key (thread-fold.tsx ThreadFoldedItem): it opens the card again, the undo of his ×. */
+const SHOW_KEY = '[data-testid="org-thread-show"]';
+
+/**
+ * His press on a key of a card that takes that key away without a stay of its own to place the focus (the
+ * card's ×, `at`, read before the press (keyPlaceOf): the card folds to its line, drawn anew as another element, or
+ * greys "Folded" in place): the focus stays in that same card, by the rule of every greying key
+ * (focusOnwardFrom). Drawn anew: its own label, else its Show key (a second Enter opens it again, as an
+ * Undo would), else the card. Still drawn: focusOwnLabel. A focus he moved meanwhile is left alone; a
+ * click that focused nothing (WebKit) has none to keep. Never a scroll.
+ * 2026-12-24: Enter on a card's × left the focus on the page.
+ */
+export function focusKeptIn(at: KeyPlace | null): void {
+  if (!at || typeof requestAnimationFrame === 'undefined') return;
+  const { from, was, id, root, copy } = at;
+  let frames = 0;
+  const tick = () => {
+    if (++frames > OWN_LABEL_FRAMES) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && a !== from) return;
+    if (was.isConnected) {
+      // The key is still his (the press changed nothing yet): wait; gone or disabled: the card's own rule.
+      if (from.isConnected && !(from as HTMLButtonElement).disabled) requestAnimationFrame(tick); else focusOwnLabel(was, { from });
+      return;
+    }
+    const card = Array.from(root?.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${cssValue(id)}"]`) ?? []).find((c) => c.hasAttribute('data-copy') === copy && !c.closest('[inert]'));
+    if (!card) { requestAnimationFrame(tick); return; }
+    const key = ownLabelOf(card, null) ?? card.querySelector<HTMLElement>(SHOW_KEY);
+    if (key) focusLabel(key); else focusCard(card);
+  };
+  requestAnimationFrame(tick);
+}
+
+/** Where a key of a card stands, read before his press takes it (the card may be drawn anew as another element): its card, that card's thread, and the list around it. */
+export interface KeyPlace { from: Element; was: HTMLElement; id: string; root: HTMLElement | null; copy: boolean }
+export function keyPlaceOf(from: Element | null): KeyPlace | null {
+  const was = from?.closest<HTMLElement>(CARD_ROWS);
+  const id = was?.dataset.threadId;
+  if (!from || !was || !id) return null;
+  return { from, was, id, root: was.closest<HTMLElement>(LIST_ONWARD.list) ?? was.parentElement, copy: was.hasAttribute('data-copy') };
+}
+
+/** A card's × pressed: `close` runs, and the focus his key held stays in that card (focusKeptIn). The one handler of every card's ×. */
+export function closeKeepingFocus(close: () => void): void {
+  const at = typeof document === 'undefined' ? null : keyPlaceOf(document.activeElement);
+  close();
+  focusKeptIn(at);
+}
+
 /**
  * The focus fell to the page from a key of `card` that went or was disabled at his press, and the card is
  * still drawn (it greyed in place, or only its key changed): back into that card, by the same rule as

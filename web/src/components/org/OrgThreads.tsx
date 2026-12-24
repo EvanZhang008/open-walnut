@@ -93,6 +93,7 @@ import { askThreadFocus, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { closeKeepingFocus } from './ack-stay-focus';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
@@ -509,7 +510,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <AtPressRoot scope={CARD_ROWS}>
       {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
-      {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
+      {close && <NoticeClose onClose={() => closeKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
       <div ref={headRef} {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />

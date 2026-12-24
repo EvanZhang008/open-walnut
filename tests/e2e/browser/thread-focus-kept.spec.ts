@@ -51,7 +51,7 @@ const KEYS: ReadonlyArray<{ key: string; pool: string; sel: string; how?: 'menu'
 
 const made: string[] = []
 let restore: RestoreServerFlags | null = null
-const walks = new Map<string, { project: string; lead: string; first: string }>()
+const walks = new Map<string, { project: string; lead: string; first: string; filler: string }>()
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(420_000)
@@ -92,7 +92,7 @@ test.beforeAll(async ({ request }) => {
     const threads = [single(0), decide(0), double(0), single(1), single(2), decide(1), double(1), single(3), single(4), single(5), filler(0), filler(1), filler(2), filler(3), filler(4), filler(5)]
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
-    walks.set(walk, { project, lead, first: threads[0]!.id })
+    walks.set(walk, { project, lead, first: threads[0]!.id, filler: id('f', 5) })
   }
   for (const w of walks.values()) {
     await expect.poll(async () => (await taskOf(request, w.lead))?.session_id ?? '', { timeout: 120_000 }).not.toBe('')
@@ -147,6 +147,8 @@ function read(page: Page, id: string) {
       cardTop: c ? Math.round(c.top) : null,
       cardHeight: c ? Math.round(c.height) : null,
       greyed: !!card?.hasAttribute('data-ack-stay'),
+      // Folded to its line by his × (a list that keeps no fold greyed draws the card anew as one line).
+      folded: !!card?.querySelector('[data-testid="org-thread-show"]'),
       greyedBoxes: card ? card.querySelectorAll('[data-ack-stay-box]').length : 0,
       focus: name,
       inCard: !!card && !!a && card.contains(a),
@@ -214,9 +216,10 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
     for (const k of KEYS) {
       const id = await pick(page, k.pool, k.sel, used)
       if (!id) { rows.push({ key: k.key, found: false }); expect.soft(id, `${walk}: a card draws ${k.key}`).not.toBeNull(); continue }
-      const before = await rested(page, id)
+      // The key takes the focus as a Tab to it would (it comes into view), then the page rests: what Enter moves is read from here.
       await page.locator('[data-fk-key]').first().focus()
       if (k.how === 'type') await page.keyboard.type('More on this, please')
+      const before = await rested(page, id)
       await page.keyboard.press('Enter')
       if (k.how === 'menu') {
         const menu = page.getByTestId('org-thread-snooze-menu')
@@ -225,18 +228,21 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
         await page.keyboard.press('Enter')
         await expect(menu).toHaveCount(0, { timeout: 5_000 })
       }
-      const one = await rested(page, id, (r) => r.greyed || r.greyedBoxes > 0)
+      const one = await rested(page, id, (r) => r.greyed || r.greyedBoxes > 0 || r.folded)
       await page.keyboard.press('Enter')
       const two = await rested(page, id)
-      rows.push({ key: k.key, found: true, id, before, one, two, moved1: one.scroll - before.scroll, moved2: two.scroll - before.scroll })
+      rows.push({ key: k.key, found: true, id, before, one, two, moved1: one.scroll - before.scroll, moved2: two.scroll - one.scroll })
       await save()
-      expect.soft(one.greyed || one.greyedBoxes > 0, `${walk} ${k.key}: the card or its box greyed in place`).toBe(true)
+      // A list that keeps no fold greyed (useAckStay `folds` off) folds the card to its line at his ×: that
+      // line is shorter than the card, so what is below it comes up; only the focus is this spec's there.
+      const folds = one.folded && !one.greyed
+      expect.soft(one.greyed || one.greyedBoxes > 0 || one.folded, `${walk} ${k.key}: the card or its box greyed in place (his ×: or folded to its line)`).toBe(true)
       expect.soft(one.inCard, `${walk} ${k.key}: after Enter the focus is in the same card (it is on ${one.focus}${one.inOtherCard ? ` of "${one.inOtherCard}"` : ''})`).toBe(true)
       expect.soft(one.focusInView, `${walk} ${k.key}: the focus is on something he sees`).toBe(true)
-      expect.soft(Math.abs(one.scroll - before.scroll), `${walk} ${k.key}: the list did not scroll at Enter`).toBeLessThanOrEqual(1)
-      expect.soft(Math.abs((one.cardTop ?? 0) - (before.cardTop ?? 0)), `${walk} ${k.key}: the card stayed where it was`).toBeLessThanOrEqual(1)
+      if (!folds) expect.soft(Math.abs(one.scroll - before.scroll), `${walk} ${k.key}: the list did not scroll at Enter`).toBeLessThanOrEqual(1)
+      if (!folds) expect.soft(Math.abs((one.cardTop ?? 0) - (before.cardTop ?? 0)), `${walk} ${k.key}: the card stayed where it was`).toBeLessThanOrEqual(1)
       expect.soft(two.inCard, `${walk} ${k.key}: after a second Enter the focus is still in the same card (it is on ${two.focus}${two.inOtherCard ? ` of "${two.inOtherCard}"` : ''})`).toBe(true)
-      expect.soft(Math.abs(two.scroll - before.scroll), `${walk} ${k.key}: the list did not scroll at a second Enter`).toBeLessThanOrEqual(1)
+      expect.soft(Math.abs(two.scroll - one.scroll), `${walk} ${k.key}: the list did not scroll at a second Enter`).toBeLessThanOrEqual(folds ? 600 : 1)
       // The page between two keys: the focus off the card, so the next key starts clean.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     }
@@ -246,7 +252,7 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
 }
 
 for (const walk of WALKS.filter((w) => w.startsWith('followup@'))) {
-  test(`${walk}: his follow-up on a card he greyed with Acknowledge is drawn on it at once, in place`, async ({ page }) => {
+  test(`${walk}: his follow-up on a card he greyed with Acknowledge is drawn on it at once, in place`, async ({ page, request }) => {
     await open(page, walk)
     const WORDS = 'does the mulch keep the slugs off'
     const used: string[] = []
@@ -261,11 +267,14 @@ for (const walk of WALKS.filter((w) => w.startsWith('followup@'))) {
       const r = card?.getBoundingClientRect()
       const holds = card ? Array.from(card.querySelectorAll<HTMLElement>('*')).filter((e) => (e.innerText ?? '').includes(WORDS!) && !Array.from(e.children).some((c) => ((c as HTMLElement).innerText ?? '').includes(WORDS!))) : []
       return {
-        greyed: !!card?.hasAttribute('data-ack-stay'), top: r ? Math.round(r.top) : null, height: r ? Math.round(r.height) : null,
+        greyed: !!card?.hasAttribute('data-ack-stay'),
+      // Folded to its line by his × (a list that keeps no fold greyed draws the card anew as one line).
+      folded: !!card?.querySelector('[data-testid="org-thread-show"]'), top: r ? Math.round(r.top) : null, height: r ? Math.round(r.height) : null,
         below: all.filter((c) => card && (card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !card.contains(c)).slice(0, 4).map((c) => Math.round(c.getBoundingClientRect().top)),
         words: holds.length, wordsAt: holds.map((e) => `${e.dataset.testid ?? e.className}`), wordsHeight: holds[0] ? Math.round(holds[0].getBoundingClientRect().height) : 0,
         field: (card?.querySelector<HTMLTextAreaElement>('textarea')?.value ?? ''),
         label: (card?.querySelector<HTMLElement>('[data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-slot"]')?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+        mark: card?.querySelector<HTMLElement>('[data-testid="org-thread-sending-mark"]')?.innerText ?? null,
         anywhere: (document.body.innerText ?? '').split(WORDS!).length - 1,
       }
     }, [id, CARDS, WORDS] as const)
@@ -277,9 +286,26 @@ for (const walk of WALKS.filter((w) => w.startsWith('followup@'))) {
     const sentAt = Date.now()
     await field.press('Enter')
     const shown = await expect.poll(async () => (await place()).words, { message: 'his words are drawn on the card', timeout: 10_000, intervals: [100] }).toBeGreaterThan(0).then(() => Date.now() - sentAt, () => null)
+    // The server holds his words, and the list is read again (a write on another card of it): the greyed
+    // card is drawn from its newer row, which is when his words went (the line ended at the card's first update).
+    const w = walks.get(walk)!
+    const stored = await expect.poll(async () => {
+      const list = ((await (await request.get(`/api/v1/tasks/${w.lead}/threads`)).json()) as { threads?: Array<{ id: string; messages?: Array<{ text?: string }> }> }).threads ?? []
+      return !!list.find((t) => t.id === id)?.messages?.some((m) => (m.text ?? '').includes(WORDS))
+    }, { message: 'the server holds his words', timeout: 30_000 }).toBe(true).then(() => Date.now() - sentAt, () => null)
+    await expect.poll(async () => (await place()).mark, { message: 'the send was taken', timeout: 15_000 }).toBe('Sent').catch(() => {})
+    await send(request, 'patch', `/api/v1/tasks/${w.lead}/threads/${w.filler}`, { close: 'acked' }).catch(() => {})
+    await expect(page.locator(`${CARDS}[data-thread-id="${w.filler}"]`)).toHaveCount(0, { timeout: 15_000 }).catch(() => {})
+    // His words stay drawn: 30 reads in a row, 150 ms apart, find them; one read without them is the fault.
+    let held = 0
+    let lostAfterMs: number | null = null
+    await expect.poll(async () => {
+      if ((await place()).words > 0) held++; else lostAfterMs ??= Date.now() - sentAt
+      return held >= 30 || lostAfterMs !== null
+    }, { timeout: 30_000, intervals: [150] }).toBe(true)
     await rested(page, id!)
     const after = await place()
-    const out: Record<string, unknown> = { walk, id, before, typed, shownAfterMs: shown, after, moved: after.below.map((t, n) => t - (typed.below[n] ?? t)), grew: (after.height ?? 0) - (typed.height ?? 0) }
+    const out: Record<string, unknown> = { walk, id, before, typed, shownAfterMs: shown, storedAfterMs: stored, lostAfterMs, after, moved: after.below.map((t, n) => t - (typed.below[n] ?? t)), grew: (after.height ?? 0) - (typed.height ?? 0) }
     fs.writeFileSync(`${OUT}/${LABEL}-${walk}.json`, JSON.stringify(out, null, 1))
     await page.screenshot({ path: `${OUT}/${LABEL}-${walk}-sent.png` })
     // What his Clear all does to them (the report: shown only then).
@@ -292,6 +318,8 @@ for (const walk of WALKS.filter((w) => w.startsWith('followup@'))) {
       await page.screenshot({ path: `${OUT}/${LABEL}-${walk}-cleared.png` })
     }
     expect(shown, 'his words are on the card within 10 s of his send, before any Clear all').not.toBeNull()
+    expect(stored, 'the server took his words').not.toBeNull()
+    expect(lostAfterMs, 'his words stay on the card once the list read it again, till his Clear all').toBeNull()
     expect(after.greyed, 'the card stays greyed').toBe(true)
     expect(Math.abs((after.top ?? 0) - (typed.top ?? 0)), 'the card stays where it is').toBeLessThanOrEqual(1)
     // Nothing below moves more than his words' own height requires (their line and its gap).

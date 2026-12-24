@@ -18,7 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { focusBackIn, focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
+const { closeKeepingFocus, focusBackIn, focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 /** The card he presses: an opener box with its own Acknowledge, and a decision box with none. */
 const PRESSED = `<li data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread is-popped"><ol>
@@ -118,6 +118,35 @@ describe('focusOnwardFrom on a Threads list: never the page', () => {
       expect(d.document.activeElement).toBe(d.$('card-undo'))
     })
   }
+
+  // His × on a list that keeps no fold greyed: the card is drawn anew as its one line (another element).
+  for (const next of NEXT_KINDS) {
+    it(`a card's ×, the card drawn anew as its line: the focus is on that line's Show, in the same card, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.card.insertAdjacentHTML('afterbegin', '<button id="close" data-testid="org-thread-close">x</button>')
+      d.set(d.$('close'))
+      closeKeepingFocus(() => {
+        d.card.insertAdjacentHTML('afterend', '<li id="line" data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread-folded"><button id="show" data-testid="org-thread-show">Show</button></li>')
+        d.card.remove()
+      })
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement).toBe(d.$('show'))
+    })
+    it(`a card's ×, the card greyed "Folded" in place: its own label's Undo, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.card.insertAdjacentHTML('afterbegin', '<button id="close" data-testid="org-thread-close">x</button>')
+      d.set(d.$('close'))
+      closeKeepingFocus(() => { d.$('close').remove(); d.greyWhole() })
+      for (let i = 0; i < 4; i++) frame()
+      expect(d.document.activeElement).toBe(d.$('card-undo'))
+    })
+  }
+  it('a card\'s × clicked where a click focuses nothing (WebKit): nothing takes the focus', () => {
+    const d = drawn(NEXT_KINDS[0]!.html)
+    closeKeepingFocus(() => d.card.remove())
+    for (let i = 0; i < 25; i++) frame()
+    expect(d.document.activeElement).toBe(d.document.body)
+  })
 
   it('a focus he moved to another card meanwhile is left where he put it', () => {
     const d = drawn(NEXT_KINDS[0]!.html)

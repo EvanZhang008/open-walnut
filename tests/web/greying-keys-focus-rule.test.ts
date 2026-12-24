@@ -56,6 +56,17 @@ describe('every key that greys a card has a focus rule', () => {
     expect(body, 'the card\'s own label, else the card').toMatch(/\(o\.home \?\? focusOwnLabel\)\(card,/)
   })
 
+  it('every place that draws a card\'s × presses it through the one handler that keeps the focus in the card', () => {
+    const dir = 'web/src/components/org'
+    const sites = fs.readdirSync(dir).filter((f) => f.endsWith('.tsx')).filter((f) => /testId="org-thread-close"/.test(read(`${dir}/${f}`)))
+    expect(sites.length).toBeGreaterThan(0)
+    for (const f of sites) {
+      for (const line of read(`${dir}/${f}`).split('\n').filter((l) => l.includes('testId="org-thread-close"'))) {
+        expect(line, `${f}: a card's × with no focus rule`).toMatch(/onClose=\{\(\) => closeKeepingFocus\(/)
+      }
+    }
+  })
+
   it('the list\'s fallback for a focus on the page puts it back in the card while the card is still drawn', () => {
     const list = read('web/src/components/org/OrgThreadsByState.tsx')
     const body = list.slice(list.indexOf('function keepFocusHome('), list.indexOf('/** The line a card left in its place'))
