@@ -27,6 +27,7 @@ const CALLERS: Record<string, string> = {
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',
   'web/src/components/sessions/ChatThreadRef.tsx': 'a reference row under a chat reply: `backing`, backingNode of the task that owns the thread',
   'web/src/components/sessions/chat-thread-card.tsx': 'a thread\'s card inside a chat reply: the chat host\'s `backing` (backingNode of the chat\'s task, set by SessionPanel and OrgNodeDetail)',
+  'web/src/components/org/useAckStay.tsx': 'settleStays: whether a card his press holds needs him now',
   'web/src/components/org/thread-needs-him.ts': 'needsHimOfRows: the count of the cards that need him, for a tab with no list drawn',
   'web/src/components/org/thread-left.ts': 'answersTakeCard: the group before and after his answers are read, compared with each other only',
 }
@@ -35,6 +36,7 @@ const NO_NODE: Record<string, string> = {
   'src/core/org/thread-groups.ts: threadGroupOf(t, listed.has(t), now, undefined, undefined, shared)': 'threadsForHim: every count of what waits on him reads the groups without the lookup, and no number may move with it',
   'web/src/components/org/thread-left.ts: threadGroupOf(t, listed, now, undefined, undefined, nodeShared(rows))': 'answersTakeCard compares the group before and after his answers are read, both read the same way: only what reading them changes (an unread answer that kept the card in To review) can differ, and the node and its tasks change neither side',
   'web/src/components/org/thread-needs-him.ts: groupThreads(rows.filter((t) => !triageIds.has(t.id)), now)': 'the count (thread-sweep.ts sweepCount) asks only whether a card is in Needs you or For your information; the node and its tasks move a card between Working and Waiting only, so no number can move with them',
+  'web/src/components/org/useAckStay.tsx: threadGroupOf(row, listed.has(row.id), minute)': 'asks only whether a held card is in one of his groups (FOR_HIM_GROUPS); the node and its tasks move a card between Working and Waiting only',
 }
 // A same-named function of another module, not the rule.
 const NOT_THE_RULE = new Set(['src/lib/internal-lines.ts'])

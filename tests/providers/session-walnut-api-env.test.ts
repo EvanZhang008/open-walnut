@@ -42,6 +42,7 @@ import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/s
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
 import { compactSummaryHooks } from '../../src/providers/compact-summary-hook.js'
 import { transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
+import { groupBashGuards, type HookGroup } from '../../src/providers/guard-group.js'
 import { userDataExportGuardHooks } from '../../src/providers/user-data-export-guard-hook.js'
 import { ALL_SESSION_HOOKS_OFF, clearSessionHookSwitches } from '../helpers/session-hook-switches.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
@@ -118,7 +119,8 @@ const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[
 const EXPORT_GUARD = (userDataExportGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
 // And what every compaction is asked for (compact-summary-hook.ts).
 const SUMMARY_RULE = compactSummaryHooks({}) as { PreCompact: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
+/** The guards of a Bash call ride as the build groups them, in one shell (guard-group.ts, its own test). */
+const TOOL_HOOKS = { PreToolUse: groupBashGuards([GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD] as HookGroup[]), PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

@@ -26,7 +26,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { FOR_INFO_LABEL, THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
+import { THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
+import { STATUS5_WORDS } from '../../src/core/org/thread-status5.js'
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { TRIAGE_LABEL } from '../../web/src/components/org/thread-triage'
@@ -58,7 +59,7 @@ describe('each word a card shows starts open or folded', () => {
     const open: CardWord[] = ['needs', 'read', 'triage']
     for (const [w, start] of Object.entries(CARD_STARTS)) expect(start, w).toBe(open.includes(w as CardWord) ? 'open' : 'folded')
     expect(cardStartsFolded(badge('needs'))).toBe(false)
-    expect(cardStartsFolded(badge('read', { label: FOR_INFO_LABEL }))).toBe(false)
+    expect(cardStartsFolded(badge('read', { label: STATUS5_WORDS.read }))).toBe(false)
     expect(cardStartsFolded(badge('working', { label: TRIAGE_LABEL }))).toBe(false)
     for (const g of ['working', 'waiting', 'known', 'finished', 'done', 'archived'] as const) expect(cardStartsFolded(badge(g)), g).toBe(true)
   })

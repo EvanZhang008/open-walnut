@@ -32,6 +32,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { holdsStill } from './holds-still-helpers'
+import { onShownPage } from './shown-page-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -1024,8 +1025,7 @@ for (const width of WIDTHS) {
       await field.evaluate((el) => el.scrollIntoView({ block: 'end' }))
       await afterRest(page)
       await page.screenshot({ path: `${STILLS}/ask-${from}-${width}.png` })
-      await page.evaluate((of) => {
-        const at = `.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`
+      await page.evaluate((at) => {
         const card = document.querySelector(at)!, rows = [...card.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')].map((el) => el.dataset.entry!)
         // Each message, and the last words of its answer: words that come in above those move nothing either.
         const tops = () => rows.flatMap((k) => { const el = document.querySelector(`${at} [data-entry="${k}"]`); return [el, [...el?.querySelectorAll('p') ?? []].find((p) => /Row 34|Lifted/.test(p.textContent!))] }).map((el) => el?.getBoundingClientRect().top ?? -9999)
@@ -1037,7 +1037,7 @@ for (const width of WIDTHS) {
           requestAnimationFrame(step)
         }
         requestAnimationFrame(step)
-      }, id)
+      }, onShownPage(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]`))
       await field.focus()
       await page.keyboard.press('Enter')
       await expect(card.getByText(answer).first()).toBeAttached({ timeout: 60_000 })
