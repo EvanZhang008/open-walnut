@@ -441,9 +441,11 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8), "his words made no Description row")
         XCTAssertTrue(poll { self.state.described == "A hose that reaches the back beds" }, "not saved: \(state.described ?? "none")")
         XCTAssertTrue(bringIntoSight(app, row), "the row is out of sight")
-        row.tap()
-        XCTAssertTrue(card.descendants(matching: .any)["org.thread.description.text"].firstMatch.waitForExistence(timeout: 8), "it did not open")
+        let words = card.descendants(matching: .any)["org.thread.description.text"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 8), "what he just wrote folded out of his sight")
         shot(app, "2-open")
+        row.tap()
+        XCTAssertTrue(poll { !words.exists }, "his own fold did not fold it")
     }
 
     /// He looks at the chat and comes back: the list is where he left it.
