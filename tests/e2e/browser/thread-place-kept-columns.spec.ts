@@ -52,15 +52,15 @@ async function paneThere(page: Page, scope: Scope): Promise<void> {
   if (!(await onPage(page, s!.pane))) await openTask(page, s!.pane)
   await expect(page.locator(scope.root)).toBeVisible({ timeout: 30_000 })
 }
-/** Two chats side by side, as Settings sets it (the test server's own setting, gone with it). */
-const twoPanels = (page: Page) => () => setPanelMode(page, '2')
+/** How many chats stand side by side, as Settings sets it (the test server's own setting, gone with it). */
+const panels = (page: Page, count: '1' | '2') => () => setPanelMode(page, count)
 
 /** What the tab kept for the pane's list, beside a row that did not come back (the measuring mode only). */
 const kept = async (page: Page, view: View, diff: number | null): Promise<string> =>
   (MEASURE && (diff === null || diff > 1) ? `kept: ${await keptPlace(page, `threads-only/${s!.pane.task}`, view)}; ${await scrollsSeen(page)}` : '')
 
 test('two chats side by side, 1440 x 900: a third task opened leaves the list at the row he read, in every view', async ({ page }) => {
-  const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], twoPanels(page))
+  const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], panels(page, '2'))
   for (const view of VIEWS) {
     const blank = blankRow('only', WIDE, view, 'two chats, a third task opened')
     await walked(page, scope, blank, async () => {
@@ -101,14 +101,18 @@ async function backWalk(page: Page, scope: Scope, view: View, walk: string, othe
     const urlBefore = page.url()
     await page.goBack()
     await framesDrawn(page, 20).catch(() => {})
-    let did = page.url() === urlBefore ? 'Back changed no address' : `Back went from ${new URL(urlBefore).pathname}${new URL(urlBefore).search} to ${page.url().startsWith(home) ? `${new URL(page.url()).pathname}${new URL(page.url()).search}` : 'a page outside Walnut'}`
-    if (!page.url().startsWith(home)) {
-      // Back left Walnut (the tab's first page): Forward brings Home again, as a page loaded anew.
+    const inWalnut = page.url().startsWith(home)
+    let did = page.url() === urlBefore ? 'Back changed no address' : `Back went to ${inWalnut ? `Walnut's ${new URL(page.url()).pathname}` : 'a page outside Walnut'}`
+    if (!inWalnut || new URL(page.url()).pathname !== '/') {
+      // Home writes its chats into the address in place, so Back leaves Home for the page before it
+      // (here Settings, where the walk set the panels): Forward is his way back.
       await page.goForward()
-      await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
-      did += ', Forward loaded Home again'
+      await expect.poll(() => (page.url().startsWith(home) ? new URL(page.url()).pathname : '')).toBe('/')
+      did += ', Forward came back to Home'
     }
-    await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('org-page')).toBeHidden()
+    await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
+    await framesDrawn(page, 20)
     did += (await onPage(page, s!.pane)) ? '; its chat is on the page' : '; its chat is not on the page'
     const how = `another task from the task list's search, then the browser's Back (${did}); ${await paneBack(page, scope)}`
     const { now, diff } = await back(page, scope, view, was)
@@ -117,12 +121,12 @@ async function backWalk(page: Page, scope: Scope, view: View, walk: string, othe
 }
 
 test('the browser\'s Back after another task, one chat on the page, 1440 x 900: the list is at the row he read', async ({ page }) => {
-  const scope = await openOnly(page, WIDE, [s!.pane])
+  const scope = await openOnly(page, WIDE, [s!.pane], panels(page, '1'))
   for (const view of VIEWS) await backWalk(page, scope, view, 'another task, then Back (one chat)', async () => s!.aside)
 })
 
 test('the browser\'s Back after a third task, two chats on the page, 1440 x 900: the list is at the row he read', async ({ page }) => {
-  const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], twoPanels(page))
+  const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], panels(page, '2'))
   for (const view of VIEWS) {
     await backWalk(page, scope, view, 'a third task, then Back (two chats)', async () => {
       const beside = (await onPage(page, s!.aside)) ? s!.aside : (await onPage(page, s!.third)) ? s!.third : null
@@ -147,10 +151,13 @@ test('390 x 844: Back closes the chat, and the list is at the row he read when h
       // By design a phone's Back closes the chat's layer: the task list is what shows.
       await expect(page.locator(panelOf(s!.pane.sid))).toBeHidden({ timeout: 15_000 })
       await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 15_000 })
-      await openTask(page, s!.pane)
+      // A phone's search is a layer of its own: the task's row there opens its chat.
+      await page.locator('.todo-search-input').click()
+      await page.keyboard.type(s!.pane.title, { delay: 10 })
+      await page.locator('.phone-search-row').filter({ hasText: s!.pane.title }).first().click()
       await expect(page.locator(scope.root)).toBeVisible({ timeout: 30_000 })
       const { now, diff } = await back(page, scope, view, was)
-      return rowOf(blank, 'the browser\'s Back (the chat closed, the task list shows), then the task\'s row in the task list', was, now, diff, await kept(page, view, diff))
+      return rowOf(blank, 'the browser\'s Back (the chat closed, the task list shows), then the task found by the phone\'s search', was, now, diff, await kept(page, view, diff))
     })
   }
 })
