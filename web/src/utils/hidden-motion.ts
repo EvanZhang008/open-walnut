@@ -35,9 +35,13 @@
  * (globals.css .session-msg says why they have no content-visibility), so a Working dot scrolled out of
  * its chat breathed on. Chromium gives an animation nobody can see no compositor layer: it ran on the
  * main thread, and with some of them on the page every frame built the page's list of layers again, so
- * a page with many, most of them out of view, kept the main thread at work at rest. One
- * IntersectionObserver watches each element that carries an endless animation and marks it while it is
- * out of view; its mark says so (OUT_OF_VIEW).
+ * a page with many, most of them out of view, kept the main thread at work at rest. An
+ * IntersectionObserver says of each element that carries an endless animation whether it is in view,
+ * and it is marked while it is not; its mark says so (OUT_OF_VIEW).
+ * The observer works out the place of all it watches at every frame, and these animations draw frames
+ * without end, so it watches only what is held: that it comes in may not be missed. One in view is
+ * told of once and let be, and asked about again when a place may have changed (askRunningSoon). One
+ * that left with none of those signs runs on until the next, which costs work and stops nothing.
  * What he can see does not stand still: the observer's view reaches past the edge (VIEW_MARGIN_PX), so
  * the mark is off before the element comes in, and a scroll that jumps further than that takes the
  * marks off itself (onScroll), before the frame is drawn when the scroll was made before that frame.
@@ -145,8 +149,8 @@ function listen(on: boolean): void {
 function release(): void {
   prune();
   for (const el of [...held.keys()]) settle(el);
-  // Where these stand was not taken down while their box was hidden: ask again.
-  for (const el of [...unsure]) if (!insideHidden(el)) ask(el);
+  // Where the running ones stand was not taken down while their box was hidden.
+  askRunning();
 }
 
 /** Holds the endless motion inside `box` until the returned function is called (it shows again). */
@@ -176,19 +180,29 @@ export function holdMotion(box: Element): () => void {
 const VIEW_MARGIN_PX = 600;
 
 let view: IntersectionObserver | null = null;
-/** The elements the view's observer watches: each carries an endless animation. */
+/** The elements known to carry an endless animation. The view's observer has the held ones of them (outOfView), and any it has still to answer for. */
 const watched = new Set<Element>();
-/** Told of while in a hidden box, where being out of view says nothing of their own place. */
-const unsure = new Set<Element>();
+/** How long after a sign that places changed the running ones are asked about, ms: a long scroll asks a few times a second, never at each frame. */
+const ASK_AGAIN_MS = 200;
+let askTimer: ReturnType<typeof setTimeout> | null = null;
 /** Elements on which an animation started, read together in the frame's callbacks. */
 const started = new Set<Element>();
 let startedFrame = 0;
 /** Where each scroller last stood. */
 const stood = new WeakMap<Element, { top: number; left: number }>();
 
-/** Has the observer say again where `el` is: it tells changes only. */
+/** Has the observer say where each running one is now. */
+function askRunning(): void {
+  for (const el of watched) if (!outOfView.has(el)) view?.observe(el);
+}
+
+/** The same, soon: once for all the signs that come meanwhile. */
+function askRunningSoon(): void {
+  if (watched.size > 0) askTimer ??= setTimeout(() => { askTimer = null; askRunning(); }, ASK_AGAIN_MS);
+}
+
+/** Has the observer say again where `el` is, though it watches it already: it tells changes only. */
 function ask(el: Element): void {
-  unsure.delete(el);
   view?.unobserve(el);
   view?.observe(el);
 }
@@ -196,7 +210,6 @@ function ask(el: Element): void {
 function unwatch(el: Element): void {
   if (!watched.delete(el)) return;
   outOfView.delete(el);
-  unsure.delete(el);
   view?.unobserve(el);
 }
 
@@ -204,8 +217,15 @@ function onView(entries: IntersectionObserverEntry[]): void {
   for (const { target: el, isIntersecting } of entries) {
     if (!watched.has(el)) continue;
     if (!el.isConnected) { drop(el); continue; }
-    if (insideHidden(el)) { unsure.add(el); continue; }
-    if (isIntersecting) outOfView.delete(el); else outOfView.add(el);
+    // In a hidden box, out of view says nothing of the element's own place: asked again when the box shows (release).
+    if (isIntersecting || insideHidden(el)) {
+      outOfView.delete(el);
+      view?.unobserve(el);
+    } else {
+      outOfView.add(el);
+      // Watched for as long as it is held, also when an older answer had let it go.
+      view?.observe(el);
+    }
     settle(el);
   }
 }
@@ -219,6 +239,7 @@ function onView(entries: IntersectionObserverEntry[]): void {
 function onScroll(e: Event): void {
   const box = e.target === document ? document.scrollingElement : e.target as Element | null;
   if (!box) return;
+  askRunningSoon();
   // Nothing to let go: no place is read, and the next jump counts as one whatever its length.
   if (outOfView.size === 0) { stood.delete(box); return; }
   const now = { top: box.scrollTop, left: box.scrollLeft };
@@ -247,6 +268,8 @@ function takeStarted(): void {
     if (!el.isConnected || watched.has(el) || !carriesEndless(el)) continue;
     watched.add(el);
     view?.observe(el);
+    // A new one can have moved others.
+    askRunningSoon();
   }
   started.clear();
 }
@@ -270,10 +293,14 @@ export function watchMotionInView(): () => void {
   document.addEventListener('animationstart', onStartedAnywhere, true);
   document.addEventListener('animationcancel', onAnimationGone, true);
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  window.addEventListener('resize', askRunningSoon);
   return () => {
     document.removeEventListener('animationstart', onStartedAnywhere, true);
     if (hiddenBoxes.size === 0) document.removeEventListener('animationcancel', onAnimationGone, true);
     document.removeEventListener('scroll', onScroll, { capture: true });
+    window.removeEventListener('resize', askRunningSoon);
+    if (askTimer !== null) clearTimeout(askTimer);
+    askTimer = null;
     if (startedFrame) cancelAnimationFrame(startedFrame);
     startedFrame = 0;
     started.clear();

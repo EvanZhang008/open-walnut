@@ -218,6 +218,8 @@ class FakeViewObserver {
   unobserve(el: FakeElement): void { this.watching.delete(el); }
   disconnect(): void { this.watching.clear(); }
   say(isIntersecting: boolean, ...els: FakeElement[]): void { this.tell(els.filter((el) => this.watching.has(el)).map((target) => ({ target, isIntersecting }))); }
+  /** Two looks at one element told together, the older first. */
+  sayBoth(el: FakeElement, older: boolean, newer: boolean): void { this.tell([older, newer].map((isIntersecting) => ({ target: el, isIntersecting }))); }
 }
 Object.defineProperty(FakeViewObserver.prototype, 'scrollMargin', { value: '', writable: true });
 
@@ -234,8 +236,10 @@ describe('endless motion out of view is held', () => {
     vi.stubGlobal('IntersectionObserver', FakeViewObserver);
     vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
     vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
+    vi.stubGlobal('window', fakeDocument);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
-  afterEach(() => { stop(); vi.unstubAllGlobals(); });
+  afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('holds what is out of view, never what is in it, and lets it go as soon as it comes in', () => {
     const { glyph, dot } = page();
@@ -252,6 +256,53 @@ describe('endless motion out of view is held', () => {
     io.say(true, glyph);
     expect(pulse.playState).toBe('running');
     expect(marked(glyph)).toBe(false);
+  });
+
+  it('at rest the observer watches only what is held: each one it watches costs at every frame', () => {
+    const { glyph, dot } = page();
+    const io = watching();
+    glyph.start();
+    dot.start();
+    frame();
+    io.say(true, dot);
+    io.say(false, glyph);
+    expect([...io.watching]).toEqual([glyph]);
+    io.say(true, glyph);
+    expect(io.watching.size).toBe(0);
+  });
+
+  it('one in view is asked about again soon after a scroll, a resize or a new start, once for many of them', () => {
+    const { chat, dot, glyph } = page();
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.say(true, dot);
+    vi.runAllTimers();
+    io.say(true, dot);
+    for (const sign of [() => send('scroll', chat), () => send('resize', chat), () => { glyph.start(); frame(); io.say(true, glyph); }]) {
+      const before = io.asked.length;
+      for (let i = 0; i < 5; i++) sign();
+      expect(io.watching.has(dot)).toBe(false);
+      vi.runAllTimers();
+      expect(io.asked.slice(before).filter((el) => el === dot)).toEqual([dot]);
+      io.say(true, dot, glyph);
+    }
+    // It left by a scroll: the answer holds it, and from then on it is watched.
+    send('scroll', chat);
+    vi.runAllTimers();
+    io.say(false, dot);
+    expect(pulse.playState).toBe('paused');
+    expect(io.watching.has(dot)).toBe(true);
+  });
+
+  it('what is held is always watched, also when two answers come together', () => {
+    const { dot } = page();
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.sayBoth(dot, true, false);
+    expect(pulse.playState).toBe('paused');
+    expect(io.watching.has(dot)).toBe(true);
   });
 
   it('the observer looks past the edge of the window and of each scroller', () => {
