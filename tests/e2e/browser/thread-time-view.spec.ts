@@ -487,6 +487,8 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect.poll(() => items(page).filter({ hasText: `Check it again ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-sent-later`)
+    const said = pond.first().locator('.org-thread-box-sent-words')
+    if (await said.count() && (await said.innerText()) !== 'Sent, see below') expect(await said.evaluate((el) => getComputedStyle(el).backgroundColor), 'his words are a bubble where he wrote them').not.toBe('rgba(0, 0, 0, 0)')
     expect(Math.abs((await pond.first().boundingBox())!.y - wrote), 'the one he wrote from stands where it stood').toBeLessThan(2)
     expect(await inView(page, `Check it again ${tag}`), 'his words are still in sight').toBe(true)
 

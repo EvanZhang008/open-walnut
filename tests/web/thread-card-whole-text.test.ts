@@ -76,7 +76,7 @@ const lastCompound = (sel: string): string => {
 /** A selector inside the folding box or the card above a chat: where folds are kept. */
 const FOLD_SCOPE = /\[data-text-fold\]|\.org-thread-fold\b|\.is-folded\b|\.is-whole\b|\.top-thread|\.session-top\b/
 /** The words he just sent, standing in the field he wrote them in, at its height: longer ones scroll there as they did while he wrote (so nothing under his Send moves), and the thread's own box shows them whole. */
-const SENT_IN_FIELD = '.org-thread.is-keys-below .org-thread-box-sent'
+const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.is-by-time .org-thread-box-sent.org-thread-box-sent']
 
 describe('an open thread card shows its words whole', () => {
   it('finds the files that draw a card', () => {
@@ -110,7 +110,7 @@ describe('an open thread card shows its words whole', () => {
         if (!sel || !cuts(body)) continue
         for (const one of selectors(sel)) {
           // The words' own box: its last compound names a word class.
-          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && one !== SENT_IN_FIELD) bad.push(`${f}: ${one}`)
+          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && !SENT_IN_FIELD.includes(one)) bad.push(`${f}: ${one}`)
         }
       }
     }

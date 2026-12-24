@@ -216,7 +216,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
     ) : sent ? (
-      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={{ height: sent.height }}>{elsewhere ? SENT_BELOW : sent.words || 'Picture sent'}</div>
+      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={{ height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? SENT_BELOW : sent.words || 'Picture sent'}</div></div>
     ) : null,
   };
 }

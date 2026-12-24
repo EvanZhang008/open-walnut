@@ -98,9 +98,10 @@
   .thread-time-line .thread-time-line-name, .is-by-time .org-thread-folded > .top-thread-line > .top-thread-line-title { white-space: normal; overflow-wrap: anywhere; }
 }
 
-/* What he sent, where he wrote it: his words are a bubble, in the room its field had, so nothing under it moves. */
-.thread-time-item .org-thread-box-sent { box-sizing: border-box; padding: 0; overflow-y: auto; overflow-wrap: anywhere; background: none; color: inherit; }
-.is-by-time .org-thread-box-sent.org-thread-box-sent:not([data-said]) { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line); white-space: pre-wrap; }
+/* What he sent, where he wrote it: a bubble as tall as his words, in the room its field had, so nothing under it moves. (The
+   stay takes every ground in a box he answered but a bubble's: thread-ack-stay.css.) */
+.is-by-time .org-thread-box-sent.org-thread-box-sent { box-sizing: border-box; padding: 0; overflow-y: auto; background: none; color: inherit; }
+.is-by-time .org-thread-box-sent:not([data-said]) > .org-thread-box-sent-words { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The one line of a task below's card starts its name where every other does; its dot says what its state's word would. */
 .thread-time-list > .org-thread-folded .org-thread-state { width: 10px; overflow: hidden; white-space: nowrap; }
