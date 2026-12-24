@@ -130,12 +130,12 @@
   color: var(--fg);
   font-size: var(--font-size-md);
   line-height: 1.45;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  box-shadow: var(--card-shadow);
   cursor: pointer;
 }
 .doc-comment-card.is-current {
   border-color: hsl(28 85% 52%);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  box-shadow: var(--card-shadow-hover);
   cursor: default;
 }
 /* A settled one reads quieter by its words, never by opacity: the card lies over

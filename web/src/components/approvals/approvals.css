@@ -16,7 +16,8 @@
   color: var(--fg);
   border: 1px solid var(--border-strong);
   border-radius: var(--ask-card-radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* No shadow of its own: in the corner the notice card casts the family's, and inside the
+     approval dialog it is a block of the dialog. */
   padding: var(--ask-card-pad);
   font-size: var(--font-size-md);
 }

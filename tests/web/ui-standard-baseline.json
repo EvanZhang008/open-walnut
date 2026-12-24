@@ -288,12 +288,9 @@
   },
   "shadowLiteral": {
     "apps/mail/mail-reader.css": 1,
-    "components/approvals/approvals.css": 1,
     "components/drawing/drawing-workspace.css": 1,
     "components/notes/notes-attachment.css": 1,
-    "styles/apps-page.css": 2,
-    "styles/board-kanban.css": 3,
-    "styles/doc-comments.css": 2,
+    "styles/apps-page.css": 1,
     "styles/file-thread.css": 2,
     "styles/globals.css": 11,
     "styles/passage-comments.css": 1,

@@ -198,12 +198,12 @@
 /* ── Cards ── */
 .board-kanban .kanban-card, .kanban-drag-overlay .kanban-card, .kanban-card-detail {
   position: relative; display: flex; flex-direction: column; gap: 5px; padding: 9px 10px 6px; border-radius: var(--radius-sm);
-  background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+  background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--card-shadow);
   color: var(--fg); cursor: grab; min-width: 0; outline: none; text-align: left; touch-action: manipulation;
 }
 /* N9: a hovered card lifts, so the user sees which card a click or a drag picks up. */
 .board-kanban .kanban-card:not(.is-placeholder):not(.kanban-card-pending):hover {
-  border-color: var(--border-strong); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12); background: var(--kb-card-hover, var(--bg-elevated));
+  border-color: var(--border-strong); box-shadow: var(--card-shadow-hover); background: var(--kb-card-hover, var(--bg-elevated));
 }
 .board-kanban .kanban-card:focus-visible,
 .board-kanban .kanban-card:not(.is-placeholder):not(.kanban-card-pending):focus-visible { box-shadow: 0 0 0 2px var(--accent); }
@@ -317,7 +317,7 @@ button.kanban-card-status { padding: 0; border: 0; background: none; font-family
 .board-kanban .kanban-lanes.is-dragging .kanban-card .kanban-card-actions { visibility: hidden; }
 .board-kanban .kanban-lanes.is-dragging .kanban-card .kanban-card-foot-right { visibility: visible; }
 .board-kanban .kanban-lanes.is-dragging .kanban-card:not(.is-placeholder):not(.kanban-card-pending):hover {
-  border-color: var(--border); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04); background: var(--bg-elevated);
+  border-color: var(--border); box-shadow: var(--card-shadow); background: var(--bg-elevated);
 }
 .board-kanban .kanban-lanes.is-dragging .kanban-add-task:hover:not([aria-disabled="true"]) { background: none; color: var(--fg-secondary); }
 .board-kanban .kanban-card-actions .kanban-icon-btn { position: relative; }
