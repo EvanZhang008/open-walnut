@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
+import { variablesOf } from '../helpers/source-calls'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { LIST_BAR } from '../../web/src/components/org/thread-focus'
 import { stepHold } from '../../web/src/components/org/hold-order'
@@ -197,7 +198,9 @@ describe('something of the list where he is (the keeper may make room at the top
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
     expect(src).toContain("const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;")
     expect(src).toContain("const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);")
-    expect(src).toMatch(/const drop = \(e: Event\) => \{\s+if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\) hit\.current = null;[\s\S]{0,500}?\};\s*for \(const t of DROP_ON\) window\.addEventListener\(t, drop, \{ capture: true, passive: true \}\);/)
+    // The handler read whole, whatever else it does (tests/helpers/source-calls.ts).
+    expect(variablesOf(src, 'drop')[0]).toMatch(/if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\)\s+hit\.current = null;/)
+    expect(src).toContain('for (const t of DROP_ON) window.addEventListener(t, drop, { capture: true, passive: true });')
     // Only a move of his (pointAt: a pointer move or entering the list, threads-hold-still-enter.test.ts) writes
     // it, and every scroll input above is one of the keeper's.
     expect(src.match(/hit\.current = e\.target instanceof Element \? e\.target : null;/g)).toHaveLength(1)
