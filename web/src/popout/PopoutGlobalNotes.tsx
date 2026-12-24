@@ -30,7 +30,7 @@ const GLOBAL_RAW_IO: RawFlushIO = {
  * the pop-out is a full-width surface.
  */
 export function PopoutGlobalNotes() {
-  const { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad } = useGlobalNotes();
+  const { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad, pendingExternal, applyExternalChange } = useGlobalNotes();
 
   useEffect(() => {
     document.title = 'Global Notes — Walnut';
@@ -60,6 +60,8 @@ export function PopoutGlobalNotes() {
         showRawToggle
         showFormatToolbar
         rawFlushIO={GLOBAL_RAW_IO}
+        pendingExternal={pendingExternal}
+        onApplyExternal={applyExternalChange}
       />
     </div>
   );

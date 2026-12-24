@@ -223,10 +223,11 @@ test('Save as a new note never overwrites a note made again while the text was h
   await makeNote(request, other, `Other ${stamp}\n`)
   await deleteUnderTyping(page, request, target, ` and words ${stamp}`, other)
 
-  // Away from it, someone writes the note again, the same line their own way.
+  // Away from it, someone writes the note again, the same line with an end of their own (one that
+  // changed only its other words would merge: both texts are then in the note).
   await tab(page, `Other ${stamp}`).click()
   await expect(editor(page)).toContainText(`Other ${stamp}`)
-  expect((await request.post('/api/v1/notes', { data: { path: target, content: `Rewritten ${stamp}\n` } })).status()).toBe(201)
+  expect((await request.post('/api/v1/notes', { data: { path: target, content: `Start ${stamp}, rewritten\n` } })).status()).toBe(201)
   await tab(page, `Taken ${stamp}`).click()
   await expect(editor(page)).toContainText(`and words ${stamp}`)
   await expect(deletedBanner(page)).toBeVisible()
@@ -235,7 +236,7 @@ test('Save as a new note never overwrites a note made again while the text was h
   // The two cannot merge: the held text lands beside theirs, which stays as they wrote it.
   await expect.poll(() => readNote(request, restored), { timeout: 15_000 }).toContain(`and words ${stamp}`)
   const theirs = await readNote(request, target)
-  expect(theirs).toContain(`Rewritten ${stamp}`)
+  expect(theirs).toContain(`Start ${stamp}, rewritten`)
   expect(theirs).not.toContain(`and words ${stamp}`)
   await expect(tabLabels(page).filter({ hasText: `Taken ${stamp} (restored)` })).toHaveCount(1)
 })

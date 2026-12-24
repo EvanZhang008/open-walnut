@@ -4,58 +4,139 @@
  * It is sent until the server answers (api/keep-saving.ts), so a restart in that moment loses
  * nothing. When another save came first (409) it is merged three ways with the note as it is
  * now; when the two change the same lines the text is kept beside it, as "Name (restored).md".
- * Rejects when the server refuses the text for another reason (deleted, locked) or does not answer
- * within the limit: the caller holds it.
+ * Refused for another reason (deleted, not writable) or not answered within the limit, it is held
+ * for when the note is opened (useNoteGone.ts).
+ *
+ * While it is on its way this module owns it (the rule in unsaved-words.ts): the note opened again
+ * shows it (`leftText`), and the first key typed there takes it back (`takeBack`), so an old text
+ * never goes out beside the newer one made from it.
  */
-import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { fetchNoteContent, saveNoteContent } from '@/api/notes-v2';
-import { KEEP_SAVING_LIMIT_MS, keepSaving } from '@/api/keep-saving';
+import { KEEP_SAVING_LIMIT_MS, keepSaving, stopSaving } from '@/api/keep-saving';
+import { WriteSuperseded } from '@/api/write-retry';
 import { putCachedNote } from '@/stores/note-content-cache';
 import { log } from '@/utils/log';
-import { keepBeside } from '@/hooks/useNoteGone';
-import { withoutNoteId } from './frontmatter';
+import { holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
+import { keepUnsavedEdit } from './locked-note-saves';
+import { mergeOver, sameText, type SentText } from './unsaved-words';
 
 /** The text left behind, and the bytes and hash it was made from. */
 export interface DepartedEdit { text: string; base: string | null; hash: string | null }
+
+/** A save of the same editor that was still out when the note was left: its text, and its answer. */
+export interface OutSave { md: string; result: Promise<{ contentHash: string }> }
+
+/** One text on its way. `sent` grows as it is tried; `path` follows the note when it is renamed. */
+export interface LeftText extends DepartedEdit {
+  path: string;
+  sent: SentText[];
+  key: string;
+  /** An editor took it back: nothing more is sent. */
+  taken: boolean;
+  /** Settles when the text is in the note, beside it (`beside` names the copy), held, or taken back. Never rejects. */
+  done: Promise<{ beside: string | null }>;
+}
 
 /** Merges in a row before the text is kept beside the note instead. */
 const MAX_MERGES = 3;
 let seq = 0;
 
-const same = (a: string, b: string | null) => b != null && withoutNoteId(a) === withoutNoteId(b);
-
-/** `earlier`: a save of the same editor sent before this one; the text already contains it. */
-export async function saveDepartedNote(path: string, edit: DepartedEdit, earlier: string | null = null): Promise<void> {
+function newLeft(path: string, edit: DepartedEdit, sent: readonly SentText[]): LeftText {
   // A key of its own: two visits of one note are two edits, and neither takes the other's place.
-  const key = `departed-note:${++seq}`;
+  return { ...edit, path, sent: [...sent], key: `departed-note:${++seq}`, taken: false, done: Promise.resolve({ beside: null }) };
+}
+
+/** Bring `t` into its note; resolves to the path of the copy when it went beside the note, else null. */
+async function bring(t: LeftText, out: OutSave | null = null): Promise<string | null> {
   // One limit over every step, so a restart in any of them is waited out and none goes on for ever.
   const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
-  const send = <T>(step: () => Promise<T>) => keepSaving(key, edit.text, 'Notes', step, giveUpAt);
-  let cur = edit;
+  const send = async <T>(step: () => Promise<T>): Promise<T> => {
+    const r = await keepSaving(t.key, t.text, 'Notes', step, giveUpAt);
+    if (t.taken) throw new WriteSuperseded();
+    return r;
+  };
+  let cur: DepartedEdit = { text: t.text, base: t.base, hash: t.hash };
+  let first = out;
   for (let tries = 0; ; tries++) {
-    const { text, base, hash } = cur;
+    const at = t.path;
+    t.sent.push({ text: t.text, landed: cur.text });
     try {
-      // No origin: the editor, open on the note again, takes these bytes as another view's save.
-      const r = await send(() => saveNoteContent(path, text, hash ?? undefined));
-      putCachedNote(path, { content: text, updatedAt: r.updatedAt, contentHash: r.contentHash });
-      return;
+      const r = await send(async () => {
+        const o = first;
+        first = null;
+        if (o) {
+          const landed = await o.result;
+          if (o.md === cur.text) return { ...landed, updatedAt: new Date().toISOString() };
+          cur = { text: cur.text, base: o.md, hash: landed.contentHash };
+        }
+        // No origin: the editor, open on the note again, takes these bytes as another view's save.
+        return saveNoteContent(t.path, cur.text, cur.hash ?? undefined);
+      });
+      putCachedNote(t.path, { content: cur.text, updatedAt: r.updatedAt, contentHash: r.contentHash });
+      return null;
     } catch (err) {
-      if ((err as { status?: unknown } | null)?.status !== 409) throw err;
+      const status = (err as { status?: unknown } | null)?.status;
+      if (status === 410 && t.path !== at) { tries--; continue; } // renamed while this was out: it goes to the new name
+      if (status !== 409) throw err;
     }
-    const theirs = await send(() => fetchNoteContent(path));
+    const theirs = await send(() => fetchNoteContent(t.path));
     // An earlier attempt landed and only its answer was lost.
-    if (same(theirs.content, text)) return;
-    let merged: string | null = same(theirs.content, earlier) ? text : null;
-    if (merged == null && base != null && tries < MAX_MERGES) {
-      const m = threeWayMerge(base, text, theirs.content, { idFrom: 'theirs' });
-      if (m.ok) merged = m.merged;
-    }
-    if (merged == null) {
-      const to = await keepBeside(path, text, send);
+    if (sameText(theirs.content, cur.text)) return null;
+    const merge = tries < MAX_MERGES ? mergeOver(cur.base, t.sent, cur.text, theirs.content) : null;
+    if (!merge?.ok) {
+      const to = await keepBeside(t.path, t.text, send);
       if (!to) throw new Error('Every restored name of this note is taken.');
-      log.warn('notes', 'text left behind met a newer version of its note, kept beside it', { path, to });
-      return;
+      log.warn('notes', 'text left behind met a newer version of its note, kept beside it', { path: t.path, to });
+      return to;
     }
-    cur = { text: merged, base: theirs.content, hash: theirs.contentHash };
+    cur = { text: merge.merged, base: theirs.content, hash: theirs.contentHash };
   }
+}
+
+/** `sent`: saves of the same editor whose answer is not known; the text already contains them. Rejects when the text did not land. */
+export function saveDepartedNote(path: string, edit: DepartedEdit, sent: readonly SentText[] = []): Promise<string | null> {
+  return bring(newLeft(path, edit, sent));
+}
+
+/** The newest text on its way to each note. */
+const onItsWay = new Map<string, LeftText>();
+
+/**
+ * Save the text an editor left behind; what cannot be saved is held. `out`: that editor's save still
+ * unanswered, waited for first, so nothing is sent twice.
+ */
+export function saveLeftText(path: string, edit: DepartedEdit, sent: readonly SentText[], out: OutSave | null = null): LeftText {
+  const t = newLeft(path, edit, sent);
+  onItsWay.set(path, t);
+  const landing = trackSave(path, bring(t, out));
+  t.done = landing.catch((e) => {
+    if (t.taken) return null;
+    const status = (e as { status?: number } | null)?.status;
+    log.warn('notes', 'Saving the text of a note left behind failed', { path: t.path, error: e instanceof Error ? e.message : String(e) });
+    // Locked meanwhile: it is saved sealed once the person unlocks.
+    if (status === 423) keepUnsavedEdit(t.path, { text: t.text, base: t.base ?? '', hash: 'before-lock' });
+    else holdDepartedText(t.path, { md: t.text, base: t.base, hash: t.hash, ...(status === 410 ? {} : { stillThere: true }) });
+    return null;
+  }).then((beside) => {
+    if (onItsWay.get(t.path) === t) onItsWay.delete(t.path);
+    return { beside };
+  });
+  return t;
+}
+
+/** The text on its way to `path`, for an editor opened on it: it shows that, not the older note. */
+export function leftText(path: string | null): LeftText | undefined { return path == null ? undefined : onItsWay.get(path); }
+
+/** The editor showing `t` was typed in: the text is that editor's again. A request already out may still land; `sent` knows it. */
+export function takeBack(t: LeftText): void {
+  t.taken = true;
+  stopSaving(t.key);
+  if (onItsWay.get(t.path) === t) onItsWay.delete(t.path);
+}
+
+/** The note was renamed or moved: its text on its way, and its held text, go with it. */
+export function moveUnsavedText(from: string, to: string): void {
+  const t = onItsWay.get(from);
+  if (t) { onItsWay.delete(from); t.path = to; onItsWay.set(to, t); }
+  moveHeld(from, to);
 }

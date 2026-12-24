@@ -87,8 +87,8 @@ export function MemoryContentPanel({
     return result;
   }, [path, onSaved]);
 
-  const { content: editorContent, saveStatus, onEditorUpdate } = useFieldContent(
-    path,
+  const { content: editorContent, saveStatus, onEditorUpdate, pendingExternal, applyExternalChange } = useFieldContent(
+    content === null ? null : path, // no field until the file is read: an empty seed is not its text
     editorSeed,
     save,
     { contentHash, onConflict },
@@ -113,6 +113,8 @@ export function MemoryContentPanel({
         onEditorUpdate={onEditorUpdate}
         saveStatus={saveStatus}
         docId={path}
+        pendingExternal={pendingExternal}
+        onApplyExternal={applyExternalChange}
         showWidthToggle
         enableBlockTools
       />

@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { MarkdownEditorPanel } from './MarkdownEditorPanel';
 import type { RawFlushIO } from './MarkdownEditorPanel';
 import type { Editor } from '@tiptap/core';
+import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import type { Task } from '@open-walnut/core';
 import { ICON_COLLAPSE } from '@/components/common/Icons';
 import { useFullscreenArea } from '@/components/layout/fullscreen-area';
@@ -31,11 +32,13 @@ interface GlobalNotesPopupProps {
   onDirty: (editor: Editor) => void;
   saving: boolean;
   onClose: () => void;
+  pendingExternal: PendingExternalChange | null;
+  onApplyExternal: () => void;
   tasks?: Task[];
   focusedTaskId?: string;
 }
 
-export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, focusedTaskId }: GlobalNotesPopupProps) {
+export function GlobalNotesPopup({ content, onDirty, saving, onClose, pendingExternal, onApplyExternal, tasks, focusedTaskId }: GlobalNotesPopupProps) {
   const phone = usePhoneLayout();
   // Escape and the shared scroll lock; a picker inside the editor that took the key keeps it.
   useModalOverlay(onClose);
@@ -82,6 +85,8 @@ export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, foc
             showRawToggle
             showFormatToolbar
             rawFlushIO={GLOBAL_RAW_IO}
+            pendingExternal={pendingExternal}
+            onApplyExternal={onApplyExternal}
             tasks={tasks}
             focusedTaskId={focusedTaskId}
           />

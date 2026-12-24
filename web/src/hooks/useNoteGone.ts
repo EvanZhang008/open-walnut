@@ -19,8 +19,9 @@ import type { PendingExternalChange } from '@/hooks/useNoteContent';
  *    the text and the banner again. "Save as a new note" writes it create-only; when someone
  *    made the note meanwhile it merges into theirs, or else lands beside it under a new name.
  *
- * The hold is the `deleted` banner itself: whatever replaces the banner (the note reloaded,
- * another view's save adopted, a change on disk) ends it, so saves never stay stuck.
+ * A hold ends only when its text is saved, is merged into the note (`takeIn`, on any change that
+ * merges with it), or is let go by a press; never because the banner or the note changed
+ * (the rule in components/notes/unsaved-words.ts).
  */
 
 /**
@@ -72,17 +73,31 @@ function writeHeld(): void {
   } catch { /* a full or blocked storage keeps the text in memory only */ }
 }
 
-function setHeld(path: string, draft: HeldDraft): void { heldDrafts.set(path, draft); writeHeld(); }
+/** The text held under `path` (a note's path, or a field's own key), if any. */
+export function heldDraft(path: string): HeldDraft | undefined { return heldDrafts.get(path); }
+
+/** End a hold whose text is saved or let go; nothing goes beside it (a field has no such place). */
+export function forgetHeld(path: string): void { if (heldDrafts.delete(path)) writeHeld(); }
+
+export function setHeld(path: string, draft: HeldDraft): void { heldDrafts.set(path, draft); writeHeld(); }
+
+/** The note was renamed: its held text goes with it. */
+export function moveHeld(from: string, to: string): void {
+  const held = heldDrafts.get(from);
+  if (!held) return;
+  forgetHeld(from);
+  addHeld(to, held);
+}
 
 /** Hold a new text for the note; a different one held before it is kept with it, never replaced. */
 function addHeld(path: string, draft: HeldDraft): void {
   const before = heldDrafts.get(path);
-  const older = before ? [...(before.older ?? []), before.md].filter((t) => withoutNoteId(t) !== withoutNoteId(draft.md)) : [];
+  const older = [...(before ? [...(before.older ?? []), before.md] : []), ...(draft.older ?? [])].filter((t) => withoutNoteId(t) !== withoutNoteId(draft.md));
   setHeld(path, { ...draft, ...(older.length ? { older } : {}) });
 }
 
-/** The hold is over: its text was saved, or gave way to the note. The older texts go beside the note. */
-function dropHeld(path: string): void {
+/** The hold is over: its text was saved, merged, or let go. The older texts go beside the note. */
+export function dropHeld(path: string): void {
   const held = heldDrafts.get(path);
   if (!held) return;
   heldDrafts.delete(path);
@@ -152,10 +167,8 @@ export async function keepBeside(path: string, text: string, send: <T>(call: () 
 export interface NoteGoneActions {
   /** Read the note into the editor (the hook's reloadContent). */
   reload: (path: string) => void;
-  /** Merge the editor's text into the note as the server now holds it; false when it cannot. */
+  /** Merge the editor's text into the note as the server now holds it, which ends the hold; false when it cannot. */
   mergeWithServer: (path: string) => Promise<boolean>;
-  /** Save the editor now (the hook's doSave on the live editor). */
-  saveNow: () => void;
   /** The editor's full bytes now (frontmatter + body), or null with no editor. */
   editorMarkdown: () => string | null;
   /** The held text was written under another name: the page opens that note instead. */
@@ -166,8 +179,8 @@ export interface NoteGoneDeps {
   currentPathRef: { current: string | null };
   pendingExternalRef: { current: PendingExternalChange | null };
   showPending: (next: PendingExternalChange | null) => void;
-  /** Put bytes in the editor as the note's own: hash, base and the shown body. */
-  adoptBytes: (path: string, md: string, contentHash: string, updatedAt: string | null) => void;
+  /** The held text `md` is the note now: end the hold; what was typed since is saved on top of it. */
+  heldSaved: (path: string, md: string, contentHash: string, updatedAt: string | null) => void;
   /** Show held text in the editor: unsaved, with `base` as the bytes it was edited from. */
   showHeld: (path: string, draft: HeldDraft) => void;
 }
@@ -193,11 +206,8 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
     log.info('notes', 'note not found, shown as not here', { path });
   }, []);
 
-  /** The note is there after all (read, or saved by another view): neither missing nor held. */
-  const clearGone = useLeanCallback((path: string) => {
-    setMissingPath((cur) => (cur === path ? null : cur));
-    dropHeld(path);
-  }, []);
+  /** The note is there after all (read, or saved by another view). */
+  const clearMissing = useLeanCallback((path: string) => { setMissingPath((cur) => (cur === path ? null : cur)); }, []);
 
   /** A save answered 410: hold the text and show the banner. */
   const holdDeleted = useLeanCallback((path: string, md: string, base: string | null, hash: string | null) => {
@@ -214,16 +224,6 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
     return true;
   }, []);
 
-  /**
-   * A save of a note the person left met a 410: keep its text for when they come back. A save
-   * that was already out when they left (`inFlight`) sent the oldest bytes of that visit, so it
-   * never replaces text a later flush of the same visit kept.
-   */
-  const keepDeparted = useLeanCallback((path: string, md: string, base: string | null, hash: string | null, inFlight = false, stillThere = false) => {
-    if (inFlight && heldDrafts.has(path)) return;
-    holdDepartedText(path, { md, base, hash, ...(stillThere ? { stillThere } : {}) });
-  }, []);
-
   /** Opening a note: its held text, shown with the banner again, instead of a read. */
   const restoreHeld = useLeanCallback((path: string): boolean => {
     const draft = heldDrafts.get(path);
@@ -231,11 +231,6 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
     deps.showHeld(path, draft);
     showPending({ kind: 'deleted', path, stillThere: draft.stillThere });
     return true;
-  }, []);
-
-  /** The banner changed for the open note: a hold it replaced is over. */
-  const pendingChanged = useLeanCallback((prev: PendingExternalChange | null, next: PendingExternalChange | null) => {
-    if (prev?.kind === 'deleted' && next?.kind !== 'deleted' && prev.path === currentPathRef.current) dropHeld(prev.path);
   }, []);
 
   /** "Write it": make the missing note create-only, then read it (theirs, if someone made it meanwhile). */
@@ -265,23 +260,20 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
       if (made) {
         // Written: nothing is held any more, whichever note is open now.
         log.info('notes', 'deleted note saved as a new note', { path });
-        dropHeld(path);
-        if (currentPathRef.current !== path) return;
-        deps.adoptBytes(path, md, made.contentHash, made.updatedAt);
-        showPending(null);
+        if (currentPathRef.current === path) deps.heldSaved(path, md, made.contentHash, made.updatedAt);
+        else if (heldDrafts.get(path)?.md === md) dropHeld(path);
         return;
       }
       if (currentPathRef.current !== path) return;
       // Someone made the note again meanwhile: never over theirs. The hold stays until the merge
       // is in the editor (with their hash), so no save goes out in between.
       if (await actions.mergeWithServer(path)) {
-        dropHeld(path);
-        showPending(null);
         log.info('notes', 'held text merged into the note made meanwhile', { path });
-        actions.saveNow();
         return;
       }
       const to = await keepBeside(path, md);
+      // Typed on while the copy was made: that text is not in it, so it stays held here.
+      if (to && currentPathRef.current === path && (actions.editorMarkdown() ?? md) !== md) return;
       if (to) {
         dropHeld(path);
         log.info('notes', 'held text saved beside the note made meanwhile', { path, to });
@@ -302,7 +294,7 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
     missing: !!notePath && missingPath === notePath,
     /** The editor's own functions: set by useNoteContent in a layout effect, once per commit. */
     actionsRef,
-    isHeld, resetMissing, markMissing, clearGone, holdDeleted, keepIfHeld, keepDeparted, restoreHeld, pendingChanged,
+    isHeld, resetMissing, markMissing, clearMissing, holdDeleted, keepIfHeld, restoreHeld,
     writeMissing, saveHeldAsNew,
   };
 }

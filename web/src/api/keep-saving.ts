@@ -47,6 +47,9 @@ export function unsavedText(key: string | null): string | undefined {
   return key === null ? undefined : onItsWay.get(key)?.text;
 }
 
+/** Send `key` no more: its text is someone else's again (its save rejects with WriteSuperseded at the next resend). */
+export function stopSaving(key: string): void { onItsWay.delete(key); }
+
 export async function keepSaving<T>(
   key: string, text: string, where: string, save: () => Promise<T>, giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS,
 ): Promise<T> {

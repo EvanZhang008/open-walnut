@@ -1,0 +1,49 @@
+/**
+ * The one rule for words a person typed into a note and the server does not have yet:
+ *
+ *   They have exactly one owner, with the version they were typed on (its text and its hash, always
+ *   the pair). Nothing takes a newer version in, clears "unsaved" or lets a text go unless those
+ *   words were saved, are merged into what is shown, or the person pressed to drop them.
+ *
+ * The owner is the open editor, or, with no editor on the note, a save sent until the server answers
+ * (departed-note-save.ts, `leaveText`), or the hold that shows the text with its banner
+ * (useNoteGone.ts). An editor opened on the note again shows the text on its way, and its first key
+ * takes the text back. Every other version of an open note comes in through one function per hook,
+ * `takeIn` (useNoteContent.ts, useGlobalNotes.ts), whoever brought it: an event, a read, a 409,
+ * another view's save. It merges here.
+ */
+import { threeWayMerge, type MergeResult } from '@open-walnut/three-way-merge';
+import type { Editor } from '@tiptap/core';
+import { splitFrontmatter, withoutNoteId } from './frontmatter';
+
+/** A hash no version has. A save of text whose version is unknown names it: refused, so merged or kept beside, never written over a note. */
+export const UNREAD_HASH = 'unread';
+
+/**
+ * A text already sent whose answer is not known: `landed` is what the note holds if that save got
+ * through, `text` the words of this editor that are in it. Found in the note, it is no one else's change.
+ */
+export interface SentText { text: string; landed: string }
+
+/** The same words, whether or not the server has stamped the note's id on them. */
+export const sameText = (a: string, b: string | null | undefined): boolean => b != null && withoutNoteId(a) === withoutNoteId(b);
+
+/** `ours`, typed on `base`, merged with `theirs`; not ok when the two change the same lines, or nothing says what `ours` was typed on. */
+export function mergeOver(base: string | null, sent: readonly SentText[], ours: string, theirs: string): MergeResult {
+  if (sameText(ours, theirs)) return { ok: true, merged: theirs };
+  const from = sent.find((s) => sameText(s.landed, theirs))?.text ?? base;
+  if (from == null) return { ok: false, conflicts: 1, regions: [], overBudget: false, oursText: ours, theirsText: theirs };
+  // The first save of a note gives it its frontmatter: no change of anyone's.
+  const given = splitFrontmatter(from).frontmatter || splitFrontmatter(ours).frontmatter ? '' : splitFrontmatter(theirs).frontmatter;
+  return threeWayMerge(given + from, given + ours, theirs, { idFrom: 'theirs' });
+}
+
+/** Editors whose panel shows the note as raw text: puts the raw text not flushed yet into the editor. */
+const rawText = new WeakMap<Editor, () => void>();
+
+export function bindRawText(editor: Editor, flush: () => void): void { rawText.set(editor, flush); }
+
+/** Every read of an editor's text goes through this first (markdownKeepingSource), so the raw view's last keys are in it. */
+export function settleRawText(editor: Editor): void {
+  if (!editor.isDestroyed) rawText.get(editor)?.();
+}

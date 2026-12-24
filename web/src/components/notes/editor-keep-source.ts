@@ -14,6 +14,7 @@ import { createDocument, type Editor } from '@tiptap/core';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
+import { settleRawText } from './unsaved-words';
 
 /** The Markdown the editor would make of `body` with nobody touching it: the same
  *  parse setContent runs, then the serializer. */
@@ -63,6 +64,7 @@ export function untouchedMarkdown(ed: Editor, seed: string): string | null {
  * away (2026-11-07, a 153-line note).
  */
 export function markdownKeepingSource(ed: Editor, seed: string | null | undefined, body?: string): string {
+  if (body === undefined) settleRawText(ed);
   const current = body ?? (ed.storage.markdown.getMarkdown() as string);
   if (seed == null) return current;
   const untouched = untouchedMarkdown(ed, seed);

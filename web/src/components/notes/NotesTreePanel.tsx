@@ -196,6 +196,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: NoteTreeNode; folderNote?: NoteTreeNode } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const confirmingRenameRef = useRef(false);
   const [renameValue, setRenameValue] = useState('');
   // Drag-to-move (#5): the path being dragged + the current drop-target folder
   // ('' = vault root). Backend POST /api/notes-v2/move preserves id + backlinks.
@@ -644,10 +645,15 @@ export const NotesTreePanel = memo(function NotesTreePanel({
     const newName = renameValue.trim();
     const newPath = dir ? `${dir}/${newName}.md` : `${newName}.md`;
 
-    if (newPath !== oldName) {
-      await onRenameNote(oldName, newPath);
+    // Enter sent it, and a click elsewhere blurs the box while the move is out: one rename, not two.
+    if (confirmingRenameRef.current) return;
+    confirmingRenameRef.current = true;
+    try {
+      if (newPath !== oldName) await onRenameNote(oldName, newPath);
+      setRenaming(null);
+    } finally {
+      confirmingRenameRef.current = false;
     }
-    setRenaming(null);
   }, [renaming, renameValue, onRenameNote]);
 
   // `node` is the menu's own node, or a folder-note row's note ("Delete note").

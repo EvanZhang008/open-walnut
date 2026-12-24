@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/react';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { GlobalNotesPopup } from './GlobalNotesPopup';
 import { NotesEditor } from './NotesEditor';
+import { ReloadBanner } from './MarkdownEditorPanel';
 import type { UseGlobalNotesReturn } from '@/hooks/useGlobalNotes';
 import type { Task } from '@open-walnut/core';
 import { ICON_CLOSE, ICON_EXPAND, ICON_NEW_TAB, ICON_NOTE } from '@/components/common/Icons';
@@ -40,7 +41,7 @@ interface GlobalNotesSectionProps extends UseGlobalNotesReturn {
 }
 
 export function GlobalNotesSection(props: GlobalNotesSectionProps) {
-  const { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad, collapsed: collapsedProp, toggleCollapse, popupOpen, openPopup, closePopup, tasks, focusedTaskId, fill, title, onClose } = props;
+  const { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad, collapsed: collapsedProp, toggleCollapse, popupOpen, openPopup, closePopup, pendingExternal, applyExternalChange, tasks, focusedTaskId, fill, title, onClose } = props;
   // Fill mode can't honor the persisted collapse flag: this IS the visible section,
   // so a stale `collapsed` from the drawer era would render an empty Notes tab.
   const collapsed = fill ? false : collapsedProp;
@@ -128,6 +129,7 @@ export function GlobalNotesSection(props: GlobalNotesSectionProps) {
             </button>
           )}
         </div>
+        {!collapsed && !popupOpen && pendingExternal && <ReloadBanner pending={pendingExternal} onApply={applyExternalChange} />}
         {/* While the full screen sheet edits the note, this editor takes no typing: beside a page
             other than Home the side bar stays on screen next to the sheet, and two editors typing
             into one note lose words (ScratchpadHost.tsx). */}
@@ -179,6 +181,8 @@ export function GlobalNotesSection(props: GlobalNotesSectionProps) {
           onDirty={onEditorUpdate}
           saving={saving}
           onClose={closePopup}
+          pendingExternal={pendingExternal}
+          onApplyExternal={applyExternalChange}
           tasks={tasks}
           focusedTaskId={focusedTaskId}
         />

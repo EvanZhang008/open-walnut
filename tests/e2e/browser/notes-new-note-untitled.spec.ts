@@ -171,3 +171,32 @@ test('a name given in the tree ends the following: a later title edit keeps it',
   expect(await readNote(request, `${chosen}.md`)).toContain('Something else')
   expect(await readNote(request, `Something else ${STAMP}.md`)).toBeNull()
 })
+
+test('renamed in the tree right after typing, and typed on while the move is out: every word is at the new name', async ({ page, request }) => {
+  await openNotes(page)
+  const untitled = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
+  await expect(editor(page)).toBeFocused()
+  const chosen = `Moved ${STAMP}`
+  made.add(`${chosen}.md`)
+  // The move waits, as in a slow moment of the server.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/notes-v2/move', async (route) => { await gate; await route.fallback() })
+  await treeRow(page, untitled).click({ button: 'right' })
+  await page.locator('.notes-context-menu').getByRole('button', { name: 'Rename', exact: true }).click()
+  // Typed under the open rename box: unsaved when Enter sends the move.
+  await editor(page).evaluate((el) => (el as HTMLElement & { editor: { commands: { insertContent: (t: string) => void } } }).editor.commands.insertContent('Before the move'))
+  const input = page.locator('.notes-tree-inline-input')
+  await input.fill(chosen)
+  const moving = page.waitForRequest('**/api/notes-v2/move')
+  await input.press('Enter')
+  await moving
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' and during it', { delay: 15 })
+  release()
+  await expect(treeRow(page, `${chosen}.md`)).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => readNote(request, `${chosen}.md`), { timeout: 15_000 }).toContain('Before the move and during it')
+  await expect(editor(page)).toContainText('Before the move and during it')
+  expect(await readNote(request, untitled), 'nothing made the old file again').toBeNull()
+})

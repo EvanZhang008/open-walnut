@@ -63,10 +63,31 @@ describe('the last save of a text is kept until the server has it', () => {
 
   it('a kept one uses keepSaving, or a save built on it', () => {
     for (const [f, how] of Object.entries(KNOWN)) {
-      if (how === 'kept') expect(files.find((x) => x.f === f)!.src, f).toMatch(/\b(?:keepSaving|saveDepartedNote|flushRawNote)\(/);
+      if (how === 'kept') expect(files.find((x) => x.f === f)!.src, f).toMatch(/\b(?:keepSaving|saveLeftText|flushRawNote)\(/);
     }
     expect(files.find((x) => x.f === 'components/notes/raw-note-flush.ts')!.src).toMatch(/keepSaving\(/);
     expect(files.find((x) => x.f === 'components/notes/departed-note-save.ts')!.src).toMatch(/keepSaving\(/);
+  });
+
+  // The rule of components/notes/unsaved-words.ts: another version of an open note comes in through
+  // `takeIn` alone, which merges unsaved words into it. A new line that takes a version's hash is a
+  // new way to lose them: send it through takeIn, or list it here with why nothing is unsaved then.
+  it('an open note takes a newer version in one place', () => {
+    const takes = (f: string) => [...files.find((x) => x.f === f)!.src.matchAll(/\bcontentHashRef\.current = ([^;]+);/g)].map((m) => m[1]).sort();
+    expect(takes('hooks/useNoteContent.ts')).toEqual([
+      'contentHash', // the load of a note just opened
+      'draft.hash ?? UNREAD_HASH', // held text shown, with its own version
+      'left.hash', // text on its way shown, with its own version
+      'null', 'null', // another note opens; a note that is not there
+      'r.contentHash', // the save before a delete
+      'saved.contentHash', // this editor's own save
+      'theirs.contentHash', // takeIn
+    ]);
+    expect(takes('hooks/useGlobalNotes.ts')).toEqual([
+      'newHash', // this editor's own save
+      't.hash', // text held or on its way shown, with its own version
+      'theirs.contentHash', // takeIn
+    ]);
   });
 
   it('a kept one swallows no failure of a save', () => {

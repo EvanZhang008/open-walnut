@@ -1,13 +1,14 @@
 /**
  * A three-way merge shown in the open editor at once, without rebuilding it: the caret, the
  * selection and the undo history stay, and the next save carries the other writer's change.
- * One helper for both note editors that merge after a conflict: a plain note
- * (hooks/useNoteContent.ts mergeAfterConflict) and a locked one (useLockedNoteEditor.ts).
+ * A locked note merges with mergeIntoEditor (useLockedNoteEditor.ts); a plain one shows what its
+ * takeIn made (hooks/useNoteContent.ts, useGlobalNotes.ts).
  */
 import type { Editor } from '@tiptap/core';
-import { threeWayMerge, type MergeResult } from '@open-walnut/three-way-merge';
+import type { MergeResult } from '@open-walnut/three-way-merge';
 import { splitFrontmatter } from './frontmatter';
 import { loadsAs } from './editor-keep-source';
+import { mergeOver } from './unsaved-words';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 
@@ -31,7 +32,7 @@ export type EditorMerge =
  * and show the merge in `editor` when it is open. Not ok when the two change the same lines.
  */
 export function mergeIntoEditor(editor: Editor | null, base: string, ours: string, theirs: string): EditorMerge {
-  const merge = threeWayMerge(base, ours, theirs, { idFrom: 'theirs' });
+  const merge = mergeOver(base, [], ours, theirs);
   if (!merge.ok) return merge;
   const { frontmatter, body } = splitFrontmatter(merge.merged);
   if (editor && !editor.isDestroyed) showInEditor(editor, body);

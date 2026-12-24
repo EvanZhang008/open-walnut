@@ -30,6 +30,7 @@ import { usePhoneNoteLayer, replaceUrlKeepingState } from '@/components/notes/us
 import { lastPopIsPhoneOverlayLanding } from '@/hooks/usePhoneOverlayHistory';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
 import { hasHeldText } from '@/hooks/useNoteGone';
+import { moveUnsavedText } from '@/components/notes/departed-note-save';
 import { primaryDoc, requestPageFind } from '@/utils/find-doc';
 import { useAlert } from '@/hooks/useConfirm';
 import { LockedNotePanel } from '@/components/notes/LockedNotePanel';
@@ -462,7 +463,7 @@ export function NotesPage() {
     pendingExternal,
     applyExternalChange,
     dismissExternalChange,
-    markMovedAway,
+    beforeDelete,
     renameOpenNote,
     remountKey,
     ownSave,
@@ -1033,15 +1034,14 @@ export function NotesPage() {
   const handleDeleteNote = useCallback(
     async (notePath: string) => {
       forgetAutoName(notePath);
-      // Cancel any pending debounced save targeting the doomed note: an in-flight PUT after
-      // the rm would re-create it (the resurrection bug markMovedAway kills for the move path).
-      if (notePath === activeNotePath) await markMovedAway(notePath);
-      await removeNote(notePath);
+      // No save of the open note may come after the rm and re-create it; a delete that failed undoes that.
+      const undo = notePath === activeNotePath ? await beforeDelete(notePath) : null;
+      try { await removeNote(notePath); } catch (err) { undo?.(); throw err; }
       dropUnsavedEdits((p) => p === notePath);
       choseTabs();
       dropTabs((t) => t.path === notePath);
     },
-    [removeNote, activeNotePath, markMovedAway, dropTabs],
+    [removeNote, activeNotePath, beforeDelete, dropTabs],
   );
 
   // Deleted attachment open in a preview tab → same tab-drop rule as notes.
@@ -1058,15 +1058,14 @@ export function NotesPage() {
   const handleDeleteFolder = useCallback(
     async (folderPath: string) => {
       const prefix = folderPath.replace(/\/+$/, '') + '/';
-      // Kill any pending save for an active note inside the doomed folder: an in-flight PUT
-      // after the rm would re-create the note AND its parents.
-      if (activeNotePath && activeNotePath.startsWith(prefix)) await markMovedAway(activeNotePath);
-      await removeFolder(folderPath);
+      // As for one note: a save after the rm would re-create the note AND its parents.
+      const undo = activeNotePath?.startsWith(prefix) ? await beforeDelete(activeNotePath) : null;
+      try { await removeFolder(folderPath); } catch (err) { undo?.(); throw err; }
       dropUnsavedEdits((p) => p.startsWith(prefix));
       choseTabs();
       dropTabs((t) => t.path.startsWith(prefix));
     },
-    [removeFolder, activeNotePath, markMovedAway, dropTabs],
+    [removeFolder, activeNotePath, beforeDelete, dropTabs],
   );
 
   // Renamed/moved from the tree: a name the user gave (or a place they chose) ends
@@ -1074,19 +1073,18 @@ export function NotesPage() {
   const handleRenameNote = useCallback(
     async (from: string, to: string) => {
       forgetAutoName(from);
-      // If the note being moved is the one open in the editor, flush its pending
-      // edits to the OLD path AND mark it moved-away FIRST. Otherwise the
-      // post-rename path change (or a tiptap re-emit) fires a stale
-      // `saveNoteContent(oldPath)` that re-creates the just-renamed file at its
-      // old location → the drag-to-move duplication bug (one note became 3
-      // divergent copies). See useNoteContent.markMovedAway.
-      if (from === activeNotePath) {
-        await markMovedAway(from);
+      // The note open in the editor moves in place, as an auto-named one does: what is typed, before the
+      // move or during it, stays in the editor and is saved at the new path, never at the old one
+      // (which made the file again there: one note became 3 divergent copies).
+      if (from === activeNotePath && protection !== 'locked') {
+        const moved = await renameOpenNote(from, to, () => moveNote(from, to), (at) => retargetTab(from, at), true);
+        if (moved === 'moved') { void refreshTree(); return; }
       }
       await renameNote(from, to);
+      moveUnsavedText(from, to);
       retargetTab(from, to);
     },
-    [renameNote, activeNotePath, markMovedAway, retargetTab],
+    [renameNote, activeNotePath, protection, renameOpenNote, refreshTree, retargetTab],
   );
 
   // Rendered into the tab strip's trailing slot (both the with-tabs and the

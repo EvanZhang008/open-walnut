@@ -22,12 +22,15 @@ export function endRun(list: readonly ChatMessage[], text: string): number {
 }
 
 /**
- * Whether the server's list ends (as far as the person's own words go) with this send. `before`:
- * how many times in a row the same text was already there, so a second "yes" is not taken for the first.
+ * Whether the server's list has this send: the last of the person's own rows with its text, whatever
+ * they sent after it (a server that says nothing of `chat:accepted` lets the next message go first).
+ * `before`: how many times in a row the same text was already there, so a second "yes" is not taken
+ * for the first.
  */
 export function holdsSend(server: readonly ChatMessage[], text: string, sentAt: number, before: number): boolean {
-  const last = server.filter(personsOwn).at(-1);
-  return endRun(server, text) > before && Date.parse(last?.timestamp ?? '') >= sentAt - CLOCK_SLACK_MS;
+  const own = server.filter(personsOwn);
+  const upTo = own.slice(0, own.map((m) => m.content).lastIndexOf(text) + 1);
+  return endRun(upTo, text) > before && Date.parse(upTo.at(-1)?.timestamp ?? '') >= sentAt - CLOCK_SLACK_MS;
 }
 
 /** The server's list, then the bubbles of `shown` it does not have: on their way, queued, or failed with a Retry. */

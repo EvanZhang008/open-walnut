@@ -28,7 +28,7 @@ export function TaskFieldEditor({
 }) {
   const navigate = useNavigate();
   const doSave = useCallback((body: string) => save(taskId, body), [save, taskId]);
-  const { content, saveStatus, onEditorUpdate } = useFieldContent(
+  const { content, saveStatus, onEditorUpdate, pendingExternal, applyExternalChange } = useFieldContent(
     `${taskId}:${field}`,
     value,
     doSave,
@@ -40,6 +40,8 @@ export function TaskFieldEditor({
       onEditorUpdate={onEditorUpdate}
       saveStatus={saveStatus}
       docId={`${taskId}:${field}`}
+      pendingExternal={pendingExternal}
+      onApplyExternal={applyExternalChange}
       placeholder={placeholder}
       enableWikiLinks
       enableBlockTools

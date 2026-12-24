@@ -87,9 +87,9 @@ const HELD: Record<string, Held> = {
   'components/common/FileMarkdownEditor.tsx: FileMarkdownEditor': { reads: ['entityRefsToMarkdownLinks', 'markdownKeepingSource', 'untouchedMarkdown'], ...NOTE_EDITOR },
   'components/notes/NotesEditor.tsx: NotesEditor': { reads: ['entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'loadsAs'], ...NOTE_EDITOR },
   'components/notes/useLockedNoteEditor.ts: useLockedNoteEditor': { reads: ['markdownKeepingSource', 'markdownKeepingSource', 'mergeIntoEditor', 'showInEditor'], ...NOTE_EDITOR },
-  'hooks/useFieldContent.ts: useFieldContent': { reads: ['markdownKeepingSource', 'markdownKeepingSource'], ...NOTE_EDITOR },
-  'hooks/useGlobalNotes.ts: useGlobalNotes': { reads: ['markdownKeepingSource', 'markdownKeepingSource', 'markdownKeepingSource'], ...NOTE_EDITOR },
-  'hooks/useNoteContent.ts: useNoteContent': { reads: ['markdownKeepingSource', 'mergeIntoEditor'], ...NOTE_EDITOR },
+  'hooks/useFieldContent.ts: useFieldContent': { reads: ['markdownKeepingSource', 'showInEditor'], ...NOTE_EDITOR },
+  'hooks/useGlobalNotes.ts: useGlobalNotes': { reads: ['markdownKeepingSource', 'showInEditor'], ...NOTE_EDITOR },
+  'hooks/useNoteContent.ts: useNoteContent': { reads: ['markdownKeepingSource', 'showInEditor'], ...NOTE_EDITOR },
   'components/org/useBriefFileOpener.tsx: useBriefFileOpener': {
     reads: ['renderBlock'],
     why: 'a click on a path in the Brief: the letter is rendered again to find the block that holds the path',

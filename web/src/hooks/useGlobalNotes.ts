@@ -7,8 +7,11 @@ import {
 } from '@/stores/file-save-signal';
 import { log } from '@/utils/log';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { saveDepartedNote } from '@/components/notes/departed-note-save';
-import { holdDepartedText } from '@/hooks/useNoteGone';
+import { leftText, saveDepartedNote, saveLeftText, takeBack, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
+import { mergeOver, sameText, UNREAD_HASH, type SentText } from '@/components/notes/unsaved-words';
+import { dropHeld, heldDraft, holdDepartedText, setHeld } from '@/hooks/useNoteGone';
+import type { PendingExternalChange } from '@/hooks/useNoteContent';
+import { showInEditor } from '@/components/notes/editor-merge';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
@@ -33,10 +36,19 @@ export interface UseGlobalNotesReturn {
   popupOpen: boolean;
   openPopup: () => void;
   closePopup: () => void;
+  /** Typed text the note did not take, or where it went: the banner over the editor (ReloadBanner). */
+  pendingExternal: PendingExternalChange | null;
+  /** The banner's button: save the held text now. */
+  applyExternalChange: () => void;
 }
 
 const COLLAPSE_KEY = 'open-walnut-global-notes-collapsed';
 const DEBOUNCE_MS = 500;
+/** The scratchpad's note, and the doc key its full screen and pop-out editors carry. */
+const NOTE_PATH = 'global-notes.md';
+const DOC_ID = 'notes/global';
+/** Merges after 409s in a row before the text is held instead. */
+const MAX_MERGES = 3;
 
 export function useGlobalNotes(): UseGlobalNotesReturn {
   const [content, setContent] = useState('');
@@ -44,6 +56,8 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
    *  save): what a save keeps on every line the user did not edit. */
   const diskBodyRef = useRef(content);
   diskBodyRef.current = content;
+  /** The editor's body as it is saved. */
+  const bodyOf = (ed: Editor) => markdownKeepingSource(ed, diskBodyRef.current);
   /** The body contentHashRef names (`content` also shows text still on its way): a merge's base. */
   const landedBodyRef = useRef<string | null>(null);
   const savingRef = useRef(false);
@@ -88,6 +102,112 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
    */
   const frontmatterRef = useRef('');
 
+  // ── Text the note did not take ──
+  // Another writer changed the same lines (409), or a save was refused or never answered: the text is
+  // held (useNoteGone.ts, so a reload keeps it and the Notes page shows it too) and stays in the editor
+  // with its banner. Nothing is sent, and nothing from elsewhere is shown over it, until he asks.
+  const [pendingExternal, setPendingExternal] = useState<PendingExternalChange | null>(null);
+  const pendingRef = useRef<PendingExternalChange | null>(null);
+  const showPending = useLeanCallback((next: PendingExternalChange | null) => { pendingRef.current = next; setPendingExternal(next); }, []);
+  /** The held text is what this editor shows. */
+  const holding = () => pendingRef.current?.kind === 'deleted' && heldDraft(NOTE_PATH) !== undefined;
+  /** Show `text`, unsaved elsewhere than in this editor, with the version it was typed on. */
+  const showWithBase = (t: { text: string; base: string | null; hash: string | null }) => {
+    const { frontmatter, body } = splitFrontmatter(t.text);
+    frontmatterRef.current = frontmatter;
+    landedBodyRef.current = t.base == null ? null : splitFrontmatter(t.base).body;
+    contentHashRef.current = t.hash;
+    dirty.current = false;
+    setContent(body);
+  };
+  const showHeld = useLeanCallback(() => {
+    const held = heldDraft(NOTE_PATH);
+    if (!held) return;
+    showWithBase({ text: held.md, base: held.base, hash: held.hash ?? UNREAD_HASH });
+    showPending({ kind: 'deleted', path: DOC_ID, stillThere: held.stillThere });
+  }, []);
+  const refreshHeld = (md: string) => { setHeld(NOTE_PATH, { ...heldDraft(NOTE_PATH)!, md: joinFrontmatter(frontmatterRef.current, md) }); };
+
+  // ── Who owns the unsaved words (the rule: components/notes/unsaved-words.ts) ──
+  /** Counts the editors opened on this note: an answer for an earlier one changes nothing of this one. */
+  const visitRef = useRef(0);
+  /** Texts sent and not answered: one of them found in the note is no one else's change. */
+  const sentRef = useRef<SentText[]>([]);
+  /** The save that is out. */
+  const outRef = useRef<OutSave | null>(null);
+  /** Counts the saves that landed: a read that went out before one is not the note any more. */
+  const landedRef = useRef(0);
+  /** The text shown is one a closed editor left, still on its way: the first edit takes it back. */
+  const leftRef = useRef<LeftText | null>(null);
+  const full = (body: string) => joinFrontmatter(frontmatterRef.current, body);
+  const landedText = () => (landedBodyRef.current == null ? null : full(landedBodyRef.current));
+  const showLeft = useLeanCallback((t: LeftText) => {
+    leftRef.current = t;
+    void t.done.then(({ beside }) => {
+      if (leftRef.current !== t) return; // taken back, or in the note already
+      leftRef.current = null;
+      if (heldDraft(NOTE_PATH)) {
+        showHeld();
+        sentRef.current = t.sent;
+        setSaveError('Your last text was not saved. Open this note in Notes to save it.');
+        return;
+      }
+      if (beside) showPending({ kind: 'kept', path: DOC_ID, message: beside });
+      reloadContent();
+    });
+  }, []);
+  /** The editor goes with `md` unsaved: it is sent until the server answers, after the save still out, if any. */
+  const saveUnsavedWords = useLeanCallback((md: string) => {
+    const t = saveLeftText(NOTE_PATH, { text: full(md), base: landedText(), hash: contentHashRef.current }, sentRef.current, outRef.current);
+    visitRef.current++;
+    sentRef.current = [];
+    dirty.current = false;
+    setContent(md); // opened again before it lands, the note shows this text
+    showLeft(t);
+  }, []);
+
+  /**
+   * The one way another version of the note comes in: with nothing unsaved it is shown, unsaved words
+   * are merged into it, and when the two change the same lines nothing changes here (false).
+   */
+  const takeIn = useLeanCallback((theirs: { content: string; contentHash: string }): boolean => {
+    const held = holding();
+    const unsaved = dirty.current || held;
+    const left = leftRef.current;
+    if (!unsaved && left && !left.sent.some((s) => sameText(s.landed, theirs.content))) return false; // it meets this version there
+    if (!unsaved && heldDraft(NOTE_PATH)) { showHeld(); return false; } // held by another view of the note
+    const ed = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
+    let text = theirs.content;
+    if (unsaved) {
+      const ours = dirty.current && ed ? full(bodyOf(ed)) : heldDraft(NOTE_PATH)?.md;
+      const merge = ours == null ? null : mergeOver(landedText(), sentRef.current, ours, theirs.content);
+      if (!merge?.ok) return false;
+      text = merge.merged;
+    }
+    const shown = splitFrontmatter(text);
+    frontmatterRef.current = shown.frontmatter;
+    landedBodyRef.current = splitFrontmatter(theirs.content).body;
+    contentHashRef.current = theirs.contentHash;
+    sentRef.current = [];
+    leftRef.current = null;
+    deferredWsHashRef.current = null; // we now hold the latest: nothing deferred
+    dirty.current = text !== theirs.content;
+    // In the editor at once: its own content sync skips one change after an edit of the person's, and
+    // the text it then kept was saved over this version.
+    if (ed) showInEditor(ed, shown.body);
+    setContent(shown.body);
+    if (held) dropHeld(NOTE_PATH);
+    if (pendingRef.current?.kind === 'deleted') showPending(null); // merged, or saved or let go on the Notes page
+    setLoadError(null);
+    setLoaded(true);
+    if (dirty.current) {
+      editSeqRef.current++;
+      if (ed) scheduleSaveRef.current();
+      else { dirty.current = false; showLeft(saveLeftText(NOTE_PATH, { text, base: theirs.content, hash: theirs.contentHash }, [])); }
+    }
+    return true;
+  }, []);
+
   // Load on mount with cancellation guard. A failed read is tried again (2s, 4s, 8s, 16s, then on
   // Retry) and the editor stays closed until one lands: an empty editor that took typing saved
   // those words alone over the note.
@@ -97,6 +217,13 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const retryLoad = useCallback(() => setLoadAttempt((n) => n + 1), []);
   useEffect(() => {
     if (loaded) return;
+    // Words of this note not in it yet, left by a closed editor or held: shown, not the older note.
+    const left = leftText(NOTE_PATH);
+    if (left || heldDraft(NOTE_PATH)) {
+      if (left) { showWithBase(left); showLeft(left); } else showHeld();
+      setLoaded(true);
+      return;
+    }
     let mounted = true;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let tries = 0;
@@ -105,12 +232,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         .then(({ content: c, contentHash }) => {
           if (!mounted) return;
           // A reload or another view's save landed first: it is newer than this read.
-          if (contentHashRef.current !== null) { setLoadError(null); setLoaded(true); return; }
-          const { frontmatter, body } = splitFrontmatter(c);
-          frontmatterRef.current = frontmatter;
-          setContent(body);
-          contentHashRef.current = contentHash;
-          landedBodyRef.current = body;
+          if (contentHashRef.current === null) takeIn({ content: c, contentHash });
           setLoadError(null);
           setLoaded(true);
         })
@@ -126,18 +248,14 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   }, [loadAttempt]);
 
   // ── Reload helper (used by WS handler and 409 recovery) ──
-  const reloadContent = useCallback(() => {
+  const reloadContent = useLeanCallback(() => {
+    const landed = landedRef.current;
     fetchGlobalNotes()
-      .then(({ content: c, contentHash }) => {
-        contentHashRef.current = contentHash;
-        deferredWsHashRef.current = null; // we now hold the latest — nothing deferred
-        dirty.current = false;
-        const { frontmatter, body } = splitFrontmatter(c);
-        frontmatterRef.current = frontmatter;
-        landedBodyRef.current = body;
-        setContent(body);
-        setLoadError(null);
-        setLoaded(true);
+      .then((r) => {
+        if (landedRef.current !== landed) { reloadContent(); return; } // read before our own save landed
+        // A save is out: it meets this version (409), or this is that save. Judged once it answers.
+        if (inFlightRef.current) { deferredWsHashRef.current = r.contentHash; return; }
+        takeIn(r);
       })
       .catch(() => {});
   }, []);
@@ -187,20 +305,14 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
       if (sig.contentHash === contentHashRef.current) return; // already these bytes
       deferredWsHashRef.current = null; // this signal supersedes the parked echo
       if (dirty.current || inFlightRef.current) {
-        // Unsaved typing here: leave it alone. Our next save either wins or 409s
-        // into a reload — the same convergence this panel has always used.
+        // Unsaved typing here: its save meets this version (409) and merges.
         log.info('notes', 'Global notes changed in another view while dirty — deferring');
         deferredWsHashRef.current = sig.contentHash;
         return;
       }
       if (sig.content == null) { reloadContent(); return; }
       log.info('notes', 'Adopting global notes saved in another view');
-      contentHashRef.current = sig.contentHash;
-      dirty.current = false;
-      const { frontmatter, body } = splitFrontmatter(sig.content);
-      frontmatterRef.current = frontmatter;
-      landedBodyRef.current = body;
-      setContent(body);
+      takeIn({ content: sig.content, contentHash: sig.contentHash });
     });
   }, [reloadContent]);
 
@@ -234,92 +346,96 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const scheduleSaveRef = useRef<(delayMs?: number) => void>(() => {});
   const lastSaveFailedRef = useRef(false);
 
-  /** What an editor held when it closed during a save: sent once that save settles. */
-  const leftMdRef = useRef<string | null>(null);
-  const editorGone = () => !editorRef.current || editorRef.current.isDestroyed;
-  /** Save text whose editor is gone until the server answers, so a restart loses nothing. */
-  const saveLeftText = useLeanCallback((md: string) => {
-    const full = (body: string) => joinFrontmatter(frontmatterRef.current, body);
-    const base = landedBodyRef.current;
-    const left = { text: full(md), base: base == null ? null : full(base), hash: contentHashRef.current };
-    saveDepartedNote('global-notes.md', left).catch((e) => {
-      log.warn('notes', 'Saving the text left behind failed', { error: e instanceof Error ? e.message : String(e) });
-      // Shown, with its banner, when the note is opened on the Notes page.
-      holdDepartedText('global-notes.md', { md: left.text, base: left.base, hash: left.hash, stillThere: e?.status !== 410 });
-      setSaveError('Your last text was not saved. Open this note in Notes to save it.');
-    });
+  /**
+   * Another writer changed the note since our base (409): it is taken in, and the next save writes the
+   * merge. The same lines changed: the text is held. Throws when the note cannot be read.
+   */
+  const mergeTriesRef = useRef(0);
+  const mergeOrHold = useLeanCallback(async (visit: number) => {
+    const theirs = await fetchGlobalNotes();
+    if (visitRef.current !== visit) return; // closed meanwhile: its text went on without this editor
+    if (++mergeTriesRef.current <= MAX_MERGES && takeIn(theirs)) { lastSaveFailedRef.current = false; return; }
+    mergeTriesRef.current = 0;
+    holdDepartedText(NOTE_PATH, { md: full(bodyOf(editorRef.current!)), base: landedText(), hash: contentHashRef.current, stillThere: true });
+    showHeld();
   }, []);
 
   const performSave = useCallback((md: string) => {
     if (inFlightRef.current) return; // in-flight settle path reschedules if newer edits arrived
+    if (holding()) {
+      refreshHeld(md);
+      dirty.current = false;
+      savingRef.current = false;
+      setSaving(false);
+      setContent(md);
+      return;
+    }
     inFlightRef.current = true;
     savingRef.current = true;
     setSaving(true);
     beginDocSave(GLOBAL_NOTES_DOC_KEY);
     const seqAtSerialize = editSeqRef.current;
-    const hash = contentHashRef.current ?? undefined;
+    const visit = visitRef.current;
+    /** False once this editor closed: its words went on without it (saveUnsavedWords), this save's answer too. */
+    const here = () => visitRef.current === visit;
+    const text = full(md);
+    if (sentRef.current.at(-1)?.landed !== text) sentRef.current.push({ text, landed: text });
     // saveGlobalNotes announces the write on the shared doc-saved signal, so the
     // /notes editor (or a Files-panel view) holding this same file converges
     // without waiting for the server's echo.
-    saveGlobalNotes(joinFrontmatter(frontmatterRef.current, md), hash, surfaceIdRef.current)
+    const result = saveGlobalNotes(text, contentHashRef.current ?? undefined, surfaceIdRef.current);
+    const out = { md: text, result };
+    outRef.current = out;
+    result
       .then(({ contentHash: newHash }) => {
+        if (!here()) return;
+        landedRef.current++;
         contentHashRef.current = newHash;
         landedBodyRef.current = md;
+        sentRef.current = [];
         lastSaveFailedRef.current = false;
+        mergeTriesRef.current = 0;
         // Only mark clean if no keystrokes landed while the PUT was in flight —
         // those aren't in `md` and still need their own save (rescheduled below).
         if (editSeqRef.current === seqAtSerialize) dirty.current = false;
+        // Keep content state in sync — needed when editor remounts
+        // (collapse/expand, popup). The external sync useEffect will
+        // short-circuit because editor already has this content.
+        setContent(md);
         // Settle any WS event deferred during the save: if it was just our own
         // echo the hashes now match (no-op); a different hash means a real
-        // external write landed meanwhile — reload it (unless we're dirty again,
-        // in which case the next save either wins or 409s into a reload).
+        // external write landed meanwhile — read it (unless we're dirty again,
+        // in which case the next save meets it).
         if (!dirty.current && deferredWsHashRef.current) {
           const deferred = deferredWsHashRef.current;
           deferredWsHashRef.current = null;
           if (deferred !== newHash && !wasSavedHere(GLOBAL_NOTES_DOC_KEY, deferred)) {
             log.info('notes', 'Global notes updated externally (deferred), reloading', { contentHash: deferred });
             reloadContent();
-            return;
           }
         }
-        // Keep content state in sync — needed when editor remounts
-        // (collapse/expand, popup). The external sync useEffect will
-        // short-circuit because editor already has this content.
-        setContent(md);
       })
-      .catch((err) => {
-        if (editorGone()) return; // the text left behind is sent again below
-        // 409 Conflict — agent/external writes take priority over unsaved user
-        // edits; the un-flushed typing since the last successful save is lost.
-        // (The home panel has no conflict banner — unlike useNoteContent's
-        // surfaced affordance — so this hook converges silently on disk truth.)
+      .catch(async (err) => {
+        if (!here()) return;
         if (err?.status === 409) {
-          log.info('notes', 'Global notes save conflict, reloading');
-          reloadContent();
-          return;
+          try { await mergeOrHold(visit); return; } catch { /* the note could not be read: this save is tried again */ }
+          if (!here()) return;
         }
         lastSaveFailedRef.current = true;
         setSaveError(err instanceof Error ? err.message : 'Save failed');
       })
       .finally(() => {
         inFlightRef.current = false;
+        if (outRef.current === out) outRef.current = null;
         savingRef.current = false;
         setSaving(false);
         endDocSave(GLOBAL_NOTES_DOC_KEY);
-        if (dirty.current && editorGone()) {
-          // The editor closed while this save was out: nothing else holds its text.
-          dirty.current = false;
-          saveLeftText(leftMdRef.current ?? md);
-          leftMdRef.current = null;
-          return;
-        }
-        leftMdRef.current = null; // an editor opened since shows that text and saves it with its own
         // Keystrokes (or a failed save) left us dirty — schedule the next
         // attempt. Back off to 5s after a failure so a persistent 5xx doesn't
         // become a 2-req/s retry storm.
         if (dirty.current) scheduleSaveRef.current(lastSaveFailedRef.current ? 5000 : DEBOUNCE_MS);
       });
-  }, [reloadContent]);
+  }, []);
 
   const scheduleSave = useCallback((delayMs: number = DEBOUNCE_MS) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -340,7 +456,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         return;
       }
       try {
-        performSave(markdownKeepingSource(ed, diskBodyRef.current));
+        performSave(bodyOf(ed));
       } catch {
         savingRef.current = false;
         setSaving(false);
@@ -363,10 +479,10 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         if (!dirty.current) return;
         if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
         try {
-          const md = markdownKeepingSource(editor, diskBodyRef.current);
-          if (inFlightRef.current) leftMdRef.current = md;
-          performSave(md);
-          setContent(md); // opened again before the save lands, it shows this text
+          const md = bodyOf(editor);
+          savingRef.current = false;
+          setSaving(false);
+          if (holding()) { refreshHeld(md); dirty.current = false; setContent(md); } else saveUnsavedWords(md);
         } catch {
           // State already torn down — nothing recoverable; reset so the panel
           // keeps accepting external updates.
@@ -383,6 +499,14 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     // content was the same), then swallowed the user's NEXT edit: not dirty, not saved, and
     // the next focus reload wrote over it (2026-11-07, review of the side bar).
 
+    // The first edit of a text a closed editor left: it is this editor's again, and that save stops.
+    const left = leftRef.current;
+    if (left) {
+      leftRef.current = null;
+      takeBack(left);
+      sentRef.current = left.sent;
+    }
+
     editSeqRef.current++;
     dirty.current = true;
     if (saveError) setSaveError(null);
@@ -390,21 +514,19 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   }, [saveError, scheduleSave, performSave]);
 
   // Cleanup timer on unmount — only flush if content was actually modified.
-  // The component is gone: a save still in flight sends the newest text once it
-  // settles (performSave), else it goes now, until the server answers.
+  // The component is gone: what it holds unsaved goes on until the server answers.
   useEffect(() => {
     return () => {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        const ed = editorRef.current;
-        if (dirty.current && ed && !ed.isDestroyed) {
-          try {
-            const md = markdownKeepingSource(ed, diskBodyRef.current);
-            if (inFlightRef.current) leftMdRef.current = md;
-            else saveLeftText(md);
-          } catch { /* editor already gone */ }
-        }
+      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+      const ed = editorRef.current;
+      if (dirty.current && ed && !ed.isDestroyed) {
+        try {
+          const md = bodyOf(ed);
+          if (holding()) refreshHeld(md); else saveUnsavedWords(md);
+          dirty.current = false;
+        } catch { /* editor already gone */ }
       }
+      leftRef.current = null;
     };
   }, []);
 
@@ -416,8 +538,40 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     });
   }, []);
 
+  /** "Try again": saved, merged, or kept beside the note under a name the banner then says. */
+  const applyingRef = useRef(false);
+  const applyExternalChange = useLeanCallback(async () => {
+    if (applyingRef.current) return;
+    if (!holding()) { showPending(null); reloadContent(); return; }
+    applyingRef.current = true;
+    const ed = editorRef.current;
+    if (dirty.current && ed && !ed.isDestroyed) performSave(bodyOf(ed));
+    const { md, base, hash } = heldDraft(NOTE_PATH)!;
+    try {
+      let beside: string | null = null;
+      try {
+        // No hash (text of a raw view): one no version has, so it can only merge or go beside, never over.
+        beside = await saveDepartedNote(NOTE_PATH, { text: md, base, hash: hash ?? UNREAD_HASH });
+      } catch (e) {
+        if ((e as { status?: number } | null)?.status !== 410) throw e;
+        // The file is gone: made again, unless someone does it first.
+        await saveGlobalNotes(md, (await fetchGlobalNotes()).contentHash);
+      }
+      if (dirty.current || heldDraft(NOTE_PATH)?.md !== md) return; // typed on meanwhile: that text is still held
+      dropHeld(NOTE_PATH);
+      showPending(beside ? { kind: 'kept', path: DOC_ID, message: beside } : null);
+      reloadContent();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      log.warn('notes', 'Could not save the held text of the global notes', { error: why });
+      showPending({ kind: 'deleted', path: DOC_ID, stillThere: heldDraft(NOTE_PATH)?.stillThere, message: why });
+    } finally {
+      applyingRef.current = false;
+    }
+  }, [performSave, reloadContent]);
+
   const openPopup = useCallback(() => setPopupOpen(true), []);
   const closePopup = useCallback(() => setPopupOpen(false), []);
 
-  return { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad, collapsed, toggleCollapse, popupOpen, openPopup, closePopup };
+  return { content, onEditorUpdate, saving, saveError, loaded, loadError, retryLoad, collapsed, toggleCollapse, popupOpen, openPopup, closePopup, pendingExternal, applyExternalChange };
 }

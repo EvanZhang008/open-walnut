@@ -3,6 +3,11 @@ import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
 import { keepSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
+import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
+import type { PendingExternalChange } from '@/hooks/useNoteContent';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { showInEditor } from '@/components/notes/editor-merge';
+import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { log } from '@/utils/log';
 
 /** The field's saves share one key: a newer text takes the place of an older one still being tried. */
@@ -22,8 +27,13 @@ const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
  * Files panel — is not safe as last-write-wins, because the loser of the race is
  * a change this editor never showed. When the caller supplies the hash of the
  * bytes it loaded, it rides every write; the server answers 409 on a mismatch and
- * `opts.onConflict` is called so the page can re-read. Without it the old
- * last-write-wins behaviour is unchanged (a task description has one writer).
+ * `opts.onConflict` is called so the page can re-read. Without it the last write
+ * wins on the server (a task description has no hash).
+ *
+ * CHANGED ELSEWHERE while text here is unsaved: `initial` comes in new, and the two are merged
+ * three ways and saved. The same lines changed: the text stays in the editor, held
+ * (useNoteGone.ts: leaving the field or reloading keeps it) with a banner, and nothing is sent
+ * until a later edit merges or he loads the latest. A save refused after the field closed is held too.
  *
  * @param key      stable identity of the field (taskId+':desc', memory path…). A
  *                 change re-loads. Null = nothing to edit (renders nothing).
@@ -46,104 +56,191 @@ export function useFieldContent(
   content: string | null;
   saveStatus: 'saved' | 'saving' | 'error' | 'idle';
   onEditorUpdate: (editor: Editor) => void;
+  /** Text held because the same lines changed elsewhere: its banner (ReloadBanner). */
+  pendingExternal: PendingExternalChange | null;
+  /** The banner's button: let the held text go and show the latest. */
+  applyExternalChange: () => void;
 } {
   // A text of this field still on its way to the server (it was closed during a restart) shows again.
   const [content, setContent] = useState<string | null>(key ? unsavedText(saveKey(key)) ?? initial : null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'idle'>('idle');
+  const [pendingExternal, setPendingExternal] = useState<PendingExternalChange | null>(null);
+  const pendingRef = useRef<PendingExternalChange | null>(null);
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const keyRef = useRef(key);
+  const goneRef = useRef(false);
   const savedRef = useRef<string>(initial); // last value we persisted / loaded
   /** Lock token for what is on disk: the caller's on load, ours after a write. */
   const hashRef = useRef<string | undefined>(opts.contentHash ?? undefined);
+  /** Every text sent for this field: one of them coming back as `initial` is an echo, not a change. */
+  const sentRef = useRef(new Set<string>());
+  /** Counts the sends: only the newest says what the field's state is. */
+  const sendSeqRef = useRef(0);
   const onConflictRef = useRef(opts.onConflict);
   onConflictRef.current = opts.onConflict;
+  /** The caller's newest value. */
+  const latestRef = useRef({ text: initial, hash: opts.contentHash ?? undefined });
+  latestRef.current = { text: initial, hash: opts.contentHash ?? undefined };
 
   const DEBOUNCE_MS = 500;
 
-  // Re-seed when the field identity changes (and not mid-edit on the same key).
+  const showPending = (next: PendingExternalChange | null) => { pendingRef.current = next; setPendingExternal(next); };
+  /** The editor's text now, or null when none can say. */
+  const editorText = (): string | null => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return null;
+    try { return markdownKeepingSource(ed, savedRef.current); } catch { return null; }
+  };
+
+  /** Send `md` with `write` (the save of the field it was typed in). */
+  const send = useLeanCallback((md: string, write: typeof save) => {
+    const field = keyRef.current!;
+    const base = savedRef.current;
+    const hash = hashRef.current;
+    const seq = ++sendSeqRef.current;
+    sentRef.current.add(md.trim());
+    keepSaving(saveKey(field)!, md, 'a text field', () => write(md, hash))
+      .then((res) => {
+        // The answer can come long after (a restart): the editor may show another field by then.
+        if (keyRef.current !== field) return;
+        const next = (res as { contentHash?: string } | undefined)?.contentHash;
+        const newest = sendSeqRef.current === seq;
+        if (!newest && !next) return;
+        savedRef.current = md;
+        if (next) hashRef.current = next;
+        // Typed on meanwhile: still unsaved, and its own save is out or due.
+        if (!newest || timerRef.current) return;
+        dirtyRef.current = false;
+        setSaveStatus('saved');
+        // Adopt what we just wrote as the content STATE, even though the editor
+        // already shows it. The shared editor skips ONE incoming `content` change
+        // after a local edit (its "was I the source?" flag stays set until some
+        // change consumes it), so leaving state on the pre-edit seed meant the
+        // FIRST write from another surface was applied here and then swallowed by
+        // the editor — stale text that the next autosave wrote back over it.
+        setContent(md);
+      })
+      .catch((err) => {
+        if (err instanceof WriteSuperseded) return;
+        if (goneRef.current || keyRef.current !== field) {
+          // No editor holds it any more: kept for when the field is opened again. A newer text of
+          // it on its way looks after itself.
+          if (unsavedText(saveKey(field)) !== undefined) return;
+          setHeld(saveKey(field)!, { md, base, hash: hash ?? null, stillThere: true });
+          log.warn('frontend', 'the last save of a field was refused, its text is held', { key: field, error: String(err) });
+          return;
+        }
+        const conflict = (err as { status?: number } | undefined)?.status === 409;
+        if (conflict && hashRef.current !== hash) {
+          // An earlier save of ours, or a merge, moved the base while this one was out.
+          if (sendSeqRef.current === seq) saveSoon();
+          return;
+        }
+        setSaveStatus('error');
+        // 409: the bytes on disk are not the bytes we edited. The text stays unsaved, and the
+        // caller's re-read (onConflict) brings the other version in to be merged. Deliberately do
+        // NOT adopt the server's currentHash here: that would arm the next keystroke as a silent
+        // overwrite of bytes the user has never seen.
+        if (conflict) onConflictRef.current?.();
+      });
+  }, []);
+
+  /** `ours`, unsaved, meets the newest version: merged and sent, or held with its banner. */
+  const reconcile = useLeanCallback((ours: string) => {
+    const field = keyRef.current!;
+    const { text: theirs, hash } = latestRef.current;
+    const merge = threeWayMerge(savedRef.current, ours, theirs);
+    if (!merge.ok) {
+      dirtyRef.current = false;
+      setHeld(saveKey(field)!, { md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
+      setContent(ours);
+      setSaveStatus('idle');
+      if (!pendingRef.current) showPending({ kind: 'conflict', path: field });
+      return;
+    }
+    forgetHeld(saveKey(field)!);
+    if (pendingRef.current) showPending(null);
+    savedRef.current = theirs;
+    hashRef.current = hash;
+    dirtyRef.current = merge.merged !== theirs;
+    const ed = editorRef.current;
+    if (ed && !ed.isDestroyed) showInEditor(ed, merge.merged);
+    setContent(merge.merged);
+    if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else setSaveStatus('saved');
+  }, []);
+
+  // Re-seed when the field identity changes; a change from elsewhere meets text not saved yet.
   useEffect(() => {
-    if (key === keyRef.current && dirtyRef.current) return;
+    const now = latestRef.current;
+    if (key === keyRef.current && (dirtyRef.current || pendingRef.current)) {
+      const news = now.hash ? now.hash !== hashRef.current
+        : now.text.trim() !== savedRef.current.trim() && !sentRef.current.has(now.text.trim());
+      const ours = editorText() ?? heldDraft(saveKey(key)!)?.md;
+      if (news && ours != null) reconcile(ours);
+      return;
+    }
     keyRef.current = key;
     dirtyRef.current = false;
-    savedRef.current = initial;
-    hashRef.current = opts.contentHash ?? undefined;
-    setContent(key ? unsavedText(saveKey(key)) ?? initial : null);
+    if (pendingRef.current) showPending(null);
+    sentRef.current = new Set();
+    editorRef.current = null;
+    const sending = unsavedText(saveKey(key));
+    const held = key && sending === undefined ? heldDraft(saveKey(key)!) : undefined;
+    savedRef.current = held?.base ?? initial;
+    hashRef.current = held ? held.hash ?? undefined : now.hash;
     setSaveStatus('idle');
+    if (held) { reconcile(held.md); return; }
+    setContent(key ? sending ?? initial : null);
   }, [key, initial, opts.contentHash]);
 
-  const onEditorUpdate = useCallback((editor: Editor) => {
-    const editedKey = keyRef.current;
-    if (editedKey === null) return;
-    editorRef.current = editor;
-    dirtyRef.current = true;
-    setSaveStatus('saving');
+  const saveSoon = useLeanCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      const ed = editorRef.current;
-      if (!ed || ed.isDestroyed) { setSaveStatus('idle'); return; }
-      let md: string;
-      try { md = markdownKeepingSource(ed, savedRef.current); } catch { setSaveStatus('idle'); return; }
+      const md = editorText();
+      if (md === null) { setSaveStatus('idle'); return; }
+      if (pendingRef.current) { reconcile(md); return; } // held: this edit may have made it merge
       if (md === savedRef.current) { dirtyRef.current = false; setSaveStatus('saved'); return; }
-      const hash = hashRef.current;
-      keepSaving(saveKey(editedKey)!, md, 'a text field', () => save(md, hash))
-        .then((res) => {
-          // The answer can come long after (a restart): the editor may show another field by then.
-          if (keyRef.current !== editedKey) return;
-          savedRef.current = md;
-          const next = (res as { contentHash?: string } | undefined)?.contentHash;
-          if (next) hashRef.current = next;
-          // Typed on meanwhile: still unsaved, and its own save is due.
-          if (timerRef.current) return;
-          dirtyRef.current = false;
-          setSaveStatus('saved');
-          // Adopt what we just wrote as the content STATE, even though the editor
-          // already shows it. The shared editor skips ONE incoming `content` change
-          // after a local edit (its "was I the source?" flag stays set until some
-          // change consumes it), so leaving state on the pre-edit seed meant the
-          // FIRST write from another surface was applied here and then swallowed by
-          // the editor — stale text that the next autosave wrote back over it.
-          setContent(md);
-        })
-        .catch((err) => {
-          if (err instanceof WriteSuperseded || keyRef.current !== editedKey) return;
-          setSaveStatus('error');
-          // 409: the bytes on disk are not the bytes we edited. Same frozen
-          // policy as vault notes — the OTHER writer wins, and what is lost is at
-          // most this one debounce window of typing. Deliberately do NOT adopt
-          // the server's currentHash: that would arm the next keystroke as a
-          // silent overwrite of bytes the user has never seen. Clearing dirty is
-          // what lets the caller's re-read (onConflict) re-seed the editor.
-          if ((err as { status?: number } | undefined)?.status === 409) {
-            dirtyRef.current = false;
-            onConflictRef.current?.();
-          }
-        });
+      send(md, save);
     }, DEBOUNCE_MS);
-  }, [save]);
+  }, []);
 
-  // Flush a pending edit on unmount (field closed / page left).
+  const onEditorUpdate = useCallback((editor: Editor) => {
+    if (keyRef.current === null) return;
+    editorRef.current = editor;
+    dirtyRef.current = true;
+    setSaveStatus('saving');
+    saveSoon();
+  }, []);
+
+  // Flush a pending edit on unmount (field closed / page left), or as the field changes.
   useEffect(() => {
+    goneRef.current = false;
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = null;
-      const ed = editorRef.current;
-      const editedKey = keyRef.current;
-      if (dirtyRef.current && editedKey !== null && ed && !ed.isDestroyed) {
-        try {
-          const md = markdownKeepingSource(ed, savedRef.current);
-          const hash = hashRef.current;
-          if (md !== savedRef.current) {
-            keepSaving(saveKey(editedKey)!, md, 'a text field', () => save(md, hash)).catch((err) => {
-              if (!(err instanceof WriteSuperseded)) log.warn('frontend', 'the last save of a field was refused', { key: editedKey, error: String(err) });
-            });
-          }
-        } catch { /* editor gone */ }
-      }
+      const md = dirtyRef.current && keyRef.current !== null ? editorText() : null;
+      if (md === null) return;
+      if (pendingRef.current) setHeld(saveKey(keyRef.current)!, { ...heldDraft(saveKey(keyRef.current)!)!, md });
+      else if (md !== savedRef.current) send(md, save);
     };
   }, [save]);
+  useEffect(() => () => { goneRef.current = true; }, []);
 
-  return { content, saveStatus, onEditorUpdate };
+  const applyExternalChange = useLeanCallback(() => {
+    if (!pendingRef.current || keyRef.current === null) return;
+    editorText(); // the raw view's last keys go too, instead of coming back over the latest
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    forgetHeld(saveKey(keyRef.current)!);
+    showPending(null);
+    dirtyRef.current = false;
+    savedRef.current = latestRef.current.text;
+    hashRef.current = latestRef.current.hash;
+    setContent(latestRef.current.text);
+    setSaveStatus('idle');
+  }, []);
+
+  return { content, saveStatus, onEditorUpdate, pendingExternal, applyExternalChange };
 }

@@ -3,7 +3,9 @@ import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
 import { keepSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
+import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { MicButton } from '../common/MicButton';
 import { LinkifiedText } from '../common/LinkifiedText';
 import { CollapsibleUrlEditor, type CollapsibleUrlEditorHandle } from '../common/CollapsibleUrlEditor';
@@ -49,6 +51,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
    *  is not news, and must not replace what the user typed since. */
   const sentRef = useRef(new Set<string>());
   const sessionRef = useRef(sessionId);
+  const goneRef = useRef(false);
 
   // Sync when the session changes, or when the note changed elsewhere.
   useEffect(() => {
@@ -57,11 +60,26 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       lastSavedRef.current = next;
       return;
     }
+    // Unsaved words meet the note as it is now: both stay. The same lines changed: a note is short and
+    // has no other place to hold them, so the other text goes under what is typed.
+    const meet = (base: string, ours: string) => {
+      const merge = threeWayMerge(base, ours, next);
+      lastSavedRef.current = next;
+      handleChange(merge.ok ? merge.merged : `${tidyNote(ours)}\n\n${next}`);
+    };
+    if (sessionRef.current === sessionId && noteRef.current !== lastSavedRef.current) {
+      if (next !== lastSavedRef.current) meet(lastSavedRef.current, noteRef.current);
+      return;
+    }
     sessionRef.current = sessionId;
     sentRef.current = new Set();
     setNote(unsavedText(saveKey(sessionId)) ?? next);
     lastSavedRef.current = next;
     setSaveStatus('idle');
+    // A save refused, or never answered, after the note closed. (No note yet where it had one: the
+    // session is still being read.)
+    const held = unsavedText(saveKey(sessionId)) === undefined ? heldDraft(saveKey(sessionId)) : undefined;
+    if (held && (initialNote !== undefined || !held.base)) { forgetHeld(saveKey(sessionId)); meet(held.base ?? '', held.md); }
   }, [sessionId, initialNote]);
 
   const saveNote = useCallback(async (value: string) => {
@@ -69,6 +87,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     sendingRef.current = value;
     sentRef.current.add(value);
     setSaveStatus('saving');
+    const base = lastSavedRef.current;
     try {
       await keepSaving(saveKey(sessionId), value, 'a session note', () => updateSession(sessionId, { human_note: value }));
       // The answer can come long after (a restart): the panel may show another session by then.
@@ -79,7 +98,12 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       savedIndicatorRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
       onNoteChanged?.();
     } catch (err) {
-      if (err instanceof WriteSuperseded || sessionRef.current !== sessionId) return;
+      if (err instanceof WriteSuperseded) return;
+      if (goneRef.current || sessionRef.current !== sessionId) {
+        // No box shows it any more: kept for when the note is opened again.
+        if (unsavedText(saveKey(sessionId)) === undefined) setHeld(saveKey(sessionId), { md: value, base, hash: null, stillThere: true });
+        return;
+      }
       sentRef.current.delete(value);
       setSaveStatus('error');
     } finally {
@@ -108,7 +132,9 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   }, []);
 
   useEffect(() => {
+    goneRef.current = false;
     return () => {
+      goneRef.current = true;
       clearTimeout(debounceRef.current);
       flush();
       clearTimeout(savedIndicatorRef.current);

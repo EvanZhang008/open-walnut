@@ -10,6 +10,7 @@ import { notesListCorpus, useNotesListCorpus, useNoteTagsCorpus } from '@/stores
 import type { NoteListItem, TagCount } from '@/api/notes-v2';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { flushRawNote } from './raw-note-flush';
+import { bindRawText } from './unsaved-words';
 import { normalizeForEditor } from './notes-content-preprocess';
 import {
   rememberScrollFraction,
@@ -297,6 +298,8 @@ export function MarkdownEditorPanel({
   const rawPathRef = useRef<string | null>(null);
   // ALWAYS-current mirror of rawText — flushRaw reads from here, not a stale closure.
   const rawTextRef = useRef('');
+  /** The body the raw text was typed on. */
+  const rawSeedRef = useRef<string | null>(null);
 
   // Always-current key mirror + which doc the captured editor instance belongs
   // to. NotesEditor remounts per key but editorRef is only (re)captured on the
@@ -324,6 +327,7 @@ export function MarkdownEditorPanel({
       const md = editor.storage.markdown.getMarkdown() as string;
       setRawText(md);
       rawTextRef.current = md;
+      rawSeedRef.current = md;
     }
     onEditorUpdate(editor, of ?? undefined);
   }, [onEditorUpdate]);
@@ -376,7 +380,7 @@ export function MarkdownEditorPanel({
     }
 
     // Cold-start fallback: no editor instance yet. Save through the injected IO.
-    if (rawFlushIO) await flushRawNote(rawFlushIO, path, body);
+    if (rawFlushIO) await flushRawNote(rawFlushIO, path, body, rawSeedRef.current);
   }, [rawFlushIO]);
 
   // Seed / re-seed the raw buffer when entering raw mode or the body changes while
@@ -399,6 +403,7 @@ export function MarkdownEditorPanel({
     const body = live ?? content ?? '';
     setRawText(body);
     rawTextRef.current = body;
+    rawSeedRef.current = body;
     rawPathRef.current = key;
     rawDirtyRef.current = false;
   }, [rawMode, content, key]);
@@ -441,7 +446,11 @@ export function MarkdownEditorPanel({
     // Unsaved from the first key, not from the flush: a change from elsewhere meanwhile waits, as in the
     // rendered view, instead of being loaded under this text and then written over by it.
     const editor = editorRef.current;
-    if (editor && !editor.isDestroyed && editorKeyRef.current === key) onEditorUpdate(editor);
+    if (editor && !editor.isDestroyed && editorKeyRef.current === key) {
+      // Whoever reads the editor meanwhile (a save, a merge) gets this text too, not the one before it.
+      bindRawText(editor, () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current); });
+      onEditorUpdate(editor);
+    }
   }, [key, flushRaw, onEditorUpdate]);
 
   // Toggled while the caret was in the note: it lands in the view that shows
@@ -767,6 +776,14 @@ export function ReloadBanner({
           <button className="btn btn-sm btn-primary" onClick={onApply}>{message || stillThere ? 'Try again' : 'Save as a new note'}</button>
           {close}
         </div>
+      </div>
+    );
+  }
+  if (kind === 'kept') {
+    return (
+      <div className="notes-reload-banner" role="status" data-testid="notes-kept-banner">
+        <span className="notes-reload-banner-text">The same lines were changed elsewhere, so your text is in the note “{message?.replace(/\.md$/, '')}”.</span>
+        <div className="notes-reload-banner-actions">{close}</div>
       </div>
     );
   }
