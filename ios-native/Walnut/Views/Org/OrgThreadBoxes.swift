@@ -458,6 +458,22 @@ enum OrgThreadBoxes {
         return out
     }
 
+    /// The decision's question for its box, unless the title or the box's own words say it already: the same
+    /// words, or every word of it that carries meaning in the title (web ownQuestionOf, questionSaysTitle). Pure.
+    static func ownQuestion(_ ask: String?, title: String, words text: String?) -> String? {
+        let q = (ask ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words(q).isEmpty, ![title, text ?? ""].contains(where: { words($0).contains(words(q)) }) else { return nil }
+        func meaning(_ s: String) -> Set<String> {
+            Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)).subtracting(commonWords)
+        }
+        let asked = meaning(q)
+        return asked.count > 1 && asked.isSubset(of: meaning(title)) ? nil : q
+    }
+    private static let commonWords: Set<String> = [
+        "a", "an", "the", "to", "of", "for", "in", "on", "is", "are", "do", "does", "we", "i", "you", "it", "should", "would",
+        "which", "what", "one", "this", "that", "with", "and", "or",
+    ]
+
     /// Words as they are compared for saying the same (server sameWords): no case, no end marks.
     private static func words(_ s: String) -> String {
         let ends = CharacterSet(charactersIn: ".,;:!?\u{3002}\u{FF01}\u{FF1F}\u{FF1A}\u{FF1B}\u{FF0C}").union(.whitespacesAndNewlines)

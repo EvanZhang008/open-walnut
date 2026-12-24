@@ -156,11 +156,22 @@ enum OrgAckStay {
         var word: String? = nil
         /// The press key of the choice that made this stay: a refusal of an older choice never undoes a newer one.
         var choiceKey: String? = nil
+        /// His Snooze greyed it (`snooze`; web ack-stay.ts staySnoozed): it stands till he puts it away, takes it
+        /// back, or something newer comes for him.
+        var snoozed: Snoozed? = nil
         /// His presses on it the server filed (its `ackUndo` record of each), oldest first: what its
         /// Undo takes back (OrgAckStayUndo.swift).
         var taken: [FiledPress] = []
         /// His Undo of one of them is on its way: the list's reads leave the stay as it is until it answers.
         var undoing = false
+    }
+
+    /// What a snoozed card says, the time it was snoozed to before ("" for none) and the stay it had (one or
+    /// none): its Undo, or a refusal, puts both back.
+    struct Snoozed: Equatable {
+        let word: String
+        let was: String
+        let before: [Stay]
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
@@ -226,16 +237,35 @@ enum OrgAckStay {
         /// prediction that the press takes the card from where it stands. On a card held by his choice
         /// the card's own key greys it whole, drawn as at his choice, and a box's greys that box alone
         /// (web stayAcked, boxPressAnswered); else a press that takes the card greys it whole, and one
-        /// that does not greys the boxes it read. Returns whether it greyed whole and the press's key.
+        /// that does not greys the boxes it read. `owes`: a question of his there still waits for its
+        /// answer, so what he read greys and the rest of the card stays live, in its place: it is not
+        /// done, and he can write on in it. Returns whether it greyed whole and the press's key.
         @discardableResult
-        mutating func acknowledge(_ row: OrgThread, ids: [String], card: Bool, takesAway: Bool,
+        mutating func acknowledge(_ row: OrgThread, ids: [String], card: Bool, takesAway: Bool, owes: Bool = false,
                                   place: String? = nil, at: Date) -> (whole: Bool, key: String?) {
             if heldByChoice(row.id) {
                 if card { return (true, press(row, place: place, read: ids, at: at)) }
                 if !ids.isEmpty { return (false, pressBoxes(row, ids: ids, place: place, at: at)) }
             }
-            if takesAway { return (true, press(row, place: place, read: ids, at: at)) }
-            return (false, pressBoxes(row, ids: ids, place: place, at: at))
+            if takesAway, !owes || ids.isEmpty { return (true, press(row, place: place, read: ids, at: at)) }
+            let key = pressBoxes(row, ids: ids, place: place, at: at)
+            if takesAway || owes, var s = stays[row.id], !s.whole { keep(&s, row, place: place); stays[row.id] = s }
+            return (false, key)
+        }
+
+        /// His Snooze of `row`: the card greys whole where it stands. Returns the press's key.
+        mutating func snooze(_ row: OrgThread, word: String, was: String, at: Date) -> String {
+            var s = Stay(row: row, base: OrgAckStay.readBase(row), pressed: at, pending: true)
+            s.snoozed = Snoozed(word: word, was: was, before: stays[row.id].map { [$0] } ?? [])
+            stays[row.id] = s
+            return counted(row.id, at: at)
+        }
+
+        /// His Snooze of `id` was taken back, or refused: the card stands as before it.
+        mutating func unsnoozed(_ id: String) {
+            guard let s = stays[id]?.snoozed else { return }
+            stays[id] = s.before.first
+            if stays.isEmpty { presses = [:] }
         }
 
         /// His Follow up from the box `id`'s own field (threads_box_input) read that box: it greys in
@@ -327,6 +357,7 @@ enum OrgAckStay {
         /// it stood at his first press on it.
         mutating func landed(_ id: String, press key: String, live: OrgThread?, place: String?) {
             guard var s = stays[id] else { return }
+            if s.snoozed != nil { s.pending = false; stays[id] = s; return }
             if !s.whole {
                 // Kept in its place by his words: the server moving it is what his words did, no grey.
                 guard !s.kept, let live, s.place != nil, OrgAckStay.gone(live, s, place) else { return }
@@ -352,6 +383,7 @@ enum OrgAckStay {
         /// news had already drawn the card as the list holds it.
         mutating func refuse(_ id: String, boxes ids: [String]? = nil, press key: String) {
             presses[key] = nil
+            if stays[id]?.snoozed != nil { unsnoozed(id); return }
             if var s = stays[id] {
                 if let ids { s.boxes.subtract(ids); s.followed.subtract(ids) } else { s.whole = false; s.pending = false }
                 if s.whole || !s.boxes.isEmpty { stays[id] = s } else { stays[id] = nil }
@@ -370,9 +402,10 @@ enum OrgAckStay {
         /// The card stands greyed whole. Pure.
         func greyed(_ id: String) -> Bool { stays[id]?.whole == true }
 
-        /// The ack ids greyed on a card that is not greyed whole (one grey, never two). Pure.
+        /// The ack ids greyed on a card that is not greyed whole (one grey, never two); on one he snoozed,
+        /// those greyed before it: they still say "Acknowledged". Pure.
         func greyedBoxes(_ id: String) -> Set<String> {
-            guard let s = stays[id], !s.whole else { return [] }
+            guard let s = stays[id], !s.whole else { return stays[id]?.snoozed?.before.first { !$0.whole }?.boxes ?? [] }
             return s.boxes
         }
 
@@ -412,7 +445,7 @@ enum OrgAckStay {
 
         /// The cards among them greyed whole by a press of his other than Acknowledge (his choice or
         /// reply: `word`): their group's head says "handled" (web ThreadGroupHead.tsx groupStayed). Pure.
-        var handledIDs: Set<String> { Set(stays.filter { $0.value.whole && $0.value.word != nil }.keys) }
+        var handledIDs: Set<String> { Set(stays.filter { $0.value.whole && ($0.value.word != nil || $0.value.snoozed != nil) }.keys) }
 
         /// The cards that leave their place when the timer runs out: greyed whole, or kept by his
         /// words (web releaseIds). Pure.
@@ -443,6 +476,10 @@ enum OrgAckStay {
                     continue
                 }
                 guard let row = found else { stays[id] = nil; continue }
+                if s.snoozed != nil {
+                    if OrgAckStay.newerForHim(row, was: s.row) { stays[id] = nil }
+                    continue
+                }
                 if s.whole {
                     let gone = OrgAckStay.gone(row, s, place(id))
                     if OrgAckStay.readBase(row) != s.base { stays[id] = nil; continue }

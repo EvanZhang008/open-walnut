@@ -111,6 +111,8 @@ struct OrgAckStayInk: ViewModifier {
 extension EnvironmentValues {
     /// Inside a card standing greyed after his Acknowledge (`OrgAckStay`).
     @Entry var orgAckStayed = false
+    /// That card is greyed by his Snooze: he read nothing, so each conversation keeps its own status.
+    @Entry var orgAckSnoozed = false
     /// Inside one box (or entry) of a card standing greyed after his Acknowledge of it alone: its
     /// "Acknowledged" takes its Acknowledge's place in its foot.
     @Entry var orgAckStayedBox = false

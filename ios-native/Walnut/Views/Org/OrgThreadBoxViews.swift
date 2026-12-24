@@ -330,6 +330,7 @@ func orgBoxClock(_ at: String?, now: Date) -> String {
 /// it replaced, and its last line (time, its own Acknowledge).
 struct OrgThreadBoxRow: View {
     @Environment(\.orgAckStayed) private var stayed
+    @Environment(\.orgAckSnoozed) private var snoozed
     @Environment(\.orgAckStayedBox) private var boxStayed
     @Environment(\.orgAckFollowedBox) private var boxFollowed
     @Environment(\.orgAckUndoBoxes) private var undoBoxes
@@ -572,6 +573,10 @@ struct OrgThreadBoxRow: View {
             } else {
                 headLine
             }
+            if let question {
+                Text(MarkdownParser.inline(question)).font(.subheadline.weight(.semibold))
+                    .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question")
+            }
             words
         }
         if box.shared {
@@ -622,6 +627,11 @@ struct OrgThreadBoxRow: View {
         }
     }
 
+    /// What he is to decide, where neither the card's title nor the decision's own words say it.
+    private var question: String? {
+        box.kind == .decision && thread.state == "needs" ? OrgThreadBoxes.ownQuestion(thread.ask, title: thread.title, words: box.text) : nil
+    }
+
     /// When he asked, for the line of his words.
     private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }
 
@@ -635,7 +645,7 @@ struct OrgThreadBoxRow: View {
         // His own words carry the time above them; the node's own words have it here.
         let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
         // On a card greyed whole a question of his still at work says so.
-        if boxStayed || (stayed && status(k) != .wip) {
+        if boxStayed || (stayed && !snoozed && status(k) != .wip) {
             // A decision he answered: "Chose" (which, is marked among its choices), or "Replied" for words he typed.
             if box.kind == .decision {
                 let replied = choseWord == OrgStatusWords.replied

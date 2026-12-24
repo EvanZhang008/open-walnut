@@ -33,7 +33,7 @@ extension OrgThreadCard: Equatable {
         else { return false }
         guard a.ackStayed == b.ackStayed, a.ackStayedBoxes == b.ackStayedBoxes, a.ackFadingBoxes == b.ackFadingBoxes,
               a.ackQuietBoxes == b.ackQuietBoxes, a.ackFollowedBoxes == b.ackFollowedBoxes,
-              a.ackChoseWord == b.ackChoseWord, a.ackChoseBoxWord == b.ackChoseBoxWord,
+              a.ackChoseWord == b.ackChoseWord, a.ackSnoozedWord == b.ackSnoozedWord, a.ackChoseBoxWord == b.ackChoseBoxWord,
               a.ackUndoCard == b.ackUndoCard, a.ackUndoBoxes == b.ackUndoBoxes
         else { return false }
         // From the whole list a card shows only the titles it names (its approvals come worked out

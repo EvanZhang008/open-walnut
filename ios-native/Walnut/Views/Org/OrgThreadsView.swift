@@ -627,13 +627,14 @@ struct OrgThreadsView: View {
             // A card standing as its grey box writes nothing (a box's seen mark as it goes, a late tap).
             leaving: leaving,
             ackStayed: stayed,
-            ackStayedBoxes: ackStaysOn && !stayed ? ackStays.greyedBoxes(t.id) : [],
+            ackStayedBoxes: ackStaysOn ? ackStays.greyedBoxes(t.id) : [],
             ackFadingBoxes: ackStaysOn ? boxIDs(ackFadingBoxes) : [],
             ackQuietBoxes: ackStaysOn ? boxIDs(ackQuietBoxes) : [],
             ackFollowedBoxes: ackStaysOn && !stayed ? ackStays.followedBoxes(t.id) : [],
             ackChoseWord: ackStaysOn ? ackStays.choseWord(t.id) : nil,
             ackChoseBoxWord: ackStaysOn ? ackStays.choseWord(t.id, box: true) : nil,
-            ackUndoCard: ackStaysOn && stayed && ackStays.undoOf(t.id) != nil,
+            ackSnoozedWord: ackStaysOn ? ackStays.stays[t.id]?.snoozed?.word : nil,
+            ackUndoCard: ackStaysOn && stayed && (ackStays.undoOf(t.id) != nil || ackStays.stays[t.id].map { $0.snoozed != nil && !$0.pending } == true),
             ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
             onAckUndo: { undoPress(t, box: $0) },
             onDescribe: { await store.edit(t.id, .describe($0)) },
@@ -761,14 +762,15 @@ struct OrgThreadsView: View {
         // Reopened, it is his to go on with where he pressed it.
         if case .reopen = edit { feed.stands(t.id) }
         // It goes where his press sends it; one that greys where it stands goes with its grey.
-        let sent = if case .snooze = edit { true } else { !ackStaysOn && OrgAckStay.isAcknowledge(edit) }
+        let snoozed = snoozeStay(t, edit)
+        let sent = if case .snooze = edit { snoozed == nil } else { !ackStaysOn && OrgAckStay.isAcknowledge(edit) }
         if sent { feed.letGo { $0 == t.id } }
         // The server gets it at once; the card greys where it stands when his press takes it from
         // its group, else the boxes it read grey in it (`OrgAckStay`).
-        let press = ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit, card: card) : nil
+        let press = snoozed ?? (ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit, card: card) : nil)
         Task {
             var answer: OrgThreadWriteAnswer?
-            let ok = await store.edit(t.id, edit) { answer = $0 }
+            let ok = await store.edit(t.id, edit, tells: snoozed == nil) { answer = $0 }
             guard let press, let key = press.key else { return }
             // That very press: refused, its grey goes (the rest stays); taken, the server's
             // word on where the card stands settles whole or boxes.
@@ -787,6 +789,20 @@ struct OrgThreadsView: View {
     /// server returned it and that press's grey ends (the card's, then the boxes it named); refused as
     /// too late, the grey stays with no Undo for that press and the card says so.
     private func undoPress(_ t: OrgThread, box: String?) {
+        if box == nil, let s = ackStays.stays[t.id], let snoozed = s.snoozed {
+            guard !s.pending, !s.undoing else { return }
+            ackStays.beginUndo(t.id)
+            // The time it had before may have passed meanwhile: then it is not snoozed at all.
+            let was = WalnutTask.parseISO(snoozed.was).map { $0 > Date() } == true ? snoozed.was : ""
+            Task {
+                let ok = await store.edit(t.id, .snooze(was), tells: false)
+                if ok { ackStays.unsnoozed(t.id) } else { ackStays.undoFailed(t.id) }
+                ackFocusCount += 1
+                if ok { ackFocusCard = "\(t.id)#\(ackFocusCount)" }
+                else { AccessibilityNotification.Announcement(store.refusedWhy ?? OrgThreadsStore.refusedWords).post() }
+            }
+            return
+        }
         guard let press = ackStays.undoOf(t.id, box: box), !ackStays.isUndoing(t.id) else { return }
         ackStays.beginUndo(t.id)
         Task {
@@ -1194,12 +1210,25 @@ struct OrgThreadsView: View {
         let now = Date()
         let ids = OrgAckStay.ackIDs(edit)
         let takes = takesAway(t, .edit(edit), threads: threads, now: now)
-        let pressed = ackStays.acknowledge(t, ids: ids, card: card, takesAway: takes, place: placeOf(threads)(t.id), at: now)
+        let owes = ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID) && OrgThreadEntries.owesHim(t, now: now)
+        let pressed = ackStays.acknowledge(t, ids: ids, card: card, takesAway: takes, owes: owes, place: placeOf(threads)(t.id), at: now)
         if pressed.whole {
             if t.id == focusThreadId { store.spentFocus = activeFocus?.at }
             focusAfter(t, in: threads)
         }
         return (pressed.whole, ids, pressed.key)
+    }
+
+    /// His Snooze of `t`, where he puts the greyed cards away himself: it greys in place, saying until when,
+    /// with its Undo. Nil: it is not one, or it goes where it is sent (its Unsnooze).
+    private func snoozeStay(_ t: OrgThread, _ edit: OrgThreadEdit) -> (whole: Bool, ids: [String], key: String?)? {
+        guard ackStaysOn, clearsHimself, ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID),
+              case .snooze(let until) = edit, !until.isEmpty else { return nil }
+        let threads = store.threads ?? [], now = Date()
+        let word = OrgStatusWords.snoozedUntil(until, now: now)
+        let key = ackStays.snooze(t, word: word, was: OrgThreadModel.snoozedNow(t, now: now) ? t.snoozed?.until ?? "" : "", at: now)
+        focusAfter(t, in: threads)
+        return (true, [], key)
     }
 
     /// His words from box `seen`'s own field were taken: that box greys "Replied", the card never
@@ -1570,6 +1599,8 @@ struct OrgThreadCard: View {
     var ackChoseWord: String? = nil
     /// His choice greyed only its decision box (another box still waits for him): what that box says.
     var ackChoseBoxWord: String? = nil
+    /// Greyed whole by his Snooze: what it says ("Snoozed until ...").
+    var ackSnoozedWord: String? = nil
     /// His Undo can take back the press that greyed it whole (`OrgAckStayUndo`), and the boxes whose
     /// greying press it can take back; `onAckUndo` sends it (nil box: the card's).
     var ackUndoCard = false
@@ -1718,7 +1749,8 @@ struct OrgThreadCard: View {
             if !isLine(status) {
                 card
             } else if keysBelow {
-                OrgFoldedThread(title: t.title, latest: latestLine, status: status, note: lineNote(status), greyed: ackStayed, lit: highlighted,
+                OrgFoldedThread(title: t.title, latest: latestLine, status: status, note: lineNote(status), greyed: ackStayed,
+                                greyedWord: ackSnoozedWord ?? OrgStatusWords.acknowledged, lit: highlighted,
                                 focus: $titleFocus, onUndo: ackStayed && ackUndoCard ? { onAckUndo(nil) } : nil) { show() }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("org.thread.\(t.id)")
@@ -1774,7 +1806,7 @@ struct OrgThreadCard: View {
                                 decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil, followed: followedAll)
     }
     /// His Follow up answered the last of its conversations that asked for him; greyed, it keeps its place.
-    private var followedAll: Bool { !ackFollowedBoxes.isEmpty && othersWait == false }
+    private var followedAll: Bool { !(keysBelow ? ackStayedBoxes : ackFollowedBoxes).isEmpty && othersWait == false }
 
     /// Where its line says more than its status: when a snoozed one comes back, or an older server's word.
     private func lineNote(_ status: OrgKeysBelow.Status?) -> String? {
@@ -1957,6 +1989,7 @@ struct OrgThreadCard: View {
             }
         }
         .environment(\.orgAckStayed, ackStayed)
+        .environment(\.orgAckSnoozed, ackSnoozedWord != nil)
         // A greyed box's Undo key (OrgAckStayKeyRoom reads these).
         .environment(\.orgAckUndoBoxes, ackUndoBoxes)
         .environment(\.orgAckUndo, onAckUndo)
@@ -2038,14 +2071,18 @@ struct OrgThreadCard: View {
                 // His choice says its word where the choices were; with none drawn, here.
                 if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
                 else if ackStayed && choseWhereChoices == nil {
-                    ViewThatFits(in: .horizontal) { stayKeys(compact: false); stayKeys(compact: true) }
+                    ViewThatFits(in: .horizontal) {
+                        stayKeys(ackSnoozedWord ?? OrgStatusWords.acknowledged)
+                        if ackSnoozedWord != nil { stayKeys(OrgStatusWords.snoozed) }
+                        stayKeys(ackSnoozedWord ?? OrgStatusWords.acknowledged, compact: true)
+                    }
                 }
             }
     }
 
-    private func stayKeys(compact: Bool) -> some View {
+    private func stayKeys(_ word: String, compact: Bool = false) -> some View {
         HStack(spacing: 8) {
-            OrgAckStayPill(compact: compact)
+            OrgAckStayPill(word: word, compact: compact)
             if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
             // At the far edge: his Undo comes once the press is filed, and must not push it aside.
             if let onClearAll { Spacer(minLength: 0); OrgAckClearKey(action: onClearAll) }

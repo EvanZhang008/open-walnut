@@ -488,11 +488,11 @@ final class OrgThreadsStore {
     /// `filed`: what the write answered, told before the threads are read again (an Acknowledge's
     /// record, for its Undo).
     @discardableResult
-    func edit(_ threadId: String, _ edit: OrgThreadEdit, filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
+    func edit(_ threadId: String, _ edit: OrgThreadEdit, tells: Bool = true, filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
         let change = begin(threadId, .edit(edit))
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = predictNode()
-        if OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
+        if tells, OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
         do {
             let answer = try await write(threadId, edit)
             filed?(answer)

@@ -55,6 +55,17 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(OrgThreadBoxes.withoutRepeats(.init(open: [update]), title: "Rain stopped", question: nil).open, [], "it says the title again")
     }
 
+    /// Walk of 2026-12-24: a card named after its subject asked "Which one?" and drew only the choices.
+    func testTheDecisionSaysItsQuestionWhereNothingElseDoes() {
+        func q(_ ask: String?, _ title: String, _ words: String? = nil) -> String? { OrgThreadBoxes.ownQuestion(ask, title: title, words: words) }
+        XCTAssertEqual(q("Which one?", "Yard light at night", "Two sensors would fit."), "Which one?")
+        XCTAssertEqual(q("Net the beds fine or coarse?", "Bean rows", nil), "Net the beds fine or coarse?")
+        for title in ["Which stain to order?", "Which fence stain to order", "which stain to order"] { XCTAssertNil(q("Which stain to order", title), title) }
+        XCTAssertNil(q("Which one?", "Yard light", "Two fit. Which one?"), "its own words ask it")
+        XCTAssertNil(q("", "Yard light"))
+        XCTAssertNil(q(nil, "Yard light"))
+    }
+
     // MARK: - One reply, one box
 
     /// His screenshot of 13:45 (a lead's card): holding words the list read cut to their head, and the

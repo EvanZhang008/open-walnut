@@ -11,6 +11,8 @@ struct OrgFoldedThread: View {
     /// What it says of itself when the server serves no status, or when a snoozed one comes back.
     let note: String?
     let greyed: Bool
+    /// What his press on it was, for the greyed line.
+    var greyedWord = OrgStatusWords.acknowledged
     /// Lit for a moment: his message landed in it, or he was brought to it.
     let lit: Bool
     let focus: AccessibilityFocusState<Bool>.Binding
@@ -36,7 +38,7 @@ struct OrgFoldedThread: View {
             .accessibilityIdentifier("org.thread.row")
             HStack(spacing: 8) {
                 if greyed {
-                    OrgAckStayPill(compact: width != .regular || stacks)
+                    OrgAckStayPill(word: greyedWord, compact: width != .regular || stacks)
                 } else if let status, note == nil {
                     OrgConversationStatus(status: status).accessibilityIdentifier("org.thread.status")
                 } else if let note {

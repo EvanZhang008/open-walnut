@@ -132,6 +132,61 @@ final class OrgAckStayTests: XCTestCase {
         XCTAssertNil(t.end)
     }
 
+    /// A question of his still waits on it: what he read greys, the card is not done and stays live in its place.
+    func testACardThatOwesHimAnAnswerIsNeverGreyedWhole() throws {
+        let row = try thread(more: true)
+        var s = S()
+        let r = s.acknowledge(row, ids: ["tm-1"], card: false, takesAway: true, owes: true, place: "open", at: t0)
+        XCTAssertFalse(r.whole)
+        XCTAssertFalse(s.greyed(row.id))
+        XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1"])
+        var working = row
+        working.state = "working"
+        working.messages[0].readAt = "2026-12-04T09:10:00.000Z"
+        s.settle([working]) { _ in "working" }
+        s.landed(row.id, press: try XCTUnwrap(r.key), live: working, place: "working")
+        XCTAssertFalse(s.greyed(row.id), "the server moving it is no Acknowledge of the card")
+        XCTAssertEqual(s.drawn([working]).first?.state, row.state, "it keeps its place")
+        var t = S()
+        XCTAssertTrue(t.acknowledge(row, ids: ["tm-1"], card: false, takesAway: true, place: "open", at: t0).whole)
+    }
+
+    /// His Snooze greys the card where it stands, drawn as it stood, till he puts it away or takes it back.
+    func testASnoozeGreysTheCardWhereItStands() throws {
+        let row = try thread()
+        var s = S()
+        let k = s.snooze(row, word: "Snoozed until today, 2:15 PM", was: "", at: t0)
+        var later = row
+        later.snoozed = .init(until: "2026-12-04T22:15:00.000Z", at: "2026-12-04T19:15:00.000Z")
+        s.settle([later]) { _ in "snoozed" }
+        s.landed(row.id, press: k, live: later, place: "snoozed")
+        XCTAssertTrue(s.greyed(row.id))
+        XCTAssertEqual(s.drawn([later]), [row])
+        XCTAssertEqual(s.stays[row.id]?.snoozed?.word, "Snoozed until today, 2:15 PM")
+        XCTAssertEqual(s.handledIDs, [row.id], "handled, not acknowledged")
+        s.release([row.id])
+        XCTAssertEqual(s.drawn([later]), [later])
+    }
+
+    /// Taken back or refused, the card stands as before his Snooze: what he acknowledged on it stays greyed.
+    func testASnoozeTakenBackPutsBackWhatStoodBeforeIt() throws {
+        let row = try twoAnswers()
+        var s = S()
+        s.acknowledge(row, ids: ["tm-1"], card: false, takesAway: false, owes: true, place: "open", at: t0)
+        let before = s.stays[row.id]
+        for refused in [true, false] {
+            let k = s.snooze(row, word: "Snoozed", was: "", at: t0)
+            XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1"], "it still says he read that one")
+            if refused { s.refuse(row.id, press: k) } else {
+                // Snoozed already: the card has moved nowhere, and still stands greyed.
+                s.landed(row.id, press: k, live: row, place: "open")
+                XCTAssertTrue(s.greyed(row.id))
+                s.unsnoozed(row.id)
+            }
+            XCTAssertEqual(s.stays[row.id], before)
+        }
+    }
+
     /// A card back for him keeps the `ackedAt` of an older Acknowledge: that mark greys nothing.
     func testAnOldAcknowledgeMarkIsNotTheListShowingIt() throws {
         var old = try thread("th-a")
