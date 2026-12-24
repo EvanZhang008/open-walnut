@@ -12,6 +12,7 @@ import path from 'node:path'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { pressHeaderTool } from './header-tool-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, preparePage } from './thread-leave-stay-helpers'
 import { FLAGS, cleanLook, seedLook, type Look } from './thread-look-helpers'
@@ -235,12 +236,15 @@ export async function openTask(page: Page, t: Made): Promise<void> {
   await expect(page.locator(panelOf(t.sid))).toBeVisible({ timeout: 30_000 })
 }
 
-/** The Threads pane of `t`'s chat shown, by its chip when it is closed (true: it was closed). */
+/** The Threads key of `t`'s chat pressed where its header offers it: on the row, or in the header's "..." menu of a narrow column. */
+export const pressThreads = (page: Page, t: Made): Promise<void> => pressHeaderTool(page, page.locator(panelOf(t.sid)), 'threads')
+
+/** The Threads pane of `t`'s chat shown, by its key when it is closed (true: it was closed). */
 export async function showPane(page: Page, t: Made): Promise<boolean> {
   const chip = page.locator(panelOf(t.sid)).getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
+  await expect(chip).toHaveCount(1, { timeout: 30_000 })
   const closed = (await chip.getAttribute('aria-pressed')) !== 'true'
-  if (closed) await chip.click()
+  if (closed) await pressThreads(page, t)
   await expect(page.locator(paneScope(t.sid).root)).toBeVisible({ timeout: 30_000 })
   return closed
 }

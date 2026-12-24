@@ -9,7 +9,7 @@
  *   list. Whichever column the third chat takes, the list he read stands where it stood: on the page
  *   still (its column may move to the other side), or once he opens its task again.
  *   The same with a chat's Threads pane (a full screen sheet): he leaves the sheet, which closes the
- *   pane while its chat stays on the page, opens a third task, and opens the pane again by its chip.
+ *   pane while its chat stays on the page, opens a third task, and opens the pane again by its Threads key.
  *   The browser's Back after another task was opened, with one chat on the page and with two. Off a
  *   phone Home keeps its chats in the tab and writes the address in place, so Back goes to the page
  *   before Home; the list is where he read it when its chat is on the page again.
@@ -111,7 +111,7 @@ test('two chats side by side, 1440 x 900: the Threads pane left for a third task
       if (!stayed) await openTask(page, t)
       const closed = await showPane(page, t)
       await watchScrolls(page, scope)
-      const how = `${full ? 'the sheet left by its key, ' : ''}${chats} chats on the page, a third task opened from the task list's search: the pane's chat ${stayed ? 'stayed' : 'gave its column to it and was opened again'}${closed ? ', the pane opened again by its chip' : ''}`
+      const how = `${full ? 'the sheet left by its key, ' : ''}${chats} chats on the page, a third task opened from the task list's search: the pane's chat ${stayed ? 'stayed' : 'gave its column to it and was opened again'}${closed ? ', the pane opened again by its Threads key' : ''}`
       const { now, diff } = await back(page, scope, view, was)
       return rowOf(blank, how, was, now, diff, await kept(page, view, diff, `chat-pane/${t.task}`))
     })

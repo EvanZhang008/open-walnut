@@ -7,7 +7,7 @@
  * Threads of a node, and a task's Threads pane beside its chat. In each view (List, Tree, Time by
  * thread, Time by conversation) the list is scrolled to its middle with the wheel, the card at the top
  * of the view and its distance from the box's top are read, he leaves and comes back, and the same card
- * is read again; a task's pane is also closed and opened again by its chip, its chat staying. At 1440 x 900 and at 390 x 844 (a phone's layout has no side bar: there he leaves by
+ * is read again; a task's pane is also closed and opened again by its Threads key, its chat staying. At 1440 x 900 and at 390 x 844 (a phone's layout has no side bar: there he leaves by
  * the browser's own Back and Forward, and by the rail's Tasks tab). A phone draws no Threads pane
  * beside a chat (its cards page one at a time over the chat), so the pane is walked wide only.
  *
@@ -23,7 +23,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { T } from './thread-look-helpers'
-import { ALL_FLAGS, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, openPane, openTask, panelOf, paneScope, railScope, readAtMiddle, record, rowOf, scrollsSeen, seedPlaces, setFull, showPane, walked, watchScrolls, type Scope, type Seeded } from './thread-place-helpers'
+import { ALL_FLAGS, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, openPane, openTask, panelOf, paneScope, pressThreads, railScope, readAtMiddle, record, rowOf, scrollsSeen, seedPlaces, setFull, showPane, walked, watchScrolls, type Scope, type Seeded } from './thread-place-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** PLACE_ONLY=<surface>:<walk> (pane:other): only those walks, for one more look at a part of the table. */
@@ -55,14 +55,13 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
     return 'page reload'
   }
   if (walk === 'again') {
-    // The pane closed by its chip and opened again: its chat stays, only the list leaves the page.
-    const chip = page.locator(panelOf(s!.pane.sid)).getByTestId('session-threads-chip')
-    await chip.click()
+    // The pane closed by its Threads key and opened again: its chat stays, only the list leaves the page.
+    await pressThreads(page, s!.pane)
     await expect(list).toHaveCount(0)
-    await chip.click()
+    await pressThreads(page, s!.pane)
     await expect(list).toBeVisible({ timeout: 30_000 })
     await watchScrolls(page, scope)
-    return 'the pane closed by its chip, then opened again by it'
+    return 'the pane closed by its Threads key, then opened again by it'
   }
   if (walk === 'page' && phone) {
     // A phone's layout has no side bar: the browser's own Back and Forward.
@@ -113,11 +112,11 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
   await openTask(page, s!.aside)
   const left = (await list.count()) === 0
   await openTask(page, s!.pane)
-  // The pane closed with its sheet or its chat: opened again by its chip, as he would (full screen again).
+  // The pane closed with its sheet or its chat: opened again by its key, as he would (full screen again).
   const closed = await showPane(page, s!.pane)
   await watchScrolls(page, scope)
   if (full) await setFull(page, s!.pane.sid, true)
-  return `${full ? 'full screen left, ' : ''}another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its chip' : ''})`
+  return `${full ? 'full screen left, ' : ''}another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its Threads key' : ''})`
 }
 
 /** Every view and every way out and back on one list. */
@@ -126,7 +125,7 @@ async function walkAll(page: Page, scope: Scope, size: { width: number; height: 
   for (const view of VIEWS) {
     for (const walk of WALKS) {
       if (ONLY_WALK && walk !== ONLY_WALK && !(ONLY_WALK === 'other' && walk === 'again')) continue
-      // Only a chat's pane is closed and opened by a chip (the Org page's tabs are its 'another node' walk).
+      // Only a chat's pane is closed and opened by a key of its header (the Org page's tabs are its 'another node' walk).
       if (walk === 'again' && scope.name !== 'pane') continue
       const blank = blankRow(scope.name, size, view, WALK_NAME[walk])
       await walked(page, scope, blank, async () => {
