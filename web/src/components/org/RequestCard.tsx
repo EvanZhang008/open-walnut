@@ -21,6 +21,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { askedWord, headOfBox, type RequestHead } from './request-runs';
 import { regroupDrawn } from './drawn-open';
+import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
@@ -177,15 +178,33 @@ function Asked({ b, earlier, t, state, old, read, children }: { b: Box; earlier:
 /** What was answered that time: "Response", when, and the words; "No response yet" while it waits for them, and where a later result went past it, that it has none of its own. */
 function Response({ b, t, now, tasks, words, within, at, onGo }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; within: RequestHead; at: RequestHead | undefined; onGo: (id: string) => void }) {
   const says = !!b.text || !!b.live;
-  // The same answer under a later time he asked: it stands there, for both.
-  if (at?.id === within.id) return null;
-  return (
-    <div className="org-request-response" data-testid="org-request-response">
-      <span className="org-request-name">Response{says && <span className="org-request-when" title={b.at ? fullTime(b.at) : undefined}><LiveWhen t={t} live={!!b.live}>{b.at ? clock(b.at, now) : ''}</LiveWhen></span>}</span>
+  const own = ownWords(b);
+  const { before, after } = besideOwn(b);
+  return (<>
+    {before.map((x, i) => <MoreResponse key={i} b={x} now={now} words={words} />)}
+    {/* The same answer under a later time he asked: it stands there, for both. */}
+    {at?.id !== within.id && <div className="org-request-response" data-testid="org-request-response">
+      <span className="org-request-name">Response{says && <span className="org-request-when" title={own.at ? fullTime(own.at) : undefined}><LiveWhen t={t} live={!!b.live}>{own.at ? clock(own.at, now) : ''}</LiveWhen></span>}</span>
       <div className="org-request-words">
-        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits === false ? 'No response of its own' : 'No response yet'} />}
+        {at ? <AnsweredWith h={at} onGo={onGo} /> : says ? words(own) : !b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits === false ? 'No response of its own' : 'No response yet'} />}
         {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       </div>
+    </div>}
+    {after.map((x, i) => <MoreResponse key={i} b={x} now={now} words={words} />)}
+  </>);
+}
+
+/** The Request whose card shows this answer whole. */
+export function AnsweredWith({ h, onGo }: { h: RequestHead; onGo: (id: string) => void }) {
+  return <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(h.id)}>Answered with Request {h.n}</button>;
+}
+
+/** Another answer the thread keeps for that time he asked, with its own time (request-more-answers.ts). */
+export function MoreResponse({ b, now, words }: { b: Box; now: number; words: (b: Box) => ReactNode }) {
+  return (
+    <div className="org-request-response" data-testid="org-request-response" data-more="">
+      <span className="org-request-name">Response<span className="org-request-when" title={fullTime(b.at)}>{clock(b.at, now)}</span></span>
+      <div className="org-request-words">{words(b)}</div>
     </div>
   );
 }

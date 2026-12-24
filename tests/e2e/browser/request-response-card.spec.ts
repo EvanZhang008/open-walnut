@@ -72,7 +72,8 @@ const seedlings = (w: Width) => ({
   id: threadId(w, OLD), title: `Moving the seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(6000), updatedAt: at(20), latest: 'They go out on Saturday',
   messages: [
     asked(msg(w, 2, 1), 1, 6000, `Moving the seedlings ${STAMP}`, 'On Saturday morning, after the last cold night.', {}, { read: true, only: true }),
-    asked(msg(w, 2, 2), 2, 150, 'and the peppers', 'A week later, they want warmer soil.', {}, { read: true }),
+    // Answered again an hour later: the thread keeps that one beside the first, under the same message.
+    ((m) => ({ ...m, replies: [...m.replies!, { ...m.replies![0]!, name: 'A2', id: `${m.replies![0]!.id}b`, at: at(90), filedAt: at(90), text: 'Warm enough already: they go out with the rest.', from: 'summary' }] }))(asked(msg(w, 2, 2), 2, 150, 'and the peppers', 'A week later, they want warmer soil.', {}, { read: true })),
     asked(msg(w, 2, 3), 3, 40, 'who carries the trays', 'Two of us, twelve trays each.', {}),
   ],
 })
@@ -233,10 +234,13 @@ for (const w of WIDTHS) {
     await card.getByTestId('org-thread-history').click()
     await expect(card.locator('[data-request]')).toHaveCount(3)
     await expect(cardN(card, 1)).toContainText('On Saturday morning')
-    await expect(cardN(card, 2)).toContainText('they want warmer soil')
+    await expect(cardN(card, 2).getByTestId('org-request-response')).toHaveText([/they want warmer soil/, /Warm enough already/])
+    await expect(cardN(card, 1).getByTestId('org-request-response')).toHaveCount(1)
     expect(await faults(card)).toEqual([])
     await cardN(card, 1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await still(page, card, '4-earlier', w)
+    await cardN(card, 2).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await still(page, cardN(card, 2), '4-answered-twice', w)
     // Everything read and drawn anew: the first Request keeps its head and his words, though they are the thread's title.
     await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
     // The last one to read: the whole card is greyed.

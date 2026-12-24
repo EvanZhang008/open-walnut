@@ -73,6 +73,8 @@ export interface ReplyWords {
 
 /** Clocks of two hosts may differ by this much (thread-answer-write.ts ANSWER_CLOCK_SKEW_MS, not imported: that module reads this one's reader). */
 const SKEW_MS = 60_000;
+/** Two filings of the same words that close in time may be one reply (web request-one-answer.ts asks it of two boxes). */
+export const sameEnd = (a: string, b: string): boolean => Math.abs(Date.parse(a) - Date.parse(b)) <= SKEW_MS;
 
 /**
  * The one answer two answers are, when they are one reply of the node (see the header), else null.
@@ -84,14 +86,14 @@ export function oneReplyOf<A extends ReplyWords>(a: A | undefined, b: A | undefi
   if (!a || !b) return null;
   if (!!a.interim !== !!b.interim || a.from === 'letter' || b.from === 'letter') return null;
   if (a.sid && b.sid && a.sid !== b.sid) return null;
-  const sameEnd = !!a.part && !!b.part && a.at === b.at;
+  const oneEnd = !!a.part && !!b.part && a.at === b.at;
   const [w, p] = a.part ? [b, a] : [a, b];
   // The chat's whole reply is the turn's last row, the part dated by that same turn's end, seconds later:
   // a part from minutes after it is a later turn's own reply (review r1 A1: a message queued while the
   // first turn ran was answered "Done." by the next turn, and read as the first turn's words, read already).
   const gap = Date.parse(p.at) - Date.parse(w.at);
   const wholeThenPart = !w.part && !!p.part && gap >= -SKEW_MS && gap <= SKEW_MS;
-  if (!sameEnd && !wholeThenPart) return null;
+  if (!oneEnd && !wholeThenPart) return null;
   // Written after every message it covers: an answer from before his newer message is an older reply.
   const first = Math.min(Date.parse(a.at), Date.parse(b.at));
   if (!(Date.parse(asked) <= first + SKEW_MS)) return null;

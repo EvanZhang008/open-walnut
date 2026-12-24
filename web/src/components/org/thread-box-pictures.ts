@@ -7,6 +7,7 @@
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
 import type { Stay } from './ack-stay';
+import { saysLess } from './request-more-answers';
 import type { CardBox } from './thread-card-boxes-model';
 
 /**
@@ -32,7 +33,7 @@ export function withStayPictures<M extends ViewMessage>(open: CardBox<M>[], stay
     const above = new Set(was.slice(0, i).map((b) => b.key));
     let pos = 0;
     out.forEach((b, k) => { if (above.has(b.key)) pos = k + 1; });
-    out = [...out.slice(0, pos), picture, ...out.slice(pos)];
+    out = [...out.slice(0, pos), picture, ...out.slice(pos)].map((b) => (b === picture ? b : saysLess(b, picture)));
   }
   return out;
 }

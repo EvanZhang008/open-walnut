@@ -96,6 +96,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   answeredWith?: string;
   /** On that box: the same answer as its other messages hold it, read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string }>;
+  /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place. */
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true }>;
 }
 
 export interface BoxesInput<M extends ViewMessage> {

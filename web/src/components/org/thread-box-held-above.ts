@@ -23,6 +23,7 @@
  * A stay not drawn live (acknowledged whole, a box press) is drawn as at his press already: unchanged.
  * Pure.
  */
+import { moreBox, saysLess } from './request-more-answers';
 import type { ViewMessage } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { drawnLive } from './ack-stay-draw';
@@ -90,11 +91,16 @@ export const BELOW_KEY = (key: string): string => `${key}:below`;
  */
 export function newPartOf<M extends ViewMessage>(now: CardBox<M>, then: CardBox<M>): CardBox<M> | null {
   const text = now.text && now.text !== (then.text ?? '') ? now.text : undefined;
-  if (!now.live && !text) return null;
-  const { seen: _seen, handedTo: _handed, text: _text, ...rest } = now;
+  // Its other stored answers its picture does not draw (request-more-answers.ts).
+  const more = saysLess(now, then).more;
+  if (!now.live && !text && !more) return null;
+  const { seen: _seen, handedTo: _handed, text: _text, more: _more, ...all } = now;
+  // Only another answer came: the part is that answer.
+  const rest = !now.live && !text ? { ...all, ...moreBox(all, more![0]!) } : all;
+  const others = !now.live && !text ? more!.slice(1) : more ?? [];
   // The chips a reply handed his request to go with its words, where the picture drew none.
   const handedTo = text && now.handedTo?.length && !then.handedTo?.length ? { handedTo: now.handedTo } : {};
-  return { ...rest, ...(text ? { text } : {}), ...handedTo, key: BELOW_KEY(now.key), messages: [], ack: null, part: true };
+  return { ...rest, ...(text ? { text } : {}), ...(others.length ? { more: others } : {}), ...handedTo, key: BELOW_KEY(now.key), messages: [], ack: null, part: true };
 }
 
 /** `drawn` with nothing above the box he pressed in that was not drawn there at his press (see the header); `drawn` itself with nothing held. Pure. */

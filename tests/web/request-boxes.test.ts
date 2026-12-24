@@ -1,6 +1,9 @@
 /** The boxes of a card drawn as Requests (web/src/components/org/request-one-answer.ts requestBoxes): made-up threads only. */
 import { describe, expect, it } from 'vitest'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
+import { newPartOf } from '../../web/src/components/org/thread-box-held-above'
+import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { readsWithOf } from '../../web/src/components/org/thread-card-boxes-model'
 
 const box = (id: string, asked: string, text: string | null, at = '2026-01-01T12:00:00.000Z', read = false) => ({
@@ -80,5 +83,104 @@ describe('the boxes of a card drawn as Requests', () => {
     const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'On it.', at: at(10), ack: null }
     const card = boxes([box('m1', at(9), null), update])
     expect(requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))).toBe(card)
+  })
+
+  describe('what else the thread keeps under a message (2026-12-24, QA on his threads: a later answer stood nowhere)', () => {
+    type M = B & { at: string; more?: Array<{ at: string; text: string }> }
+    const rows = (b: unknown) => { const c = b as { open: M[]; earlier: M[] }; return [...c.earlier, ...c.open].map((x) => [x.messages.map((m) => m.id).join('+'), x.text ?? null, (x.more ?? []).map((r) => r.text)]) }
+    const read = (id: string, asked: number, text: string, answered: number) => box(id, at(asked), text, at(answered), true)
+
+    it('an answer given later to the same message stands under it with its own time, read or not', () => {
+      const t = thread(msg('m1', 1, [reply('First.', 2), reply('On it.', 3, 'working'), reply('Second.', 4), reply('Third.', 5, 'update')]))
+      const out = requestBoxes(boxes([], [read('m1', 1, 'First.', 2)]), t)
+      expect(rows(out)).toEqual([['m1', 'First.', ['Second.', 'Third.']]])
+      expect((out as unknown as { earlier: M[] }).earlier[0]!.more!.map((r) => r.at)).toEqual([at(4), at(5)])
+      const asks = requestBoxes(boxes([box('m1', at(1), 'First.', at(2))]), t)
+      expect(rows(asks)).toEqual([['m1', 'First.', ['Second.', 'Third.']]])
+      expect(open(asks)[0]!.ack).toEqual({ id: 'm1', at: at(2) })
+    })
+
+    it('an update of an earlier message in a box answered later is said too; an older update a newer one replaced is not', () => {
+      const own = [msg('m1', 1, [reply('Half.', 2, 'update'), reply('Most.', 3, 'update')]), msg('m2', 4, [reply('All.', 6)])]
+      const b = { ...read('m2', 1, 'All.', 6), key: 'm1', messages: own }
+      expect(rows(requestBoxes(boxes([], [b]), thread(...own)))).toEqual([['m2', 'All.', []], ['m1', 'Most.', []]])
+    })
+
+    /** What is drawn under a box's messages, in order (RequestCard.tsx Response). */
+    const says = (b: M) => { const { before, after } = besideOwn(b as never); return [...before, ownWords(b as never), ...after].map((x) => (x as unknown as B).text) }
+    const all = (b: unknown) => { const c = b as { open: M[]; earlier: M[] }; return [...c.earlier, ...c.open] }
+
+    it('words a box draws already, or that its answer holds, are not said again; a later copy that holds the whole of it is drawn in its place, read or not', () => {
+      const t = thread(msg('m1', 1, [reply('Dug.\n\nPlanted.', 2), reply('Planted.', 3)]), msg('m2', 4, [reply('Dug.\n\nPlanted.', 2), reply('Wet.', 5)]))
+      const out = requestBoxes(boxes([], [read('m1', 1, 'Dug.\n\nPlanted.', 2), read('m2', 4, 'Wet.', 5)]), t)
+      expect(rows(out)).toEqual([['m1', 'Dug.\n\nPlanted.', []], ['m2', 'Wet.', []]])
+      const grew = thread(msg('m1', 1, [reply('Dug.', 2), reply('Dug.\n\nPlanted.', 3)]))
+      for (const card of [boxes([], [read('m1', 1, 'Dug.', 2)]), boxes([box('m1', at(1), 'Dug.', at(2))])]) {
+        const [b] = all(requestBoxes(card, grew))
+        expect(says(b!)).toEqual(['Dug.\n\nPlanted.'])
+        // Its Acknowledge and its status go by the words it had.
+        expect(b!.text).toBe('Dug.')
+      }
+    })
+
+    it('answers stand in time around the box\'s own, and before one still being written', () => {
+      const t = thread(msg('m1', 1, [reply('Early.', 2), reply('Late.', 9)]))
+      expect(says(all(requestBoxes(boxes([], [read('m1', 1, 'Mid.', 5)]), t))[0]!)).toEqual(['Early.', 'Mid.', 'Late.'])
+      const live = { ...box('m1', at(1), null), live: true, waits: false }
+      expect(says(all(requestBoxes(boxes([{ ...live, kind: 'answer' }]), t))[0]!)).toEqual(['Early.', 'Late.', undefined])
+    })
+
+    it('what he was answered before it asked him stands in the decision\'s box', () => {
+      const ask = { ...reply('Two shops.', 5, 'ask'), ask: 'Which shop?' }
+      const own = msg('m1', 1, [reply('Closed today.', 3), ask])
+      const card = { decision: { key: 'decision', ackId: 'description', kind: 'decision', messages: [own], text: 'Two shops.', at: at(5), ack: null }, open: [], earlier: [] } as never
+      expect(((requestBoxes(card, thread(own)) as unknown as { decision: M }).decision.more ?? []).map((r) => r.text)).toEqual(['Closed today.'])
+    })
+
+    it('beside a greyed picture, or the part of a box held above, no answer the picture shows is said again', () => {
+      const more = [{ at: at(2), text: 'One.' }, { at: at(4), text: 'Three.' }]
+      const was = { ...box('m1', at(1), 'One.', at(2)) } as unknown as M
+      const now = { ...box('m1', at(1), 'Two.', at(3)), more } as unknown as M
+      const stay = { whole: false, boxes: new Set(['m1']), seen: new Map([['m1', at(2)]]) }
+      const out = withStayPictures([now] as never, stay as never, () => [was] as never) as unknown as M[]
+      expect(out.map(says)).toEqual([['One.'], ['Two.', 'Three.']])
+      expect(says(newPartOf(now as never, was as never) as unknown as M)).toEqual(['Two.', 'Three.'])
+      // Only another answer came: it is drawn, and nothing it had.
+      const grew = { ...was, more: [{ at: at(4), text: 'Three.' }] }
+      expect(says(newPartOf(grew as never, was as never) as unknown as M)).toEqual(['Three.'])
+      expect(newPartOf(was as never, was as never)).toBeNull()
+    })
+
+    it('one later answer kept under two messages stands once, under the one asked last; one the node corrected stands nowhere', () => {
+      const both = reply('Both.', 6)
+      const t = thread(msg('m1', 1, [reply('One.', 2), both]), msg('m2', 3, [reply('Two.', 4), both]))
+      expect(rows(requestBoxes(boxes([], [read('m1', 1, 'One.', 2), read('m2', 3, 'Two.', 4)]), t))).toEqual([['m1', 'One.', []], ['m2', 'Two.', ['Both.']]])
+      const fixed = thread(msg('m1', 1, [{ ...reply('One.', 2), name: 'A1' }, { ...reply('Wrong.', 3), name: 'A2' }, { ...reply('Right.', 4), name: 'A3', replaces: 'A2' }]))
+      expect(rows(requestBoxes(boxes([], [read('m1', 1, 'One.', 2)]), fixed))).toEqual([['m1', 'One.', ['Right.']]])
+    })
+
+    it('a decision he has not made is no answer', () => {
+      const ask = { ...reply('Two shops.', 5, 'ask'), ask: 'Which shop?' }
+      const decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: 'Pick one.', at: at(5), ack: null }
+      const card = { ...(boxes([], [read('m1', 1, 'Yes.', 4)]) as object), decision } as never
+      expect(rows(requestBoxes(card, thread(msg('m1', 1, [reply('Yes.', 4), ask]))))).toEqual([['m1', 'Yes.', []]])
+    })
+  })
+
+  it('one reply filed under two messages a second or two apart is said once; the same words after he wrote again are another', () => {
+    const s = (n: number) => `2026-01-01T12:00:${String(n).padStart(2, '0')}.000Z`
+    // The card's copy under one, and the thread's under the other.
+    const pair = (asked2: string) => requestBoxes(boxes([], [box('m1', at(9), 'Ten.', s(5), true), { ...box('m2', asked2, null), waits: false }]), thread(msg('m1', 9), { ...msg('m2', 10), at: asked2, replies: [{ ...reply('Ten.', 1), at: s(7) }] }))
+    expect(said(pair(at(10)))).toEqual([['m1', 'Ten.'], ['m2', 'with m1']])
+    expect(said(pair(s(6)))).toEqual([['m1', 'Ten.'], ['m2', 'Ten.']])
+    // Two the card draws itself are two turns' replies.
+    const two = boxes([box('m1', at(9), 'Done.', s(5)), box('m2', at(10), 'Done.', s(7))])
+    expect(said(requestBoxes(two, thread(msg('m1', 9), msg('m2', 10))))).toEqual([['m1', 'Done.'], ['m2', 'Done.']])
+  })
+
+  it('of a question and his "ok, thanks" with one answer, the question shows it', () => {
+    const t = thread(msg('m1', 9), { ...msg('m2', 10), reactsTo: { id: 'm1' } })
+    const thanks = { ...box('m2', at(10), 'Ten.', at(12)), messages: [{ id: 'm2', at: at(10), text: 'ok', reactsTo: { id: 'm1' } }] }
+    expect(said(requestBoxes(boxes([box('m1', at(9), 'Ten.', at(12)), thanks]), t))).toEqual([['m1', 'Ten.'], ['m2', 'with m1']])
   })
 })

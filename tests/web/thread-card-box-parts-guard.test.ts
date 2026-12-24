@@ -82,7 +82,9 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   // The Request whose card shows this same answer: in place of the words, the link "Answered with Request N" (request-one-answer.ts).
   'answeredWith',
   // The same answer as his other messages hold it: drawn by nothing, its one Acknowledge reads them too (acksOf).
-  'also']
+  'also',
+  // Its other stored answers, each a Response with its own time on a Request (request-more-answers.ts).
+  'more']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

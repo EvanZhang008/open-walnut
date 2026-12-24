@@ -101,7 +101,7 @@ describe('the live words are drawn by the stored row, in its place', () => {
   // Every row that draws an answer's text: its text goes through RowWords, so a live answer is that row.
   const ROWS: Array<{ file: string; fn: string; texts: string[] }> = [
     { file: `${ORG}/thread-reply-entries.tsx`, fn: 'ThreadReplyEntries', texts: ['e.text', 'h.answer!.text.trim()'] },
-    { file: `${ORG}/thread-card-boxes.tsx`, fn: 'CardBoxRow', texts: ["b.text ?? ''"] },
+    { file: `${ORG}/thread-card-boxes.tsx`, fn: 'CardBoxRow', texts: ["own.text ?? ''"] },
     { file: `${ORG}/thread-card-boxes.tsx`, fn: 'DecisionRow', texts: ["words ?? ''"] },
     { file: `${ORG}/thread-reply-body.tsx`, fn: 'ThreadReplyBody', texts: ['head'] },
   ]

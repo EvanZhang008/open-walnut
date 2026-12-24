@@ -8,33 +8,53 @@
  */
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
+import { sameEnd } from '../../../../src/core/org/one-reply';
+import { withMoreAnswers } from './request-more-answers';
 import { storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 
-/** Each box whose answer another box shows, with that box: the one asked last. */
-function shownIn(all: readonly Box[]): Map<Box, Box> {
+/**
+ * The boxes that say one answer, together. The same words at one turn's end (one-reply.ts) with no message of his sent in between are one answer: one reply
+ * filed under two of his messages is dated a second or two apart when one is the chat's copy and the other the card's
+ * (2026-12-24, QA on his threads: three drew it twice). The same words later, or after he wrote again, are a second answer.
+ */
+function saidOnce(all: readonly Box[]): Box[][] {
+  const his = all.flatMap((b) => b.messages.map((m) => m.at));
   const same = new Map<string, Box[]>();
   for (const b of all) {
     if (b.kind !== 'answer' || b.live || b.part || !b.messages.length || !b.text?.trim()) continue;
-    const k = `${b.at}\n${flat(b.text)}`;
+    const k = flat(b.text);
     same.set(k, [...(same.get(k) ?? []), b]);
   }
-  // Words stored under one message as said at work, and under the next as its answer a second or two later, are that answer.
-  const answers = [...same.values()].flat().filter((b) => b.filed !== 'work');
-  for (const [k, twins] of same) {
-    if (!twins.every((b) => b.filed === 'work')) continue;
-    const said = flat(twins[0]!.text!);
-    const as = answers.find((b) => b.at >= twins[0]!.at && flat(b.text!) === said) ?? answers.find((b) => flat(b.text!) === said);
-    if (as) { same.delete(k); const at = `${as.at}\n${said}`; same.set(at, [...same.get(at)!, ...twins]); }
-  }
+  return [...same.values()].flatMap((bs) => {
+    const groups: Box[][] = [];
+    for (const b of [...bs].sort((x, y) => x.at.localeCompare(y.at))) {
+      const g = groups[groups.length - 1];
+      // Two the card draws itself are two turns' replies, however close (one-reply.ts joined what is one of those).
+      const one = g?.every((x) => x.at === b.at || (!!x.filed !== !!b.filed && sameEnd(x.at, b.at) && !his.some((at) => at > x.at && at <= b.at)));
+      if (one) g!.push(b); else groups.push([b]);
+    }
+    // Words stored under one message as said at work, and under the next as its answer, are that answer.
+    const work = (g: Box[]): boolean => g.every((b) => b.filed === 'work');
+    const answers = groups.filter((g) => !work(g));
+    for (const g of answers.length ? groups.filter(work) : []) (answers.find((a) => a.some((b) => b.at >= g[0]!.at)) ?? answers[0]!).push(...g);
+    return answers.length ? answers : groups;
+  });
+}
+
+/** Each box whose answer another box shows, with that box: the one asked last. */
+function shownIn(all: readonly Box[]): Map<Box, Box> {
   const out = new Map<Box, Box>();
-  for (const twins of same.values()) {
+  for (const twins of saidOnce(all)) {
     if (twins.length < 2) continue;
     const byAsked = [...twins].sort((a, b) => (a.asked ?? a.at).localeCompare(b.asked ?? b.at));
     // In a box the card itself draws, before one filled from the thread's store: that one may be read and behind Load earlier.
-    const whole = [...byAsked].reverse().find((b) => !b.filed) ?? byAsked[byAsked.length - 1]!;
+    // And on a message that asks, which has a Request to name; his "ok, thanks" has none.
+    const asks = byAsked.filter((b) => !(b.messages as Array<OrgThreadMessage & { reactsTo?: unknown }>).every((m) => m.reactsTo));
+    const from = asks.length ? asks : byAsked;
+    const whole = [...from].reverse().find((b) => !b.filed) ?? from[from.length - 1]!;
     for (const b of twins) if (b !== whole) out.set(b, whole);
   }
   return out;
@@ -56,12 +76,12 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
 
 /**
  * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
- * answer the thread keeps under it, and then each answer whole in one place. In this order: an answer put in after
+ * answer the thread keeps under it, what else it keeps under them, and then each answer whole in one place. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
  */
 export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const stored = storedOwn(!!boxes.decision);
-  return oneAnswerOnce(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, stored));
+  return oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, stored), t, stored));
 }
 
 /** The same for a list of conversations, one item each (thread-time-model.ts): his messages stand together over the one answer. */
@@ -73,7 +93,8 @@ export function oneAnswerJoined<B extends CardBoxes<OrgThreadMessage>>(boxes: B)
     const twins = all.filter((x) => x.answeredWith === b.key && !x.ack);
     if (!twins.length) return b;
     const messages = [...twins.flatMap((x) => x.messages), ...b.messages].sort((x, y) => x.at.localeCompare(y.at));
-    return { ...b, messages, asked: messages[0]!.at };
+    const more = [...twins, b].flatMap((x) => x.more ?? []).sort((x, y) => x.at.localeCompare(y.at));
+    return { ...b, messages, asked: messages[0]!.at, ...(more.length ? { more } : {}) };
   };
   // One he has not read under an answer he read elsewhere is an item of its own.
   const own = (bs: readonly Box[]): Box[] => bs.filter((b) => !b.answeredWith || b.ack).map((b) => (b.answeredWith ? { ...b, answeredWith: undefined } : join(b)));
