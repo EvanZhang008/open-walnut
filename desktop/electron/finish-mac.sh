@@ -37,7 +37,8 @@ if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = tr
     WALNUT_SIGN_IDENTITY="$ID" bash "$HERE/native/build-intents-extension.sh" "$APP"
     # A test copy goes again, and macOS then drops its extension: an open Safari shows a dialog for it, and
     # opens no new page until someone closes that. So only a test of the extension itself asks for one.
-    if [ "$TEST_COPY" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then
+    # WALNUT_NO_SAFARI_EXTENSION=1: for an app that may be taken out again, by the same dialog.
+    if { [ "$TEST_COPY" != true ] && [ "${WALNUT_NO_SAFARI_EXTENSION:-}" != 1 ]; } || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then
         WALNUT_SIGN_IDENTITY="$ID" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SAFARI_EXTENSION_DIR="$HERE/desktop/safari-pages" \
             bash "$HERE/desktop/build-safari-extension.sh" "$APP"
     fi

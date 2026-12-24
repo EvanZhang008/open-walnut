@@ -1,9 +1,10 @@
 #!/bin/bash
-# The Mac app on Chromium in the Swift app's place, on a CI Mac only: it starts apps, and turns
-# desktop/electron/src/flavor.json on in this checkout. Made-up data only.
+# The Mac app on Chromium in the Swift app's place, on a CI Mac only: it starts apps. Made-up data only.
 #  1. The Swift app updates to it, and the drafts it held are there, letter for letter.
 #  2. A version of it that does not start gives the place back to the one before it.
-#  3. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
+#  3. Its keys, typing into another app, camera, microphone and a notice (tests/desktop/app-keys.mjs):
+#     to read, never a failure: macOS may not let a CI Mac try them.
+#  4. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
 set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "test-desktop-electron: runs on a CI Mac only, never on a Mac a person uses"
@@ -11,13 +12,7 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(cd "$(mktemp -d "${RUNNER_TEMP:-/tmp}/walnut-electron.XXXXXX")" && pwd -P)"
-FLAVOR="$ROOT/desktop/electron/src/flavor.json"
-cp "$FLAVOR" "$OUT/flavor.json"
-cleanup() {
-    cp "$OUT/flavor.json" "$FLAVOR"
-    rm -rf "$OUT"
-}
-trap cleanup EXIT
+trap 'rm -rf "$OUT"' EXIT
 cd "$ROOT"
 say() { echo "== $* ($(date -u +%T)Z)"; }
 
@@ -38,8 +33,7 @@ rm -rf "$SWIFT/Contents/PlugIns" "$SWIFT/Contents/Resources/Metadata.appintents"
 sign "$SWIFT" desktop/Walnut.entitlements
 
 say "the app on Chromium: 9.0.1, and 9.0.2, which does not start"
-sed -i '' 's/"replacesInstalledApp": *false/"replacesInstalledApp": true/' "$FLAVOR"
-grep -q '"replacesInstalledApp": true' "$FLAVOR"
+export WALNUT_APP_REPLACES=1
 ARCH=x64; [ "$(uname -m)" != arm64 ] || ARCH=arm64
 (cd desktop/electron && bun install --frozen-lockfile)
 for version in 9.0.1 9.0.2; do
@@ -78,6 +72,12 @@ update() {
 }
 update to-chromium "$SWIFT" "$CHROMIUM" --seed
 update back "$CHROMIUM" "$OUT/9.0.2/Walnut.app" --back
+
+say "keys, typing, camera, microphone, a notice"
+# Its entry point has to be in a file named main.swift.
+mkdir "$OUT/keys-src" && cp tests/desktop/app-keys.swift "$OUT/keys-src/main.swift"
+swiftc -O "$ROOT/desktop/QuietKeyWindow.swift" "$OUT/keys-src/main.swift" -o "$OUT/app-keys"
+bun tests/desktop/app-keys.mjs --app "$CHROMIUM" --keys "$OUT/app-keys" --work "$OUT/keys" || echo "not all of it was right, or could be tried"
 
 say "memory of both on one page"
 swiftc -O tests/desktop/app-memory.swift -o "$OUT/app-memory"

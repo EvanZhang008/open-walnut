@@ -49,6 +49,8 @@ SIGNED_WITH=""
 # The app on Chromium, once it has this one's place (desktop/electron/src/flavor.json). finish-mac.sh
 # signs it and all it holds.
 source "$SCRIPT_DIR/electron/make-app.sh"
+# A Mac that has that one already gets it again, never the Swift app in its place.
+if [ -d "${WALNUT_INSTALLED_APP:-/Applications/Walnut.app}/Contents/Frameworks/Electron Framework.framework" ]; then export WALNUT_APP_REPLACES=1; fi
 if electron_replaces; then
     ELECTRON_ARCH=x64; [ "$(uname -m)" = arm64 ] && ELECTRON_ARCH=arm64
     WALNUT_APP_VERSION="${WALNUT_APP_VERSION:-1.0}" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"

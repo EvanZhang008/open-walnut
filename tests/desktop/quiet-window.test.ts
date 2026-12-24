@@ -31,6 +31,7 @@ const OTHER_WINDOWS: Record<string, string> = {
 /** Files that make key events of their own, each with why no unhandled key beeps. */
 const KEY_MAKERS: Record<string, string> = {
   'desktop/GlobalDictation.swift': 'types the text the person just dictated where they put the cursor, at their own hotkey press: their own typing, not a test',
+  'tests/desktop/app-keys.swift': 'on a CI Mac only (app-keys.mjs refuses any other): three keys the app has for the whole Mac, with its own QuietKeyWindow in front',
   'tests/desktop/popout-window-tests.swift': 'sends Command-W to the main menu performKeyEquivalent, which closes the window; the event never enters the responder chain',
 }
 

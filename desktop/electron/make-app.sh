@@ -1,9 +1,9 @@
 #!/bin/bash
 # The Mac app on Chromium for desktop/build.sh and desktop/build-release.sh, which build it in the
-# place of the Swift one while src/flavor.json says so. Source it with SCRIPT_DIR as desktop/.
+# place of the Swift one while src/flavor.json says so, or WALNUT_APP_REPLACES=1. Source it with SCRIPT_DIR as desktop/.
 
 # Whether the app on Chromium is the one that is built and released.
-electron_replaces() { grep -q '"replacesInstalledApp": *true' "$SCRIPT_DIR/electron/src/flavor.json"; }
+electron_replaces() { [ "${WALNUT_APP_REPLACES:-}" = 1 ] || grep -q '"replacesInstalledApp": *true' "$SCRIPT_DIR/electron/src/flavor.json"; }
 
 # electron_app <Walnut.app to make> <arm64|x64>: the app with nothing built for macOS in it yet and no
 # signature. $FINISH then names the script that adds the native parts and signs (finish-mac.sh).

@@ -61,7 +61,7 @@ the lines the two exchange.
 
 ## In the installed app's place
 
-With `src/flavor.json` true it does all the installed app does for a server; as the preview it does
+With `src/flavor.json` true (or built with `WALNUT_APP_REPLACES=1`, for one's own Mac) it does all the installed app does for a server; as the preview it does
 none of this and asks the launcher nothing.
 
 | File | What it holds |

@@ -12,7 +12,8 @@ const here = import.meta.dirname
 const testId = process.env.WALNUT_APP_BUNDLE_ID
 const arch = process.argv[2] ?? 'arm64'
 const png = fs.readFileSync(process.env.WALNUT_APP_ICON ?? path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
-const { replacesInstalledApp } = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8'))
+// As src/flavor.ts reads it.
+const replacesInstalledApp = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8')).replacesInstalledApp || process.env.WALNUT_APP_REPLACES === '1'
 const name = replacesInstalledApp ? 'Walnut' : 'Walnut Preview'
 // An .icns file: a header, then the 1024 px PNG as one entry (macOS makes the small sizes from it).
 const entry = (type, data) => Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(Uint32Array.of(data.length + 8).buffer).swap32(), data])
@@ -85,7 +86,7 @@ for (const dir of ['..', '../../src/data']) {
   for (const f of fs.readdirSync(path.join(here, dir))) if (f.endsWith('.swift')) fs.cpSync(path.join(here, dir, f), path.join(swift, f))
 }
 for (const f of ['finish-mac.sh', 'entitlements.plist', 'launcher.entitlements']) fs.cpSync(path.join(here, f), path.join(out, 'finish', f))
-fs.cpSync(path.join(here, 'src', 'flavor.json'), path.join(out, 'finish', 'flavor.json'))
+fs.writeFileSync(path.join(out, 'finish', 'flavor.json'), JSON.stringify({ replacesInstalledApp }))
 if (replacesInstalledApp) {
   // The two extensions are built on the Mac from today's app's own files; Safari's pages are made here.
   const desktop = path.join(out, 'finish', 'desktop')

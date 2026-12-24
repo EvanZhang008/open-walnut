@@ -130,7 +130,8 @@ export function tell(notice: Notice, win: BrowserWindow | null): void {
   if (!notice || !win) return
   const { kind, message, detail, show, seen } = notice
   log('drafts_notice', { kind })
-  if (BACKGROUND) return seen?.()
+  // Nobody sees a dialog there: an installed app says it at its next start.
+  if (BACKGROUND) return app.isPackaged ? undefined : seen?.()
   void dialog.showMessageBox(win, { type: 'info', message, detail, buttons: show ? ['OK', 'Show Files'] : ['OK'], defaultId: 0, cancelId: 0 })
     .then((r) => {
       seen?.()

@@ -45,7 +45,7 @@ function build(script: string, replaces: boolean, env: Record<string, string> = 
   tool('swift', ':')
   tool('security', 'printf "%s\\n" "$IDENTITIES"')
   tool('spctl', 'case "$(tail -1 "$CALLS")" in *Revoked*) echo CSSMERR_TP_CERT_REVOKED ;; esac')
-  const run = spawnSync('bash', [path.join(dir, 'desktop', script)], { encoding: 'utf8', env: { HOME: dir, PATH: guardedPath([path.join(dir, 'bin')], '/usr/bin:/bin'), CALLS: calls, ...env }, cwd: dir })
+  const run = spawnSync('bash', [path.join(dir, 'desktop', script)], { encoding: 'utf8', env: { HOME: dir, WALNUT_INSTALLED_APP: path.join(dir, 'none.app'), PATH: guardedPath([path.join(dir, 'bin')], '/usr/bin:/bin'), CALLS: calls, ...env }, cwd: dir })
   const said = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map((l) => l.replaceAll(`${dir}/desktop/`, '')) : []
   return { status: run.status, err: run.stderr, said }
 }
@@ -86,6 +86,15 @@ describe('the release build of the app on Electron', () => {
     expect(signings(build('build.sh', true, { IDENTITIES }).said)).toEqual([
       ...made, 'finish Developer ID Application: Revoked keychain= timestamp=', 'finish Apple Development: Someone keychain= timestamp=',
     ])
+  })
+
+  it('one build is turned without the switch everyone gets, and a Mac that has the new app keeps it', () => {
+    const made = expect.arrayContaining(['package arm64 1.0 feed='])
+    expect(build('build.sh', false).said).toContain('the Swift app is built')
+    expect(build('build.sh', false, { WALNUT_APP_REPLACES: '1' }).said).toEqual(made)
+    const installed = temp()
+    fs.mkdirSync(path.join(installed, 'Contents/Frameworks/Electron Framework.framework'), { recursive: true })
+    expect(build('build.sh', false, { WALNUT_INSTALLED_APP: installed }).said).toEqual(made)
   })
 
   it('signs the Spotlight actions as a release asks: with a secure timestamp, from the release\'s keychain', () => {

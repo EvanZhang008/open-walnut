@@ -28,7 +28,7 @@ describe('the extensions of the Electron app', () => {
 
   it('leave the Safari one out of a test copy: Safari shows a dialog that blocks it when a copy goes', () => {
     const at = finish.indexOf('build-safari-extension.sh"')
-    const asked = finish.lastIndexOf('if [ "$TEST_COPY" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then', at)
+    const asked = finish.lastIndexOf('if { [ "$TEST_COPY" != true ] && [ "${WALNUT_NO_SAFARI_EXTENSION:-}" != 1 ]; } || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then', at)
     expect(asked).toBeGreaterThan(0)
     expect(finish.slice(asked, at)).not.toMatch(/^ *fi$/m)
     expect(finish).toContain('TEST_COPY="$(plutil -extract WalnutTestCopy raw')
