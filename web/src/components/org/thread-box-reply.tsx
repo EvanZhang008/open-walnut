@@ -158,7 +158,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // They answer it while the question they were begun for is the one asked.
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
-    if (below && root.current) setSent({ words: text, height: root.current.offsetHeight });
+    // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
+    if (below && root.current) setSent({ words: text, height: root.current.getBoundingClientRect().height });
     keyRef.current?.focus({ preventScroll: true });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { setSent(null); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };

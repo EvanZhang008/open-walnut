@@ -31,6 +31,7 @@ import { afterRest } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { holdsStill } from './holds-still-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -923,9 +924,9 @@ for (const width of WIDTHS) {
       await page.keyboard.press('Enter')
       await expect(card.getByText(answer).first()).toBeAttached({ timeout: 60_000 })
       await expect.poll(async () => JSON.stringify(await stored(request, lead.task, id)).includes(answer), { timeout: 60_000 }).toBe(true)
-      await page.waitForTimeout(3_000)
+      // Read in every frame of 3 s more too: nothing moves late.
+      await holdsStill(page, async () => { expect(await page.evaluate(() => (window as never as { steps: string[] }).steps), `sent from the ${from}`).toEqual([]) }, 3_000)
       await page.screenshot({ path: `${STILLS}/answer-${from}-${width}.png` })
-      expect.soft(await page.evaluate(() => (window as never as { steps: string[] }).steps), `sent from the ${from}`).toEqual([])
       expect.soft(await card.getByText(answer).count(), 'the answer stands once').toBe(1)
     }
   })
