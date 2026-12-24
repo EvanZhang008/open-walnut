@@ -57,7 +57,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--fg);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
+  box-shadow: var(--overlay-shadow);
 }
 .doc-comments-list-row {
   display: flex;

@@ -21,7 +21,7 @@
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--border);
+  box-shadow: var(--overlay-shadow), 0 0 0 1px var(--border);
   /* Over its row it lets everything through: the row keeps its clicks, drags, tooltip. */
   pointer-events: none;
   user-select: none;

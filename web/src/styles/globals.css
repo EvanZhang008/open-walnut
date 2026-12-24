@@ -10045,7 +10045,7 @@ body.walnut-dragging {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--overlay-shadow);
   z-index: 20;
   font-size: var(--font-size-md);
 }
@@ -26448,7 +26448,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--overlay-radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--overlay-shadow);
   animation: session-toc-in 0.1s ease-out;
 }
 
@@ -27123,7 +27123,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   background: var(--card-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--overlay-shadow);
   animation: stale-build-pill-in 0.2s ease-out;
 }
 
@@ -27223,16 +27223,7 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
 .how-to-update-command { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .how-to-update-command .setup-command { min-width: 0; overflow-wrap: anywhere; user-select: all; }
 
-/* A light shadow disappears on a dark background; the border carries the edge. */
-[data-theme="dark"] .stale-build-pill {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .stale-build-pill {
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  }
-}
+/* The pill's shadow is the overlay family's, which is stronger in the dark theme by itself. */
 
 /* Docked: a row like the rail's own, in the flow. :root lifts it over the
    floating notice's dark-theme shadow rules above. */

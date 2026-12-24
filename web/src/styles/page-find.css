@@ -10,7 +10,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-secondary);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--overlay-shadow);
 }
 /* Narrow: it floats over the chat's first lines, so it takes no more than the query needs. */
 .page-find .fv-search-input { flex: 0 1 180px; min-width: 110px; }
@@ -30,7 +30,7 @@
    the bar: the bar gives up its bottom corners to it. */
 .page-find.page-find-has-note {
   border-radius: var(--radius-sm);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--overlay-shadow);
 }
 .page-find.page-find-has-note .fv-search-bar {
   border-bottom-left-radius: 0;

@@ -20,7 +20,7 @@
   overflow: hidden !important;
   transform: none !important;
   transition: none !important;
-  box-shadow: 0 3px 14px rgb(0 0 0 / 16%);
+  box-shadow: var(--overlay-shadow);
 }
 [data-peek-expanded]::backdrop {
   background: transparent;
