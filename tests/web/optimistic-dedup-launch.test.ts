@@ -123,7 +123,7 @@ describe('a fork: its history opens with the rows it inherited', () => {
   });
 
   it('with no boundary, what the parent was asked seconds before the fork does not stand for it', () => {
-    const justAsked: Row[] = [{ role: 'user', text: 'a parent ask', timestamp: at(-4) }];
+    const justAsked: Row[] = [{ role: 'user', text: 'is this mine', timestamp: at(-4) }];
     expect(left(justAsked, { historyFromStart: false })).toEqual(['launch-sid-1']);
     // Its own words on a clock a few seconds behind do.
     expect(left([...justAsked, { role: 'user', text: 'preamble\n\nmine', timestamp: at(-3) }], { historyFromStart: false })).toEqual([]);

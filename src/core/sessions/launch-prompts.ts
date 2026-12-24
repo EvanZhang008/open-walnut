@@ -24,6 +24,8 @@
 import { bus, eventData } from '../event-bus.js';
 import { launchNamingText } from './launch-naming.js';
 import { hasHintBlock, parseHinted } from '../hints/hint-format.js';
+import { redactAiOnly } from '../../lib/ai-only-envelope.js';
+import { typedUserText } from '../../lib/history-injected-banner.js';
 import { readsAsPerson } from './send-frame.js';
 import { isSideThreadLane } from './side-thread-fork.js';
 
@@ -109,8 +111,10 @@ export function launchPromptOfStart(data: {
   // will be, never as something the person typed.
   const message = data.message ?? '';
   const said = hasHintBlock(message) ? parseHinted(message).text : message;
-  const text = said.trim() && !readsAsPerson(said) ? said : launchNamingText(message, data.namingMessage);
-  return text.trim() ? { sessionId: data.preassignedSessionId, text, ...(data.forkedFromSessionId ? { fork: true as const } : {}) } : null;
+  // An App's brief for the AI alone may lead them: no reader gets its text (ai-only-envelope.ts).
+  const text = redactAiOnly(said.trim() && !readsAsPerson(said) ? said : launchNamingText(message, data.namingMessage));
+  // Nothing but bracketed context reads as no typed row, so its row could never take this one's place.
+  return typedUserText(text).trim() ? { sessionId: data.preassignedSessionId, text, ...(data.forkedFromSessionId ? { fork: true as const } : {}) } : null;
 }
 
 /** Hold what a start sends first, if it is worth holding. Every way in calls it: the bus subscriber

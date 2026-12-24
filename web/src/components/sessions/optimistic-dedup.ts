@@ -207,9 +207,9 @@ export function launchRowIndex(messages: readonly PersistedLike[]): number {
  * Where a FORK's history holds its launch prompt. The rows it inherited come first, so its row is
  * the first typed one of the fork's own part (`forkBoundaryIndex`, where the server joined the two).
  * A window of the fork's own transcript has no boundary (the copy the CLI made of the parent is in
- * it, its rows with the times they were first written): there it is the first typed row that holds
- * the launch's words and is not older than it (minus the clock slack), else the first one written
- * after it. Words first: the parent may have been asked something in the seconds before the fork.
+ * it, its rows with the times they were first written): there it is the first typed row written after
+ * the launch, else one within the clock slack before it that says the launch's words whole (a host's
+ * clock a few seconds behind). Never any row within the slack: the parent may just have been asked.
  */
 export function forkLaunchRowIndex(messages: readonly PersistedLike[], launch: { text: string; timestamp?: string }, forkBoundaryIndex?: number): number {
   const typed = (m: PersistedLike) => (m.role === 'user' && !m.injected ? typedUserText(m.text).trim() : '');
@@ -220,9 +220,11 @@ export function forkLaunchRowIndex(messages: readonly PersistedLike[], launch: {
   const floor = tsMs(launch.timestamp);
   if (floor === undefined) return -1;
   const since = (m: PersistedLike, ms: number) => (tsMs(m.timestamp) ?? -Infinity) >= ms;
+  const after = messages.findIndex((m) => since(m, floor) && typed(m).length > 0);
+  if (after >= 0) return after;
   const words = launch.text.trim();
-  const said = messages.findIndex((m) => since(m, floor - BUBBLE_CLOCK_SLACK_MS) && typed(m).includes(words));
-  return said >= 0 ? said : messages.findIndex((m) => since(m, floor) && typed(m).length > 0);
+  // Whole: alone, or below what Walnut put above it ("continue" is not "please continue").
+  return messages.findIndex((m) => since(m, floor - BUBBLE_CLOCK_SLACK_MS) && (typed(m) === words || typed(m).endsWith(`\n${words}`)));
 }
 
 /** Window start for the dedup scan. Exported for direct edge-case tests. */

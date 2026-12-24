@@ -74,6 +74,20 @@ describe('which starts are recorded', () => {
     expect(launchPromptOfStart({ message: brief, namingMessage: 'build it', preassignedSessionId: SID })?.text).toBe(brief);
   });
 
+  it('an App\'s brief for the AI alone never reaches the browser, in front of a card or of typed words', () => {
+    const brief = '<walnut-message kind="app-state" ai-only="true">\nSECRET PLAN\n</walnut-message>';
+    const peer = '<walnut-message kind="peer-note" from="A [1234abcd]">\nbuild it\n</walnut-message>';
+    for (const words of [peer, 'build it']) {
+      const held = launchPromptOfStart({ message: `${brief}\n\n${words}`, preassignedSessionId: SID });
+      expect(held?.text).toContain('build it');
+      expect(held?.text).not.toContain('SECRET PLAN');
+    }
+  });
+
+  it('not a message that is only bracketed context: no row would ever take its place', () => {
+    expect(launchPromptOfStart({ message: '[Context]\nfacts\n[/Context]', preassignedSessionId: SID })).toBeNull();
+  });
+
   it('every way into a start holds its first message: no runner entry spawns past the registry', () => {
     // handleStart (the CLI spawn) is reached from the bus, whose subscriber holds it, and from startSession.
     const src = fs.readFileSync(path.join(__dirname, '../../src/providers/claude-code-session.ts'), 'utf8');

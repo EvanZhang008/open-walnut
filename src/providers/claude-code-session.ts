@@ -6932,7 +6932,11 @@ export class ClaudeCodeSession {
       this._spawnFirstLine = null
       this._spawnLineRow = sessionPort().messages.loadMessageQueue().then(({ enqueueMessage, START_RECOVERY_HELD_REASON }) =>
         enqueueMessage(sid, line.text, { heldReason: START_RECOVERY_HELD_REASON, ...(line.uuid ? { userUuid: line.uuid, lineUuid: line.uuid } : {}) }),
-      ).then(async (row) => { await this.settleIfUnowned(sid, offer); return row.id }, (err) => {
+      ).then(async (row) => {
+        // The row is what a panel shows of it from now on.
+        ;(await import('../core/sessions/launch-prompts.js')).forgetLaunchPrompt(sid)
+        await this.settleIfUnowned(sid, offer); return row.id
+      }, (err) => {
         // Not stored: the start keeps carrying it, so the next recovery or respawn still has it.
         if (this._spawnFirstLine === null) this._spawnFirstLine = line
         log.session.error('start recovery: holding the first line failed; the start keeps it', {
