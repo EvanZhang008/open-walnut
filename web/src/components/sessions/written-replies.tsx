@@ -252,8 +252,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // reads that failed in a row. Rows that arrive meanwhile are looked at when it ends: a read is
   // never cut short for them, or a busy turn would never see one finish.
   // `gaveUp`: rows settled with no answer (failed, unreachable): not kept for the next chat, which asks again.
-  // `taking`: what the open brought is taken once the next frame is painted.
-  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; taking?: boolean; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
+  // `taking`: what the open brought is to be taken, two frames on (takeLater; the last call that counted from new rows).
+  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; taking?: object; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
   const [again, setAgain] = useState(0);
   // Moves with every read that settled: the marks changed, though what the rows draw may not have.
   const [settled, setSettled] = useState(0);
@@ -332,16 +332,20 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // The rows an open brings are drawn first, and what their replies hold as written after that paint. Taken
   // as the answer came in, it drew the rows of before once more, with every card, ahead of the new ones
   // (seen in a profile of an open, 2026-12-24).
-  const takeLater = useLeanCallback((sessionId: string) => {
+  // Two frames on: the page notes an open's first screen in the second one (session-open-latency.ts), and a draw
+  // between the two would hold that frame up. New rows count anew (`fresh`).
+  const takeLater = useLeanCallback((sessionId: string, fresh: boolean) => {
     const w = work.current;
-    if (w.taking || writtenAnswersOf(sessionId).list.length === 0) return;
-    w.taking = true;
-    afterPaintOrSoon(() => {
-      // Another session's work now, or the read about to be asked took it.
-      if (work.current !== w || !w.taking) return;
-      w.taking = false;
+    if ((w.taking && !fresh) || writtenAnswersOf(sessionId).list.length === 0) return;
+    const mine = {};
+    w.taking = mine;
+    afterPaintOrSoon(() => afterPaintOrSoon(() => {
+      // Another session's work now, or newer rows count.
+      if (work.current !== w || w.taking !== mine) return;
+      w.taking = undefined;
       take();
-    });
+      ask(sessionId);
+    }));
   }, []);
   // Asks for what is still to be read, after a moment; nothing while one of the open's own reads is on its way.
   const ask = useLeanCallback((sessionId: string) => {
@@ -349,8 +353,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     if (!needRef.current || w.timer !== undefined || w.ac || writtenAnswersOf(sessionId).waiting) return;
     w.timer = setTimeout(() => {
       w.timer = undefined;
-      // What the open brought comes before any read of its own: what that leaves is asked once it is drawn (`settled`).
-      if (w.taking) { w.taking = false; take(); }
+      // What the open brought comes before any read of its own: what that leaves is asked after it.
+      if (w.taking) return;
       const want = needRef.current;
       // The open's own read went out meanwhile: what it does not bring is asked when it is in.
       if (!want || writtenAnswersOf(sessionId).waiting) return;
@@ -398,10 +402,10 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   }, [sessionId, on]);
   // Rows drawn, or an answer of the open in (or failed) with no row changed: what it brought is taken, and what it left is asked for.
   // After the effect above: its cleanup starts the next session's work anew.
-  useEffect(() => { if (on && sessionId) takeLater(sessionId); }, [on, sessionId, entry, rows, turnEnds, takeLater]);
+  useEffect(() => { if (on && sessionId) takeLater(sessionId, true); }, [on, sessionId, entry, rows, turnEnds, takeLater]);
   useEffect(() => {
     if (!on || !sessionId) return;
-    return onWrittenAnswers(sessionId, () => { takeLater(sessionId); ask(sessionId); });
+    return onWrittenAnswers(sessionId, () => { takeLater(sessionId, false); ask(sessionId); });
   }, [on, sessionId, takeLater, ask]);
   // A chat of a session another chat read shows that read at once, until its own reads add to it.
   const held = entry && state.entry === entry ? state.held : seeded;

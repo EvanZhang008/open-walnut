@@ -210,7 +210,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(pageRead).not.toHaveBeenCalled()
   })
 
-  it('its answer draws nothing by itself: the rows it brings are drawn once with no text, and their text after that frame is painted', async () => {
+  it('its answer draws nothing by itself: the rows it brings are drawn once with no text, and their text after the frame an open\'s first screen is noted in', async () => {
     const before = chat(0, 20)
     const after = chat(0, 21)
     const screen = writtenReadSent('s-garden')
@@ -226,6 +226,13 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(draws, 'the new rows, in one draw').toBe(drawn + 1)
     expect(out!.byId.has('msg_20')).toBe(false)
     expect(unread.current, 'and the chat still says it waits for their text').toBe(true)
+    // The page notes the first screen in the second frame after its rows (session-open-latency.ts, two requestAnimationFrame).
+    let noted = -1
+    requestAnimationFrame(() => requestAnimationFrame(() => { noted = draws }))
+    // A frame, then the next (a draw asked for in the first is made at its end).
+    await advance(17)
+    await advance(16)
+    expect(noted, 'no draw for the text before that').toBe(drawn + 1)
     await advance(50)
     expect(out!.byId.get('msg_20')).toBe('Bed 20 is weeded.')
     expect(unread.current).toBe(false)
