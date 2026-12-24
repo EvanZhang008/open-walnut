@@ -727,7 +727,7 @@ export function createHostReplica(deps: HostReplicaDeps) {
   }
 
   function memoryRead(home: string, args: Record<string, unknown>, why: string): GatewayResult {
-    const doc = str(memoryDocName(args.doc ?? args.path))
+    const doc = str(memoryDocName(args.doc ?? args.path ?? args.file))
     if (doc !== 'global' && doc !== 'user') return fail('bad_request', 'doc must be "global" or "user"')
     const memory = jsonEntry(home, 'memory', doc)
     if (memory === undefined) return fail('not_found', `${doc === 'global' ? 'MEMORY.md' : 'USER.md'} is not in this host's copy`)

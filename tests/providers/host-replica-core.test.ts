@@ -198,6 +198,7 @@ describe('reads from the copy', () => {
     expect(r.answer(HOME, 'memory_read', { doc: 'global' }, '')).toMatchObject({ ok: true, result: { memory: global, offline: true } })
     // Named by its file, as Walnut's words name it, while the primary is away too (memory-doc-name.ts).
     expect(r.answer(HOME, 'memory_read', { path: 'memory/MEMORY.md' }, '')).toMatchObject({ ok: true, result: { memory: global } })
+    expect(r.answer(HOME, 'memory_read', { file: 'memory/MEMORY.md' }, '')).toMatchObject({ ok: true, result: { memory: global } })
     expect(r.answer(HOME, 'memory_read', { doc: 'user' }, '')).toMatchObject({ ok: false, error: { code: 'not_found' } })
     expect(r.answer(HOME, 'memory_read', { doc: 'other' }, '')).toMatchObject({ ok: false, error: { code: 'bad_request' } })
     expect(r.answer(HOME, 'skill_read', { dirName: 'walnut-board' }, '')).toMatchObject({ ok: true, result: { skill } })

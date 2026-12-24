@@ -31,6 +31,9 @@ const SEEN: [op: string, given: Record<string, unknown>, read: Record<string, un
   ['thread_create', { title: 'T', text: 'The post', from: 'node', summary: 'The card' }, { title: 'T', text: 'The post', from: 'node', reply: 'The card' }],
   // 2026-12-23: Walnut's words name the documents by their files (memory-doc-name.ts).
   ['memory_read', { path: 'memory/USER.md' }, { doc: 'user' }],
+  ['memory_read', { path: 'USER.md' }, { doc: 'user' }],
+  ['memory_read', { file: 'memory/USER.md' }, { doc: 'user' }],
+  ['memory_read', { file: 'USER.md' }, { doc: 'user' }],
   ['memory_read', { path: '~/.open-walnut/memory/MEMORY.md' }, { doc: 'global' }],
 ]
 
@@ -56,10 +59,12 @@ describe('a name agents really sent is read as the declared one', () => {
   it('memory_read takes only Walnut\'s own two files, and a refusal names the tools for the others', () => {
     const op = getOp('memory_read')!
     expect(parseOpArgs(op, { doc: 'USER.md' })).toMatchObject({ ok: true, args: { doc: 'user' } })
-    for (const file of ['MEMORY.md', '/tmp/backup/.open-walnut/memory/USER.md', '/home/me/.claude/projects/x/memory/MEMORY.md', '/home/me/.open-walnut/org/vp/memory/MEMORY.md', 'projects/x/notes/plan.md']) {
-      const r = parseOpArgs(op, { path: file })
-      expect(r.ok, file).toBe(false)
-      expect(!r.ok && r.message).toMatch(/note_read.*agent_memory_read/)
+    for (const file of ['note-left-out.md', 'MEMORY.md', '/tmp/backup/.open-walnut/memory/USER.md', '/home/me/.claude/projects/x/memory/MEMORY.md', '/home/me/.open-walnut/org/vp/memory/MEMORY.md', 'projects/x/notes/plan.md']) {
+      for (const key of ['path', 'file']) {
+        const r = parseOpArgs(op, { [key]: file })
+        expect(r.ok, `${key} ${file}`).toBe(false)
+        expect(!r.ok && r.message).toMatch(/note_read.*agent_memory_read/)
+      }
     }
     // A write is never read by a file name: the agent's own MEMORY.md would replace the user's whole.
     for (const args of [{ file: 'MEMORY.md' }, { path: 'memory/MEMORY.md' }, { doc: 'MEMORY.md' }, { doc: 'memory/USER.md' }]) {

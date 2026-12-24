@@ -348,8 +348,8 @@ defineOp({
     doc: MEMORY_DOC_READ,
     ...DOC_PART_INPUT,
   },
-  // 2026-12-23: `{"path":"memory/USER.md"}`, 19 of 53 calls in a day.
-  renamedInput: [{ from: 'path', to: 'doc' }],
+  // 2026-12-23: `{"path":"memory/USER.md"}` and `{"file":"USER.md"}`, 19 of 53 calls in a day.
+  renamedInput: [{ from: 'path', to: 'doc' }, { from: 'file', to: 'doc' }],
   bind: { method: 'GET', path: '/memory/:doc' },
   // Asked for a part: every caller gets that part (the route ignores offset and section).
   mapResult: ({ body, args, answer }) => {
