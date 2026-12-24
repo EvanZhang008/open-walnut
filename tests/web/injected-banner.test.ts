@@ -16,9 +16,13 @@ import {
   CATCH_UP_BANNER_OPEN,
   CATCH_UP_BANNER_CLOSE,
 } from '../../src/core/chat-history';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   splitLeadingBanners,
   injectedBannerLabel,
+  FORK_FOCUS_NOTE,
+  FORK_REQUEST_LINE,
 } from '@open-walnut/history-injected-banner';
 
 /** The recap body the server injects (shape only — content is a rendered recap). */
@@ -216,5 +220,43 @@ describe('injectedBannerLabel', () => {
 
   it('falls back to the bracket name plus attribution', () => {
     expect(injectedBannerLabel('Plan Mode')).toBe('Plan Mode (added by Walnut)');
+  });
+});
+
+describe('splitLeadingBanners: the note a task fork\'s first message opens with', () => {
+  /** Composed exactly as src/core/sessions/session-controls.ts forkSessionToTask composes it. */
+  const forkMessage = (words: string, pictures = ''): string => `${FORK_FOCUS_NOTE}\n\n${pictures}${FORK_REQUEST_LINE}\n${words}`;
+
+  it('the fork door writes its first message from these words (a reworded note would show in the bubble again)', () => {
+    const door = fs.readFileSync(path.resolve(__dirname, '../../src/core/sessions/session-controls.ts'), 'utf8');
+    expect(door).toContain('`${handoffNotice}${FORK_FOCUS_NOTE}\\n\\n${imageContext ?? \'\'}${FORK_REQUEST_LINE}\\n${userRequest}`');
+  });
+
+  it('reads the note as one block of Walnut\'s and leaves the person\'s words as the body', () => {
+    const split = splitLeadingBanners(forkMessage('add a retry\n\nwith a backoff'));
+    expect(split!.banners.map((b) => [b.name, b.label, b.body])).toEqual([['Forked session', 'Fork note Walnut added', FORK_FOCUS_NOTE]]);
+    expect(split!.body).toBe('add a retry\n\nwith a backoff');
+  });
+
+  it('keeps what names the person\'s pictures with the words', () => {
+    const split = splitLeadingBanners(forkMessage('what is in this picture?', '[Image: /tmp/shot.png]\n\n'));
+    expect(split!.banners).toHaveLength(1);
+    expect(split!.body).toBe('[Image: /tmp/shot.png]\n\nwhat is in this picture?');
+  });
+
+  it('takes Walnut\'s own request line only: the same line typed below it stays', () => {
+    expect(splitLeadingBanners(forkMessage(`first\n${FORK_REQUEST_LINE}\nsecond`))!.body).toBe(`first\n${FORK_REQUEST_LINE}\nsecond`);
+  });
+
+  it('peels a bracket block that follows the note too', () => {
+    const split = splitLeadingBanners(forkMessage(laneMessage('and then?')));
+    expect(split!.banners.map((b) => b.name)).toEqual(['Forked session', 'Conversation context']);
+    expect(split!.body).toBe('and then?');
+  });
+
+  it('leaves a message alone when the note is not at its top, or its request line is missing', () => {
+    expect(splitLeadingBanners(`he wrote:\n${forkMessage('x')}`)).toBeNull();
+    expect(splitLeadingBanners(`${FORK_FOCUS_NOTE}\n\njust words`)).toBeNull();
+    expect(splitLeadingBanners(`${FORK_FOCUS_NOTE} and more on the same line\n\n${FORK_REQUEST_LINE}\nx`)).toBeNull();
   });
 });

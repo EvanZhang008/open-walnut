@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { FORK_FOCUS_NOTE, FORK_REQUEST_LINE } from '../../lib/history-injected-banner.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import {
   VALID_SESSION_EFFORT_IDS,
@@ -962,9 +963,6 @@ export async function forkSessionToTask(
   // A fork inherits the full parent conversation via --resume, so the model
   // tends to keep grinding on the parent's task. Lead with a focus directive.
   const userRequest = message?.trim() || `Continue working on: ${task.title}`;
-  const FORK_FOCUS_PREFIX =
-    'This is a forked session. Focus on the NEW request below — treat it as your primary task. ' +
-    'Do not resume or continue the parent session\'s previous work unless the user explicitly asks you to.\n\n';
   // Hand-off: answers the SOURCE session is still owed can now arrive HERE
   // (reply-routing.ts rung ③ routes them to the live fork), and a fork that was
   // never told has no idea what an incoming `rq-…` refers to. Built only when
@@ -988,7 +986,8 @@ export async function forkSessionToTask(
   }
   const forkMessage = rawMessage
     ? `${handoffNotice}${userRequest}`
-    : `${handoffNotice}${FORK_FOCUS_PREFIX}${imageContext ?? ''}New request:\n${userRequest}`;
+    // The note is written from the words every chat reads it back by, so no bubble opens with it (lib/history-injected-banner.ts).
+    : `${handoffNotice}${FORK_FOCUS_NOTE}\n\n${imageContext ?? ''}${FORK_REQUEST_LINE}\n${userRequest}`;
 
   // Mint the fork's session id up front (--session-id composes with --resume
   // --fork-session). Returning it lets the client open the real forked panel

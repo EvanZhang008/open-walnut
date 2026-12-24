@@ -423,6 +423,25 @@ async function parseTranscriptLines(
 }
 
 /**
+ * Why a message the page shows is no rewind point in this session, as a sentence a person can act on.
+ * Two known limits (2026-12-23) answered "not part of this session's transcript" for a row on screen:
+ * a copy shows its source's conversation until its own first message (it holds no line of its own
+ * before that), and a long conversation is read from its newest part only.
+ */
+function notARewindPointHere(record: Pick<import('../types.js').SessionRecord, 'forkedFromSessionId'>, ownRows: number, windowed: boolean): string {
+  if (record.forkedFromSessionId && ownRows === 0) {
+    return 'This copy has no message of its own yet: what it shows is still the conversation it was copied from. Send it a message first, or go back in the session it was copied from.';
+  }
+  if (windowed) {
+    return 'That message is older than the part of this long conversation Walnut reads at once, so it cannot be gone back to from here. Pick a later message.';
+  }
+  if (record.forkedFromSessionId) {
+    return 'That message belongs to the session this one was copied from, and this copy never held it. Go back in that session instead.';
+  }
+  return 'That message is not part of this session\'s transcript';
+}
+
+/**
  * Shared validation for both entry points: the session exists, runs an engine
  * whose CLI understands rewind, and the requested uuid really is one of ITS user
  * messages. Rewinding to an assistant message is refused on purpose — file
@@ -467,7 +486,7 @@ async function resolveRewindTarget(sessionId: string, messageUuid: string): Prom
   const { messages, windowed } = await readProviderSessionHistory(sessionId, record, record.host);
   const index = messages.findIndex((m) => m.msgId === messageUuid);
   if (index < 0) {
-    throw new SessionControlError('That message is not part of this session\'s transcript', 404);
+    throw new SessionControlError(notARewindPointHere(record, messages.length, windowed === true), 404);
   }
   const target = messages[index];
   if (target.role !== 'user') {

@@ -90,7 +90,38 @@ export function injectedBannerLabel(name: string): string {
   // An ask drawer's quote (`Mail you are asking about`, see ask-object-session.ts): the person chose
   // the object, so the name already says whose it is.
   if (/ you are asking about$/i.test(n)) return n;
+  if (n === FORK_NOTE_NAME) return 'Fork note Walnut added';
   return `${n} (added by Walnut)`;
+}
+
+/**
+ * The note a task fork's first message opens with (core/sessions/session-controls.ts forkSessionToTask,
+ * which writes it from these words): one paragraph, then, below any note about attached pictures, a
+ * `New request:` line above the person's words. It is Walnut's and it is not bracket-fenced, so it is
+ * read by its exact words, at the top of the message only (2026-12-24: a fork's first bubble opened
+ * with it, as if the person had typed it).
+ */
+export const FORK_FOCUS_NOTE = 'This is a forked session. Focus on the NEW request below — treat it as your primary task. '
+  + 'Do not resume or continue the parent session\'s previous work unless the user explicitly asks you to.';
+export const FORK_REQUEST_LINE = 'New request:';
+/** The name the note is read under (its row: injectedBannerLabel). */
+export const FORK_NOTE_NAME = 'Forked session';
+
+/**
+ * The fork note off the top of a message's lines: the note as a block, and the lines without it and
+ * without its `New request:` line (what sits between the two stays: it names the person's pictures).
+ * Null unless both are there, each alone on its line: any other message is left as it is.
+ */
+function splitForkNote(lines: string[]): { banner: InjectedBanner; rest: string[] } | null {
+  let at = 0;
+  while (at < lines.length && lines[at].trim() === '') at++;
+  if (lines[at] !== FORK_FOCUS_NOTE) return null;
+  const label = lines.indexOf(FORK_REQUEST_LINE, at + 1);
+  if (label === -1) return null;
+  return {
+    banner: { name: FORK_NOTE_NAME, label: injectedBannerLabel(FORK_NOTE_NAME), body: FORK_FOCUS_NOTE, raw: FORK_FOCUS_NOTE },
+    rest: [...lines.slice(at + 1, label), ...lines.slice(label + 1)],
+  };
 }
 
 /** Join lines with blank lines trimmed off both ends, inner shape untouched. */
@@ -109,9 +140,11 @@ function trimBlankEdges(lines: string[]): string {
  * which means "render exactly what you rendered before this existed".
  */
 export function splitLeadingBanners(text: string): BannerSplit | null {
-  if (!text || !text.includes('[')) return null;
-  const lines = text.split('\n');
-  const banners: InjectedBanner[] = [];
+  if (!text) return null;
+  const fork = text.includes(FORK_FOCUS_NOTE) ? splitForkNote(text.split('\n')) : null;
+  if (!fork && !text.includes('[')) return null;
+  const lines = fork ? fork.rest : text.split('\n');
+  const banners: InjectedBanner[] = fork ? [fork.banner] : [];
   let cursor = 0;
 
   for (;;) {
