@@ -157,10 +157,13 @@ struct OrgThreadEntryNote: View {
     let text: String
     var source: LinkSource = .unknown
     @State private var open = false
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
+                list?.hold(card: row)
                 withAnimation(.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 3) {

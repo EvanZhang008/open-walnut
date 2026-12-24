@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Walnut
 
@@ -345,5 +346,25 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(try thread(#","status5":{"thread":"read","messages":{"tm-aaaa01":"read"}}"#).status5?.thread, "read")
         XCTAssertNil(try thread("").status5)
         XCTAssertNil(try thread(#","status5":{}"#).status5?.thread)
+    }
+
+    /// A card is never told a height: laid out a hair short of what its words take, a line was cut with an
+    /// ellipsis (2026-12-23).
+    func testACardIsNeverToldAHeight() {
+        final class Told: @unchecked Sendable { var heights: [CGFloat?] = [] }
+        struct Card: Layout {
+            let told: Told
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: 300.3, height: 120.2) }
+            func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { told.heights.append(proposal.height) }
+        }
+        let told = Told()
+        let host = UIHostingController(rootView: ScrollView { OrgOwnWidth { Card(told: told) { Color.clear } } })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.layoutIfNeeded()
+        XCTAssertFalse(told.heights.isEmpty, "never laid out")
+        XCTAssertTrue(told.heights.allSatisfy { $0 == nil }, "told \(told.heights)")
+        window.isHidden = true
     }
 }

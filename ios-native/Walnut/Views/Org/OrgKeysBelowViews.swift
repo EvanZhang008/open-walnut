@@ -197,6 +197,8 @@ extension EnvironmentValues {
     @Entry var orgFeedHold: OrgThreadFeedHold? = nil
     /// The card of that list this view is on.
     @Entry var orgCardID: String? = nil
+    /// Its row there: the card, or its copy in Watching.
+    @Entry var orgFeedRow: String? = nil
 }
 
 /// His words head their conversation as its title, never a bubble inside a card.

@@ -63,8 +63,11 @@ struct ThreadsOnlyView: View {
                 if live { mergedAway(old: old ?? [], new: new ?? []) }
                 if store.lastRead != nil { live = true }
             }
-            .onChange(of: focus, initial: true) { _, f in
+            .onChange(of: focus, initial: true) { was, f in
                 guard let f else { return }
+                // A push with this page up already: the reveal waits for a read asked for since, and nobody
+                // else starts one (2026-12-23: the tap did nothing). A page just opening reads below.
+                if was != f { Task { await store.load() } }
                 pageFocus = f
                 latest = f.threadId
                 onFocusTaken()

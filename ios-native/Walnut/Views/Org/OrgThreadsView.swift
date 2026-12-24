@@ -696,6 +696,7 @@ struct OrgThreadsView: View {
             // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
             drawnCard.equatable()
                 .environment(\.orgCardID, t.id)
+                .environment(\.orgFeedRow, feedKey ?? t.id)
         }
         .onChange(of: brought, initial: true) { _, on in if on { cardWindow.keep(t.id) } }
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
@@ -1620,6 +1621,8 @@ struct OrgThreadCard: View {
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
     @Environment(\.orgDrawnOpen) private var drawnOpen
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
     /// A card that folds (`folds`): opened by him, folded by him, or as it comes (nil).
     @State private var opened: Bool?
     @State private var holdsWords = false
@@ -1759,6 +1762,7 @@ struct OrgThreadCard: View {
 
     private func show() {
         OrgThreadsPerf.tapped()
+        list?.hold(card: row)
         withAnimation(.snappy) { opened = true }
     }
 
@@ -3017,10 +3021,14 @@ struct OrgFoldedMarkdown: View {
 struct FoldToggle: View {
     @Binding var whole: Bool
     let id: String
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
 
     var body: some View {
         Button {
             OrgThreadsPerf.tapped()
+            // Folded again from its end, the card under it stays where it is.
+            if !whole { list?.hold(card: row) }
             withAnimation(.snappy) { whole.toggle() }
         } label: {
             HStack(spacing: 3) {

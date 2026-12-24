@@ -280,7 +280,8 @@ struct OrgOwnWidth: Layout {
         return CGSize(width: width, height: size.height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        // Never told a height: a hair less than its words take cut a line with an ellipsis (2026-12-23).
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

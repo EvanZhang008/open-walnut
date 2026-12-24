@@ -17,6 +17,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     private static let fence = "th-7e0000f2"
     private static let shed = "th-7e0000f3"
     private static let garden = "th-7e0000f4"
+    private static let gate = "th-7e0000f5"
     private static let options: [[String: Any]] = [["id": "o1", "label": "Sage green", "recommended": true], ["id": "o2", "label": "Slate grey"]]
 
     fileprivate static func iso(_ minutesAgo: Double) -> String {
@@ -32,6 +33,12 @@ final class ThreadKeysBelowUITests: XCTestCase {
         private var sends: [[String: Any]] = []
         private var acked: [String] = []
         private var description: String?
+        private var came = 0
+        /// What has come to the hose while he types in it: 1, two long answers; 2, a decision too.
+        var comes: Int {
+            get { lock.lock(); defer { lock.unlock() }; return came }
+            set { lock.lock(); defer { lock.unlock() }; came = newValue }
+        }
         /// Each Acknowledge as the server records it, for its Undo.
         private var records: [[String: Any]] = []
         func send(_ json: [String: Any]) { lock.lock(); defer { lock.unlock() }; sends.append(json) }
@@ -69,6 +76,11 @@ final class ThreadKeysBelowUITests: XCTestCase {
             Self.message("tm-f10202", "q2", "Which reel holds it?", answer: ("a2", "The wall reel by the shed takes thirty metres.")),
             Self.message("tm-f10303", "q3", "Is it rated for hot water?"),
         ]
+        if state.comes > 0 {
+            hose[2]["answer"] = ["text": Self.paragraphs(6, "Up to sixty degrees"), "at": Self.iso(0)]
+            hose.append(["id": "tm-f10404", "at": Self.iso(0), "text": "And a spare washer?", "via": "chat", "readsNothing": true,
+                         "answer": ["text": Self.paragraphs(6, "Two in the drawer"), "at": Self.iso(0)]])
+        }
         for i in hose.indices where state.allAcked.contains(hose[i]["id"] as? String ?? "") { hose[i]["readAt"] = Self.iso(0) }
         // What he sent under one of its conversations stands last, naming that one (`re`), as the server keeps it.
         for (i, s) in state.allSends.enumerated() where s["threadId"] as? String == Self.hose {
@@ -82,17 +94,41 @@ final class ThreadKeysBelowUITests: XCTestCase {
         ]
         var shed = [Self.message("tm-f30101", "q1", "Is the felt for the roof in?", answer: ("a1", "Ordered; the shop has it on Friday."))]
         shed[0]["readAt"] = Self.times["a2"]!
+        var hoseRow: [String: Any] = [
+            "id": Self.hose, "title": "Garden hose", "state": "answered", "messages": hose, "status5": ["thread": "read"],
+            "description": state.described ?? "",
+            "createdAt": Self.times["q1"]!, "updatedAt": Self.times["q3"]!, "shown": true, "counted": true]
+        if state.comes > 1 {
+            hoseRow.merge(["state": "needs", "one_card": true, "options": Self.options, "reply": "Which colour for the hose?",
+                           "replyAt": Self.iso(0), "status5": ["thread": "decide"]]) { $1 }
+        }
         return [
             ["id": Self.fence, "title": "Fence", "state": "needs", "one_card": true, "options": Self.options, "reply": ask,
              "replyAt": Self.times["a1"]!, "messages": fence, "status5": ["thread": "decide"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a2"]!, "shown": true, "counted": true],
-            ["id": Self.hose, "title": "Garden hose", "state": "answered", "messages": hose, "status5": ["thread": "read"],
-             "description": state.described ?? "",
-             "createdAt": Self.times["q1"]!, "updatedAt": Self.times["q3"]!, "shown": true, "counted": true],
+            hoseRow,
             // Everything on it read, and it waits on the shop.
             ["id": Self.shed, "title": "Shed roof", "state": "pending", "messages": shed, "status5": ["thread": "wait"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": false, "counted": false],
-        ] + (long ? [gardenThread()] : [])
+        ] + (long ? [gardenThread()] : []) + (past ? [Self.gateThread()] : [])
+    }
+
+    private static func paragraphs(_ n: Int, _ words: String) -> String {
+        (1...n).map { "\($0). \(words), as the shop wrote it down for the whole of the summer." }.joined(separator: "\n\n")
+    }
+
+    /// Six conversations he has read, behind Earlier, under a new answer that runs past the screen.
+    private static func gateThread() -> [String: Any] {
+        var all: [[String: Any]] = []
+        for i in 1...6 {
+            let answer: [String: Any] = ["text": paragraphs(8, "Gate answer \(i)"), "at": iso(59.5 - Double(i))]
+            all.append(["id": "tm-f5010\(i)", "at": iso(60 - Double(i)), "text": "Gate question \(i)?", "via": "chat", "readsNothing": true,
+                        "readAt": iso(30), "answer": answer])
+        }
+        all.append(["id": "tm-f50107", "at": iso(6), "text": "Does the gate shut?", "via": "chat", "readsNothing": true,
+                    "answer": ["text": paragraphs(20, "It shuts"), "at": iso(5)]])
+        return ["id": gate, "title": "Gate", "state": "answered", "messages": all, "status5": ["thread": "read"],
+                "createdAt": iso(60), "updatedAt": iso(5), "shown": true, "counted": true]
     }
 
     /// One answer that runs past the screen; once he acknowledged it the server judges the thread done.
@@ -164,6 +200,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     }
 
     private var long = false
+    private var past = false
 
     private func launch(at thread: String, _ more: [String] = []) throws -> XCUIApplication {
         try startFixture()
@@ -303,6 +340,106 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { input.frame.height > was.height + 15 }, "it did not grow")
         XCTAssertEqual(input.frame.minY, was.minY, accuracy: 2, "its first line slid away as it grew")
         shot(app, "1-grown-near-the-top")
+    }
+
+    /// "I was typing and suddenly it was gone" (2026-12-23), whatever comes to the very card he types in.
+    func testTheCardsFieldStaysAsHeTypesWhateverComesToTheCard() throws {
+        let app = try launch(at: Self.hose)
+        let input = element(app, "org.thread.followUp.\(Self.hose).input")
+        XCTAssertTrue(bringIntoSight(app, input), "the card's field is not in sight")
+        input.tap()
+        try staysWhateverComes(app, input)
+    }
+
+    func testAReplysFieldStaysAsHeTypesWhateverComesToTheCard() throws {
+        let app = try launch(at: Self.hose)
+        let first = reply(app, Self.hose, to: "How long a hose")
+        XCTAssertTrue(bringIntoSight(app, first), "the first conversation's Reply is not in sight")
+        first.tap()
+        try staysWhateverComes(app, element(app, "org.thread.boxReply.\(Self.hose).tm-f10101.input"))
+    }
+
+    private func staysWhateverComes(_ app: XCUIApplication, _ input: XCUIElement) throws {
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        input.typeText("Fit it ")
+        let was = try XCTUnwrap(rest(input), "the field never came to rest")
+        shot(app, "1-typing")
+        for (comes, name) in [(1, "2-answers-came"), (2, "3-a-decision-came")] {
+            state.comes = comes
+            XCTAssertTrue(tellUntil { comes == 1 ? self.labels(app, Self.hose, "org.thread.box.reply").count == 4 : self.labels(app, Self.hose, "org.thread.option.o1").count == 1 },
+                          "\(name): not drawn")
+            let now = try XCTUnwrap(rest(input), "\(name): his field is gone")
+            shot(app, name)
+            XCTAssertTrue(app.keyboards.element.exists, "\(name): the keyboard went away")
+            XCTAssertEqual(now, was, accuracy: 2, "\(name): his field moved")
+        }
+        // Typed to the app, never to the field: a tap of the test's own would hide a lost cursor.
+        app.typeText("tonight")
+        XCTAssertTrue(waitForValue(input, "Fit it tonight"), "his words read \(input.value ?? "nothing")")
+        shot(app, "4-still-typing")
+    }
+
+    /// Where the element's top is once it has stood still; nil when it is not there.
+    private func rest(_ el: XCUIElement) -> CGFloat? {
+        var last: CGFloat?
+        let still = poll {
+            guard el.exists else { return false }
+            let y = el.frame.minY
+            defer { last = y }
+            return last.map { abs($0 - y) < 0.5 } ?? false
+        }
+        return still ? last : nil
+    }
+
+    /// The server says the node's threads changed, again every few seconds until `done`.
+    private func tellUntil(_ done: () -> Bool) -> Bool {
+        var told = Date.distantPast
+        return pollUntil(timeout: 30) {
+            if Date().timeIntervalSince(told) > 3 {
+                _ = fixture?.publishEvent("threads-changed", data: ["task_id": Self.taskID])
+                told = Date()
+            }
+            return done()
+        }
+    }
+
+    /// Opened at the end of a long answer, with the next card in sight, Earlier threw the page to the end of
+    /// what it held (2026-12-23).
+    func testWhatHeOpensOpensUnderHisFinger() throws {
+        past = true
+        let app = try launch(at: Self.gate)
+        let earlier = element(app, "org.thread.\(Self.gate)").buttons["org.thread.boxes.earlier"].firstMatch
+        let next = element(app, "org.thread.\(Self.hose)")
+        XCTAssertTrue(bringIntoSight(app, earlier), "Earlier is not in sight")
+        // Up a little more, so the card below shows its top.
+        let from = earlier.coordinate(withNormalizedOffset: CGVector(dx: 1.6, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260 - earlier.frame.minY)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        let was = try XCTUnwrap(rest(earlier), "Earlier never came to rest"), below = next.frame.minY
+        let end = element(app, "chat.composer").exists ? element(app, "chat.composer").frame.minY : app.frame.maxY
+        XCTAssertLessThan(below, end, "the next card is not in sight")
+        shot(app, "1-before")
+        earlier.tap()
+        XCTAssertTrue(poll { next.frame.minY > below + 200 }, "nothing opened, or the page went along with it")
+        XCTAssertEqual(try XCTUnwrap(rest(earlier)), was, accuracy: 2, "the row he pressed moved")
+        shot(app, "2-opened")
+        earlier.tap()
+        XCTAssertTrue(poll { next.frame.minY < below + 40 }, "it did not fold")
+        XCTAssertEqual(try XCTUnwrap(rest(earlier)), was, accuracy: 2, "the row he pressed moved as it folded")
+        shot(app, "3-folded")
+    }
+
+    /// A push tapped with this task's threads already in front, and nothing new to read, did nothing (2026-12-23).
+    func testAPushForAPageAlreadyUpGoesToItsThread() throws {
+        long = true
+        let app = try launch(at: Self.fence)
+        let last = element(app, "org.thread.lastReveal")
+        XCTAssertTrue(poll { last.exists && last.label.contains(Self.fence) }, "the first push did not land")
+        shot(app, "1-page-up")
+        XCUIDevice.shared.system.open(URL(string: "walnut://debug-thread-push?task=\(Self.taskID)&thread=\(Self.garden)&n=\(UUID().uuidString)")!)
+        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if open.waitForExistence(timeout: 1) { open.tap() }
+        XCTAssertTrue(poll { last.label.contains(Self.garden) }, "the push did nothing")
+        shot(app, "2-at-its-thread")
     }
 
     func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {

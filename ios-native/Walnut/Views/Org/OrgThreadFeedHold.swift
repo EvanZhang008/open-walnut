@@ -364,6 +364,16 @@ final class OrgThreadFeedHold {
         if let r = rows[Self.headKey(key)] { anchor = (Self.headKey(key), r.by, r.frame.minY) }
     }
 
+    /// He opens or folds something in the card of row `id` (Earlier, a conversation, its Description, a Reply): that card
+    /// holds the screen by its own top until he scrolls, so it opens under what he pressed. Held by the card
+    /// below, the page went along with it to the end of what he had opened (2026-12-23). A field he types in
+    /// goes first.
+    func hold(card id: String?) {
+        guard let id, let r = rows[id] else { return }
+        if typing, let field = fieldRow, inView(field) { return }
+        anchor = (id, r.by, r.frame.minY)
+    }
+
     /// The list glides for `seconds` (greyed cards leaving together, a grey box closing): the first
     /// correction meanwhile glides too.
     func gliding(_ seconds: TimeInterval) { glide = (Date().addingTimeInterval(seconds), seconds) }

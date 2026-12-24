@@ -54,6 +54,8 @@ struct OrgThreadBoxStack: View {
     /// What a conversation's height comes from: its words, and whether it is drawn as read or as a line.
     private struct Drawn: Equatable { let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool }
     @State private var earlierOpen = false
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
     /// to the card's next box Acknowledge (its own is hidden, which would drop it to the page top).
@@ -243,6 +245,7 @@ struct OrgThreadBoxStack: View {
             let fresh = boxes.earlierNew
             if !earlierShown.isEmpty {
                 Button {
+                    list?.hold(card: row)
                     withAnimation(.snappy) { earlierOpen.toggle() }
                 } label: {
                     HStack(spacing: 4) {
@@ -331,6 +334,8 @@ struct OrgThreadBoxRow: View {
     @Environment(\.orgAckFollowedBox) private var boxFollowed
     @Environment(\.orgAckUndoBoxes) private var undoBoxes
     @Environment(\.orgAckUndo) private var undo
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
     @Environment(\.colorScheme) private var colorScheme
     let thread: OrgThread
     let box: OrgThreadBoxes.Box
@@ -512,10 +517,15 @@ struct OrgThreadBoxRow: View {
     private func lineBody(_ k: OrgBoxBelow) -> some View {
         let words = String(MarkdownParser.inline(OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)).characters)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
-            withAnimation(.snappy) { opened = true }
+            show(true)
         } status: {
             belowStatus(k, timed: false)
         }
+    }
+
+    private func show(_ whole: Bool) {
+        list?.hold(card: row)
+        withAnimation(.snappy) { opened = whole }
     }
 
     /// Follows the words he left in its Reply.
@@ -535,7 +545,7 @@ struct OrgThreadBoxRow: View {
     @ViewBuilder
     private func belowBody(_ k: OrgBoxBelow) -> some View {
         if opened, couldBeLine(k) {
-            Button { withAnimation(.snappy) { opened = false } } label: {
+            Button { show(false) } label: {
                 Label("Show less", systemImage: "chevron.down").font(.footnote).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
             }
             .buttonStyle(.plain)
@@ -633,6 +643,7 @@ struct OrgThreadBoxRow: View {
     }
 
     private func pressReply(_ k: OrgBoxBelow) {
+        list?.hold(card: row)
         if !replyOpen, k.cardTakes(box) { return }
         // A second press closes an empty field; one with words gets the focus.
         if replyOpen, !replyHolds { replyOpen = false; k.holds(box, false); return }

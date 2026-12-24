@@ -26,6 +26,8 @@ struct OrgThreadDescriptionRow: View {
     /// He pressed for the field: it takes the keyboard (one that comes back with his words does not).
     @State private var asked = false
     @State private var focus = 0
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
 
     static func draftKey(card: String) -> String { "thread-description:\(card)" }
 
@@ -58,6 +60,7 @@ struct OrgThreadDescriptionRow: View {
     }
 
     private func write(_ words: String?) {
+        list?.hold(card: row)
         base = words
         if let words { ComposerDrafts.shared.setDraft(words, key: draftKey) }
         writing = true
@@ -67,7 +70,7 @@ struct OrgThreadDescriptionRow: View {
     private func shown(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
+                Button { list?.hold(card: row); withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 4) {
                         Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
                         Text("Description")
