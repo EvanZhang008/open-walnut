@@ -296,7 +296,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
-        : held.asked && place.el === held.el ? place.top - (partSeen(held)?.moved ?? 0)
+        : held.asked && place.el === held.el ? place.top - (partSeen(held, box.getBoundingClientRect().top, box.clientHeight)?.moved ?? 0)
         : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held, box.getBoundingClientRect().top, box.clientHeight)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       wanted = mark.top - (box.scrollTop - mark.scrollTop);

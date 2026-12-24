@@ -51,7 +51,8 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
     expect(hook).toMatch(/const copyHeld = \(held: Anchor, place: \{ el: Element \}\) => place\.el === held\.el && !place\.el\.matches\(rowsRef\.current\)/)
     expect(hook).toMatch(/const now = place\.el\.getBoundingClientRect\(\)\.height;\s*const at = copyHeld\(held, place\) \? shrunkCopyTop\(place\.top, held\.height, now, box\.clientHeight\)/)
     // The row he reads, cut there, holds its seen edge by its own rule (cutReadTop), the part of it he looks at first; any other row its top.
-    expect(hook).toMatch(/: held\.read && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisStill\(held\), partSeen\(held\)\) : place\.top;/)
+    // The part is read with the box's view: one the box pins at its bottom is not read while the row ends below it (partSeen).
+    expect(hook).toMatch(/: held\.read && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisStill\(held\), partSeen\(held, box\.getBoundingClientRect\(\)\.top, box\.clientHeight\)\) : place\.top;/)
     // His own doing: input of his since the row was read, or an act of his still being laid out on no part of a row (scroll-anchor-changes.ts hisActKeep).
     expect(hook).toMatch(/const hisStill = \(held: Anchor\): boolean => \{\s*return hisActKeep\(hisSince\(held, input\.current\), !!acts\.current\?\.act\(\), pressed\.current\.length\);\s*\};/)
     // The same test holds the copy through its own shrink with nothing of his read (the node's move, r13).
