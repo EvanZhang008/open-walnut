@@ -38,7 +38,7 @@ export async function pinExperiment(page: Page, hiddenParts: boolean, more: Reco
   })
 }
 
-/** The chat over `rows`; the raw read answers each reply as `written`, after `hold.wait`. */
+/** The chat over `rows`; its saved first screen answers at once with none of them as written, the raw read each reply as `written`, after `hold.wait`. */
 export async function openChat(page: Page, rows: unknown[], opts: { written?: Record<string, string>; hold?: { wait?: Promise<void> }; record?: Record<string, unknown>; first: string }) {
   const errors: string[] = []
   const rawReads: string[] = []
@@ -46,7 +46,7 @@ export async function openChat(page: Page, rows: unknown[], opts: { written?: Re
   await mockSession(page, rows, 'idle', undefined, opts.record ?? {})
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
-    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    if (url.searchParams.get('raw') !== '1' || url.searchParams.get('source') === 'streams') return route.fallback()
     rawReads.push(url.search)
     await opts.hold?.wait
     const tail = Number(url.searchParams.get('tail') ?? rows.length)

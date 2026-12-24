@@ -31,13 +31,15 @@ export async function pinHiddenLines(page: Page, on: boolean | undefined, instal
 /**
  * The raw read of the mocked session: the same rows, each reply whole in `rawText` where `written`
  * holds it, and a row's `asides`, as src/web/routes/raw-text-json.ts serves them. `hold.wait`: a read
- * waits for it. Gives the reads' query strings, in order.
+ * waits for it. The chat's saved first screen answers at once and as it was saved before hidden parts came on (no
+ * lines): the chat shows its rows from it while the whole read, which brings the replies as written, is out.
+ * Gives the raw reads' query strings, in order, that screen's not among them.
  */
 export async function serveRawReplies(page: Page, rows: readonly unknown[], written: Record<string, string>, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}): Promise<string[]> {
   const rawReads: string[] = []
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
-    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    if (url.searchParams.get('raw') !== '1' || url.searchParams.get('source') === 'streams') return route.fallback()
     rawReads.push(url.search)
     await hold.wait
     const tail = Number(url.searchParams.get('tail') ?? rows.length)

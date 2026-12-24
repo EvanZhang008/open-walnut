@@ -142,10 +142,9 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   // The words are the reply's words alone, and the fold of the developer switch is not drawn too.
   await expect(one.locator('.markdown-body')).not.toContainText('walnut-card');
   await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(0);
-  // One raw read for the chat, of exactly its rows: no turn window on top of the tail.
+  // The chat's own whole read brought the replies as written: one read, and none more for them.
   expect(rawReads).toHaveLength(1);
-  expect(new URLSearchParams(rawReads[0]).get('turns')).toBe('0');
-  expect(new URLSearchParams(rawReads[0]).get('tail')).toBe(String(ROWS.length));
+  expect(new URLSearchParams(rawReads[0]).get('written')).toBe('1');
   await one.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-parts-on.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
