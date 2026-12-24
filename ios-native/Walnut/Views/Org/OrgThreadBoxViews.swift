@@ -644,8 +644,10 @@ struct OrgThreadBoxRow: View {
     private func belowStatus(_ k: OrgBoxBelow, timed: Bool = true) -> some View {
         // His own words carry the time above them; the node's own words have it here.
         let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
-        // On a card greyed whole a question of his still at work says so.
-        if boxStayed || (stayed && !snoozed && status(k) != .wip) {
+        // His words still at work say nothing of it: WIP is the card's to say, at its head (web `onMessage`).
+        if status(k) == .wip, !boxStayed, live?.writing != true {
+            if let time, !time.isEmpty { Text(time).font(.caption).foregroundStyle(Theme.secondaryOnCard) }
+        } else if boxStayed || (stayed && !snoozed) {
             // A decision he answered: "Chose" (which, is marked among its choices), or "Replied" for words he typed.
             if box.kind == .decision {
                 let replied = choseWord == OrgStatusWords.replied

@@ -271,7 +271,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testEachConversationSaysItsStatusAndOneKeyAcknowledgesWhatHeRead() throws {
         let app = try launch(at: Self.hose)
-        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you", "WIP"] },
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Needs you"], "the card's own status")
         // The one at work is whole too: he looks for its answer there.
