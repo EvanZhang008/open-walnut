@@ -1028,6 +1028,7 @@ for (const width of WIDTHS) {
       expect.soft(await card.getByText(answer).count(), 'the answer stands once').toBe(1)
       expect.soft(await card.getByText('stream-partial-sayfile').count(), 'and so does what he asked').toBe(1)
       if (from === 'message') await expect.soft(box.getByTestId('org-thread-box-reply-sent'), 'its place stays, and says where it is').toHaveText('Sent, see below')
+      if (from === 'message') await box.getByTestId('org-thread-box-reply-sent').locator('..').screenshot({ path: `${STILLS}/sent-below-${width}.png` })
     }
   })
   test(`${width}: words of his in a message's Reply stay as the card is read whole, and nothing moves`, async ({ page }) => {
