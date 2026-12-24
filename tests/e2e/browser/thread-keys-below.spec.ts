@@ -972,6 +972,7 @@ for (const width of WIDTHS) {
     const t = await stored(request, task, id), read = (m: string) => t.messages.find((x) => x.id === m)!.readAt
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
     expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
+    await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
     // The decision's box alone is greyed: the card's own field takes his next words.
     await cardField(card).click()
     await page.keyboard.type('And bring tea.')
