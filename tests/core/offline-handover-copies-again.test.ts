@@ -40,7 +40,7 @@ async function drainOnce(ack: () => Promise<Record<string, unknown>>): Promise<s
       if (cmd !== 'offline.drain' || handed) return { ok: true, records: [], now: Date.now() }
       handed = true
       return { ok: true, now: Date.now(), records: [{
-        v: 2, seq: 1, at: Date.now(), kind: 'task-fields', opId: 'op-copies-again-1', rev: 1, actor: { kind: 'session', sid: 'abababab-7777-4777-8777-777777777777' },
+        v: 2, seq: 1, at: Date.now(), kind: 'task-fields', opId: `op-copies-again-${id}`, rev: 1, actor: { kind: 'session', sid: 'abababab-7777-4777-8777-777777777777' },
         op: 'task_update', taskId: id, fields: { title: { base: 'Seed trays', value: 'Seed trays, away' } },
       }] }
     },

@@ -110,6 +110,8 @@ const NOT_OWED: Record<string, string> = {
   'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',
   'src/core/org/thread-one-record.ts > readByChoice': 'which answers have a read time only his choice on a decision wrote: the read time comes off, holding words too, so none reads as seen by it',
   'src/core/org/thread-requests-write.ts > saidIn': 'which stored replies are the words of the box he acknowledged, by their text: holding words of that box too, as the box shows them; whether the question is still owed is not its call',
+  'src/core/org/thread-unfinished.ts > saidOn': 'every word written on a merged or closed thread, by whom, handed to the model that says whether something was left undone: holding words are part of it',
+  'src/core/org/reflection/told-wrong.ts > toldSince': 'every text he could read since a time, for the daily count of things told wrong: holding words were read by him too',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',
   'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',
