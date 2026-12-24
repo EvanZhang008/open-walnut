@@ -6,8 +6,7 @@
  * the server reads the decision's box alone (src/core/org/choice-reads-seen.ts with an empty list:
  * choice-reads.ts choiceReadOn). Undefined outside a list that holds its cards (threads_ack_stays off):
  * the server then reads as it did.
- * Before, it named every box the card drew with its own Acknowledge as he began his words (words-begun.ts
- * cardAsBegun), and his answer read them all and greyed the card whole over answers he had not read.
+ * Before, it named every box the card drew with its own Acknowledge as he began his words, and his answer read them all and greyed the card whole over answers he had not read.
  */
 import { useContext } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';

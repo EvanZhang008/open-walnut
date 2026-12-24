@@ -50,9 +50,3 @@ export function asBegun<B extends SeenBox>(draft: string, b: B): B {
   if (was.key !== b.key || was.at === null) return { ...b, ack: null };
   return was.at < b.ack.at ? { ...b, ack: { ...b.ack, at: was.at } } : b;
 }
-
-/** The entries the card draws now that stood there, as they are, when he began the words of `draft`: what his answer to its decision reads. */
-export function cardAsBegun<A extends Ack>(draft: string | undefined, drawn: readonly A[]): readonly A[] {
-  const was = draft ? begunWith(draft)?.card : undefined;
-  return was ? drawn.filter((d) => was.some((x) => x.id === d.id && x.at === d.at)) : drawn;
-}
