@@ -220,14 +220,15 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   return bindDecisionOwner(task, report, all, (id) => held.get(id), lettersOf);
 }
 
-/** The letters the stored pointers of `tasks` name. */
-export const pointedLettersOf = (tasks: readonly Task[]): string[] => tasks.flatMap((t) => t.status_report?.decision_owner?.letter ?? []);
+/** The stored pointers of `tasks` that name a letter. */
+export const pointedLettersOf = (tasks: readonly Task[]): DecisionPointer[] => tasks.flatMap((t) => (t.status_report?.decision_owner?.letter ? [t.status_report.decision_owner] : []));
 
 /** The pointer to that letter it holds already stays while it stands and was told no end (its note is on its way), or when its own write is carried over a turn end. */
 async function bindLetter(task: Task, report: StatusReport, letter: string, all: readonly Task[]): Promise<StatusReport | null> {
   const prev = task.status_report?.decision_owner;
-  if (prev?.letter === letter && (!prev.told_at || report.decision_owner?.letter === letter) && letterPointed(prev, await readPointedLetters([letter]))) {
-    return { ...report, same_as: letter, decision_owner: prev };
+  if (prev?.letter === letter && (!prev.told_at || report.decision_owner?.letter === letter)) {
+    const held = letterPointed(prev, await readPointedLetters([prev]));
+    if (held && !held.ended) return { ...report, same_as: letter, decision_owner: prev };
   }
   const at = await letterFor(task, letter, report.session_id ?? task.session_id, all);
   if ('why' in at) return null;

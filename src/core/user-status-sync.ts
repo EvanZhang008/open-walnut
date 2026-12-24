@@ -1661,7 +1661,7 @@ async function derivePass(
       if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
-      if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
+      if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered || next.sameAsk?.ended)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
@@ -2174,7 +2174,11 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       // no task (an older emitter, a plugin's letter) is a whole pass.
       if (typeof d.taskId === 'string' && d.taskId) markNow(d.taskId); else markAll();
       // The tasks that left their decision to it (sessions/letter-pointer.ts).
-      if (typeof d.letterId === 'string') for (const id of foldedUnder.get(d.letterId) ?? []) markNow(id);
+      if (typeof d.letterId === 'string') {
+        for (const id of foldedUnder.get(d.letterId) ?? []) markNow(id);
+        const { letterId } = d;
+        void import('./sessions/letter-answered.js').then((m) => m.tellHisAnswers(letterId)).catch(() => {});
+      }
       return;
     // A Board or a trigger can name any task of a team: a whole pass, still one read per store.
     case EventNames.BOARD_CHANGED:

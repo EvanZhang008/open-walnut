@@ -166,6 +166,14 @@ export const signInAskOpen = (letter: Pick<LetterRecord, 'credentialAsk' | 'arch
   !!letter.credentialAsk && !letter.archived && !letter.answered
 
 /**
+ * The open letter asks the sign-in of `host`, as it spells it, in the round that goes on
+ * (sign-in-round.ts); `asked`: the one a new ask names. The one test for the inbox's own fold and for a
+ * task that leaves its ask to the letter (sessions/letter-pointer.ts).
+ */
+export const signInAskedNow = (letter: LetterRecord, host: string, now: number, asked?: CredentialScope): boolean =>
+  signInAskOpen(letter) && credentialScopes(letter.credentialAsk!).some((held) => held.host === host && inSignInRound(letter, held, now, asked))
+
+/**
  * The letter an ask folds into, from any sender, Walnut's own certificate alert included. One still
  * before the user (not archived, not answered) takes every ask about any machine it names, whatever
  * the expiry: the user has not acted on it, so a later expiry is the same sign-in still to do
@@ -184,10 +192,7 @@ export function findCredentialLetter(ask: CredentialAsk, letters: readonly Lette
   return ordered.find((letter) => {
     const scope = letter.credentialAsk
     if (!scope) return false
-    if (signInAskOpen(letter)) {
-      const held = credentialScopes(scope)
-      return asked.some((s) => held.some((h) => h.host === s.host && inSignInRound(letter, h, now, s)))
-    }
+    if (signInAskOpen(letter)) return asked.some((s) => signInAskedNow(letter, s.host, now, s))
     // Closed by its sender or a rule (settled, archived with a reason) is not the user having seen it.
     if (letter.settled || (letter.archived && letter.archivedReason)) return false
     // Every machine asked, of the same kind and known expiry, is in it: the same ask again.

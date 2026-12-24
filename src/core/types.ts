@@ -1309,6 +1309,9 @@ export interface Task {
   /** Cards it pointed its decision at and was told of: his later words there reach it too
    *  (sessions/card-answered.ts). */
   card_follows?: import('./sessions/task-record-types.js').CardFollow[] | null;
+  /** Letters whose answer, told to it, a task gave in the user's place: his own reaches it too, once
+   *  (sessions/letter-answered.ts). */
+  letter_follows?: string[] | null;
   /** Triggers its session armed to watch its ask of the user or one of its letters
    *  (trigger_create `watches`): the 4-hour re-checks skip what a live one watches
    *  (sessions/recheck-watch.ts). */

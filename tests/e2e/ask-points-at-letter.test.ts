@@ -9,7 +9,7 @@
  *
  * What's real: server, task store, inbox, the report route, the status sync, the status question and
  * the store of its answer. Mocked: constants, the Claude CLI (no session runs), the send into a session
- * (kept, to read the note).
+ * (kept, to read the note), and a machine's proper name where a test gives it one.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -30,6 +30,12 @@ vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
     return { queued: true }
   }),
 }))
+/** Machines that got another proper name (hosts/credential-host.ts), as when two of its names are found to be one. */
+const properNames = new Map<string, string>()
+vi.mock('../../src/core/hosts/credential-host.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/hosts/credential-host.js')>()
+  return { ...real, credentialHost: (host: string, config: never) => { const name = properNames.get(host); return name ? Promise.resolve({ host: name, label: name }) : real.credentialHost(host, config) } }
+})
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -122,6 +128,25 @@ async function asksItself(s: Worker): Promise<void> {
   expect(t.user_status?.state).toBe('needs')
   expect(t.user_status?.sameAsk).toBeUndefined()
 }
+/** Its sign-in letter ended and the task was told: nothing of it is on him until it reports. */
+async function triesAgain(s: Worker, l: LetterRecord): Promise<void> {
+  await settle()
+  const t = await getTask(s.id)
+  expect(t.user_status).toMatchObject({ state: 'waiting', sameAsk: { id: l.id, ended: true }, waitingOn: `its own next try, now that the letter "${l.subject}" has ended` })
+  expect(t.user_status?.ask).toBeUndefined()
+}
+/** A turn end that asks him by itself, naming no other place. */
+const asksAgain = (s: Worker, ask = `${s.title} still cannot start: say how.`) => turnEnds(s, 'none', ask)
+/** The answer of `other` in his place, on his quoted words. */
+const inHisPlace = (other: Worker, userWords: string) => ({ by: { sessionId: other.sid, taskId: other.id, name: other.title, userWords } })
+const HOUR = 3_600_000
+/** `run` with the clock moved by `ms`. */
+async function atTime<T>(ms: number, run: () => Promise<T>): Promise<T> {
+  const real = Date.now.bind(Date)
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => real() + ms)
+  try { return await run() } finally { now.mockRestore() }
+}
+
 /** A task pointing at `l`. */
 async function pointing(title: string, l: LetterRecord): Promise<Worker> {
   const s = await worker(title)
@@ -158,8 +183,8 @@ describe('a task leaves its decision to an open letter', () => {
     expect((await getTask(s.id)).status_report!.decision_owner!.at).toBe(at)
 
     await setArchived(l.id, true)
-    await asksItself(s)
     await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    await triesAgain(s, l)
     expect(notes(s)[0]).toContain(`The letter ${l.id} "Set a new greenhouse door code", which you said asks your decision, no longer asks him: it was closed.`)
     expect(notes(s)[0]).toContain('Try your step again. If it still fails and you need him, ask it yourself as a new decision.')
     // Who closed it is not recorded, so nobody is named.
@@ -273,6 +298,191 @@ describe('a task leaves its decision to an open letter', () => {
   })
 })
 
+describe('an answer another task gave in his place', () => {
+  it('words it wrote are told as its own, with what he said and what it never decides', async () => {
+    const from = await worker('Fern planner')
+    const other = await worker('Fern lead')
+    const l = await decisionLetter(from, 'Ferns in shade or half shade?')
+    const s = await pointing('Fern planting', l)
+    await humanReplyAndDeliver(l.id, { text: 'Go with half shade.', ...inHisPlace(other, 'half shade') })
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    expect(notes(s)[0]).toContain(`The task "Fern lead" (${other.id}), not he himself, answered the letter ${l.id} "Ferns in shade or half shade?"`)
+    expect(notes(s)[0]).toContain('Its answer: "Go with half shade."\nHis words, as it quotes them: "half shade"\n')
+    expect(notes(s)[0]).toContain('except a step only your user may approve (an outward message, spending, credentials, permissions, deleting cloud resources or data), which still needs his own answer')
+    expect(notes(s)[0]).not.toContain('He answered')
+    expect(notes(s)[0]).not.toContain('do not ask him again')
+    // He writes there himself: his words, once.
+    await humanReplyAndDeliver(l.id, { text: 'Full shade, by the wall.' })
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(2), { timeout: 5000 })
+    expect(notes(s)[1]).toContain('The answer: "Full shade, by the wall."')
+    expect(notes(s)[1]).not.toContain('half shade."')
+  })
+
+  it('an option it pressed is told as its own', async () => {
+    const from = await worker('Sedge planner')
+    const other = await worker('Sedge lead')
+    const l = await decisionLetter(from, 'Bark or straw under the sedge?')
+    const s = await pointing('Sedge laying', l)
+    await answerLetterAndDeliver(l.id, { actionId: 'bark', ...inHisPlace(other, 'bark') })
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    expect(notes(s)[0]).toContain(`The task "Sedge lead" (${other.id}), not he himself, answered the letter`)
+    expect(notes(s)[0]).toContain('Its answer: "Bark"\nHis words, as it quotes them: "bark"\n')
+    expect(notes(s)[0]).toContain('which still needs his own answer')
+  })
+
+  it('he picks another option than the task did: told once more, whatever the pointing task reported since', async () => {
+    const from = await worker('Moss planner')
+    const other = await worker('Moss lead')
+    const l = await decisionLetter(from, 'Bark or straw under the moss?')
+    const s = await pointing('Moss laying', l)
+    const moved = await pointing('Moss edging', l)
+    await answerLetterAndDeliver(l.id, { actionId: 'bark', ...inHisPlace(other, 'bark') })
+    await settle()
+    await vi.waitFor(() => expect([notes(s).length, notes(moved).length]).toEqual([1, 1]), { timeout: 5000 })
+    // One of the two went on with that answer, and holds no pointer any more.
+    expect((await call('PUT', `/api/v1/tasks/${moved.id}/report`, { state: 'working', next: 'laying the bark' }, moved.sid)).status).toBe(200)
+    expect((await getTask(moved.id)).status_report?.decision_owner).toBeUndefined()
+    await clock()
+    expect([notes(s).length, notes(moved).length]).toEqual([1, 1])
+
+    await answerLetterAndDeliver(l.id, { actionId: 'straw' })
+    await vi.waitFor(() => expect([notes(s).length, notes(moved).length]).toEqual([2, 2]), { timeout: 5000 })
+    for (const w of [s, moved]) {
+      expect(notes(w)[1]).toContain(`He has now answered the letter ${l.id} "Bark or straw under the moss?", which you said asks your decision. This replaces the answer a task gave there in his place, which you were told.`)
+      expect(notes(w)[1]).toContain('The answer: "Straw"')
+    }
+    await settle()
+    // His answer never puts the ask back on him.
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: l.id, answered: true } })
+    await humanReplyAndDeliver(l.id, { text: 'Thanks.' })
+    await clock()
+    await settle()
+    expect([notes(s).length, notes(moved).length]).toEqual([2, 2])
+    expect((await getTask(moved.id)).letter_follows).toEqual([])
+  })
+
+  it('he wrote there first and a task then pressed an option: his words are his, and the task\'s are its own', async () => {
+    const from = await worker('Yew planner')
+    const other = await worker('Yew lead')
+    const l = await decisionLetter(from, 'Bark or straw under the yew?')
+    const s = await worker('Yew mulching')
+    await updateSessionRecord(s.sid, { archived: true } as never)
+    expect((await pointAt(s, l.id)).status).toBe(200)
+    await humanReplyAndDeliver(l.id, { text: 'Bark, but thin.' })
+    await answerLetterAndDeliver(l.id, { actionId: 'bark', ...inHisPlace(other, 'Bark') })
+    await updateSessionRecord(s.sid, { archived: false } as never)
+    await clock()
+    await clock()
+    expect(notes(s)).toHaveLength(1)
+    expect(notes(s)[0]).toContain(`He answered the letter ${l.id}`)
+    expect(notes(s)[0]).toContain('The answer: "Bark, but thin."')
+    expect(notes(s)[0]).toContain(`The task "Yew lead" (${other.id}) answered there in his place too. Its answer: "Bark" Where the two differ, his own words count.`)
+  })
+
+  it('a private task that answered is not named', async () => {
+    const from = await worker('Hop planner')
+    const other = await worker('Private hop plan', { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } })
+    const l = await decisionLetter(from, 'Hops on wire or string?')
+    const s = await pointing('Hop training', l)
+    await humanReplyAndDeliver(l.id, { text: 'On string.', ...inHisPlace(other, 'string') })
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    expect(notes(s)[0]).toContain(`Another task, not he himself, answered the letter ${l.id}`)
+    expect(notes(s)[0]).not.toContain('Private hop plan')
+  })
+})
+
+describe('what else a note about a letter says, or does not', () => {
+  it('an answer that is only a picture: he answered with an attachment, to be read there', async () => {
+    const from = await worker('Bulb planner')
+    const l = await decisionLetter(from, 'Which bulbs?')
+    const s = await pointing('Bulb planting', l)
+    await humanReplyAndDeliver(l.id, { text: '', images: ['a1b2c3d4.png'], clientId: 'bulbs-1' })
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    expect(notes(s)[0]).toContain(`He answered the letter ${l.id}`)
+    expect(notes(s)[0]).toContain(`The answer is an attachment with no words: read it there, human_inbox_get {"id":"${l.id}"}.`)
+    expect(notes(s)[0]).not.toContain('""')
+  })
+
+  it('a task that points at its own letter reads the letter\'s own answer, and no second note', async () => {
+    const s = await worker('Pea planner')
+    const l = await decisionLetter(s, 'Peas on bark or straw?')
+    const r = await pointAt(s, l.id)
+    expect(r.status, r.text).toBe(200)
+    await waitsOn(s, l)
+    await answerLetterAndDeliver(l.id, { actionId: 'bark' })
+    await settle()
+    await clock()
+    await settle()
+    expect(notes(s)).toHaveLength(1)
+    expect(notes(s)[0]).toContain('[Letter reply] Your user answered a letter you sent them.')
+  })
+
+  it.each(['at a turn\'s end', 'by task_report_set'])('a place that does not hold, then one that does (%s): the line about the first is taken back', async (how) => {
+    const bad = await codeLetter(`An old door code, ${how}`)
+    await setArchived(bad.id, true)
+    const good = await codeLetter(`A door code for the fig house, ${how}`)
+    const s = await worker(`Fig upload ${how}`)
+    expect(await turnEnds(s, bad.id)).toBeTruthy()
+    expect(ridingLine(s.sid, `same-as:${s.id}`)).toContain('does not hold')
+    if (how === 'by task_report_set') expect((await pointAt(s, good.id)).status).toBe(200)
+    else expect(await turnEnds(s, good.id)).toBeTruthy()
+    await waitsOn(s, good)
+    expect(ridingLine(s.sid, `same-as:${s.id}`)).toBeUndefined()
+    await setArchived(good.id, true)
+  })
+})
+
+describe('after a sign-in letter ended', () => {
+  /** The task ids whose ask came in front of him, from the status sync's own log line. */
+  const shownIn = async (run: () => Promise<void>): Promise<string[]> => {
+    const rows = vi.spyOn(log.task, 'info')
+    try { await run(); return rows.mock.calls.filter(([msg]) => msg === 'user-status: now needs you').map(([, d]) => (d as { taskId: string }).taskId) } finally { rows.mockRestore() }
+  }
+
+  it('he never sees the task\'s ask between that end and the task\'s next report', async () => {
+    const l = await codeLetter('A door code for the pear house')
+    const s = await pointing('Pear upload', l)
+    const shown = await shownIn(async () => {
+      // Its turn runs when he sets the code: the note waits for the turn's end.
+      await updateSessionRecord(s.sid, { process_status: 'running' } as never)
+      await setArchived(l.id, true)
+      await settle()
+      expect((await getTask(s.id)).user_status?.state).toBe('working')
+      await clock()
+      expect(notes(s)).toEqual([])
+      await updateSessionRecord(s.sid, { process_status: 'idle' } as never)
+      await clock()
+      expect(notes(s)).toHaveLength(1)
+      await triesAgain(s, l)
+      // Opened again by hand: the task is at its next try all the same.
+      await setArchived(l.id, false)
+      await triesAgain(s, l)
+      await setArchived(l.id, true)
+      await clock()
+      await triesAgain(s, l)
+    })
+    expect(shown).not.toContain(s.id)
+    expect(notes(s)).toHaveLength(1)
+    // Its next report still needs him, and names the letter that ended: his to see now.
+    expect(await turnEnds(s, l.id)).toBeTruthy()
+    await asksItself(s)
+  })
+
+  it('with no session to tell, the ask is his at once', async () => {
+    const l = await codeLetter('A door code for the quince house')
+    const s = await pointing('Quince upload', l)
+    await updateSessionRecord(s.sid, { archived: true } as never)
+    await setArchived(l.id, true)
+    await settle()
+    await asksItself(s)
+    expect(notes(s)).toEqual([])
+  })
+})
+
 describe('a letter that is no place to leave a decision to', () => {
   const refused = async (s: Worker, l: LetterRecord, why: string) => {
     const r = await pointAt(s, l.id)
@@ -335,10 +545,62 @@ describe('a letter that is no place to leave a decision to', () => {
     await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
     expect(notes(s)[0]).toContain('no longer asks for the sign-in of your machine.')
     expect(notes(s)[0]).toContain('Try your step again.')
+    await triesAgain(s, both)
+    expect(await asksAgain(s)).toBeTruthy()
     await asksItself(s)
     expect(await getLetter(both.id)).toMatchObject({ archived: false, credentialAsk: { host: 'potting-shed' } })
     expect(notes(s)).toHaveLength(1)
     await setArchived(both.id, true)
+  })
+})
+
+describe('the machine and the round of a sign-in letter', () => {
+  it('a letter whose round is long over does not bind and is not listed, though it is still open', async () => {
+    const old = await atTime(-20 * 24 * HOUR, () => codeLetter('A door code asked weeks ago'))
+    expect(await getLetter(old.id)).toMatchObject({ archived: false })
+    const s = await worker('Lettuce upload')
+    expect(await sameAskQuestionFor(s.id)).not.toContain(old.id)
+    const r = await pointAt(s, old.id)
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain(`Letter ${old.id} asked for that sign-in too long ago: nothing brings it up to him again.`)
+    expect(await turnEnds(s, old.id)).toBeTruthy()
+    await asksItself(s)
+    await setArchived(old.id, true)
+  })
+
+  it('a pointer bound while the round was on stays bound after it, listed and named again', async () => {
+    const l = await codeLetter('A door code for the melon frame')
+    const s = await pointing('Melon upload', l)
+    const { at } = (await getTask(s.id)).status_report!.decision_owner!
+    await atTime(13 * HOUR, async () => {
+      expect((await pointAt(await worker('Late melon upload'), l.id)).text).toContain('too long ago')
+      expect(await sameAskQuestionFor(s.id)).toContain(l.id)
+      expect(await turnEnds(s, l.id)).toBeTruthy()
+      await clock()
+      await waitsOn(s, l)
+    })
+    expect((await getTask(s.id)).status_report!.decision_owner!.at).toBe(at)
+    await setArchived(l.id, true)
+  })
+
+  it('the inbox writes the machine under its proper name: the wait goes on', async () => {
+    const l = await codeLetter('A door code for the tool shed', { host: 'shed-old-name', kind: 'login' })
+    const s = await worker('Tool list')
+    await updateSessionRecord(s.sid, { host: 'shed-old-name' } as never)
+    const r = await pointAt(s, l.id)
+    expect(r.status, r.text).toBe(200)
+    await waitsOn(s, l)
+    properNames.set('shed-old-name', 'tool-shed')
+    // Another ask for that machine joins the letter, which then names it properly.
+    await codeLetter('The tool shed again', { host: 'shed-old-name', kind: 'login', expiresAt: Date.now() + HOUR })
+    expect((await getLetter(l.id))!.credentialAsk!.host).toBe('tool-shed')
+    await clock()
+    await waitsOn(s, l)
+    // It asks for another machine only: that ends it still.
+    await narrowSignIn(l.id, { host: 'tool-shed' }, () => ({ archive: true }))
+    await clock()
+    expect(notes(s)).toHaveLength(1)
+    properNames.clear()
   })
 })
 
@@ -432,7 +694,7 @@ describe('every kind of place a pointer can name has an end that reaches the tas
     const src = await fs.readFile(path.resolve(__dirname, '../../src/core/user-status.ts'), 'utf8')
     const fields = [.../decision_owner\?: \{([^}]*)\}/.exec(src)![1]!.matchAll(/(\w+)\??:/g)].map((m) => m[1]!)
     // What else a pointer keeps, naming no place of its own. A new field is one of these or a new kind.
-    const about = ['taskId', 'decisionId', 'askKey', 'at', 'told_at', 'quiet', 'machine']
+    const about = ['taskId', 'decisionId', 'askKey', 'at', 'told_at', 'quiet', 'machine', 'unheard']
     expect(['task', ...fields.filter((f) => !about.includes(f))].sort()).toEqual([...POINTER_KINDS].sort())
     expect(Object.keys(PLACES).sort()).toEqual([...POINTER_KINDS].sort())
   })

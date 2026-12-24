@@ -250,6 +250,8 @@ async function saveStatusAnswer(
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
   if (derive.unbound) (await import('./status-riding.js')).rideLine(sessionId, `same-as:${taskId}`, derive.unbound);
+  // A place that holds now: the line about an earlier one that did not is over.
+  else if (report.decision_owner) (await import('./status-riding.js')).unrideLine(sessionId, `same-as:${taskId}`);
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
