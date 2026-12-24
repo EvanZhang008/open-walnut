@@ -21,7 +21,8 @@
  *     clock lets a greyed box go (main d5ae3ab7a9); at his Clear all what is greyed fades and goes;
  *  6. the card above a chat: his Acknowledge greys it in place, at the stay's end a plain fade;
  *  7. at 800 x 600, walk 1 again and a refused box press: no part of a box's foot overlaps another;
- *  8. a reload during a stay: nothing greyed, no error, the box read on the server.
+ *  8. a reload during a stay: nothing greyed, no error, the box read on the server;
+ * 10. with no Clear all key, a stay's end seen two seconds late still fades what is greyed.
  * Over every walk the retired striped box (.thread-leaving-fill) is never in the page. Stills into
  * LEAVESTAY_OUT/stills, the incident's video into LEAVESTAY_OUT. Never production.
  */
@@ -493,15 +494,15 @@ test('walk 9: a card with one box, its update rewritten behind the page: his pre
 })
 
 // 2026-12-08 review M2: a page whose main thread held past the stay's end (a loaded machine: two
-// seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second).
-test('walk 10: the stay\'s end seen two seconds late on a busy page: the copy the node moved still fades, never a jump to gone', async ({ page, request }) => {
-  await preparePage(page, W1440)
+// seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second). Only a stay
+// with no Clear all key ends by its clock (settleStays), so this page has the key off.
+test('walk 10: with no Clear all key, the stay\'s end seen two seconds late on a busy page: the greyed card still fades, never a jump to gone', async ({ page }) => {
+  await preparePage(page, W1440, PROD, ['threads_ack_clear'])
   await openLead(page, PROJECT, C.late)
-  await openCard(page, C.late)
-  await toNeeds(request, C.late)
-  const copy = copyOf(page, C.late)
-  await copy.waitFor({ state: 'attached', timeout: 15_000 })
-  await expect(copy.getByTestId('thread-stay-went')).toBeVisible()
+  const card = await openCard(page, C.late)
+  for (const ack of ['description', tm(11)]) expect(await press(page, boxOf(card, ack).getByTestId('org-thread-entry-ack'), C.late), 'his press is taken').toBe(200)
+  await expect(card, 'greyed whole: nothing on it waits for him').toHaveAttribute('data-ack-stay', '')
+  await expect(page.getByTestId('thread-ack-stay-clear'), 'no Clear all key').toHaveCount(0)
   const fading = sampleFade(page, 3_000)
   expect(await endTimer(page, 'last', 2_000)).toBeGreaterThan(0)
   const f = await fading
@@ -511,8 +512,11 @@ test('walk 10: the stay\'s end seen two seconds late on a busy page: the copy th
   expect(f.ranOut, 'its fade ran out before the copy went').toBeGreaterThan(0)
   expect(f.fadedTo).toBeLessThan(0.2)
   await expect(page.locator('[data-ack-stay], [data-ack-stay-box], [data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(card, 'it left the list').toHaveCount(0)
 })
 
+// 2026-12-08 review M2: a page whose main thread held past the stay's end (a loaded machine: two
+// seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second).
 test('walk 8: a reload during a stay: nothing greyed, no error, the box read on the server', async ({ page, request }) => {
   await preparePage(page, W1440)
   await openLead(page, PROJECT, C.reload)
