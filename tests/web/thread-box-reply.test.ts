@@ -69,6 +69,8 @@ let active: Element | null = null
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
   // A textarea as a browser keeps it: its default words show until its value is set, and never after.
   const area = Object.getPrototypeOf(dom.document.createElement('textarea')) as object
+  // The caret keeper reads what kind of box his typing is in.
+  Object.assign(g, { HTMLTextAreaElement: area.constructor, Node: (dom.window as unknown as { Node: unknown }).Node })
   const set = new WeakSet<object>()
   Object.defineProperty(area, 'value', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { set.add(this); this.textContent = v } })
   Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { if (!set.has(this)) this.textContent = v } })
@@ -79,6 +81,7 @@ let active: Element | null = null
 }
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { initComposerCaretKeep } = await import('../../web/src/utils/composer-caret-keep')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-boxes-model')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
@@ -125,6 +128,8 @@ const MORE: Record<string, Row> = {
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 const sent: Array<{ text: string; box?: unknown; seen?: unknown }> = []
+/** While set: the server has not taken his send yet. */
+let taken: Promise<void> | null = null
 beforeEach(() => {
   active = null
   sent.length = 0
@@ -154,7 +159,7 @@ async function draw(which: Which, row: Row) {
   root = createRoot(host)
   const t = { ...row, status5: status5Of(row as never, NOW), ...(which === CARDS[1] ? { owner: BELOW } : {}) } as never
   const state = { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never
-  const onFollowUp = async (_id: string, text: string, _images?: unknown, box?: unknown, _on?: unknown, seen?: unknown) => { sent.push({ text, box, seen }); return true }
+  const onFollowUp = async (_id: string, text: string, _images?: unknown, box?: unknown, _on?: unknown, seen?: unknown) => { sent.push({ text, box, seen }); await taken; return true }
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [LEAD], state, onFollowUp, name: 'Garden', now: NOW, snoozed: false, owner: LEAD, foldable: false }))) })
   const earlier = host.querySelector('[data-testid="org-thread-history"]')
   if (earlier) await press(earlier)
@@ -241,6 +246,53 @@ describe('a reply from a box while the card waits on his decision', () => {
       expect(box.querySelectorAll('textarea'), which).toHaveLength(1)
       expect(document.activeElement, which).toBe(box.querySelector('textarea'))
     }
+  })
+
+  // 2026-12-23: he sent and typed on; the send's focus was on the key, and his next letter was lost there.
+  it.each([['while it is on its way', false], ['once its field closed', true]] as const)('he types on right after his send, %s: into this box\'s Reply again, never the decision\'s field', async (_when, closed) => {
+    const rects = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'getClientRects')
+    Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', { configurable: true, value: () => [{}] })
+    const stop = initComposerCaretKeep({ doc: document, now: () => performance.now() })
+    try {
+      await draw(CARDS[0], STATUSES.decide)
+      const key = keysOf(boxOf(MINE))[0]!
+      await press(key)
+      await type(own(boxOf(MINE))!, 'And for the tulips?')
+      const enter = boxOf(MINE).querySelector('[data-testid="org-thread-box-follow-send"]')!
+      if (closed) { await press(enter); await vi.waitFor(() => expect(own(boxOf(MINE))).toBeNull()) } else enter.dispatchEvent(new window.Event('click', { bubbles: true }))
+      expect(document.activeElement).toBe(key)
+      await act(async () => { key.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'O' })) })
+      expect(own(boxOf(MINE)), 'its field is open').toBeTruthy()
+      expect(document.activeElement).toBe(own(boxOf(MINE)))
+      await type(own(boxOf(MINE))!, 'Or')
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      await act(async () => {})
+      expect(own(boxOf(MINE))?.value, 'the send taken: his next words stay').toBe('Or')
+    } finally {
+      stop()
+      if (rects) Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', rects)
+      else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).getClientRects
+    }
+  })
+
+  it('he answers the decision from its own Reply and sends more before that is taken: one answer, the rest a reply to its box', async () => {
+    flags.threads_keys_below = true
+    await draw(CARDS[0], STATUSES.decide)
+    const field = () => own(boxes().find((b) => b.dataset.kind === 'decision')!)!
+    const enter = () => field().closest('[data-testid="org-thread-box-reply-field"]')!.querySelector('[data-testid="org-thread-box-follow-send"]')!
+    await press(keysOf(boxes().find((b) => b.dataset.kind === 'decision')!)[0]!)
+    let take = () => {}
+    taken = new Promise<void>((r) => { take = r })
+    try {
+      await type(field(), 'After the rain.')
+      await press(enter())
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      await type(field(), 'And bring the rake.')
+      await press(enter())
+      await vi.waitFor(() => expect(sent).toHaveLength(2))
+      // An answer names no box; a reply names the one it is for.
+      expect(sent.map((s) => [s.text, !!s.box])).toEqual([['After the rain.', false], ['And bring the rake.', true]])
+    } finally { taken = null; take(); await act(async () => {}) }
   })
 
   it('an empty field closes on a second press, the focus back on the key', async () => {

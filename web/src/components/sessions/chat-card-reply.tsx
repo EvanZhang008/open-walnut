@@ -18,6 +18,7 @@
  * accept, and comes back with his words when the send is refused.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { flushSync } from 'react-dom';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
@@ -92,6 +93,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
       if (row) jumpTo(row, { block: 'nearest' });
     }));
   }, [holdAtCard]);
+  const onReopen = useLeanCallback(() => { flushSync(onOpen); }, [onOpen]);
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
   if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
@@ -102,7 +104,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
       aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const row = replying || held > 0
-    ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={replying} opened={presses} onClose={onClose} onSending={onSending} onSettled={onSettled} />
+    ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={replying} opened={presses} onClose={onClose} onReopen={onReopen} onSending={onSending} onSettled={onSettled} />
     : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
   return { key, sent, row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };

@@ -18,6 +18,11 @@
  * (code blurred it, a focused neighbour went away, the engine moved focus) loses the keys the
  * same way, so the key path gives the caret back to that box too, when it can still take text.
  *
+ * 2026-12-23: he sent from a thread card's Reply and typed on. The send puts the focus on the card's
+ * Reply key (his next words must never land in the field that answers the decision), so the next key
+ * landed on that key and was lost. Such a send hands the focus over by parkAfterSend, which says how
+ * its field opens again: the next printable key goes back into it.
+ *
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves
  * the caret where the person put it.
@@ -33,6 +38,33 @@ interface Typed { box: HTMLTextAreaElement; key: string; at: number; start: numb
 let typed: Typed | null = null;
 let installed = false;
 let onRestore: ((via: 'mount' | 'key', key: string, kept: boolean) => void) | null = null;
+
+/** Where a send of his left the focus, and the way back to its field for the words he types on. */
+let parked: { key: HTMLElement; field: () => HTMLTextAreaElement | null | undefined; at: number } | null = null;
+
+/**
+ * His send puts the focus on `key` (a card's Reply), and what he types on within KEEP_MS goes back to
+ * `field()`: the send's own field, opened again and drawn by the time it returns. Every field whose send
+ * leaves the focus on a key goes through here (tests/web/reply-send-focus-guard.test.ts).
+ */
+export function parkAfterSend(key: HTMLElement | null | undefined, field: () => HTMLTextAreaElement | null | undefined, now = performance.now()): void {
+  if (!key) return;
+  key.focus({ preventScroll: true });
+  parked = { key, field, at: now };
+}
+
+/** A printable key on the key his send left the focus on (or on nothing, that key drawn anew): into that send's field, at its end. Space presses the key, as on any. */
+function backToSentField(k: KeyboardEvent, doc: Document, now: number): boolean {
+  const p = parked;
+  if (!p || k.key === ' ' || now - p.at > KEEP_MS || (doc.activeElement !== p.key && !caretOnNothing(doc))) return false;
+  parked = null;
+  const box = p.field();
+  if (!box || !canTakeCaret(box)) return false;
+  box.focus({ preventScroll: true });
+  try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box any more */ }
+  onRestore?.('key', box.dataset.draftKey ?? '', true);
+  return true;
+}
 
 /** The caret sits nowhere a person put it: the body, or nothing. */
 function caretOnNothing(doc: Document): boolean {
@@ -92,15 +124,17 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   // extension's Save as task re-keyed its composer after the click on Save, and the new box took
   // the caret, so it never docked.
   const onPress = (e: Event) => {
+    parked = null;
     const t = typed;
     if (t && !t.box.contains(e.target as Node | null)) typed = null;
   };
   const onKey = (e: Event) => {
     const k = e as KeyboardEvent;
     if (typeof k.key !== 'string') return;
-    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; return; }
+    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; parked = null; return; }
     if (k.key.length !== 1 || k.metaKey || k.ctrlKey || k.altKey || k.isComposing) return;
     if (isTypingPlace(k.target as Element | null)) return;
+    if (backToSentField(k, doc, now())) return;
     const t = lostBox(doc, now());
     if (!t) return;
     if (t.box.isConnected) {
@@ -125,6 +159,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     doc.removeEventListener('mousedown', onPress, true);
     doc.removeEventListener('touchstart', onPress, true);
     typed = null;
+    parked = null;
     installed = false;
     onRestore = null;
   };

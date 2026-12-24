@@ -663,3 +663,25 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   await shot(page, first, 'replied-after-answer-old-1280')
   expect(errors).toEqual([])
 })
+
+// Last: it sends on the fern card, which the walks above read as it was.
+test('he sends a Reply and types on at once: every letter is in that card\'s Reply again', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const { hist, errors } = await openChat(page)
+  const fern = cardOf(hist, T.fern), next = 'CR_ON2-and the ferns, do they get mulch?'
+  await fern.getByTestId('chat-thread-card-reply').click()
+  await expect(fieldOf(fern)).toBeFocused()
+  await fieldOf(fern).pressSequentially('CR_ON1 are the bricks level?')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(next, { delay: 0 })
+  await expect(fieldOf(fern)).toHaveValue(next)
+  await expect(fieldOf(fern)).toBeFocused()
+  await expect.poll(async () => (await storedAll(request)).some((x) => x.messages.some((m) => m.text.includes('CR_ON1'))), { timeout: 20_000 }).toBe(true)
+  await expect(fern.getByTestId('chat-thread-card-waits')).toHaveCount(1, { timeout: 20_000 })
+  await expect(fieldOf(fern), 'the send taken: his next words stay').toHaveValue(next)
+  await expect(fieldOf(fern)).toBeFocused()
+  await shot(page, fern, 'reply-typed-on')
+  const lost = await page.evaluate(() => (window as unknown as { __walnutTypingIntegrity: () => { offBox: number; dropped: number } }).__walnutTypingIntegrity())
+  expect({ offBox: lost.offBox, dropped: lost.dropped }).toEqual({ offBox: 0, dropped: 0 })
+  expect(errors).toEqual([])
+})

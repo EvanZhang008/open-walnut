@@ -20,6 +20,8 @@ class FakeBox {
   focus() { this.focused = true; this.ownerDocument.activeElement = this }
   setSelectionRange() {}
   contains(n: unknown) { return n === this }
+  closest() { return null }
+  getClientRects() { return [{}] }
 }
 class FakeDoc {
   body = { tag: 'body' }
@@ -29,12 +31,12 @@ class FakeDoc {
   addEventListener(t: string, f: (e: Event) => void) { this.listeners.set(t, [...(this.listeners.get(t) ?? []), f]) }
   removeEventListener(t: string, f: (e: Event) => void) { this.listeners.set(t, (this.listeners.get(t) ?? []).filter((g) => g !== f)) }
   querySelectorAll() { return [] }
-  fire(t: string, target: unknown) { for (const f of this.listeners.get(t) ?? []) f({ target } as unknown as Event) }
+  fire(t: string, target: unknown, more: object = {}) { for (const f of this.listeners.get(t) ?? []) f({ target, ...more } as unknown as Event) }
 }
 // The module checks `instanceof HTMLTextAreaElement` and `instanceof Node`.
 Object.assign(globalThis, { HTMLTextAreaElement: FakeBox, Node: Object })
 
-const { initComposerCaretKeep, caretBackOnMount } = await import('../../web/src/utils/composer-caret-keep')
+const { initComposerCaretKeep, caretBackOnMount, parkAfterSend, KEEP_MS } = await import('../../web/src/utils/composer-caret-keep')
 
 let stop: (() => void) | null = null
 afterEach(() => { stop?.(); stop = null })
@@ -105,5 +107,40 @@ describe('composer caret keep', () => {
     const fresh = new FakeBox(doc, 'draft:home')
     caretBackOnMount(fresh as unknown as HTMLTextAreaElement, 200)
     expect(fresh.focused).toBe(true)
+  })
+})
+
+describe('a send that leaves the focus on a key (parkAfterSend)', () => {
+  /** His Enter in a card's Reply at 0 ms, then `then`, then `key` at `at` ms: how often the field was opened again, and whether it has the caret. */
+  function typedOn(opts: { key?: string; at?: number; mod?: object; then?: (doc: FakeDoc) => void }) {
+    const doc = new FakeDoc()
+    let t = 0, opened = 0
+    stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => t })
+    const replyKey = { tagName: 'BUTTON', focus() { doc.activeElement = this } }
+    const field = new FakeBox(doc, 'reply:a')
+    parkAfterSend(replyKey as unknown as HTMLElement, () => { opened++; return field as unknown as HTMLTextAreaElement }, 0)
+    expect(doc.activeElement).toBe(replyKey)
+    opts.then?.(doc)
+    t = opts.at ?? 90
+    doc.fire('keydown', doc.activeElement, { key: opts.key ?? 'a', ...opts.mod })
+    return { opened, focused: field.focused }
+  }
+
+  it('the next letter goes back into the field he sent from, once', () => {
+    expect(typedOn({})).toEqual({ opened: 1, focused: true })
+    expect(typedOn({ then: (doc) => { doc.activeElement = doc.body } }), 'its key drawn anew').toEqual({ opened: 1, focused: true })
+  })
+
+  it.each([
+    ['Space presses the key', { key: ' ' }],
+    ['Enter presses the key', { key: 'Enter' }],
+    ['a shortcut', { mod: { metaKey: true } }],
+    ['later than he types on', { at: KEEP_MS + 1 }],
+    ['a press of his since', { then: (doc: FakeDoc) => doc.fire('pointerdown', { tagName: 'DIV' }) }],
+    ['Tab since', { then: (doc: FakeDoc) => doc.fire('keydown', doc.activeElement, { key: 'Tab' }) }],
+    ['Escape since', { then: (doc: FakeDoc) => doc.fire('keydown', doc.activeElement, { key: 'Escape' }) }],
+    ['the focus on another key', { then: (doc: FakeDoc) => { doc.activeElement = { tagName: 'BUTTON' } } }],
+  ] as const)('%s: the field stays closed', (_what, opts) => {
+    expect(typedOn(opts as Parameters<typeof typedOn>[0])).toEqual({ opened: 0, focused: false })
   })
 })

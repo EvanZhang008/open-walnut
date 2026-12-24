@@ -3,7 +3,7 @@
  * naming the task that already asks its decision, Snooze and the Watch eye, and the answer row of a card
  * that waits on him. Moved out of OrgThreads.tsx whole.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
@@ -94,6 +94,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const [failed, setFailed] = useState<boolean | string>(false);
   const goesTo = otherOwner(cardOwner, owner);
   const [sentTo, setSentTo] = useState<string | false>(false);
+  const typedOn = useRef(false);
   // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
   const cardHeld = useCardGreyed(threadId);
   const mayHold = useHoldsPresses();
@@ -115,13 +116,14 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         holdOnSend={mayHold}
         {...(answers ? { answers } : {})}
         // "Sent to" holds until he types again (a send empties the box, which is no new words).
-        {...(onWords || goesTo ? { onValueChange: (v: string) => { if (v) setSentTo(false); onWords?.(v); } } : {})}
+        {...(onWords || goesTo ? { onValueChange: (v: string) => { if (v) { typedOn.current = true; setSentTo(false); } onWords?.(v); } } : {})}
         onSend={async (text, images) => {
           setFailed(false);
           setSentTo(false);
+          typedOn.current = false;
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
           if (ok !== true && !quietFailure?.()) setFailed(ok || true);
-          if (ok === true) setSentTo(threadId);
+          if (ok === true && !typedOn.current) setSentTo(threadId);
           return ok === true;
         }}
       />

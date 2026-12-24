@@ -25,6 +25,9 @@
  *                                              moved to the body) gives it back at the next key;
  *                                              a person's click keeps their choice, and a box
  *                                              that cannot take text is named in the record
+ *   a send that puts the focus on a key        the 2026-12-23 record: a card's Reply, sent and typed on.
+ *                                              On that card's own fixtures: thread-keys-below.spec.ts
+ *                                              and chat-thread-card-reply.spec.ts, "types on at once"
  *   the record itself                          a handler that eats every 10th key and code that
  *                                              cuts what was just typed are both caught, with
  *                                              the code that did it named, so the record a

@@ -20,11 +20,13 @@
  * Guard: tests/web/thread-box-reply.test.ts (every status and every kind of box has the key).
  */
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clearDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -175,16 +177,22 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
     if (below && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
-    keyRef.current?.focus({ preventScroll: true });
+    // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
+    parkAfterSend(keyRef.current, () => {
+      flushSync(() => { setSent(null); setOpen(true); });
+      return fieldIn(root.current);
+    });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { setSent(null); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     const answer = decides ? slot?.decision()?.send ?? to.answer : undefined;
-    const answers = !!answer && answersIt();
+    // One answer on its way at a time: words he types on and sends before it is taken are a reply to this box.
+    const answers = !!answer && !answering.has(t.id) && answersIt();
     if (answers) answering.add(t.id);
-    const ok = await (answers ? answer(text, images) : to.send(b, text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => answering.delete(t.id));
-    if (ok && decides) clearDraft(begunKey(draft));
-    // Words he typed while it was on its way stay, in the open field.
-    if (!ok) back(); else if (!holds()) setOpen(false); else setSent(null);
+    const ok = await (answers ? answer(text, images) : to.send(b, text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { if (answers) answering.delete(t.id); });
+    // Words he typed on since were begun for the question he answered: they keep its name, so they never answer the next one.
+    if (ok && decides && !holds()) clearDraft(begunKey(draft));
+    // Words he typed while it was on its way stay, in the open field; so does the field he went back into and typed nothing in yet.
+    if (!ok) back(); else if (!holds() && fieldIn(root.current) !== document.activeElement) setOpen(false); else setSent(null);
     return ok;
   };
   return {

@@ -20,13 +20,14 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
+import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { FollowUp } from '@/components/org/thread-card-answer';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
 import { FollowUpRefused, threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { REPLY_WORDS, STILL_SENDING, chatReplies, sendingFrom, type ChatCardReplyFieldProps } from './chat-card-reply-model';
 
-export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened, onClose, onSending, onSettled }: ChatCardReplyFieldProps) {
+export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened, onClose, onReopen, onSending, onSettled }: ChatCardReplyFieldProps) {
   const ref = useRef<HTMLDivElement>(null);
   // His Reply on its way from this row: the row leaves the card at his Enter (onSending: hidden, kept
   // mounted until the send settles, so a refused send brings it back with his words and its "Not sent"
@@ -47,8 +48,13 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   useEffect(() => { fieldIn(ref.current)?.focus({ preventScroll: true }); }, [opened, refocus]);
   const cardOf = () => ref.current?.closest('[data-testid="chat-thread-card"]') ?? null;
   // The row leaves at his Enter: the focus goes to the card's Reply key first, so it never drops to the page.
+  // What he types on at once opens it again (this row, or a new one once the send settled: read from the card).
   const leave = () => {
-    cardOf()?.querySelector<HTMLButtonElement>('[data-testid="chat-thread-card-reply"]')?.focus({ preventScroll: true });
+    const card = cardOf();
+    parkAfterSend(card?.querySelector<HTMLButtonElement>('[data-testid="chat-thread-card-reply"]'), () => {
+      onReopen();
+      return fieldIn(card?.querySelector<HTMLElement>('[data-testid="chat-thread-card-reply-row"]') ?? null);
+    });
     onSending();
   };
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
@@ -76,7 +82,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
     else back();
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
-  }, [sessionId, send, target.threadId, re, cardKey, chat, onSending, onSettled]);
+  }, [sessionId, send, target.threadId, re, cardKey, chat, onReopen, onSending, onSettled]);
   return (
     <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" hidden={!open}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
