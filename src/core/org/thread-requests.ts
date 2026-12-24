@@ -63,7 +63,11 @@ export interface ThreadReply extends ReplyItemFields {
   host?: string;
   msgId?: string;
   /** He acted on this reply's card (Acknowledge, a reply in its box, a choice, his "ok, thanks", a close). */
-  acted?: { at: string; how: ReplyAct };
+  /**
+   * `word`: not his press. An agent read it for him because he asked in the message quoted here (thread-keep-one.ts);
+   * `how` stays `ack`, so a release that does not know the field still reads it as read and keeps it.
+   */
+  acted?: { at: string; how: ReplyAct; word?: { at: string; text: string } };
   /**
    * A decision that stands while its thread waits on nothing (askStands): his words on another request
    * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by

@@ -63,7 +63,8 @@ const NONE: ReadonlySet<string> = new Set();
 const NODE_ENTRIES: ReadonlySet<string> = new Set(NODE_ENTRY_IDS);
 const bare = (t: OrgThread): OrgThread => { const { ackUndo: _records, ...rest } = t; return rest; };
 const gone = (t: OrgThread): boolean => !!t.closed || !!t.movedTo || !!t.mergedInto;
-const stoodOn = (t: OrgThread): SweepStood => ({ updatedAt: t.updatedAt, ...(t.by ? { by: t.by } : {}), ...(t.known ? { known: t.known } : {}) });
+/** What stands on `t` that a close by Walnut since would write over, for a batch's row. */
+export const stoodOn = (t: OrgThread): SweepStood => ({ updatedAt: t.updatedAt, ...(t.by ? { by: t.by } : {}), ...(t.known ? { known: t.known } : {}) });
 
 /**
  * `t` with exactly `acks` read at `at`: the answers (ACK_ANSWERS_MAX at a time), then the node's own
@@ -197,7 +198,8 @@ export function undoOlderIn(file: ThreadsFile, rows: readonly SweepRead[], at: s
     if (!back.undone) return t;
     const next: OrgThread = { ...bare(back.thread), ...(open.ackUndo ? { ackUndo: open.ackUndo } : {}) };
     const moved = marksMoved(next, t, row.acks);
-    if (!moved) return t;
+    // Nothing went back at all. Replies no box draws may still have (thread-keep-one.ts): those count no box.
+    if (!moved && JSON.stringify(next) === JSON.stringify(t)) return t;
     cards++;
     answers += moved;
     if (settled) reopened++;

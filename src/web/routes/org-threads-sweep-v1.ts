@@ -5,6 +5,7 @@
  *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
  *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }
  *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, threads, partial? }
+ *   POST /api/v1/org/threads-sweep/keep-one   { node, threads: [{ thread, keep? }], user_words } -> { batch, kept, skipped, by, threads }
  *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by, threads }
  *
  * `threads`: the ids of the cards the write read or took back, so the page that sent it treats those
@@ -29,6 +30,12 @@
  * 15 minutes (core/org/thread-sweep-batch-store.ts), so its Undo works across a restart of the server;
  * after that, or once taken back, `undo` answers 410 undo_gone and says which.
  *
+ * `keep-one` leaves one reply to read on each thread named (core/org/thread-keep-one.ts): the newest, or
+ * the box `keep` names; every other one is read, none deleted. A session quotes the message he asked
+ * for it in (`user_words`, his whole message or a whole sentence of it, written in the last 24 hours in the node's Threads or chat, or
+ * the caller's own); with none, or words that are not his, 409 user_words and nothing is written. A thread that waits on his
+ * decision, where a result came after his message, or that would not end with exactly one, is skipped and named. Its `batch` is taken back by the same `undo`.
+ *
  * The user and a session call these alike; each write names its caller in its answer and in the log (`by`). Every
  * handler runs under its caller's deadline (org-threads-v1.ts route); the reads over every node go a
  * few files at a time and answer what they have, `partial: true`, when the time is up.
@@ -43,13 +50,14 @@ import { doneKind, doneKindCounts } from '../../core/org/thread-groups.js'
 import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
+import { keepOneIn, parseKeepOne, HIS_WORD_MS, KEEP_ONE_MAX, type HisWord } from '../../core/org/thread-keep-one.js'
 import { SWEEP_DECIDE, olderAcks } from '../../core/org/thread-sweep.js'
 import { status5Adder } from '../../core/org/thread-status5-served.js'
 import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
 import { findSweepBatch, keepSweepBatch, leaveSweepBatch, oneSweepUndo } from '../../core/org/thread-sweep-batch-store.js'
 import { sweepSince } from '../../core/org/thread-sweep-moment.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
-import { threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
+import { readThreads, threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
 import { carriedRows, poppedIndex, threadsPopUpOn, type PoppedThread } from '../../core/org/thread-popup.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
@@ -208,6 +216,59 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
   log.task.info('threads sweep: older cards acknowledged', { batch, scope: b.scope, ...(node ? { taskId: node } : {}), since, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
   // `threads`: the cards this batch read, so the page that sent it knows which moves are its own.
   res.json({ batch, cards: read.length, answers, by, threads: [...new Set(read.map((r) => r.thread))], ...(partial ? { partial: true } : {}) })
+}))
+
+/** The shortest quote that can ask for this: an "ok" or a "no" of his names nothing. */
+const QUOTE_MIN = 12
+
+/**
+ * The newest message he wrote since `since` that `words` quotes whole, or by a whole sentence: on the
+ * node's Threads, in its chat, or in the caller's. Only words he wrote himself: never a letter, a message
+ * a session filed as his or one that never went (hisOwnMessage), nor a prompt's answer, which holds the
+ * agent's own question.
+ */
+async function hisWordFor(node: string, caller: string | undefined, words: string, since: number): Promise<HisWord | null> {
+  if (words.length < QUOTE_MIN) return null
+  const [{ quotesHisSentence }, { readUserAsks }, { hisOwnMessage }] = await Promise.all([import('../../core/sessions/user-spoke.js'), import('../../core/sessions/user-asks.js'), import('../../core/org/thread-answer-facts.js')])
+  const ids = [...new Set([node, ...(caller ? [caller] : [])])]
+  const [file, ...chats] = await Promise.all([readThreads(node), ...ids.map((id) => readUserAsks(id))])
+  const pool = [...chats.flatMap((c) => c.asks.filter((a) => a.via === 'chat')), ...file.threads.flatMap((t) => t.messages.filter((m) => m.via !== 'letter' && hisOwnMessage(m)))]
+  let hit: HisWord | null = null
+  for (const w of pool) if (Date.parse(w.at) >= since && (!hit || w.at > hit.at) && quotesHisSentence(w, words)) hit = { at: w.at, text: w.text }
+  return hit
+}
+
+orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, res) => {
+  const b = body(req)
+  const node = await nodeOf(b.node)
+  primaryOnly()
+  const asks = parseKeepOne(b.threads)
+  if (!asks) throw new RouteError(400, 'bad_request', `threads must be 1 to ${KEEP_ONE_MAX} items, each { "thread": "th-...", "keep"?: "tm-..." | "opener" | "description" }`)
+  const { by } = await callerOf(req)
+  let word: HisWord | undefined
+  if (by !== 'human') {
+    const words = typeof b.user_words === 'string' ? b.user_words.trim() : ''
+    const found = words ? await hisWordFor(node, by.startsWith('task:') ? by.slice(5) : undefined, words, Date.now() - HIS_WORD_MS) : null
+    if (!found) throw new RouteError(409, 'user_words', 'Nothing was read: a reply he has not read is his to read. Only when he asked for it himself, quote that message of his in user_words, whole and exactly as he wrote it (task_history rows with sentBy "person", or his thread messages; from the last 24 hours).')
+    word = found
+  }
+  if (homeWritesStopped()) throw new RouteError(503, 'stopping', 'Walnut is restarting: nothing was changed. Call it again in a minute.')
+  const at = new Date().toISOString()
+  const wanted = new Map(asks.map((a) => [a.thread, true]))
+  let out: ReturnType<typeof keepOneIn> | null = null
+  // As ack-older: a node with threads not numbered yet gets their numbers by a first write, so the record holds every mark.
+  for (const first of [true, false]) {
+    out = await writeThreadsFor(node, (cur) => {
+      if (first && threadsRequestsNow() && numbersDueIn(cur, wanted, new Date(Date.now() + 1).toISOString(), Date.now())) return { file: cur, out: null }
+      const r = keepOneIn(cur, asks, at, Date.now(), word)
+      return { file: r.file, out: r, ...(r.kept.length ? { changed: { kind: 'swept' as const } } : {}) }
+    })
+    if (out) break
+  }
+  const batch = `sb-${randomUUID().replace(/-/g, '').slice(0, 16)}`
+  await keepSweepBatch({ id: batch, at: Date.now(), by, read: out!.read })
+  log.task.info('threads: one reply left to read on his word', { batch, taskId: node, by, ...(word ? { wordAt: word.at } : {}), kept: out!.kept, skipped: out!.skipped })
+  res.json({ batch, kept: out!.kept, skipped: out!.skipped, by, threads: out!.kept.map((k) => k.thread) })
 }))
 
 orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) => {

@@ -1487,6 +1487,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   that are his own to read. `cards` and `answers` count what it
   changed; `partial: true` when it stopped at its deadline with cards left. `409 sweep_off` with
   the experiment off or no moment recorded.
+  `POST .../keep-one { node, threads: [{ thread, keep? }], user_words }` (additive, 2026-12-24)
+  answers `{ batch, kept: [{ thread, kept, keptAt, read }], skipped: [{ thread, why }], by, threads }`:
+  each thread keeps one reply to read (the newest, or the box `keep` names) and every other one is
+  read, none deleted. A session quotes the message of the user that asks for it (his whole message or
+  a whole sentence of it, from the last 24 hours), else `409 user_words` and nothing is written.
+  `why`: `no_thread`, `closed`, `decides` (it waits on his decision), `none`, `one` (only one is
+  unread already), `no_keep`, `newer` (a result came after his message and would be read), `snoozed`, `mixed` (it would not end with exactly one). `undo` takes it back.
   `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by, threads }` (`threads`: the ids of the batch's cards): every mark of that batch
   goes back where it still stands as the batch left it. A card of the batch that Walnut closed as
   settled since is opened again first and comes back unread with the rest: it is in `cards`, and

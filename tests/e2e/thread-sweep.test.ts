@@ -249,3 +249,46 @@ describe('the sweep of a Threads view', () => {
     expect(readAts(await one(orchard, ELSEWHERE)).every(Boolean)).toBe(true)
   })
 })
+
+describe('one reply left on his word (keep-one)', () => {
+  const words = 'Clean up the allotment cards so each one only has one message.'
+  const LEFT = 'th-0000b5e0f1'
+  // Not his own words now: one a session filed as his, one a session sent, one from yesterday.
+  const FILED = 'Please read all the allotment cards for me.', RELAYED = 'He wants every allotment card read.', OLD_WORDS = 'Yesterday I wanted the cards all read.'
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  beforeAll(async () => {
+    await store.writeThreadsFor(allotment, (cur) => ({ file: { ...cur, threads: [...cur.threads,
+      thread(LEFT, 'The potting bench', 'answered', [
+        ask('tm-0000b5e0f1', 2, 'Is the bench mended?', { text: 'One leg is.', min: 4 }),
+        ask('tm-0000b5e0f2', 6, 'And the other?', { text: 'Both legs hold now, and it is painted.', min: 8 }),
+      ]),
+      thread('th-0000b5e0f2', 'Tidy the cards', 'working', [
+        { ...ask('tm-0000b5e0f3', 9, words), at: ago(5) },
+        { ...ask('tm-0000b5e0f4', 9, FILED), at: ago(4), via: 'import' },
+        { ...ask('tm-0000b5e0f5', 9, RELAYED), at: ago(4), delivery: { state: 'delivered', by: 'task:allotment-helper' } },
+        { ...ask('tm-0000b5e0f6', 9, 'ok'), at: ago(3) },
+        { ...ask('tm-0000b5e0f7', 9, OLD_WORDS), at: ago(25 * 60) },
+      ] as never),
+    ] }, out: null }))
+  })
+  const keep = (body: Record<string, unknown>, sid?: string) => call('POST', '/api/v1/org/threads-sweep/keep-one', { node: allotment, threads: [{ thread: LEFT }], ...body }, sid)
+
+  it('refuses a session that quotes no message of his, and reads nothing', async () => {
+    for (const body of [{}, { user_words: 'He said it is fine to mark them all as read.' }, { user_words: 'ok' }, { user_words: FILED }, { user_words: RELAYED }, { user_words: OLD_WORDS }]) {
+      const res = await keep(body, 'sweep-agent-session')
+      expect(res.status).toBe(409)
+      expect(JSON.stringify(await res.json())).toContain('user_words')
+    }
+    expect(unseenIds(await one(allotment, LEFT))).toHaveLength(2)
+  })
+
+  it('leaves the newest on his quoted words, says which, and undo brings the rest back', async () => {
+    const res = await keep({ user_words: words }, 'sweep-agent-session')
+    expect(res.status).toBe(200)
+    const out = await json<{ batch: string; kept: unknown[]; skipped: unknown[] }>(res)
+    expect(out).toMatchObject({ kept: [{ thread: LEFT, kept: 'tm-0000b5e0f2', read: 1 }], skipped: [] })
+    expect(unseenIds(await one(allotment, LEFT))).toEqual(['tm-0000b5e0f2'])
+    expect((await call('POST', '/api/v1/org/threads-sweep/undo', { batch: out.batch })).status).toBe(200)
+    expect(unseenIds(await one(allotment, LEFT))).toHaveLength(2)
+  })
+})
