@@ -12,7 +12,7 @@
  *     anything was written is held;
  *   - the journal: `resume` beside the `row`, `delivery` and `settle` of any delivery, all v1 kinds.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanupJournalDirs, JHOME, journalHost, journalTmpDir, jslice, SID_A, SID_B, TASK_A, TASK_B } from '../helpers/offline-journal-harness.js'
 import { createOfflineHost, type DeliverResult, type HostSlice, type OfflineHostDeps } from '../../src/providers/offline-host-core.js'
 import { JOURNAL_V1_KINDS, JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
@@ -79,6 +79,13 @@ function world(o: { slice?: Partial<HostSlice>; resume?: Resume; limit?: number;
   }
 }
 type World = ReturnType<typeof world>
+/** The first call reached its session: started it, or wrote into the running one. */
+const reachedOne = (w: World) => vi.waitFor(() => expect(w.started.length + w.delivered.length).toBe(1))
+/**
+ * A call made just before is where it waits. Every step up to there is in memory (promises, no file or
+ * timer), so they all run before the loop's next turn: no time is waited for.
+ */
+const nextTurn = () => new Promise<void>((r) => setImmediate(r))
 
 interface Answer { ok: boolean; held: boolean; code?: string; result?: Record<string, any> }
 /** The two ways a session's away message reaches this host, each giving what its caller hears. */
@@ -240,7 +247,8 @@ describe.each(WAYS)('a session stopped on this host gets a message while the lea
     const first = send(w, { to: TASK_C, text: 'x' })
     const retry = send(w, { to: TASK_C, text: 'x' })
     const other = send(w, { to: TASK_C, text: 'y' }, 'oc-other00000000001')
-    await new Promise((r) => setTimeout(r, 10))
+    await reachedOne(w)
+    await nextTurn()
     expect(w.started).toHaveLength(1)
     go()
     expect((await first).result).toMatchObject({ resumed: true })
@@ -336,7 +344,6 @@ it('a session with no task is started by its id, by the same rule', async () => 
 
 const of = (w: World, kind: string) => w.records().filter((r) => r.kind === kind)
 const CALL_2 = 'oc-second0000000001'
-const tick = () => new Promise((r) => setTimeout(r, 15))
 /** A start that waits for `end`. */
 function gated(r: DeliverResult = { ok: true }) {
   let end!: () => void
@@ -352,9 +359,9 @@ describe.each(WAYS)('while a stopped session is being started, or after it broke
     const g = gated()
     const w = world({ slice: asked(), live, resume: g.start })
     const one = answer(w, ASKED)
-    await tick()
+    await reachedOne(w)
     const two = answer(w, ASKED, {}, CALL_2)
-    await tick()
+    await nextTurn()
     g.end()
     expect(await one).toMatchObject({ ok: true, held: false })
     expect((await two).code).toMatch(/^already_answer(ed|ing)$/)
@@ -369,9 +376,9 @@ describe.each(WAYS)('while a stopped session is being started, or after it broke
     const g = gated()
     const w = world({ slice: asked(), resume: g.start })
     const other = send(w, { to: TASK_C, text: 'x', expect_reply: false }, CALL_2)
-    await tick()
+    await reachedOne(w)
     const reply = answer(w, ASKED)
-    await tick()
+    await nextTurn()
     g.end()
     expect(await other).toMatchObject({ ok: true, held: false })
     expect(await reply).toMatchObject({ ok: true, held: false })
@@ -384,7 +391,7 @@ describe.each(WAYS)('while a stopped session is being started, or after it broke
   async function restartedMidStart(wrote: boolean, again: Resume) {
     const w = world({ resume: async (n, line) => { if (n > 1) return again(n, line); if (wrote) line(); return new Promise<DeliverResult>(() => {}) } })
     void send(w, { to: TASK_C, text: 'x' })
-    await tick()
+    await reachedOne(w)
     expect(await send(w, { to: TASK_A, text: 'other', expect_reply: true }, CALL_2)).toMatchObject({ ok: true, held: false })
     w.restart()
     expect((w.journal.state(JHOME).rows as Record<string, { messageId?: string }>)[requestIdOfMessage(MID)]).toMatchObject({ messageId: MID })
@@ -430,10 +437,10 @@ describe.each(WAYS)('while a stopped session is being started, or after it broke
     const g = gated()
     const w = world({ resume: async (n) => (n > 1 ? { ok: false, reason: 'this host resumed that session moments ago', code: 'resumed_recently' } : g.start()) })
     const peer = send(w, { to: TASK_C, text: 'x' })
-    await tick()
+    await reachedOne(w)
     const his = () => w.host.deliverHuman(JHOME, SID_C, 'hello', 'qm-person-1', { person: true })
     const [first, asked2] = [his(), his()]
-    await tick()
+    await nextTurn()
     expect(w.delivered).toEqual([])
     g.end()
     expect(await peer).toMatchObject({ ok: true, held: false })
@@ -448,9 +455,9 @@ describe.each(WAYS)('while a stopped session is being started, or after it broke
       const g = gated({ ok: false, reason: 'the CLI did not start' })
       const w = world({ resume: async (n) => (n > 1 ? again : g.start()) })
       const peer = send(w, { to: TASK_C, text: 'x' })
-      await tick()
+      await reachedOne(w)
       const his = w.host.deliverHuman(JHOME, SID_C, 'hello', 'qm-person-1', { person: true })
-      await tick()
+      await nextTurn()
       g.end()
       expect(await peer).toMatchObject({ ok: true, held: true })
       expect(await his).toMatchObject(again.ok ? { ok: true, result: { resumed: true } } : { ok: false, error: { code: 'not_running' } })
@@ -464,9 +471,9 @@ it('the person\'s message asked again while its own first try starts the session
   const w = world({ resume: g.start })
   const his = () => w.host.deliverHuman(JHOME, SID_C, 'hello', 'qm-person-1', { person: true })
   const first = his()
-  await tick()
+  await reachedOne(w)
   const again = his()
-  await tick()
+  await nextTurn()
   g.end()
   expect(await first).toMatchObject({ ok: true, result: { resumed: true } })
   expect(await again).toMatchObject({ ok: true, result: { duplicate: true } })
