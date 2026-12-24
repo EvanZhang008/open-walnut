@@ -23,7 +23,8 @@ import { useLeaveCard } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
-import { useSeenAtPress, type CardSeen } from './stay-seen';
+import { useSeenAtPress } from './stay-seen';
+import type { AckSeen } from './thread-left';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
@@ -235,7 +236,7 @@ export interface ThreadChoice {
   markSent: () => void;
   leave: ReturnType<typeof useLeaveCard>;
   /** What his card shows now, read at his press (stay-seen.ts). */
-  seenNow: (draft?: string) => CardSeen;
+  seenNow: (draft?: string) => AckSeen[] | undefined;
 }
 
 /** The choices' send, one for the card's answer row and the decision box of a boxed card (thread-card-boxes.tsx). */
@@ -250,7 +251,7 @@ export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: Org
   const answer = async (label: string, words: string, images?: ImageAttachment[]): Promise<boolean> => {
     if (!onFollowUp) return false;
     setFailed(false);
-    const { seen } = seenNow();
+    const seen = seenNow();
     const ok = await leave.words('choice', label, () => onFollowUp(t.id, optionWithWords(label, words), images, undefined, undefined, seen), images?.length ?? 0);
     if (!ok) setFailed(true); else setSentFor(t.updatedAt);
     return ok;
@@ -294,7 +295,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
         {field && <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} answers={ALWAYS} onSend={withOption(fields, async (text, images) => {
-          const { seen } = choice.seenNow();
+          const seen = choice.seenNow();
           const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
           if (ok) choice.markSent();
           return ok;
@@ -319,8 +320,8 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const choiceHeld = useChoiceHeld(t.id);
   const { leave } = choice;
   const typed = withOption(useContext(AnswerFieldsContext), async (text, images, draft) => {
-    const { seen, left } = choice.seenNow(draft);
-    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0, left);
+    const seen = choice.seenNow(draft);
+    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0, seen);
     if (ok) choice.markSent();
     return ok;
   });

@@ -156,7 +156,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         // A send on its way owns its words' lock until it settles (the composer empties as it sends).
         if (sending.current) { during.current = has; if (has) setWords(true); return; }
         setWords(has);
-        noteBegun(key, value, replyBoxOf(drawnOr()), cardNow().seen ?? []);
+        noteBegun(key, value, replyBoxOf(drawnOr()), cardNow());
         // From empty to words: what they are for is fixed now (as another window fixed it, when it did); emptied: free again.
         if (has && !now.current.lock) lockNow(parsedLock(stored()) ?? lockOf(now.current.open));
         else if (!has && now.current.lock) lockNow(null);
@@ -187,7 +187,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         }
         forgetBegun(key);
         // Words he typed while it was on its way are a new start: locked now, with their line.
-        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); noteBegun(key, shows.current, replyBoxOf(drawnOr()), cardNow().seen ?? []); return ok; }
+        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); noteBegun(key, shows.current, replyBoxOf(drawnOr()), cardNow()); return ok; }
         setWords(false);
         lockNow(null);
         if (greyedNow.current) setKept(shown);
