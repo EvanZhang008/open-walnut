@@ -260,6 +260,10 @@ struct VoiceNoticeRows: View {
     /// The notices' own height, measured, so the frame around them is exactly
     /// that up to `maxHeight`.
     @State private var naturalHeight: CGFloat = 0
+    /// The width they are given: a card's field is far narrower than the chat's box.
+    @State private var width: CGFloat = 0
+    /// Under this, the sentence beside its buttons is a column of single words.
+    static let sideBySideWidth: CGFloat = 300
 
     /// The tallest the notices get before they scroll: more at the
     /// accessibility sizes, where the text is the size the human chose.
@@ -268,7 +272,7 @@ struct VoiceNoticeRows: View {
 
     private var maxHeight: CGFloat { stacked ? Self.accessibilityMaxHeight : Self.maxHeight }
 
-    private var stacked: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var stacked: Bool { dynamicTypeSize.isAccessibilitySize || (width > 0 && width < Self.sideBySideWidth) }
 
     private var showsPending: Bool { voice.state == .idle && voice.pendingCount > 0 }
     private var showsFailed: Bool { voice.state == .idle && voice.failedCount > 0 }
@@ -321,6 +325,7 @@ struct VoiceNoticeRows: View {
             .scrollIndicatorsFlash(onAppear: true)
             .scrollDisabled(naturalHeight <= maxHeight)
             .frame(height: min(naturalHeight, maxHeight))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("\(idPrefix).voiceNotices")
         }
@@ -431,8 +436,8 @@ struct VoiceNoticeRows: View {
     /// in the row like the keys beside it, so every notice's actions end at the same column: a
     /// Discard next to the screen edge jumped 50pt when an X beside it came and went, build 84
     /// gate). The error's X puts the sentence away; a plain row's X hides that row while its count
-    /// holds, and the takes stay saved. Side by side at the usual sizes; at the
-    /// accessibility sizes the short sentence, with the buttons on rows of their
+    /// holds, and the takes stay saved. Side by side at the usual sizes; in a
+    /// narrow box and at the accessibility sizes the short sentence, with the buttons on rows of their
     /// own right under it, because beside a sentence that large they are squeezed
     /// into a column of single letters. The rows wrap: an "Open Settings" capsule
     /// and a dismiss side by side were wider than the screen (build 84 gate, P2).

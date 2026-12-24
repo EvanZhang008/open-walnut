@@ -139,6 +139,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 20), "failed take must offer Retry")
         XCTAssertEqual(input.value as? String, "Keep this")
         XCTAssertEqual(sent.count, 0)
+        shot("saved-take-in-a-card")
         retry.tap()
         XCTAssertTrue(poll(20) { input.value as? String == "Keep this " + self.spoken })
         XCTAssertEqual(sent.count, 0, "recovered words need review before Send")
