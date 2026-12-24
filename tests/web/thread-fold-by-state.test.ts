@@ -457,7 +457,8 @@ describe('every kind of thread card folds through the one fold', () => {
     for (const f of cards.filter((x) => !x.endsWith('/thread-fold.tsx'))) {
       const src = read(f)
       expect(src, f).toMatch(/useThreadFold\((?:t|stored), badge, /)
-      expect(src, f).toMatch(/<ThreadFoldedItem t=\{(?:t|stored)\} badge=\{badge\} onShow=\{fold\.show\}/)
+      // Show opens the card through the fold, keeping the focus in the card it opens (ack-stay-focus.ts pressKeepingFocus).
+      expect(src, f).toMatch(/<ThreadFoldedItem t=\{(?:t|stored)\} badge=\{badge\} onShow=\{\(\) => pressKeepingFocus\(fold\.show\)\}/)
       expect(src, f).toMatch(/org-thread-close/)
     }
   })
