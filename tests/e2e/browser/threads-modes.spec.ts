@@ -194,7 +194,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // His message is a card at once, first in Pending triage (2026-12-01, the user: "it shoud
   // immediately shwo up", "put it first in pending triage not in working"). The turn holds 8 s, so the
   // thread it opened waits there to be placed.
-  await composer.fill('snapshot-long-turn:8000:Book a rental car with a child seat')
+  await composer.fill('snapshot-long-turn:8000:Book a rental car with a roof rack')
   // "At once" is the path, not a span of wall clock: the send is held on the page's socket, so
   // Walnut has not got his words, and every timer the page arms for over a second waits ten minutes,
   // so a card that waited on Walnut's answer, its filing, or a delay never shows, and the test fails
@@ -203,7 +203,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const unstretch = await stretchTimersOver(page, 1_000)
   await composer.press('Enter')
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
-  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut got it').toContainText('Book a rental car with a child seat', { timeout: 0 })
+  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut got it').toContainText('Book a rental car with a roof rack', { timeout: 0 })
   expect(await sends.held(), 'his send was still on the page when the card showed').toBe(1)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
   await unstretch()
@@ -212,7 +212,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const [thread] = await threadsOf(taskId)
   // His message is chat until the agent tracks it (src/core/org/thread-chat-first.ts): a write of the
   // session's makes it a card, else the turn end, with no line naming it, removes it as chat.
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { description: 'He wants a rental car with a child seat for the trip.' }, { 'x-walnut-caller-sid': sessionId })
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { description: 'He wants a rental car with a roof rack.' }, { 'x-walnut-caller-sid': sessionId })
   const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
@@ -244,7 +244,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // saying where it went, and In progress stays folded (2026-12-01, the user: "show it in the triagte
   // place and show it for like 1 min, and show it has been merged to xxx without open the in progress").
   // His words open a thread of their own however soon they follow the first: only the agent joins them.
-  await composer.fill('snapshot-long-turn:3000:Also a booster seat for the little one')
+  await composer.fill('snapshot-long-turn:3000:Also a second key for the car')
   await composer.press('Enter')
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(2)
   const second = (await threadsOf(taskId)).find((t) => t.id !== thread.id)!
@@ -280,7 +280,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 
   // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" in the box stays plain ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
-    { title: 'Rental car', reply: 'Two cars with a child seat are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'He picks the car he pays for' },
+    { title: 'Rental car', reply: 'Two cars with a roof rack are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_info', user_kind_why: 'He picks the car he pays for' },
     { 'x-walnut-caller-sid': sessionId })
   const card = cardOf(thread.id)
   await expect(card).toHaveAttribute('data-state', 'needs', { timeout: 15_000 })
