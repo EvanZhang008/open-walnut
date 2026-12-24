@@ -134,17 +134,21 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
 const HIS_SCROLL_EVENTS = ['wheel', 'touchmove', 'keydown'] as const;
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
-/** A key pressed here is typed, not a scroll (a space in a message he writes). */
-const typedIn = (el: Element | null): boolean => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el as HTMLElement).isContentEditable === true);
+/** A box as his scroll reads it: what stands in it, and whether it has anywhere to scroll to. */
+type ScrolledBox = Pick<Element, 'contains' | 'scrollHeight' | 'clientHeight'>;
 
 /**
- * Whether an input scrolls the list in `box` by his own hand: a wheel or a finger's move over the box
- * (`over`: the input's target; another column's scroll is not this list's), or a key that scrolls,
- * pressed outside a field. Pure.
+ * Whether an input scrolls the list in `box` by his own hand: a wheel up or down or a finger's move
+ * over the box (`over`: the input's target; another column's scroll is not this list's), or a key
+ * that scrolls, pressed on the page itself or in the box (never in a field, a menu or another
+ * column). Only a box that has somewhere to scroll to: a wheel over a list still being read moves
+ * nothing. Pure.
  */
-export function isHisScrollOf(box: Pick<Element, 'contains'> | null, e: { type: string; key?: string }, over: Element | null): boolean {
-  if (e.type === 'keydown') return SCROLL_KEYS.has(e.key ?? '') && !typedIn(over);
-  return !box || !over || box.contains(over);
+export function isHisScrollOf(box: ScrolledBox | null, e: { type: string; key?: string; deltaY?: number }, over: Element | null): boolean {
+  if (!box || box.scrollHeight <= box.clientHeight) return false;
+  if (e.type === 'keydown') return SCROLL_KEYS.has(e.key ?? '') && (!over || over.tagName === 'BODY' || box.contains(over));
+  if (e.type === 'wheel' && !e.deltaY) return false;
+  return !!over && box.contains(over);
 }
 
 /**
@@ -157,7 +161,7 @@ export function untilHisScroll(box: () => Element | null, end: () => void): { st
   if (typeof window === 'undefined') return { stop: () => {} };
   const stop = () => { for (const t of HIS_SCROLL_EVENTS) window.removeEventListener(t, on, true); };
   const on = (e: Event) => {
-    if (!isHisScrollOf(box(), e as KeyboardEvent, e.target instanceof Element ? e.target : null)) return;
+    if (!isHisScrollOf(box(), e as KeyboardEvent & WheelEvent, e.target instanceof Element ? e.target : null)) return;
     stop();
     end();
   };

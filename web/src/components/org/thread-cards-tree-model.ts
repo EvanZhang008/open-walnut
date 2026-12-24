@@ -146,14 +146,18 @@ export interface Entering { view: PlacedView; restore: boolean }
 
 /**
  * What the draw of `shown` is on its way to. A view he pressed for was asked by that press (`asked`
- * names it) and stays as asked. A view that changed by no press of his, since the draw before
- * (`drawn`): its switch was read only after the list came (a tab's first load reads the switches from
- * the server), or the choice came from another device. It takes its own saved place (`saved`: it has
- * one), unless he scrolled the list himself since it came (`scrolled`). Pure.
+ * names it) and stays as asked. What changed by no press of his since the draw before takes its own
+ * saved place (`saved`: it has one), unless he scrolled the list himself since it came (`scrolled`):
+ * the view (`changed: 'view'`: its switch was read only after the list came, as a tab's first load
+ * reads the switches from the server, or the choice came from another device), or the list itself
+ * (`changed: 'list'`: the node's own task was read after its list was drawn, so the list was known by
+ * its name first and had no place under it). Pure.
  */
-export function enteringNow(asked: Entering | null, drawn: PlacedView, shown: PlacedView, saved: boolean, scrolled: boolean): Entering | null {
-  if (drawn === shown || asked?.view === shown) return asked;
-  return saved && !scrolled ? { view: shown, restore: true } : null;
+export function enteringNow(asked: Entering | null, changed: 'view' | 'list' | null, shown: PlacedView, saved: boolean, scrolled: boolean): Entering | null {
+  if (!changed) return asked;
+  if (changed === 'view' && asked?.view === shown) return asked;
+  if (saved && !scrolled) return { view: shown, restore: true };
+  return changed === 'list' ? asked : null;
 }
 
 /** The box as it stands now: its scroll position, the list's top from the box's top, and the saved row's (null: not drawn). */

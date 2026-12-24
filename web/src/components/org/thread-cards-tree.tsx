@@ -323,9 +323,9 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const asCards = (v: PlacedView): boolean => v === 'list' || v === 'time-thread';
   // The view he is on his way to; each view's place in the one box both are drawn in is kept by list (thread-place-store.ts placesOf).
   const entering = useRef<Entering | null>(null);
-  // The view of the draw before, and whether he scrolled the list himself since it came: a view that
-  // changed by no press of his takes its own saved place (model: enteringNow).
-  const drawn = useRef<PlacedView>(shown);
+  // The list and view of the draw before, and whether he scrolled the list himself since it came: a
+  // view or a list that changed by no press of his takes its own saved place (model: enteringNow).
+  const drawn = useRef({ list, view: shown });
   const scrolled = useRef(false);
   // A saved place the box could not reach (the restore below), with where that left the list in the
   // box: still the view's place while the list stands there.
@@ -428,14 +428,16 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // (a list that comes on the page before its read has no card to come back at yet).
   const ready = all !== null;
   useLayoutEffect(() => {
-    entering.current = enteringNow(entering.current, drawn.current, shown, !!back(), scrolled.current);
-    drawn.current = shown;
+    const changed = drawn.current.list !== list ? 'list' : drawn.current.view !== shown ? 'view' : null;
+    entering.current = enteringNow(entering.current, changed, shown, !!back(), scrolled.current);
+    drawn.current = { list, view: shown };
     const come = entering.current;
     if (!come || come.view !== shown || !ready) return;
     entering.current = null;
     // The draw that brought the view is on the page: a reopen it never used (no card took a place) is over.
     cards?.committed();
-    const box = come.restore ? scrollBoxOf(root.current) : null;
+    // A card asked for while the threads were read (a chat's thread line): its own jump places the list.
+    const box = come.restore && !threadFocusAsk(owner) ? scrollBoxOf(root.current) : null;
     // A close in motion holds the box: its copies are placed by the scroll (leave-scroll.ts), so the view stays where it is.
     if (!box || box.querySelector(`[${PLACED_ATTR}]`)) return;
     const place = placesOf(list)[shown];

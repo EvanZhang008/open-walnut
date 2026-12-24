@@ -164,31 +164,41 @@ describe('the place taken again after a reload', () => {
     expect(readFileSync(join(process.cwd(), 'web/src/components/org/thread-cards-tree-model.ts'), 'utf8')).not.toMatch(/new Map<string, ViewPlaces>/)
   })
 
-  it('a view that changed by no press of his takes its own saved place, unless he scrolled first', () => {
+  it('a view or a list that changed by no press of his takes its own saved place, unless he scrolled first', () => {
     // The switches were read after the list came (a tab's first load): the Tree shows where the List was drawn.
-    expect(enteringNow({ view: 'list', restore: true }, 'list', 'tree', true, false)).toEqual({ view: 'tree', restore: true })
-    expect(enteringNow(null, 'list', 'time-conversation', true, false)).toEqual({ view: 'time-conversation', restore: true })
+    expect(enteringNow({ view: 'list', restore: true }, 'view', 'tree', true, false)).toEqual({ view: 'tree', restore: true })
+    expect(enteringNow(null, 'view', 'time-conversation', true, false)).toEqual({ view: 'time-conversation', restore: true })
     // No place saved for it, or he scrolled the list himself meanwhile: nothing is taken.
-    expect(enteringNow({ view: 'list', restore: true }, 'list', 'tree', false, false)).toBeNull()
-    expect(enteringNow(null, 'list', 'tree', true, true)).toBeNull()
-    // A view he pressed for stays as his press asked (a card's own jump places it), and the same view drawn again changes nothing.
+    expect(enteringNow({ view: 'list', restore: true }, 'view', 'tree', false, false)).toBeNull()
+    expect(enteringNow(null, 'view', 'tree', true, true)).toBeNull()
+    // A view he pressed for stays as his press asked (a card's own jump places it), and the same draw again changes nothing.
     const asked = { view: 'tree' as const, restore: false }
-    expect(enteringNow(asked, 'list', 'tree', true, false)).toBe(asked)
-    expect(enteringNow(null, 'tree', 'tree', true, false)).toBeNull()
+    expect(enteringNow(asked, 'view', 'tree', true, false)).toBe(asked)
+    expect(enteringNow(null, null, 'tree', true, false)).toBeNull()
+    // The node's own task was read after its list was drawn (a reload on a node known by its name first): the same view, another list.
+    expect(enteringNow(null, 'list', 'list', true, false)).toEqual({ view: 'list', restore: true })
+    expect(enteringNow(null, 'list', 'list', true, true)).toBeNull()
+    expect(enteringNow(asked, 'list', 'tree', false, false)).toBe(asked)
   })
 
-  it('his own scroll of the list: a wheel or a finger over its box, a scroll key outside a field; never another column or a typed space', () => {
+  it('his own scroll of the list: a wheel or a finger over its box, a scroll key on the page or in the box; never another column, a field, or a list with nowhere to go', () => {
     const inside = { tagName: 'LI' } as unknown as Element
     const chat = { tagName: 'DIV' } as unknown as Element
     const field = { tagName: 'TEXTAREA' } as unknown as Element
-    const box = { contains: (el: unknown) => el === inside }
-    expect(isHisScrollOf(box, { type: 'wheel' }, inside)).toBe(true)
+    const body = { tagName: 'BODY' } as unknown as Element
+    const box = { contains: (el: unknown) => el === inside, scrollHeight: 4000, clientHeight: 800 }
+    expect(isHisScrollOf(box, { type: 'wheel', deltaY: 120 }, inside)).toBe(true)
     expect(isHisScrollOf(box, { type: 'touchmove' }, inside)).toBe(true)
-    expect(isHisScrollOf(box, { type: 'wheel' }, chat)).toBe(false)
-    expect(isHisScrollOf(box, { type: 'keydown', key: 'PageDown' }, chat)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'wheel', deltaY: 120 }, chat)).toBe(false)
+    // A wheel to the side scrolls no list.
+    expect(isHisScrollOf(box, { type: 'wheel', deltaY: 0 }, inside)).toBe(false)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'PageDown' }, body)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'ArrowDown' }, inside)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'ArrowDown' }, chat)).toBe(false)
     expect(isHisScrollOf(box, { type: 'keydown', key: ' ' }, field)).toBe(false)
-    expect(isHisScrollOf(box, { type: 'keydown', key: 'a' }, chat)).toBe(false)
-    // The box is not known yet (the list is not drawn): a wheel anywhere counts.
-    expect(isHisScrollOf(null, { type: 'wheel' }, chat)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'a' }, body)).toBe(false)
+    // The list is still being read: its box has nowhere to scroll to, or is not drawn.
+    expect(isHisScrollOf({ ...box, scrollHeight: 800 }, { type: 'wheel', deltaY: 120 }, inside)).toBe(false)
+    expect(isHisScrollOf(null, { type: 'wheel', deltaY: 120 }, chat)).toBe(false)
   })
 })
