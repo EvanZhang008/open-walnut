@@ -197,7 +197,7 @@ async function decisionOpen(request: APIRequestContext, card: Locator, task: str
 /** Every message drawn as one line (nothing in it for him) opened whole. */
 async function openLines(card: Locator): Promise<void> {
   const lines = card.getByTestId('org-thread-box-line')
-  for (let i = 0; i < 12 && (await lines.count()); i++) await lines.first().click()
+  for (let i = 0; i < 40 && (await lines.count()); i++) await lines.first().click()
   await expect(lines).toHaveCount(0)
 }
 
