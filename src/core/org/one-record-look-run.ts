@@ -19,7 +19,7 @@ import { loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { listThreadNodes, readThreads } from './threads-store.js';
 
 /** Raised when the rule changes, so the counts are made again. */
-export const LOOK_RULES = 5;
+export const LOOK_RULES = 6;
 const FIRST_MS = 3 * 60_000;
 /** The longest it holds the loop between two steps; it then rests as long. */
 const SLICE_MS = 8;

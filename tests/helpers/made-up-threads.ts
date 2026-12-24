@@ -62,6 +62,17 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
   const pool = [words(), words(), words()]
   const say = () => (often(0.75) ? pick(pool) : words())
 
+  const LABEL = '**Earlier on this card:** '
+  /** An older note as the store wrote one: whole, or cut to the room its card had, and maybe a still older one in it. */
+  const noted = (over: string): string => {
+    const older = long ? say() : words()
+    const cut = !long || often(0.4) ? older : clipTo(oneNote(older), 60 + Math.floor(random() * 900))
+    const note = `\n\n${LABEL}${cut}${long && often(0.3) ? `${pick(['\n\n', '\n \n'])}${LABEL}${words()}` : ''}`
+    // One field holds no more.
+    return over.length + note.length > 16_000 ? '' : note
+  }
+  const withNote = (p: number): string => { const w = say(); return `${w}${often(p) ? noted(w) : ''}` }
+
   const count = Math.floor(random() * 4)
   const state = pick(['working', 'answered', 'needs', 'waiting', 'new', 'pending'])
   const messages = Array.from({ length: count }, (_, j) => {
@@ -78,9 +89,9 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
   const t = {
     id: `th-${String(i).padStart(12, '0')}`, title: often(0.2) ? pool[0]!.slice(0, 200) : 'Orchard', state, by: pick(['agent', 'human']), createdAt, updatedAt, messages,
     ...(count === 0 || often(0.4) ? { opener: { text: say(), at: createdAt, from: 'node', by: pick(['agent', 'agent', 'human']) } } : {}),
-    ...(often(0.7) ? { reply: `${say()}${often(0.15) ? `\n\n**Earlier on this card:** ${words()}` : ''}`, replyAt: often(0.3) ? last?.answer?.at ?? updatedAt : often(0.2) ? createdAt : updatedAt, reply_by: 'agent' } : {}),
+    ...(often(0.7) ? { reply: withNote(0.15), replyAt: often(0.3) ? last?.answer?.at ?? updatedAt : often(0.2) ? createdAt : updatedAt, reply_by: 'agent' } : {}),
     ...(long && often(0.15) ? { [pick(['letter', 'choice'])]: { id: 'lt-orchard', board: 'orchard', ...(often(0.3) ? { done: true } : {}), ...(often(0.5) ? { options: [{ value: 'a', label: 'Thick' }] } : {}) } } : {}),
-    ...(often(0.2) ? { replyEarlier: say() } : {}), ...(often(0.1) ? { description: say() } : {}),
+    ...(often(0.2) ? { replyEarlier: long ? withNote(0.3) : say() } : {}), ...(often(0.1) ? { description: say() } : {}),
     ...(state === 'needs' && often(0.9) ? { needsAt: updatedAt, ask: pick(['Thick or thin?', say()]), ...(often(0.6) ? { options: [{ id: 'a', label: 'Thick' }, { id: 'b', label: 'Thin' }] } : {}) } : {}),
     ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), ...pick([{ how: 'done', by: 'node' }, { how: 'acked', by: 'human' }]) } } : {}),
     ...(last && often(0.1) ? { known: { through: last.id, at: at(30) } } : {}),

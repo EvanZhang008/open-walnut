@@ -1516,7 +1516,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `totals` holds pairs `[before, after]` of `messages`, `unread`, `decisions` and `twice`, with `gone`, `back`,
   `holding`, `joined`, `added`, `again`, `readAtClose` (read because he had closed the thread with Acknowledge), `marked`
   (replies read by an old mark of his, not by a press), `postMarks` (first posts whose old mark became such a read), `handedKept`
-  (joins that kept a task from both records), `inTwo` (joins of one reply stored in two), `fresh` (messages to read no card shows today), `movedWhy`, `lost`, `extra`, `why` (reasons in fixed words), `faults` (by kind, from a
+  (joins that kept a task from both records), `inTwo` (joins of one reply stored in two), `fresh` (messages to read no card shows today), `summaryOnly` (`{ open, closed }`: threads whose summary no stored reply says),
+  `movedWhy`, `lost`, `extra`, `why` (reasons in fixed words), `faults` (by kind, from a
   second reader that shares no rule with the first), `left` (each text no longer apart, by kind: an exact repeat, or
   moved to the Description), `moved` (threads by group before and after), `toRead` (those that come to be read), `toNeedsYou` (open ones that
   worked or waited and come under Needs you, with a count by node), `under` (replies moved under the message whose

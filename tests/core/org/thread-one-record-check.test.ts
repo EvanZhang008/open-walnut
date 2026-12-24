@@ -49,6 +49,8 @@ describe('what the check sees', () => {
   const told = (was: object, now: object) => Object.keys(checkThread(was as Record<string, unknown>, now as Record<string, unknown>).faults)
   it.each([
     ['a note the store cut in its last paragraph, its whole a message', `${FELT}\n\n${BENCH.slice(0, 50)}\u2026`, `${FELT}\n\n${BENCH}`, `${FELT}\n\n${NAILS}`],
+    ['a paragraph cut short in the middle of a note, its whole a paragraph of a message; other words after the same start are not it', `${BENCH.slice(0, 50)}\u2026\n\n${FELT}`, `${FELT}\n\n${BENCH}`, `${FELT}\n\n${BENCH.slice(0, 45)} and other words follow here.`],
+    ['the same, and a message that ends before the cut is not it', `${BENCH.slice(0, 50)}\u2026\n\n${FELT}`, `${FELT}\n\n${BENCH}`, `${FELT}\n\n${BENCH.slice(0, 44)}`],
     ['sentences inside a longer paragraph', BENCH, `${FELT} ${BENCH} ${NAILS}`, `${FELT} ${BENCH.slice(0, -1)} for now. ${NAILS}`],
     ['a sentence that speaks of the head of a note', `The label ${HEAD} stands over the older words.`, `The label ${HEAD} stands over the older words.`, 'The label'],
   ])('%s: said, and told when it is not', (_name, note, holds, alike) => {

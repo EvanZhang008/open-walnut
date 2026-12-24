@@ -20,14 +20,14 @@ import { actSettlesDecision, answerKind, answerMark, answerReply, higherKind, is
 import { askStands, comparing, decidesNow, holdsDecision, itemStatus, lineOf, notesIn, openingReply, paragraphsOf, says, saysDecision, threadItems, unsaid, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
 import { CUT_MIN, standsIn } from './thread-text-stands.js';
 import { holdsWords as holdsParagraphs } from './one-reply.js';
-import { isCutShortOf } from './thread-answer-max.js';
+import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
 import { Edit } from './thread-requests-edit.js';
 import { SAME_REPLY_MS } from './thread-requests-replies.js';
 import { cardView, exchangesOf, inOneRead, sharedAnswers, summaryAt } from './thread-view.js';
 import { cardSeenOf } from './thread-answer-ack.js';
 import { decisionEntryOf } from './choice-reads.js';
-import { descriptionOf, earlierNoteOf, flat, replyKeyOf, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf, EARLIER_LABEL, earlierNoteOf, flat, replyKeyOf, splitEarlier } from './thread-reply-view.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
 type Opener = NonNullable<OrgThread['opener']> & { replies?: ThreadReply[] };
@@ -35,12 +35,15 @@ const keep = (r: ThreadReply, at: string): ThreadReply => ({ ...r, acted: { at, 
 /** Words this short say the same thing twice without being one message ("Done."). */
 export const SAME_WORDS_MIN = 40;
 
+const NESTED_HEAD = new RegExp(`\\n[^\\S\\n]+\\n(${Object.values(EARLIER_LABEL).map((w) => w.replace(/[*:]/g, '\\$&')).join('|')})`, 'g');
 /**
  * A text of the node as its new words (`head`) and the older ones it carries under them, each note whole,
  * the newest first. The one place a note is taken off, whatever field holds the text: every text is
  * compared, filed and asked whether he read it by these. One that is a note alone is its own words. Pure.
  */
-const newWords = (text: string): { head: string; notes: string[] } => {
+const newWords = (raw: string): { head: string; notes: string[] } => {
+  // A note kept in a note has its head after a line that holds a space (thread-answer-max.ts oneNote).
+  const text = raw.replace(NESTED_HEAD, '\n\n$1');
   const notes = notesIn(text);
   const { head } = notes.length ? splitEarlier(text) : { head: text };
   return head ? { head, notes: notes.filter((w) => lineOf(w) !== lineOf(head)) } : { head: text, notes: [] };
@@ -59,8 +62,11 @@ export function unreadNow(t: OrgThread, card: Card): Unread[] {
   const asks = t.state === 'needs' ? decisionEntryOf(all, descriptionOf(t)) : null;
   const held = new Set(cardSeenOf({ ...card, entries: [] }).map((x) => x.id));
   const of = (kind: Unread['kind'], text: string, at: string, more: Partial<Unread> = {}): Unread[] => { const { head, notes } = newWords(text); return [{ kind, text: head, at, ...more }, ...notes.map((w): Unread => ({ kind: 'description', text: w, at, again: true }))]; };
+  // The card draws the notes of a text as one, their heads taken off: each is asked of its own.
+  const carried = [t.reply, t.replyEarlier, ...headsOf(t).flatMap((h) => [(h as { text?: string } | undefined)?.text, (h as { answer?: { text?: string } } | undefined)?.answer?.text, ...validReplies(h?.replies).map((x) => x.text)])].map((w) => notesIn((w ?? '').replace(NESTED_HEAD, '\n\n$1'))).filter((ns) => ns.length > 1);
+  const apart = (note: string): string[] => carried.find((ns) => lineOf(ns.join('\n\n')) === lineOf(note.replace(NESTED_HEAD, ''))) ?? [note];
   const drawn = [
-    ...all.flatMap((e) => [...of(e.kind, e.text, e.at, e === asks ? { asks: true } : {}), ...(e.previous ? of('description', e.previous.text, e.previous.at) : []), ...(e.earlier?.trim() ? of('description', e.earlier.trim(), e.at, { again: true }) : [])]),
+    ...all.flatMap((e) => [...of(e.kind, e.text, e.at, e === asks ? { asks: true } : {}), ...(e.previous ? of('description', e.previous.text, e.previous.at) : []), ...(e.earlier?.trim() ? apart(e.earlier.trim()).filter((w) => lineOf(w) !== lineOf(newWords(e.text).head)).flatMap((w) => of('description', w, e.at, { again: true })) : [])]),
     ...card.waiting.filter((x) => x.answer && x.messages.some((m) => held.has(m.id))).flatMap((x) => of('exchange', x.answer!.text, x.answer!.at)),
   ];
   // One a write stored by place has his own mark or none: of two updates in a row the older card drew the last alone, so he never saw the one before.
@@ -69,15 +75,23 @@ export function unreadNow(t: OrgThread, card: Card): Unread[] {
 }
 /** The words of the node he read, by today's card (his own first words are none). */
 export const readNow = (t: OrgThread): string[] => exchangesOf(t).flatMap((x) => (x.known && (x.answer || t.opener?.by !== 'human') ? [x.answer?.text ?? x.opener?.text ?? ''] : [])).flatMap((w) => { const { head, notes } = newWords(w); return [head, ...notes]; });
+/** `part` is `text` cut short: it ends with the store's cut mark, and `text` starts with all before the mark, word for word, and goes on. */
+const cutOf = (part: string, text: string): boolean => {
+  const cut = lineOf(part);
+  const head = cut.endsWith(CUT_MARK) ? cut.slice(0, -1).trimEnd() : '';
+  return head.length >= SAME_WORDS_MIN && lineOf(text).length > head.length && lineOf(text).startsWith(head);
+};
 /**
- * `text` says `part`: each of its paragraphs whole, white space alone aside; or `part` is `text` cut
- * short by the store's own cut. Nothing looser (a part of a sentence, case, marks, links, numbers) is
+ * `text` says `part`: each of its paragraphs whole, white space alone aside; or `part` is the text, or
+ * a paragraph of it, cut short. Nothing looser (a part of a sentence, case, marks, links, numbers) is
  * a repeat: what no other text says is kept, never left out by this file.
  */
-export const holdsWords = (text: string, part: string): boolean => says(text, part) || cutOf(part, text);
-const cutOf = (part: string, text: string): boolean => lineOf(part).endsWith('\u2026') && isCutShortOf(part, text, SAME_WORDS_MIN);
-/** Two texts are one message's: the whole of each is the same, white space alone aside, or one is the store's own cut of the other. Never for what one holds of the other. */
+export const holdsWords = (text: string, part: string): boolean => says(text, part) || (lineOf(part).endsWith(CUT_MARK) && (cutOf(part, text) || paragraphsOf(text).some((p) => cutOf(part, p))));
+/** Two texts are one message's: the whole of each is the same, white space alone aside, or one is the other cut short. Never for what one holds of the other. */
 export const sameWords = (a: string, b: string): boolean => lineOf(a) === lineOf(b) || cutOf(a, b) || cutOf(b, a);
+/** The starts of a text and of each of its paragraphs. One that says another (`holdsWords`), or is it cut short, has one of the other's two first (`startsOf(other, 1)`). */
+const startOf = (text: string): string => lineOf(text).slice(0, SAME_WORDS_MIN);
+const startsOf = (text: string, most?: number): string[] => [text, ...paragraphsOf(text).slice(0, most)].map(startOf);
 /** What in holding words may be news for him, in fixed words alone; none: they only say the node is on it. */
 export function signalsIn(raw: string): string[] {
   const has: Array<[string, boolean]> = [
@@ -90,7 +104,7 @@ export function signalsIn(raw: string): string[] {
 export interface Pressed { text: string; at: string }
 const pressedOf = (r: ThreadReply): Pressed[] => (!!r.acted && r.acted.how !== 'legacy' && r.acted.at >= r.at ? [{ text: r.text, at: r.acted.at }] : []);
 /** He read `u` by a press of his own after it was written. Older words that newer ones carry were written when their own message was. */
-export const readByPress = (x: Pick<Entry, 'pressed'>, u: Unread): boolean => x.pressed.some((p) => holdsWords(p.text, u.text) && (!!u.again || p.at >= u.at));
+export const readByPress = (x: Pick<Entry, 'pressed'>, u: Unread): boolean => x.pressed.some((p) => (holdsWords(p.text, u.text) || standsIn(u.text, p.text)) && (!!u.again || p.at >= u.at));
 
 /**
  * `t` with each question an older rule had ended marked so (its thread had moved on, a later answer had
@@ -251,9 +265,19 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
   // A thread he closed with Acknowledge: he read all that stood on it then, whatever its old marks say.
   const closedByHim = was.closed?.how === 'acked' && was.closed.by === 'human' ? was.closed.at : '';
   const unread = unreadNow(was, card).filter((u) => !closedByHim || u.at > closedByHim);
+  const unreadBy = new Map<string, Unread[]>();
+  for (const u of unread) unreadBy.set(startOf(u.text), [...(unreadBy.get(startOf(u.text)) ?? []), u]);
   const opened: string[] = [];
   // Taken up again after a release before wrote it: the messages its list holds stand as they are, and only what that release added is judged.
   const stood = new Set(t.listed === undefined ? [] : list);
+  // The messages by how their texts start, so words are looked for in those that may hold them, not in each of hundreds.
+  let starts: Map<string, Set<Entry>> | null = null;
+  const enter = (x: Entry, to: Map<string, Set<Entry>>): void => { for (const w of [x.r.text, ...x.texts]) for (const k of startsOf(w)) to.set(k, (to.get(k) ?? new Set()).add(x)); };
+  const mayHold = (text: string): Set<Entry> => {
+    if (!starts) { starts = new Map(); for (const x of list) enter(x, starts); }
+    return new Set(startsOf(text, 1).flatMap((k) => [...starts!.get(k) ?? []]));
+  };
+  const drop = (x: Entry): void => { list.splice(list.indexOf(x), 1); starts = null; };
   const postOf = () => list.find((x) => isOpenerCopy(x.r));
   let moved = 0;
   let unnamed = 0;
@@ -295,12 +319,15 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
     const handedTo = [...new Set([...(a.handedTo ?? []), ...(b.handedTo ?? [])])];
     if (handedTo.length > (base.handedTo?.length ?? 0)) handedKept++;
     // Of a question, his answer stands; else his last press on either, once it has one or is history: one that waits is never read by the other's.
-    const act = base.kind === 'ask' ? (base.acted && (base.acted.how === 'legacy' || !actSettlesDecision(base.acted.how)) && press) || base.acted : press ?? (a.acted && b.acted ? a.acted : undefined);
+    // What stood keeps his act, unless the release before wrote more of it.
+    const same = stood.has(into) && !longer;
+    if (!same) stood.delete(into);
+    const act = same ? a.acted : base.kind === 'ask' ? (base.acted && (base.acted.how === 'legacy' || !actSettlesDecision(base.acted.how)) && press) || base.acted : press ?? (a.acted && b.acted ? a.acted : undefined);
     into.r = { ...more, ...(snoozed && base.kind !== 'ask' ? { snoozed } : {}), ...rest, name: a.name, ...(a.id ? { id: a.id } : {}), at: base.kind === 'ask' ? base.at : a.at, filedAt: base.kind === 'ask' ? base.filedAt : a.filedAt, text: longer ? b.text : a.text, kind: base.kind === 'ask' ? 'ask' : higherKind(a.kind, b.kind), ...(answers.length ? { for: answers } : {}), ...(replaces && replaces !== a.name && replaces !== b.name ? { replaces } : {}), ...(handedTo.length ? { handedTo } : {}), ...(act ? { acted: act } : {}) };
     if (base === b && base.kind === 'ask') into.ms = from.ms;
     into.texts.push(...from.texts);
     into.pressed.push(...from.pressed);
-    list.splice(list.indexOf(from), 1);
+    drop(from);
     joined++;
   };
   /** The first post is the reply its write stored: read with it, unread when either is; its paragraphs nothing else says go to the Description. False: there is no room for them there, so it stays a message of its own, never cut. */
@@ -312,6 +339,7 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
     if (rest && next.length > THREAD_DESCRIPTION_MAX) return false;
     if (rest) description = next;
     beside.texts.push(text);
+    starts = null;
     beside.r = { ...(copy?.snoozed && !beside.r.acted ? { snoozed: copy.snoozed } : {}), ...beside.r, kind: higherKind(beside.r.kind, 'update') };
     if (copy?.acted && copy.acted.how !== 'legacy') postPress = { on: beside, acted: copy.acted };
     opening.joined = !!copy || !!rest;
@@ -323,53 +351,76 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
   // 1. Every field's words are a message.
   const said = (k: Kept, whole = k): boolean => {
     // Taken up before, words beside the messages were put there: they are no news.
-    const news = t.listed === undefined && unread.some((u) => sameWords(u.text, whole.text));
+    const news = t.listed === undefined && !!unreadBy.get(startOf(whole.text))?.some((u) => sameWords(u.text, whole.text));
     // The same few words under two questions of his are two answers.
     const here = (x: Entry) => k.text.length >= SAME_WORDS_MIN || !(k.field === 'answer' || k.field === 'reply') || x.key === k.key || x.r.at === k.at;
-    // An older note of what is one message with another now: said by that one.
-    if (k.field === 'earlier' && list.some((x) => !x.his && x.texts.some((w) => lineOf(w) === lineOf(k.text) || cutOf(k.text, w)))) return true;
-    return list.some((x) => here(x) && (!x.his || k.field === 'opener' || (k.at === x.r.at && !news)) && holdsWords(x.r.text, k.text)) || asks().some((x) => holdsWords(x, k.text)) || (!news && [description ?? '', t.title ?? ''].some((x) => holdsWords(x, k.text)));
+    const near = [...mayHold(k.text)];
+    // The first post's words, moved to the Description by the message its write stored: a note of them is said there.
+    const moved = k.field === 'earlier' && near.some((x) => !holdsWords(x.r.text, k.text) && x.texts.some((w) => lineOf(w) === lineOf(k.text)));
+    // A part made one with the whole when the thread was taken up is that message's still.
+    if (k.text.length >= SAME_WORDS_MIN && list.some((x) => stood.has(x) && standsIn(k.text, x.r.text))) return true;
+    return near.some((x) => here(x) && (!x.his || k.field === 'opener' || (k.at === x.r.at && !news)) && holdsWords(x.r.text, k.text)) || asks().some((x) => holdsWords(x, k.text)) || ((!news || moved) && [description ?? '', t.title ?? ''].some((x) => holdsWords(x, k.text)));
   };
   const byId = new Map(t.messages.map((m) => [m.id, keyOf(m as Head)]));
   // A first post or a summary that only says the decision the thread holds is the decision's own words, never a message.
   const copy = o?.text?.trim() && saysDecision(o.text, t) ? postOf() : undefined;
   if (copy) {
-    list.splice(list.indexOf(copy), 1);
+    drop(copy);
     joined++;
     if (unread.some((u) => u.kind === 'opener')) joinedUnread++;
   }
-  for (const k of keptIn(was, (m) => byId.get(m.id) ?? null, first, e.latest())) {
-    if ((k.field === 'opener' || k.field === 'summary') && saysDecision(k.text, t)) continue;
-    if (k.field === 'opener' && !postOf()) { const beside = besideOf(); if (beside && (beside.texts.includes(k.text) || withPost(beside, k.text))) continue; }
-    if (said(k)) continue;
+  const kept = keptIn(was, (m) => byId.get(m.id) ?? null, first, e.latest());
+  const last = new Map<string | null, number>();
+  for (const x of list) last.set(x.key, Math.max(last.get(x.key) ?? 0, replyPlace(x.r.name)));
+  const file = (k: Kept): void => {
+    if ((k.field === 'opener' || k.field === 'summary') && saysDecision(k.text, t)) return;
+    if (k.field === 'opener' && !postOf()) { const beside = besideOf(); if (beside && (beside.texts.includes(k.text) || withPost(beside, k.text))) return; }
+    if (said(k)) return;
     // Of a summary, the paragraphs that stand whole in an earlier message of the node, or in one filed from it, are not said again.
     // Of an older note, what no message says: one message, its paragraphs together, as a write files it (thread-requests-replies.ts fileOlder).
     const text = k.field === 'earlier' ? paragraphsOf(k.text).filter((p) => !said({ ...k, text: p }, k)).join('\n\n') : k.field === 'summary' ? unsaid(k.text, list.filter((x) => !x.his && (stood.has(x) || x.r.from === 'summary' || x.ms < Date.parse(k.at))).map((x) => x.r.text)) : k.text;
-    if (!text) continue;
+    if (!text.trim()) return;
     const key = k.key ?? e.latest();
-    if (!key) continue;
+    if (!key) return;
     const round = e.round(key, 'A');
     const made = k.file(round);
-    const place = list.filter((x) => x.key === key).reduce((n, x) => Math.max(n, replyPlace(x.r.name)), 0) + 1;
+    // Never a name a joined reply had.
+    const place = (last.get(key) ?? 0) + 1;
+    last.set(key, place);
     const on = key === first ? -1 : t.messages.findIndex((m) => keyOf(m as Head) === key);
-    list.push({ on: (k.key ? k.on : undefined) ?? list.find((x) => x.key === key)?.on ?? on, key, r: { ...made, ...(text === k.text ? {} : { text }), name: `${round}${place}`, ...(k.field === 'opener' && postOf() ? { from: 'summary' } : {}) } as ThreadReply, ms: Date.parse(k.at), texts: [text], pressed: [], ...(k.field === 'earlier' ? { note: true as const } : {}), ...(k.on !== undefined && t.messages[k.on]?.answer?.clipped ? { cut: true as const } : {}) });
+    const x: Entry = { on: (k.key ? k.on : undefined) ?? list.find((x) => x.key === key)?.on ?? on, key, r: { ...made, ...(text === k.text ? {} : { text }), name: `${round}${place}`, ...(k.field === 'opener' && postOf() ? { from: 'summary' } : {}) } as ThreadReply, ms: Date.parse(k.at), texts: [text], pressed: [], ...(k.field === 'earlier' ? { note: true as const } : {}), ...(k.on !== undefined && t.messages[k.on]?.answer?.clipped ? { cut: true as const } : {}) };
+    list.push(x);
+    if (starts) enter(x, starts);
     added++;
-  }
+  };
+  for (const k of kept) if (k.field !== 'earlier') file(k);
 
   // 2. Two records of one thing are one message: asked again after each join, since the fuller text may hold a third.
   const post = postOf();
   const beside = besideOf();
   if (post && beside && !stood.has(post) && withPost(beside, post.r.text, post.r)) {
-    list.splice(list.indexOf(post), 1);
+    drop(post);
     joined++;
   }
-  for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) {
-    if ((stood.has(list[i]!) && stood.has(list[k]!)) || !oneThing(list[i]!, list[k]!)) continue;
-    if (list[i]!.on !== list[k]!.on && !sameWords(list[i]!.r.text, list[k]!.r.text)) inTwo++;
-    join(list[i]!, list[k]!);
-    i = -1;
-    break;
-  }
+  const one = (a: Entry, b: Entry): boolean => !(stood.has(a) && stood.has(b)) && oneThing(a, b);
+  const joinAll = (): void => {
+    // A join changes only the message that stays: it alone is asked again, of those before it and then of those after it.
+    for (let i = 0, grew = false; i < list.length;) {
+      const x = list[i]!;
+      const before: number = grew ? list.findIndex((y, k) => k < i && one(y, x)) : -1;
+      const [into, from]: [Entry, Entry | undefined] = before >= 0 ? [list[before]!, x] : [x, list.find((y, k) => k > i && one(x, y))];
+      grew = !!from;
+      if (!from) { i++; continue; }
+      if (into.on !== from.on && !sameWords(into.r.text, from.r.text)) inTwo++;
+      join(into, from);
+      if (before >= 0) i = before;
+    }
+  };
+  joinAll();
+  // The older notes last, against the words of the messages that stay: one is left out only when those hold it, word for word up to where it was cut.
+  const notes = kept.filter((k) => k.field === 'earlier');
+  // A join puts a whole text in the place of its cut, so what a note was left out for is asked again until nothing is missing.
+  for (let had = -1; notes.length && added !== had;) { had = added; notes.forEach(file); joinAll(); }
 
   // 3. Unread as today's card counts it, each of its texts once.
   const known = unread.length ? readNow(was) : [];
@@ -388,15 +439,17 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
   for (const u of unread.flatMap((x) => (whole(x) ? [x] : paragraphsOf(x.text).map((text): Unread => ({ ...x, text, of: x.text }))))) {
     if ((u.asks && decides) || (u.kind !== 'exchange' && saysDecision(u.text, t))) continue;
     // The message that is these words, else one that says them.
-    const same = node.filter((x) => x.texts.some((w) => lineOf(w) === lineOf(u.text) || cutOf(u.text, w)));
-    const holds = same.length ? same : node.filter((x) => [...x.texts, x.r.text].some((w) => holdsWords(w, u.text)));
+    const may = mayHold(u.text);
+    const near = node.filter((x) => may.has(x));
+    const same = near.filter((x) => x.texts.some((w) => lineOf(w) === lineOf(u.text) || cutOf(u.text, w)));
+    const holds = same.length ? same : near.filter((x) => [...x.texts, x.r.text].some((w) => holdsWords(w, u.text)));
     // The decision that waits on him says them: by its words, or a paragraph no message of its own holds by its question.
     if (!holds.length || (u.of && questions.some((w) => holdsWords(w, u.text))) || holds.some((x) => standing.has(x) || stood.has(x))) continue;
     const silent = (x: Entry) => x.r.kind === 'working' || x.r.kind === 'ask';
-    const rank = (x: Entry) => (x.r.at === u.at ? 2 : 0) + (silent(x) ? 0 : 1);
+    const rank = (x: Entry) => (lineOf(x.r.text) === lineOf(u.text) ? 4 : 0) + (x.r.at === u.at ? 2 : 0) + (silent(x) ? 0 : 1);
     const x = holds.reduce((a, b) => (rank(b) > rank(a) || (rank(b) === rank(a) && b.ms > a.ms) ? b : a));
     // Words he read are read still where they are only said again.
-    if ((u.of && x.r.acted && !x.note) || readByPress(x, u) || ((u.kind === 'description' ? x.r.from !== 'summary' : x.r.at !== u.at) && known.some((w) => holdsWords(w, u.text)))) continue;
+    if ((u.of && x.r.acted && !x.note) || (closedByHim && x.r.at <= closedByHim) || readByPress(x, u) || ((u.kind === 'description' ? x.r.from !== 'summary' : x.r.at !== u.at) && known.some((w) => holdsWords(w, u.text)))) continue;
     if (x.r.kind === 'working' && !open.has(x)) {
       const news = signalsIn(u.of ?? u.text);
       if (!news.length) continue;
@@ -415,7 +468,7 @@ function converted(t: OrgThread, was: OrgThread, card: Card): Converted {
 
   // One that is to read again may be a part of another that is, or hold it.
   for (const x of open) {
-    const y = list.includes(x) ? list.find((z) => z !== x && partWhole(x, z)) : undefined;
+    const y = list.includes(x) ? list.find((z) => z !== x && oneThing(x, z)) : undefined;
     if (y) join(...(list.indexOf(x) < list.indexOf(y) ? [x, y] as const : [y, x] as const));
   }
 

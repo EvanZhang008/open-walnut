@@ -26,8 +26,8 @@ const once = <T>(f: (s: string) => T): ((s: string) => T) => { const had = new M
 const line = once((s) => s.split(/\s+/).filter(Boolean).join(' '));
 const paragraphs = once((s) => s.split(/\n\s*\n/).map((p) => line(p)).filter(Boolean));
 const apart = once((s) => new Set(paragraphs(s)));
-/** The head of an earlier note as the store writes it: after an empty line. The same words inside a sentence are the node's own. */
-const LABEL = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
+/** The head of an earlier note as the store writes it: after an empty line, which holds a space for a note kept in a note. The same words inside a sentence are the node's own. */
+const LABEL = /\n[^\S\n]*\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
 const CUT = '\u2026';
 
 /** `part` stands in `text` as whole sentences, one after another, line breaks aside. */
@@ -45,6 +45,8 @@ const cutOf = (text: string, part: string): boolean => {
   const head = p.endsWith(CUT) ? p.slice(0, -1).trimEnd() : '';
   return head.length >= 40 && t.length > p.length - 1 && t.startsWith(head);
 };
+/** A paragraph cut short: `text`, or a paragraph of it, starts with it and goes on. */
+const cutIn = (text: string, part: string): boolean => cutOf(text, part) || paragraphs(text).some((p) => cutOf(p, part));
 
 const SIZES = [40, 200, 400, 1000, 2000, 8000, 16_000];
 const size = (w: string): string => { const i = SIZES.findIndex((n) => w.length <= n); return i < 0 ? 'over 16000' : `to ${SIZES[i]}`; };
@@ -223,13 +225,13 @@ export function checkThread(a: Raw, b: Raw): Checked {
     if (as.length) { gone(`${x.from}: the same words are another message`); continue; }
     if (theirs.some((y) => stands(y.w, x.text))) { gone(`${x.from}: whole inside a longer message`); continue; }
     if (theirs.some((y) => cutOf(y.w, x.text))) { gone(`${x.from}: cut short, its whole is a message`); continue; }
-    const elsewhere = (p: string) => (described && (stands(described, p) || cutOf(described, p)) ? 'said by the Description' : stands(description, p) || cutOf(description, p) ? 'moved to the Description' : stands(title, p) ? 'said by the title' : question.some((q) => stands(q, p) || cutOf(q, p)) ? 'said by the question' : null);
+    const elsewhere = (p: string) => (described && (stands(described, p) || cutIn(described, p)) ? 'said by the Description' : stands(description, p) || cutIn(description, p) ? 'moved to the Description' : stands(title, p) || cutOf(title, p) ? 'said by the title' : question.some((q) => stands(q, p) || cutOf(q, p)) ? 'said by the question' : null);
     const whole = elsewhere(x.text);
     if (whole) { gone(`${x.from}: ${whole}`); continue; }
     // The very words of another text, which is judged itself.
     if (x.from === 'earlier note' && texts.some((y) => y.from !== 'earlier note' && line(y.text) === w)) { gone(`${x.from}: the same words as another text`); continue; }
     for (const p of paragraphs(x.text)) {
-      const where = theirs.some((y) => stands(y.w, p)) ? 'said by a message' : elsewhere(p);
+      const where = theirs.some((y) => stands(y.w, p) || cutIn(y.w, p)) ? 'said by a message' : elsewhere(p);
       if (where) { gone(`${x.from}: a paragraph ${where}`); continue; }
       fault('words left out, not found word for word');
       const all = paragraphs(x.text), i = all.indexOf(p);

@@ -43,6 +43,8 @@ export interface OneRecordRow {
   inTwo: number;
   /** Of an open thread, the messages to read whose words today's card shows none of as unread: new to him. */
   fresh: number;
+  /** Its summary's own words are on no stored reply of it: a thread from before replies were kept, open or closed. */
+  summaryOnly?: 'open' | 'closed';
   /** Replies moved under the message of his whose answer they are; and those under a number of several messages that no answer names, which stay. */
   under: number;
   unnamed: number;
@@ -134,8 +136,8 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
     if (acked.some((x) => [...textsOf(x), x.r.ask ?? ''].some((w) => holdsWords(w, u.text)))) return false;
     const own = ownOf(u);
     if (own.length) return own.every((x) => !!x.r.acted) && !asking.some((x) => textsOf(x).some((w) => holdsWords(w, u.text)));
-    const known = [...seen, ...read, ...entriesOf(t).flatMap((x) => (x.r.acted ? [x.r.text] : []))];
-    return ![...seen, ...read].some((w) => holdsWords(w, u.text)) && !(paragraphsOf(u.text)[1] && paragraphsOf(u.text).every((p) => known.some((w) => holdsWords(w, p))));
+    const known = [...seen, ...read, ...entriesOf(t).flatMap((x) => (x.r.acted || x.r.at <= closedAt ? [x.r.text] : []))];
+    return ![...seen, ...read].some((w) => holdsWords(w, u.text)) && !(paragraphsOf(u.text)[1] && paragraphsOf(u.text).every((p) => saysDecision(p, t) || known.some((w) => holdsWords(w, p))));
   });
   const stored = new Map(entriesOf(t).map((x) => [x.r.id ?? placeOf(x), x.r]));
   const marked = node.filter((x) => x.r.acted?.how === 'legacy' && !x.his && !stored.get(x.r.id ?? placeOf(x))?.acted).length;
@@ -170,6 +172,8 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
     const kinds = (xs: typeof list) => xs.map((x) => (x.message ? 'message' : x.reply ? `${x.reply.kind} from ${x.reply.from}` : 'decision with no message'));
     add(`moved: added ${c.added}, joined ${c.joined}; ${movedIn(kinds(numbered), kinds(list))}`);
   }
+  const summary = keptIn(t, () => null, null, null).find((k) => k.field === 'summary');
+  const summaryOnly = !!summary && !saysDecision(summary.text, t) && !entriesOf(t).some((x) => holdsWords(x.r.text, summary.text));
   return {
     thread: t.id, node: o.node, messages,
     unread: t.closed ? [0, 0] : [was.length, unread.length],
@@ -177,6 +181,7 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
     gone: gone.length, holding: missing.length - gone.length, back: back.length,
     twice: [pairs(entriesOf(c.numbered), oneThing).length, twice.length], again: again.length,
     joined: c.joined, joinedUnread: c.joinedUnread, added: c.added, readAtClose, marked, postMarks, handedKept: c.handedKept, inTwo: c.inTwo, fresh, under: c.moved, unnamed: c.unnamed,
+    ...(summaryOnly ? { summaryOnly: t.closed ? 'closed' as const : 'open' as const } : {}),
     lost: words.lost.length, extra: words.extra.length, ...(Object.keys(why).length ? { why } : {}),
   };
 }
@@ -190,5 +195,5 @@ export function totalsOf(rows: readonly OneRecordRow[]): Record<string, unknown>
   const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'readAtClose' | 'marked' | 'postMarks' | 'handedKept' | 'inTwo' | 'fresh' | 'under' | 'unnamed' | 'gone' | 'holding' | 'back' | 'again' | 'lost' | 'extra'): number => rows.reduce((n, x) => n + x[k], 0);
   const why: Record<string, number> = {};
   for (const x of rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
-  return { threads: rows.length, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
+  return { threads: rows.length, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), summaryOnly: { open: rows.filter((x) => x.summaryOnly === 'open').length, closed: rows.filter((x) => x.summaryOnly === 'closed').length }, under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
 }

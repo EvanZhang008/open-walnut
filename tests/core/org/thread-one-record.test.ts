@@ -8,7 +8,7 @@ import { converting, listedMark, oneRecord } from '../../../src/core/org/thread-
 import { notable, rowOf, totalsOf, wordsLostAndExtra, type OneRecordRow } from '../../../src/core/org/thread-one-record-count.js'
 import { itemStatus, threadItems } from '../../../src/core/org/one-record-look-parts.js'
 import { setHoldingAckRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { clipTo, THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
+import { clipTo, oneNote, THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
 import { MADE_UP_NOW, MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -113,6 +113,26 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
     name: 'an older note whose cut alone is a message: what the cut does not say is a message too',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: CUT, at: ago(50) }, answerFiled: 'x', readAt: ago(40), replies: [rp('A1', 50, CUT, { acted: { at: ago(40), how: 'legacy' } })] })], reply: `${FENCE}\n\n**Earlier on this card:** ${ROWS}`, replyAt: ago(20) },
     want: { gone: 0, lost: 0 }, list: [['answer', 'answer', CUT, 'acknowledged'], ['update', 'summary', REST, 'read'], ['working', 'summary', FENCE, 'acknowledged']],
+  },
+  {
+    name: 'an older note cut to the room its card had, at no cap of the store: the message with the whole says it',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(40), replies: [rp('A1', 50, ROWS, { acted: { at: ago(40), how: 'ack' } })] })], reply: `${HINGE}\n\n**Earlier on this card:** ${clipTo(oneNote(ROWS), 530)}`, replyAt: ago(20) },
+    want: { gone: 0, lost: 0, added: 1 }, list: [['answer', 'answer', ROWS, 'acknowledged'], ['working', 'summary', HINGE, 'acknowledged']],
+  },
+  {
+    name: 'an older note cut short that says more than the message it starts as: what that message does not say stays',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(40), replies: [rp('A1', 50, ROWS.split('\n\n')[0]!, { acted: { at: ago(40), how: 'ack' } })] })], reply: `${HINGE}\n\n**Earlier on this card:** ${clipTo(ROWS.split('\n\n').slice(0, 3).join(' '), 170)}`, replyAt: ago(20) },
+    want: { gone: 0, lost: 0, added: 2 }, list: [['answer', 'answer', ROWS.split('\n\n')[0], 'acknowledged'], ['update', 'summary', clipTo(ROWS.split('\n\n').slice(0, 3).join(' '), 170), 'read'], ['working', 'summary', HINGE, 'acknowledged']],
+  },
+  {
+    name: 'an older note in an older note is two messages, and neither keeps the label',
+    t: { ...base, state: 'answered', messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A' })], reply: `${HINGE}\n\n**Earlier on this card:** ${FENCE}\n \n**Earlier on this card:** ${LATCH}`, replyAt: ago(40) },
+    want: { gone: 0, lost: 0 }, list: [['update', 'summary', FENCE, 'read'], ['update', 'summary', LATCH, 'read'], ['answer', 'summary', HINGE, 'read']],
+  },
+  {
+    name: 'words he read when he closed the thread stay read when a later summary says them again',
+    t: { ...base, closed: { how: 'acked', by: 'human', at: ago(50) }, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 50, HINGE, { from: 'summary' })] })], reply: `${HINGE}\n\n${FENCE}`, replyAt: ago(49) },
+    want: { gone: 0, back: 0, lost: 0 }, list: [['answer', 'summary', HINGE, 'acknowledged'], ['update', 'summary', FENCE, 'read']],
   },
   {
     name: 'an unread text whose start he read: the message with the rest is his to read, not the one that is its cut',
