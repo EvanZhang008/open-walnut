@@ -243,10 +243,12 @@ export async function cloudReplicaAvailable(): Promise<boolean> {
  * request whose connection broke before any answer goes out again on a fresh one
  * (sendStep) instead of failing the whole round.
  *
- * `urgent` (a search's query, search-embed-leader.ts): sent at once, beside the uploads that hold
- * the slots, and only once, since its caller stops waiting long before a second try would answer.
+ * `direct` (texts a follower embeds, search-embed-leader.ts): sent at once and once, beside the uploads
+ * that hold the slots. It carries a few KB, and the companion computes for up to a minute before it
+ * answers: in a slot, that left the transcripts and the copies one of the two. Who may read its texts
+ * was asked just before, and a slot to wait for, or a second send, would leave that answer behind.
  */
-export async function postToCloudReplica(payload: Record<string, unknown>, opts: { timeoutMs?: number; urgent?: boolean } = {}): Promise<CloudReplicaReply> {
+export async function postToCloudReplica(payload: Record<string, unknown>, opts: { timeoutMs?: number; direct?: boolean } = {}): Promise<CloudReplicaReply> {
   // The outward door: a machine without the write permission writes nothing into the companion's copy.
   const refused = accountDoorsGuarded() ? outwardDoorRefusal('companion-upload', 'replica') : null
   if (refused) return { ok: false, outcome: 'failed', error: refused }
@@ -255,7 +257,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
   if (ep === 'none') return { ok: false, outcome: 'unsupported' }
   if (ep instanceof CompanionPairingUnreadable) return { ok: false, outcome: 'failed', error: ep.message }
   const url = ep.url.replace(/\/ingest$/, '/replica')
-  if (!opts.urgent) await acquireSlot()
+  if (!opts.direct) await acquireSlot()
   let status = 0
   try {
     const body = await gzip(Buffer.from(JSON.stringify(payload), 'utf8'))
@@ -265,7 +267,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs),
     })
-    const res = await (opts.urgent ? send() : sendStep(send))
+    const res = await (opts.direct ? send() : sendStep(send))
     status = res.status
     const json = await res.json().catch(() => null) as Record<string, unknown> | null
     if (res.ok && json) return { ok: true, reply: json }
@@ -288,7 +290,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
   } catch (err) {
     return { ok: false, outcome: 'failed', status, error: stepError(err) }
   } finally {
-    if (!opts.urgent) releaseSlot()
+    if (!opts.direct) releaseSlot()
   }
 }
 

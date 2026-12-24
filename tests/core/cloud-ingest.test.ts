@@ -358,6 +358,32 @@ describe('the documented limits', () => {
     expect(maxOpen).toBeLessThanOrEqual(2)
   })
 
+  it('a direct step takes none of the 2 slots: it goes out beside them, and holds neither while it is answered', async () => {
+    point()
+    expect(await postToCloudIngest('transcript-upsert', tail('warm'))).toBe('sent')
+    seen.length = 0
+    answerMode = 'hold'
+    const uploads = [0, 1].map((i) => postToCloudIngest('transcript-upsert', tail(`s${i}`)))
+    await until(() => seen.length >= 2)
+    const embeds = [0, 1].map((i) => postToCloudReplica({ kind: 'search', op: 'embed', i }, { direct: true }))
+    await until(() => seen.length >= 4)
+    // Both uploads end; the two embeds are still computed there, and two more uploads go out.
+    held.splice(0, 2).forEach((answer) => answer())
+    expect(await Promise.all(uploads)).toEqual(['sent', 'sent'])
+    const next = [2, 3].map((i) => postToCloudIngest('transcript-upsert', tail(`s${i}`)))
+    await until(() => seen.length >= 6)
+    held.splice(0).forEach((answer) => answer())
+    expect(await Promise.all(next)).toEqual(['sent', 'sent'])
+    expect((await Promise.all(embeds)).every((r) => r.ok)).toBe(true)
+  })
+
+  it('a direct step whose connection breaks is not sent again', async () => {
+    point()
+    resets = 1
+    expect(await postToCloudReplica({ kind: 'search', op: 'embed' }, { direct: true })).toMatchObject({ ok: false, outcome: 'failed' })
+    expect(seen).toHaveLength(1)
+  })
+
   it('a replica that takes the body and never answers is a failure at the deadline', async () => {
     _resetCloudIngestForTesting({ timeoutMs: 300 })
     point()

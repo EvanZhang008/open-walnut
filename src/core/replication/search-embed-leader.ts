@@ -15,6 +15,9 @@
  *    another space beside this index's would rank wrong without a word. Asked again every day, and of a
  *    follower that is another machine now. An index with no vectors yet has nothing to compare with:
  *    its first ones are made here.
+ *  - A text that ends the follower's worker rests its passages alone, and the worker proves itself on
+ *    the same known passages before the next one, so a failure after that is the text's: a doc that
+ *    fails twice in a row is left for this pass (`kept`), and the next pass tries it once again.
  *  - A follower that fails rests, 30 s doubling to 10 minutes; one that says why it cannot, a time
  *    that fits. One log line when it stops embedding and one when it embeds again.
  */
@@ -38,6 +41,12 @@ const FAIL_REST_MS = 30_000
 const FAIL_REST_MAX_MS = 10 * 60_000
 /** A follower without this step (an older build), or without the memory for it. */
 const LONG_REST_MS = 30 * 60_000
+/** The filter or the setting could not be read here: nobody is asked for this long. */
+const UNREAD_REST_MS = 30_000
+/** A doc no follower could embed this often in a row is left alone this long: the rest of a pass, less than the 10 minutes to the next. */
+const DOC_TRIES = 2
+const DOC_LEFT_MS = 5 * 60_000
+const DOCS_LEFT_MAX = 200
 const REFUSED_REST_MS = 2 * 60_000
 /** A follower's last answers all took longer than a caller waits: that caller's own model loads instead, for this long. */
 const SLOW_FOR_MS = 30 * 60_000
@@ -88,6 +97,10 @@ interface Follower {
   /** Its vectors were compared with this index's: good until then, for the model and the machine it was then. */
   provenUntil: number
   provenAs: string
+  /** Its worker failed on a passage: compared again before the next text, which also proves it works. */
+  recheck: boolean
+  /** Passage steps that failed in a row. */
+  passageFailures: number
   /** Looks in a row that found nothing to compare it with. */
   unproven: number
   /** It may be given background work, as last read. */
@@ -100,7 +113,8 @@ interface Follower {
   measuredAt: number
 }
 
-type StepOutcome = { ok: true; vectors: Int8Array[]; reply: Record<string, unknown> } | { ok: false; busy: boolean }
+type StepOutcome = { ok: true; vectors: Int8Array[]; reply: Record<string, unknown> }
+  | { ok: false; busy: boolean; /** The step itself failed, whoever's fault. */ failed?: boolean; /** Its model was not loaded. */ cold?: boolean }
 
 const plainSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 
@@ -110,10 +124,14 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
   const followers = new Map<string, Follower>()
   let queries = 0
   let batchRunning = false
+  /** Nobody is asked for passages before this (UNREAD_REST_MS), and why, as the log said. */
+  let unread: { until: number; why: string } = { until: 0, why: '' }
+  /** Docs the followers failed on, by `kind ref`: how often in a row, and left alone until when. */
+  const docsLeft = new Map<string, { times: number; until: number }>()
 
   const stateOf = (id: string): Follower => {
     let f = followers.get(id)
-    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, provenAs: '', unproven: 0, background: false, backgroundAt: -Infinity, paceUntil: 0, passageMs: 0, measuredAt: 0 })
+    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, provenAs: '', recheck: false, passageFailures: 0, unproven: 0, background: false, backgroundAt: -Infinity, paceUntil: 0, passageMs: 0, measuredAt: 0 })
     return f
   }
 
@@ -127,6 +145,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
 
   /** The followers for passages, from what is known without I/O; one not read lately is read for the next look. */
   function readyForPassages(): ReplicaTarget[] {
+    if (now() < unread.until) return []
     return ready('passage').filter((t) => {
       const f = stateOf(t.id)
       if (now() - f.backgroundAt >= BACKGROUND_KNOWN_MS) void takesBackground(t)
@@ -167,16 +186,33 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     noteRoundFailure(log.memory, SCOPE, target.id, error, {}, { message: 'search embed: a follower failed, it rests', answered: r.status !== undefined && r.status > 0 })
   }
 
+  /** Its worker failed on the texts of a passage step; its queries run on another one and go on. */
+  function failedPassage(target: ReplicaTarget, why: string): void {
+    const f = stateOf(target.id)
+    f.recheck = true
+    rest(target, ['passage'], Math.min(FAIL_REST_MAX_MS, FAIL_REST_MS * 2 ** f.passageFailures++), why)
+  }
+
+  /** The followers failed on this doc's text: left alone after DOC_TRIES in a row. */
+  function docFailed(key: string): boolean {
+    const times = (docsLeft.get(key)?.times ?? 0) + 1
+    docsLeft.delete(key)
+    docsLeft.set(key, { times, until: times >= DOC_TRIES ? now() + DOC_LEFT_MS : 0 })
+    if (docsLeft.size > DOCS_LEFT_MAX) for (const oldest of docsLeft.keys()) { docsLeft.delete(oldest); break }
+    return times >= DOC_TRIES
+  }
+
   async function step(target: ReplicaTarget, role: EmbedRole, texts: string[], space: EmbedSpace): Promise<StepOutcome> {
     const r = await target.post(
       { kind: 'search', op: 'embed', role, space, texts, ...(role === 'query' ? { waitMs: QUERY_WAIT_MS } : {}) },
-      { timeoutMs: role === 'query' ? QUERY_WAIT_MS + 2_000 : PASSAGE_TIMEOUT_MS, urgent: role === 'query' },
+      { timeoutMs: role === 'query' ? QUERY_WAIT_MS + 2_000 : PASSAGE_TIMEOUT_MS, direct: true },
     ).catch((err): CloudReplicaReply => ({ ok: false, outcome: 'failed', error: err instanceof Error ? err.message : String(err) }))
     if (r.ok) {
       const vectors = vectorsFromWire(r.reply.vectors, texts.length, space.dims)
-      if (!vectors) { failed(target, { ok: false, outcome: 'failed', status: 200, error: 'its answer held no vectors of this space' }); return { ok: false, busy: false } }
+      if (!vectors) { failed(target, { ok: false, outcome: 'failed', status: 200, error: 'its answer held no vectors of this space' }); return { ok: false, busy: false, failed: true } }
       const f = stateOf(target.id)
       f.failures = 0
+      if (role === 'passage') f.passageFailures = 0
       noteRoundReached(log.memory, SCOPE, target.id)
       // A query it answers says nothing of a rest its passages still take.
       const back = f.resting !== null && now() >= Math.max(f.restUntil.query, f.restUntil.passage)
@@ -187,15 +223,24 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     switch (r.error) {
       case 'embed_busy': {
         if (role === 'passage') stateOf(target.id).paceUntil = now() + (Number(r.body?.retryMs) || 1_000)
-        return { ok: false, busy: true }
+        return { ok: false, busy: true, cold: r.body?.cold === true }
       }
       // An older build (the route says it knows no such step), or a copy that is off.
       case 'unknown_op': case 'unknown_kind': rest(target, ['query', 'passage'], LONG_REST_MS, r.error); break
-      case 'embed_other_model': case 'embed_unavailable': case 'search_copy_off': case 'embed_shedding': rest(target, ['query', 'passage'], REFUSED_REST_MS, r.error); break
+      case 'embed_other_model': case 'search_copy_off': case 'embed_shedding': rest(target, ['query', 'passage'], REFUSED_REST_MS, r.error); break
+      // Of a passage: its passage worker is closed, and its query worker is another one.
+      case 'embed_unavailable': rest(target, role === 'passage' ? ['passage'] : ['query', 'passage'], REFUSED_REST_MS, r.error); break
+      case 'embed_failed':
+        if (role === 'passage') failedPassage(target, r.error)
+        else failed(target, r)
+        return { ok: false, busy: false, failed: true }
       case 'embed_no_memory': rest(target, ['passage'], LONG_REST_MS, r.error); break
       default:
         if (r.outcome === 'unsupported') rest(target, ['query', 'passage'], REFUSED_REST_MS, r.error ?? 'unsupported')
-        else failed(target, r)
+        else {
+          failed(target, r)
+          return { ok: false, busy: false, failed: true }
+        }
     }
     return { ok: false, busy: false }
   }
@@ -215,20 +260,21 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     const f = stateOf(target.id)
     const box = deps.statuses().find((s) => s.id === target.id)
     const as = JSON.stringify([space, box?.cpus, box?.totalMb])
-    if (now() < f.provenUntil && f.provenAs === as) return 'yes'
-    let known = await deps.storedPassages(PROOF_TEXTS, await readerOf(target))
+    const known = now() < f.provenUntil && f.provenAs === as
+    if (known && !f.recheck) return 'yes'
+    let sample = await deps.storedPassages(PROOF_TEXTS, await readerOf(target))
     let compared = 0
     let least = 1
-    while (known.length > 0) {
+    while (sample.length > 0) {
       await waitForPace(f)
-      known = known.filter(await readerOf(target))
-      if (known.length === 0) break
-      const r = await step(target, 'passage', known.map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space)
+      sample = sample.filter(await readerOf(target))
+      if (sample.length === 0) break
+      const r = await step(target, 'passage', sample.map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space)
       if (!r.ok) return r.busy ? 'busy' : 'no'
       pace(f, r.reply)
-      r.vectors.forEach((vec, i) => { least = Math.min(least, cosineInt8(vec, known[i]!.vec)) })
+      r.vectors.forEach((vec, i) => { least = Math.min(least, cosineInt8(vec, sample[i]!.vec)) })
       compared += r.vectors.length
-      known = known.slice(r.vectors.length)
+      sample = sample.slice(r.vectors.length)
     }
     // Not a fault of the follower's, so no log line.
     if (compared === 0) {
@@ -237,13 +283,14 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     }
     f.unproven = 0
     const same = least >= PROOF_MIN_COSINE
-    log.memory[same ? 'info' : 'warn'](same
+    if (!known || !same) log.memory[same ? 'info' : 'warn'](same
       ? 'search embed: a follower makes the same vectors as this index has'
       : 'search embed: a follower makes other vectors than this index has; no text is embedded there', {
       target: target.id, texts: compared, leastCosine: Math.round(least * 10_000) / 10_000,
     })
     // Its queries go on: they are stored nowhere, and it searches its own copy of these vectors with them.
     if (!same) { rest(target, ['passage'], DIFFERENT_REST_MS, 'other vectors'); return 'no' }
+    f.recheck = false
     f.provenUntil = now() + PROVEN_FOR_MS
     f.provenAs = as
     return 'yes'
@@ -260,18 +307,23 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
   }
 
   async function batch(texts: string[], doc: PassageSource, space: EmbedSpace): Promise<PassagesElsewhere> {
-    if (await deps.off()) return null
+    if (now() < unread.until || await deps.off()) return null
     let kept = false
     let busy = false
+    let failed = false
+    const key = `${doc.kind} ${doc.ref}`
+    const left = now() < (docsLeft.get(key)?.until ?? 0)
     for (const target of ready('passage')) {
       if (!await takesBackground(target)) continue
-      if (!(await readerOf(target))(doc)) { kept = true; continue }
+      if (left || !(await readerOf(target))(doc)) { kept = true; continue }
       const f = stateOf(target.id)
       // One that has no room now leaves the doc to the next one.
       if (f.paceUntil - now() > PACE_WAIT_MAX_MS) { busy = true; continue }
       await waitForPace(f)
       const proof = await proven(target, space)
       if (proof !== 'yes') { busy ||= proof === 'busy'; continue }
+      // The last word on who may read it. From here nothing waits for a turn: the text goes out in this
+      // step (`direct`), after its address is looked up and its few KB are packed.
       if (!(await readerOf(target))(doc)) { kept = true; continue }
       const since = now()
       const r = await step(target, 'passage', texts.slice(0, EMBED_MAX_TEXTS), space)
@@ -283,10 +335,13 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
           f.passageMs = f.passageMs > 0 && now() - f.measuredAt < MEASURED_FOR_MS ? f.passageMs * 0.7 + each * 0.3 : each
           f.measuredAt = now()
         }
+        docsLeft.delete(key)
         return { rows: r.vectors, by: target.id }
       }
       busy ||= r.busy
+      failed ||= r.failed === true
     }
+    if (failed && docFailed(key)) kept = true
     return busy ? 'busy' : kept ? 'kept' : null
   }
 
@@ -307,13 +362,15 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
         if (await deps.off()) return null
         const since = now()
         const r = await step(companion, 'query', [text.slice(0, EMBED_MAX_CHARS)], space)
-        if (!r.ok) return null
-        // A cold answer is its model's load, not what the next one takes.
-        if (r.reply.cold !== true) {
+        const took = now() - since
+        // A cold answer is its model's load, not what the next one takes. No answer after the whole wait
+        // it was given is a slow one (a refusal at once says nothing of its speed).
+        if (r.ok ? r.reply.cold !== true : r.busy && !r.cold && took >= QUERY_WAIT_MS * 0.9) {
           const f = stateOf(companion.id)
-          f.times = [...f.times, now() - since].slice(-TIMES_KEPT)
+          f.times = [...f.times, took].slice(-TIMES_KEPT)
           f.timedAt = now()
         }
+        if (!r.ok) return null
         return { vec: r.vectors[0]!, by: companion.id }
       } catch (err) {
         log.memory.warn('search embed: a query could not be sent', { error: err instanceof Error ? err.message : String(err) })
@@ -329,7 +386,11 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       try {
         return await batch(texts, doc, space)
       } catch (err) {
-        log.memory.warn('search embed: passages could not be sent', { error: err instanceof Error ? err.message : String(err) })
+        // This server's own reads failed (the filter, the setting): asked again at once, it would be
+        // four times a second.
+        const why = err instanceof Error ? err.message : String(err)
+        if (why !== unread.why || now() - unread.until > UNREAD_REST_MS * 4) log.memory.warn('search embed: passages could not be sent; asked again in 30 s', { error: why })
+        unread = { until: now() + UNREAD_REST_MS, why }
         return null
       } finally {
         batchRunning = false

@@ -101,16 +101,23 @@ describe('the follower', () => {
     waiting.splice(0).forEach((go) => go())
     for (const q of queries) expect(await q).toMatchObject({ ok: true })
   })
+
+  it('says of a query it could not answer in time whether its model was loaded', async () => {
+    const late = (loaded: boolean) => ({ ...copy, embedShortTexts: { ...copy.embedShortTexts, running: () => ({ query: loaded, passage: false }) },
+      embedForOthers: { ...copy.embedForOthers, query: async () => null } }) as SearchIndex
+    expect(await follower({ index: async () => late(false) })(embedBody('query', ['q']))).toMatchObject({ error: 'embed_busy', cold: true })
+    expect(await follower({ index: async () => late(true) })(embedBody('query', ['q']))).not.toHaveProperty('cold')
+  })
 })
 
-interface Sent { to: string; body: Record<string, unknown>; urgent?: boolean }
+interface Sent { to: string; body: Record<string, unknown>; direct?: boolean }
 let sent: Sent[] = []
 beforeEach(() => { sent = [] })
 const target = (id: string, post?: (body: Record<string, unknown>) => Promise<CloudReplicaReply>): ReplicaTarget => ({
   id, kind: id === 'companion' ? 'companion' : 'host', label: id, available: async () => true,
   post: async (payload, opts) => {
     const body = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>
-    if ((body.texts as string[])[0] !== KNOWN.text) sent.push({ to: id, body, urgent: opts?.urgent })
+    if ((body.texts as string[])[0] !== KNOWN.text) sent.push({ to: id, body, direct: opts?.direct })
     if (post) return post(body)
     const r = await follower({ now: () => Date.now() + QUERY_QUIET_MS })(body)
     return r.ok ? { ok: true, reply: r } : { ok: false, outcome: 'failed', status: r.status, error: r.error, body: r }
@@ -138,12 +145,14 @@ function leader(targets: ReplicaTarget[], over: Partial<SearchEmbedLeaderDeps> &
 const doc = (ref: string, kind = 'task') => ({ kind, ref })
 
 describe('the leader', () => {
-  it('sends a query to the companion alone, marked urgent, and a private doc\'s text to no host', async () => {
+  it('sends a query to the companion alone, and a private doc\'s text to no host', async () => {
     const l = leader([target('host:big'), target('companion')], { statusOf: (t) => ({ cpus: t.id === 'companion' ? 2 : 48 }) })
     expect(await l.query('where is the lantern', SPACE)).toMatchObject({ by: 'companion' })
-    expect(sent.map((s) => [s.to, s.urgent])).toEqual([['companion', true]])
+    expect(sent.map((s) => [s.to, s.direct])).toEqual([['companion', true]])
     sent = []
     expect(await l.passages(['open text'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'host:big' })
+    // Passages wait behind no upload either.
+    expect(sent.at(-1)!.direct).toBe(true)
     expect(await l.passages(['secret text'], doc(PRIVATE), SPACE)).toMatchObject({ by: 'companion' })
     expect(sent.filter((s) => s.to === 'host:big').map((s) => s.body.texts)).toEqual([['open text']])
     // The host alone: the private doc waits, and nothing is sent.
@@ -307,6 +316,116 @@ describe('the leader', () => {
     expect(await leader([target('host:big', full), target('companion', full)], size).passages(['x'], doc(PUBLIC), SPACE)).toBe('busy')
     // A busy one that may not hold the doc has no say in it.
     expect(await leader([target('host:big', full)]).passages(['x'], doc(PRIVATE), SPACE)).toBe('kept')
+  })
+})
+
+describe('a text that ends the follower\'s passage worker', () => {
+  let crashing: SearchIndex
+  const crashModel = { modelId: 'fake/text:' + JSON.stringify({ crashOn: 'POISON' }), dims: 4, queryPrefix: 'q: ' }
+  const crashSpace = embedSpaceOf(crashModel)
+  beforeEach(() => { crashing = createSearchIndex({ dbPath: path.join(dir, 'crashing.sqlite'), embedder: { ...crashModel, workerPath: TEXT_WORKER } }) })
+  afterEach(async () => { await crashing.stopEmbedder().catch(() => {}); crashing.close() })
+  const box = (): ReplicaTarget => {
+    const step = follower({ index: async () => crashing, now: () => Date.now() + QUERY_QUIET_MS })
+    return target('companion', async (body) => {
+      const r = await step(body)
+      return r.ok ? { ok: true, reply: r } : { ok: false, outcome: 'failed', status: r.status, error: r.error, body: r }
+    })
+  }
+
+  it('rests its passages alone, is left for the pass after two failures, and never closes the worker', async () => {
+    const l = leader([box()])
+    const pass = async (): Promise<unknown[]> => {
+      const got: unknown[] = []
+      // The walk holds at a doc nobody took (null) and asks for it again after the rest.
+      for (let i = 0; i < 5; i++) {
+        const r = await l.passages(['POISON'], doc('poison'), crashSpace)
+        got.push(r)
+        expect(l.queryReady(Infinity)).toBe(true)
+        expect(l.passagesReady()).toBe(false)
+        clock += 30_000
+        if (r !== null) break
+      }
+      return got
+    }
+    expect(await pass()).toEqual([null, 'kept'])
+    // Left for the rest of this pass without another try; the docs after it are embedded.
+    const tries = () => sent.filter((s) => (s.body.texts as string[])[0] === 'POISON').length
+    expect(await l.passages(['POISON'], doc('poison'), crashSpace)).toBe('kept')
+    expect(tries()).toBe(2)
+    expect(await l.passages(['fine'], doc('fine'), crashSpace)).toMatchObject({ by: 'companion' })
+    // Each later pass tries it once, with no other doc between: the worker is still there after five.
+    for (let i = 0; i < 4; i++) { clock += 10 * 60_000; expect(await pass()).toEqual(['kept']) }
+    expect(tries()).toBe(6)
+    expect(await l.passages(['fine too'], doc('fine'), crashSpace)).toMatchObject({ by: 'companion' })
+  })
+
+  it('a worker closed after crashes says it is unavailable, which rests its passages alone', async () => {
+    const step = follower({ index: async () => crashing, now: () => Date.now() + QUERY_QUIET_MS })
+    for (let i = 0; i < 3; i++) expect(await step(embedBody('passage', ['POISON'], crashSpace))).toMatchObject({ error: 'embed_failed' })
+    expect(await step(embedBody('passage', ['fine'], crashSpace))).toMatchObject({ error: 'embed_unavailable' })
+    const l = leader([box()])
+    expect(await l.passages(['fine'], doc(PUBLIC), crashSpace)).toBeNull()
+    expect(l.passagesReady()).toBe(false)
+    expect(await l.query('q', crashSpace)).toMatchObject({ by: 'companion' })
+  })
+
+  it('a fault of the way there rests both', async () => {
+    const l = leader([target('companion', async () => ({ ok: false, outcome: 'failed', error: 'connection reset' }))])
+    expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toBeNull()
+    expect(l.queryReady(Infinity)).toBe(false)
+  })
+})
+
+describe('what a wait or a failed read leaves', () => {
+  it('sends no text of a doc the user took out while its batch waited, and asks last thing before each send', async () => {
+    let kept = false
+    const events: string[] = []
+    let restMs = 0
+    const l = leader([target('companion', async (body) => { events.push('sent'); return right(body, { restMs }) })], {
+      filterFor: async () => { events.push('asked'); return { mayHold: () => !kept } },
+      sleep: async (ms) => { events.push('waited'); clock += ms; kept = true },
+    })
+    restMs = 5_000
+    kept = false
+    // Compared, then paced: he takes the doc out during that wait.
+    expect(await l.passages(['now private'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'companion' })
+    for (let i = 0; i < events.length; i++) if (events[i] === 'sent') expect(events[i - 1]).toBe('asked')
+    sent = []
+    expect(await l.passages(['now private'], doc(PUBLIC), SPACE)).toBe('kept')
+    expect(events).toContain('waited')
+    expect(sent).toEqual([])
+  })
+
+  it('asks nobody for 30 s after the filter could not be read, then again', async () => {
+    let locked = true
+    let asked = 0
+    const l = leader([target('companion', async (body) => right(body))], {
+      filterFor: async () => { asked++; if (locked) throw new Error('store locked'); return { mayHold: () => true } },
+    })
+    for (let i = 0; i < 10; i++) { expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toBeNull(); expect(l.passagesReady()).toBe(false); clock += 250 }
+    expect(asked).toBe(1)
+    locked = false
+    clock += 30_000
+    expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'companion' })
+  })
+
+  it('counts no answer within the whole wait as a slow one, and a refusal at once as nothing', async () => {
+    let takes = 0
+    let more: Record<string, unknown> = {}
+    const l = leader([target('companion', async () => { clock += takes; return { ok: false, outcome: 'failed', status: 409, error: 'embed_busy', body: { retryMs: 1_000, ...more } } })])
+    const three = async () => { for (let i = 0; i < 3; i++) await l.query(`q${i}`, SPACE) }
+    await three()
+    expect(l.queryReady(2_500)).toBe(true)
+    takes = 20_000
+    more = { cold: true }
+    await three()
+    expect(l.queryReady(2_500)).toBe(true)
+    more = {}
+    await three()
+    expect(l.queryReady(2_500)).toBe(false)
+    // With no model here at all it is still asked: its answer serves the next search.
+    expect(l.queryReady(Infinity)).toBe(true)
   })
 })
 

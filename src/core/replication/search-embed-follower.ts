@@ -10,6 +10,7 @@
  */
 import os from 'node:os'
 import type { SearchIndex } from '../../lib/hybrid-search/index.js'
+import { embedFailureKind } from '../../lib/hybrid-search/embedder.js'
 import { memoryPressureShedding } from '../memory-pressure.js'
 import type { ReplicaStepResult } from './kind.js'
 import { HEADROOM_MB, MODEL_FOOTPRINT_MB } from './search-replica-wire.js'
@@ -63,7 +64,7 @@ export function createFollowerEmbed(deps: FollowerEmbedDeps): (body: Record<stri
     try {
       const vec = await index.embedForOthers.query(text, Math.min(waitMs, MAX_QUERY_WAIT_MS))
       // Late: the model is loading, and the next ask finds it loaded.
-      if (!vec) return refuse('embed_busy', { retryMs: 1_000 })
+      if (!vec) return refuse('embed_busy', { retryMs: 1_000, ...(cold ? { cold: true } : {}) })
       return { ok: true, vectors: [vectorToWire(vec)], ms: now() - since, ...(cold ? { cold: true } : {}) }
     } finally {
       queries--
@@ -84,9 +85,13 @@ export function createFollowerEmbed(deps: FollowerEmbedDeps): (body: Record<stri
         if (vectors.length > 0 && (searchedAgo() < QUERY_QUIET_MS || now() - since >= PASSAGE_BATCH_MS || shedding())) break
         vectors.push(vectorToWire(await index.embedForOthers.passage(text)))
       }
-    } catch {
-      // What it made is the leader's to keep; a text that fails first is refused.
-      if (vectors.length === 0) return refuse(shedding() || index.embedForOthers.suspended() ? 'embed_shedding' : 'embed_failed')
+    } catch (err) {
+      // What it made is the leader's to keep; a text that fails first is refused. No worker took it
+      // (closed after crashes in a row, or not built): that is this box, not the text.
+      if (vectors.length === 0) {
+        return refuse(shedding() || index.embedForOthers.suspended() ? 'embed_shedding'
+          : embedFailureKind(err) === 'unavailable' ? 'embed_unavailable' : 'embed_failed')
+      }
     } finally {
       batchRunning = false
     }
