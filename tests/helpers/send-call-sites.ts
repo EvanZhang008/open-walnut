@@ -1,8 +1,7 @@
 /**
  * Every call in src/ that puts a line into a session (a send, a raw enqueue, a start), with the
- * `source:` literals named in the call. Shared by the guards that classify send sources:
- * tests/core/sessions/send-sender-guard.test.ts (who counts as a person) and
- * tests/core/program-run-adoption-sources.test.ts (which side of a program run's adoption).
+ * `source:` literals named in the call. Shared by the guards that classify send sources, such as
+ * tests/core/sessions/send-sender-guard.test.ts (who counts as a person).
  */
 import fs from 'node:fs';
 import path from 'node:path';

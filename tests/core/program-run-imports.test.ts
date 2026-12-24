@@ -656,7 +656,7 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
   });
 
   // Each side of adoption, by the source a message into the session carries (phase.ts inputAdoptsPluginRun;
-  // the whole list is tests/core/program-run-adoption-sources.test.ts). Every person's source adopts: the
+  // the side of each is in tests/core/program-run-adoption-sources.test.ts). Every person's source adopts: the
   // list is read from the person allowlist (send-sent-by.ts) among the reopening sources, so a source
   // added there is tested here with no edit.
   const ADOPTERS = [...PERSON_SEND_SOURCES, ...PERSON_ONLY_SOURCES].filter((s) => REOPENING_SEND_SOURCES.has(s));

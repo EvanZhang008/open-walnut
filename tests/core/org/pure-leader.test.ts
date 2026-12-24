@@ -128,7 +128,7 @@ describe('the prompt block', () => {
     setPureLeaderSwitch(true)
     const prompt = defaultInstructions(LEADER as never)
     expect(prompt).toContain(HEAD)
-    // After every rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names them.
+    // After every rule it lifts in part (the work rules), so "the rules above" names them.
     expect(prompt.indexOf(HEAD)).toBeGreaterThan(prompt.indexOf('Route the work by deliverable'))
     // The worker's rules it once lifted from far away are not in its prompt at all (2026-12-22).
     expect(prompt).not.toContain('Split work with your own tools')

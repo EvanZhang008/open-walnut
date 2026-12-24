@@ -14,8 +14,7 @@
  *   CSS pixels whatever the deviceScaleFactor (measured 2026-11-12: 1280x720 frames at 2x, so a
  *   2x video was padded gray), so a Chromium page records its viewport. The scale is at most
  *   2 and the long side at most 2560 px. It never changes a context's deviceScaleFactor: what
- *   test.use and the project say is what renders. A spec gives no size of its own
- *   (tests/setup/proof-video.test.ts).
+ *   test.use and the project say is what renders. A spec gives no size of its own.
  * - In a PW_VIDEO run (proof videos: walnut-dev webkit --video, or PW_VIDEO=1):
  *   - every context draws the pointer (pointer-overlay.ts; PW_POINTER=0 leaves it out).
  *   - the reporter (pw-video-reporter.ts) encodes each video .webm of the run's output to an
