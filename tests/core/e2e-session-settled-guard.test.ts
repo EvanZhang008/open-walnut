@@ -42,6 +42,7 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/host-judged-session-commands-e2e.test.ts', line: "await waitFor(async () => (await macRow(s))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch((err) => { throw new Error(say(String(err))) })", why: REMOTE },
   { file: 'tests/e2e/host-judged-session-rewind-e2e.test.ts', line: "await waitFor(async () => (await steps.macRow(s))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch(steps.fail)", why: `${REMOTE}; the answer itself is awaited just before` },
   { file: 'tests/e2e/host-judged-session-rewind-e2e.test.ts', line: "await waitFor(async () => (await steps.macRow(sid))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch(steps.fail)", why: `${REMOTE}; the first turn is the only one sent` },
+  { file: 'tests/e2e/host-judged-session-pick-e2e.test.ts', line: "await waitFor(async () => (await steps.macRow(s))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch((err) => about(err, s))", why: `${REMOTE}; the answer itself is awaited just before` },
   { file: 'tests/e2e/host-judged-every-connection-e2e.test.ts', line: "await waitFor(async () => (await hostRow(sid))?.process_status !== 'running', 60_000, 'the interrupted turn to end on the host').catch(fail)", why: REMOTE },
   {
     file: 'tests/e2e/replica-cluster-stopped-session-send-e2e.test.ts',

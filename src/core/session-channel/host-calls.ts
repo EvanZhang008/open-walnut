@@ -53,6 +53,8 @@ export const HOST_CALL_ALLOWLIST = {
     'heldLinesForLeader', 'dropLinesHandedBack',
     // An in-place rewind, carried out whole where the session runs: the cut is its row's (sessions/session-rewind.ts).
     'rewindSessionInPlace',
+    // A model or effort pick, kept and applied where the session runs: the pick and its one-turn mark are its row's (sessions/session-controls.ts).
+    'changeSessionModel', 'changeSessionEffort',
   ],
   // Each of these may reach the host while its leader believes it did not (a read goes with its
   // stream's open, leader-links.ts isSessionRead): a member here changes nothing a second ask, or

@@ -267,8 +267,9 @@ describe('every way a session\'s model changes says who picked it', () => {
         if (!WALNUT_OWN[file] && !/\bchoice\b/.test(call)) missing.push(`${file}: ${call.replace(/\s+/g, ' ').slice(0, 100)}`);
       }
     }
-    // The web route, the v1 route and the relay are found (the scan itself works).
-    expect(new Set(seen)).toEqual(new Set(['src/web/routes/sessions.ts', 'src/web/routes/session-control-v1.ts', 'src/core/sessions/session-controls.ts', 'src/core/transfer/in-task.ts', ...Object.keys(WALNUT_OWN)]));
+    // The web route, the v1 route and the relay are found (the scan itself works), and the host's side
+    // of a pick its leader handed it, which passes on who the leader judged picked it (host-lifecycle.ts).
+    expect(new Set(seen)).toEqual(new Set(['src/web/routes/sessions.ts', 'src/web/routes/session-control-v1.ts', 'src/core/sessions/session-controls.ts', 'src/core/transfer/in-task.ts', 'src/core/sessions/host-lifecycle.ts', ...Object.keys(WALNUT_OWN)]));
     expect(missing).toEqual([]);
   });
 });

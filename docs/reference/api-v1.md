@@ -119,7 +119,7 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `host_unreachable` | 409 | `POST /sessions`: a fresh connect attempt to the host just failed; `kind`, `headline` and `hint` describe that attempt |
 | `host_off` | 409 | `POST /sessions`: remote hosts are off on this test server (never dialled) |
 | `host_removed` | 409 | `POST /sessions`: the `host` alias is not an enabled host in Settings (removed, disabled, or never configured) |
-| `host_reconnecting` | 503 | `GET /sessions/:id/history`, `GET /sessions/:id/changes`, `GET /sessions/list-dirs`, `GET /sessions/:id/plan`, `GET /sessions/:id/subagent/:agentId/history`, `GET /files/list`, `GET /files/resolve-path` and `PUT /file-content`: the host is not answering now. It is still connecting, or did not connect within 5 s of this request starting the dial, or its last connect failed, or the dial this request started failed (whatever the pool does next), or its link stopped answering (a read quiet for 3 s asks the link once; no answer in 3 s more ends the wait), or it sent nothing for the read's idle bound: 20 s, or four of the link's measured round trips when that is longer. Nothing was read (a save: see `PUT /file-content`). `message` is one plain sentence in the host's own name (its label, else its alias): "Reconnecting to <host>" while it connects or redials, "Can't reach <host> right now." after a connect that failed, "<host> is not answering" when a host other than the cloud box keeps its link but stopped answering (the cloud box's silent link is closed and redialled, so it says reconnecting), "<host> did not answer in time" for a command that timed out on a link that answers. The connect's own words (an errno, a URL, an ssh line) go to the server log only. Retry in a few seconds; the dial goes on without the request. Also `POST /sessions/:id/model` and `POST /sessions/:id/effort` when the record says a CLI runs and its host cannot be asked now (`message`: "Can't reach <host> right now"; nothing changed). A stopped session's pick needs no host and is saved for its next start. Also `POST /messages/:id/send-now` and `DELETE /sessions/:id/queue/:messageId` of a row a session's host keeps (`onHost`), when that host cannot be asked: nothing was sent or removed from the server. Through the cloud companion the code and status arrive as the primary sent them |
+| `host_reconnecting` | 503 | `GET /sessions/:id/history`, `GET /sessions/:id/changes`, `GET /sessions/list-dirs`, `GET /sessions/:id/plan`, `GET /sessions/:id/subagent/:agentId/history`, `GET /files/list`, `GET /files/resolve-path` and `PUT /file-content`: the host is not answering now. It is still connecting, or did not connect within 5 s of this request starting the dial, or its last connect failed, or the dial this request started failed (whatever the pool does next), or its link stopped answering (a read quiet for 3 s asks the link once; no answer in 3 s more ends the wait), or it sent nothing for the read's idle bound: 20 s, or four of the link's measured round trips when that is longer. Nothing was read (a save: see `PUT /file-content`). `message` is one plain sentence in the host's own name (its label, else its alias): "Reconnecting to <host>" while it connects or redials, "Can't reach <host> right now." after a connect that failed, "<host> is not answering" when a host other than the cloud box keeps its link but stopped answering (the cloud box's silent link is closed and redialled, so it says reconnecting), "<host> did not answer in time" for a command that timed out on a link that answers. The connect's own words (an errno, a URL, an ssh line) go to the server log only. Retry in a few seconds; the dial goes on without the request. Also `POST /sessions/:id/model` and `POST /sessions/:id/effort` when the record says a CLI runs and its host cannot be asked now (`message`: "Can't reach <host> right now"; nothing changed). A stopped session's pick needs no host and is saved for its next start, except a session its host runs itself: that host keeps its picks, so it is asked whatever the session's status. Also `POST /messages/:id/send-now` and `DELETE /sessions/:id/queue/:messageId` of a row a session's host keeps (`onHost`), when that host cannot be asked: nothing was sent or removed from the server. Through the cloud companion the code and status arrive as the primary sent them |
 | `host_error` | 502 | `PUT /file-content` on a remote host: the host answered the write with a refusal of its own (`message` says why, in the host's name). Nothing new was written |
 | `task_has_no_session` | 409 | `POST /messages` named a task with nothing running; start one with `POST /tasks/:id/start` |
 | `ambiguous_target` | 400 | `POST /messages` handle matched several sessions/tasks (`candidates`); use a longer id |
@@ -4485,7 +4485,8 @@ BOTH boxes:
     now", "Reconnecting to <host>", "<host> is not answering" (a host other
     than the cloud box whose link is up but stopped answering), "<host> did
     not answer in time". Show it with the menu. Absent when the host
-    answered, when no CLI runs (a stopped session's pick needs no host), and
+    answered, when no CLI runs (a stopped session's pick needs no host, except
+    a session its host runs itself: see `POST .../model`), and
     for the Mac's own sessions. The menu itself never waits on the host.
   - `404 not_found` for an unknown session id.
 - `POST /api/v1/sessions/:id/model` body `{ "model" }` →
@@ -4498,9 +4499,27 @@ BOTH boxes:
     truth when available (may differ if the CLI substituted the value).
   - Codex/ACP sessions answer `{ "applied": true, "model" }` instead
     (`409 conflict` when the switch fails).
-  - `503 host_reconnecting` (2026-10): the record says a CLI runs and its host
-    cannot be asked now. Nothing changed; the message names the host. Retry
-    when it answers (the menu's `hostNote` says the same).
+  - `503 host_reconnecting` (2026-10): the record says a CLI runs, or the
+    host runs the session itself, and that host cannot be asked now. Nothing
+    changed; the message names the host. Retry when it answers (the menu's
+    `hostNote` says the same while the record says a CLI runs).
+  - A session its host runs itself (2026-12): the host keeps the pick on its
+    own record and applies it, so the answer is the host's, a stopped
+    session's too. Its own codes ride beside the status-derived `error.code`
+    as a top-level `"code"`; a reply the cloud companion's own relay built
+    carries them as `error.code` instead, so read the top-level `"code"` first
+    and `error.code` when it is absent. `503` or `502`
+    `host_pick_unconfirmed`: the host did not confirm the change in time (a
+    minute for a pick made on the Mac, 15 s for one that came through the
+    cloud companion), so it may or may not have been kept; read
+    `model-options` again before retrying. `409` `host_not_ready`: the host
+    answered before it ran the change (the session is still on its way there,
+    or its service is starting); nothing changed, retry in a moment. `409`
+    `host_needs_update`: the host's Walnut is from before it kept picks and no
+    Claude Code of the session runs to take this one; nothing changed (pick
+    again after it updates, or while the session runs). On such a host a
+    running Claude Code that did not confirm the change answers
+    `host_pick_unconfirmed`, as above.
   - Optional `user_words` (2026-11-16): a pick by a session or a script
     (`x-walnut-caller-sid`, `x-walnut-caller-kind`) holds for one turn; after
     the next turn that ends clean Walnut moves the session back to its own
@@ -4514,7 +4533,9 @@ BOTH boxes:
     `supportedEffortLevels` from `model-options`).
   - `overridden: true` = the CLI is actually using a DIFFERENT level than
     requested (env override / model downgrade), per the read-back.
-  - `503 host_reconnecting`: as for `/model`.
+  - `503 host_reconnecting`, and the answers of a session its host runs
+    itself (`host_pick_unconfirmed`, `host_not_ready`, `host_needs_update`):
+    as for `/model`.
 - `POST /api/v1/sessions/:id/fork` body `{ "task_id"?, "create_child_task"?,
   "child_title"?, "message"?, "title"?, "model"? }` →
   `201 { "status": "pending", "sourceSessionId", "sessionId", "taskId",

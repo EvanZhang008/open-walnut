@@ -41,6 +41,8 @@ import { parseTaskWriter } from '../user-ask-park.js';
 import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
 import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
+import { judgeOf } from './judge-of.js';
+import { execHostOf } from './session-row-owner.js';
 import { acpMenu, listsOwnModels } from './acp-model-rows.js';
 import type { AcpModelCatalog } from '../../providers/acp-worker/protocol.js';
 
@@ -73,7 +75,9 @@ type LiveSession = NonNullable<Awaited<ReturnType<
  * timeout, the companion's 30s relay budget ran out first, and the phone said
  * "Can't reach your Mac right now" about a Mac that was answering. A stopped
  * session's model and effort live in its record, and only a live CLI needs the
- * host. So: no link now = unreachable at once (never wait on a dial this request
+ * host (a session its host runs apart: its record is that host's, so its pick
+ * goes there whatever its status, host-judged-controls.ts pickOnHost, before
+ * this is asked). So: no link now = unreachable at once (never wait on a dial this request
  * did not start); a link = the host-read bound (core/hosts/remote-read-bound.ts),
  * within the control's cap: CONTROL_READ_CAP_MS when the record says a CLI runs,
  * STOPPED_CHECK_CAP_MS when it does not (the host is only asked whether a CLI the
@@ -81,9 +85,13 @@ type LiveSession = NonNullable<Awaited<ReturnType<
  */
 async function liveSessionForControl(
   sessionId: string,
-  record: { host?: string; process_status?: string },
+  record: Pick<SessionRecord, 'host' | 'judge' | 'process_status'>,
 ): Promise<{ session?: LiveSession; hostError?: SessionControlError }> {
-  const host = record.host;
+  // Where this server reaches the CLI, never the row's raw `host`: a row a host's own service owns
+  // names that host's key, and its CLI runs right here (session-row-owner.ts execHostOf). Read raw,
+  // the host asked its own key of a pool that holds its machine as '__local__' alone, found no
+  // link, and refused every model or effort change of a live session it runs as an unreachable host.
+  const host = execHostOf(record);
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   const attach = () => sessionRunner.getOrAttachLiveSession(sessionId).catch(() => undefined);
   const bound = await import('../hosts/remote-read-bound.js');
@@ -207,11 +215,26 @@ export function effortSupportedBy(effort: SessionEffort, model: string | undefin
 export async function applySessionEffortChange(
   sessionId: string,
   rawEffort: unknown,
+  /** `remember: false`: asked by the leader of the host that runs the session (host-lifecycle.ts); the pick for the next Ask Walnut is the leader's to keep.
+   *  `hostWaitMs`: how long a host that runs the session is waited for (host-judged-controls.ts; a pick that came through the companion has less time). */
+  opts: { remember?: boolean; hostWaitMs?: number } = {},
 ): Promise<EffortChangeResult> {
   if (typeof rawEffort !== 'string' || !VALID_SESSION_EFFORT_IDS.has(rawEffort)) {
     throw new SessionControlError('effort must be one of low/medium/high/xhigh/max', 400);
   }
   const effort = rawEffort as SessionEffort;
+
+  // A session its host runs: the pick is that host's to keep and apply (host-judged-controls.ts
+  // pickOnHost). Null: a host from before it, which takes only the live apply below, as before.
+  let olderHost = false;
+  if (judgeOf(sessionId) === 'host') {
+    const kept = await (await import('./host-judged-controls.js')).changeEffortOnHost(sessionId, effort, opts.hostWaitMs);
+    if (kept) {
+      if (opts.remember !== false) await rememberAskWalnutSessionPick(sessionId, { effort });
+      return kept;
+    }
+    olderHost = true;
+  }
 
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const { sessionRunner, holdEffortForSpawn } = await import('../../providers/claude-code-session.js');
@@ -254,12 +277,9 @@ export async function applySessionEffortChange(
   // Persist first so the badge + cold-resume fallback reflect the choice even
   // if the session isn't live right now.
   await updateSessionRecord(sessionId, { effort });
-  // An Ask Walnut session's pick is also the default for the NEXT Ask Walnut
-  // (no-op for every other session; never throws). Awaited, not detached: a
-  // stray task-store open after the caller has moved on is a leak.
-  await rememberAskWalnutSessionPick(sessionId, { effort });
 
   let applied = false;
+  let applyError: unknown;
   let effectiveEffort: string | undefined;
   if (session) {
     try {
@@ -271,6 +291,7 @@ export async function applySessionEffortChange(
         effectiveEffort = (await session.refreshEffectiveEffort('effort-change').catch(() => null)) ?? undefined;
       }
     } catch (err) {
+      applyError = err;
       // Non-fatal: the persisted effort still applies on the next (re)spawn.
       log.session.warn('applyEffort control_request failed — persisted for next spawn', {
         sessionId, effort, error: err instanceof Error ? err.message : String(err),
@@ -278,9 +299,15 @@ export async function applySessionEffortChange(
     }
   }
 
+  // A host from before it kept picks, and its running CLI did not say it took this one: never answered as done.
+  if (olderHost && !applied) throw await olderHostRefusal(sessionId, record, applyError ?? live.hostError);
   // No CLI took it (still spawning, or not running): the next spawn of this
   // session adopts it when it lands, so its first record write cannot undo it.
   if (!applied) holdEffortForSpawn(sessionId, effort);
+  // An Ask Walnut session's pick is also the default for the NEXT Ask Walnut
+  // (no-op for every other session; never throws). Awaited, not detached: a
+  // stray task-store open after the caller has moved on is a leak.
+  if (opts.remember !== false) await rememberAskWalnutSessionPick(sessionId, { effort });
 
   const overridden = effectiveEffort !== undefined && effectiveEffort !== effort;
   log.session.info('session effort changed', { sessionId, effort, appliedLive: applied, effectiveEffort, overridden });
@@ -304,11 +331,26 @@ export async function applySessionModelChange(
   rawModel: unknown,
   /** `remember: false`: Walnut's own switch (safeguard-switch.ts), never a pick for the next Ask Walnut.
    *  `choice`: who picked it (model-restore.ts modelChoiceOf): an agent's pick holds for one turn, a
-   *  person's is the session's own. Absent (Walnut's own switches): the one-turn mark is left as it is. */
-  opts: { remember?: boolean; choice?: ModelChoice } = {},
+   *  person's is the session's own. Absent (Walnut's own switches): the one-turn mark is left as it is.
+   *  `hostWaitMs`: how long a host that runs the session is waited for (host-judged-controls.ts). */
+  opts: { remember?: boolean; choice?: ModelChoice; hostWaitMs?: number } = {},
 ): Promise<ModelChangeResult> {
   if (typeof rawModel !== 'string' || !rawModel.trim()) {
     throw new SessionControlError('model must be a non-empty string', 400);
+  }
+
+  // A session its host runs: the pick and its one-turn mark are that host's to keep and apply
+  // (host-judged-controls.ts pickOnHost). Null: a host from before it, which takes only the live
+  // apply below, as before (an agent's one-turn pick is then not moved back until that host updates).
+  let olderHost = false;
+  if (judgeOf(sessionId) === 'host') {
+    const kept = await (await import('./host-judged-controls.js')).changeModelOnHost(sessionId, rawModel, opts.choice, opts.hostWaitMs);
+    if (kept) {
+      // Not for a value the CLI just refused, nor an engine that keeps its own model (as below).
+      if (opts.remember !== false && 'cliModel' in kept && !cliRefused(kept)) await rememberAskWalnutSessionPick(sessionId, { model: rawModel });
+      return kept;
+    }
+    olderHost = true;
   }
 
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
@@ -351,6 +393,7 @@ export async function applySessionModelChange(
   await updateSessionRecord(sessionId, { cliModel });
 
   let applied = false;
+  let applyError: unknown;
   let effectiveModel: string | undefined;
   let rejectedByCli = false;
   const session = live.session;
@@ -364,19 +407,22 @@ export async function applySessionModelChange(
         // Read-back disagrees ⇒ the CLI rejected or substituted it. The cached
         // catalog is evidently stale — drop it so the picker refetches, and
         // report the switch did NOT take.
-        if (effectiveModel && !modelReadBackMatches(cliModel, effectiveModel)) {
+        if (cliRefused({ cliModel, effectiveModel })) {
           applied = false;
           rejectedByCli = true;
           session.invalidateModelCatalog();
         }
       }
     } catch (err) {
+      applyError = err;
       // Non-fatal: the persisted cliModel still applies on the next (re)spawn.
       log.session.warn('applyModel control_request failed — persisted for next spawn', {
         sessionId, model: cliModel, error: err instanceof Error ? err.message : String(err),
       });
     }
   }
+  // A host from before it kept picks, and its running CLI did not say it took this one: never answered as done.
+  if (olderHost && !applied && !rejectedByCli) throw await olderHostRefusal(sessionId, record, applyError ?? live.hostError);
   // Same memory the draft's walnut pill reads back: the RAW picker value, so
   // the pill re-selects this exact row next time (no-op off Ask Walnut). Not
   // for a value the CLI just refused — that must not become every future Ask
@@ -390,6 +436,24 @@ export async function applySessionModelChange(
 
   log.session.info('session model changed', { sessionId, model: rawModel, cliModel, appliedLive: applied, effectiveModel });
   return { model: rawModel, cliModel, appliedLive: applied, effectiveModel };
+}
+
+/** A model change's answer says the CLI runs another model than the one asked for: it refused or replaced it. */
+function cliRefused(r: { cliModel: string; effectiveModel?: string }): boolean {
+  return !!r.effectiveModel && !modelReadBackMatches(r.cliModel, r.effectiveModel);
+}
+
+/**
+ * A pick of a session whose host is on a Walnut from before the host kept picks (pickOnHost
+ * answered null), which the live apply here did not take. This server always holds a handle on
+ * such a session, running or not (host-judged-runner.ts hands its proxy to every lookup), so "a
+ * CLI runs" is told by the apply itself, never by the handle. Written here, the pick is left out
+ * as the host's (session-tracker.ts ownedPartOf), and it was answered as done: refused instead,
+ * with nothing remembered, by what the apply said (host-judged-controls.ts olderHostPickRefusal).
+ * A pick a running CLI took holds until that CLI ends.
+ */
+async function olderHostRefusal(sessionId: string, record: Pick<SessionRecord, 'host' | 'judge'>, failure: unknown): Promise<Error> {
+  return (await import('./host-judged-controls.js')).olderHostPickRefusal(failure, { sessionId, host: execHostOf(record) });
 }
 
 /** Does the get_settings read-back string plausibly equal what we switched to?
@@ -438,7 +502,9 @@ export interface ModelOptionsResult {
   /** Additive: the record says a CLI runs, but its host can't be asked now, so
    *  `current` is the record's and a change can't reach the CLI. The sentence
    *  names the host ("Can't reach <label> right now"). Absent when the host
-   *  answered, or when no CLI runs (a stopped session's pick needs no host). */
+   *  answered, or when no CLI runs: a stopped session's pick needs no host,
+   *  but for a session its host runs, whose pick goes to that host whatever its
+   *  status and answers `host_reconnecting` while it is away. */
   hostNote?: string;
 }
 
@@ -472,7 +538,7 @@ export async function computeModelOptions(sessionId: string): Promise<ModelOptio
     // The reads ride the same link: bounded the same way, and a host that stops
     // answering halfway means no read-back rather than a held menu.
     const bound = await import('../hosts/remote-read-bound.js');
-    const [settings, catalog] = await cappedControlRead(record.host, liveReads).catch((err: unknown) => {
+    const [settings, catalog] = await cappedControlRead(execHostOf(record), liveReads).catch((err: unknown) => {
       if (!(err instanceof bound.HostReconnectingError)) throw err;
       hostNote = err.message;
       return [null, null] as const;
@@ -522,7 +588,6 @@ export async function acpMenuFor(sessionId: string, record: SessionRecord): Prom
   let hostNote: string | undefined;
   let catalog: AcpModelCatalog | null = null;
   // Its place, not the row's raw host: a host's own replica runs its own rows here (session-row-owner.ts).
-  const { execHostOf } = await import('./session-row-owner.js');
   const host = execHostOf(record);
   const remote = bound.isRemoteHost(host);
   if (!recordSaysLive(record)) {
@@ -1289,10 +1354,11 @@ export async function handleSessionControlRelay(
       case 'model':
         result = await applySessionModelChange(sessionId, p.model, {
           ...(p.choice === 'agent' || p.choice === 'person' ? { choice: p.choice } : {}),
+          hostWaitMs: (await import('./host-judged-controls.js')).PICK_VIA_COMPANION_WAIT_MS,
         }) as unknown as Record<string, unknown>;
         break;
       case 'effort':
-        result = await applySessionEffortChange(sessionId, p.effort) as unknown as Record<string, unknown>;
+        result = await applySessionEffortChange(sessionId, p.effort, { hostWaitMs: (await import('./host-judged-controls.js')).PICK_VIA_COMPANION_WAIT_MS }) as unknown as Record<string, unknown>;
         break;
       case 'fork':
         result = await forkSessionToTask(sessionId, {

@@ -235,6 +235,10 @@ export function ComposerModelPill({
     }
   }
 
+  // The newest pick of each kind: an older pick's late answer (a host can take a minute to say
+  // it did not confirm one) never puts the pill back over a pick made since.
+  const pickSeq = useRef({ model: 0, effort: 0 });
+
   const handleModelSwitch = useCallback((model: string) => {
     setPickerOpen(false);
     if (pending) {
@@ -250,6 +254,8 @@ export function ComposerModelPill({
     // mechanism as effort. Optimistically reflect it, then reconcile from the
     // get_settings read-back (effectiveModel = the CLI's true runtime model).
     const prevModel = session?.model;
+    const mine = ++pickSeq.current.model;
+    const newest = () => pickSeq.current.model === mine;
     onOptimistic({ model });
     // The pill already named the pick: when it goes back, say why.
     const sayFailed = (body: string) => notify({
@@ -262,7 +268,7 @@ export function ComposerModelPill({
       sessionId,
     });
     setSessionModel(sessionId, model).then((res) => {
-      if (res.effectiveModel) {
+      if (res.effectiveModel && newest()) {
         onOptimistic({ model: res.effectiveModel });
       }
       // A read-back that names another model: Claude Code kept it (session-controls.ts rejectedByCli).
@@ -271,7 +277,7 @@ export function ComposerModelPill({
         sayFailed(`Claude Code kept ${formatModelName(res.effectiveModel) || res.effectiveModel}.`);
       }
     }).catch((error) => {
-      onOptimistic({ model: prevModel });
+      if (newest()) onOptimistic({ model: prevModel });
       const message = error instanceof Error ? error.message : String(error);
       log.error('session-panel', 'model switch failed', { sessionId, model, error: message });
       sayFailed(message);
@@ -295,13 +301,14 @@ export function ComposerModelPill({
     // Drop the advertised name with the id: it belongs to the OLD model, and the
     // pill prefers it, so keeping it would label the new model with the old name
     // until the server record comes back.
+    const mine = ++pickSeq.current.model;
     onOptimistic({ acpModel: modelId, acpModelName: undefined });
     setCodexSessionModel(sessionId, modelId).then(() => {
       void refreshSessionControls(sessionId).catch((error) => {
         log.warn('session-controls', 'failed to refresh controls after model change', { sessionId, error: String(error) });
       });
     }).catch((error) => {
-      onOptimistic({ acpModel: previous, acpModelName: previousName });
+      if (pickSeq.current.model === mine) onOptimistic({ acpModel: previous, acpModelName: previousName });
       log.error('session-panel', 'acp model switch failed', {
         sessionId,
         modelId,
@@ -334,15 +341,28 @@ export function ComposerModelPill({
     // uses (and flags an env/model override). Revert on failure (model rejected the level).
     const prevEffort = session?.effort;
     const prevEffective = session?.effectiveEffort;
+    const mine = ++pickSeq.current.effort;
+    const newest = () => pickSeq.current.effort === mine;
     onOptimistic({ effort });
     setSessionEffort(sessionId, effort).then((res) => {
       // Trust the CLI read-back: effectiveEffort is what actually took (may differ).
-      onOptimistic({ effort, ...(res.effectiveEffort ? { effectiveEffort: res.effectiveEffort } : {}) });
-    }).catch((err) => {
-      console.error('Effort switch failed:', err);
-      onOptimistic({ effort: prevEffort, effectiveEffort: prevEffective });
+      if (newest()) onOptimistic({ effort, ...(res.effectiveEffort ? { effectiveEffort: res.effectiveEffort } : {}) });
+    }).catch((error) => {
+      if (newest()) onOptimistic({ effort: prevEffort, effectiveEffort: prevEffective });
+      // The pill already named the pick: when it goes back, say why (as a model switch does).
+      const message = error instanceof Error ? error.message : String(error);
+      log.error('session-panel', 'effort switch failed', { sessionId, effort, error: message });
+      notify({
+        kind: 'operation-error',
+        toastReason: 'failure', severity: 'error',
+        title: 'Effort switch failed',
+        body: message,
+        persistent: false,
+        dedupKey: `effort-switch:${sessionId}:${Date.now()}`,
+        sessionId,
+      });
     });
-  }, [sessionId, session?.effort, session?.effectiveEffort, onOptimistic, pending, onPickerClose]);
+  }, [sessionId, session?.effort, session?.effectiveEffort, onOptimistic, pending, onPickerClose, notify]);
 
   const extraTitle = title ? ` ${title}` : '';
 

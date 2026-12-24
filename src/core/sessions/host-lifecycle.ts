@@ -33,6 +33,25 @@ export async function rewindSessionInPlace(sid: string, input?: unknown): Promis
   return { result, inPlaceRewinds: (await getSessionByClaudeId(sid))?.inPlaceRewinds ?? [] }
 }
 
+/**
+ * A model pick of a session this host runs, whole (session-controls.ts applySessionModelChange):
+ * the pick on its own row, the live apply and its read-back, and the one-turn mark of an agent's
+ * pick, which this host's own model restore reads at the turn's end (model-restore.ts). `choice`:
+ * who picked it, judged by the leader that took the request. Answers the control's own result. A
+ * pick the session refuses (an unknown model) keeps its status for whoever asked.
+ */
+export async function changeSessionModel(sid: string, model?: unknown, choice?: unknown): Promise<unknown> {
+  const { applySessionModelChange } = await import('./session-controls.js')
+  // The pick for the next Ask Walnut is the leader's to remember (its own settings): never written here.
+  return applySessionModelChange(sid, model, { remember: false, ...(choice === 'person' || choice === 'agent' ? { choice } : {}) })
+}
+
+/** An effort pick of a session this host runs, whole (session-controls.ts applySessionEffortChange): as changeSessionModel. */
+export async function changeSessionEffort(sid: string, effort?: unknown): Promise<unknown> {
+  const { applySessionEffortChange } = await import('./session-controls.js')
+  return applySessionEffortChange(sid, effort, { remember: false })
+}
+
 /** Did the line already run in this host's CLI of `sid` (resend-already-ran.ts)? */
 export async function lineAlreadyRan(sid: string, lineUuid?: string, messageIds?: string[]): Promise<boolean> {
   const { resendAlreadyRan } = await import('./resend-already-ran.js')

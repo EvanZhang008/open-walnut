@@ -2,7 +2,8 @@
  * The controls a leader hands whole to the host that runs a session (host-judged-controls.ts):
  * a stop and a mode change go as one `lifecycle` call to that host; the leader writes only its own
  * fields and moves the task's slots. An in-place rewind goes the same way, and the cuts the host
- * answers are in the leader's row at once.
+ * answers are in the leader's row at once. A model or effort pick goes the same way too, and
+ * nothing of it is written here.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -37,10 +38,14 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   reconcileModeSlots: async (...args: unknown[]) => { m.slots.push(args) },
 }))
+// The sentence that names a host reads the hosts config: the host's key stands for its name here.
+vi.mock('../../../src/core/hosts/host-display-name.js', () => ({ hostDisplayNameFor: async (host: string) => host }))
 
-import { HostNeedsUpdateError, changeModeOnHost, onJudgingHost, rewindInPlaceOnHost, terminateOnHost } from '../../../src/core/sessions/host-judged-controls.js'
+import { HostNeedsUpdateError, PICK_VIA_COMPANION_WAIT_MS, changeEffortOnHost, changeModeOnHost, changeModelOnHost, olderHostPickRefusal, onJudgingHost, rewindInPlaceOnHost, terminateOnHost } from '../../../src/core/sessions/host-judged-controls.js'
+import { FORWARD_TARGET_TIMEOUT_MS } from '../../../src/web/v1-forward/policy.js'
 import { SessionControlError } from '../../../src/core/sessions/session-controls.js'
-import { HostCallError } from '../../../src/core/session-channel/host-api.js'
+import { HOST_SESSIONS_OFF, HostCallError, NOT_OWN_SESSION } from '../../../src/core/session-channel/host-api.js'
+import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { _resetSessionCommandGateForTesting, noteHostTakesChecks } from '../../../src/core/sessions/session-command-gate.js'
 
 describe('host-judged controls', () => {
@@ -193,5 +198,125 @@ describe('an in-place rewind of a host-run session', () => {
       await expect(rewindInPlaceOnHost('s1', { messageUuid: 'u3' })).rejects.toMatchObject({ statusCode: 502, extra: { code: 'host_rewind_unconfirmed' } })
     }
     expect(m.updates).toEqual([])
+  })
+})
+
+describe('a model or effort pick of a host-run session', () => {
+  const model = { model: 'sonnet', cliModel: 'sonnet', appliedLive: true, effectiveModel: 'claude-sonnet-5-6' }
+  const effort = { effort: 'low', appliedLive: false, overridden: false }
+
+  beforeEach(() => {
+    m.proxy = { host: 'devbox', call: vi.fn() }
+    m.rows.clear()
+    m.updates = []
+  })
+
+  it('goes to the host as one lifecycle call, a model pick with who picked it, and nothing of it is written here', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', judge: 'host', host: 'devbox' })
+    m.proxy!.call.mockResolvedValue(model)
+    expect(await changeModelOnHost('s1', 'sonnet', 'agent')).toEqual(model)
+    expect(m.proxy!.call).toHaveBeenLastCalledWith('changeSessionModel', ['sonnet', 'agent'], 'lifecycle', 60_000)
+    // Walnut's own switch names nobody: the host leaves the one-turn mark as it is.
+    await changeModelOnHost('s1', 'sonnet', undefined)
+    expect(m.proxy!.call).toHaveBeenLastCalledWith('changeSessionModel', ['sonnet', undefined], 'lifecycle', 60_000)
+    m.proxy!.call.mockResolvedValue(effort)
+    expect(await changeEffortOnHost('s1', 'low')).toEqual(effort)
+    expect(m.proxy!.call).toHaveBeenLastCalledWith('changeSessionEffort', ['low'], 'lifecycle', 60_000)
+    // A pick that came through the companion waits less (PICK_VIA_COMPANION_WAIT_MS).
+    await changeModelOnHost('s1', 'sonnet', 'person', PICK_VIA_COMPANION_WAIT_MS)
+    expect(m.proxy!.call).toHaveBeenLastCalledWith('changeSessionModel', ['sonnet', 'person'], 'lifecycle', PICK_VIA_COMPANION_WAIT_MS)
+    await changeEffortOnHost('s1', 'low', PICK_VIA_COMPANION_WAIT_MS)
+    expect(m.proxy!.call).toHaveBeenLastCalledWith('changeSessionEffort', ['low'], 'lifecycle', PICK_VIA_COMPANION_WAIT_MS)
+    // The pick, and an agent pick's one-turn mark, are the host's row's: its row record brings them.
+    expect(m.updates).toEqual([])
+  })
+
+  it('the wait of a pick that came through the companion ends before the companion gives up on this server', () => {
+    // The shorter of the companion's two waits is its forwarded call's (its relay has 30 s): past
+    // it the phone hears "your Mac did not answer" about a Mac that was waiting for the host.
+    expect(PICK_VIA_COMPANION_WAIT_MS).toBeLessThan(FORWARD_TARGET_TIMEOUT_MS)
+  })
+
+  it('a host from before the member answers nothing: the caller goes on as before it', async () => {
+    for (const error of ['not_allowed', 'no_such_member']) {
+      m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionModel', 'devbox', error))
+      expect(await changeModelOnHost('s1', 'sonnet', 'person')).toBeNull()
+      m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionEffort', 'devbox', error))
+      expect(await changeEffortOnHost('s1', 'low')).toBeNull()
+    }
+  })
+
+  it('a refusal of the pick on its host (an unknown model, an effort the model does not take) is the same refusal here', async () => {
+    const refusal = new SessionControlError('Model "haiku" does not support "max" reasoning effort', 409)
+    m.proxy!.call.mockRejectedValue(refusal)
+    await expect(changeEffortOnHost('s1', 'max')).rejects.toBe(refusal)
+    await expect(changeModelOnHost('s1', 'nope', 'person')).rejects.toBe(refusal)
+  })
+
+  it('a host that cannot be asked is said in its own name, never as a pick that was kept', async () => {
+    m.proxy!.call.mockRejectedValue(markLinkFailure(new Error('no link to devbox'), 'no-link'))
+    for (const pick of [() => changeModelOnHost('s1', 'sonnet', 'person'), () => changeEffortOnHost('s1', 'low')]) {
+      const err = await pick().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(SessionControlError)
+      expect(err).toMatchObject({ statusCode: 503, extra: { code: 'host_reconnecting', host: 'devbox' } })
+    }
+  })
+
+  it('a host that is not ready to take the pick changed nothing, and says so', async () => {
+    for (const error of [NOT_OWN_SESSION, HOST_SESSIONS_OFF]) {
+      m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionModel', 'devbox', error))
+      await expect(changeModelOnHost('s1', 'sonnet', 'person')).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+      m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionEffort', 'devbox', error))
+      await expect(changeEffortOnHost('s1', 'low')).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    }
+  })
+
+  it('a lost answer, a failure on the host and an answer with no result never read as changed', async () => {
+    m.proxy!.call.mockRejectedValue(new Error('host call timed out after 60000ms'))
+    const lost = await changeModelOnHost('s1', 'sonnet', 'person').catch((e: unknown) => e) as SessionControlError
+    expect(lost).toMatchObject({ statusCode: 503, extra: { code: 'host_pick_unconfirmed' } })
+    // The call's own words stay in the log: the sentence is one a person reads.
+    expect(lost.message).not.toMatch(/timed out|changeSession/)
+    m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionEffort', 'devbox', 'the session store is locked'))
+    await expect(changeEffortOnHost('s1', 'low')).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_pick_unconfirmed' } })
+    for (const answer of [null, undefined, true, 'sonnet']) {
+      m.proxy!.call.mockResolvedValue(answer)
+      await expect(changeModelOnHost('s1', 'sonnet', 'person')).rejects.toMatchObject({ statusCode: 502, extra: { code: 'host_pick_unconfirmed' } })
+    }
+    expect(m.updates).toEqual([])
+  })
+})
+
+describe('a pick the live apply did not take, on a host from before it kept picks', () => {
+  const at = { sessionId: 's1', host: 'devbox' }
+
+  it('no CLI of the session ran to take it: the host needs an update, and nothing changed', async () => {
+    for (const failure of [undefined, new HostCallError('applyModel', 'devbox', 'no_live_session'), new HostCallError('applyEffort', 'devbox', 'session not started')]) {
+      const err = await olderHostPickRefusal(failure, at)
+      expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_needs_update' } })
+      expect(err.message).toMatch(/nothing was changed/)
+    }
+  })
+
+  it('a running CLI that did not confirm it may hold it: not confirmed, never "nothing changed"', async () => {
+    // The session object on the host takes the value before it asks its CLI, and writes it with its next turn end.
+    const late = [
+      new HostCallError('applyModel', 'devbox', 'apply_flag_settings timed out'),
+      new HostCallError('applyEffort', 'devbox', 'failed to write apply_flag_settings control_request to session'),
+      new Error('host call timed out after 30000ms'),
+    ]
+    for (const failure of late) {
+      const err = await olderHostPickRefusal(failure, at)
+      expect(err).toMatchObject({ statusCode: 503, extra: { code: 'host_pick_unconfirmed' } })
+      // The call's own words stay in the log.
+      expect(err.message).not.toMatch(/apply_flag_settings|timed out|nothing was changed/)
+    }
+  })
+
+  it('its host away is said in the host\'s name, and a refusal that came back is the same refusal', async () => {
+    const away = await olderHostPickRefusal(markLinkFailure(new Error('no link to devbox'), 'no-link'), at)
+    expect(away).toMatchObject({ statusCode: 503, extra: { code: 'host_reconnecting', host: 'devbox' } })
+    const refusal = new SessionControlError('Can\'t reach devbox right now', 503, { code: 'host_unreachable' })
+    expect(await olderHostPickRefusal(refusal, at)).toBe(refusal)
   })
 })

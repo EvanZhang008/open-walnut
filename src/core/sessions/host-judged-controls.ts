@@ -13,8 +13,13 @@
  *          host's own daemon says of its own session, asked by the host (session-command-gate.ts)
  *   rewind rewindSessionInPlace on the host (session-rewind.ts): its files, its CLI's stop and
  *          return, the cut on its row; his words in the task and this server's history follow here
+ *   pick   changeSessionModel, changeSessionEffort on the host (session-controls.ts): the model or
+ *          effort on its row, the live apply, an agent pick's one-turn mark; the pick remembered
+ *          for the next Ask Walnut follows here
  */
-import type { InPlaceRewindCut, SessionMode, SessionRecord } from '../types.js'
+import type { InPlaceRewindCut, SessionEffort, SessionMode, SessionRecord } from '../types.js'
+import type { EffortChangeResult, ModelChangeResult } from './session-controls.js'
+import type { ModelChoice } from './model-restore.js'
 import type { RewindResult } from './session-rewind.js'
 import type { TerminateResult } from './session-lifecycle.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
@@ -134,6 +139,104 @@ async function takeAnsweredCuts(sessionId: string, cuts: InPlaceRewindCut[] | un
     // The rewind is the host's fact, not activity seen here.
     { preserveLastActiveAt: true, judgeStub: true },
   ))
+}
+
+/**
+ * How long the link waits for a host's model or effort pick. The host's own caps do not bound it
+ * (its CLI is on its own machine, where cappedControlRead reads uncapped): a live pick is the
+ * attach, the catalog read, the apply and the read-back, about 35 s at their own limits, and each
+ * had a minute before the pick was the host's to carry out. An engine that starts a worker for the
+ * pick can take longer: past this the answer is "not confirmed", never "done".
+ */
+const PICK_ON_HOST_TIMEOUT_MS = 60_000
+/**
+ * The same wait for a pick that reaches this server through the cloud companion (the phone): under
+ * both deadlines the companion gives this server, a forwarded call's 20 s (web/v1-forward/policy.ts
+ * FORWARD_TARGET_TIMEOUT_MS) and the relay's 30 s. Past it the phone hears "not confirmed by the
+ * host", in the host's name; a wait as long as the companion's own had it say "your Mac did not
+ * answer" about a Mac that was waiting for the host.
+ */
+export const PICK_VIA_COMPANION_WAIT_MS = 15_000
+/** What a pick whose outcome its host did not confirm answers: the person reads the menu before trying again. */
+const UNCONFIRMED = 'The change was not confirmed by the host that runs this session. Open its model menu again to see what it runs, before trying again.'
+/** An apply that found no running CLI of the session: its host holds no live session of it (host-routes.ts), or that one has no process. */
+const NO_CLI_RAN_IT = /\bno_live_session\b|\bsession not started\b/
+
+/**
+ * A model or effort pick of a host-run session, carried out by its host: the control's own result,
+ * or null from a host from before the member (the caller goes on as before it: its own live apply
+ * through the session's calls, and a refusal when its running CLI did not say it took the pick:
+ * olderHostPickRefusal below). The pick is the host's row's (`cliModel`, `effort` and the one-turn mark
+ * `modelTemporary`: host fields, session-row-owner.ts), and the host's own model restore reads the
+ * mark there; its next row record brings them to this server's copy. 2026-12-23: the leader wrote
+ * all three on its copy, where each write was left out as another server's (session-tracker.ts
+ * ownedPartOf), so a pick made while the session was stopped was lost, and an agent's one-turn
+ * switch was never moved back. A refusal there (an unknown model, an effort the model does not
+ * take) comes back as it is; a host that cannot be asked says so, with nothing written here.
+ */
+async function pickOnHost<R>(sessionId: string, member: 'changeSessionModel' | 'changeSessionEffort', args: unknown[], waitMs = PICK_ON_HOST_TIMEOUT_MS): Promise<R | null> {
+  const { SessionControlError } = await import('./session-controls.js')
+  try {
+    const answer = await onJudgingHost(sessionId, member, args, { timeoutMs: waitMs }) as R | null
+    if (answer && typeof answer === 'object') return answer
+  } catch (err) {
+    if (err instanceof SessionControlError) throw err
+    const message = err instanceof Error ? err.message : String(err)
+    if (/no_such_member|not_allowed/.test(message)) return null
+    // The host answered before it ran the member: the session is still on its way there, or its
+    // session side is not up for a few seconds (a start or stop of its service). Nothing changed.
+    if ((await import('../session-channel/host-api.js')).hostHoldsNoneErr(err)) {
+      throw new SessionControlError('The host that runs this session is not ready to take the change yet, so nothing was changed. Pick again in a moment.', 409, { code: 'host_not_ready' })
+    }
+    // Its host cannot be asked now: said in the host's name, as every control of a session there says it.
+    const host = await proxyOf(sessionId).then((p) => p.host, () => undefined)
+    const away = await (await import('../hosts/remote-read-bound.js')).hostAwayAnswer(err, host)
+    if (away) throw away
+    // A lost answer or a failure there: the pick may have been kept. Its row record says so when it
+    // was. The call's own words (a member name, a timeout) go to the log, not to the person.
+    log.session.warn('pick: the host that runs the session did not confirm the change', { sessionId, member, host, error: message })
+    throw new SessionControlError(UNCONFIRMED, 503, { code: 'host_pick_unconfirmed' })
+  }
+  throw new SessionControlError('The host that runs this session gave no result for the change. Open its model menu again to see what it runs, before trying again.', 502, { code: 'host_pick_unconfirmed' })
+}
+
+/** A model pick of a host-run session, on its host (pickOnHost). `choice`: who picked it, as this server judged the request. `waitMs`: how long the asker can wait (PICK_VIA_COMPANION_WAIT_MS for a pick that came through the companion). */
+export function changeModelOnHost(sessionId: string, model: string, choice: ModelChoice | undefined, waitMs?: number): Promise<ModelChangeResult | null> {
+  return pickOnHost<ModelChangeResult>(sessionId, 'changeSessionModel', [model, choice], waitMs)
+}
+
+/** An effort pick of a host-run session, on its host (pickOnHost). `waitMs`: as changeModelOnHost. */
+export function changeEffortOnHost(sessionId: string, effort: SessionEffort, waitMs?: number): Promise<EffortChangeResult | null> {
+  return pickOnHost<EffortChangeResult>(sessionId, 'changeSessionEffort', [effort], waitMs)
+}
+
+/**
+ * What a pick answers when its host is from before the host kept picks (pickOnHost answered null)
+ * and the live apply through this server's handle did not take it. `failure`: what that apply
+ * threw, or why no handle could be asked; undefined when it answered that nothing took the pick.
+ *
+ *   no CLI ran it     409 host_needs_update: nothing took the pick, and that host keeps none
+ *   its host is away  the host's own "reconnecting" answer: nothing was asked of it
+ *   anything else     503 host_pick_unconfirmed: the session object on that host takes the value
+ *                     before it asks its CLI (ClaudeCodeSession.applyModel, applyEffort) and writes
+ *                     it to its row with its next turn end, so a late or lost answer may be a kept
+ *                     pick. Answered as "needs an update, nothing changed", the pill went back
+ *                     while the CLI ran the new model.
+ */
+export async function olderHostPickRefusal(failure: unknown, s: { sessionId: string; host?: string | null }): Promise<Error> {
+  const { SessionControlError } = await import('./session-controls.js')
+  const said = failure === undefined ? '' : failure instanceof Error ? failure.message : String(failure)
+  if (failure === undefined || NO_CLI_RAN_IT.test(said)) {
+    return new SessionControlError(
+      'The Walnut service on the host that runs this session needs an update before it can keep this pick: no running Claude Code took it, so nothing was changed. It updates itself with its next deploy. Pick again then, or while the session runs.',
+      409, { code: 'host_needs_update' },
+    )
+  }
+  const away = await (await import('../hosts/remote-read-bound.js')).hostAwayAnswer(failure, s.host)
+  if (away) return away
+  if (failure instanceof SessionControlError) return failure
+  log.session.warn('pick: the running CLI on a host from before it kept picks did not confirm the change', { sessionId: s.sessionId, host: s.host, error: said })
+  return new SessionControlError(UNCONFIRMED, 503, { code: 'host_pick_unconfirmed' })
 }
 
 /**

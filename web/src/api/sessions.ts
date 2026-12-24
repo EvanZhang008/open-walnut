@@ -875,6 +875,14 @@ export async function resolveSessionServicePreview(sessionId: string, url: strin
 }
 
 /**
+ * How long a model or effort pick waits for its answer. A session its host runs is asked on that
+ * host, and the server waits up to a minute for it (host-judged-controls.ts
+ * PICK_ON_HOST_TIMEOUT_MS): the default 15 s gave up first, put the pill back and said "timed
+ * out" while the host went on to keep the pick.
+ */
+const PICK_WAIT_MS = 70_000;
+
+/**
  * Change a session's reasoning effort. Backend delivers it live via an
  * apply_flag_settings control_request (no respawn) when the CLI is running, then
  * READS BACK the CLI's true effort via get_settings (the ACK alone can't be
@@ -894,7 +902,7 @@ export async function setSessionEffort(
   sessionId: string,
   effort: SessionEffort,
 ): Promise<{ effort: string; appliedLive: boolean; effectiveEffort?: SessionEffort; overridden?: boolean }> {
-  return apiPost(`/api/sessions/${sessionId}/effort`, { effort });
+  return apiPost(`/api/sessions/${sessionId}/effort`, { effort }, { timeoutMs: PICK_WAIT_MS });
 }
 
 /**
@@ -916,7 +924,7 @@ export async function setSessionModel(
   sessionId: string,
   model: string,
 ): Promise<{ model: string; cliModel: string; appliedLive: boolean; effectiveModel?: string }> {
-  return apiPost(`/api/sessions/${sessionId}/model`, { model });
+  return apiPost(`/api/sessions/${sessionId}/model`, { model }, { timeoutMs: PICK_WAIT_MS });
 }
 
 /**
@@ -953,7 +961,7 @@ export async function setCodexSessionModel(
   sessionId: string,
   model: string,
 ): Promise<{ applied: true; model: string }> {
-  return apiPost(`/api/sessions/${sessionId}/model`, { model });
+  return apiPost(`/api/sessions/${sessionId}/model`, { model }, { timeoutMs: PICK_WAIT_MS });
 }
 
 /** Catalog reads on their way, one per engine, cwd, refresh and cache generation. */

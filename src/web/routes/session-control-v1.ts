@@ -34,6 +34,7 @@ import { log } from '../../logging/index.js'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
 import { driveControlRelay } from './v1-control-relay.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
+import { isOnBehalfOfRemote } from '../middleware/request-origin.js'
 
 export const sessionControlV1Router = Router()
 
@@ -220,6 +221,18 @@ sessionControlV1Router.get('/sessions/:id/model-options', async (req: Request, r
   }
 })
 
+/**
+ * How long a pick waits for the host that runs its session, by who asks. A call the cloud
+ * companion forwarded here for the phone (v1-forward/target.ts, marked by its origin header) has
+ * that forward's deadline, shorter than the wait a pick made on this machine has: the shorter one,
+ * so the phone hears the host's own answer rather than "your Mac did not answer in time" about a
+ * Mac that was waiting for the host. Empty for every other caller (the control's own wait).
+ */
+async function pickWaitOf(req: Request): Promise<{ hostWaitMs?: number }> {
+  if (!isOnBehalfOfRemote(req)) return {}
+  return { hostWaitMs: (await import('../../core/sessions/host-judged-controls.js')).PICK_VIA_COMPANION_WAIT_MS }
+}
+
 // POST /api/v1/sessions/:id/model { model } — switch the session's model.
 sessionControlV1Router.post('/sessions/:id/model', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -242,7 +255,7 @@ sessionControlV1Router.post('/sessions/:id/model', async (req: Request, res: Res
     }
     const { applySessionModelChange, SessionControlError } = await import('../../core/sessions/session-controls.js')
     try {
-      res.json(await applySessionModelChange(sessionId, rawModel, { choice }))
+      res.json(await applySessionModelChange(sessionId, rawModel, { choice, ...(await pickWaitOf(req)) }))
     } catch (err) {
       if (err instanceof SessionControlError) {
         sendControlError(res, err)
@@ -273,7 +286,7 @@ sessionControlV1Router.post('/sessions/:id/effort', async (req: Request, res: Re
     }
     const { applySessionEffortChange, SessionControlError } = await import('../../core/sessions/session-controls.js')
     try {
-      res.json(await applySessionEffortChange(sessionId, rawEffort))
+      res.json(await applySessionEffortChange(sessionId, rawEffort, await pickWaitOf(req)))
     } catch (err) {
       if (err instanceof SessionControlError) {
         sendControlError(res, err)
