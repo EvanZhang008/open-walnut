@@ -37,6 +37,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': 2,
   'src/core/org/thread-popup-rules.ts#stampAskIds': 4,
   'src/core/org/thread-reply.ts#replyOnThread': 3,
+  'src/core/org/thread-requests-replies.ts#sameAskRenamed': 3,
   'src/core/org/thread-requests-write.ts#actOnAsk': 2,
   'src/core/org/thread-requests-write.ts#openAsks': 3,
   'src/core/org/thread-requests-write.ts#placeReactions': 2,
