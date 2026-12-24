@@ -457,9 +457,9 @@ describe('decision beside merge_into on the route', () => {
     const a = needsCard(id, 'th-74c74c74', 'Which mulch for the rose bed?', ['Straw', 'Wood chips'], 60)
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a] }, out: null }))
     const next = ['Pine bark', 'Leaf mould']
-    // Saying nothing of the decision, new choices on a card that asked before are refused.
-    const bare = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: choiceOptions(...next) }, SID)
-    expect(bare.status, message(bare)).toBeGreaterThanOrEqual(400)
+    // With no live buttons of a letter or a Board choice on the card, new choices need no `decision` (2026-12-23).
+    const bare = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: choiceOptions('Bark', 'Compost') }, SID)
+    expect(bare.status, message(bare)).toBe(200)
     const r = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { options: choiceOptions(...next), decision: 'same' }, SID)
     expect(r.status, message(r)).toBe(200)
     expect(r.body.merged).toBeUndefined()
