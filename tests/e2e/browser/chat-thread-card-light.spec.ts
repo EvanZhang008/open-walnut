@@ -235,10 +235,11 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   // The long bare words: whole, inside the frame.
   await expect(cardOf(hist, T.leaf).getByTestId('chat-thread-card-words')).toHaveText(LEAF)
   expect(await lightFits(hist)).toEqual([])
-  // The same side padding as a full card: the badge starts and the Reply key ends where the hedge card's do.
+  // The same side padding as a full card: the badge starts and the row's last key ends where the hedge card's do
+  // (its Acknowledge stands after its Reply, as on a Threads card's message; a light card has its Reply alone).
   const edges = (card: Locator) => card.evaluate((el) => ({
     badge: el.querySelector('[data-testid="org-thread-state"]')!.getBoundingClientRect().left,
-    key: el.querySelector('[data-testid="chat-thread-card-reply"]')!.getBoundingClientRect().right,
+    key: Math.max(...['reply', 'ack'].map((k) => el.querySelector(`[data-testid="chat-thread-card-${k}"]`)?.getBoundingClientRect().right ?? 0)),
   }))
   const [full, lightEdges] = await Promise.all([edges(hedge), edges(compost)])
   expect(Math.abs(lightEdges.badge - full.badge)).toBeLessThanOrEqual(0.5)
