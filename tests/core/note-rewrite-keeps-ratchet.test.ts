@@ -74,6 +74,7 @@ describe('an entry joins a task note only through appendNoteEntry', () => {
   /** Files with such a line that is no append to a task's note, each with why. */
   const NOT_A_TASK_NOTE_APPEND: Record<string, string> = {
     'src/core/boards/board-delivery.ts': 'a Board reminder\'s note, quoted into a message',
+    'src/lib/hybrid-search/chunk.ts': 'a search document\'s fields as the one text its vector is of, never written back',
     'src/web/server.ts': 'a task\'s note quoted into a prompt, never written back',
   }
 
