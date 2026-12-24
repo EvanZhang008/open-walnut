@@ -83,7 +83,7 @@ describe('the workers line shows under every shape of the working line', () => {
   // 2026-11-25: it showed only after the lead's own turn, so every turn of the lead (a worker
   // reporting back) took it away and the next turn end brought it back.
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/sessions/SessionWorkingIndicator.tsx'), 'utf-8')
-  const body = src.slice(src.indexOf('export function SessionWorkingIndicator'), src.indexOf('/** The task\'s workers at work'))
+  const body = src.slice(src.indexOf('export const SessionWorkingIndicator'), src.indexOf('/** The task\'s workers at work'))
   it('the workers are read whatever the session runs', () => {
     expect(body).toMatch(/useWorkersWorking\(sessionId\)/)
   })

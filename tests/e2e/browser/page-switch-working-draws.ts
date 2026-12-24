@@ -112,8 +112,9 @@ const TOP = ['OrgPage', 'MainPage', 'TasksProvider']
 const MOUNT_TASK = {
   /** React's commits in the task, the mount's own among them. */
   commits: 4,
-  /** Components that were there before the switch and render again, in the commits after the mount. */
-  rendered: 411 + 305 + 3,
+  /** Components that were there before the switch and render again, in the commits after the mount (2026-12-24: 411, 305 and 3
+   *  before; the line at the end of a chat is drawn for what it says, not for each draw of the chat, SessionWorkingIndicator.tsx). */
+  rendered: 409 + 302 + 3,
   /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
    *  chat (a name ending in @ counts every instance under it), the home page. */
   draws: { SessionPanelBody: 6, SessionChatHistory: 7, [ROWS_KEY]: 28, MainPage: 0 } as Record<string, number>,

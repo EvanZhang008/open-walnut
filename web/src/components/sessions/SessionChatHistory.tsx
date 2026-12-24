@@ -125,6 +125,7 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, foldIsOpen, openTurnFold, openTurnFoldAsDrawn, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowIsOpen, rowsOpened } from './row-disclosure';
 import { noteLiveRow, takesOpenedRow, type LiveRows } from './opened-live-rows';
+import { useKeepEqual } from '@/utils/keep-equal';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -7325,23 +7326,25 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The line at the end, one element for as long as this page of this session is open (LineRoom.tsx):
   // the running turn's, on the page it answers, or what stands there after it. Not under an old row.
   const endKind = timeline.find((t) => t.kind === 'indicator')?.type;
+  // The same words keep their object, so the line is not drawn for each draw of the chat (SessionWorkingIndicator).
+  const working = useKeepEqual(endKind === 'working' && streamVisible ? {
+    label: assistantLabel,
+    ...(workingText ? { text: workingText } : {}),
+    tokens: Math.round(countStreamChars(blocks, shownHiddenBlocks) / 4),
+    ...(walnutCompacting
+      ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
+      // A compaction's progress row is open: the line says the same, not "is working".
+      : streamCompacting
+        ? { text: `${assistantLabel} is compacting the context\u2026` }
+        : {}),
+    waiting: blocks.some(isPendingPermissionBlock),
+  } : undefined);
   const endLine = rowsBelow === 0 && (
     <SessionWorkingIndicator
       key={`end-${sessionId}-${stackMode ? currentKey : ''}`}
       sessionId={sessionId}
       resuming={endKind === 'resuming' && streamVisible}
-      {...(endKind === 'working' && streamVisible ? { working: {
-        label: assistantLabel,
-        ...(workingText ? { text: workingText } : {}),
-        tokens: Math.round(countStreamChars(blocks, shownHiddenBlocks) / 4),
-        ...(walnutCompacting
-          ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
-          // A compaction's progress row is open: the line says the same, not "is working".
-          : streamCompacting
-            ? { text: `${assistantLabel} is compacting the context\u2026` }
-            : {}),
-        waiting: blocks.some(isPendingPermissionBlock),
-      } } : {})}
+      {...(working ? { working } : {})}
     />
   );
   // A row wearing the bar among them: the outline knows in this render, not after the rows' refs.

@@ -4,7 +4,7 @@ import { useBackgroundRunning } from '@/hooks/useBackgroundRunning';
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
 import { backgroundAgentsOnly, backgroundRunningLabel } from './background-ledger';
-import { useMemo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { useTaskListSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { DisclosureButton } from '@/components/controls';
@@ -41,8 +41,11 @@ import '@/styles/session-working.css';
  *
  * Every one opens the Background tasks panel; the session's ⋮ menu opens it too, also
  * after everything finished.
+ *
+ * Drawn for what it says, never for each draw of the chat around it (`working` keeps its object while
+ * it says the same: SessionChatHistory useKeepEqual).
  */
-export function SessionWorkingIndicator({ sessionId, working, resuming }: {
+export const SessionWorkingIndicator = memo(function SessionWorkingIndicator({ sessionId, working, resuming }: {
   sessionId: string;
   /** The live turn's working line; without it, only the after-turn background line. */
   working?: Omit<WorkingIndicatorProps, 'note'>;
@@ -100,7 +103,7 @@ export function SessionWorkingIndicator({ sessionId, working, resuming }: {
       {workers.length > 0 && <WorkersWorkingRow sessionId={sessionId} workers={workers} />}
     </div>
   );
-}
+});
 
 /** The task's workers at work, kept as one string in the list's select so it re-renders only on a change. */
 function useWorkersWorking(sessionId: string): WorkingWorker[] {
