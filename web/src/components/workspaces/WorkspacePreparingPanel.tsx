@@ -273,7 +273,7 @@ export function WorkspacePreparingPanel({ taskId, initialTask, message, launchEr
         {setupHeld && !asksOk && ws?.setup && (
           <div className="workspace-preparing-fix" data-testid="workspace-preparing-fix">
             {ws.setup.source === 'project' && task?.project
-              ? <button className="project-scripts-link" onClick={() => setEditing(true)} data-testid="workspace-preparing-edit-scripts">Edit the project's scripts…</button>
+              ? <button type="button" className="btn btn-link" onClick={() => setEditing(true)} data-testid="workspace-preparing-edit-scripts">Edit the project's scripts…</button>
               : <span>It comes from {ws.setup.source} in the workspace: fix it there, then run setup again.</span>}
           </div>
         )}

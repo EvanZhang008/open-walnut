@@ -44,20 +44,6 @@
 .board-status .bs-brief-to-look { color: var(--fg-muted); }
 .board-status .bs-brief-none { color: var(--bs-done); font-weight: 600; }
 
-.board-status .bs-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--fg) 30%, transparent);
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.board-status .bs-link:hover { text-decoration-color: currentColor; }
-
 /* The filter chips are the shared Chip (controls/Chip.tsx); this file only places them. */
 .board-status .bs-filters { margin-bottom: 12px; }
 

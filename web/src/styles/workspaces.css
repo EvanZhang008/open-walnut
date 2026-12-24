@@ -294,19 +294,6 @@
 }
 .project-scripts-roles { display: inline-flex; gap: 4px; }
 .project-scripts-row-actions { display: flex; gap: 2px; flex-shrink: 0; }
-.project-scripts-link {
-  padding: 3px 8px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  font-family: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.project-scripts-link:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.project-scripts-link.is-danger:hover:not(:disabled) { color: var(--error); }
-.project-scripts-link:disabled { color: var(--btn-off-text); cursor: default; }
 .project-scripts-add {
   display: flex;
   align-items: center;
@@ -391,7 +378,6 @@
 
 .project-scripts-allow-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 
-.workspace-preparing-fix .project-scripts-link:not(:disabled) { color: var(--accent-text); }
 .workspace-preparing-fix { margin-top: 10px; font-size: var(--font-size-sm); color: var(--fg-muted); text-align: center; max-width: 420px; }
 
 /* A long command folded to one line (ScriptCommand, a disclosure button): a click shows all of it. */

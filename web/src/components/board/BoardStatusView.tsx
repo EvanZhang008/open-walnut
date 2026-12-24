@@ -209,7 +209,7 @@ function TeamStopControl({ owner, ownerId, working }: { owner: Task | undefined;
     return (
       <p className="bs-team-stop is-stopped" data-testid="board-team-stopped">
         <b>Team stopped</b> {timeAgo(stop.at)}{stop.by === 'human' ? '' : ' by an agent'}: its triggers and wake clocks are off; a task resumes on its next message.{' '}
-        <button type="button" className="bs-link" disabled={busy} onClick={() => run('team-resume')} data-testid="board-team-resume">Resume the team</button>
+        <button type="button" className="btn btn-link btn-link-inline" disabled={busy} onClick={() => run('team-resume')} data-testid="board-team-resume">Resume the team</button>
         {failed}
       </p>
     );
@@ -277,7 +277,7 @@ export function BoardStatusView({ ownerId, ownerTitle, tasks, loading, onOpenPag
               {brief.needs.map((n, i) => (
                 <span key={n.id}>
                   {i > 0 && '; '}
-                  <button type="button" className="bs-link" onClick={() => openTask(n.id)}>{n.title}</button>
+                  <button type="button" className="btn btn-link btn-link-inline btn-link-title" onClick={() => openTask(n.id)}>{n.title}</button>
                   {n.line && <> (<AgentText compact inline {...taskTextSource(tasks.find((t) => t.id === n.id), 'needs')} text={n.line.replace(/\.$/, '')} />)</>}
                   {n.unverified && <span className="bs-unverified" data-testid="board-brief-unverified"> not verified</span>}
                 </span>
@@ -329,7 +329,7 @@ export function BoardStatusView({ ownerId, ownerTitle, tasks, loading, onOpenPag
       )}
       {filter === 'open' && board.counts.done > 0 && (
         <p className="bs-foot">
-          <button type="button" className="bs-link" onClick={() => pick('done')}>Show the {board.counts.done} done in the last {RECENT_COMPLETED_DAYS} days</button>
+          <button type="button" className="btn btn-link btn-link-inline" onClick={() => pick('done')}>Show the {board.counts.done} done in the last {RECENT_COMPLETED_DAYS} days</button>
         </p>
       )}
     </div>

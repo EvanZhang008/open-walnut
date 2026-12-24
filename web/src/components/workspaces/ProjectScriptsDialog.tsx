@@ -305,8 +305,8 @@ export function ProjectScriptsDialog({ project, cwd, host, onClose, onSaved }: {
                   <ScriptCommand className="project-scripts-command" command={s.command} />
                 </div>
                 <div className="project-scripts-row-actions">
-                  <button className="project-scripts-link" disabled={saving} onClick={() => { setError(null); setBadField(null); openForm(s.id); }}>Edit</button>
-                  <button className="project-scripts-link is-danger" disabled={saving} onClick={() => { void remove(s); }} aria-label={`Delete ${s.name}`}>Delete</button>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { setError(null); setBadField(null); openForm(s.id); }}>Edit</button>
+                  <button type="button" className="btn btn-ghost btn-sm btn-danger" disabled={saving} onClick={() => { void remove(s); }} aria-label={`Delete ${s.name}`}>Delete</button>
                 </div>
               </div>
             )))}
@@ -351,7 +351,7 @@ export function ProjectScriptsDialog({ project, cwd, host, onClose, onSaved }: {
             ) : (
               <div className="project-scripts-note is-warn project-scripts-allow-row" data-testid="project-scripts-file-needs-ok">
                 <span>Its setup and cleanup run only once you allow this version of the file.</span>
-                <button className="project-scripts-link" onClick={() => { void allowFile(); }} disabled={allowing} data-testid="project-scripts-allow">
+                <button aria-busy={allowing ? true : undefined} type="button" className="btn btn-sm" onClick={() => { void allowFile(); }} disabled={allowing} data-testid="project-scripts-allow">
                   {allowing ? 'Allowing…' : 'Allow'}
                 </button>
               </div>
