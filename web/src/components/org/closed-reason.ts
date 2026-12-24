@@ -11,8 +11,8 @@ import { bodyWithoutTitle, sameWords } from './thread-tldr';
 /** The reason of a close Walnut made because nothing was left on the thread for him. */
 export const SETTLED_REASON = { chat: 'Answered in the chat', day: 'Done, a day passed' } as const;
 
-/** Who could have made a change on this node's threads: the node (its id and name) and the tasks the page knows. */
-export interface Writers { name: string; node?: string; tasks?: ReadonlyArray<{ id: string; title: string }> }
+/** Who could have made a change on this node's threads: the node (its id and name) and the tasks the page knows. `backing`: the node where it may back its own threads (backingNode: an org lead's left out), as its list groups them. */
+export interface Writers { name: string; node?: string; backing?: string; tasks?: ReadonlyArray<{ id: string; title: string }> }
 
 /** Who made the change, as the row says it: him, Walnut's own rule, the node by its name, or another task by its title. */
 export function whoDid(by: string | undefined, w: Writers): string {

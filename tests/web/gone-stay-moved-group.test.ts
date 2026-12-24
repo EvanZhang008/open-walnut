@@ -1,0 +1,50 @@
+/**
+ * The greyed line of a card another's write moved names the group its list draws it in
+ * (web/src/components/org/gone-stay.ts movedGroup, goneWords): read with the list's working tasks and the node
+ * that may back its own threads. A thread with tasks that says working is in Waiting while neither a task of it
+ * nor its node works (src/core/org/thread-groups.ts), and the line read without them said "Moved to Working"
+ * over a card that the list then drew in Waiting. Invented garden data.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { groupThreads, setWorkingByTaskRead } from '../../src/core/org/thread-groups'
+import { goneShort, goneWords, movedGroup } from '../../web/src/components/org/gone-stay'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const T0 = Date.parse('2026-12-24T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const NODE = 'plot-1'
+const TASK = 'seeds-1'
+const W = { name: 'Garden plot', node: NODE }
+/** The card as he read it: an answer for him, of a thread the node handed to a task. */
+const BEANS = {
+  id: 'th-beans0000001', title: 'bean poles', state: 'answered', tasks: [TASK], createdAt: iso(-30), updatedAt: iso(-5),
+  messages: [{ id: 'tm-beans0000001', at: iso(-10), text: 'How are the bean poles?', via: 'chat', answer: { text: 'The bean poles are up.', at: iso(-5) } }],
+} as unknown as OrgThread
+/** The node took it back: it says working now. */
+const WORKS = { ...BEANS, state: 'working', by: `task:${NODE}`, updatedAt: iso(1) } as OrgThread
+const at = T0 + 90_000
+
+beforeEach(() => setWorkingByTaskRead(() => true))
+afterEach(() => setWorkingByTaskRead(() => false))
+
+/** The group the list draws the card in, with the same lookup and node. */
+const listGroup = (working: ReadonlySet<string>, node: string | undefined) =>
+  (Object.entries(groupThreads([WORKS], at, working, node)).find(([, rows]) => rows.length)?.[0])
+
+describe('the moved line names the group the list draws the card in', () => {
+  it.each([
+    ['no task of it and not its node works: Waiting, not Working', new Set<string>(), NODE, 'waiting', 'Moved to Waiting by Garden plot'],
+    ['its node works: Working', new Set([NODE]), NODE, 'working', 'Moved to Working by Garden plot'],
+    ['a task of it works: Working', new Set([TASK]), NODE, 'working', 'Moved to Working by Garden plot'],
+    ['an org lead never backs its own thread: Waiting while only the lead works', new Set([NODE]), undefined, 'waiting', 'Moved to Waiting by Garden plot'],
+  ] as const)('%s', (_name, working, node, group, words) => {
+    expect(listGroup(working, node), 'the list').toBe(group)
+    expect(movedGroup(WORKS, at, { working, node })).toBe(group)
+    expect(goneWords(WORKS, W, at, BEANS, { working, node })).toBe(words)
+    expect(goneShort(WORKS, at, BEANS, { working, node })).toBe('Moved')
+  })
+
+  it('a card still his (no move to name) says no group', () => {
+    expect(movedGroup(BEANS, at, { working: new Set(), node: NODE })).toBeNull()
+  })
+})

@@ -524,8 +524,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
   // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.
   const store = useAckStaysStore(m);
-  const { name, node: writer, tasks } = opts?.writers ?? { name: 'its node' };
-  const writers = useMemo((): Writers => ({ name, node: writer, tasks }), [name, writer, tasks]);
+  const { name, node: writer, backing, tasks } = opts?.writers ?? { name: 'its node' };
+  const writers = useMemo((): Writers => ({ name, node: writer, backing, tasks }), [name, writer, backing, tasks]);
   const provide = (tree: ReactNode): ReactNode => (on ? <CardOpenContext.Provider value={cardOpen}><StayWritersContext.Provider value={writers}><AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckTakeBackContext.Provider value={takeBack}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckTakeBackContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider></StayWritersContext.Provider></CardOpenContext.Provider> : tree);
   return { state, provide, greyed: m, refused };
 }

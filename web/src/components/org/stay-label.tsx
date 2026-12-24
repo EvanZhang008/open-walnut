@@ -13,6 +13,7 @@ import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
 import { goneKey, goneShort, goneWords } from './gone-stay';
+import { useAtWork } from './at-work-hooks';
 import { useOpenThread } from './open-thread';
 import { openThreadHere } from '@/utils/thread-open-here';
 import { useOtherWriter } from './thread-opener-from';
@@ -202,6 +203,8 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
   const by = takenBy(gone, now);
   const title = useOtherWriter(by, given.node);
   const writers = title && by ? { ...given, tasks: [...(given.tasks ?? []), { id: by.slice('task:'.length), title }] } : given;
+  // The group its line names is the one its list draws it in: read with the list's working tasks and backing node.
+  const groups = { working: useAtWork(), node: given.backing };
   const takeBack = useContext(AckTakeBackContext);
   const openThread = useOpenThread();
   // `wordsOnly` (a card's one line, in the List or as its row in the Tree): no key that goes where the thread went. The line has one key named Show, its own, which
@@ -218,7 +221,7 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
     if (node && (here || !openThreadHere(key.to.id, from))) openThread(node, key.to.id, here ? node : undefined);
   };
   // A card's one line is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
-  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now, row)} {...(wordsOnly ? { short: goneShort(gone, now, row) } : {})} went clear={found ? null : listClear} {...(key ? { act: { word: key.word, press } } : {})} />;
+  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now, row, groups)} {...(wordsOnly ? { short: goneShort(gone, now, row, groups) } : {})} went clear={found ? null : listClear} {...(key ? { act: { word: key.word, press } } : {})} />;
 }
 
 /** The same on a card with no label of its own for his press: an old card answered by a letter's or a choice's own keys (OrgThreads.tsx). Null for any other stay. */

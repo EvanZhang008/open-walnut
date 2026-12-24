@@ -760,7 +760,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
   // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
   // His Approve or Deny greys only that approval while anything else on the card is his, else the card whole.
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, placeTillInput: true, writers: { name, node: owner?.id, tasks }, drawnOnly: true });
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, placeTillInput: true, writers: { name, node: owner?.id, backing: backingNode(owner), tasks }, drawnOnly: true });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;

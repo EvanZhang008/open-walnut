@@ -30,6 +30,7 @@ const CALLERS: Record<string, string> = {
   'web/src/components/org/useAckStay.tsx': 'settleStays: whether a card his press holds needs him now',
   'web/src/components/org/thread-needs-him.ts': 'needsHimOfRows: the count of the cards that need him, for a tab with no list drawn',
   'web/src/components/org/thread-left.ts': 'answersTakeCard: the group before and after his answers are read, compared with each other only',
+  'web/src/components/org/gone-stay.ts': 'movedGroup: the group a card another\'s write moved is named in on its greyed line, read with its list\'s working tasks and `by.node`, the list\'s backingNode(owner) (stay-label.tsx GoneLabel)',
 }
 // A call that rightly has no node, by its exact text, with its reason.
 const NO_NODE: Record<string, string> = {
