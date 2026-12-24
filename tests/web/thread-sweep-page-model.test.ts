@@ -1,18 +1,17 @@
 /**
  * The page's side of the Threads sweep (web/src/components/org/thread-sweep-page-model.ts, experiment
  * threads_sweep): the cards in the order the list draws them, what a card his press holds counts as,
- * which counted cards are new in this visit, and the card the count key goes to next. The rule of
+ * and the card the count key goes to next. The rule of
  * what is unseen is the shared one (tests/core/org/thread-sweep.test.ts). Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { sweepWords } from '../../src/core/org/thread-sweep'
 import { THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import {
-  LINE_BACK_MS, NO_FRESH, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, SWEEP_OPTION_KEYS, ackOlderKey, drawnSweepCards, failedPress, footKeys, freshCount, lineLeftFocus, nextSweepCard, olderCards, olderScopes, pageSweep, pickKeys, refusedWords, runCards, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, undoneWords, SWEEP_SETTLE_MS,
+  LINE_BACK_MS, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, SWEEP_OPTION_KEYS, ackOlderKey, drawnSweepCards, failedPress, footKeys, lineLeftFocus, nextSweepCard, olderCards, olderScopes, pageSweep, pickKeys, refusedWords, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, undoneWords, SWEEP_SETTLE_MS,
   type SweepDrawn, type SweepHeld,
 } from '../../web/src/components/org/thread-sweep-page-model'
 
@@ -93,14 +92,15 @@ describe('the cards in drawn order', () => {
 })
 
 describe('decisions and results under one head (drawnGroups)', () => {
-  it('each card is counted by what it is, in drawn order, and the decisions key goes from one decision to the next past the results', () => {
+  it('each card is counted by what it is, in drawn order, and the count key goes through them all in that order', () => {
     const d = drawn({ needs: [read('r1'), decision('n1'), fresh('r2'), decision('n2'), old('r3')] })
     const s = pageSweep(d, SINCE, NOW)
     // r1 is a result with only its card's own Acknowledge: counted; a decision never is one.
     expect(s.count).toMatchObject({ recent: ['r1', 'r2'], older: ['r3'], decisions: ['n1', 'n2'] })
-    expect(nextSweepCard(s, 'decisions', null)).toBe('n1')
-    expect(nextSweepCard(s, 'decisions', 'n1')).toBe('n2')
-    expect(nextSweepCard(s, 'decisions', 'n2')).toBe('n1')
+    const walk = ['r1', 'n1', 'r2', 'n2', 'r3']
+    expect(s.count.needs).toEqual(walk)
+    walk.forEach((id, i) => expect(nextSweepCard(s, id)).toBe(walk[(i + 1) % walk.length]))
+    expect(nextSweepCard(s, null)).toBe('r1')
   })
 
   it('a result he pressed there is no result to acknowledge any more; a decision he pressed is not open while it is greyed', () => {
@@ -151,146 +151,33 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
   })
 })
 
-describe('which counted cards are new in this visit', () => {
-  const words = (keys: string[], s = NO_FRESH) => sweepWords({ recent: keys.length, older: 0, decisions: 0, fresh: freshCount(s, keys) }).key
+describe('the card the count key goes to next', () => {
+  /** One list: `b` to read, `c` to decide, `d` to read, `f` to decide, one run of them all. */
+  const list = { order: ['a', 'b', 'c', 'd', 'e', 'f'], count: { recent: ['b'], older: ['d'], decisions: ['c', 'f'], needs: ['b', 'c', 'd', 'f'] } }
+  const only = (needs: string[]) => ({ order: list.order, count: { recent: needs, older: [], decisions: [], needs } })
 
-  it('nothing is new before the count stood at zero once', () => {
-    const s = stepFresh(NO_FRESH, ['a\n1', 'b\n1'])
-    expect(freshCount(s, ['a\n1', 'b\n1'])).toBe(0)
-    expect(words(['a\n1', 'b\n1'], s)).toBe('2 to acknowledge')
-    // One more arrives while cards are still left: not new either.
-    const more = stepFresh(s, ['a\n1', 'b\n1', 'c\n1'])
-    expect(freshCount(more, ['a\n1', 'b\n1', 'c\n1'])).toBe(0)
-  })
-
-  it('a card that arrives after the count stood at zero is new', () => {
-    let s = stepFresh(NO_FRESH, ['a\n1'])
-    s = stepFresh(s, [])
-    expect(s.zero).toBe(true)
-    s = stepFresh(s, ['b\n1'])
-    expect(freshCount(s, ['b\n1'])).toBe(1)
-    expect(words(['b\n1'], s)).toBe('1 new')
-    s = stepFresh(s, ['b\n1', 'c\n1'])
-    expect(words(['b\n1', 'c\n1'], s)).toBe('2 new')
-  })
-
-  it('a list that opens with nothing to acknowledge counts what arrives as new', () => {
-    const s = stepFresh(stepFresh(NO_FRESH, []), ['a\n1'])
-    expect(words(['a\n1'], s)).toBe('1 new')
-  })
-
-  it('his own Undo brings a card back as one to acknowledge, never as new', () => {
-    let s = stepFresh(NO_FRESH, ['a\n1'])
-    s = stepFresh(s, [])
-    s = stepFresh(s, ['a\n1'])
-    expect(freshCount(s, ['a\n1'])).toBe(0)
-    expect(words(['a\n1'], s)).toBe('1 to acknowledge')
-  })
-
-  it('words written later on a card he acknowledged are new: the key carries their time', () => {
-    const one = thread('w1', 'answered', [ask('tm-a', NEW_Q, 'Did the seeds arrive?', { text: 'Yes, three packets of beans.', at: NEW_A })])
-    const two = thread('w1', 'answered', [
-      ask('tm-a', NEW_Q, 'Did the seeds arrive?', { text: 'Yes, three packets of beans.', at: NEW_A }, { readAt: NEW_A }),
-      ask('tm-b', NEW_Q, 'And the chard?', { text: 'On Thursday.', at: LATER_A }),
-    ])
-    const before = pageSweep(drawn({ working: [one] }), SINCE, NOW).keys
-    const after = pageSweep(drawn({ working: [two] }), SINCE, NOW).keys
-    expect(before).toEqual([`w1\n${NEW_A}`])
-    expect(after).toEqual([`w1\n${LATER_A}`])
-    let s = stepFresh(NO_FRESH, before)
-    s = stepFresh(s, [])
-    s = stepFresh(s, after)
-    expect(words(after, s)).toBe('1 new')
-  })
-
-  it('mixed with one he knew, the count reads "to acknowledge"; the next zero forgets the new ones', () => {
-    let s = stepFresh(NO_FRESH, ['a\n1'])
-    s = stepFresh(s, [])
-    s = stepFresh(s, ['a\n1', 'b\n1'])
-    expect(freshCount(s, ['a\n1', 'b\n1'])).toBe(1)
-    expect(words(['a\n1', 'b\n1'], s)).toBe('2 to acknowledge')
-    s = stepFresh(s, [])
-    expect(s.fresh.size).toBe(0)
-    expect(freshCount(stepFresh(s, ['b\n1']), ['b\n1'])).toBe(0)
-  })
-
-  it('reading the same keys again changes nothing (the same state object)', () => {
-    const s = stepFresh(stepFresh(NO_FRESH, []), ['a\n1'])
-    expect(stepFresh(s, ['a\n1'])).toBe(s)
-    const zero = stepFresh(NO_FRESH, [])
-    expect(stepFresh(zero, [])).toBe(zero)
-  })
-})
-
-describe('the card a key of the bar goes to next', () => {
-  const order = ['a', 'b', 'c', 'd', 'e', 'f']
-  /** One list: `b` and `d` unseen (the count key's run), `c` and `f` waiting on his decision with nothing unseen (the decisions key's). */
-  const list = { order, count: { recent: ['b', 'd'], older: ['a'], decisions: ['c', 'f'] } }
-  const only = (recent: string[], decisions: string[] = []) => ({ order, count: { recent, older: [], decisions } })
-
-  it('with no card focused yet, the first counted card', () => {
-    expect(nextSweepCard(list, 'count', null)).toBe('b')
-  })
-
-  it('the counted card after the focused one, in drawn order', () => {
-    expect(nextSweepCard(list, 'count', 'b')).toBe('d')
-    expect(nextSweepCard(list, 'count', 'c')).toBe('d')
-    expect(nextSweepCard(list, 'count', 'a')).toBe('b')
-  })
-
-  it('wraps to the first after the last', () => {
-    expect(nextSweepCard(list, 'count', 'd')).toBe('b')
-    expect(nextSweepCard(list, 'count', 'e')).toBe('b')
-  })
-
-  it('the only counted card is the answer again from itself, unless it is the one to skip', () => {
-    expect(nextSweepCard(only(['c']), 'count', 'c')).toBe('c')
-    expect(nextSweepCard(only(['c']), 'count', 'c', 'c')).toBeNull()
-  })
-
-  it('after his press the pressed card is skipped even while the list still counts it', () => {
-    expect(nextSweepCard(list, 'count', 'b', 'b')).toBe('d')
-    expect(nextSweepCard(list, 'count', 'd', 'd')).toBe('b')
-  })
-
-  it('a focused card no longer drawn starts from the top; nothing counted answers null', () => {
-    expect(nextSweepCard(list, 'count', 'gone')).toBe('b')
-    expect(nextSweepCard(only([]), 'count', 'a')).toBeNull()
-    expect(nextSweepCard({ order: [], count: list.count }, 'count', null)).toBeNull()
-  })
-
-  // The next open decision: the same rule over the other run. [from, skip, answer]
-  const DECISIONS: Array<[string | null, string | undefined, string | null]> = [
-    [null, undefined, 'c'],   // nothing focused yet: the first open decision
-    ['a', undefined, 'c'],    // from a card before the first
-    ['b', undefined, 'c'],    // from a counted card: the next decision after it, never the next counted card
-    ['c', undefined, 'f'],    // from a decision: the next one
+  // [from, skip, answer]
+  const ROWS: Array<[string | null, string | undefined, string | null]> = [
+    [null, undefined, 'b'],   // nothing focused yet: the first card that needs him
+    ['a', undefined, 'b'],
+    ['b', undefined, 'c'],    // from one to read to one to decide: no kind is passed over
+    ['c', undefined, 'd'],
     ['d', undefined, 'f'],
-    ['f', undefined, 'c'],    // going round
-    ['gone', undefined, 'c'], // a card no longer drawn: from the top
-    ['c', 'c', 'f'],          // he answered `c`: on to the next, though the list still holds it open for a moment
-    ['f', 'f', 'c'],
+    ['e', undefined, 'f'],    // from a card that needs nothing: the next that does
+    ['f', undefined, 'b'],    // going round
+    ['gone', undefined, 'b'], // a card no longer drawn: from the top
+    ['b', 'b', 'c'],          // he pressed it: on to the next, though the list still counts it for a moment
+    ['f', 'f', 'b'],
   ]
-  it.each(DECISIONS)('the next open decision from %s (skipping %s) is %s', (from, skip, want) => {
-    expect(nextSweepCard(list, 'decisions', from, skip)).toBe(want)
+  it.each(ROWS)('from %s (skipping %s) it is %s', (from, skip, want) => {
+    expect(nextSweepCard(list, from, skip)).toBe(want)
   })
 
-  it('the only open decision is the answer again from itself; once he answered it, none is left', () => {
-    expect(nextSweepCard(only(['b'], ['e']), 'decisions', 'e')).toBe('e')
-    expect(nextSweepCard(only(['b'], ['e']), 'decisions', 'e', 'e')).toBeNull()
-    // No decision open: the key has nowhere to go (the bar draws none then).
-    expect(nextSweepCard(only(['b', 'd']), 'decisions', null)).toBeNull()
-  })
-
-  it('a card is in one run or in neither', () => {
-    expect(runCards(list.count, 'count')).toEqual(['b', 'd'])
-    expect(runCards(list.count, 'decisions')).toEqual(['c', 'f'])
-    const d = drawn({ needs: [decision('n1'), asking('n2')], read: [fresh('r1')], working: [read('w1')] })
-    const s = pageSweep(d, SINCE, NOW)
-    expect(s.count).toMatchObject({ recent: ['n2', 'r1'], older: [], decisions: ['n1'] })
-    expect(nextSweepCard(s, 'decisions', null)).toBe('n1')
-    expect(nextSweepCard(s, 'decisions', 'n1')).toBe('n1')
-    expect(nextSweepCard(s, 'count', 'n1')).toBe('n2')
+  it('the only card is the answer again from itself, unless it is the one to skip; with none, null', () => {
+    expect(nextSweepCard(only(['c']), 'c')).toBe('c')
+    expect(nextSweepCard(only(['c']), 'c', 'c')).toBeNull()
+    expect(nextSweepCard(only([]), 'a')).toBeNull()
+    expect(nextSweepCard({ order: [], count: list.count }, null)).toBeNull()
   })
 })
 

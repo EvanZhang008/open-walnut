@@ -10,17 +10,17 @@
  *     count key, focus a decision by hand, click an option, then the count key and Enter. Frames
  *     come slowly there in that engine, so the card was drawn late and its keys came on later still:
  *     each press waits until the card says its keys act (`settle`), never for a time by the clock;
- *  2. on a lead's Threads on the Org page: the decisions that are open have a key of their own in the
- *     bar ("3 decisions open"): a press lands the sweep on the next of them, in list order, going
- *     round; the card's foot says which numbers choose, and the card says when its keys act
+ *  2. on a lead's Threads on the Org page: a decision with nothing unseen is in the bar's one count with
+ *     the results ("4 need you"), and a press goes to the next card of either kind, in list order, going
+ *     round; on a decision the card's foot says which numbers choose, and the card says when its keys act
  *     ("arming", then "armed"); Enter does nothing there; a number picks that
- *     option, the card greys and reads his choice, the key's number falls by one and the sweep goes
- *     on to the next open decision; with the last one answered there is no such key;
- *  3. the decisions key and a decision under the sweep's focus, at 1280 light and 390 dark, for the
+ *     option, the card greys and reads his choice, the count falls by one and the sweep goes
+ *     on to the next card that needs him; with the last one answered the bar says "All seen";
+ *  3. the count key and a decision under the sweep's focus, at 1280 light and 390 dark, for the
  *     look review (SWEEP_OUT);
  *  5. decisions that came with an answer he has not read (the server serves each thread's status):
- *     the bar says how many are open as soon as the list opens, first, before the count of the
- *     other cards; at 1440, 390 and 359;
+ *     each is in the count once, from the moment the list opens, and the count is the Threads tab's
+ *     number; at 1440, 390 and 359;
  *  4. the focus after the bar's own line leaves: after Undo of "Acknowledged n older cards" it is on
  *     the older line's "Acknowledge all before" key; after an Undo that brought nothing back, and
  *     after the Dismiss of the line that says so, it is on the count key.
@@ -35,8 +35,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { DOT, asked, bar, belowBar, card, cardBase, countLine, cardBefore, decisionsKey, greyed, holdSweepMoment, key, keysSay, numbered, openSessionPanel, rail, railShot, readToEnd, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
-import { KEYS_BESIDE, ONE_LINE } from './thread-clear-all-top-helpers'
+import { DOT, asked, bar, belowBar, card, cardBase, cardBefore, greyed, holdSweepMoment, key, keysSay, numbered, openSessionPanel, rail, railShot, readToEnd, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { READ_FIRST } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
@@ -96,11 +95,11 @@ const base = (id: string, title: string, state: string, minAgo: number) => cardB
 const plain = (id: string, title: string, minAgo: number) => ({ ...base(id, title, 'answered', minAgo), messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 3, 'Is the row sown?', { text: `Yes: the ${title.toLowerCase()} is sown and netted.`, minAgo }),
 ] })
-/** A card that waits on his decision with nothing on it he has not seen: counted only as a decision open. */
+/** A card that waits on his decision with nothing on it he has not seen: counted for its decision. */
 const decision = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...base(id, title, 'needs', minAgo), reply: `${title}: ${ask}`, replyAt: new Date(Date.now() - (minAgo + 2) * 60_000).toISOString(), options, messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`),
 ] })
-/** A decision that came with an answer he has not read: his to decide, and counted as that alone. */
+/** A decision that came with an answer he has not read: one card, counted once. */
 const decisionUnread = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...decision(id, title, minAgo, ask, options), messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`, { text: `The ${title.toLowerCase()} can go on either wall; the choice is yours.`, minAgo: minAgo + 3 }),
 ] })
@@ -168,6 +167,13 @@ async function open(p: Page, project: string, first: string): Promise<void> {
 const options = (p: Page, id: string) => card(p, id).locator('[data-testid="org-answer-option"]')
 /** The label of the option an option key of a card stands for (its `data-value` is the option's id). */
 const labelOf = (among: ReadonlyArray<{ id: string; label: string }>, value: string | null) => among.find((o) => o.id === value)!.label
+/** One press of the count key: the card it goes to, another than the one the sweep was on. */
+async function pressKey(p: Page, k = key(p)): Promise<string> {
+  const was = await swept(p)
+  await k.click()
+  await expect.poll(async () => { const on = await swept(p); return on !== null && on !== was }, { timeout: 30_000 }).toBe(true)
+  return (await swept(p))!
+}
 const focused = (p: Page) => p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.testid ?? document.activeElement?.tagName.toLowerCase() ?? null)
 /** His choice on a decision, as the server has it: the option's own words on the thread. */
 const choseOn = async (request: APIRequestContext, task: string, id: string, label: string) => (await threadsOf(request, task)).find((t) => t.id === id)?.messages.some((x) => x.text === label) ?? false
@@ -180,14 +186,14 @@ test('beside a chat: Enter acknowledges the next card after an option was clicke
   const paneOptions = (id: string) => paneCard(id).locator('[data-testid="org-answer-option"]')
   const countKey = inPane('thread-sweep-key')
   await expect(paneCard(H.long)).toBeVisible({ timeout: 30_000 })
-  await expect(countKey).toHaveText('5 to acknowledge', { timeout: 30_000 })
-  await expect(inPane('thread-sweep')).toContainText('2 decisions open')
+  // Five results and two decisions.
+  await expect(countKey).toHaveText('7 need you', { timeout: 30_000 })
   // Enter acknowledges a short card, and the sweep moves on.
   const first = await sweepTo(p, H.short, countKey)
   await settle(p)
   await p.keyboard.press('Enter')
   await greyed(paneCard(first))
-  await expect(countKey).toHaveText('4 to acknowledge')
+  await expect(countKey).toHaveText('6 need you')
   // The long card: Space to its end, then Enter.
   await sweepTo(p, [H.long], countKey)
   await settle(p)
@@ -197,9 +203,13 @@ test('beside a chat: Enter acknowledges the next card after an option was clicke
   await settle(p)
   await p.keyboard.press('Enter')
   await greyed(paneCard(H.long))
-  await expect(countKey).toHaveText('3 to acknowledge')
-  // Round the three that are left with the count key, then a decision's frame focused by hand: no key of the sweep acts there.
-  for (let i = 0; i < 4; i++) { await countKey.click(); await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull() }
+  await expect(countKey).toHaveText('5 need you')
+  // Round the five that are left with the count key, read or decide alike.
+  const round = new Set<string>()
+  for (let i = 0; i < 5; i++) round.add(await pressKey(p, countKey))
+  expect(round, 'five presses, the five cards that are left').toEqual(new Set([...H.short.filter((id) => id !== first), ...H.need]))
+  // On a result, then a decision's frame focused by hand: no key of the sweep acts there.
+  await sweepTo(p, H.short, countKey)
   await paneCard(H.need[0]!).scrollIntoViewIfNeeded()
   await paneCard(H.need[0]!).focus()
   await p.keyboard.press('2')
@@ -212,61 +222,48 @@ test('beside a chat: Enter acknowledges the next card after an option was clicke
   await paneOptions(H.need[1]!).nth(1).click()
   await expect.poll(() => choseOn(request, host.task, H.need[1]!, second), { timeout: 30_000 }).toBe(true)
   await greyed(paneCard(H.need[1]!))
-  await expect(inPane('thread-sweep')).toContainText('1 decision open', { timeout: 30_000 })
-  // The count key, then Enter: the card the sweep landed on is acknowledged, as before the click.
-  for (const left of [2, 1]) {
-    await countKey.click()
-    await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
-    const on = (await swept(p))!
-    expect(H.short, `the sweep is on a counted card (${on})`).toContain(on)
+  await expect(countKey).toHaveText('4 need you', { timeout: 30_000 })
+  // The count key to a result, then Enter: the card the sweep landed on is acknowledged, as before the click.
+  for (const left of [3, 2]) {
+    const on = await sweepTo(p, H.short, countKey)
     await expect(paneCard(on).getByTestId('thread-sweep-keys').first()).toBeVisible()
     await settle(p)
     await p.keyboard.press('Enter')
     await greyed(paneCard(on))
-    await expect(countKey).toHaveText(`${left} to acknowledge`)
+    await expect(countKey).toHaveText(`${left} need you`)
   }
 })
 
-test('the decisions that are open have a key: it lands on each in turn, a number picks, and the sweep goes on to the next', async ({ page: p, request }) => {
+test('the count key goes through results and decisions in list order: a number picks on a decision, and the sweep goes on to the next', async ({ page: p, request }) => {
   await open(p, PROJECT2, B.keep)
   const acks: string[] = []
   p.on('request', (r) => { if (r.method() === 'PATCH' && /\/threads\/th-[0-9a-f]+$/.test(new URL(r.url()).pathname) && /"ack_|"close"/.test(r.postData() ?? '')) acks.push(r.url()) })
-  // One card to acknowledge, three decisions with nothing unseen: the count key, and beside it the decisions' own key.
-  await expect(key(p)).toHaveText('1 to acknowledge')
-  const open3 = decisionsKey(p)
-  await expect(open3).toHaveText('3 decisions open')
-  expect(await open3.evaluate((el) => el.tagName)).toBe('BUTTON')
+  // One card to acknowledge, three decisions with nothing unseen: one count of the four.
+  await expect(key(p)).toHaveText('4 need you')
+  expect(await key(p).evaluate((el) => el.tagName)).toBe('BUTTON')
   for (const id of B.need) await expect(options(p, id)).toHaveCount(3, { timeout: 90_000 })
-  // A press lands the sweep on the first of them: the ring, below the bar, the foot's line.
-  await open3.click()
-  await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
-  const first = (await swept(p))!
-  expect(B.need, `the decisions key landed on a decision (${first})`).toContain(first)
+  // Each press goes to the next card that needs him, in list order: as the cards are drawn top to bottom.
+  const round: string[] = []
+  for (let i = 0; i < 4; i++) round.push(await pressKey(p))
+  const drawn = await p.evaluate((ids) => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).map((el) => el.dataset.threadId!).filter((id) => ids.includes(id)), [B.keep, ...B.need])
+  expect(drawn, 'the four cards are drawn').toHaveLength(4)
+  expect(round).toEqual(drawn)
+  // The fifth is round at the first. The card says when its keys act: not yet as the sweep lands (the press and the read in one turn of the page), then armed.
+  expect(await key(p).evaluate((k: HTMLElement) => { k.click(); return document.activeElement?.getAttribute('data-sweep-keys') ?? null }), 'as the sweep lands').toBe('arming')
+  await expect.poll(() => keysSay(p), { timeout: 30_000 }).toBe('armed')
+  expect(await swept(p), 'the fifth press is round at the first').toBe(round[0])
+  // On to the first decision: the ring, below the bar, the foot's line.
+  const needs = round.filter((id) => B.need.includes(id))
+  const first = needs[0]!
+  await sweepTo(p, [first])
   await expect.poll(() => ringed(p), { timeout: 5_000 }).toEqual([first])
   await belowBar(p, first)
-  await expect(open3).not.toBeFocused()
+  await expect(key(p)).not.toBeFocused()
   // The card has no Acknowledge: its foot says which numbers choose, and its options carry them.
   await expect(card(p, first).getByTestId('thread-sweep-pick')).toBeVisible()
   await expect(card(p, first).getByTestId('thread-sweep-pick')).toHaveText('1 to 3 Choose')
   await expect(card(p, first).getByTestId('thread-sweep-keys')).toBeHidden()
   expect(await numbered(card(p, first))).toEqual([true, true, true])
-  // Each press goes to the next open decision in list order, and round to the first.
-  const round = [first]
-  for (let i = 0; i < 2; i++) {
-    const was = (await swept(p))!
-    await open3.click()
-    await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBe(was)
-    round.push((await swept(p))!)
-  }
-  // The card says when its keys act: not yet as the sweep lands (the press and the read in one turn of the page), then armed.
-  expect(await open3.evaluate((k: HTMLElement) => { k.click(); return document.activeElement?.getAttribute('data-sweep-keys') ?? null }), 'as the sweep lands').toBe('arming')
-  await expect.poll(() => keysSay(p), { timeout: 30_000 }).toBe('armed')
-  round.push((await swept(p))!)
-  expect(new Set(round.slice(0, 3)), 'three presses, three decisions').toEqual(new Set(B.need))
-  expect(round[3], 'the fourth press is round at the first').toBe(first)
-  // In list order: as the cards are drawn top to bottom.
-  const drawn = await p.evaluate((ids) => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).map((el) => el.dataset.threadId!).filter((id) => ids.includes(id)), B.need)
-  expect(round.slice(0, 3)).toEqual(drawn)
   // Enter has nothing to press on a card with no Acknowledge: nothing is written, the sweep stays.
   await settle(p)
   await p.keyboard.press('Enter')
@@ -281,72 +278,55 @@ test('the decisions that are open have a key: it lands on each in turn, a number
   await expect.poll(() => choseOn(request, lead2.task, first, second), { timeout: 30_000 }).toBe(true)
   await greyed(card(p, first))
   await expect(card(p, first).getByText(`Chose ${second}`).first()).toBeVisible({ timeout: 30_000 })
-  // The key's number falls by one, and the sweep is on the next open decision.
-  await expect(open3).toHaveText('2 decisions open', { timeout: 30_000 })
-  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(round[1])
-  await expect.poll(() => ringed(p), { timeout: 5_000 }).toEqual([round[1]])
-  await belowBar(p, round[1]!)
+  // The count falls by one, and the sweep is on the next card that needs him: the next decision.
+  await expect(key(p)).toHaveText('3 need you', { timeout: 30_000 })
+  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(needs[1])
+  await expect.poll(() => ringed(p), { timeout: 5_000 }).toEqual([needs[1]])
+  await belowBar(p, needs[1]!)
   // The same on the next: "1" picks its first option, and the sweep goes on to the last one.
-  const firstOption = labelOf(STAKES, await options(p, round[1]!).nth(0).getAttribute('data-value'))
+  const firstOption = labelOf(STAKES, await options(p, needs[1]!).nth(0).getAttribute('data-value'))
   await settle(p)
   await p.keyboard.press('1')
-  await expect.poll(() => choseOn(request, lead2.task, round[1]!, firstOption), { timeout: 30_000 }).toBe(true)
-  await expect(open3).toHaveText('1 decision open', { timeout: 30_000 })
-  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(round[2])
-  // Escape hands the focus to the key of the run he is on.
+  await expect.poll(() => choseOn(request, lead2.task, needs[1]!, firstOption), { timeout: 30_000 }).toBe(true)
+  await expect(key(p)).toHaveText('2 need you', { timeout: 30_000 })
+  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(needs[2])
+  // Escape hands the focus to the bar's key.
   await p.keyboard.press('Escape')
-  await expect(open3).toBeFocused()
+  await expect(key(p)).toBeFocused()
   expect(await swept(p)).toBeNull()
-  // The one result acknowledged: the words stand in the count key's place, the decisions' key before them.
+  // Round to the one result; acknowledged, the count is the last decision's and the sweep goes on to it.
   await key(p).click()
   await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(B.keep)
   await settle(p)
   await p.keyboard.press('Enter')
   await greyed(card(p, B.keep))
-  await expect(countLine(p)).toHaveText('1 decision openAll seen', { timeout: 30_000 })
-  await expect(said(p)).toHaveText('All seen')
-  await expect(key(p)).toHaveCount(0)
-  await expect(decisionsKey(p)).toHaveText('1 decision open')
-  // The key there lands on the last decision; its third option by "3"; with none open there is no such key.
-  await decisionsKey(p).click()
-  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(round[2])
-  const third = labelOf(STAKES, await options(p, round[2]!).nth(2).getAttribute('data-value'))
+  await expect(key(p)).toHaveText('1 needs you', { timeout: 30_000 })
+  await expect(said(p)).toHaveCount(0)
+  await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(needs[2])
+  // Its third option by "3": none needs him, and the words stand in the key's place.
+  const third = labelOf(STAKES, await options(p, needs[2]!).nth(2).getAttribute('data-value'))
   await settle(p)
   await p.keyboard.press('3')
-  await expect.poll(() => choseOn(request, lead2.task, round[2]!, third), { timeout: 30_000 }).toBe(true)
-  await greyed(card(p, round[2]!))
+  await expect.poll(() => choseOn(request, lead2.task, needs[2]!, third), { timeout: 30_000 }).toBe(true)
+  await greyed(card(p, needs[2]!))
   await expect(said(p)).toHaveText('All seen', { timeout: 30_000 })
-  await expect(decisionsKey(p)).toHaveText('0 decisions open')
-  await expect(decisionsKey(p)).toHaveAttribute('aria-disabled', 'true')
+  await expect(key(p)).toHaveCount(0)
 })
 
-test('at 1280 light and 390 dark: the decisions key and a decision under the sweep\'s focus fit and read', async ({ page: p }) => {
+test('at 1280 light and 390 dark: the count key and a decision under the sweep\'s focus fit and read', async ({ page: p }) => {
   for (const v of [{ width: 1280, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }] as const) {
     // The page opens wide (its sidebar leads to the node), then takes the size under test.
     await preparePage(p, { width: V.width, height: V.height, theme: v.theme }, ON)
     await openLead(p, PROJECT, A.need)
     await p.setViewportSize({ width: v.width, height: v.height })
     await framesDrawn(p, 10)
-    const open1 = decisionsKey(p)
-    await expect(open1).toHaveText('1 decision open')
+    // One result, one decision, two cards from before the switch.
+    await expect(key(p)).toHaveText('4 need you')
     const fits = async (l: Locator, what: string) => { const b = (await l.boundingBox())!; expect(b.x, `${what}: left edge`).toBeGreaterThanOrEqual(0); expect(b.x + b.width, `${what}: right edge`).toBeLessThanOrEqual(v.width) }
-    await fits(open1, 'the decisions key')
-    // Before the count key, on its line; in a row of the middle widths (a phone at 390: the keys stand
-    // beside the count there, thread-list-bar.css) on a line of its own above the count key.
-    const k = (await key(p).boundingBox())!
-    const o = (await open1.boundingBox())!
-    const inner = await open1.evaluate((el) => { const row = el.closest('[data-testid="thread-list-bar"]')!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
-    if (inner >= KEYS_BESIDE && inner < ONE_LINE) {
-      expect(k.y, `a row ${inner} px wide: the decisions key is a line of its own above the count key`).toBeGreaterThanOrEqual(o.y + o.height)
-      expect(o.x, 'at the line\'s left').toBeLessThan(k.x + k.width)
-    } else {
-      expect(k.x, 'the decisions key stands before the count key').toBeGreaterThanOrEqual(o.x + o.width)
-      expect(Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)), 'on the count key\'s line').toBeLessThan(6)
-    }
-    await railShot(p, OUT, `${v.theme}-${v.width}-decisions-key`)
+    await fits(key(p), 'the count key')
+    await railShot(p, OUT, `${v.theme}-${v.width}-count-key`)
     await expect(options(p, A.need)).toHaveCount(2, { timeout: 90_000 })
-    await open1.click()
-    await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(A.need)
+    await sweepTo(p, [A.need])
     await belowBar(p, A.need)
     const hint = card(p, A.need).getByTestId('thread-sweep-pick')
     await expect(hint).toBeVisible()
@@ -371,8 +351,8 @@ test('at 1280 light and 390 dark: the decisions key and a decision under the swe
   }
 })
 
-test('decisions that came with an unread answer are counted from the start, and their key leads the bar', async ({ page: p, request }) => {
-  // The server serves each thread's status (threads_conversation_status): the count of decisions reads it.
+test('decisions that came with an unread answer are in the count once, from the start', async ({ page: p, request }) => {
+  // The server serves each thread's status (threads_conversation_status): the count reads it.
   const release = await holdServerFlags(request, home, { threads_conversation_status: true })
   try {
     const served = async () => ((await (await request.get(`/api/v1/tasks/${lead3.task}/threads`)).json()) as { threads?: Array<{ id: string; status5?: { thread: string } }> }).threads ?? []
@@ -390,30 +370,26 @@ test('decisions that came with an unread answer are counted from the start, and 
       await p.mouse.wheel(0, -400)
       await expect.poll(() => bar(p).evaluate((row) => (row.closest('.org-rail-body') as HTMLElement).scrollTop), { timeout: 10_000 }).toBe(0)
       await framesDrawn(p, 6)
-      // Both numbers, each whole, with nothing acknowledged yet: a decision with an unread answer is a decision open only.
-      await expect(decisionsKey(p)).toHaveText('2 decisions open', { timeout: 30_000 })
-      await expect(key(p)).toHaveText('1 to acknowledge')
-      // They add up to the Threads tab's number: each card is in one of them.
+      // One number with nothing acknowledged yet, each card in it once: two decisions, each with an unread answer, and one result.
+      await expect(key(p)).toHaveText('3 need you', { timeout: 30_000 })
+      // It is the Threads tab's number.
       await expect(p.locator('.org-top-count').first()).toHaveText('3')
-      // The decisions key is the first thing the bar says: first in the row, and before the count key as he reads.
-      expect(await bar(p).evaluate((row) => row.querySelector('button')?.getAttribute('data-testid')), 'the first key of the row').toBe('thread-sweep-decisions')
-      const o = (await decisionsKey(p).boundingBox())!
+      // The count key is the first thing the bar says.
+      expect(await bar(p).evaluate((row) => row.querySelector('button')?.getAttribute('data-testid')), 'the first key of the row').toBe('thread-sweep-key')
       const k = (await key(p).boundingBox())!
-      expect(o.y + o.height <= k.y + 1 || (o.x + o.width <= k.x + 1 && Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)) < 6), `at ${v.width}: the decisions key is above or left of the count key`).toBe(true)
       // On screen for real: a press at its middle meets the key itself, nothing drawn over it.
-      expect(await decisionsKey(p).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), `at ${v.width}: the decisions key can be pressed`).toBe(true)
-      expect(o.x, 'inside the window').toBeGreaterThanOrEqual(0)
-      expect(o.x + o.width, 'inside the window').toBeLessThanOrEqual(v.width)
+      expect(await key(p).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), `at ${v.width}: the count key can be pressed`).toBe(true)
+      expect(k.x, 'inside the window').toBeGreaterThanOrEqual(0)
+      expect(k.x + k.width, 'inside the window').toBeLessThanOrEqual(v.width)
       heights[`${v.width}`] = Math.round((await bar(p).boundingBox())!.height)
       await railShot(p, OUT, `unread-decisions-${v.width}`)
       const b = (await bar(p).boundingBox())!
       await p.screenshot({ path: `${OUT}/unread-decisions-${v.width}-bar.png`, clip: { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: Math.min(b.width + 16, v.width), height: b.height + 16 } })
     }
     fs.writeFileSync(`${OUT}/unread-decisions-bar-heights.json`, JSON.stringify(heights))
-    // His press on the decisions key lands on a decision that still has an unread answer on it.
-    await decisionsKey(p).click()
-    await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
-    expect(C.need).toContain((await swept(p))!)
+    // His presses reach each of the three once.
+    const round = [await pressKey(p), await pressKey(p), await pressKey(p)]
+    expect(new Set(round), 'three presses, three cards').toEqual(new Set([C.keep, ...C.need]))
   } finally {
     await release(request)
   }

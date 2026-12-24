@@ -1,9 +1,8 @@
 /**
  * What the bar row of a Threads list says at its left while the sweep is on (experiment threads_sweep;
  * the row itself, its place at the top of the list's own scroller and the keys at its right are
- * ThreadListBar.tsx): first the decisions that are open, as a key of their own to the next card that
- * waits on his decision; then the count of the cards he has not seen as a key that goes to the next
- * of them, or, with none left, the words that say so; under it, while cards from before the switch are still
+ * ThreadListBar.tsx): the one count of the cards that need him, to read or to decide alike, as a key
+ * that goes to the next of them, or, with none left, the words that say so; under it, while cards from before the switch are still
  * unread, one quiet line that reads them all in one act, with one Undo. Every word of the count comes
  * from the shared rule (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the
  * sweep itself is useThreadSweep.ts. Off, nothing is drawn.
@@ -21,8 +20,8 @@
  *
  * A line he has seen never leaves by itself or by his press, nor changes its height: the row stands
  * above every card, so each px of it moves them all (2026-12-23, the user: the page is static, what he
- * pressed only greys). So the decisions key and the older cards' line stay for the visit, greyed at
- * none ("0 decisions open"), the line of an acknowledged batch is the older line with other words and its
+ * pressed only greys). So the older cards' line stays for the visit, greyed at
+ * none, the line of an acknowledged batch is the older line with other words and its
  * Undo in the key's place, and an Undo whose time is over stays, greyed. (A failure, and what an Undo
  * could not bring back as it was, are news: they lie over the top of the list and move nothing in it.)
  * Guard: tests/e2e/browser/thread-sweep-still.spec.ts.
@@ -36,7 +35,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
-import { ackBeforeLabel, decisionsWords, olderWords } from '../../../../src/core/org/thread-sweep';
+import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, ackOlderKey, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
@@ -67,7 +66,6 @@ function useOnceDrawn(on: boolean): boolean {
 
 function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const { words } = sweep;
-  const decisionsLine = useOnceDrawn(!!words.open);
   const olderLine = useOnceDrawn(sweep.older > 0);
   // What an Undo brought back, said until the list has it: the line never reads 0 in between.
   const [brought, setBrought] = useState(0);
@@ -117,21 +115,12 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   // Its Undo over and cards older again: the line is theirs, with a key to press (once he read why an Undo did not go).
   const doneLine = batch && !(batch.gone && sweep.older > 0 && !failure) ? batch : null;
   return (
-    <div ref={barRef} className={decisionsLine ? 'thread-sweep has-decisions' : 'thread-sweep'} data-testid="thread-sweep">
+    <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
-        {/* The decisions that are open: a key of their own and the first thing the row says, before
-            the count key or the words that stand in its place. Always this one place in the row, so
-            the key stays the same element (and keeps his focus) when the count key gives way to the
-            words or comes back. */}
-        {decisionsLine && <span className="thread-sweep-open" data-testid="thread-sweep-open"><DecisionsKey sweep={sweep} /></span>}
-        {/* The count and its note are one part of the line: in a row of the middle widths, under a
-            decisions key, they are the line under it, the row's whole width (thread-list-bar.css). */}
-        <span className="thread-sweep-count">
-          {words.key
-            ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
-            : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
-          <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
-        </span>
+        {words.key
+          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: '' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
+          : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
+        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
       </div>
       {doneLine ? (
         <p ref={doneRef} className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older-done" tabIndex={-1}>
@@ -164,11 +153,6 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       )}
     </div>
   );
-}
-
-/** "1 decision open", greyed at none (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision, whatever is unseen on it (useThreadSweep.ts nextDecision). */
-function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
-  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} aria-disabled={!sweep.words.open || undefined} onClick={sweep.nextDecision}><span className="thread-sweep-open-words">{sweep.words.open ?? decisionsWords(0)}</span></button>;
 }
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */

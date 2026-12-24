@@ -1,6 +1,6 @@
 /**
  * The Threads list's bar row (ThreadListBar.tsx) in a side bar a little wider than its default: its row
- * about 442 px, the count and a "2 decisions open" key at its left, List / Tree and Organize at its right.
+ * about 442 px, the count at its left, List / Tree and Organize at its right.
  * A 2026-12-20 walk on a copy of real data, 1256 x 775, found the row changing height as a key came into
  * it and went, and the cards in his view moving with it. The row now holds no key that comes and goes
  * ("Clear all" stays on the greyed cards, stay-label.tsx), and its height depends on its width and its
@@ -134,7 +134,8 @@ test('a side bar a little wider than its default: one line, and the row and the 
   const rail = await openLead(page, PROJECT, BIG)
   await expect(rail).toHaveAttribute('data-placement', 'side')
   const bar = page.locator(`${RAIL} [data-testid="thread-list-bar"]`)
-  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`), 'the row draws its decisions key').toBeVisible({ timeout: 30_000 })
+  // The big bed, six trays, two cards from before the switch, two decisions.
+  await expect(bar.getByTestId('thread-sweep-key'), 'the row draws its count').toHaveText('11 need you', { timeout: 30_000 })
   const keysLine = bar.getByTestId('thread-list-bar-keys')
   await expect(keysLine.getByTestId('org-threads-view-tree'), 'the row draws List / Tree').toBeVisible()
   const shape = await bar.evaluate((row) => { const cs = getComputedStyle(row); return { inner: Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), kept: row.hasAttribute('data-thread-list-bar'), h: Math.round(row.getBoundingClientRect().height) } })
@@ -146,7 +147,7 @@ test('a side bar a little wider than its default: one line, and the row and the 
   // 1. One line: a row this wide is at or above the keys' threshold, so the keys stand beside the count, sharing its line.
   expect(KEYS_BESIDE, 'the keys\' threshold is read from the style sheet').toBeGreaterThan(0)
   expect(shape.inner, `a row ${shape.inner} px wide inside is at least the keys' threshold (${KEYS_BESIDE} px)`).toBeGreaterThanOrEqual(KEYS_BESIDE)
-  const count = (await bar.locator('[data-testid="thread-sweep-key"], [data-testid="thread-sweep-said"]').first().boundingBox())!
+  const count = (await bar.getByTestId('thread-sweep-key').boundingBox())!
   const keys = (await keysLine.boundingBox())!
   const mid = count.y + count.height / 2
   expect(mid >= keys.y - 1 && mid <= keys.y + keys.height + 1, `the count (middle at ${mid}) stands beside the keys (${keys.y} to ${keys.y + keys.height}), on one line`).toBe(true)

@@ -141,11 +141,10 @@ export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean;
  * decision that came with an answer he has not read is a decision (2026-12-23, the user's screen read
  * "6 decisions open" and "24 to acknowledge" over 28 cards).
  *
- * needs: the cards that still need him: the three lists together, in drawn order, and nothing else, so
- * the bar's words add up to it. This is the one number of "still needs him" (2026-12-23: the tab read
- * 20, the filter 21 and the bar 15 on one screen): the Threads tab, the filter's chips and the heads
- * of the two groups for him read its length, and the bar's own words are its parts, each named
- * ("2 decisions open", "3 to acknowledge").
+ * needs: the cards that still need him: the three lists together, in drawn order, and nothing else.
+ * This is the one number of "still needs him" (2026-12-23: the tab read 20, the filter 21 and the bar 15
+ * on one screen): the bar at the list's top, the Threads tab, the filter's chips and the head of Needs you
+ * all read its length.
  * No surface counts such cards another way (tests/web/threads-one-number-guard.test.ts).
  */
 export interface SweepCount { recent: string[]; older: string[]; decisions: string[]; needs: string[] }
@@ -195,30 +194,16 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The head's words: the count key's (`key`), or what stands in its place (`said`), and the key of the decisions that are open (`open`). */
-export interface SweepWords { key: string | null; said: string | null; open: string | null }
-
-/** Between two parts of the head's words: the middle dot U+00B7 with spaces, as the rest of the Threads UI writes it. */
-export const SWEEP_WORDS_GAP = ' \u00b7 ';
-
-/** "1 decision open" / "2 decisions open": the decisions key's words. */
-export const decisionsWords = (n: number): string => plural(n, 'decision open', 'decisions open');
+/** The head's words: the count key's (`key`), or with none left what stands in its place (`said`). */
+export interface SweepWords { key: string | null; said: string | null }
 
 /**
- * The words of the head. `fresh`: how many of `recent` arrived after the count last stood at zero in
- * this visit (the page tracks it). Rules, exactly:
- *   recent > 0 and fresh === recent           -> key "1 new" / "3 new"
- *   recent > 0 otherwise                      -> key "3 to acknowledge"
- *   recent === 0 and older === 0              -> said "All seen"
- *   recent === 0 and older > 0                -> said "All recent seen · 18 older"
- *   decisions > 0                             -> open "1 decision open" / "2 decisions open"
- * `open` is a key of its own, to the next of those decisions, and the first thing the head says:
- * before the count key, or before `said` ("1 decision open", then "All recent seen · 18 older").
+ * The words of the head: ONE number (2026-12-24, the user: whether a card asks him to read or to decide
+ * does not matter, it needs him), of every card that still needs him (sweepCount `needs`), the ones from
+ * before the switch too. "16 need you" / "1 needs you"; "All seen" only when there is none.
  */
-export function sweepWords(c: { recent: number; older: number; decisions: number; fresh: number }): SweepWords {
-  const open = c.decisions > 0 ? decisionsWords(c.decisions) : null;
-  if (c.recent > 0) return { key: c.fresh === c.recent ? `${c.recent} new` : `${c.recent} to acknowledge`, said: null, open };
-  return { key: null, said: c.older > 0 ? `All recent seen${SWEEP_WORDS_GAP}${c.older} older` : 'All seen', open };
+export function sweepWords(needs: number): SweepWords {
+  return needs > 0 ? { key: `${needs} ${needs === 1 ? 'needs' : 'need'} you`, said: null } : { key: null, said: 'All seen' };
 }
 
 /** "18 older cards not marked" / "1 older card not marked". */

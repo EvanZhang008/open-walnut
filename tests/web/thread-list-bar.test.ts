@@ -26,7 +26,7 @@ const { BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-m
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 
 /** The sweep as its hook hands it to the bar: the count's key, nothing under it. */
-const sweepOf = (more: Record<string, unknown> = {}) => ({ on: true, node: 'task-garden', words: { key: '3 to acknowledge', said: null, open: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, nextDecision: () => {}, rootProps: {}, ...more })
+const sweepOf = (more: Record<string, unknown> = {}) => ({ on: true, node: 'task-garden', words: { key: '3 need you', said: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, rootProps: {}, ...more })
 
 let dom: ReturnType<typeof parseHTML>
 let host: HTMLElement
@@ -85,7 +85,7 @@ describe('the row is drawn when anything is in it', () => {
     expect(list.querySelectorAll('[data-testid="thread-list-bar"]').length).toBe(1)
     const row = q(list, 'thread-list-bar')!
     expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
-    expect(q(list, 'thread-sweep-key')!.textContent).toBe('3 to acknowledge')
+    expect(q(list, 'thread-sweep-key')!.textContent).toBe('3 need you')
     expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['first-key', 'second-key'])
   })
 

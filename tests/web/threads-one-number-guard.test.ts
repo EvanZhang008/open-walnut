@@ -137,7 +137,8 @@ describe('source guard: every place that shows the number reads the one count', 
   /** Each file of the Threads page that reads the number, and what it shows of it. */
   const READERS: Record<string, string> = {
     'thread-needs-him.ts': 'reads the sweep\'s count for every place below (needsHim), says the drawn list\'s number for the tab',
-    'thread-sweep-page-model.ts': 'the count of one drawn list (pageSweep): leaves a greyed card out',
+    'thread-sweep-page-model.ts': 'the count of one drawn list (pageSweep): leaves a greyed card out, and the next card of it',
+    'useThreadSweep.ts': 'the bar at the top: "16 need you", and the card its press goes to',
     'OrgThreads.tsx': 'the list: hands the cards of the number to the filter\'s chips and the group heads',
     'OrgThreadsByState.tsx': 'the heads of Needs you and For your information: their cards of the number',
     'ThreadGroupHead.tsx': 'draws a head\'s number',
@@ -156,8 +157,8 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(core).toMatch(/if \(!decides && !counted\) continue;\s*out\.needs\.push\(c\.t\.id\);\s*if \(decides\) out\.decisions\.push/)
     const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*(?:\.filter\(|live\()/.test(src(f)))
     expect(makers).toEqual(['thread-sweep-page-model.ts'])
-    // The one reader of the count's field: every other file asks thread-needs-him.ts.
-    expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f)))).toEqual(['thread-needs-him.ts'])
+    // The readers of the count's field are the sweep itself (the bar) and thread-needs-him.ts: every other file asks the latter.
+    expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f))).sort()).toEqual(['thread-needs-him.ts', 'thread-sweep-page-model.ts', 'useThreadSweep.ts'])
   })
 
   it('the tab, the header pill, the chips and the two heads read it; the bar\'s words are made of the same count', () => {

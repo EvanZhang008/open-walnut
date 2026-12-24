@@ -123,7 +123,7 @@ async function armedSaid(p: Page): Promise<void> {
 test('at 390 x 844 from the start: the card the count key lands on says its keys act, and Enter acknowledges it', async ({ page: p }) => {
   await openPhoneThreads(p)
   const countKey = p.locator(`${pane()} [data-testid="thread-sweep-key"]`)
-  await expect(countKey).toHaveText(`${CARDS} to acknowledge`, { timeout: 30_000 })
+  await expect(countKey).toHaveText(`${CARDS} need you`, { timeout: 30_000 })
   await countKey.click()
   await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
   const on = (await swept(p))!
@@ -137,13 +137,13 @@ test('at 390 x 844 from the start: the card the count key lands on says its keys
   await armedSaid(p)
   await p.keyboard.press('Enter')
   await greyed(p.locator(cardSel(on, pane())))
-  await expect(countKey).toHaveText(`${CARDS - 1} to acknowledge`, { timeout: 30_000 })
+  await expect(countKey).toHaveText(`${CARDS - 1} need you`, { timeout: 30_000 })
 })
 
 test('a card scrolled out of the view takes no key: it says so, a press brings it back and acts on nothing, and back in view it takes Enter', async ({ page: p, request }) => {
   await openPhoneThreads(p)
   const countKey = p.locator(`${pane()} [data-testid="thread-sweep-key"]`)
-  await expect(countKey).toHaveText(/^\d+ to acknowledge$/, { timeout: 30_000 })
+  await expect(countKey).toHaveText(/^\d+ need you$/, { timeout: 30_000 })
   // A short card, wholly in the view: the long one above the rows is the next test's.
   const on = await sweepTo(p, IDS, countKey)
   const c = p.locator(cardSel(on, pane()))

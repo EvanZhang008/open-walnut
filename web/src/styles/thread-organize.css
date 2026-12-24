@@ -23,13 +23,11 @@
                               the side rail at its default width (about 348 inside) keeps the word;
      the icon and the arrow:  138 / 148 + 8 + 94 + 6 + 48 = 294 / 304, the keys' threshold: a
                               phone 359 px wide (327 inside) is one line.
-   From the one line's threshold (428) the decisions key may stand in the line too: with it, the
-   arrow and the word hold 434 / 449, so up to 450 the arrow gives way again (431 without it: the
-   side pane of 442 px, 434 inside, keeps the word), whether a decision is open or not: the key's
+   The key's
    look follows the width alone. A count of three digits is 6 px wider: the keys' column gives way
    by that much (thread-list-bar.css), nothing wraps. */
-@container thread-list-bar ((min-width: 336px) and (max-width: 355.98px)) or ((min-width: 428px) and (max-width: 449.98px)) {
-  .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
+@container thread-list-bar (min-width: 336px) and (max-width: 355.98px) {
+  .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
 }
 @container thread-list-bar (max-width: 335.98px) {
   .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }

@@ -7,7 +7,7 @@
  * `needs`: each card that waits on his decision or holds words he has not acknowledged, once). A
  * card greyed after his press is not among them (thread-sweep-page-model.ts pageSweep). Its readers:
  *
- *   the bar          its own words are the parts of the number, each named (ThreadSweepBar.tsx)
+ *   the bar          the number, in words: "16 need you" (ThreadSweepBar.tsx)
  *   the filter chips each chip counts the cards of the number that came from it; All is the number
  *   the group head   Needs you counts its cards of the number
  *   the Threads tab  the number, and so the node header's "N threads" beside it

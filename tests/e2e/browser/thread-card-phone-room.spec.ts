@@ -11,7 +11,7 @@
  *  - the foot (the reply field, then the card's keys) keeps no room it does not use.
  *
  * Read at 359 x 780 and 390 x 844 with one open decision card at the top of the list, the list's
- * bar row with a decisions key, the count key and the older cards' box: how many px of the card's
+ * bar row with the count key and the older cards' box: how many px of the card's
  * messages (from the rule under its head to the top of its pinned foot) are in sight. A floor on
  * that number at each size fails when a later change takes the room back. Made-up garden threads.
  * CARD_ROOM_SHOTS=<dir> is where the pictures go, named by CARD_ROOM_PHASE (before / after).

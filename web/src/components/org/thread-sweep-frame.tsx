@@ -16,7 +16,7 @@ import { viewOf } from '@/utils/clip-ancestors';
 import { CARD_HEAD, THREAD_ITEM } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
-import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
+import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState } from './thread-sweep-page-model';
 import '@/styles/thread-sweep.css';
 
 /** On the frame of a card the sweep can focus. */
@@ -33,13 +33,13 @@ export const SWEEP_AT = 'data-sweep-at';
 export const SWEEP_KEYS = 'data-sweep-keys';
 /** On the list's root while the sweep is on. */
 export const SWEEP_LIST = 'data-sweep-list';
-/** On a key of the bar that starts or goes on with a run: its run ("3 to acknowledge": count; "1 decision open": decisions). Escape on a focused frame hands the focus to its run's key. */
+/** On the bar's key ("16 need you"), which starts the sweep or goes on with it. Escape on a focused frame hands the focus to it. */
 export const SWEEP_RUN_KEY = 'data-sweep-run-key';
 /** On the older line's "Acknowledge all before <day>" key. */
 export const SWEEP_OLDER_KEY = 'data-sweep-older-key';
 
-/** The key of `run` in the bar row of the list `root` (thread-list-bar-model.ts listRowOf: kept at the top or, in a short pane, scrolled away with the cards), when it draws one. */
-export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement | null => listRowOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_RUN_KEY}="${run}"]`) ?? null;
+/** That key in the bar row of the list `root` (thread-list-bar-model.ts listRowOf: kept at the top or, in a short pane, scrolled away with the cards), when it draws one. */
+export const sweepRunKeyOf = (root: Element): HTMLButtonElement | null => listRowOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_RUN_KEY}]`) ?? null;
 
 /**
  * What takes the focus when a line of the bar `bar` leaves with the key he pressed in it
@@ -49,7 +49,7 @@ export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement |
  */
 export function lineLeftTarget(bar: Element, wait: boolean): HTMLElement | null {
   const older = bar.querySelector<HTMLElement>(`button[${SWEEP_OLDER_KEY}]:not([aria-disabled='true'])`);
-  const count = bar.querySelector<HTMLElement>(`button[${SWEEP_RUN_KEY}="count"]`);
+  const count = bar.querySelector<HTMLElement>(`button[${SWEEP_RUN_KEY}]`);
   const to = lineLeftFocus({ older: !!older, count: !!count }, wait);
   if (to === 'older') return older;
   if (to === 'count') return count;

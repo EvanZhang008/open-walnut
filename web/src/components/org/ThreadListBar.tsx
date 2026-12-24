@@ -14,9 +14,7 @@
  *
  * The row's height depends only on its width and on which lines it has, never on the words in a line:
  * under a count the keys stand at the right of the count's line from the keys' threshold up (a phone
- * 359 px wide) and on a line of their own under it in a narrower one; the decisions key, while a
- * decision is open, is the first thing the row says: a line of its own above the count up to the one
- * line's threshold and at the head of the count's line from there (a row of 442 px is one line), all by the row's width alone
+ * 359 px wide) and on a line of their own under it in a narrower one, by the row's width alone
  * (thread-list-bar.css, container queries). Where the count's line has no room for all it says, the
  * count key's arrow gives way first, then the word of Organize to its icon (thread-organize.css):
  * that changes a key, never a line.

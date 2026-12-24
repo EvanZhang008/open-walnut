@@ -600,16 +600,17 @@ test('Clear all far below a decision he just answered in words: what he reads st
   await expect(next).toBeInViewport()
 })
 
-test('the decisions key goes to a decision, its number key chooses; words he began keep their place through the List', async ({ page }) => {
+test('the count key goes to a decision, its number key chooses; words he began keep their place through the List', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
   const fence = items(page).and(page.locator(`[data-thread-id="${FENCE_THREAD}"]`)).first()
+  // Past the cards that are newer than it, one a press.
   await expect(async () => {
-    await at(page, 'thread-sweep-decisions').click()
-    await expect(fence).toBeFocused({ timeout: 1_500 })
-  }).toPass({ timeout: 30_000 })
+    await at(page, 'thread-sweep-key').click()
+    await expect(fence).toBeFocused({ timeout: 400 })
+  }).toPass({ timeout: 90_000, intervals: [50] })
   await expect(fence).toHaveAttribute('data-sweep-keys', 'armed')
   await expect(fence.getByTestId('thread-sweep-pick')).toBeVisible()
   await shot(page, at(page, 'org-threads').first(), 'number-keys')
@@ -737,7 +738,7 @@ test('a title pressed and Time again at once: back at his place', async ({ page 
   expect(Math.abs((await bed.boundingBox())!.y - stood)).toBeLessThan(2)
 })
 
-test('the bar row: no key covers the count, at every width, with a decision open or none', async ({ page }) => {
+test('the bar row: no key covers the count, at every width', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -746,17 +747,13 @@ test('the bar row: no key covers the count, at every width, with a decision open
   await expect(row).toBeVisible()
   // A key's box reaches past its drawing to take a finger, so two that stand apart may share up to 4 px.
   const over = () => row.evaluate((el) => {
-    const boxes = [...el.querySelectorAll<HTMLElement>('.thread-sweep-count > .btn, [data-testid="thread-sweep-decisions"], .wn-seg, .org-organize-key')].filter((b) => b.getClientRects().length).map((b) => ({ n: b.dataset.testid ?? b.className, r: b.getBoundingClientRect() }))
+    const boxes = [...el.querySelectorAll<HTMLElement>('.thread-sweep-top > .btn, .wn-seg, .org-organize-key')].filter((b) => b.getClientRects().length).map((b) => ({ n: b.dataset.testid ?? b.className, r: b.getBoundingClientRect() }))
     return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 4 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 0.5).map((b) => `${a.n} / ${b.n} ${[a.r, b.r].map((r) => [r.left, r.right, r.top, r.bottom].map(Math.round).join(' ')).join(' / ')}`))
   })
-  for (const none of [false, true]) {
-    // None open: the row as it is drawn then (ThreadSweepBar.tsx).
-    if (none) await row.evaluate((el) => { el.querySelector('[data-testid="thread-sweep-decisions"]')?.remove(); el.querySelector('.has-decisions')?.classList.remove('has-decisions') })
-    for (const width of [332, 356, 372, 388, 400, 428, 460, 500, 540, 700]) {
-      await row.evaluate((el, w) => { el.style.width = `${w}px`; el.style.maxWidth = 'none' }, width)
-      await framesDrawn(page, 2)
-      expect(await over(), `${width} px, ${none ? 'no decision' : 'a decision'}`).toEqual([])
-      if (none && width === 356) await shot(page, at(page, 'org-threads').first(), 'phone-no-decision')
-    }
+  for (const width of [332, 356, 372, 388, 400, 428, 460, 500, 540, 700]) {
+    await row.evaluate((el, w) => { el.style.width = `${w}px`; el.style.maxWidth = 'none' }, width)
+    await framesDrawn(page, 2)
+    expect(await over(), `${width} px`).toEqual([])
+    if (width === 356) await shot(page, at(page, 'org-threads').first(), 'phone-bar')
   }
 })

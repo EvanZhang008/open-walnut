@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch'
-import { SWEEP_ID, SWEEP_WORDS_GAP, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
+import { SWEEP_ID, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
 
 /** threads_holding_ack came on long before every word below. */
 const HOLDING_SINCE = '2026-11-01T00:00:00.000Z'
@@ -150,7 +150,7 @@ describe('sweepCount', () => {
     expect(out).toMatchObject({ recent: [unseen.id], older: [], decisions: [d1.id, d2.id] })
   })
 
-  it('the cards that still need him are the cards of the three lists, each in one of them, in drawn order: the one number is their sum', () => {
+  it('the cards that still need him are the cards of the three lists, each in one of them, in drawn order: the head\'s one number is their sum', () => {
     const groups: Array<SweepCard['group']> = ['needs', 'read', 'working', 'waiting', 'known', 'done']
     const bodies = [decision, newAnswer, oldAnswer, readAnswer]
     const cards: SweepCard[] = []
@@ -163,7 +163,8 @@ describe('sweepCount', () => {
     // A thread served as seen or finished (done), at work (wip) or handed on or snoozed (wait) counts only by what the bar itself counts on it.
     for (const c of cards) if (['done', 'wip', 'wait'].includes(c.t.status5?.thread ?? '') && !parts.has(c.t.id)) expect(out.needs).not.toContain(c.t.id)
     expect(new Set(out.needs).size).toBe(out.needs.length)
-    // The bar's words add up to it.
+    // The bar says that number, and "All seen" only when it is none.
+    expect(sweepWords(out.needs.length)).toEqual({ key: `${out.needs.length} need you`, said: null })
     expect(out.needs.length).toBe(out.decisions.length + out.recent.length + out.older.length)
     // Nothing he cannot see, and nothing closed.
     for (const c of cards) if (!c.shown || c.t.closed) expect(out.needs).not.toContain(c.t.id)
@@ -178,26 +179,17 @@ describe('sweepCount', () => {
 })
 
 describe('sweepWords', () => {
-  const words = (recent: number, older: number, decisions: number, fresh: number) => sweepWords({ recent, older, decisions, fresh })
-  it('every recent card arrived since the count stood at zero: "n new"', () => {
-    expect(words(1, 0, 0, 1)).toEqual({ key: '1 new', said: null, open: null })
-    expect(words(3, 5, 0, 3)).toEqual({ key: '3 new', said: null, open: null })
+  it('one number, to read or to decide alike; "All seen" only when none is left', () => {
+    expect(sweepWords(16)).toEqual({ key: '16 need you', said: null })
+    expect(sweepWords(1)).toEqual({ key: '1 needs you', said: null })
+    expect(sweepWords(0)).toEqual({ key: null, said: 'All seen' })
   })
-  it('else "n to acknowledge", one or many', () => {
-    expect(words(1, 0, 0, 0)).toEqual({ key: '1 to acknowledge', said: null, open: null })
-    expect(words(3, 0, 0, 1)).toEqual({ key: '3 to acknowledge', said: null, open: null })
-  })
-  it('nothing recent: "All seen", or what is left from before', () => {
-    expect(words(0, 0, 0, 0)).toEqual({ key: null, said: 'All seen', open: null })
-    expect(words(0, 18, 0, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: null })
-    expect(words(0, 1, 0, 0)).toEqual({ key: null, said: 'All recent seen · 1 older', open: null })
-  })
-  it('open decisions are words of their own, a key before the count key or before what stands in its place', () => {
-    expect(words(0, 0, 1, 0)).toEqual({ key: null, said: 'All seen', open: '1 decision open' })
-    expect(words(0, 18, 2, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: '2 decisions open' })
-    expect(words(3, 0, 1, 0)).toEqual({ key: '3 to acknowledge', said: null, open: '1 decision open' })
-    expect(words(2, 0, 2, 2)).toEqual({ key: '2 new', said: null, open: '2 decisions open' })
-    expect(SWEEP_WORDS_GAP).toBe(' \u00b7 ')
+  it('a card with a decision open and an answer not read beside it never reads "All seen" (2026-12-24: it said "1 decision open, All seen")', () => {
+    const d = decision()
+    const both = { ...d, status5: { thread: 'decide' }, messages: [...d.messages, ask('tm-00000000a040', NEW_Q, 'How much gas is left?', part('Half a bottle.', NEW_A))] } as SweepThread
+    for (const since of [SINCE, undefined]) expect(sweepWords(sweepCount([card(both, 'needs')], since, NOW).needs.length)).toEqual({ key: '1 needs you', said: null })
+    // An answer from before the switch counts too, the only thing left on the page.
+    expect(sweepWords(sweepCount([card(oldAnswer(), 'needs')], SINCE, NOW).needs.length)).toEqual({ key: '1 needs you', said: null })
   })
   it('the older line and its key', () => {
     expect(olderWords(18)).toBe('18 older cards not marked')

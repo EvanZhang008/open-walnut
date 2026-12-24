@@ -8,7 +8,7 @@
  *
  *  1. a decision card with two replies, read to its end with Space: one Enter reads both, the decision
  *     stays open, and the sweep goes on to the next card;
- *  2. the same card again, nothing on it left to read (the decisions key brings it): Enter says there
+ *  2. the same card again, nothing on it left to read (the count key brings it: it still waits on his decision): Enter says there
  *     is nothing to acknowledge, and presses nothing.
  */
 import fs from 'node:fs'
@@ -18,7 +18,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
-import { ago as at, asked as m, card, cardBase, decisionsKey, holdSweepMoment, rail, readToEnd, settle, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
+import { ago as at, asked as m, card, cardBase, holdSweepMoment, rail, readToEnd, settle, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
 import { NOTHING_TO_ACK } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -101,12 +101,7 @@ test('a decision card with two replies, read to its end: one Enter reads both, t
 })
 
 test('the same card with nothing left to read: Enter says so and presses nothing', async ({ request }) => {
-  await expect(decisionsKey(page)).toBeVisible({ timeout: 30_000 })
-  for (let n = 0; n < 6 && (await swept(page)) !== EDGE; n++) {
-    await decisionsKey(page).click()
-    await expect.poll(() => swept(page), { timeout: 15_000 }).not.toBeNull()
-  }
-  expect(await swept(page)).toBe(EDGE)
+  await sweepTo(page, [EDGE])
   await settle(page)
   // What a press would write: the replies' reads and the card's state.
   const reads = async () => { const t = await readOf(request); return JSON.stringify({ state: t.state, closed: t.closed ?? null, read: t.messages.map((x) => x.readAt ?? null) }) }

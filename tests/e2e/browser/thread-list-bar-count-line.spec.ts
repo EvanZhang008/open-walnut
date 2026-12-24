@@ -3,19 +3,17 @@
  * thread-sweep.css) uses the room it has, and the confirm of the older cards' key takes a finger.
  * A look at a phone 390 px wide (2026-12-23) found two things, each held here as its class:
  *
- *  - with a decision open the row is two lines at these widths, the decisions key beside the keys
- *    and the count under it. The count's line read "All recent seen · 7 o…", cut after 145 px with
- *    more than half of the line empty: it was kept to the column beside the keys although nothing
- *    stands beside it on its own line. The rule: words of the count's line (the words in the count
- *    key's place, the note) are never cut while their line has room for them, where the room is what
- *    lies between the words' left edge and the first thing that stands on their line (the keys, when
- *    they are on it; else the row's edge). Read at row widths 320, 327 (a phone at 359), 358 (a phone
- *    at 390) and 420, with a decisions key and without one, with the count key and a note and with
- *    the words in the key's place (the page's own, and the widest the line can hold);
+ *  - the words in the count key's place were cut after 145 px with more than half of their line empty:
+ *    they were kept to the column beside the keys although nothing stood beside them on their own line.
+ *    The rule: words of the count's line (the words in the count key's place, the note) are never cut
+ *    while their line has room for them, where the room is what lies between the words' left edge and
+ *    the first thing that stands on their line (the keys, when they are on it; else the row's edge).
+ *    Read at row widths 320, 327 (a phone at 359), 358 (a phone at 390) and 420, with the count key and
+ *    a note and with "All seen" in the key's place;
  *  - the confirm of "Acknowledge all before <day>" (one scope: Cancel and the act) drew its two keys
  *    28 px tall on a phone: each is at least 44 px tall there, and as before on a desktop. The
  *    desktop test also logs where every part of the row stands at 1440 px, for a read of two builds
- *    side by side (the Org page's list is a row of the middle widths there).
+ *    side by side.
  *
  * Made-up garden threads. BAR_COUNT_SHOTS=<dir> is where the pictures go. Every check of a test is
  * read and logged before it fails, so a build without the rule can be read whole.
@@ -27,7 +25,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
-import { KEYS_BESIDE, ONE_LINE, acknowledge } from './thread-clear-all-top-helpers'
+import { acknowledge } from './thread-clear-all-top-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -42,13 +40,11 @@ const DESK = { width: 1256, height: 775 }
 const WIDTHS = [320, 327, 358, 420]
 const PICTURED: Record<number, string> = { 327: '359', 358: '390' }
 const NOTE = 'Read to the end first'
-/** The widest words the count's line holds in the count key's place (a font wider than this host's draws the page's own this wide). */
-const SAID_WIDEST = 'All recent seen \u00b7 999 older'
 
-/** One list per test: a result he has not read, two cards unread from before the sweep, and (but for `plain`) a decision that is open. */
-const LISTS = { decision: { n: 1, need: true }, plain: { n: 2, need: false }, confirm: { n: 3, need: false }, wide: { n: 4, need: true } } as const
+/** One list per test: a result he has not read and two cards unread from before the sweep. */
+const LISTS = { plain: 1, confirm: 2, wide: 3 } as const
 type ListName = keyof typeof LISTS
-const ids = (n: number) => ({ plain: `th-00000000cb${n}1`, need: `th-00000000cb${n}f`, old: [`th-00000000cb${n}8`, `th-00000000cb${n}9`] })
+const ids = (n: number) => ({ plain: `th-00000000cb${n}1`, old: [`th-00000000cb${n}8`, `th-00000000cb${n}9`] })
 const project = (name: ListName) => `Garden count line ${name} ${STAMP}`
 
 const made: string[] = []
@@ -68,11 +64,10 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(`${home}/org/threads`, { recursive: true })
   fs.mkdirSync(SHOTS, { recursive: true })
   for (const name of Object.keys(LISTS) as ListName[]) {
-    const id = ids(LISTS[name].n)
+    const id = ids(LISTS[name])
     const threads = [
       { ...cardBase(STAMP, id.plain, 'Seed tray', 'answered', 10), messages: [m(`tm-${id.plain.slice(3)}`, 13, 'Is the tray sown?', { text: 'Yes: the seed tray is sown, labelled and under glass on the south bench.', minAgo: 10 })] },
       ...id.old.map((old, k) => cardBefore(STAMP, old, `Old path ${k + 1}`)),
-      ...(LISTS[name].need ? [{ ...cardBase(STAMP, id.need, 'Bed plan', 'needs', 40), reply: 'Bed plan: which crop goes in?', replyAt: new Date(Date.now() - 42 * 60_000).toISOString(), options: [{ id: 'o-rocket', label: 'Rocket, sown now', recommended: true }, { id: 'o-lettuce', label: 'Lettuce under glass' }], messages: [m(`tm-${id.need.slice(3)}`, 46, 'Plan the bed.')] }] : []),
     ]
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden rows ${project(name)}`, project: project(name), source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project(name) })).task.id
@@ -98,7 +93,7 @@ interface Words { words: string; need: number; has: number; room: number; cut: b
  * what they have, and the room of their line, from their left edge to the keys when the keys stand
  * on their line, else to the row's edge inside its padding.
  */
-const lineAt = (page: Page, note = '', said = '') => page.evaluate(([rail, note, said]) => {
+const lineAt = (page: Page, note = '') => page.evaluate(([rail, note]) => {
   const row = document.querySelector<HTMLElement>(`${rail} [data-testid="thread-list-bar"]`)!
   const cs = getComputedStyle(row)
   const box = row.getBoundingClientRect()
@@ -109,10 +104,6 @@ const lineAt = (page: Page, note = '', said = '') => page.evaluate(([rail, note,
   const noteWas = noteEl?.textContent ?? ''
   const noted = document.createTextNode(note)
   if (note) noteEl?.append(noted)
-  // The words in the count key's place, rewritten in place for this read (the row is laid out by its style sheet alone) and put back.
-  const saidText = said ? Array.from(row.querySelector('[data-testid="thread-sweep-said"]')?.childNodes ?? []).find((n): n is Text => n.nodeType === Node.TEXT_NODE && !!n.data.trim()) : undefined
-  const saidWas = saidText?.data ?? ''
-  if (saidText) saidText.data = said
   const part = (id: string) => {
     const el = row.querySelector<HTMLElement>(`[data-testid="${id}"]`)
     if (!el || !(el.textContent ?? '').trim()) return null
@@ -125,15 +116,13 @@ const lineAt = (page: Page, note = '', said = '') => page.evaluate(([rail, note,
   const out = {
     inner: r1(box.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), height: r1(box.height), noteWas,
     phone: !!row.closest('.app-shell-navigation, .is-phone-layer') && window.innerWidth <= 768,
-    decision: !!row.querySelector('[data-testid="thread-sweep-decisions"]'),
     said: part('thread-sweep-said'), note: part('thread-sweep-note'),
     // Where each part of the row stands in it (left, top, width, height), for a read of two builds side by side.
-    boxes: { decisions: at('[data-testid="thread-sweep-decisions"]'), count: at('[data-testid="thread-sweep-key"]'), said: at('[data-testid="thread-sweep-said"]'), keys: at('.thread-list-bar-keys'), older: at('[data-testid="thread-sweep-older"]') },
+    boxes: { count: at('[data-testid="thread-sweep-key"]'), said: at('[data-testid="thread-sweep-said"]'), keys: at('.thread-list-bar-keys'), older: at('[data-testid="thread-sweep-older"]') },
   }
   noted.remove()
-  if (saidText) saidText.data = saidWas
   return out
-}, [RAIL, note, said] as const)
+}, [RAIL, note] as const)
 
 /** The list as wide as makes its row `px` wide inside (the row's own layout reads only that width). */
 async function rowWide(page: Page, px: number): Promise<void> {
@@ -165,53 +154,39 @@ async function shot(page: Page, name: string, under = 110): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x, y, width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(r.height + under, vp.height - y) } })
 }
 
-/** The rule: words are not cut while their line has room for them; in the row of two lines the count's line is the row's whole width. */
-function usesItsRoom(what: string, at: Awaited<ReturnType<typeof lineAt>>, w: Words | null, whole: boolean): void {
+/** The rule: words are not cut while their line has room for them. */
+function usesItsRoom(what: string, at: Awaited<ReturnType<typeof lineAt>>, w: Words | null): void {
   expect(w, `${what}: the words are drawn`).not.toBeNull()
   if (!w) return
   console.log(`[thread-list-bar-count-line] ${what}: row ${at.inner} px, ${at.height} px tall, "${w.words}" needs ${w.need} px, has ${w.has}, its line has room for ${w.room}, cut ${w.cut}, beside the keys ${w.besideKeys}`)
-  const stacked = at.decision && at.inner >= KEYS_BESIDE && at.inner < ONE_LINE
-  if (stacked) {
-    check(w.besideKeys, `${what}: under a decisions key the count's line is a line of its own, the keys are not on it`).toBe(false)
-    if (whole) {
-      check(w.room, `${what}: the count's line has the row's whole width (px)`).toBeGreaterThanOrEqual(at.inner - 1)
-      check(w.need, `${what}: the fixture's words fit the row's whole width, so the check below reads them`).toBeLessThanOrEqual(w.room)
-    }
-  }
   if (w.need <= w.room + 0.5) check(w.cut, `${what}: "${w.words}" needs ${w.need} px and its line has room for ${w.room}: it is cut`).toBe(false)
 }
 
-for (const name of ['decision', 'plain'] as const) {
-  test(`the count's line is not cut while it has room: ${name === 'decision' ? 'a decision open' : 'no decision open'}`, async ({ page }) => {
-    const id = ids(LISTS[name].n)
-    await preparePage(page, { ...DESK, theme: 'light' }, ON)
-    await openLead(page, project(name), id.plain)
-    await expect(page.locator(`${RAIL} [data-testid="thread-sweep-older"]`)).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`)).toHaveCount(name === 'decision' ? 1 : 0)
-    // The count key, and a note after it.
-    for (const px of WIDTHS) {
-      await rowWide(page, px)
-      const at = await lineAt(page, NOTE)
-      check(at.noteWas, 'the page\'s own note is empty while this read writes its own').toBe('')
-      check(at.decision, 'the decisions key is in the row').toBe(name === 'decision')
-      usesItsRoom(`${name}, ${px} px, the note after the count key`, at, at.note, false)
-    }
-    // His Acknowledge of the one result: nothing recent is unseen, and the words take the count key's place.
-    await rowWide(page, 358)
-    await acknowledge(page, id.plain)
-    await expect(page.locator(`${RAIL} [data-testid="thread-sweep-said"]`)).toHaveText(/^All recent seen · \d+ older$/, { timeout: 30_000 })
-    for (const px of WIDTHS) {
-      await rowWide(page, px)
-      const at = await lineAt(page)
-      usesItsRoom(`${name}, ${px} px, the words in the count key's place`, at, at.said, true)
-      const widest = await lineAt(page, '', SAID_WIDEST)
-      check(widest.said?.words, 'the read wrote its own words in the count key\'s place').toBe(SAID_WIDEST)
-      usesItsRoom(`${name}, ${px} px, the widest words in the count key's place`, widest, widest.said, true)
-      if (PICTURED[px]) await shot(page, `${PICTURED[px]}-${name === 'decision' ? 'decisions-open' : 'no-decision'}-all-recent-seen`)
-    }
-    expect(test.info().errors, 'see the soft failures above').toEqual([])
-  })
-}
+test('the count\'s line is not cut while it has room', async ({ page }) => {
+  const id = ids(LISTS.plain)
+  await preparePage(page, { ...DESK, theme: 'light' }, ON)
+  await openLead(page, project('plain'), id.plain)
+  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-older"]`)).toBeVisible({ timeout: 30_000 })
+  // The count key, and a note after it.
+  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-key"]`)).toHaveText('3 need you')
+  for (const px of WIDTHS) {
+    await rowWide(page, px)
+    const at = await lineAt(page, NOTE)
+    check(at.noteWas, 'the page\'s own note is empty while this read writes its own').toBe('')
+    usesItsRoom(`${px} px, the note after the count key`, at, at.note)
+  }
+  // His Acknowledge of all three: none needs him, and the words take the count key's place.
+  await rowWide(page, 358)
+  for (const one of [id.plain, ...id.old]) await acknowledge(page, one)
+  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-said"]`)).toHaveText('All seen', { timeout: 30_000 })
+  for (const px of WIDTHS) {
+    await rowWide(page, px)
+    const at = await lineAt(page)
+    usesItsRoom(`${px} px, the words in the count key's place`, at, at.said)
+    if (PICTURED[px]) await shot(page, `${PICTURED[px]}-all-seen`)
+  }
+  expect(test.info().errors, 'see the soft failures above').toEqual([])
+})
 
 /** The confirm of the older cards' key, opened: the server's numbers say this view's older cards are all there are. */
 async function openConfirm(page: Page) {
@@ -230,7 +205,7 @@ async function openConfirm(page: Page) {
 }
 
 test('the confirm of the older cards\' key: its two keys are a finger tall on a phone', async ({ page }) => {
-  const id = ids(LISTS.confirm.n)
+  const id = ids(LISTS.confirm)
   await preparePage(page, { ...DESK, theme: 'light' }, ON)
   await openLead(page, project('confirm'), id.plain)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-older"]`)).toBeVisible({ timeout: 30_000 })
@@ -259,17 +234,16 @@ test('the confirm of the older cards\' key: its two keys are a finger tall on a 
 })
 
 test('a desktop 1440 px wide: the count\'s line uses its room, and the confirm\'s keys keep their size', async ({ page }) => {
-  const id = ids(LISTS.wide.n)
+  const id = ids(LISTS.wide)
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, ON)
   await openLead(page, project('wide'), id.plain)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-older"]`)).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-decisions"]`)).toHaveCount(1)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   const at = await lineAt(page, NOTE)
   // The same numbers from a build before the change and after it: nothing of the row moved.
   console.log(`[thread-list-bar-count-line] 1440: row ${at.inner} px, ${at.height} px tall, parts ${JSON.stringify(at.boxes)}, the note ${JSON.stringify(at.note)}`)
   expect(at.phone).toBe(false)
-  usesItsRoom('1440, the note after the count key', at, at.note, false)
+  usesItsRoom('1440, the note after the count key', at, at.note)
   await shot(page, '1440-bar')
   const c = await openConfirm(page)
   console.log(`[thread-list-bar-count-line] the confirm at 1440 px: Cancel ${JSON.stringify(c.cancel)}, the act ${JSON.stringify(c.act)}`)

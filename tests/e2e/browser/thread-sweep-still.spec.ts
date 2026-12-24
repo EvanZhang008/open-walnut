@@ -7,7 +7,7 @@
  * change of height above):
  *  - "Acknowledge all before <day>" and its Undo: the line under the count is as tall whatever it says,
  *    and it stays when the time for its Undo is over (only the Undo goes);
- *  - the last open decision answered: its line of the row stays, saying so;
+ *  - a decision answered: only the count falls, the row stays as it is;
  *  - the sweep on a decision, then the Acknowledge of another card in view: the card it leaves keeps
  *    the room of its key hint until the next jump.
  * Made-up threads only. Its own leads, one per width: no other spec reads them.
@@ -19,7 +19,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
-import { ago as at, asked, card, cardBase, cardBefore, decisionsKey, greyed, holdSweepMoment, rail, swept, threadsOf } from './thread-sweep-helpers'
+import { ago as at, asked, card, cardBase, cardBefore, greyed, holdSweepMoment, key, rail, swept, threadsOf } from './thread-sweep-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -163,7 +163,8 @@ for (const l of leads) {
 
     // The sweep on the decision, then the Acknowledge of the next card in view.
     await expect(card(p, l.need).getByTestId('org-answer-option')).toHaveCount(2, { timeout: 90_000 })
-    await decisionsKey(p).click()
+    // The decision is the newest card: the first the key goes to.
+    await key(p).click()
     await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(l.need)
     await framesDrawn(p, 60)
     await shot('2-on-decision')
@@ -180,7 +181,7 @@ for (const l of leads) {
     await still('the Acknowledge of a card beside the one the sweep was on')
     await shot('3-beside-acknowledged')
 
-    // The last open decision, answered by a click from the very top of the list.
+    // The decision, answered by a click from the very top of the list.
     const list = r.locator('.org-rail-body')
     const over = (await list.boundingBox())!
     await p.mouse.move(over.x + over.width / 2, over.y + over.height / 2)
@@ -193,9 +194,9 @@ for (const l of leads) {
     still = await watch(p)
     await option.click()
     await expect.poll(async () => (await threadsOf(request, l.task)).find((t) => t.id === l.need)?.messages.some((x) => x.text === OPTIONS[1]!.label), { timeout: 30_000 }).toBe(true)
-    await expect(decisionsKey(p)).toHaveText('0 decisions open', { timeout: 30_000 })
-    await expect(decisionsKey(p)).toHaveAttribute('aria-disabled', 'true')
-    await still('the last open decision answered')
+    // Six results, one of them acknowledged above; the two older cards went with their batch.
+    await expect(key(p)).toHaveText('5 need you', { timeout: 30_000 })
+    await still('the decision answered')
     await shot('4-decided')
   })
 }

@@ -5,10 +5,10 @@
  *
  * A lead with four results and a decision of its own, and three decisions of two tasks below it:
  * eight cards need him. On its Threads on the Org page:
- *  - the Threads tab, the header's "N threads", the filter's All chip, the two group heads together
- *    and the bar's two parts together all say 8, and the chips after All add up to it;
+ *  - the Threads tab, the header's "N threads", the filter's All chip, the head of Needs you and the
+ *    bar's key ("8 need you") all say 8, and the chips after All add up to it;
  *  - he acknowledges two results: the cards stay, greyed, and every one of those places says 6;
- *  - under the chip of a task below, the bar and the heads say that chip's number, and the tab keeps
+ *  - under the chip of a task below, the bar and the head say that chip's number, and the tab keeps
  *    the whole.
  * Read at 1440 and at 390 wide; a picture of each, before and after, goes to ONE_OUT.
  * Invented garden data. Condition waits only. Never production.
@@ -20,7 +20,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { asked, card, cardBase, decisionsKey, greyed, holdSweepMoment, key, rail, railShot, said, threadsOf } from './thread-sweep-helpers'
+import { asked, card, cardBase, greyed, holdSweepMoment, key, rail, railShot, threadsOf } from './thread-sweep-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -108,8 +108,7 @@ async function places(p: Page) {
     all: chips.find((c) => c.id === 'all')?.n ?? null,
     parts: chips.filter((c) => c.id !== 'all').reduce((n, c) => n + c.n, 0),
     heads: num(await text(p, head(p, 'needs'))),
-    // The bar's two parts: no card here is in both (no decision came with an unread answer).
-    bar: num(await text(p, decisionsKey(p))) + ((await key(p).count()) ? num(await key(p).textContent()) : 0),
+    bar: num(await text(p, key(p))),
   }
 }
 
@@ -143,8 +142,7 @@ test('the tab, the header, the chips, the group heads and the bar say one number
   const before = await places(p)
   expect(before.tab, 'the tab is drawn at 1440').toBe(8)
   expect(before.pill, 'the header pill is drawn at 1440').toBe(8)
-  await expect(decisionsKey(p)).toHaveText('4 decisions open')
-  await expect(key(p)).toContainText('4 ')
+  await expect(key(p)).toHaveText('8 need you')
   await expect(chipCount(p, 'own')).toHaveText('5')
   await expect(chipCount(p, ids.soil)).toHaveText('2')
   await expect(chipCount(p, ids.seeds)).toHaveText('1')
@@ -157,15 +155,14 @@ test('the tab, the header, the chips, the group heads and the bar say one number
   await allSay(p, 6, 'after two cards were acknowledged')
   await expect(card(p, OWN.results[0]!), 'the greyed card is still drawn').toBeVisible()
   await expect(chipCount(p, 'own')).toHaveText('3')
-  await expect(key(p)).toContainText('2 ')
+  await expect(key(p)).toHaveText('6 need you')
   await toTop(p)
   await railShot(p, OUT, 'after-1440')
 
-  // Under the chip of a task below: the bar and the heads say that chip's number, the tab keeps the whole.
+  // Under the chip of a task below: the bar and the head say that chip's number, the tab keeps the whole.
   await chip(p, ids.soil).click()
   await expect(chip(p, ids.soil)).toHaveAttribute('aria-pressed', 'true')
-  await expect(decisionsKey(p)).toHaveText('2 decisions open', { timeout: 30_000 })
-  await expect(said(p)).toBeVisible()
+  await expect(key(p)).toHaveText('2 need you', { timeout: 30_000 })
   await expect.poll(async () => { const at = await places(p); return [at.tab, at.all, at.heads, at.bar] }, { timeout: 30_000 }).toEqual([6, 6, 2, 2])
   await chip(p, 'all').click()
   await allSay(p, 6, 'back under All')

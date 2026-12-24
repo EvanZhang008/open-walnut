@@ -4,31 +4,19 @@
 
 /* The switch of the two ways: the bar row's last line. */
 .thread-list-bar-line { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
-/* Under a decisions line the count's line has room for it at its right (thread-list-bar.css says from and to which width). */
-@container thread-list-bar (min-width: 304px) and (max-width: 427.98px) {
-  .thread-sweep.has-decisions ~ .thread-list-bar-line { grid-column: 2; grid-row: 1; align-self: end; }
-  .thread-list-bar.has-line .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1; }
-}
-
-/* The view switch's third key is 44 px. Where the count stands beside the keys (from 304 px, no decision open) or the decisions
-   key does (from 428 px), what gives way first gives way sooner (thread-organize.css): the count's arrow, then Organize to its icon. */
+/* The view switch's third key is 44 px. Where the count stands beside the keys (from 304 px), what gives way first gives way sooner (thread-organize.css): the count's arrow, then Organize to its icon. */
 @container thread-list-bar (min-width: 304px) and (max-width: 403.98px) {
-  .has-three > .thread-sweep:not(.has-decisions) .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
+  .has-three > .thread-sweep .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
 }
 @container thread-list-bar (min-width: 304px) and (max-width: 383.98px) {
-  .has-three > .thread-sweep:not(.has-decisions) + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .has-three > .thread-sweep:not(.has-decisions) + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
-}
-@container thread-list-bar (min-width: 428px) and (max-width: 503.98px) {
-  .has-three > .has-decisions .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
-  .has-three > .has-decisions + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .has-three > .has-decisions + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .has-three > .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .has-three > .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
-/* A wide row has room for both switches in one line: at the end of the count's own column, which holds the decisions key, the
-   count and its longest note (524 px) before it from this width on. */
+/* A wide row has room for both switches in one line: at the end of the count's own column, which holds the
+   count and its longest note before it from this width on. */
 @container thread-list-bar (min-width: 960px) {
   .thread-list-bar-line { grid-column: 1; grid-row: 1; justify-self: end; min-height: 28px; align-items: center; }
 }

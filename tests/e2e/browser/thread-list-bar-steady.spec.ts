@@ -2,9 +2,8 @@
  * The Threads list's bar row holds still and covers nothing he focuses
  * (web/src/components/org/ThreadListBar.tsx, web/src/styles/thread-list-bar.css).
  *
- *  1. Acknowledges grey cards and nothing in the row moves: the count key (or the words in its place),
- *     the decisions key, List / Tree and Organize stand at the same pixel before any Acknowledge and
- *     after the 1st, 9th and 10th, and the row is as tall. "Clear all" stays on the greyed cards; the
+ *  1. Acknowledges grey cards and nothing in the row moves: the count key, List / Tree and Organize
+ *     stand at the same pixel before any Acknowledge and after the 1st, 9th and 10th, and the row is as tall. "Clear all" stays on the greyed cards; the
  *     row never draws a key of its own for it. Ten real Acknowledges.
  *  2. A control that takes the keyboard focus is never under the row kept at the list's top: walking
  *     back up a scrolled list with Shift+Tab, in the Org page's rail AND in a task's Threads-only page
@@ -80,11 +79,9 @@ const rowPlaces = (page: Page, root: string) => page.evaluate((sel) => {
   const out: Record<string, string> = {}
   const put = (name: string, el: Element | null) => { if (el) { const r = el.getBoundingClientRect(); out[name] = `${r.left.toFixed(1)} + ${r.width.toFixed(1)}` } }
   put('row', row)
-  put('count', row.querySelector('[data-testid="thread-sweep-key"]'))
-  // The words in the count key's place (nothing recent unseen): they name how many older cards are left, so only where they start is read.
-  const said = row.querySelector('[data-testid="thread-sweep-said"]')
-  if (said) out.said = `${said.getBoundingClientRect().left.toFixed(1)} +`
-  put('decisions', row.querySelector('[data-testid="thread-sweep-open"]'))
+  // The count key names how many cards need him, so only where it starts is read.
+  const count = row.querySelector('[data-testid="thread-sweep-key"]')
+  if (count) out.count = `${count.getBoundingClientRect().left.toFixed(1)} +`
   put('list', row.querySelector('[data-testid="org-threads-view-list"]'))
   put('tree', row.querySelector('[data-testid="org-threads-view-tree"]'))
   row.querySelectorAll('.thread-list-bar-keys > *').forEach((el, i) => put(`key ${i}`, el))
@@ -196,11 +193,7 @@ test('ten Acknowledges move nothing in the bar row, and the row never draws a Cl
   const barClear = page.locator(`${RAIL} .thread-list-bar [data-testid="thread-list-clear"]`)
   await expect(page.locator(`${RAIL} .thread-sweep-top`), 'the sweep draws its line').toBeVisible({ timeout: 30_000 })
   const before = await rowPlaces(page, RAIL)
-  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['list', 'tree', 'key 0']))
-  // The sweep is on: its place at the row's left holds the count key, or, in a list whose cards are all from
-  // before the switch (this one), the words that stand in the key's place. One of the two, and it is read.
-  await expect(page.locator(`${RAIL} [data-testid="thread-sweep-key"], ${RAIL} [data-testid="thread-sweep-said"]`)).toHaveCount(1)
-  expect(['count', 'said'].filter((k) => k in before.places), 'the count key, or the words in its place, is in the row').toHaveLength(1)
+  expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['count', 'list', 'tree', 'key 0']))
   await expect(barClear, 'no Clear all in the row before any Acknowledge').toHaveCount(0)
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
   for (let n = 1; n <= 10; n++) {

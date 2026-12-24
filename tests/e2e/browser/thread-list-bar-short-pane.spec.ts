@@ -40,7 +40,7 @@ const ON = [...PROD, SWEEP_ID, 'threads_cards_tree', 'threads_ack_clear', 'threa
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_ack_stays: true, [SWEEP_ID]: true }
 const PLAIN = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `th-00000000d7a${n}`)
 const OLD = ['th-00000000d781', 'th-00000000d782']
-/** Two cards that wait on his decision: the row draws its "2 decisions open" key beside the count (QA on a copy of his data had one). */
+/** Two cards that wait on his decision: in the row's one count with the results. */
 const NEED = ['th-00000000d7f1', 'th-00000000d7f2']
 const RAIL = '[data-testid="org-rail"]'
 /** thread-list-bar-model.ts BAR_KEPT_SHARE (its module draws in the app's styles, which the test runner cannot load). */
@@ -154,7 +154,7 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
   const keys = ['org-threads-view-list', 'thread-organize-key'].map((t) => row.querySelector(`[data-testid="${t}"]`)!)
   const apart = keys.every((k) => { const r = k.getBoundingClientRect(); return r.right <= c.left + 0.5 || r.left >= c.right - 0.5 || r.bottom <= c.top + 0.5 || r.top >= c.bottom - 0.5 })
   const phone = window.innerWidth <= 768
-  const named = ['thread-sweep-key', 'thread-sweep-decisions', 'org-threads-view-list', 'org-threads-view-tree', 'thread-organize-key', 'thread-sweep-older-ack']
+  const named = ['thread-sweep-key', 'org-threads-view-list', 'org-threads-view-tree', 'thread-organize-key', 'thread-sweep-older-ack']
   const targets = named.flatMap((t) => { const el = row.querySelector<HTMLElement>(`[data-testid="${t}"]`); if (!el) return []; const r = el.getBoundingClientRect(); const h = phone ? Math.max(r.height, 44) : r.height; const m = r.top + r.height / 2; return [{ t, left: r.left, right: r.right, top: m - h / 2, bottom: m + h / 2 }] })
   const meet: string[] = []
   for (let i = 0; i < targets.length; i++) for (let j = i + 1; j < targets.length; j++) {
@@ -167,9 +167,8 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
 }, RAIL)
 
 /**
- * The row's keys hold at its width: from the keys' threshold up beside the row's first line (the
- * decisions key's while a decision is open in a row under the one line's threshold, else the
- * count's: the one rule, read by firstLineOf), on a line of their own under the count below it.
+ * The row's keys hold at its width: from the keys' threshold up beside the row's first line, the
+ * count's (the one rule, read by firstLineOf), on a line of their own under the count below it.
  */
 function keysHold(k: Awaited<ReturnType<typeof keysAt>>, first: FirstLine, name: string): void {
   console.log(`[thread-list-bar-short-pane] ${name}: the keys ${JSON.stringify(k)} (threshold ${KEYS_BESIDE} px)`)
@@ -198,7 +197,7 @@ async function keysAtTop(page: Page, name: string): Promise<void> {
 async function ringsHold(page: Page, name: string): Promise<void> {
   await page.locator(`${RAIL} [data-testid="org-rail-close"]`).focus()
   await page.keyboard.press('Shift')
-  const want = ['thread-sweep-key', 'thread-sweep-decisions', 'thread-sweep-older-ack', 'org-threads-view-list', 'thread-organize-key']
+  const want = ['thread-sweep-key', 'thread-sweep-older-ack', 'org-threads-view-list', 'thread-organize-key']
   const seen: Record<string, string> = {}
   for (let i = 0; i < 12 && Object.keys(seen).length < want.length; i++) {
     await page.keyboard.press('Tab')

@@ -100,44 +100,22 @@ const row = (list: HTMLElement) => list.querySelector('[data-testid="thread-list
 const text = (list: HTMLElement, id: string) => list.querySelector(`[data-testid="${id}"]`)?.textContent ?? null
 
 describe('the head of the sweep, row by row of its words', () => {
-  it('cards unseen since the switch came on: the key counts them', async () => {
-    const list = await draw({ read: [fresh('r1')], working: [fresh('w1'), fresh('w2')] })
+  it('one number of the cards that need him, to read or to decide alike, as one key', async () => {
+    const list = await draw({ needs: [decision('n1')], read: [fresh('r1')], working: [fresh('w1'), fresh('w2')] })
     const key = list.querySelector('[data-testid="thread-sweep-key"]')!
     expect(key.tagName).toBe('BUTTON')
-    expect(key.textContent).toBe('3 to acknowledge')
+    expect(key.textContent).toBe('4 need you')
+    expect(key.getAttribute('aria-label')).toBe('4 need you: go to the next card')
+    // It is the line's only key: no second number for the decisions.
+    expect(list.querySelectorAll('.thread-sweep-top button')).toHaveLength(1)
+    expect(sweepRunKeyOf(list)).toBe(key)
     expect(text(list, 'thread-sweep-said')).toBeNull()
-    expect(text(list, 'thread-sweep-decisions')).toBeNull()
     expect(text(list, 'thread-sweep-older')).toBeNull()
   })
 
-  it('one unseen card reads in the singular form of the same words', async () => {
-    const list = await draw({ working: [fresh('w1')] })
-    expect(text(list, 'thread-sweep-key')).toBe('1 to acknowledge')
-  })
-
-  it('a card that arrives after the count stood at zero: the key says it is new', async () => {
-    const empty = await draw({ working: [] })
-    expect(text(empty, 'thread-sweep-said')).toBe('All seen')
-    const list = await draw({ working: [fresh('w1')] })
-    expect(text(list, 'thread-sweep-key')).toBe('1 new')
-  })
-
-  it('a key with a decision open: the decisions are a key of their own beside it, of the link family', async () => {
-    const list = await draw({ needs: [decision('n1')], working: [fresh('w1')] })
-    expect(text(list, 'thread-sweep-key')).toBe('1 to acknowledge')
-    const open = list.querySelector('[data-testid="thread-sweep-decisions"]')!
-    expect(open.textContent).toBe('1 decision open')
-    expect(open.tagName).toBe('BUTTON')
-    expect(open.getAttribute('type')).toBe('button')
-    expect(open.className).toBe('btn btn-link btn-link-inline')
-    // Before the count key (the first thing of the count's part of the line), never inside it; each names its run.
-    expect(open.parentElement!.nextElementSibling!.className).toBe('thread-sweep-count')
-    expect(open.parentElement!.nextElementSibling!.firstElementChild).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
-    expect(open.getAttribute(SWEEP_RUN_KEY)).toBe('decisions')
-    expect(list.querySelector('[data-testid="thread-sweep-key"]')!.getAttribute(SWEEP_RUN_KEY)).toBe('count')
-    expect(sweepRunKeyOf(list, 'decisions')).toBe(open)
-    // Two of them read in the plural.
-    expect(text(await draw({ needs: [decision('n1'), decision('n2')], working: [fresh('w1')] }), 'thread-sweep-decisions')).toBe('2 decisions open')
+  it('one card reads in the singular, a card that arrives after "All seen" in the same words', async () => {
+    expect(text(await draw({ working: [] }), 'thread-sweep-said')).toBe('All seen')
+    expect(text(await draw({ working: [fresh('w1')] }), 'thread-sweep-key')).toBe('1 needs you')
   })
 
   it('nothing unseen at all: plain words with a small check, no key', async () => {
@@ -149,47 +127,20 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(list.querySelector('button')).toBeNull()
   })
 
-  it('nothing unseen, a decision open: the words carry it, as the same key', async () => {
-    const list = await draw({ needs: [decision('n1')] })
-    expect(text(list, 'thread-sweep-said')).toBe('All seen')
-    // The decisions key is the first thing the line says, before the words.
-    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('1 decision openAll seen')
-    expect(list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child + .thread-sweep-count > [data-testid="thread-sweep-said"]:first-child')).not.toBeNull()
-    const open = list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child > [data-testid="thread-sweep-decisions"]')!
-    expect(open.tagName).toBe('BUTTON')
-    expect(open.textContent).toBe('1 decision open')
-    expect(open.className).toBe('btn btn-link btn-link-inline')
-    expect(sweepRunKeyOf(list, 'decisions')).toBe(open)
-    // No count key is drawn with nothing recent.
-    expect(sweepRunKeyOf(list, 'count')).toBeNull()
-    expect(list.querySelectorAll('[data-testid="thread-sweep-decisions"]')).toHaveLength(1)
+  // 2026-12-24: such a page said "1 decision open" and "All seen" over a card with an answer he had not read.
+  it('"All seen" is never said while a card waits on him: a decision alone, a decision with an unread answer, a card from before the switch', async () => {
+    const asks = [ask('tm-n1', NEW_Q, 'Can the trailer reach the back gate?', { text: 'Yes, the lane is wide enough.', at: NEW_A })]
+    const both = thread('n1', 'needs', asks, { reply: 'Gas or electric for the greenhouse heater?', replyAt: OLD_A, replyIs: 'reply', needsAt: OLD_A })
+    for (const g of [{ needs: [decision('n1')] }, { needs: [both] }, { working: [old('w1')] }]) {
+      const list = await draw(g)
+      expect(text(list, 'thread-sweep-key')).toBe('1 needs you')
+      expect(text(list, 'thread-sweep-said')).toBeNull()
+    }
   })
 
-  // The same element keeps a focus he gave it (this DOM has no focus of its own to read: the element's identity is the proof).
-  it('the decisions key stays the same element when the count key gives way to the words and comes back', async () => {
-    const withKey = await draw({ needs: [decision('n1')], working: [fresh('w1')] })
-    const open = withKey.querySelector<HTMLButtonElement>('[data-testid="thread-sweep-decisions"]')!
-    expect(open).not.toBeNull()
-    const words = await draw({ needs: [decision('n1')] })
-    expect(words.querySelector('[data-testid="thread-sweep-key"]')).toBeNull()
-    expect(words.querySelector('[data-testid="thread-sweep-decisions"]')).toBe(open)
-    const back = await draw({ needs: [decision('n1')], working: [fresh('w2')] })
-    expect(back.querySelector('[data-testid="thread-sweep-key"]')).not.toBeNull()
-    expect(back.querySelector('[data-testid="thread-sweep-decisions"]')).toBe(open)
-  })
-
-  it('no decision open: no such key, beside the count key or after the words', async () => {
-    expect((await draw({ working: [fresh('w1')] })).querySelector('[data-testid="thread-sweep-decisions"]')).toBeNull()
-    expect((await draw({ working: [old('w1')] })).querySelector('[data-testid="thread-sweep-decisions"]')).toBeNull()
-    // A decision with words he has not seen is the count key's, never both.
-    const both = await draw({ needs: [thread('n1', 'needs', [ask('tm-n1', NEW_Q, 'Can the trailer reach the back gate?', { text: 'Yes, the lane is wide enough.', at: NEW_A })], { reply: 'Gas or electric for the greenhouse heater?', replyAt: OLD_A, replyIs: 'reply', needsAt: OLD_A })] })
-    expect(text(both, 'thread-sweep-key')).toMatch(/^1 (new|to acknowledge)$/)
-    expect(both.querySelector('[data-testid="thread-sweep-decisions"]')).toBeNull()
-  })
-
-  it('only cards from before the switch are left: the words say so, and the line under them offers to read them all', async () => {
-    const list = await draw({ needs: [decision('n1')], working: [old('w1'), old('w2')] })
-    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('1 decision openAll recent seen · 2 older')
+  it('cards from before the switch are in the number, and the line under it offers to read them all', async () => {
+    const list = await draw({ needs: [decision('n1')], working: [fresh('w0'), old('w1'), old('w2')] })
+    expect(text(list, 'thread-sweep-key')).toBe('4 need you')
     expect(text(list, 'thread-sweep-older-words')).toBe('2 older cards not marked')
     const ack = list.querySelector('[data-testid="thread-sweep-older-ack"]')!
     expect(ack.tagName).toBe('BUTTON')
@@ -198,12 +149,6 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(ack.getAttribute('aria-expanded')).toBe('false')
     // The choice of which cards is not drawn until he asks for it.
     expect(dom.document.querySelector('[data-testid="thread-sweep-scope"]')).toBeNull()
-  })
-
-  it('recent and older together: the key counts only the recent, the line the older', async () => {
-    const list = await draw({ working: [fresh('w1'), old('w2')] })
-    expect(text(list, 'thread-sweep-key')).toBe('1 to acknowledge')
-    expect(text(list, 'thread-sweep-older-words')).toBe('1 older card not marked')
   })
 
   it('the row the bar is drawn in marks itself for the jump, which lands a card below it', async () => {
@@ -220,7 +165,7 @@ describe('the head of the sweep, row by row of its words', () => {
 })
 
 describe('what the bar says beside the count', () => {
-  const sweepOf = (more: Record<string, unknown>) => ({ on: true, node: 'task-garden', words: { key: '2 to acknowledge', said: null, aside: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, rootProps: {}, ...more })
+  const sweepOf = (more: Record<string, unknown>) => ({ on: true, node: 'task-garden', words: { key: '2 need you', said: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, rootProps: {}, ...more })
   const drawBar = async (more: Record<string, unknown>) => {
     await act(async () => { root.render(createElement('div', { 'data-testid': 'list' }, createElement(ThreadSweepBar, { sweep: sweepOf(more) as never }))) })
     return host.querySelector('[data-testid="list"]') as HTMLElement
@@ -261,12 +206,11 @@ describe('what the bar says beside the count', () => {
     expect(list.querySelector('[data-testid="thread-sweep-refused"]')).toBeNull()
   })
 
-  it('the count key is marked as its run\'s key, the place Escape on a card of that run hands the focus to', async () => {
+  it('the count key is marked as the place Escape on a card hands the focus to', async () => {
     // In the list itself: the lookup goes through the list's own bar row.
     const list = await draw({ read: [fresh('r1')] })
-    expect(list.querySelector('[data-testid="thread-sweep-key"]')!.getAttribute(SWEEP_RUN_KEY)).toBe('count')
-    expect(sweepRunKeyOf(list, 'count')).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
-    expect(sweepRunKeyOf(list, 'decisions')).toBeNull()
+    expect(list.querySelector('[data-testid="thread-sweep-key"]')!.hasAttribute(SWEEP_RUN_KEY)).toBe(true)
+    expect(sweepRunKeyOf(list)).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
   })
 
   it('writes the year of the day the switch came on when that is not this year', async () => {
@@ -285,7 +229,7 @@ describe('the moment the switch came on', () => {
   it('not known yet: every unseen card is recent, and the server is asked once', async () => {
     delete moments.threads_sweep
     const list = await draw({ working: [fresh('w1'), old('w2')] })
-    expect(text(list, 'thread-sweep-key')).toBe('2 to acknowledge')
+    expect(text(list, 'thread-sweep-key')).toBe('2 need you')
     expect(text(list, 'thread-sweep-older')).toBeNull()
     expect(started).toHaveBeenCalledTimes(1)
   })
@@ -298,7 +242,7 @@ describe('the moment the switch came on', () => {
     // On, by the first moment: the card answered on Dec 10 is from before it.
     let list = await draw({ working: [fresh('w1'), old('w2')] })
     expect(started).toHaveBeenCalledTimes(1)
-    expect(text(list, 'thread-sweep-key')).toBe('1 to acknowledge')
+    expect(text(list, 'thread-sweep-key')).toBe('2 need you')
     expect(text(list, 'thread-sweep-older-words')).toBe('1 older card not marked')
     // A second draw with the switch still on asks nothing more.
     list = await draw({ working: [fresh('w1'), old('w2')] })
@@ -311,7 +255,7 @@ describe('the moment the switch came on', () => {
     list = await draw({ working: [fresh('w1'), old('w2')] })
     expect(started).toHaveBeenCalledTimes(2)
     // Counted by the new moment (Dec 1): the Dec 10 card is no longer from before the switch.
-    expect(text(list, 'thread-sweep-key')).toBe('2 to acknowledge')
+    expect(text(list, 'thread-sweep-key')).toBe('2 need you')
     expect(text(list, 'thread-sweep-older')).toBeNull()
     // Off at the end: the page-wide call is forgotten for the tests after this one.
     flags.threads_sweep = false
@@ -322,20 +266,20 @@ describe('the moment the switch came on', () => {
 describe('the one lookup of a list\'s bar', () => {
   it('finds the bar among the list\'s own children, never the bar of a list drawn inside one of its cards', async () => {
     const d = parseHTML(`<!doctype html><html><body>
-      <div id="outer"><div class="card"><div id="inner"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="inner-bar"><button data-sweep-run-key="count" id="inner-key"></button></div></div></div><div class="thread-list-bar" data-testid="thread-list-bar" data-scrolls-away id="outer-bar"><button data-sweep-run-key="count" id="outer-key"></button></div></div>
-      <div id="bare"><div class="card"><div id="nested"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="nested-bar"><button data-sweep-run-key="count"></button></div></div></div></div>
+      <div id="outer"><div class="card"><div id="inner"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="inner-bar"><button data-sweep-run-key="" id="inner-key"></button></div></div></div><div class="thread-list-bar" data-testid="thread-list-bar" data-scrolls-away id="outer-bar"><button data-sweep-run-key="" id="outer-key"></button></div></div>
+      <div id="bare"><div class="card"><div id="nested"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="nested-bar"><button data-sweep-run-key=""></button></div></div></div></div>
     </body></html>`).document
     const el = (id: string) => d.getElementById(id) as unknown as HTMLElement
     // The inner list is drawn first in the outer one: a lookup at any depth would answer the inner bar.
     expect(el('outer').querySelector(`[${LIST_BAR}]`)!.id).toBe('inner-bar')
     // The outer row is not kept at the top (a short pane, data-scrolls-away): it covers no list top, and its key is still the list's own.
     expect(listBarOf(el('outer'))).toBeNull()
-    expect(sweepRunKeyOf(el('outer'), 'count')!.id).toBe('outer-key')
+    expect(sweepRunKeyOf(el('outer'))!.id).toBe('outer-key')
     expect(listBarOf(el('inner'))!.id).toBe('inner-bar')
-    expect(sweepRunKeyOf(el('inner'), 'count')!.id).toBe('inner-key')
+    expect(sweepRunKeyOf(el('inner'))!.id).toBe('inner-key')
     // A list with no bar of its own has none, whatever a card of it holds.
     expect(listBarOf(el('bare'))).toBeNull()
-    expect(sweepRunKeyOf(el('bare'), 'count')).toBeNull()
+    expect(sweepRunKeyOf(el('bare'))).toBeNull()
     expect(listBarOf(el('nested'))!.id).toBe('nested-bar')
   })
 
@@ -343,7 +287,7 @@ describe('the one lookup of a list\'s bar', () => {
     const list = await draw({ working: [fresh('w1')] })
     expect(listBarOf(list)).toBe(row(list))
     expect(listBarOf(list)!.contains(bar(list))).toBe(true)
-    expect(sweepRunKeyOf(list, 'count')).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
+    expect(sweepRunKeyOf(list)).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
   })
 })
 
@@ -414,7 +358,7 @@ describe('the line of the older cards: its choice, and its Undo', () => {
 describe('what a line that leaves hands the focus to, and what a focused card says its keys do', () => {
   const page = (html: string) => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document
   const bar = (older: boolean, count: boolean, cards: string) => page(`<div data-sweep-list id="list"><div ${LIST_BAR}><div id="bar">
-      ${count ? '<button data-sweep-run-key="count" id="count"></button>' : ''}<button data-sweep-run-key="decisions" id="open"></button>
+      ${count ? '<button data-sweep-run-key="" id="count"></button>' : ''}
       ${older ? '<p><button data-sweep-older-key id="older"></button></p>' : ''}</div></div>${cards}</div>`)
   const CARDS = '<li data-sweep-frame data-copy id="copy"><button data-testid="org-thread-head" id="copy-head"></button></li><li data-sweep-frame><button data-testid="org-thread-head" id="first-head"></button></li><li data-sweep-frame><button data-testid="org-thread-head" id="second-head"></button></li>'
   const to = (d: Document, wait = false) => lineLeftTarget(d.getElementById('bar') as unknown as Element, wait)?.id ?? null

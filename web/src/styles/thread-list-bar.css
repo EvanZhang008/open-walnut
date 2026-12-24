@@ -4,10 +4,9 @@
    hangs on the row. */
 
 /* ONE RULE: the row's height depends only on its WIDTH and on which LINES it has, never on the words
-   in a line. No line of the row wraps by what it says: the count's line cuts its note and then its
-   decisions key, the keys never
+   in a line. No line of the row wraps by what it says: the count's line cuts its note, the keys never
    wrap, and where a part of a line goes to a line of its own is decided by the row's width alone, in
-   the two container queries below. Held by tests/e2e/browser/thread-list-bar-one-height.spec.ts, which
+   the container queries below. Held by tests/e2e/browser/thread-list-bar-one-height.spec.ts, which
    draws every wording at every width and fails when a new thing in the row can change its height. */
 
 /* The row is its own query container and one grid of two columns: what is said takes the room, the
@@ -38,7 +37,7 @@
    count's line, always; under it they are on their own line, always. It is what that line holds
    with a count of two digits, in px, measured in Chromium on Linux and, wider, on a Mac (his data,
    2026-12-22):
-     138 / 148  the count key, "99 to acknowledge" and its arrow
+     138 / 148  the count key and its arrow, as wide as "99 to acknowledge" was ("99 need you" is narrower)
    +   8        the keys' margin
    +  94        List / Tree in a phone layout, where a segment is a finger wide (81 / 83 elsewhere)
    +   6 + 48   the keys' gap, Organize as its icon (what gives way in this line: thread-organize.css)
@@ -46,47 +45,9 @@
    start one line higher; a narrower row keeps the keys on their own line. A count of
    three digits is wider than that: nothing wraps and nothing is pushed, the keys' column gives way
    (above). The note takes what is left of the count's line, cut with an ellipsis. */
-/* FROM THE KEYS' THRESHOLD UP TO THE ONE LINE'S (below) the count's line has no room for the decisions key beside the keys: the
-   decisions key, while there is one, is a line of its own above the count, the first thing he
-   reads. The count's box is a grid there, the row's whole width, on the row's own two columns (a
-   subgrid: thread-sweep.css); the keys stand in the row's second column beside its first line. The
-   decisions key is that first line, in the first column, so it ends before the keys; the count's
-   part (the count key or the words in its place, and the note) follows it on the line under it and
-   has the row's whole width, since nothing stands beside it there (2026-12-23: kept to the first
-   column, "All recent seen", its dot and the older cards were cut after 145 px of a line half
-   empty). With no decision open the count's part is the first line itself, in the first column
-   beside the keys, and there is no second line. No line is named: which line the count's part
-   is on follows from the decisions key before it. The row's height still depends only on its
-   width and on which lines it has: no line wraps by its words, the decisions key is cut with an
-   ellipsis in a line too narrow for it. Written in the keys' block, here; the one line's block
-   takes it back. */
 @container thread-list-bar (min-width: 304px) {
-  .thread-sweep > .thread-sweep-top { display: grid; column-gap: 0; }
+  .thread-sweep > .thread-sweep-top { grid-column: 1; align-self: stretch; }
   .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
-  .thread-sweep-top > .thread-sweep-open { grid-column: 1; justify-self: start; max-width: 100%; }
-  .thread-sweep-top > .thread-sweep-count { grid-column: 1; display: flex; align-items: center; column-gap: 8px; min-width: 0; }
-  .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1 / -1; }
-}
-/* THE ONE LINE'S THRESHOLD, written once: from this width of the row the decisions key stands in the
-   count's line too, at its head, and the row is one line. What that line holds, in px (measured as above):
-      98 /  94  the decisions key, "9 decisions open" / "1 decision open"
-   +   8        the line's gap
-   + 138 / 148  the count key, "99 to acknowledge" and its arrow (the note after it takes
-                no room while it says nothing: thread-sweep.css)
-   +   8        the keys' margin
-   +  81 /  83  List / Tree (94 in a phone layout, where the decisions key gives way)
-   +   6 + 95 / 98  the keys' gap, Organize
-   = 434 / 449 with the count key's arrow, 416 / 431 without it: up to 450 the arrow is not
-   drawn (thread-organize.css). The Org page's side pane, 442 px wide at his window (434 inside the
-   row's padding), is one line with room to spare, so a window a little narrower keeps it one.
-   A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
-   pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
-   whole words), after the note; the count key and the keys keep their size. The same holds for a
-   font wider than the one measured: the row's lines are the same at every font. In the keys' line
-   the count's line is as tall as the keys and centres what it holds. */
-@container thread-list-bar (min-width: 428px) {
-  .thread-sweep > .thread-sweep-top { grid-column: 1; display: flex; column-gap: 8px; align-self: stretch; }
-  .thread-sweep-top > .thread-sweep-count { display: contents; }
 }
 /* THE OLDER LINE'S THRESHOLD, written once (the line itself: thread-sweep.css): from this width of
    the row the key "Acknowledge all before <day>" stands beside its words, always; under it the key is
@@ -141,8 +102,6 @@
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys,
   :is(.app-shell-navigation, .is-phone-layer) .thread-sweep-scope-acts > .btn:where(:not(.btn-icon)) { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
-  /* The count's box of two lines (between the two thresholds, above): each line a finger tall, 2 px apart, as the row's lines are. */
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top { grid-auto-rows: minmax(44px, auto); row-gap: 2px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older-ask > .btn { margin-block: -4px; }
 }

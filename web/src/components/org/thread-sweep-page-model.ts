@@ -1,14 +1,12 @@
 /**
  * The page's side of the Threads sweep (experiment threads_sweep): the cards in the order the list
- * draws them, the count read from them, which of them are new in this visit, and the card each of
- * the bar's two keys goes to next (the count key: the cards he has not seen; the decisions key: the
- * cards that wait on his decision, counted on their own). The rule of what is unseen and the words of the head are the shared ones
+ * draws them, the one count read from them (the cards that need him, to read or to decide), and the
+ * card the bar's key goes to next. The rule of what is unseen and the words of the head are the shared ones
  * (src/core/org/thread-sweep.ts: sweepCount, sweepWords); nothing here derives them again.
  *
  * A card his press holds in place (threads_ack_stays, ack-stay.ts) is drawn as it stood at the
  * press, so the count never reads the drawn row: it reads the node's own row, as the server has it
- * with his press on it. A card greyed whole has nothing left to acknowledge here; it is still a
- * decision open while it waits on him.
+ * with his press on it. A card greyed whole has nothing left for him here.
  *
  * Pure: no React, no DOM.
  */
@@ -16,7 +14,7 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, headOf, type ThreadGroup } from '@open-w
 import type { OrgThread } from '@/api/org-threads';
 import { dayDate } from '@/utils/time';
 import { inOneRead } from '@open-walnut/thread-view';
-import { sweepCount, unseenAt, type SweepCard, type SweepCount } from '../../../../src/core/org/thread-sweep';
+import { sweepCount, type SweepCard, type SweepCount } from '../../../../src/core/org/thread-sweep';
 
 /** The groups top to bottom, as both layouts of the grouped list draw them (Watching and Pending triage hold no card of the count). */
 export const SWEEP_GROUP_ORDER: readonly ThreadGroup[] = [...FOR_HIM_GROUPS, ...FOLDED_GROUPS];
@@ -70,10 +68,10 @@ export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set
   return { cards, whole };
 }
 
-/** What the page reads of one list: the count, every drawn id in order, and each recent card's key for the "new" rule. */
-export interface PageSweep { count: SweepCount; order: string[]; keys: string[] }
+/** What the page reads of one list: the count, and every drawn id in order. */
+export interface PageSweep { count: SweepCount; order: string[] }
 
-export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [], needs: [] }, order: [], keys: [] };
+export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [], needs: [] }, order: [] };
 
 /** How his press holds each card, as the count reads it (`stays`: useAckStay's `greyed.stays`). Pure. */
 export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : 'part') : null; };
@@ -81,67 +79,28 @@ export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: 
 /**
  * The count of one list. A card greyed whole is never among the unseen, nor among the open decisions, so not among the ones that still need him:
  * each number agrees with the cards drawn live (the user, 2026-12-23; before, a card he had just replied on stood greyed and was still counted
- * till the server filed his words). A decision he pressed without choosing is open again once the card is no longer greyed. `keys`: one per recent card,
- * its id with the time of its newest unseen words, so words written later on a card he already
- * acknowledged read as new while an Undo of his own does not.
+ * till the server filed his words). A decision he pressed without choosing counts again once the card is no longer greyed.
  */
 export function pageSweep(d: SweepDrawn, since: string | undefined, now: number): PageSweep {
   const { cards, whole } = drawnSweepCards(d);
-  // One read for the count and the keys: what a thread's view works out once (its exchanges, what is
-  // unread on it) is shared by both. The count's rule keeps each card's time to itself, so the key of
-  // a recent card asks for it again inside the same read.
+  // One read: what a thread's view works out once (its exchanges, what is unread on it) is shared.
   return inOneRead(() => {
     const all = sweepCount(cards, since, now);
     const live = (ids: string[]) => ids.filter((id) => !whole.has(id));
     const count: SweepCount = { recent: live(all.recent), older: live(all.older), decisions: live(all.decisions), needs: live(all.needs) };
-    const recent = new Set(count.recent);
-    const keys = cards.filter((c) => recent.has(c.t.id)).map((c) => `${c.t.id}\n${unseenAt(c.t, now, c.shared) ?? ''}`);
-    return { count, order: [...new Set(cards.map((c) => c.t.id))], keys };
+    return { count, order: [...new Set(cards.map((c) => c.t.id))] };
   });
 }
 
 /**
- * Which recent cards are new in this visit. `zero`: the count stood at zero once; `met`: every key
- * the count ever held; `fresh`: the keys first met after the count last stood at zero.
- */
-export interface SweepFresh { zero: boolean; met: ReadonlySet<string>; fresh: ReadonlySet<string> }
-
-export const NO_FRESH: SweepFresh = { zero: false, met: new Set(), fresh: new Set() };
-
-/**
- * One read of the count's keys. At zero the new ones are forgotten (they were seen); a key met for the
- * first time after a zero is new until the next zero; a key met before (his Undo brings it back) never is.
- * The same state when nothing changes, so a second read of the same keys changes nothing. Pure.
- */
-export function stepFresh(s: SweepFresh, keys: readonly string[]): SweepFresh {
-  if (!keys.length) return s.zero && !s.fresh.size ? s : { zero: true, met: s.met, fresh: new Set() };
-  const news = keys.filter((k) => !s.met.has(k));
-  if (!news.length) return s;
-  return { zero: s.zero, met: new Set([...s.met, ...news]), fresh: s.zero ? new Set([...s.fresh, ...news]) : s.fresh };
-}
-
-/** How many of `keys` are new (sweepWords `fresh`). Pure. */
-export const freshCount = (s: SweepFresh, keys: readonly string[]): number => keys.filter((k) => s.fresh.has(k)).length;
-
-/**
- * The two runs of the sweep, each with a key of its own in the bar: `count`, the cards he has not
- * seen (the count key), and `decisions`, the cards that wait on his decision (the decisions key).
- * A card is in one of them only (sweepCount).
- */
-export type SweepRun = 'count' | 'decisions';
-
-/** The cards of a run, in drawn order. Pure. */
-export const runCards = (count: SweepCount, run: SweepRun): readonly string[] => (run === 'count' ? count.recent : count.decisions);
-
-/**
- * The card of `run` after `from` in drawn order, wrapping to the first; from the top with no `from`
+ * The next card that needs him after `from` in drawn order, wrapping to the first; from the top with no `from`
  * (or one no longer drawn). `skip`: a card that is never the answer (the one he just acknowledged or
- * answered, which the list may still hold in its run for a moment). With `from` the run's only card
- * and no `skip`, it is the answer again. Null when none is left. One rule for both keys and for the
+ * answered, which the list may still hold among them for a moment). With `from` the only card
+ * and no `skip`, it is the answer again. Null when none is left. One rule for the bar's key and for the
  * step after a press on the focused card. Pure.
  */
-export function nextSweepCard(s: Pick<PageSweep, 'count' | 'order'>, run: SweepRun, from: string | null, skip?: string): string | null {
-  const among = new Set(runCards(s.count, run));
+export function nextSweepCard(s: Pick<PageSweep, 'count' | 'order'>, from: string | null, skip?: string): string | null {
+  const among = new Set(s.count.needs);
   const n = s.order.length;
   const start = from === null ? -1 : s.order.indexOf(from);
   for (let i = 1; i <= n; i++) {

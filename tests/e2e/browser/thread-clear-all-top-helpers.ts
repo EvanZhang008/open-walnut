@@ -24,9 +24,8 @@ export const threadsOf = async (request: APIRequestContext, task: string) =>
 
 /**
  * The row's thresholds, read where they are written once (thread-list-bar.css): the width of the
- * row inside its padding from which the keys stand beside the count, the one from which the
- * decisions key stands in that line too, and the one from which the older cards' key stands beside
- * its words.
+ * row inside its padding from which the keys stand beside the count, and the one from which the
+ * older cards' key stands beside its words.
  */
 const BAR_SHEET = fs.readFileSync('web/src/styles/thread-list-bar.css', 'utf8')
 const thresholdOf = (part: string): number => {
@@ -34,8 +33,6 @@ const thresholdOf = (part: string): number => {
   return found.length === 1 ? Number(found[0]![1]) : NaN
 }
 export const KEYS_BESIDE = thresholdOf('.thread-list-bar-keys')
-/** From this width the decisions key stands in the count's line too (the row is one line); between KEYS_BESIDE and it, the decisions key is a line of its own above the count key. */
-export const ONE_LINE = thresholdOf('align-self: stretch')
 export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
 /** From this width the Organize key beside a count says its word; under it the key is its icon (thread-organize.css: the one block that names no lower width). */
 export const ORGANIZE_WORD = Math.ceil(Number(fs.readFileSync('web/src/styles/thread-organize.css', 'utf8').match(/@container thread-list-bar \(max-width: ([\d.]+)px\) \{/)?.[1] ?? NaN))
@@ -45,17 +42,12 @@ export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-lis
 /**
  * THE BAR ROW'S RULE, read once for every spec that checks where its keys stand
  * (thread-list-bar-phone-keys.spec.ts, thread-list-bar-short-pane.spec.ts, thread-cards-tree.spec.ts):
- * every open decision is said first; the keys (List / Tree, Organize) take no line of their own; so
- * from the keys' threshold up (KEYS_BESIDE) they stand at the right of the row's FIRST line. That
- * line is the decisions key's while a decision is open and the row is under the one line's threshold
- * (ONE_LINE: the count is then the line under it), and the count's otherwise (with no decision, or
- * from ONE_LINE up, where the decisions key stands at the head of the count's own line).
+ * the keys (List / Tree, Organize) take no line of their own: from the keys' threshold up
+ * (KEYS_BESIDE) they stand at the right of the row's FIRST line, the count's.
  *
- * `first`: the key at the head of the row's first line (the decisions key when one is drawn, else
- * the count key or the words in its place). `apart`: how far the keys' middle line is from that
- * key's (px). `countUnder`: how far the count's middle line is under the first line's (0: the count
- * is the first line). `clear`: from the first line's key to the keys (px). A key's middle is that of
- * what it draws (a ground clipped to the content box leaves its padding out, as the small switch's).
+ * `apart`: how far the keys' middle line is from that of the count key, or of the words in its place
+ * (px). `clear`: from there to the keys (px). A key's middle is that of what it draws (a ground
+ * clipped to the content box leaves its padding out, as the small switch's).
  */
 export const firstLineOf = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((row) => {
   const cs = getComputedStyle(row)
@@ -66,24 +58,20 @@ export const firstLineOf = (p: Page, root = RAIL) => p.locator(`${root} .thread-
     const bare = s.backgroundClip === 'content-box'
     return (r.top + (bare ? parseFloat(s.paddingTop) : 0) + r.bottom - (bare ? parseFloat(s.paddingBottom) : 0)) / 2
   }
-  const decisions = part('thread-sweep-decisions'), count = part('thread-sweep-key') ?? part('thread-sweep-said')
-  const head = decisions ?? count
+  const count = part('thread-sweep-key') ?? part('thread-sweep-said')
   const keys = row.querySelector<HTMLElement>('.thread-list-bar-keys')
   const key = keys?.firstElementChild ?? null
   return {
     inner: row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
-    decision: !!decisions,
-    first: head ? (head === decisions ? 'decisions' as const : 'count' as const) : null,
-    apart: head && key ? r1(Math.abs(mid(head) - mid(key))) : null,
-    countUnder: head && count ? r1(mid(count) - mid(head)) : null,
-    clear: head && keys ? r1(keys.getBoundingClientRect().left - head.getBoundingClientRect().right) : null,
+    apart: count && key ? r1(Math.abs(mid(count) - mid(key))) : null,
+    clear: count && keys ? r1(keys.getBoundingClientRect().left - count.getBoundingClientRect().right) : null,
   }
 })
 export type FirstLine = Awaited<ReturnType<typeof firstLineOf>>
 /** The rule holds in this row: it is wide enough for the keys to stand beside its first line (under that they are the line under the count). */
 export const keysBesideFirstLine = (at: FirstLine): boolean => at.inner >= KEYS_BESIDE && at.apart !== null
 /** What a check of `apart` says. */
-export const firstLineSays = (at: FirstLine): string => `a row ${at.inner} px wide, ${at.decision ? 'a decision open' : 'no decision open'}: the keys share the middle line of the row's first line, the ${at.first} key's (px apart)`
+export const firstLineSays = (at: FirstLine): string => `a row ${at.inner} px wide: the keys share the middle line of the row's first line, the count's (px apart)`
 
 export const rail = (p: Page) => p.getByTestId('org-rail')
 /** The list's bar row in `root`; `bar`: the row while it is the list's bar (something in it: kept at the top). */

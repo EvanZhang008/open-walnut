@@ -70,12 +70,9 @@ export const DOT = ' \u00b7 '
 export const rail = (p: Page) => p.getByTestId('org-rail')
 /** The bar: the list's bar row, which the sweep's count is drawn in and which stays at the top of the scroller (ThreadListBar.tsx). */
 export const bar = (p: Page) => rail(p).getByTestId('thread-list-bar')
+/** The bar's one key ("16 need you"): the count of every card that needs him, to read or to decide. */
 export const key = (p: Page) => rail(p).getByTestId('thread-sweep-key')
 export const said = (p: Page) => rail(p).getByTestId('thread-sweep-said')
-/** The bar's count line as he reads it: the decisions key first, then the count key or the words in its place. */
-export const countLine = (p: Page) => rail(p).getByTestId('thread-sweep').locator('.thread-sweep-top')
-/** The key of the decisions that are open ("1 decision open"), wherever the bar draws it. */
-export const decisionsKey = (p: Page) => rail(p).getByTestId('thread-sweep-decisions')
 export const card = (p: Page, id: string) => p.locator(cardSel(id))
 /** The card whose frame has the sweep's focus: the DOM focus is on the frame itself, marked by the sweep. */
 export const swept = (p: Page) => p.evaluate(() => { const a = document.activeElement; return a instanceof HTMLElement && a.hasAttribute('data-sweep-at') && a.matches('[data-testid="org-thread"]') ? a.dataset.threadId ?? null : null })
@@ -183,7 +180,7 @@ export async function nodeOpens(request: APIRequestContext, task: string, data: 
 
 /** The count the key shows. */
 export const countOf = async (p: Page, k = key(p)) => Number(/\d+/.exec((await k.textContent()) ?? '')?.[0] ?? NaN)
-/** Presses of the count key until the sweep is on one of `ids`; which one. Each press goes to the next counted card in drawn order. */
+/** Presses of the count key until the sweep is on one of `ids`; which one. Each press goes to the next card that needs him in drawn order. */
 export async function sweepTo(p: Page, ids: readonly string[], k = key(p)): Promise<string> {
   for (let n = 0; n < 24; n++) {
     await k.click()

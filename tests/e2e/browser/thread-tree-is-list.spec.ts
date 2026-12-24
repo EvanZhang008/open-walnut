@@ -574,15 +574,15 @@ test.describe('a row stands for its card, at 1280 wide', () => {
     const tree = page.getByTestId('org-threads-tree')
     await expect(tree).toBeVisible()
     await expect(tree.locator('li[aria-current="true"]')).toHaveCount(0)
-    // The decisions key of the bar: on to the next card that waits on his decision.
-    const key = page.locator(`${LIST} [data-testid="thread-sweep-decisions"]`)
+    // The count key of the bar: on to the next card that needs him.
+    const key = page.locator(`${LIST} [data-testid="thread-sweep-key"]`)
     await expect(key).toBeVisible({ timeout: 20_000 })
     await key.click()
     // The List shows, and the sweep's focus is on a card of it that needs him.
     await expect(tree).toHaveCount(0)
     const swept = () => page.evaluate(() => { const a = document.activeElement; return a instanceof HTMLElement && a.hasAttribute('data-sweep-at') && a.matches('[data-testid="org-thread"]') ? a.dataset.threadId ?? null : null })
     await expect.poll(swept, { timeout: 20_000, message: 'the sweep holds a card of the List' }).not.toBeNull()
-    expect([...NEEDS_OWN, ...BELOW]).toContain(await swept())
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group')), 'a card of Needs you').toBe('needs')
     // No row was pressed: back in the Tree none is marked as the one he came from.
     await treeKey(page).click()
     await expect(tree).toBeVisible()

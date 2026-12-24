@@ -2003,13 +2003,13 @@ describe('Organize at the top of a node\'s Threads', () => {
 
 describe('the list\'s one bar, drawn by the list with what Organize hands it', () => {
   /** A bar of the list's own (as the sweep's is), with a place for what stands at its right. */
-  const ownBar = (right: unknown) => createElement('div', { 'data-thread-list-bar': '', 'data-testid': 'own-bar' }, createElement('span', null, '3 to acknowledge'), right ? createElement('span', { 'data-testid': 'own-bar-right' }, right as never) : null)
+  const ownBar = (right: unknown) => createElement('div', { 'data-thread-list-bar': '', 'data-testid': 'own-bar' }, createElement('span', null, '3 need you'), right ? createElement('span', { 'data-testid': 'own-bar-right' }, right as never) : null)
   const organize = (node: string | undefined) => createElement(ThreadOrganize, { node, state: { threads: [] }, bar: ownBar } as never)
 
   it('the switch off, or no node: the list\'s bar alone, with nothing at its right', async () => {
     await draw(organize(NODE))
     expect(all('[data-thread-list-bar]')).toHaveLength(1)
-    expect(words(one(tid('own-bar')))).toBe('3 to acknowledge')
+    expect(words(one(tid('own-bar')))).toBe('3 need you')
     expect(one(tid('own-bar-right'))).toBeNull()
     expect(one(tid('thread-organize-key'))).toBeNull()
     page.flags.threads_organize = true

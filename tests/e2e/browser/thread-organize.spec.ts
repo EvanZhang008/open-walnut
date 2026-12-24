@@ -1366,7 +1366,7 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
     await expect(bar).toHaveCount(1)
     await expect(rail.getByTestId('thread-list-bar')).toHaveCount(1)
     const count = bar.getByTestId('thread-sweep-key')
-    await expect(count).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
+    await expect(count).toHaveText(/^\d+ need you$/, { timeout: 30_000 })
     await expect(bar.getByTestId('thread-organize-key')).toBeVisible()
     expect(await bar.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-testid')))).toEqual(['thread-organize-key'])
     await expect(bar.getByTestId('thread-list-clear'), 'the row holds no Clear all').toHaveCount(0)
@@ -1374,8 +1374,8 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
     const b = (await bar.boundingBox())!
     const c = (await count.boundingBox())!
     const k = (await key(page).boundingBox())!
-    // The keys beside the row's first line from the keys' threshold up (the decisions key's while a decision is open, the
-    // count's with none: firstLineOf), on the line under the count in a narrower row (thread-list-bar.css).
+    // The keys beside the row's first line, the count's, from the keys' threshold up (firstLineOf), on the line under it
+    // in a narrower row (thread-list-bar.css).
     const inner = await bar.evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
     const first = await firstLineOf(page, '[data-testid="org-threads"]')
     if (inner >= KEYS_BESIDE) {

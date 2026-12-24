@@ -1293,9 +1293,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_sweep',
-    name: 'Sweep the Threads view: one key to the next card you have not seen',
-    summary: 'A key at the top of the Threads view counts the cards you have not seen and goes to the next; Enter acknowledges it.',
-    description: 'The Threads view gets a bar at its top that counts the cards with words you have not seen ("3 to acknowledge"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen". The decisions still open stand beside it as a key of their own ("2 decisions open"), which goes to the next card that waits on your decision, where the number keys pick an option. Cards that were already unread when you turned this on are not in the count: they are one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. Off: the Threads view as before.',
+    name: 'Sweep the Threads view: one key to the next card that needs you',
+    summary: 'A key at the top of the Threads view counts the cards that need you and goes to the next; Enter acknowledges it.',
+    description: 'The Threads view gets a bar at its top that counts the cards that need you, to read or to decide ("3 need you"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen". Cards that were already unread when you turned this on are in the count too, and in one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. Off: the Threads view as before.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,

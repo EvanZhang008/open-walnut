@@ -12,38 +12,21 @@
 .thread-sweep > * { grid-column: 1 / -1; }
 /* The count's line never wraps: the count key keeps its size on one line; the note takes what is
    left of it and is cut with an ellipsis (the page's truncation peek shows a cut text whole on hover:
-   utils/truncation-peek.ts); in a line too narrow for the rest (a count of three digits and
-   decisions of two beside the keys, or the narrowest side pane) the decisions key gives way next, cut
-   with an ellipsis, and with it the words that stand in the count key's place. Never the count key. */
+   utils/truncation-peek.ts), and so are the words that stand in the count key's place. */
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: nowrap; column-gap: 8px; min-width: 0; min-height: 28px; }
-/* In a row of the middle widths the line is a grid (thread-list-bar.css, by the row's width): its
-   columns are the row's own two (a subgrid: what is said, and the keys' column), so the decisions
-   key ends before the keys and the count's part under it has the row's whole width; its lines are
-   written here, with the line. */
-.thread-sweep-top { grid-template-columns: subgrid; grid-auto-rows: minmax(28px, auto); row-gap: 4px; }
-/* The count's part of the line: the count key or the words in its place, then the note. It draws no
-   box where the line is one flex line (its parts are the line's own, each giving way as written
-   here); only in a row of the middle widths is it a line of its own (thread-list-bar.css). */
-.thread-sweep-count { display: contents; }
-.thread-sweep-count > .btn { flex: none; white-space: nowrap; }
+.thread-sweep-top > .btn { flex: none; white-space: nowrap; }
 /* The count key's arrow: it goes to the next card (drawn where the line has room for it: thread-organize.css). */
 .thread-sweep-go { flex: none; display: inline-flex; align-items: center; }
-.thread-sweep-count > .thread-sweep-said { flex: 0 1 auto; }
-/* What stands in the key's place once nothing recent is left, and what says a batch was acknowledged:
+.thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; }
+/* What stands in the key's place once nothing needs him, and what says a batch was acknowledged:
    plain words behind a small check, one line, cut with an ellipsis as the note is (a block of text
    with the check in its line: the words of a flex box would be cut mid letter). */
 .thread-sweep-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-said svg { margin-right: 6px; vertical-align: middle; }
-/* The decisions key's place in the row, at its head, before the count key or the words. It gives
-   way before anything else he presses: its words are a span of their own, cut with an ellipsis. */
-.thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; flex: 0 8 auto; min-width: 0; white-space: nowrap; color: var(--fg-secondary); }
-.thread-sweep-top .thread-sweep-open > .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-/* The span underlines itself as the key does: a box that cuts its words does not take the key's line. */
-.thread-sweep-top .thread-sweep-open > .btn > .thread-sweep-open-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: inherit; pointer-events: none; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
 .thread-sweep-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
-/* With nothing to say it takes no room: not the line's gap either, which the decisions key needs in a narrow row. */
+/* With nothing to say it takes no room: not the line's gap either. */
 .thread-sweep-note:empty { margin-left: -8px; }
 /* EVERY LINE UNDER THE COUNT is one line whatever it says (an Acknowledge the server refused, the
    older cards, the batch with its Undo, what an Undo could not bring back, why a press failed): its

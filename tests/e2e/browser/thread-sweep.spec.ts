@@ -1,19 +1,20 @@
 /**
  * The sweep of a Threads list (experiment threads_sweep; web/src/components/org/useThreadSweep.ts,
- * ThreadSweepBar.tsx): the count key at the top, the jump to the next card he has not seen, and the
+ * ThreadSweepBar.tsx): the count key at the top, the jump to the next card that needs him, and the
  * keys on the card that has the sweep's focus, on a lead's Threads on the Org page. Invented garden data.
  *
  *  1. switch off: no bar, no card frame takes the focus;
- *  2. on: the key counts the cards unseen since the switch came on, the line under it the ones from
- *     before; a press puts the focus and the one ring on the first counted card, its top below the bar;
+ *  2. on: the key counts every card that needs him ("7 need you"), the ones from before the switch
+ *     among them, which the line under it counts too; a press puts the focus and the one ring on the
+ *     first of them, its top below the bar;
  *  3. the key opens the group he folded when the next card is in it; Enter acknowledges the focused
  *     card and moves on; the card with two unread boxes takes one press for both; a card taller than
  *     the view first asks to be read to its end;
  *  4. on the card that waits on his decision the options carry their numbers, Enter only acknowledges
- *     (the decision stays open, "1 decision open", then "All recent seen · 2 older"), and 2 picks the second option;
- *  5. news written while the page is open reads "1 new" and the key goes to it;
+ *     (the decision stays open and in the count), and 2 picks the second option;
+ *  5. news written while the page is open comes into the count and the key goes to it;
  *  6. the cards unread from before the switch came on: the choice of which cards, one act ("All
- *     seen"), one Undo, nothing closed; news beside them counts alone; then every Threads view's;
+ *     seen"), one Undo, nothing closed; news beside them stays his; then every Threads view's;
  *  7. a key pressed in a button or a field inside the card keeps its own meaning;
  *  8. pictures at 1440 light and 390 dark for the look review (SWEEP_OUT);
  *  9. a second lead's list, a page of its own per scenario: a held key or a quick second press never
@@ -27,7 +28,7 @@
  *     the jump lands a card below it, and no other view takes the jump (no card anywhere gets a
  *     jump's mark; beside the chat no card is drawn above it, under Threads only the one kept with
  *     the chat holds its thread).
- * One page for 2 to 7, in order: the sweep's own state (what is new, where the focus was) is part of
+ * One page for 2 to 7, in order: the sweep's own state (where the focus was) is part of
  * what is tested. Condition waits only, but for the sweep's own settle time (`settle`). Never production.
  */
 import fs from 'node:fs'
@@ -39,7 +40,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
-import { ago as at, asked as m, bar, belowBar, card, cardBase, cardBefore, countLine, countOf, greyed, holdSweepMoment, key, nodeOpens, numbered, openSessionPanel, paneSel, panelSel as panelOf, railShot, readToEnd, rail, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf, twice } from './thread-sweep-helpers'
+import { ago as at, asked as m, bar, belowBar, card, cardBase, cardBefore, countOf, greyed, holdSweepMoment, key, nodeOpens, numbered, openSessionPanel, paneSel, panelSel as panelOf, railShot, readToEnd, rail, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf, twice } from './thread-sweep-helpers'
 import { OLDER_SCOPE_NOTE, READ_FIRST, REFUSED_BACK, refusedWords, undoneWords } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -122,7 +123,7 @@ test.beforeAll(async ({ request, browser }) => {
     { ...base(T.folded, 'Drip line by bed three', 'pending', 15), messages: [
       m('tm-00000000c5f2', 18, 'Does the clamp on the drip line hold?', { text: 'It holds for now; a new joint takes about an hour.', minAgo: 15 }),
     ] },
-    // Unread from before the switch came on: never counted by the key, never where the jump goes.
+    // Unread from before the switch came on: in the key's count, and in the quiet line under it.
     before(T.old1, 'The old water butt'),
     before(T.old2, 'The shed gutter'),
     // Everything on it read: never counted.
@@ -207,12 +208,12 @@ test('switch off: the list has no bar and no card frame takes the focus', async 
   expect(await off.evaluate(() => document.activeElement?.matches('li[data-testid="org-thread"]') ?? false)).toBe(false)
 })
 
-test('the key counts the unseen cards, and a press puts the focus and the one ring on the first', async () => {
+test('the key counts the cards that need him, and a press puts the focus and the one ring on the first', async () => {
   await preparePage(page, V, ON)
   await openLead(page, PROJECT, T.decide)
-  await expect(key(page)).toHaveText('5 to acknowledge')
-  await expect(rail(page).getByTestId('thread-sweep-decisions')).toHaveCount(0)
-  // The two from before the switch are their own quiet line, never in the key's count.
+  // Five written since the switch came on (the decision one of them) and the two from before it.
+  await expect(key(page)).toHaveText('7 need you')
+  // The two from before the switch are their own quiet line too.
   await expect(rail(page).getByTestId('thread-sweep-older-words')).toHaveText('2 older cards not marked')
   // The day carries its year: the switch came on in another year than this one.
   await expect(rail(page).getByTestId('thread-sweep-older-ack')).toHaveText('Acknowledge all before Jan 1, 2021')
@@ -247,18 +248,19 @@ test('the key opens the group he folded; Enter acknowledges the focused card and
   await group.getByTestId('org-thread-group-head').click()
   await expect(group).toHaveAttribute('data-open', 'false')
   await expect(card(page, T.one)).toHaveCount(0)
-  await expect(key(page)).toHaveText('5 to acknowledge')
-  // The decision is kept for last: the key goes on to the next counted card after it in the folded
-  // group, which opens.
+  await expect(key(page)).toHaveText('7 need you')
+  // The decision is kept for last: the key goes on to the next card after it in the folded group, which
+  // opens. That is one from before the switch, the oldest of the list.
   await key(page).click()
   const results = [T.one, T.two, T.long, T.folded]
   await expect.poll(() => swept(page), { timeout: 30_000 }).not.toBeNull()
   await expect(group).toHaveAttribute('data-open', 'true')
-  expect(results, 'the sweep went on from the decision to a result of the group it opened').toContain(await swept(page))
-  let left = 5
+  expect([T.old1, T.old2], 'the sweep went on from the decision to the card under it in the group it opened').toContain(await swept(page))
+  let left = 7
   for (let i = 0; i < results.length; i++) {
-    const id = (await swept(page))!
-    expect(results, `the sweep is on a card of the results group (${id})`).toContain(id)
+    // The two from before the switch are left for the test of their own line: the key goes on past them.
+    const at = (await swept(page))!
+    const id = results.includes(at) ? at : await sweepTo(page, results)
     await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([id])
     await belowBar(page, id)
     await settle(page)
@@ -270,7 +272,7 @@ test('the key opens the group he folded; Enter acknowledges the focused card and
       await expect(rail(page).getByTestId('thread-sweep-note')).toHaveText(`${READ_FIRST} · Space scrolls`)
       await shot(page, 'light-1440-long-read-first')
       await expect(card(page, id)).not.toHaveAttribute('data-ack-stay', '')
-      await expect(key(page)).toHaveText(`${left} to acknowledge`)
+      await expect(key(page)).toHaveText(`${left} need you`)
       // Space is the browser's own scroll; the note goes with the next key.
       await readToEnd(page, id)
       await expect(rail(page).getByTestId('thread-sweep-note')).toHaveText('')
@@ -282,12 +284,12 @@ test('the key opens the group he folded; Enter acknowledges the focused card and
     if (id === T.two) expect(sent.ack_answers, `${ackRepliesLabel(2)}: both answers in one write`).toHaveLength(2)
     await greyed(card(page, id))
     left -= 1
-    await expect(key(page)).toHaveText(`${left} to acknowledge`)
-    await expect.poll(() => swept(page), { timeout: 15_000 }).not.toBe(id)
+    await expect(key(page)).toHaveText(`${left} need you`)
+    await expect.poll(async () => { const on = await swept(page); return on !== null && on !== id }, { message: 'the sweep moved on to another card', timeout: 15_000 }).toBe(true)
     if (i === 0) await shot(page, 'light-1440-after-enter')
   }
-  await expect(key(page)).toHaveText('1 to acknowledge')
-  // Wrapped to the first: the card that waits on his decision.
+  // The decision and the two from before the switch; the next of them is the card that waits on his decision.
+  await expect(key(page)).toHaveText('3 need you')
   await expect.poll(() => swept(page), { timeout: 30_000 }).toBe(T.decide)
 })
 
@@ -298,46 +300,48 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   expect(await numbered(c)).toEqual([true, true])
   await settle(page)
   await page.keyboard.press('Enter')
-  // Nothing recent is left: no key, the words say so, and the decision is still his.
-  await expect(countLine(page)).toHaveText('1 decision openAll recent seen · 2 older', { timeout: 30_000 })
-  await expect(said(page)).toHaveText('All recent seen · 2 older')
-  await expect(key(page)).toHaveCount(0)
-  expect(await swept(page), 'with none left the focus stays on this frame').toBe(T.decide)
+  await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === T.decide)?.messages[0]?.readAt ?? null, { timeout: 30_000 }).not.toBeNull()
+  // The decision is still his: the count is what it was, and the sweep went on to a card from before the switch.
+  await expect(key(page)).toHaveText('3 need you')
+  await expect.poll(async () => [T.old1, T.old2].includes((await swept(page)) ?? ''), { timeout: 15_000 }).toBe(true)
   for (const o of await options.all()) await expect(o).toBeEnabled()
   expect((await threadsOf(request, lead.task)).find((t) => t.id === T.decide)).toMatchObject({ state: 'needs' })
+  // Back on it, its foot offers the choice alone.
+  await sweepTo(page, [T.decide])
   await expect(c.getByTestId('thread-sweep-keys')).toBeHidden()
-  await shot(page, 'light-1440-all-recent-seen-decision-open')
+  await expect(c.getByTestId('thread-sweep-pick')).toHaveText('1 to 2 Choose')
+  await shot(page, 'light-1440-decision-read-still-open')
   // The second option drawn (the recommended one is drawn first); its label is what his choice says.
   const drawnSecond = await options.nth(1).getAttribute('data-value')
   const second = OPTIONS.find((o) => o.id === drawnSecond)!.label
   expect(second).toBe(OPTIONS[1]!.label)
+  await settle(page)
   await page.keyboard.press('2')
   // The server has his choice on the thread, in the option's own words, and the decision is no longer open.
   await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === T.decide)?.messages.some((x) => x.text === second), { timeout: 30_000 }).toBe(true)
   await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === T.decide)?.state, { timeout: 30_000 }).not.toBe('needs')
   await expect(c.getByText(`Chose ${second}`).first()).toBeVisible({ timeout: 30_000 })
-  await expect(said(page)).toHaveText('All recent seen · 2 older', { timeout: 30_000 })
+  await expect(key(page)).toHaveText('2 need you', { timeout: 30_000 })
 })
 
 let news = ''
-test('news written while the page is open reads "1 new", and the key goes to it', async ({ request }) => {
+test('news written while the page is open comes into the count, and the key goes to it', async ({ request }) => {
   const opened = await nodeOpens(request, lead.task, { title: `Frost warning ${STAMP}`, text: 'Frost is forecast for Thursday night.', reply: 'Frost is forecast for Thursday night: I moved the seedlings inside and covered the bean row.' })
   news = opened.thread.id
-  await expect(key(page)).toHaveText('1 new', { timeout: 30_000 })
-  await key(page).click()
-  await expect.poll(() => swept(page), { timeout: 15_000 }).toBe(news)
+  await expect(key(page)).toHaveText('3 need you', { timeout: 30_000 })
+  await sweepTo(page, [news])
   await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([news])
   await belowBar(page, news)
-  // Enter reads it: nothing recent is left again.
+  // Enter reads it: the two from before the switch are left again.
   await readToEnd(page, news)
   await settle(page)
   await page.keyboard.press('Enter')
   await greyed(card(page, news))
-  await expect(said(page)).toHaveText('All recent seen · 2 older', { timeout: 30_000 })
+  await expect(key(page)).toHaveText('2 need you', { timeout: 30_000 })
 })
 
 let recent = ''
-test('the cards unread from before the switch: the choice of which cards, one act, one Undo, nothing closed; news counts alone', async ({ request }) => {
+test('the cards unread from before the switch: the choice of which cards, one act, one Undo, nothing closed; news beside them stays his', async ({ request }) => {
   const older = rail(page).getByTestId('thread-sweep-older')
   const words = rail(page).getByTestId('thread-sweep-older-words')
   await expect(words).toHaveText('2 older cards not marked')
@@ -384,7 +388,7 @@ test('the cards unread from before the switch: the choice of which cards, one ac
   await expect(done).toContainText(`${ACK_WORD} 2 older cards`, { timeout: 30_000 })
   await expect(older).toHaveCount(0)
   await expect(page.getByTestId('thread-sweep-scope')).toHaveCount(0)
-  // Nothing at all is left unseen in this view.
+  // Nothing in this view needs him.
   await expect(said(page)).toHaveText('All seen', { timeout: 30_000 })
   await shot(page, 'light-1440-older-after')
   // Marked seen, nothing closed, no state changed; the other chat's card untouched.
@@ -400,11 +404,11 @@ test('the cards unread from before the switch: the choice of which cards, one ac
   await done.getByTestId('thread-sweep-undo').click()
   await expect(words).toHaveText('2 older cards not marked', { timeout: 30_000 })
   await expect(done).toHaveCount(0)
-  await expect(said(page)).toHaveText('All recent seen · 2 older')
+  await expect(key(page)).toHaveText('2 need you')
   expect((await threadsOf(request, lead.task)).find((t) => t.id === T.old1)!.messages[0]!.readAt ?? null).toBeNull()
-  // News from the node while the older ones wait: the key counts only the recent.
+  // News from the node while the older ones wait: the key counts it with them, their line does not.
   recent = (await nodeOpens(request, lead.task, { title: `Rain gauge ${STAMP}`, text: 'The rain gauge read twelve millimetres.', reply: 'The rain gauge read twelve millimetres this morning; the butts are full.' })).thread.id
-  await expect(key(page)).toHaveText('1 new', { timeout: 30_000 })
+  await expect(key(page)).toHaveText('3 need you', { timeout: 30_000 })
   await expect(words).toHaveText('2 older cards not marked')
   // Every Threads view: the card on the other task is read too, the recent one not.
   await rail(page).getByTestId('thread-sweep-older-ack').click()
@@ -412,14 +416,13 @@ test('the cards unread from before the switch: the choice of which cards, one ac
   await expect(done).toContainText(new RegExp(`${ACK_WORD} \\d+ older cards`), { timeout: 30_000 })
   await expect.poll(async () => (await threadsOf(request, other.task))[0]?.messages[0]?.readAt ?? null, { timeout: 30_000 }).not.toBeNull()
   expect((await threadsOf(request, other.task))[0]).toMatchObject({ state: 'pending' })
-  await expect(key(page)).toHaveText('1 new')
+  await expect(key(page)).toHaveText('1 needs you')
   // Its Undo gives every view's back (the narrow view below reads this view's two again).
   await done.getByTestId('thread-sweep-undo').click()
   await expect(words).toHaveText('2 older cards not marked', { timeout: 30_000 })
   await expect.poll(async () => (await threadsOf(request, other.task))[0]?.messages[0]?.readAt ?? null, { timeout: 30_000 }).toBeNull()
   // The recent card is still his to acknowledge, one by one.
-  await key(page).click()
-  await expect.poll(() => swept(page), { timeout: 15_000 }).toBe(recent)
+  await sweepTo(page, [recent])
 })
 
 test('a key pressed in a button or a field inside the card keeps its own meaning', async ({ request }) => {
@@ -432,7 +435,7 @@ test('a key pressed in a button or a field inside the card keeps its own meaning
   await page.keyboard.press('Enter')
   await expect(head).not.toHaveAttribute('aria-expanded', was!)
   await expect(c).not.toHaveAttribute('data-ack-stay', '')
-  await expect(key(page)).toHaveText('1 new')
+  await expect(key(page)).toHaveText('3 need you')
   // And back as it was, by the same key.
   await page.keyboard.press('Enter')
   await expect(head).toHaveAttribute('aria-expanded', was!)
@@ -450,7 +453,7 @@ test('a key pressed in a button or a field inside the card keeps its own meaning
   // His Follow up read the node's update it was typed under, and the card's first post is his own
   // (this spec opens the thread as he does, so it reads "You asked this task"): nothing on the card is
   // left to acknowledge, and a card that owes him an answer is not counted (thread-sweep.ts sweepCount).
-  await expect(said(page)).toHaveText('All recent seen · 2 older', { timeout: 30_000 })
+  await expect(key(page)).toHaveText('2 need you', { timeout: 30_000 })
   expect((await threadsOf(request, lead.task)).find((t) => t.id === recent)?.closed ?? null).toBeNull()
 })
 
@@ -940,7 +943,7 @@ async function hostWalk(p: Page, where: Host): Promise<void> {
   const barIn = p.locator(`${root} [data-testid="thread-list-bar"]`)
   const keyIn = p.locator(`${root} [data-testid="thread-sweep-key"]`)
   const scroller = p.locator(hostScroller(where))
-  await expect(keyIn).toHaveText(/^\d+ to acknowledge$/, { timeout: 30_000 })
+  await expect(keyIn).toHaveText(/^\d+ need you$/, { timeout: 30_000 })
   // The cards still his here (the host before this one acknowledged one of the short ones); the long one makes the list scroll.
   const all = await ackLeft(p, root, [H.long, ...H.p])
   expect(all).toContain(H.long)
