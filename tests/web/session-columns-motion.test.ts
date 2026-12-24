@@ -117,8 +117,9 @@ describe('a change of sides with nothing opened or closed (no child of the strip
 
   const column = (left: number, width: number) => {
     const played: Array<{ frames: Keyframe[]; options: KeyframeAnimationOptions }> = []
-    const el = { getBoundingClientRect: () => box(left, width), animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => { played.push({ frames, options }) } } as unknown as HTMLElement
-    return { el, played }
+    const cancelled: number[] = []
+    const el = { getBoundingClientRect: () => box(left, width), animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => { const n = played.push({ frames, options }); return { cancel: () => { cancelled.push(n) } } } } as unknown as HTMLElement
+    return { el, played, cancelled }
   }
 
   it('slides each column from the place it had, which is the box at its old index', () => {
@@ -127,6 +128,15 @@ describe('a change of sides with nothing opened or closed (no child of the strip
     slideReorderedColumns([b.el, a.el], [1, 0])
     expect(b.played).toEqual([{ frames: [{ transform: 'translate(400px, 0px)' }, { transform: 'translate(0, 0)' }], options: expect.objectContaining({ duration: COLUMN_SLIDE_MS }) }])
     expect(a.played[0]?.frames[0]).toEqual({ transform: 'translate(-400px, 0px)' })
+  })
+
+  it('a second change of sides ends the slide still running before it reads the boxes', () => {
+    const b = column(0, 400), a = column(400, 400)
+    slideReorderedColumns([b.el, a.el], [1, 0])
+    slideReorderedColumns([b.el, a.el], [1, 0])
+    expect(b.cancelled).toEqual([1])
+    expect(a.cancelled).toEqual([1])
+    expect(b.played).toHaveLength(2)
   })
 
   it('a column that stays, one whose width changed with its place, and one not on the page do not slide', () => {

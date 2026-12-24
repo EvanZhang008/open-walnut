@@ -58,18 +58,21 @@ async function chatToMiddle(page: Page, t: Made): Promise<void> {
   const box = page.locator(chatBox(t))
   const range = await box.evaluate((el) => el.scrollHeight - el.clientHeight)
   expect(range, 'the chat is longer than its box').toBeGreaterThan(600)
-  const b = (await box.boundingBox())!
-  // Near the box's foot: a thread's card may stand over its head.
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height - 80)
+  // A point where the pointer is over the transcript itself: the composer stands over the box's foot
+  // and a thread's card may stand over its head, and neither passes the wheel on.
+  const at = await box.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    for (let y = r.bottom - 20; y > r.top; y -= 20) {
+      const under = document.elementFromPoint(x, y)
+      if (under && el.contains(under)) return { x, y }
+    }
+    return null
+  })
+  expect(at, 'the transcript shows somewhere in its box').not.toBeNull()
+  await page.mouse.move(at!.x, at!.y)
   await page.mouse.wheel(0, -Math.round(range / 2))
-  await framesDrawn(page, 8)
   const fromEnd = () => box.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
-  if ((await fromEnd()) < 200) {
-    // A layout that takes no wheel here: the box is scrolled by its own scroll, as the list's is (toMiddle).
-    const under = await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x!, y!); return el ? `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 80)}` : 'nothing' }, [b.x + b.width / 2, b.y + b.height - 80])
-    console.log(`[swap] the chat took no wheel (under the pointer: ${under}; range ${range}): scrolled by its own scroll`)
-    await box.evaluate((el, to) => { el.scrollTop = to }, Math.round(range / 2))
-  }
   await expect.poll(fromEnd).toBeGreaterThan(200)
   let last = -1
   await expect.poll(async () => {

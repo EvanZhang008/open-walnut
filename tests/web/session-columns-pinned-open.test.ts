@@ -125,6 +125,7 @@ const CLASSIFIED: Record<string, 'open' | 'not-open'> = {
   replaceSessionColumn: 'not-open', // swaps an id in place: same column, same pin
   removeSessionColumn: 'not-open',
   toggleLockSlot: 'not-open',
+  columnDomOrder: 'not-open', // the order of the columns in the document: reads keys, adds none
   trimUnlockedToMax: 'not-open', // capacity changes; pins exempt
   // Capacity grows back: refills only free room (no lock grant) with the columns a shrink closed,
   // after every pin, removing none; never an open the person asked for.

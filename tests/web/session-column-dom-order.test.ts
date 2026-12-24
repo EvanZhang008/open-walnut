@@ -68,6 +68,17 @@ describe('columnDomOrder', () => {
     expect(columnDomOrder(['a', 'b'], [])).toEqual([])
   })
 
+  it('an open session whose task is clicked again moves with its column\'s key', () => {
+    // A column that began as a draft or a launch carries a key of its own (replaceSessionColumn).
+    const strip = columns.replaceSessionColumn([{ id: 'pending:1', locked: false }, { id: 'b', locked: false }], 'pending:1', 'a')
+    const key = columnKey(strip[0])
+    expect(key).toMatch(/^col:/)
+    const moved = columns.addSessionColumn(columns.addSessionColumn(strip, 'b', false, 4), 'a', false, 4)
+    expect(moved.map((c) => c.id)).toEqual(['a', 'b'])
+    expect(columnKey(moved[0])).toBe(key)
+    expect(columnKey(columns.forceAddSessionColumn(columns.forceAddSessionColumn(strip, 'b'), 'a')[0])).toBe(key)
+  })
+
   it('a strip never changed reads left to right in the document', () => {
     let dom: readonly string[] = []
     let strip: SessionSlot[] = []
@@ -97,8 +108,15 @@ describe('columnDomOrder', () => {
     let dom: readonly string[] = []
     let sidesChanged = 0
     for (let i = 0; i < 4000; i++) {
-      const next = columns.settleColumnKeys(steps[rand(steps.length)](strip))
+      const step = rand(steps.length)
+      const next = columns.settleColumnKeys(steps[step](strip))
       const shown = next.map(columnKey)
+      // A session that stays keeps its column (a new key builds the column again, scroll boxes and all).
+      // Steps 4 and 5 are the address (bare ids, their keys given back by keepColumnKeys) and an id swapped in place.
+      if (step !== 4 && step !== 5) for (const c of next) {
+        const was = strip.find((b) => b.id === c.id)
+        if (was?.key) expect(columnKey(c), `step ${i}: ${c.id} kept its column`).toBe(was.key)
+      }
       expect(new Set(shown).size, 'one key per column').toBe(shown.length)
       if (movedByReact(strip.map(columnKey), shown).length) sidesChanged++
       const order = columnDomOrder(dom, shown)
@@ -122,9 +140,9 @@ describe('MainPage lists the strip\'s columns in their document order and places
   })
 
   it('every column and every divider stands by its flex order', () => {
-    expect(strip).toMatch(/order: colIdx \* 2, flex:/)
-    expect(strip).toMatch(/: \{ \.\.\.homeRowFloor, order: colIdx \* 2 \}/)
-    expect(strip).toMatch(/data-phone-parked="true" style=\{\{ order: colIdx \* 2 \}\}/)
+    expect(strip).toMatch(/const colOrder = colIdx \* 2;/)
+    expect(strip).toMatch(/style=\{\{ \.\.\.colStyle, order: colOrder \}\}/)
+    expect(strip).toMatch(/data-phone-parked="true" style=\{\{ order: colOrder \}\}/)
     expect(strip).toMatch(/key=\{`split:\$\{boundary\}`\} className="session-col-resize-handle" style=\{\{ order: boundary \* 2 \+ 1 \}\}/)
   })
 

@@ -195,8 +195,9 @@ function splitDrafts(unlocked: SessionSlot[]): { drafts: SessionSlot[]; rest: Se
  *  other drafts — it's the one just asked for); anything else goes leftmost
  *  of the REAL region, i.e. right after the draft prefix, so opening a session
  *  never bumps a draft out of its corner. */
-function insertLeftmost(id: string, unlocked: SessionSlot[], locked: SessionSlot[]): SessionSlot[] {
-  const slot = { id, locked: false };
+function insertLeftmost(id: string, unlocked: SessionSlot[], locked: SessionSlot[], key?: string): SessionSlot[] {
+  // A slot that only moves keeps its column's key: a new key would build the column again.
+  const slot: SessionSlot = key ? { id, locked: false, key } : { id, locked: false };
   if (isDraftColumnId(id)) return [slot, ...unlocked, ...locked];
   const { drafts, rest } = splitDrafts(unlocked);
   return [...drafts, slot, ...rest, ...locked];
@@ -303,7 +304,7 @@ export function addSessionColumn(cols: SessionSlot[], id: string, triageOpen: bo
     // no stability benefit worth the branch cost.
     return existing.locked
       ? [...unlocked, existing, ...locked]     // locked: left edge of locked region
-      : insertLeftmost(id, unlocked, locked);  // unlocked: leftmost of its region
+      : insertLeftmost(id, unlocked, locked, existing.key);  // unlocked: leftmost of its region
   }
   const { unlocked, locked } = splitByLock(cols);
   // A placeholder (a fork or quick-start on its way) is outside the budget, so it is
@@ -414,7 +415,7 @@ export function forceAddSessionColumn(cols: SessionSlot[], id: string): SessionS
     // identity — see addSessionColumn); unlocked moves to its region's leftmost.
     return existing.locked
       ? [...unlocked, existing, ...locked]
-      : insertLeftmost(id, unlocked, locked);
+      : insertLeftmost(id, unlocked, locked, existing.key);
   }
   const { unlocked, locked } = splitByLock(cols);
   return insertLeftmost(id, unlocked, locked);

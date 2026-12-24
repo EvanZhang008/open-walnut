@@ -4147,18 +4147,20 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           // a column dragged under its floor (globals.css) takes the room from the others.
           const colIdx = idx + (triagePanelOpen ? 1 : 0);
           const colStyle: React.CSSProperties = colCount >= 2
-            ? { ...homeRowFloor, order: colIdx * 2, flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
-            : { ...homeRowFloor, order: colIdx * 2 };
+            ? { ...homeRowFloor, flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
+            : { ...homeRowFloor };
+          // Its place on screen (the dividers take the odd numbers between).
+          const colOrder = colIdx * 2;
           // Phone: only the open column is on screen, so only it mounts (and fetches).
           if (phoneLayout && idx !== mobileActiveIdx) {
-            return <div key={colKey} className="main-page-session-column" data-column-id={sid} data-phone-parked="true" style={{ order: colIdx * 2 }} />;
+            return <div key={colKey} className="main-page-session-column" data-column-id={sid} data-phone-parked="true" style={{ order: colOrder }} />;
           }
           return (
             <div
               key={colKey}
               className={`main-page-session-column${slot.locked ? ' is-locked' : ''}${idx === mobileActiveIdx ? ' is-mobile-active' : ''}${currentColumn === sid ? ' is-current' : ''}${fadingColumns.has(sid) ? ' is-closing' : ''}`}
               data-column-id={sid}
-              style={colStyle}
+              style={{ ...colStyle, order: colOrder }}
             >
               {jumpHints && idx < 9 && (
                 <JumpBadge

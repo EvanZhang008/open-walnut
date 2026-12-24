@@ -78,10 +78,18 @@ export function reorderOf(before: readonly string[], after: readonly string[]): 
  * before is the box of the column standing at its old index now: one read, after the layout.
  * `columns` are the column elements left to right as they stand now, `from` is reorderOf's answer.
  */
+const sliding = new WeakMap<HTMLElement, Animation>();
 export function slideReorderedColumns(columns: ReadonlyArray<HTMLElement | null>, from: readonly number[]): void {
+  // A slide still running (a second change of sides inside the first one's time) is ended first:
+  // a box read in the middle of it is where the slide has the column, not its place.
+  for (const el of columns) {
+    if (!el) continue;
+    sliding.get(el)?.cancel();
+    sliding.delete(el);
+  }
   const boxes = columns.map((el) => el?.getBoundingClientRect());
   columns.forEach((el, at) => {
     const frames = el && from[at] !== at ? columnKeyframes('remain', true, boxes[from[at]], boxes[at]) : null;
-    if (frames) el!.animate(frames, { duration: COLUMN_SLIDE_MS, easing: COLUMN_SLIDE_EASING });
+    if (frames) sliding.set(el!, el!.animate(frames, { duration: COLUMN_SLIDE_MS, easing: COLUMN_SLIDE_EASING }));
   });
 }
