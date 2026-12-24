@@ -115,7 +115,7 @@ describe('sweepCount', () => {
     expect(out).toMatchObject({ recent: [inResults.id], older: [waiting.id], decisions: [] })
   })
 
-  it('a decision is counted on its own by the served status, whatever is unseen on the card: a card may be in both numbers', () => {
+  it('a decision is counted as one and as nothing else by the served status, whatever is unseen on the card', () => {
     const decide = (t: SweepThread): SweepThread => ({ ...t, status5: { thread: 'decide' } })
     const d3 = decision()
     const seen = decide(decision())
@@ -124,8 +124,8 @@ describe('sweepCount', () => {
     const toRead = { ...newAnswer(), status5: { thread: 'read' } } as SweepThread
     const hidden = decide(decision()), closed = { ...decide(decision()), closed: { at: NEW_A } } as SweepThread
     const out = sweepCount([card(unseen, 'needs'), card(toRead, 'needs'), card(seen, 'needs'), card(old, 'needs'), card(hidden, 'needs', false), card(closed, 'done')], SINCE, NOW)
-    // Every open decision is named from the start, in drawn order; the ones with unseen words are counted there too.
-    expect(out).toMatchObject({ recent: [unseen.id, toRead.id], older: [old.id], decisions: [unseen.id, seen.id, old.id] })
+    // Every open decision is named from the start, in drawn order; its unseen words count it nowhere else.
+    expect(out).toMatchObject({ recent: [toRead.id], older: [], decisions: [unseen.id, seen.id, old.id] })
   })
 
   it('the class: for every group and every unseen state, the decisions are exactly the shown, open cards served as to decide', () => {
@@ -137,8 +137,8 @@ describe('sweepCount', () => {
     }
     const out = sweepCount(cards, SINCE, NOW)
     expect(out.decisions).toEqual(cards.filter((c) => c.shown && c.t.status5?.thread === 'decide').map((c) => c.t.id))
-    // Some of them are among the unseen too: the two numbers do not exclude each other.
-    expect(out.decisions.some((id) => out.recent.includes(id) || out.older.includes(id))).toBe(true)
+    // Each card is in one number (2026-12-23: 6 decisions open and 24 to acknowledge over 28 cards).
+    expect(out.decisions.some((id) => out.recent.includes(id) || out.older.includes(id))).toBe(false)
   })
 
   it('no served status (an older server): a card in Needs you he has seen is a decision, never counted; with unseen words beside it, it counts', () => {
@@ -150,7 +150,7 @@ describe('sweepCount', () => {
     expect(out).toMatchObject({ recent: [unseen.id], older: [], decisions: [d1.id, d2.id] })
   })
 
-  it('the cards that still need him are every card of the three lists and every card served as his to decide or to read, each once, in drawn order: the one number', () => {
+  it('the cards that still need him are the cards of the three lists, each in one of them, in drawn order: the one number is their sum', () => {
     const groups: Array<SweepCard['group']> = ['needs', 'read', 'working', 'waiting', 'known', 'done']
     const bodies = [decision, newAnswer, oldAnswer, readAnswer]
     const cards: SweepCard[] = []
@@ -159,13 +159,12 @@ describe('sweepCount', () => {
     }
     const out = sweepCount(cards, SINCE, NOW)
     const parts = new Set([...out.decisions, ...out.recent, ...out.older])
-    const servedForHim = (c: SweepCard) => c.shown && !c.t.closed && ['decide', 'read'].includes(c.t.status5?.thread ?? '')
-    expect(out.needs).toEqual(cards.filter((c) => parts.has(c.t.id) || servedForHim(c)).map((c) => c.t.id))
+    expect(out.needs).toEqual(cards.filter((c) => parts.has(c.t.id)).map((c) => c.t.id))
     // A thread served as seen or finished (done), at work (wip) or handed on or snoozed (wait) counts only by what the bar itself counts on it.
     for (const c of cards) if (['done', 'wip', 'wait'].includes(c.t.status5?.thread ?? '') && !parts.has(c.t.id)) expect(out.needs).not.toContain(c.t.id)
     expect(new Set(out.needs).size).toBe(out.needs.length)
-    // A decision that came with unseen words is in two of the lists and still one card that needs him.
-    expect(out.needs.length).toBeLessThan(out.decisions.length + out.recent.length + out.older.length)
+    // The bar's words add up to it.
+    expect(out.needs.length).toBe(out.decisions.length + out.recent.length + out.older.length)
     // Nothing he cannot see, and nothing closed.
     for (const c of cards) if (!c.shown || c.t.closed) expect(out.needs).not.toContain(c.t.id)
     // The moment the switch came on moves cards between recent and older, never in or out of the number.

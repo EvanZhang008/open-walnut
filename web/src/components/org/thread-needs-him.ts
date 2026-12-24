@@ -4,8 +4,7 @@
  * "15 to acknowledge" on one screen; after ten cards were read, 10, 20 and 5).
  *
  * The number is made in one place: the sweep's count (src/core/org/thread-sweep.ts sweepCount, its
- * `needs`: each card that waits on his decision or holds words he has not acknowledged, once, by
- * the status the server serves on each thread where it serves one). A
+ * `needs`: each card that waits on his decision or holds words he has not acknowledged, once). A
  * card greyed after his press is not among them (thread-sweep-page-model.ts pageSweep). Its readers:
  *
  *   the bar          its own words are the parts of the number, each named (ThreadSweepBar.tsx)
@@ -13,8 +12,9 @@
  *   the group head   Needs you counts its cards of the number
  *   the Threads tab  the number, and so the node header's "N threads" beside it
  *
- * The list says its number for the tab while it is drawn (`useNeedsHim`: it knows the cards his
- * presses hold); where no list of the node is drawn the tab reads the same count from the node's
+ * The list in the node's own rail says its number for the tab while it is drawn (`useNeedsHim`: it
+ * knows the cards his presses hold; a list of the same node drawn on another page, a task's pane beside
+ * its chat, holds other presses and says nothing); where none is drawn the tab reads the same count from the node's
  * rows (`needsHimOfRows`). With the sweep off (experiment threads_sweep) nothing here answers, and
  * each place reads what it read before.
  */
@@ -27,6 +27,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { serverShows } from './thread-group-folds';
+import type { ThreadListPlace } from './thread-list-place';
 import { heldBy, pageSweep, type SweepDrawn } from './thread-sweep-page-model';
 import { threadLists } from './useThreadLists';
 
@@ -56,7 +57,7 @@ const countAt = (rows: readonly OrgThread[] | null | undefined) => (now: number)
 /** How many of `cards` are among the ones that still need him. Pure. */
 export const needsAmong = (cards: readonly { id: string }[], needs: ReadonlySet<string>): number => cards.reduce((n, t) => n + (needs.has(t.id) ? 1 : 0), 0);
 
-// What each drawn list said last, by node: the tab reads it (one list of a node says it at a time; two say the same rows).
+// What each drawn list said last, by node: the tab reads it (only the list in the node's rail, the one under the tab).
 const said = new Map<string, ReadonlySet<string>>();
 const readers = new Set<() => void>();
 const subscribe = (fn: () => void) => { readers.add(fn); return () => { readers.delete(fn); }; };
@@ -68,6 +69,8 @@ function say(node: string, ids: ReadonlySet<string> | null): void {
 /** What a drawn list hands the count: what the sweep reads (useThreadSweep.ts ThreadSweepList), its groups before the filter. */
 export interface NeedsHimList {
   node: string | undefined;
+  /** Where the list is drawn: only the one in the rail is under the tab, and says the tab's number. */
+  place: ThreadListPlace;
   rows: readonly OrgThread[] | null;
   /** Every group as drawn, whatever the filter's pick shows; null where the list is not drawn in groups. */
   groups: Record<ThreadGroup, readonly OrgThread[]> | null;
@@ -83,17 +86,17 @@ export interface NeedsHimList {
  * place then reads what it read before). Said for the node's tab while the list is drawn.
  */
 export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
-  const { node, rows, groups, stays, listed, triage, shared, now } = list;
+  const { node, place, rows, groups, stays, listed, triage, shared, now } = list;
   const on = useExperimental(SWEEP_ID) && !!node && !!rows && !!groups;
   const ids = useMemo(
     () => (on && rows && groups ? new Set(needsHim({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, now)) : null),
     [on, rows, groups, stays, listed, triage, shared, now],
   );
   useEffect(() => {
-    if (!node || !ids) return undefined;
+    if (!node || !ids || place !== 'org-rail') return undefined;
     say(node, ids);
     return () => { if (said.get(node) === ids) say(node, null); };
-  }, [node, ids]);
+  }, [node, place, ids]);
   return ids;
 }
 

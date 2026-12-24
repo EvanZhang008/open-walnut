@@ -103,9 +103,9 @@ describe('decisions and results under one head (drawnGroups)', () => {
     expect(nextSweepCard(s, 'decisions', 'n2')).toBe('n1')
   })
 
-  it('a result he pressed there is no result to acknowledge any more; a decision he pressed is still open', () => {
+  it('a result he pressed there is no result to acknowledge any more; a decision he pressed is not open while it is greyed', () => {
     const d = drawn({ needs: [fresh('r1'), read('r2'), decision('n1')] }, { rows: [read('r1'), read('r2'), decision('n1')], held: heldAs({ r1: 'part', n1: 'whole' }) })
-    expect(pageSweep(d, SINCE, NOW).count).toMatchObject({ recent: ['r2'], decisions: ['n1'] })
+    expect(pageSweep(d, SINCE, NOW).count).toMatchObject({ recent: ['r2'], decisions: [] })
   })
 })
 
@@ -137,9 +137,10 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['r1'])
   })
 
-  it('a decision he acknowledged is still a decision open; one he answered is not', () => {
+  it('a decision greyed whole by his press is counted nowhere; one no longer greyed that still waits is open again', () => {
     const waits = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'needs')], held: heldAs({ n1: 'whole' }) })
-    expect(pageSweep(waits, SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: ['n1'] })
+    expect(pageSweep(waits, SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: [], needs: [] })
+    expect(pageSweep(drawn({ needs: [read('n1', 'needs')] }), SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: ['n1'], needs: ['n1'] })
     const answered = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'working')], held: heldAs({ n1: 'whole' }) })
     expect(pageSweep(answered, SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: [] })
   })

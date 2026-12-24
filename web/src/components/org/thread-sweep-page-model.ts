@@ -79,9 +79,9 @@ export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: 
 export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : 'part') : null; };
 
 /**
- * The count of one list. A card greyed whole is never among the unseen, nor among the ones that still need him: the number on a group's
- * head agrees with the cards drawn live under it (the user, 2026-12-23; before, a card he had just replied on stood greyed and was still counted
- * till the server filed his words). Its decision stays among `decisions` while the thread waits on one. `keys`: one per recent card,
+ * The count of one list. A card greyed whole is never among the unseen, nor among the open decisions, so not among the ones that still need him:
+ * each number agrees with the cards drawn live (the user, 2026-12-23; before, a card he had just replied on stood greyed and was still counted
+ * till the server filed his words). A decision he pressed without choosing is open again once the card is no longer greyed. `keys`: one per recent card,
  * its id with the time of its newest unseen words, so words written later on a card he already
  * acknowledged read as new while an Undo of his own does not.
  */
@@ -92,7 +92,8 @@ export function pageSweep(d: SweepDrawn, since: string | undefined, now: number)
   // a recent card asks for it again inside the same read.
   return inOneRead(() => {
     const all = sweepCount(cards, since, now);
-    const count: SweepCount = { recent: all.recent.filter((id) => !whole.has(id)), older: all.older.filter((id) => !whole.has(id)), decisions: all.decisions, needs: all.needs.filter((id) => !whole.has(id)) };
+    const live = (ids: string[]) => ids.filter((id) => !whole.has(id));
+    const count: SweepCount = { recent: live(all.recent), older: live(all.older), decisions: live(all.decisions), needs: live(all.needs) };
     const recent = new Set(count.recent);
     const keys = cards.filter((c) => recent.has(c.t.id)).map((c) => `${c.t.id}\n${unseenAt(c.t, now, c.shared) ?? ''}`);
     return { count, order: [...new Set(cards.map((c) => c.t.id))], keys };
@@ -125,7 +126,7 @@ export const freshCount = (s: SweepFresh, keys: readonly string[]): number => ke
 /**
  * The two runs of the sweep, each with a key of its own in the bar: `count`, the cards he has not
  * seen (the count key), and `decisions`, the cards that wait on his decision (the decisions key).
- * A card may be in both: a decision that came with an answer he has not read.
+ * A card is in one of them only (sweepCount).
  */
 export type SweepRun = 'count' | 'decisions';
 

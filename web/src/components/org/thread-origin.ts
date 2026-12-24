@@ -96,9 +96,12 @@ export function pickBrings(threads: readonly Pick<OrgThread, 'id' | 'owner'>[], 
 export function originChoices(threads: readonly Pick<OrgThread, 'id' | 'owner' | 'opener' | 'closed'>[], listed: ReadonlySet<string>): OriginChoice[] | null {
   const below = new Map<string, OriginChoice>();
   let own = 0;
+  // Each card once, as the number counts it (sweepCount), however many rows carry its id.
+  const met = new Set<string>();
   for (const t of threads) {
     // A closed row needs nothing of him: the pointer a moved thread left here shares its id with the record below.
-    const n = listed.has(t.id) && !t.closed ? 1 : 0;
+    const n = listed.has(t.id) && !t.closed && !met.has(t.id) ? 1 : 0;
+    if (n) met.add(t.id);
     const o = threadOrigin(t, '');
     if (o.from === 'own') { own += n; continue; }
     // Every task below it cannot read is one choice: their names are unknown, and two chips alike would say nothing.

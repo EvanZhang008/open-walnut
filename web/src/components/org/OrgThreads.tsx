@@ -517,7 +517,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
-            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{timeAgo(lastAt, { now })}</span>}
+            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{writer ? '' : 'updated '}{timeAgo(lastAt, { now })}</span>}
         </span>
         {/* A press renames an open card; folded in Watching, or read whole elsewhere, a press opens it. */}
         <ThreadTitle t={t} {...(folded || onReadWhole ? {} : { state })} />
@@ -801,7 +801,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);
   useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   // The cards that still need him: the one number the filter's chips, the group heads and the tab read.
-  const needs = useNeedsHim({ node: owner?.id, rows: given.threads, groups: allGroups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock });
+  const needs = useNeedsHim({ node: owner?.id, place, rows: given.threads, groups: allGroups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock });
   // The filter by where they came from (ThreadOriginFilter.tsx), once a task below has a thread here:
   // every list shows the pick's threads, read after the lists are made, so no card changes its group.
   // Its chips count the cards that still need him (thread-needs-him.ts: the tab's number, the bar's cards), a greyed one left out;

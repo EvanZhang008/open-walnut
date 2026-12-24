@@ -9,8 +9,7 @@
  *  1. The rule, over every kind of card at once (each state, with and without a served status, the
  *     node's own and a task's below, read and unread, greyed whole or in part): the chips' All is the
  *     number, the other chips add up to it, the two heads for him and the cards outside them add up
- *     to it, every card of the bar's three lists is one of its cards, and a card greyed whole is out
- *     of all of them unless it still waits on his decision.
+ *     to it, the bar's three lists add up to it, and a card greyed whole is out of all of them.
  *  2. The class: every file of the Threads page that reads the number is listed here with what it
  *     shows, and each place named above reads it through thread-needs-him.ts. A new reader, or a
  *     place that goes back to counting its own cards, fails until it is listed.
@@ -92,17 +91,14 @@ describe('one number of the cards that still need him', () => {
     const set = new Set(needs)
     expect(THREAD_GROUPS.reduce((n, g) => n + needsAmong(d.groups[g], set), 0)).toBe(needs.length)
     expect(FOR_HIM_GROUPS.reduce((n, g) => n + needsAmong(d.groups[g], set), 0)).toBeGreaterThan(0)
-    // The bar: every card of its three lists is one of these (a decision with an unread answer is in two of them, and one card);
-    // a card of the number the bar names in none of them is one the server serves as his to read.
+    // The bar: its three lists are these cards, each in one of them, so its words add up to the number.
     const { count } = pageSweep(d, '2026-12-14T08:00:00.000Z', NOW)
-    const bar = new Set([...count.decisions, ...count.recent, ...count.older])
-    for (const id of bar) expect(set.has(id), id).toBe(true)
-    for (const id of needs) if (!bar.has(id)) expect(rows.find((t) => t.id === id)!.status5?.thread, id).toBe('read')
+    expect([...count.decisions, ...count.recent, ...count.older].sort()).toEqual([...needs].sort())
     expect(count.needs).toEqual(needs)
-    expect(count.decisions.length + count.recent.length + count.older.length).toBeGreaterThan(needs.length)
+    for (const part of [count.decisions, count.recent]) expect(part.length).toBeGreaterThan(0)
   })
 
-  it('a card greyed whole after his press is out of the number in every place, unless it still waits on his decision; one greyed in part stays', () => {
+  it('a card greyed whole after his press is out of the number in every place, a decision too; one greyed in part stays', () => {
     const rows = everyCard()
     const before = needsHim(drawnOf(rows), NOW)
     const decisions = new Set(pageSweep(drawnOf(rows), undefined, NOW).count.decisions)
@@ -114,12 +110,18 @@ describe('one number of the cards that still need him', () => {
     const d = drawnOf(rows, stays)
     const after = needsHim(d, NOW)
     for (const id of whole) expect(after).not.toContain(id)
-    for (const id of decided) expect(after).toContain(id)
+    for (const id of decided) expect(after).not.toContain(id)
     // Ten cards read: every place falls by ten or more (a card held in part counts only while words on it are unseen), never by one.
     expect(after.length).toBeLessThanOrEqual(before.length - 10)
     expect(originChoices(rows, new Set(after))!.find((c) => c.id === ORIGIN_ALL)!.count).toBe(after.length)
     const { count } = pageSweep(d, undefined, NOW)
-    for (const id of [...count.decisions, ...count.recent, ...count.older]) expect(after, id).toContain(id)
+    expect([...count.decisions, ...count.recent, ...count.older].sort()).toEqual([...after].sort())
+  })
+
+  it('a card that comes in two rows, its node\'s own and a task\'s below, is one card on the chips', () => {
+    const own = { id: 'th-00000000feed', title: 'Pea nets', state: 'answered', createdAt: Q, updatedAt: A, ...BODIES.unread!('th-00000000feed') } as unknown as OrgThread
+    const chips = originChoices([own, { ...own, owner: OWNERS[1] } as unknown as OrgThread], new Set([own.id]))!
+    expect(chips.map((c) => c.count)).toEqual([1, 1, 0])
   })
 
   it('a thread moved to a task below is one card: the closed pointer it left here, under the same id, adds nothing to a chip', () => {
@@ -151,8 +153,8 @@ describe('source guard: every place that shows the number reads the one count', 
   it('the number is made once: only sweepCount fills it, only pageSweep takes greyed cards out', () => {
     const core = readFileSync(join(ROOT, 'src', 'core', 'org', 'thread-sweep.ts'), 'utf8')
     expect(core.match(/\.needs\.push\(/g)).toHaveLength(1)
-    expect(core).toMatch(/if \(decides \|\| counted \|\| \(served !== undefined && SWEEP_FOR_HIM\.has\(served\)\)\) out\.needs\.push\(c\.t\.id\)/)
-    const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*\.filter\(/.test(src(f)))
+    expect(core).toMatch(/if \(!decides && !counted\) continue;\s*out\.needs\.push\(c\.t\.id\);\s*if \(decides\) out\.decisions\.push/)
+    const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*(?:\.filter\(|live\()/.test(src(f)))
     expect(makers).toEqual(['thread-sweep-page-model.ts'])
     // The one reader of the count's field: every other file asks thread-needs-him.ts.
     expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f)))).toEqual(['thread-needs-him.ts'])
@@ -164,10 +166,12 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(node).toMatch(/const threadsCount = needsCount \?\? threadsCounted\?\.shown \?\? 0/)
     expect(node).toMatch(/threadsCount=\{threadsCount\}/)
     expect(node).toMatch(/threads=\{threadsTab \? threadsPill : undefined\}/)
+    // Only the list in the rail, the one under the tab, says the tab's number: a list of the same node on another page holds other presses.
+    expect(src('thread-needs-him.ts')).toMatch(/if \(!node \|\| !ids \|\| place !== 'org-rail'\) return undefined;/)
     // The tab draws the number it is given, nothing of its own.
     expect(src('OrgTaskRail.tsx')).toMatch(/<span className="org-top-count"[^>]*>\{threadsCount\}<\/span>/)
     const list = src('OrgThreads.tsx')
-    expect(list).toMatch(/const needs = useNeedsHim\(\{ node: owner\?\.id, rows: given\.threads, groups: allGroups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock \}\)/)
+    expect(list).toMatch(/const needs = useNeedsHim\(\{ node: owner\?\.id, place, rows: given\.threads, groups: allGroups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock \}\)/)
     expect(list).toMatch(/useThreadOrigin\(foldNode, all, needs \?\? forHimIds\)/)
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).

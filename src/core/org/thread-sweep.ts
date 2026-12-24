@@ -132,23 +132,20 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
 /** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5: Need you to decide). */
 export const SWEEP_DECIDE = 'decide';
 
-/** The served statuses of a thread that still needs him: his to decide, or words for him he has not acknowledged (thread-status5.ts). */
-export const SWEEP_FOR_HIM: ReadonlySet<string> = new Set([SWEEP_DECIDE, 'read']);
-
 /** One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as sweepUnseen. */
 export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string> }
 
 /**
  * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
- * before it; decisions: the cards that wait on his decision, counted on their own: a decision that
- * came with an answer he has not read is in `decisions` and in `recent` (or `older`) too.
+ * before it; decisions: the cards that wait on his decision. Each card is in ONE of the three: a
+ * decision that came with an answer he has not read is a decision (2026-12-23, the user's screen read
+ * "6 decisions open" and "24 to acknowledge" over 28 cards).
  *
- * needs: the cards that still need him, each ONCE: every card of the three lists above, and every
- * shown, open card the server serves as his to decide or to read (`status5.thread`, SWEEP_FOR_HIM:
- * a thread he has seen or that is finished is served done, one handed on or snoozed wait). This is the
- * one number of "still needs him" (2026-12-23: the tab read 20, the filter 21 and the bar 15 on one
- * screen): the Threads tab, the filter's chips and the heads of the two groups for him read its
- * length, and the bar's own words are its parts, each named ("2 decisions open", "3 to acknowledge").
+ * needs: the cards that still need him: the three lists together, in drawn order, and nothing else, so
+ * the bar's words add up to it. This is the one number of "still needs him" (2026-12-23: the tab read
+ * 20, the filter 21 and the bar 15 on one screen): the Threads tab, the filter's chips and the heads
+ * of the two groups for him read its length, and the bar's own words are its parts, each named
+ * ("2 decisions open", "3 to acknowledge").
  * No surface counts such cards another way (tests/web/threads-one-number-guard.test.ts).
  */
 export interface SweepCount { recent: string[]; older: string[]; decisions: string[]; needs: string[] }
@@ -170,7 +167,7 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * Acknowledge there (the result it carries), so it stays counted. A thread given twice (its Watching
  * copy) counts once.
  *
- * A decision is counted by itself, whatever is unseen on the card: a shown, open card whose served
+ * A decision is counted as one and as nothing else, whatever is unseen on the card: a shown, open card whose served
  * status is to decide (`status5.thread`, SWEEP_DECIDE). A row with no served status (an older server)
  * counts as before it was served: a card in Needs you that is not among the unseen.
  */
@@ -186,10 +183,10 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       const counted = at !== null || (c.group === 'read' && !((card.holding || card.owes) && !c.t.owner));
       const served = c.t.status5?.thread;
       const decides = served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE;
+      if (!decides && !counted) continue;
+      out.needs.push(c.t.id);
       if (decides) out.decisions.push(c.t.id);
-      if (decides || counted || (served !== undefined && SWEEP_FOR_HIM.has(served))) out.needs.push(c.t.id);
-      if (!counted) continue;
-      if (at !== null && since !== undefined && isBefore(at, since)) out.older.push(c.t.id);
+      else if (at !== null && since !== undefined && isBefore(at, since)) out.older.push(c.t.id);
       else out.recent.push(c.t.id);
     }
     return out;

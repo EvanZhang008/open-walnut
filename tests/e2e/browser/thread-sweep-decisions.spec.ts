@@ -19,8 +19,8 @@
  *  3. the decisions key and a decision under the sweep's focus, at 1280 light and 390 dark, for the
  *     look review (SWEEP_OUT);
  *  5. decisions that came with an answer he has not read (the server serves each thread's status):
- *     the bar says how many are open as soon as the list opens, first, before the count they are
- *     also in; at 1440, 390 and 359;
+ *     the bar says how many are open as soon as the list opens, first, before the count of the
+ *     other cards; at 1440, 390 and 359;
  *  4. the focus after the bar's own line leaves: after Undo of "Acknowledged n older cards" it is on
  *     the older line's "Acknowledge all before" key; after an Undo that brought nothing back, and
  *     after the Dismiss of the line that says so, it is on the count key.
@@ -100,7 +100,7 @@ const plain = (id: string, title: string, minAgo: number) => ({ ...base(id, titl
 const decision = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...base(id, title, 'needs', minAgo), reply: `${title}: ${ask}`, replyAt: new Date(Date.now() - (minAgo + 2) * 60_000).toISOString(), options, messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`),
 ] })
-/** A decision that came with an answer he has not read: his to decide, and counted among the unseen too. */
+/** A decision that came with an answer he has not read: his to decide, and counted as that alone. */
 const decisionUnread = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...decision(id, title, minAgo, ask, options), messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`, { text: `The ${title.toLowerCase()} can go on either wall; the choice is yours.`, minAgo: minAgo + 3 }),
 ] })
@@ -390,9 +390,11 @@ test('decisions that came with an unread answer are counted from the start, and 
       await p.mouse.wheel(0, -400)
       await expect.poll(() => bar(p).evaluate((row) => (row.closest('.org-rail-body') as HTMLElement).scrollTop), { timeout: 10_000 }).toBe(0)
       await framesDrawn(p, 6)
-      // Both numbers, each whole, with nothing acknowledged yet: a decision with an unread answer is in both.
+      // Both numbers, each whole, with nothing acknowledged yet: a decision with an unread answer is a decision open only.
       await expect(decisionsKey(p)).toHaveText('2 decisions open', { timeout: 30_000 })
-      await expect(key(p)).toHaveText('3 to acknowledge')
+      await expect(key(p)).toHaveText('1 to acknowledge')
+      // They add up to the Threads tab's number: each card is in one of them.
+      await expect(p.locator('.org-top-count').first()).toHaveText('3')
       // The decisions key is the first thing the bar says: first in the row, and before the count key as he reads.
       expect(await bar(p).evaluate((row) => row.querySelector('button')?.getAttribute('data-testid')), 'the first key of the row').toBe('thread-sweep-decisions')
       const o = (await decisionsKey(p).boundingBox())!
