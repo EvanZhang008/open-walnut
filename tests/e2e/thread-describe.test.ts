@@ -8,6 +8,7 @@
  *   - an answer that does not read, or words changed while the model read, leave the thread as it is;
  *   - a thread of the chat turn now running, and the title of one that waits on him, are left;
  *   - the undo gives back the words of before the first run, never over words written since;
+ *   - a run over every node answers counts;
  *   - what stood before is in no read of the thread.
  * Invented garden data.
  */
@@ -133,5 +134,14 @@ describe('Walnut writes thread descriptions again', () => {
     expect(await stored(POND)).toMatchObject({ title: 'Pond liner', description: 'The liner is patched, shall I buy a new one?' })
     const send = await stored(SEND)
     expect([send.title, send.description, send.describeWas]).toEqual(['send', undefined, undefined])
+  })
+
+  it('a run over every node answers counts, and the threads the model gave no answer for', async () => {
+    setAuditReadOverride('describe', async (input) => (input.includes('pond liner') ? 'no' : '{"description":"Kept in order."}'))
+    const first = (await api('POST', '/api/v1/org/organize/describe', { all: true })).json
+    expect(first).toMatchObject({ later: 0, no_answer: [POND], changed: [] })
+    expect(first.written).toBe(2)
+    expect(first.skipped).toMatchObject({ his: 1, chat: 1, closed: 1, done: 1 })
+    expect((await api('POST', '/api/v1/org/organize/describe', { all: true, leave: [POND] })).json).toMatchObject({ written: 0, no_answer: [] })
   })
 })

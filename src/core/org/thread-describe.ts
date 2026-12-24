@@ -57,6 +57,8 @@ export interface DescribeOptions {
   /** Only threads made before this ISO time. */
   before?: string;
   limit?: number;
+  /** No read starts after this time (ms); default DESCRIBE_RUN_MS from now. */
+  until?: number;
 }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -156,7 +158,7 @@ export async function describeNode(taskId: string, o: DescribeOptions): Promise<
     if (why) out.skipped.push({ thread: t.id, why });
     else todo.push(t);
   }
-  const until = Date.now() + DESCRIBE_RUN_MS;
+  const until = o.until ?? Date.now() + DESCRIBE_RUN_MS;
   const max = Math.min(todo.length, o.limit ?? Infinity);
   for (let i = 0; i < todo.length; i += DESCRIBE_AT_ONCE) {
     if (i >= max || Date.now() >= until) { for (const t of todo.slice(i)) out.skipped.push({ thread: t.id, why: 'later' }); break; }
@@ -166,6 +168,33 @@ export async function describeNode(taskId: string, o: DescribeOptions): Promise<
     if (i + DESCRIBE_AT_ONCE > max) { for (const t of todo.slice(max)) out.skipped.push({ thread: t.id, why: 'later' }); break; }
   }
   log.task.info('thread describe: descriptions written', { taskId, by: o.by, written: out.written.map((r) => r.thread), skipped: out.skipped.length });
+  return out;
+}
+
+/** How many nodes a run over all of them reads at once. */
+const NODES_AT_ONCE = 3;
+
+/**
+ * The same over every node that keeps threads, in one budget: how many it wrote, the threads left and
+ * why (`later` as a count: call again until it is 0, with the `no_answer` ones as `leave`).
+ */
+export async function describeAll(o: Pick<DescribeOptions, 'by' | 'leave' | 'before'>): Promise<{ written: number; later: number; no_answer: string[]; changed: string[]; skipped: Partial<Record<DescribeSkip, number>> }> {
+  const { listThreadNodes } = await import('./threads-store.js');
+  const nodes = await listThreadNodes();
+  const until = Date.now() + DESCRIBE_RUN_MS;
+  const out = { written: 0, later: 0, no_answer: [] as string[], changed: [] as string[], skipped: {} as Partial<Record<DescribeSkip, number>> };
+  const lane = async (): Promise<void> => {
+    for (let node = nodes.shift(); node !== undefined; node = nodes.shift()) {
+      const run = await describeNode(node, { ...o, until });
+      out.written += run.written.length;
+      for (const { thread, why } of run.skipped) {
+        if (why === 'later') out.later++;
+        else if (why === 'no_answer' || why === 'changed') out[why].push(thread);
+        else out.skipped[why] = (out.skipped[why] ?? 0) + 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: NODES_AT_ONCE }, lane));
   return out;
 }
 

@@ -10,6 +10,7 @@
  *   POST   /api/v1/org/organize/run { node, action, run? } -> { action, result }
  *   POST   /api/v1/org/organize/describe { node, ids?, leave?, before?, limit? } -> { written: [{ thread, from, to }], skipped: [{ thread, why }] }
  *          (thread-describe.ts: Walnut writes the descriptions; `later` rows: call again)
+ *          With all: true in place of node: every node, as counts -> { written, later, no_answer, changed, skipped }
  *   POST   /api/v1/org/organize/describe/undo { node, ids? } -> { restored, changed }
  *   GET    /api/v1/org/organize/merges?node=         -> { proposals, merged: [{ from, into, title, intoTitle, at }] }
  *   POST   /api/v1/org/organize/merges/apply | skip | split-back { node, from, into }
@@ -55,7 +56,7 @@ import { OrganizeGuardError } from '../../core/org/organize/guards.js'
 import { actionList, isOrganizeActionId, ORGANIZE_ACTIONS, organizeAction } from '../../core/org/organize/registry.js'
 import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '../../core/org/organize/prompts.js'
 import { applyMerge, listMerges, skipMerge, splitBack } from '../../core/org/organize/merge.action.js'
-import { describeNode, undescribeNode } from '../../core/org/thread-describe.js'
+import { describeAll, describeNode, undescribeNode } from '../../core/org/thread-describe.js'
 import { organizePreview } from '../../core/org/organize/preview.js'
 import { reopenOrganizeClose } from '../../core/org/organize/reopen.js'
 import { notOrganizeCloseWords } from '../../core/org/organize/closed-words.js'
@@ -158,13 +159,14 @@ function idsOf(raw: unknown, field: string): string[] | undefined {
 
 orgOrganizeV1Router.post('/org/organize/describe', route(async (req, res) => {
   const b = body(req)
-  const task = await nodeOf(req, b.node)
+  const task = b.all === true ? null : await nodeOf(req, b.node)
   await ready()
   const [ids, leave] = [idsOf(b.ids, 'ids'), idsOf(b.leave, 'leave')]
   if (b.before !== undefined && (typeof b.before !== 'string' || !Number.isFinite(Date.parse(b.before)))) throw new RouteError(400, 'bad_request', 'before must be an ISO time')
   if (b.limit !== undefined && !(Number.isInteger(b.limit) && (b.limit as number) > 0)) throw new RouteError(400, 'bad_request', 'limit must be a whole number above 0')
   const { by } = await callerOf(req)
-  res.json(await describeNode(task.id, { by, ...(ids ? { ids } : {}), ...(leave ? { leave } : {}), ...(b.before ? { before: b.before as string } : {}), ...(b.limit ? { limit: b.limit as number } : {}) }))
+  const opts = { by, ...(leave ? { leave } : {}), ...(b.before ? { before: b.before as string } : {}) }
+  res.json(task ? await describeNode(task.id, { ...opts, ...(ids ? { ids } : {}), ...(b.limit ? { limit: b.limit as number } : {}) }) : await describeAll(opts))
 }))
 
 orgOrganizeV1Router.post('/org/organize/describe/undo', route(async (req, res) => {
