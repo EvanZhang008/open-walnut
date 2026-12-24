@@ -317,6 +317,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "1-words-typed")
         let option = element(app, "org.thread.option.o2")
         XCTAssertTrue(bringIntoSight(app, option, avoiding: input), "the option is not in sight above the keyboard")
+        let card = element(app, "org.thread.\(Self.fence)"), tall = card.frame.height
         option.tap()
         XCTAssertTrue(poll { self.state.allSends.count == 1 }, "the answer was not sent once")
         let sent = try XCTUnwrap(state.allSends.last)
@@ -325,6 +326,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         // Greyed with the card, they stand where he typed them: he sees what went with his choice.
         XCTAssertTrue(poll { readOnce(input)?.isEnabled == false }, "the field of an answered card still takes words")
         XCTAssertEqual(readOnce(input)?.value as? String, "but only the front side", "the words he sent are nowhere on the card")
+        XCTAssertEqual(card.frame.height, tall, accuracy: 2, "his press changed the card's height")
         // The options stay where they were, the one he took marked, and nothing asks him to decide any more.
         XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.acked") == ["Chose Slate grey"] },
                       "the card says \(labels(app, Self.fence, "org.thread.acked"))")

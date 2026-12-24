@@ -1611,8 +1611,10 @@ struct OrgThreadCard: View {
     /// The option he took last.
     @State private var pickedId: String? = nil
     @State private var answerFields = AnswerFields()
-    /// What the card's own field sent last: it stands there while his answer holds the card greyed.
+    /// What the card's own field sent last, and the line under it then: they stand there while his answer
+    /// holds the card greyed, so his press changes no height.
     @State private var sentWords: String?
+    @State private var sentLine: String?
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
     /// The keys at the bottom (`OrgKeysBelow`): the conversation the card's own field files his words
@@ -1994,7 +1996,7 @@ struct OrgThreadCard: View {
                         OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
                     }
                 }
-            if keysBelow, let line = fieldLine {
+            if keysBelow, let line = fieldLine ?? ((ackStayed || choiceHeld) && sentWords != nil ? sentLine : nil) {
                 // It may quote the agent: its question, or the first words of its reply.
                 Text(MarkdownParser.inline(line)).font(.caption).foregroundStyle(.secondary)
                     .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
@@ -2344,6 +2346,7 @@ struct OrgThreadCard: View {
             pickedKey = choices
             pickedId = o.id
             sentWords = ComposerRefs.inline(words).body
+            sentLine = fieldLine
             let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
             // Not sent: he can press again.
             if !ok { pickedKey = nil }
@@ -2708,6 +2711,7 @@ struct OrgThreadCard: View {
                 return await sendToBox(b, ref: ref, text: text, images: images)
             }
             sentWords = waitsOnHim ? ComposerRefs.inline(text).body : nil
+            sentLine = fieldLine
             return await onFollowUp(text, images, waitsOnHim ? DecisionAnswer(owed: othersWait) : nil, nil)
         }
         // They stood for that answer: a later press on the card shows none of them.
