@@ -11,6 +11,8 @@
  * the decision's own item changes.
  * A decision's own Reply opens under it with the card's field still at its end: the field and the next card go down
  * by the opened Reply's own height and nothing else, and come back when he closes it.
+ * And a press on one part of a card greys that part alone: his Reply on another message leaves an open decision his, and
+ * a line in the field of a card of a task below reads one box, before he answers its decision and after.
  * Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
@@ -35,12 +37,13 @@ const CARDS = ['own', 'below'] as const
 const ACTS = ['choice', 'words', 'streamed'] as const
 type CardOf = (typeof CARDS)[number] | 'plain'
 /** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view, a decision whose Reply only is opened and closed. */
-const MORE = { own: ['read', 'snoozed', 'timed', 'reply'], below: ['snoozed', 'reply'], plain: [] } as const
+const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
+const EVERY = [...ACTS, 'read', 'snoozed', 'timed', 'reply', 'asks', 'lines', 'after'] as const
 type Act = (typeof ACTS)[number] | (typeof MORE)[CardOf][number]
 const DAYS = ['Saturday morning', 'Sunday morning', 'After the rain']
 const ANSWER = 'Sunday it is. The bulbs are laid out along the bed.'
 
-const idOf = (w: number, k: CardOf, a: Act) => `th-0000000d${w === 390 ? 'b' : 'a'}${[...CARDS, 'plain'].indexOf(k)}${[...ACTS, ...MORE.own].indexOf(a)}00`
+const idOf = (w: number, k: CardOf, a: Act) => `th-0000000d${w === 390 ? 'b' : 'a'}${[...CARDS, 'plain'].indexOf(k)}${EVERY.indexOf(a)}00`
 const now = Date.now(), ago = (m: number) => new Date(now - m * 60_000).toISOString()
 const made: string[] = []
 const task = { lead: '', below: '', leadSid: '', belowSid: '' }
@@ -53,21 +56,24 @@ const message = (id: string, req: number, min: number, text: string, answer: str
 })
 const card = (w: number, k: CardOf, a: Act) => {
   const id = idOf(w, k, a), m = id.replace('th-', 'tm-').slice(0, -1)
-  // The By conversation view draws its newest first: this one's are among them.
-  const [south, north] = a === 'timed' ? [4, 3] as const : [60, 50] as const
+  // The By conversation view draws its newest first: this one's are among them. A line of his after an answer reads that
+  // answer where no decision stands: both are asked before either is answered.
+  const [south, north] = a === 'asks' ? [3, 50] as const : a === 'lines' ? [50.5, 50] as const : a === 'timed' ? [4, 3] as const : [60, 50] as const
   const seen = a === 'read' ? [{ readAt: ago(40) }, { acted: { how: 'ack', at: ago(40) } }] as const : []
   return {
     id, title: `Which day for the tulips, ${k} ${a} ${STAMP}`, titled: true, latest: 'The bulbs are in the shed, one day to pick', createdAt: ago(90), updatedAt: ago(5),
     ...(k === 'below' ? { by: `task:${task.below}` } : {}),
-    ...(k === 'plain' ? { state: 'answered' } : {
+    ...(k === 'plain' || a === 'lines' ? { state: 'answered' } : {
       state: 'needs', needsAt: ago(5), askId: id.replace('th-', 'ask-'), ask: 'Which day do we plant the tulips?', reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: ago(5),
       options: DAYS.map((label, i) => ({ id: `day-${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
     }),
     messages: [
       message(`${m}1`, 1, 80, 'How deep do the bulbs go?', 'Three times their own height.', { readAt: ago(70) }, { acted: { how: 'ack', at: ago(70) } }),
-      message(`${m}2`, 2, south, 'Which bed gets the red ones?', 'The south bed, along the path.', ...seen),
-      message(`${m}3`, 3, north, 'And the yellow ones?', 'The north bed, by the wall.', ...seen),
-    ],
+      // One he asked after the decision and waits on: a box of its own, nothing in it to read.
+      a === 'asks' ? { id: `${m}2`, at: ago(south), text: 'Which bed gets the red ones?', via: 'chat', req: 2, round: 'A', readsNothing: true } : message(`${m}2`, 2, south, 'Which bed gets the red ones?', 'The south bed, along the path.', ...seen),
+      ...(a === 'asks' ? [] : [message(`${m}3`, 3, north, 'And the yellow ones?', 'The north bed, by the wall.', ...seen)]),
+      // Typed on the lead's own card: what lists an answered thread of a task below there while its answers are unread.
+    ].map((x) => (a === 'lines' ? { ...x, via: 'follow-up', delivery: { state: 'delivered', at: ago(45), via: task.lead } } : x)),
   }
 }
 
@@ -201,6 +207,8 @@ for (const width of WIDTHS) {
     await expect(items.locator('.thread-ack-stay-label:visible').first()).toBeVisible()
     await afterRest(page)
     await stands('once he answered')
+    await expect.soft(item.getByTestId('thread-time-unread'), 'the decision he answered is not marked unread').toHaveCount(0)
+    await expect.soft(items.getByTestId('org-thread-entry-ack').and(page.locator(':visible')), 'the two answers he has not read keep their Acknowledge').toHaveCount(2)
     const res = await request.patch(`/api/v1/tasks/${task.lead}/threads/${id}`, { data: { reply: ANSWER, state: 'answered', latest: 'Sunday, all set' }, headers: { 'x-walnut-caller-sid': task.leadSid } })
     expect(res.status()).toBe(200)
     await expect.poll(async () => JSON.stringify(await stored(request, task.lead, id)).includes(ANSWER), { timeout: 30_000 }).toBe(true)
@@ -290,6 +298,67 @@ for (const width of WIDTHS) for (const k of CARDS) {
     expect.soft(await moved(), 'nor does closing it').toEqual([])
     expect(Math.abs(back.field - was.field), 'the field is back in its place').toBeLessThanOrEqual(0.5)
     expect(Math.abs(back.next - was.next), 'and so is the next card').toBeLessThanOrEqual(0.5)
+  })
+}
+
+/** The switches of his page the walks above leave out. */
+const HIS = ['threads_request_response', 'threads_ack_every_card', 'threads_fold_by_state', 'threads_time_view']
+type Filed = { state?: string; messages: Array<{ id: string; text: string; readAt?: string; answer?: { readAt?: string }; replies?: Array<{ acted?: unknown }> }> }
+const filed = async (request: APIRequestContext, node: string, id: string) => (await stored(request, node, id)) as unknown as Filed
+const isRead = (t: Filed, id: string) => { const m = t.messages.find((x) => x.id === id)!; return !!m.readAt || !!m.answer?.readAt || !!m.replies?.some((r) => r.acted) }
+const boxAck = (c: Locator, id: string) => c.locator(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`).getByTestId('org-thread-entry-ack')
+const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first()
+
+for (const width of WIDTHS) {
+  test(`${width}: his Reply on a question that waits leaves the card's open decision his`, async ({ page, request }) => {
+    const id = idOf(width, 'own', 'asks'), waits = `${id.replace('th-', 'tm-').slice(0, -1)}2`, c = await openCard(page, width, id, HIS)
+    const box = c.locator(`[data-testid="org-thread-entry"][data-ack-id="${waits}"]`), decision = c.locator('[data-decision-box]'), words = 'slow:1500 The path side first'
+    await inMiddle(page, box.getByTestId('org-thread-box-reply'))
+    await box.getByTestId('org-thread-box-reply').click()
+    await box.getByTestId('org-thread-box-reply-field').locator('textarea').fill(words)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await filed(request, task.lead, id)).messages.some((m) => m.text.includes('The path side first')), { timeout: 30_000 }).toBe(true)
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/${width}-asks-1-replied.png` })
+    expect((await filed(request, task.lead, id)).state, 'the server has the decision open').toBe('needs')
+    await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
+    await expect(head(c)).toHaveText(/Need you to decide/)
+    await expect(decision.locator('.thread-ack-stay-label:visible'), 'nothing says the decision is done').toHaveCount(0)
+    await inMiddle(page, decision.getByTestId('org-answer-option').nth(1))
+    await decision.getByTestId('org-answer-option').nth(1).click()
+    await expect(decision.locator('[data-chosen]'), 'and he can answer it').toHaveText(DAYS[1]!)
+    await expect(head(c)).not.toHaveText(/Need you to/)
+  })
+
+  for (const act of ['lines', 'after'] as const) test(`${width}: a line in the field of a card of a task below${act === 'after' ? ', after he picked an option,' : ''} reads the newest answer alone`, async ({ page, request }) => {
+    const id = idOf(width, 'below', act), m = id.replace('th-', 'tm-').slice(0, -1), older = `${m}2`, newer = `${m}3`
+    const c = await openCard(page, width, id, HIS), decision = c.locator('[data-decision-box]'), field = fieldOf(c), said = 'Mind the frost on Friday'
+    await expect(boxAck(c, older), 'two answers he has not read').toBeVisible()
+    await expect(boxAck(c, newer)).toBeVisible()
+    if (act === 'after') {
+      await inMiddle(page, decision.getByTestId('org-answer-option').nth(1))
+      await decision.getByTestId('org-answer-option').nth(1).click()
+      await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
+      await expect.poll(async () => (await filed(request, task.below, id)).state, { timeout: 30_000 }).toBe('working')
+    }
+    await inMiddle(page, field)
+    await field.click()
+    await field.fill(`slow:1500 ${said}`)
+    const top = await c.evaluate((el) => el.getBoundingClientRect().top)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await filed(request, task.below, id)).messages.some((x) => x.text.includes(said)), { timeout: 30_000 }).toBe(true)
+    await expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden()
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/${width}-${act}-1-sent.png` })
+    const server = await filed(request, task.below, id)
+    expect(isRead(server, newer), 'the server read the newest').toBe(true)
+    expect(isRead(server, older), 'and not the older one').toBe(false)
+    await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
+    await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()
+    await expect(head(c)).toHaveText(/Need you to read/)
+    await expect(c.getByText(said).and(page.locator(':visible')), 'his line is on the card once').toHaveCount(1)
+    if (act === 'after') await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!)
+    expect(Math.abs((await c.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the card stands where it stood').toBeLessThanOrEqual(1)
   })
 }
 
