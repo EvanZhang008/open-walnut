@@ -106,6 +106,8 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
   'src/core/org/thread-ended.ts > answerUnread': 'an answer he has not read keeps a card open: unread holding words keep it too (the conservative side)',
   'src/core/org/thread-one-matter.ts > earlierResultOf': 'an earlier result is not kept twice when an answer already shows its words',
+  'src/core/org/thread-one-record.ts > readByChoice': 'which answers have a read time only his choice on a decision wrote: the read time comes off, holding words too, so none reads as seen by it',
+  'src/core/org/thread-requests-write.ts > saidIn': 'which stored replies are the words of the box he acknowledged, by their text: holding words of that box too, as the box shows them; whether the question is still owed is not its call',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',
   'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',

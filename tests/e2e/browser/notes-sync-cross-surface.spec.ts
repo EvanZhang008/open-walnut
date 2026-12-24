@@ -361,6 +361,7 @@ test.describe('one memory document, two write paths', () => {
   // outside write from it, and the key after that saved the old text over it.
   test('an outside write after a key typed and undone is shown, and the next words keep it', async ({ page }) => {
     await putMemory(TOPIC, original)
+    await page.clock.install()
     await page.setContent(`<a href="${API}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
     await page.waitForLoadState('load')
@@ -369,11 +370,14 @@ test.describe('one memory document, two write paths', () => {
     await page.locator('.memory-tree-panel .memory-tree-item', { hasText: 'search-architecture' }).click()
     const editor = page.locator('.memory-detail-pane .notes-editor .tiptap')
     await expect(editor).toContainText('BM25', { timeout: 15_000 })
+    const saves: string[] = []
+    page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/memory/')) saves.push(`${r.method()} ${r.url()}`) })
     await editor.locator('p').first().click()
     await page.keyboard.press('End')
     await page.keyboard.type('x')
     await page.keyboard.press('Backspace')
-    await page.waitForTimeout(1_500) // past the autosave, which finds nothing to save
+    await page.clock.runFor(1_500) // the autosave runs, and finds nothing to save
+    expect(saves).toEqual([])
     expect(await readMemory(TOPIC)).toBe(original)
 
     const external = `AFTER_AN_UNDONE_KEY_${Date.now()}`
