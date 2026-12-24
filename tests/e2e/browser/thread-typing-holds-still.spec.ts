@@ -9,7 +9,9 @@
  * field's own move, the card was held 157 px lower for good; scroll-anchor-rows.ts partSeen).
  * Read every frame from before the write until 3 s after it: the field he types in stays within a
  * pixel, his words are all in it, the focus is still in it, and the new card is drawn above the view.
- * HOLD_RUNS=<n>: how many arrivals one run reads (default 5). HOLD_WIDE=1: at 2504 x 1300. Never production.
+ * The same arrival is read in four more shapes: in a task's Threads pane beside its chat, at 390 x 844,
+ * with a new card of about 500 px, and with the card he types in whole in view (its top not cut).
+ * HOLD_RUNS=<n>: how many arrivals each case reads (default 5). HOLD_WIDE=1: the first case at 2504 x 1300. Never production.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { NEEDS, NET_ASK, STAMP, call, nodeThread, type Node } from './threads-hold-changes'
@@ -35,16 +37,16 @@ const LIMIT_PX = 1
 let releaseServer: RestoreServerFlags | null = null
 const made: string[] = []
 let lead: Node = { task: '', sid: '' }
+let cwd = ''
 let n = 0
 
-test.describe.configure({ mode: 'serial' })
 test.setTimeout(15 * 60_000)
-test.use({ viewport: WIDE ? { width: 2504, height: 1300 } : { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
 /** A Needs you card of several paragraphs: 500 px or more tall at any width the list is drawn at. */
-async function tallNeeds(request: APIRequestContext, node: Node): Promise<string> {
+async function tallNeeds(request: APIRequestContext, node: Node, paragraphs = 9): Promise<string> {
   const title = `Tall row ${++n} ${STAMP}`
-  const body = Array.from({ length: 9 }, (_, i) => `Paragraph ${i + 1} of row ${n}: the frost came early to the lower beds, the netting on the east side tore in the wind, and the seedlings by the wall need thinning before the week is out, bed by bed, row by row.`).join('\n\n')
+  const body = Array.from({ length: paragraphs }, (_, i) => `Paragraph ${i + 1} of row ${n}: the frost came early to the lower beds, the netting on the east side tore in the wind, and the seedlings by the wall need thinning before the week is out, bed by bed, row by row.`).join('\n\n')
   const reply = `${NET_ASK}\n\n${body}`
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: `${title}: ${NET_ASK}`, from: 'node', reply, ...NEEDS }, node.sid)
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${thread.id}`, { reply, ...NEEDS }, node.sid)
@@ -81,7 +83,8 @@ test.beforeAll(async ({ request }) => {
   made.push((await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the plums ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   const leadId = (await call<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(leadId)
-  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: leadId })
+  cwd = `${fixtureRoot}/projects/walnut`
+  await call(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: leadId })
   let sid = ''
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${leadId}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   lead = { task: leadId, sid }
@@ -98,14 +101,38 @@ test.afterAll(async ({ request }) => {
   }
 })
 
-test('typing in a card mid-list, cut by the top edge: a tall new card arriving above the view moves the field he types in by less than a pixel', async ({ page, request }) => {
+interface Shape { view: 'only' | 'pane'; size?: { width: number; height: number }; paragraphs: number; atLeast: number; cut: boolean }
+
+/** A task of its own with sixteen answered cards, its Threads pane opened beside its chat. */
+async function paneOf(page: Page, request: APIRequestContext): Promise<{ node: Node; box: string }> {
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Beds ${STAMP}`, project: PROJECT, source: 'local' })
+  made.push(task.id)
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  await call(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  const node = { task: task.id, sid }
+  for (let i = 0; i < 16; i++) await nodeThread(request, node, 'answered')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = `.main-page-session-column .session-panel[data-session-id="${sid}"]`
+  const chip = page.locator(panel).getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+  return { node, box: `${panel} .session-threads-body` }
+}
+
+async function arrivals(page: Page, request: APIRequestContext, shape: Shape): Promise<void> {
+  if (shape.size) await page.setViewportSize(shape.size)
+  await isolateUiPrefs(page)
   await pinPageFlags(page, [...FLAGS, ...BUILD_FLAGS], [])
   // Motion as he has it.
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await keepSocket(page)
-  await seedColumns(page, [lead.sid])
-  await loadHome(page)
-  const box = '[data-testid="threads-only-view"]'
+  let node = lead
+  let box = '[data-testid="threads-only-view"]'
+  if (shape.view === 'pane') ({ node, box } = await paneOf(page, request))
+  else { await seedColumns(page, [lead.sid]); await loadHome(page) }
   await expect(page.locator(box)).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
   await settled(page, box)
@@ -133,26 +160,32 @@ test('typing in a card mid-list, cut by the top edge: a tall new card arriving a
   const worst: number[] = []
   for (let run = 0; run < RUNS; run++) {
     const words = `Net row ${run} before the frost comes and check the east side twice. `
-    // His card cut by the list's top edge, its end in view, the pointer resting on his field.
-    const cut = await field.evaluate((el, b) => {
+    // His card cut by the list's top edge (or whole in view), the pointer resting on his field.
+    const cut = await field.evaluate((el, { b, cut }) => {
       const list = document.querySelector<HTMLElement>(b)!
       const card = el.closest('[data-testid="org-thread"]')!
-      list.scrollTop += Math.round(card.getBoundingClientRect().top - list.getBoundingClientRect().top + 30)
+      // Cut: 30 px of it above the top edge. Whole: its top 20 px below that edge.
+      list.scrollTop += Math.round(card.getBoundingClientRect().top - list.getBoundingClientRect().top + (cut ? 30 : -20))
       const v = list.getBoundingClientRect(); const c = card.getBoundingClientRect()
       let pinned = false
       for (let p: Element | null = el; p && p !== card; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === 'sticky' && st.bottom !== 'auto') pinned = true }
-      return { above: v.top - c.top, endIn: c.bottom < Math.min(v.bottom, window.innerHeight), pinned }
-    }, box)
-    expect(cut.above, `run ${run}: his card is cut by the top edge`).toBeGreaterThan(5)
-    expect(cut.endIn, `run ${run}: his card ends in view`).toBe(true)
-    expect(cut.pinned, `run ${run}: his field is one the list pins at its bottom`).toBe(true)
+      return { above: v.top - c.top, endIn: c.bottom < Math.min(v.bottom, window.innerHeight), pinned, view: Math.round(v.height), card: Math.round(c.height) }
+    }, { b: box, cut: shape.cut })
+    console.log(`run ${run}: his card ${cut.card} px tall, ${cut.above.toFixed(0)} px of it above a view of ${cut.view} px, its end in view ${cut.endIn}, its field pinned ${cut.pinned}`)
+    if (shape.cut) expect(cut.above, `run ${run}: his card is cut by the top edge`).toBeGreaterThan(5)
+    else expect(cut.above, `run ${run}: his card's top is in view`).toBeLessThanOrEqual(0)
+    // The shape of the fault (2026-12-23): the first case holds it, so a fixture that loses it fails there.
+    if (shape.cut && shape.view === 'only' && !shape.size && shape.paragraphs === 9) {
+      expect(cut.endIn, `run ${run}: his card ends in view`).toBe(true)
+      expect(cut.pinned, `run ${run}: his field is one the list pins at its bottom`).toBe(true)
+    }
     await field.hover()
     await settled(page, box)
     await startFrames(page, box, '')
     await page.waitForTimeout(200)
     // His keys keep coming while the card is written and arrives.
     const typing = page.keyboard.type(words, { delay: 45 })
-    const fresh = await tallNeeds(request, lead)
+    const fresh = await tallNeeds(request, node, shape.paragraphs)
     await typing
     typed += words
     await expect(page.locator(`${box} [data-testid="org-thread"][data-thread-id="${fresh}"]:not([data-copy])`)).toHaveCount(1, { timeout: 15_000 })
@@ -168,10 +201,27 @@ test('typing in a card mid-list, cut by the top edge: a tall new card arriving a
     // The new card stands above the view (drawn, out of sight) or waits: either way not in view.
     const freshIn = await page.evaluate(({ id, b }) => { const v = document.querySelector(b)!.getBoundingClientRect(); return [...document.querySelectorAll(`${b} [data-thread-id="${id}"]`)].some((e) => { const r = e.getBoundingClientRect(); return r.height > 2 && r.bottom > v.top + 1 && r.top < v.bottom - 1 }) }, { id: fresh, b: box })
     expect(freshIn, `run ${run}: the new card is not in view`).toBe(false)
-    expect(grew, `run ${run}: the new card is drawn above, 500 px or more`).toBeGreaterThanOrEqual(500)
+    expect(grew, `run ${run}: the new card is drawn above, ${shape.atLeast} px or more`).toBeGreaterThanOrEqual(shape.atLeast)
     await expect(field).toBeFocused()
     await expect(field).toHaveValue(typed)
   }
   console.log(`worst per run: ${worst.map((w) => w.toFixed(1)).join(', ')}`)
   for (const [run, w] of worst.entries()) expect(w, `run ${run}: the card he types in moved ${w.toFixed(1)} px`).toBeLessThan(LIMIT_PX)
+}
+
+const WIDE_SIZE = WIDE ? { width: 2504, height: 1300 } : undefined
+test('typing in a card mid-list, cut by the top edge: a tall new card arriving above the view moves the field he types in by less than a pixel', async ({ page, request }) => {
+  await arrivals(page, request, { view: 'only', size: WIDE_SIZE, paragraphs: 9, atLeast: 500, cut: true })
+})
+test('the same in a task\'s Threads pane beside its chat', async ({ page, request }) => {
+  await arrivals(page, request, { view: 'pane', paragraphs: 9, atLeast: 500, cut: true })
+})
+test('the same at 390 x 844', async ({ page, request }) => {
+  await arrivals(page, request, { view: 'only', size: { width: 390, height: 844 }, paragraphs: 9, atLeast: 500, cut: true })
+})
+test('the same with a new card of about 500 px', async ({ page, request }) => {
+  await arrivals(page, request, { view: 'only', paragraphs: 3, atLeast: 400, cut: true })
+})
+test('the same with the card he types in whole in view, its top not cut', async ({ page, request }) => {
+  await arrivals(page, request, { view: 'only', paragraphs: 9, atLeast: 500, cut: false })
 })
