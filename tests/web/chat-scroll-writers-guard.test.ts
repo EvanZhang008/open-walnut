@@ -85,7 +85,7 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/sessions/reader-anchor.ts: if (top === c.before) box.scrollTop = c.wrote;': { role: 'hold', why: 'a write WebKit took back, made again' },
   'web/src/components/sessions/reader-anchor.ts: if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;': { role: 'hold', why: 'a write WebKit took back, made again' },
   'web/src/components/sessions/reader-anchor.ts: box.scrollTop = top + shift.by;': { role: 'hold', why: 'the place put back' },
-  'web/src/components/sessions/reader-anchor.ts: p.scrollTop = top;': { role: 'no write', why: 'the place\'s own field, not the box' },
+  'web/src/components/sessions/reader-anchor.ts: p.scrollTop = top;': { role: 'no write', n: 2, why: 'the place\'s own field, not the box' },
   'web/src/components/sessions/reader-row.ts: el.scrollTop += r.getBoundingClientRect().top - boxTop - (m.top - place.moved);': { role: 'older hold', why: 'putPlaceBack: a window step\'s rows; its caller asks first' },
   'web/src/components/sessions/reader-row.ts: el.scrollTop += place.row.getBoundingClientRect().top - boxTop - (place.top - place.moved);': { role: 'older hold', why: 'putPlaceBack: a window step\'s rows; its caller asks first' },
   'web/src/components/sessions/reading-place.ts: el.scrollTop = el.scrollHeight;': { role: 'moves', why: 'a kept place landing at the chat\'s end' },

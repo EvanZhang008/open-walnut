@@ -5,16 +5,20 @@
  * message is sent again or thrown away, and its card says so with the bubble's own Retry and Discard. After
  * his Retry the card says it is on its way again, until the agent has it or it fails again.
  *
+ * The chat's own card he chose on says it too, in the row that says what he chose (LostChoice; 2026-12-24, QA: it
+ * went on saying "Chose ..." as if his choice had arrived).
+ *
  * Which thread a message was sent on: its queue row's (`thread`, a reload too), else what this page's own
  * send named (noteSentOn). An answer that goes to another task's session is not in this chat's queue.
  */
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { OptimisticMessage } from '@/components/sessions/SessionChatHistory';
 import { parkedWords } from '@/components/sessions/parked-bubbles';
 import { isFolderGoneReason } from '@/utils/folder-gone';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { threadSentOn } from '@/utils/sent-on-thread';
+import { STAY_LIVE } from '@/utils/stay-live';
 import type { OnwardNote } from './top-onward';
 
 export interface UndeliveredAnswer {
@@ -28,6 +32,10 @@ export interface UndeliveredAnswer {
   discard: () => void;
   /** He pressed Retry and it is on its way: nothing to press. */
   sending?: true;
+  /** His Discard was not done, and `words` says why. */
+  refused?: true;
+  /** He threw it away, and its thread has not asked him again yet: nothing to press. */
+  thrown?: true;
 }
 
 type Bubble = Pick<OptimisticMessage, 'queueId' | 'text' | 'status' | 'parked' | 'waitsFor' | 'waitsForConnection' | 'failedError' | 'autoRetryAt' | 'threadId' | 'serverUndelivered' | 'queueNotice' | 'sentAgain'> & { thread?: { id: string } };
@@ -48,6 +56,7 @@ export function undeliveredOf(msgs: readonly Bubble[], keys: Keys): UndeliveredA
       threadId, queueId: m.queueId, text: m.text,
       // A Discard the server did not do says why.
       words: m.queueNotice ? m.queueNotice : inChat ? 'Not delivered yet. Your message in the chat below says what it waits for.' : parkedWords(m.failedError, m.autoRetryAt),
+      ...(m.queueNotice ? { refused: true as const } : {}),
       ...(inChat ? {} : { retry: () => keys.onRetry(m.queueId) }),
       // The server holds the row whether it is parked or its batch failed: taken off its queue, never only out of sight.
       discard: () => keys.onDelete(m.queueId),
@@ -60,6 +69,55 @@ export function useUndelivered(msgs: readonly Bubble[], { onRetry, onDelete }: K
   const now = undeliveredOf(msgs, { onRetry, onDelete });
   const key = now.map((u) => `${u.queueId}\n${u.threadId}\n${u.words}`).join('\n\n');
   return useMemo(() => now, [key, onRetry, onDelete]); // eslint-disable-line react-hooks/exhaustive-deps -- `key` is all it says
+}
+
+/** Those of the chat around, for its own cards. */
+export const ChatUndelivered = createContext<readonly UndeliveredAnswer[]>([]);
+/** The one that is his choice on the decision box around. */
+export const LostChoiceContext = createContext<UndeliveredAnswer | null>(null);
+
+/** Messages he threw away on this page, by their queue row: his Discard on a card, above the chat or on the bubble. */
+const thrown = new Set<string>();
+export const noteThrown = (queueId: string): void => { thrown.add(queueId); };
+/** The longest a choice he threw away is still said as not delivered, for its thread to ask him again. */
+const THROWN_MS = 15_000;
+/**
+ * `lost`, and after his Discard the one there was: it leaves the queue before its thread asks him again, and the card
+ * said "Chose ..." once more in between. One that went out after all says "Chose ..." at once.
+ * `said`: the card says what he chose; once it asks him again, nothing of the old choice is kept for the next one.
+ */
+export function useLostChoice(lost: UndeliveredAnswer | null, said: boolean): UndeliveredAnswer | null {
+  const [was, setWas] = useState(lost);
+  if (lost ? was !== lost : was && (!said || !thrown.has(was.queueId))) setWas(lost);
+  const over = !lost && !!was;
+  // Not thrown away after all: his Discard was refused, or he sent it again. Once it goes out the card says "Chose ..." at once.
+  const kept = lost && (lost.refused || lost.sending) ? lost.queueId : null;
+  useEffect(() => { if (kept) thrown.delete(kept); }, [kept]);
+  useEffect(() => {
+    if (!over) return;
+    const timer = setTimeout(() => setWas(null), THROWN_MS);
+    return () => clearTimeout(timer);
+  }, [over]);
+  return useMemo(() => {
+    if (lost || !was) return lost;
+    const { retry: _retry, ...rest } = was;
+    return { ...rest, thrown: true };
+  }, [lost, was]);
+}
+
+export const NOT_DELIVERED = 'Not delivered';
+/** What a card says of his choice in place of "Chose ...", while it did not arrive. */
+export const lostWord = (lost: Pick<UndeliveredAnswer, 'sending'>): string => (lost.sending ? 'Sending again\u2026' : NOT_DELIVERED);
+
+/** His choice that did not arrive, in the place of "Chose ..." in the decision's last row: so, and its keys. */
+export function LostChoice({ lost }: { lost: UndeliveredAnswer }) {
+  return (
+    <span className="lost-choice" data-testid="lost-choice" {...STAY_LIVE}>
+      <span className="lost-choice-word" title={lost.words} {...(lost.sending ? { 'data-sending': '' } : lost.refused ? { 'data-refused': '' } : {})}>{lost.refused ? lost.words : lostWord(lost)}</span>
+      {!lost.sending && !lost.thrown && <button type="button" className="btn btn-sm btn-ghost btn-danger" data-testid="lost-choice-discard" onClick={lost.discard} {...STAY_LIVE}>Discard</button>}
+      {lost.retry && <button type="button" className="btn btn-sm btn-primary" data-testid="lost-choice-retry" onClick={lost.retry} {...STAY_LIVE}>Retry</button>}
+    </span>
+  );
 }
 
 /** The top's list with the threads of those answers in it, first where it lists them no more. Pure. */

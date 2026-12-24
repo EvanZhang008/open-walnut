@@ -44,6 +44,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { RouteShownSignal } from '@/contexts/RouteShownContext';
 import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
+import { ROWS_HELD_EVENT } from './line-anchor';
 import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
 import { pressOnScrollbar } from '@/utils/scrollbar-press';
 
@@ -341,6 +342,15 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (e.target instanceof Element && e.target.closest('textarea, input, select, [contenteditable="true"], [contenteditable=""]')) return;
       scrollsOn();
     };
+    // A part outside the box scrolled it to keep its rows where they stand (the top over the chat): the rows did not move
+    // with it, so neither did the place (2026-12-24: taken for the reader's scroll, it was put back 44 px off two seconds later).
+    const onRowsHeld = () => {
+      const p = place;
+      const top = box.scrollTop;
+      if (!p) return;
+      p.scrollTop = top;
+    };
+    box.addEventListener(ROWS_HELD_EVENT, onRowsHeld);
     box.addEventListener('scroll', onScroll, { passive: true });
     box.addEventListener('wheel', scrollsOn, { passive: true });
     box.addEventListener('touchmove', scrollsOn, { passive: true });
@@ -426,6 +436,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       sizes?.disconnect();
       frame?.disconnect();
       rows?.disconnect();
+      box.removeEventListener(ROWS_HELD_EVENT, onRowsHeld);
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('wheel', scrollsOn);
       box.removeEventListener('touchmove', scrollsOn);

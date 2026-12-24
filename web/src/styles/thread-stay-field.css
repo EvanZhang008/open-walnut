@@ -21,6 +21,10 @@
 .thread-stay-field { position: relative; min-width: 0; flex: 1 1 100%; order: 3; margin-block: 4px; }
 /* `opacity` too: a rule that shows a field again inside a held box (thread-keys-below.css) drew it through his words. */
 .thread-stay-under { visibility: hidden; opacity: 0; }
+/* After a click there are no words of his to lay over it (`data-empty`): the field itself stays, greyed, its keys too. */
+.thread-stay-field[data-empty] > .thread-stay-under { opacity: 1; }
+.thread-stay-field.thread-stay-field[data-empty] > .thread-stay-under .org-answer-words { visibility: visible; }
+.thread-stay-field[data-empty] > .thread-stay-over { display: none; }
 /* The same wrappers while the field is live: no box of their own (stay-said.tsx keeps one tree). */
 .thread-stay-live { display: contents; }
 /* A Reply under a box, from his Send until the server took it (thread-box-reply.tsx): his words over the field, which keeps its room. */

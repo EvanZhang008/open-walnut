@@ -10,7 +10,7 @@
  */
 import { replySeen } from '../../src/core/org/card-seen'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot, takenBackOf } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot, lostChoiceOf, takenBackOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
@@ -746,5 +746,36 @@ describe('an answer he took back (takenBackOf)', () => {
   it('leaves an older card of the thread as he left it: the decision was asked by the newer one', () => {
     expect(takenBackOf(of([took('a', 30, true)]), 'Canes or spirals?', [at(29)])).toBe('')
     expect(takenBackOf(of([took('a', 30, true)]), 'Canes or spirals?', [at(40)])).toBe('a')
+  })
+})
+
+describe('his choice on a card that did not reach the agent (lostChoiceOf)', () => {
+  const ASK = 'Canes or spirals?'
+  const at = (min: number) => Date.parse(`2026-12-20T10:${min}:00.000Z`)
+  const chose = (key: string, min: number, more: object = {}) => ({ id: `m-${key}`, key, at: `2026-12-20T10:${min}:30.000Z`, text: 'Canes', via: 'chat', took: { ask: ASK, needsAt: `2026-12-20T10:${min}:00.000Z` }, ...more })
+  const of = (...messages: unknown[]) => ({ id: 'th-a', messages }) as unknown as Parameters<typeof lostChoiceOf>[0]
+  const lost = (queueId: string, text = 'Canes', threadId = 'th-a') => [{ queueId, text, threadId }]
+
+  it('is his last answer to what the card asked, by its id, or by its words once it was sent again', () => {
+    expect(lostChoiceOf(of(chose('q1', 10)), ASK, [], lost('q1'))?.queueId).toBe('q1')
+    expect(lostChoiceOf(of(chose('q1', 10)), ASK, [], lost('q2'))?.queueId, 'sent again').toBe('q2')
+  })
+
+  it('is no other message of his: a Reply, even in the same words, another thread\'s, or one he took back', () => {
+    const replied = { id: 'm-q2', key: 'q2', at: '2026-12-20T10:20:00.000Z', text: 'Canes', via: 'chat' }
+    expect(lostChoiceOf(of(chose('q1', 10), replied), ASK, [], lost('q2'))).toBeNull()
+    expect(lostChoiceOf(of(chose('q1', 10)), ASK, [], lost('q1', 'Canes', 'th-b'))).toBeNull()
+    expect(lostChoiceOf(of(chose('q1', 10, { delivery: { state: 'dropped', at: '', withdrawn: true } })), ASK, [], lost('q1'))).toBeNull()
+    expect(lostChoiceOf(of(replied), ASK, [], lost('q2')), 'it answered no decision').toBeNull()
+  })
+
+  it('leaves an older card of the thread saying what he chose there: the lost one answered the newer card', () => {
+    const t = of(chose('q1', 10), chose('q2', 30))
+    expect(lostChoiceOf(t, ASK, [at(29)], lost('q2'))).toBeNull()
+    expect(lostChoiceOf(t, ASK, [], lost('q2'))?.queueId).toBe('q2')
+    // A thread_update asked again a little before the reply that drew the newer card.
+    const drawnAfterAsk = at(30) + 15_000
+    expect(lostChoiceOf(t, ASK, [drawnAfterAsk], lost('q2')), 'asked before the newer card was drawn, answered on it').toBeNull()
+    expect(takenBackOf(of(chose('q1', 10), chose('q2', 30, { delivery: { state: 'dropped', at: '', withdrawn: true } })), ASK, [drawnAfterAsk])).toBe('')
   })
 })

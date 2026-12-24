@@ -121,7 +121,7 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, updateSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
 import { SessionActionStrip } from '@/components/actions/SessionActionStrip';
-import { useUndelivered } from '@/components/org/undelivered-answers';
+import { ChatUndelivered, noteThrown, useUndelivered } from '@/components/org/undelivered-answers';
 import { useCardOver } from '@/components/org/card-over-chat';
 import { SessionBrowserChip } from './SessionBrowserChip';
 import { useBrowserView } from './useBrowserView';
@@ -2957,6 +2957,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   }, [sessionId, handleEditQueued]);
 
   const handleDelete = useCallback((queueId: string) => {
+    noteThrown(queueId);
     handleDeleteQueued(sessionId, queueId);
   }, [sessionId, handleDeleteQueued]);
 
@@ -4617,6 +4618,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <MessageAboutContext.Provider value={sessionTask?.org_role === 'main' || sessionTask?.org_role === 'lead'}>
           <TreeHalfContext.Provider value={rightHalf}>
           <SessionReaderContext.Provider value={reader.api}>
+          <ChatUndelivered.Provider value={undelivered}>
           <SessionChatHistory
             // With the panel's kept elements the history outlives a rewind too: its own render is
             // keyed inside (remountKey), into the same scroll box.
@@ -4666,6 +4668,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onQuoteInChat={quoteInChat}
             {...(plainChat ? { workingText: 'Walnut is thinking…' } : {})}
           />
+          </ChatUndelivered.Provider>
           </SessionReaderContext.Provider>
           </TreeHalfContext.Provider>
           </MessageAboutContext.Provider>

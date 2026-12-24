@@ -88,6 +88,21 @@ export function visibleTop(el: HTMLElement, box: DOMRect = el.getBoundingClientR
   return overlaps ? Math.min(h.bottom, box.bottom) : box.top;
 }
 
+/** Dispatched on the timeline by a part outside it that scrolled it to keep its rows where they stood (`detail`: by how many px): no move of the reader. */
+export const ROWS_HELD_EVENT = 'walnut:rows-held';
+
+/**
+ * How far what stands over the box pushes its visible top down: the rows over the panel's columns, and those over the box
+ * in its own pane. A panel that moves as a whole moves it by none, nor does a pane given another place in the split (its
+ * divider dragged: the pane's first line goes with the pane).
+ */
+export function pushedDown(el: HTMLElement): number {
+  const top = (sel: string) => el.closest(sel)?.getBoundingClientRect().top;
+  const panel = top('.session-panel') ?? 0;
+  const split = top('.session-panel-split') ?? panel;
+  return split - panel + visibleTop(el) - (top('.session-panel-body, .session-reader-pane') ?? split);
+}
+
 /** The top of one character's line box, or null when it is not drawn. */
 function charTop(node: Text, offset: number): number | null {
   const len = node.data.length;

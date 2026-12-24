@@ -73,6 +73,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { cutClampOf, placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
+import { ROWS_HELD_EVENT } from './line-anchor';
 import { pinBottomWhileLoading } from './load-bottom-pin';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { HistoryNotReadable } from './HistoryNotReadable';
@@ -2974,6 +2975,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       syncArrow();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
+    // The top over the chat scrolled it to keep its rows still (SessionActionStrip rowsStay): that is no arrival at the
+    // end, however near it brings the box (2026-12-24: his Discard near the end took him to it, 60 px).
+    const onRowsHeld = () => { if (!isAtBottom.current) ignoreScrollUntil.current = Date.now() + 100; };
+    el.addEventListener(ROWS_HELD_EVENT, onRowsHeld);
     // Stationary flicker sentinel: content shifting while the reader is NOT
     // scrolling fires no scroll event (unless the browser clamps), so poll
     // scrollHeight at 2Hz — one layout read per 500ms, negligible — and put
@@ -3003,6 +3008,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       syncArrow();
     }, 500);
     return () => {
+      el.removeEventListener(ROWS_HELD_EVENT, onRowsHeld);
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener(READER_SCROLL_EVENT, onReaderScroll);
       el.removeEventListener('wheel', onWheel);

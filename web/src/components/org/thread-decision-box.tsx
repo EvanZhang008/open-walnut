@@ -21,6 +21,7 @@ import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
 import { CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
 import { BoxLast } from './box-last';
+import { LostChoice, LostChoiceContext } from './undelivered-answers';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -69,6 +70,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
   const headSays = useContext(CardHeadStatus) !== undefined;
   const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
   const inRow = below && lastRow;
+  const lost = useContext(LostChoiceContext);
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
   const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
@@ -82,12 +84,12 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description && <div className="org-thread-decision-words">{description}</div>}
-          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
+          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
           {parts.status}
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}{menu}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

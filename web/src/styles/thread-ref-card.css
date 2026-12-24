@@ -13,6 +13,16 @@
    did has a line of its own from the start, so his press adds none (2026-12-23, QA at 390: the time stood one letter a line,
    "Chose ..." was cut to its tick, and the card grew). */
 .thread-decision-only .org-thread-entry-meta > .org-thread-entry-by { flex: none; white-space: nowrap; }
+/* His choice that did not arrive, where "Chose ..." stood: as tall as the row's keys, so the row keeps its height. */
+.lost-choice { display: inline-flex; flex: none; align-items: center; gap: 6px; visibility: visible; pointer-events: auto; }
+.lost-choice .btn { margin-block: 0; }
+/* The one thing on the greyed card that waits on him, so it alone is not grey (its weight over the stay's grey, thread-ack-stay.css). */
+.chat-thread-card .lost-choice > .lost-choice-word { color: var(--error) !important; font-size: var(--font-size-sm); font-weight: 600; white-space: nowrap; }
+/* Why his Discard was not done: its opening here, whole on hover and on his message's bubble. */
+.chat-thread-card .lost-choice > .lost-choice-word[data-refused] { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.chat-thread-card .lost-choice > .lost-choice-word[data-sending] { color: var(--fg-muted) !important; font-weight: 400; }
+/* The head's word and dot too: the colour the stay's grey gives what the card holds, set to red for this one word. */
+.chat-thread-card [data-testid="chat-thread-card-chose"][data-lost] { --ack-stay-words: var(--error); color: var(--error); }
 /* The chat card's Reply, there once he chose: it takes no height the row had not. */
 .org-thread-box-card-key { display: inline-flex; flex: 1 1 auto; justify-content: flex-end; margin: -6px 0 -6px auto; }
 .org-thread-box-card-key + .org-thread-box-end { margin-left: 6px; }

@@ -20,7 +20,6 @@
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
-import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { useChoiceHeld } from './useAckStay';
 import { DecidedTyped, DecisionAloneContext } from './card-field-slot';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
@@ -28,6 +27,7 @@ import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { ownWords, sentOf, typedOf } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
+import { LostChoice, LostChoiceContext } from './undelivered-answers';
 import '@/styles/thread-stay-field.css';
 
 /**
@@ -88,7 +88,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
  * `elsewhere`: his words went from another field of the card (the Reply under its decision), which shows them in its own place: here the field stays the field. */
 export function HeldField({ threadId, field, live = false, elsewhere = false }: { threadId: string; field: ReactNode; live?: boolean; elsewhere?: boolean }) {
   const inRow = useContext(StayInRow);
-  const hint = useContext(AnswerPlaceholder);
+  const lost = useContext(LostChoiceContext);
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
   const choiceHeld = useChoiceHeld(threadId);
@@ -110,6 +110,8 @@ export function HeldField({ threadId, field, live = false, elsewhere = false }: 
   const read = useLeanCallback((): void => { if (!held) atPress.current = fieldAtPress(box.current) ?? atPress.current; }, [held]);
   const [place, setPlace] = useState<ReturnType<typeof heldPlace>>(null);
   useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
+  // He picked, and the row under it says so (`data-empty`): the field itself stays in sight, greyed, its own word in it, with
+  // nothing drawn over it (thread-stay-field.css; 2026-12-24, QA: its word drawn here too stood twice, one over the other).
   // The same lines as at his press: the textarea's own scroll.
   useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
@@ -117,18 +119,16 @@ export function HeldField({ threadId, field, live = false, elsewhere = false }: 
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{undoneLive(m, threadId) && <UndoneWord />}</div>;
   return (
-    <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="">
+    <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
         <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
-          {/* He picked: the field stays the field, greyed, its own word in it, never an empty frame (2026-12-23, QA). */}
-          {!words && inRow && <span className="thread-stay-said-pictures" aria-hidden="true">{hint}</span>}
           {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>
         {/* One word for the result where the send key was; after a click, the stay's word in the empty box. */}
         <div className="thread-stay-foot" {...(words && place?.foot ? { style: place.foot } : {})}>
-          {words ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : !inRow && <DecisionStayLabel threadId={threadId} />}
+          {words && !lost ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : !inRow && (lost ? <LostChoice lost={lost} /> : <DecisionStayLabel threadId={threadId} />)}
         </div>
       </div>
     </div>

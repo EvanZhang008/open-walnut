@@ -19,6 +19,7 @@ import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/compon
 import { useReplyOnShow } from '@/components/org/thread-reply-held';
 import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
 import { useCardOver } from '@/components/org/card-over-chat';
+import { ROWS_HELD_EVENT } from '@/components/sessions/line-anchor';
 import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
 import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
@@ -439,7 +440,9 @@ function rowPlace(body: HTMLElement): (() => void) | null {
   return () => {
     const moved = row.isConnected ? row.getBoundingClientRect().top - was : 0;
     if (Math.abs(moved) < 1 || (atTop && moved > 0)) return;
+    const from = box.scrollTop;
     box.scrollTop += moved;
+    box.dispatchEvent(new CustomEvent(ROWS_HELD_EVENT, { detail: box.scrollTop - from }));
     const short = was - row.getBoundingClientRect().top;
     if (short >= 1 && !floats.has(body)) keepRoom(body, box, roomOf(body) + Math.round(short));
   };
@@ -480,15 +483,18 @@ function keepRoom(body: HTMLElement, box: HTMLElement, px: number): void {
 /**
  * A top that stands in the flow above the timeline (a phone: it does not float) takes the timeline up with it
  * as it goes: its rows are read while it is still there, in the render that drops it, and put back before the paint.
- * One that comes takes the room an earlier one left.
+ * One that comes back pushes them down as it is put in, so they are read in the render that brings it, while it is not
+ * there yet (2026-12-24: read once it stood there, they had moved already, 44 px). It takes the room an earlier one left.
  */
 function useRowsStayAsItGoes(ref: RefObject<HTMLDivElement | null>, shown: boolean): void {
   const back = useRef<(() => void) | null>(null);
-  const body = !shown && ref.current?.isConnected ? ref.current.parentElement : null;
+  const home = useRef<HTMLElement | null>(null);
+  const body = !shown && ref.current?.isConnected ? ref.current.parentElement : shown && !ref.current && home.current?.isConnected ? home.current : null;
   if (body) back.current = rowPlace(body);
   useLayoutEffect(() => { const put = back.current; back.current = null; put?.(); });
   useLayoutEffect(() => {
     const el = ref.current, parent = el?.parentElement, box = parent?.querySelector<HTMLElement>('.session-history');
+    if (parent) home.current = parent;
     const kept = shown && parent ? roomOf(parent) : 0;
     if (!kept || !el || !parent || !box) return;
     const css = getComputedStyle(el);

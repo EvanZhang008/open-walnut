@@ -276,13 +276,13 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
   }, 2_000)
 })
 
-// 2026-12-24: the card went on saying "Chose ..." with nothing to press, and the agent went on waiting for an answer he had thrown away.
+// 2026-12-24: the card went on saying "Chose ..." as if it had arrived, then after his Discard with nothing to press, and the agent went on waiting for an answer he had thrown away.
 test('a choice that did not reach the agent, thrown away: the card asks him again where it stands, and takes another choice', async ({ page }) => {
   test.setTimeout(300_000)
   const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
   const folder = `take-back-${STAMP}`, cwd = `${fixtureRoot}/projects/${folder}`
   fs.mkdirSync(cwd, { recursive: true })
-  const { card, choices, end, id, taskId, sessionId, panel } = await heldDecision(page, 'Thrown', 't', [], folder)
+  const { cards, card, choices, end, id, taskId, sessionId, panel } = await heldDecision(page, 'Thrown', 't', [], folder)
   end()
   const run = async () => (await api<{ session?: { process_status?: string } }>('GET', `/api/sessions/${sessionId}`)).session?.process_status ?? ''
   await expect(choices).toHaveCount(2)
@@ -292,21 +292,52 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await expect.poll(run, { timeout: 60_000 }).toBe('stopped')
   fs.rmSync(cwd, { recursive: true, force: true })
   // Its row is drawn anew as the turn is saved.
-  await expect(async () => choices.first().scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass({ timeout: 30_000 })
-  const tall = (await card.boundingBox())!.height
+  // By the wheel, as he does: a chat scrolled by script counts as still following its end.
+  await panel.locator('.session-history').hover()
+  // Measured once the chat stands still: the saved turn's last scroll to its end comes a moment after its row, and a
+  // choice out of sight is scrolled to by the click itself (either moved the card before his press, never after it).
+  await expect(async () => {
+    const y = async () => (await choices.first().boundingBox({ timeout: 2_000 }))!.y
+    const was = await y()
+    if (was < 200 || was > 560) await page.mouse.wheel(0, was - 300)
+    await page.waitForTimeout(700)
+    const now = await y()
+    expect(now).toBeGreaterThanOrEqual(200)
+    expect(now).toBeLessThanOrEqual(560)
+    expect(Math.abs(now - was), 'at rest').toBeLessThanOrEqual(1)
+  }).toPass({ timeout: 30_000 })
+  const place = async () => (await card.boundingBox())!
+  const { height: tall, y: top } = await place()
   await choices.first().click()
-  await expect(card).toContainText('Chose 1 November', { timeout: 20_000 })
-  const discard = panel.getByRole('button', { name: 'Discard message' })
-  await expect(discard).toBeVisible({ timeout: 90_000 })
+  const discard = card.getByTestId('lost-choice-discard')
+  await expect(discard, 'the card says so itself, with its key').toBeVisible({ timeout: 90_000 })
+  await expect(card).toContainText('Not delivered')
+  await expect(card).not.toContainText('Chose')
+  // The notice that comes over the chat, and the row that goes with his message, move nothing he reads.
+  await expect(panel.getByText("This session's folder is gone")).toBeVisible({ timeout: 30_000 })
+  await expect.poll(async () => Math.round(Math.abs((await place()).y - top)), { message: 'where it stood at his press', timeout: 10_000 }).toBeLessThanOrEqual(1)
   await discard.click()
-  await expect(card).not.toContainText('Chose', { timeout: 20_000 })
+  await expect(card).toContainText('Needs you', { timeout: 20_000 })
+  await holdsStill(page, async () => expect(Math.abs((await place()).y - top), 'where it stood').toBeLessThanOrEqual(1), 1_500)
   await expect(card).toContainText('Needs you')
   await expect(choices).toHaveText([/1 November/, /15 November/])
   for (const i of [0, 1]) await expect(choices.nth(i)).toBeEnabled()
   expect(await stands()).toBe('needs')
   expect(Math.abs((await card.boundingBox())!.height - tall), 'as tall as before his press').toBeLessThanOrEqual(1)
+  // One more that cannot be delivered, and a reload: the card still says so, with its key, and asks again after it.
+  await choices.nth(1).click()
+  await expect(discard).toBeVisible({ timeout: 90_000 })
+  await page.reload()
+  // The turns before it are folded away then: his card is the one that asks this, no longer the second one.
+  const again = cards.filter({ hasText: 'Which day do we plant the bulbs?' }), options = again.getByTestId('org-answer-option').filter({ visible: true })
+  await expect(again.getByTestId('lost-choice-discard'), 'after a reload too').toBeVisible({ timeout: 60_000 })
+  await expect(again).toContainText('Not delivered')
+  await expect(again).not.toContainText('Chose')
+  await again.getByTestId('lost-choice-discard').click()
+  await expect(again).toContainText('Needs you', { timeout: 20_000 })
+  await expect(options).toHaveCount(2)
   // His next choice is taken as the first one was.
   fs.mkdirSync(cwd, { recursive: true })
-  await choices.nth(1).click()
-  await expect(card).toContainText('Chose 15 November', { timeout: 20_000 })
+  await options.nth(1).click()
+  await expect(again).toContainText('Chose 15 November', { timeout: 20_000 })
 })
