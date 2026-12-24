@@ -700,7 +700,7 @@ describe('/api/v1/org', () => {
       expect((await getTask(seedsLead.id)).org_leads).toEqual(['Garden'])
     })
 
-    it('a lead may file work in every project it leads', async () => {
+    it('a lead may file work in every project it leads, and in another whose tasks stay on this computer', async () => {
       const seedsLead = (await listTasks()).find((t) => t.org_role === 'lead' && t.project === 'Seeds')!
       // The Seeds lead talks in its own session (a task has exactly one).
       const sid = leadSid
@@ -710,7 +710,9 @@ describe('/api/v1/org', () => {
         body: JSON.stringify({ title: `Filed in ${project}`, project }),
       })
       expect((await create('Garden')).status).toBe(201)
-      expect((await create('Health')).status).toBe(409)
+      // Since 2026-12-23 only a project that sends its tasks to an outside service needs the user's
+      // words (caller-placement.ts projectElsewhereRefusal; outside-project-consent.test.ts holds that part).
+      expect((await create('Health')).status).toBe(201)
     })
 
     it('a project name with a quote still makes a command the shell can run', () => {

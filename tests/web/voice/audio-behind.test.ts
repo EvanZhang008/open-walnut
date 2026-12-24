@@ -35,7 +35,7 @@ describe('how far the audio fell behind the clock', () => {
     const behind = new AudioBehind(RATE)
     // Every fourth chunk comes 35 ms late.
     feed(behind, 0, 600, (i, due) => (i % 4 === 0 ? due + 35 : due))
-    expect(behind.ms).toBeLessThan(1)
+    expect(behind.ms).toBeLessThan(1) // wall-clock-ok: worked out from the times the test hands each chunk; no clock is read.
   })
 
   it.each([200, 400, 800, 1500])('a thread held up for %i ms hands its waiting chunks over at once: at no chunk of them, or after, is that a fall', (held) => {
@@ -69,7 +69,7 @@ describe('how far the audio fell behind the clock', () => {
     let due = feed(behind, 0, 100, (_i, d) => d)
     for (const late of [12, 24, 36]) due = feed(behind, 0, 30, (_i, d) => d + late, due)
     expect(behind.ms).toBeGreaterThanOrEqual(35)
-    expect(behind.ms).toBeLessThan(37)
+    expect(behind.ms).toBeLessThan(37) // wall-clock-ok: worked out from the times the test hands each chunk; no clock is read.
   })
 
   it('audio that stood still (a suspended context) and went on is not a fall', () => {

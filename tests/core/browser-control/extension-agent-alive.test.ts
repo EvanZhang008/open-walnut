@@ -250,7 +250,7 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
     expect(agent.UNREAD_AGAIN_MS[0]).toBe(0)
     await run(5250)
     expect(browser.polls.length).toBe(polls + 1)
-    expect(Date.now() - woke).toBeLessThanOrEqual(5250)
+    expect(Date.now() - woke).toBeLessThanOrEqual(5250) // wall-clock-ok: Date is the fake clock run() moves, so this is how much of it passed.
     browser.agentsOn = false
     await run(27_000)
     expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()

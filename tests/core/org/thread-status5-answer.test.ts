@@ -39,7 +39,11 @@ describe('the one serializer', () => {
     expect(route.indexOf('shapeAnswer(req, res,')).toBeGreaterThan(0)
     expect(route.indexOf('shapeAnswer(req, res,')).toBeLessThan(route.indexOf('await fn(req, res)'))
     expect(readFileSync(join(ROUTES, 'thread-items-v1.ts'), 'utf8')).toMatch(/import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'/)
-    const judges = readdirSync(ROUTES).filter((f) => f.endsWith('.ts') && f !== 'org-threads-v1.ts')
+    // The sweep picks its threads by what the one adder says of each, and puts nothing on an answer.
+    const sweep = readFileSync(join(ROUTES, 'org-threads-sweep-v1.ts'), 'utf8')
+    expect(sweep.match(/status5Field|status5Of|withStatus5/g)).toBeNull()
+    expect(sweep.match(/status5Adder\(/g)?.length).toBe(1)
+    const judges = readdirSync(ROUTES).filter((f) => f.endsWith('.ts') && f !== 'org-threads-v1.ts' && f !== 'org-threads-sweep-v1.ts')
       .filter((f) => /status5Field|status5Adder|status5Of|withStatus5/.test(readFileSync(join(ROUTES, f), 'utf8')))
     expect(judges).toEqual([])
     expect(threads.match(/withStatus5Answer\(/g)?.length, 'applied once').toBe(1)

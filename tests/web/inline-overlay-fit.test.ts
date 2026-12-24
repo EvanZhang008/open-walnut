@@ -72,6 +72,7 @@ const NOT_A_POPUP: Record<string, string> = {
   'phone-status-row': 'a status row under the phone top bar, part of the bar',
   'md-code-status': "a code block's status line, inside the block",
   'shortcut-hint': 'the key badge under a button while a modifier is held (no pointer, gone on key up)',
+  'thread-sweep-news': 'the lines a failed press or an Undo leaves under the sweep\'s row: as wide as that row (left 0, right 0), one cut line each',
   'mic-silence-warning': 'portalled and placed by MicPopover (position: fixed, useMenuPlacement)',
 };
 

@@ -173,11 +173,13 @@ describe('a task made away lands where the same caller\'s create lands online', 
     // moved to another project online keeps its running session.
     expect(away.session_ids ?? []).toContain(started)
     expect(await getSessionByClaudeId(started)).toMatchObject({ taskId: id, host: HOST })
-    // The same create with the inherited project journaled as NAMED (the record before this fix): refused.
+    // The same create with that project NAMED: a project the session chose, so it lands there, not in
+    // the caller's own (2026-12-23: any project whose tasks stay on this computer is the session's call).
     const named = minted()
     const k = journal([createRec(named, actor, { title: 'Count the lamps', pinned: true }, { parentTaskId: lead.id, project: 'Lantern', tier: 'focus' })])
     await runOfflineHandover(k.conn as never)
-    await expect(getTask(named)).rejects.toThrow()
+    expect(k.pending).toHaveLength(0)
+    expect(await getTask(named)).toMatchObject({ project: 'Lantern' })
   })
 
   it('a plugin job\'s: an outside caller\'s create; a plugin that keeps its tasks keeps it to its own view', async () => {

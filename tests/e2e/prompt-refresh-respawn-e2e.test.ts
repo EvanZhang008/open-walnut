@@ -64,6 +64,12 @@ const promptOf = (c: { payload: Record<string, unknown> }) => {
   const i = args.indexOf('--append-system-prompt')
   return i >= 0 ? args[i + 1] : undefined
 }
+/** The hooks a start was given in its --settings. */
+const hooksOf = (c: { payload: Record<string, unknown> }): Record<string, unknown> => {
+  const args = (c.payload.args ?? []) as string[]
+  const i = args.indexOf('--settings')
+  return i >= 0 ? (JSON.parse(args[i + 1]!) as { hooks?: Record<string, unknown> }).hooks ?? {} : {}
+}
 const sentTexts = (sid: string) => daemon.getCommandHistoryFor('send')
   .filter((c) => c.payload.sid === sid)
   .map((c) => String(c.payload.text ?? c.payload.message ?? ''))
@@ -269,6 +275,8 @@ describe('a session whose stored prompt is far behind', () => {
     await until('hooks version stored', () => getSessionByClaudeId(w.sid), (r) => r?.appliedHooksVersion === sessionHooksVersion())
     await updateSessionRecord(w.sid, { appliedHooksVersion: '0000000000000000' })
     const startsBefore = starts(w.sid).length
+    const thisBuilds = hooksOf(starts(w.sid).at(-1)!)
+    expect(Object.keys(thisBuilds).length).toBeGreaterThan(0)
     await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
     const rec = await until('respawned', () => getSessionByClaudeId(w.sid), (r) => r?.promptRefresh?.outcome === 'respawned' && starts(w.sid).length > startsBefore, 30_000)
     expect(rec!.promptRefresh).toMatchObject({ debtBytes: 0 })
@@ -276,7 +284,7 @@ describe('a session whose stored prompt is far behind', () => {
     expect(respawn.payload.args as string[]).toContain('--resume')
     // On the prompt the record holds (the task's title may have been refined since the first spawn), this build's hooks.
     expect(promptOf(respawn)).toBe((await getSessionByClaudeId(w.sid))!.appliedAppendSystemPrompt)
-    expect(JSON.stringify(respawn.payload.args)).toContain('walnut-readback-')
+    expect(hooksOf(respawn)).toEqual(thisBuilds)
     await until('new hooks version stored', () => getSessionByClaudeId(w.sid), (r) => r?.appliedHooksVersion === sessionHooksVersion())
   }, 120_000)
 

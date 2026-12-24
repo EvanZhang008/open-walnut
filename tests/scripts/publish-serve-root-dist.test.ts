@@ -284,7 +284,7 @@ describe('dev-prod.sh publishes the serving build', () => {
     expect(publish.length).toBeLessThan(3000)
     expect(tail.length).toBeLessThan(1000)
     const cloneCopy = /^clone_copy\(\) \{\n[\s\S]*?^\}\n/m.exec(DEV_PROD)![0]
-    const r = spawnSync('bash', ['-c', `set -euo pipefail\nlistener_pids() { echo 4242; }\n${cloneCopy}\n${publish}\n${tail}`], {
+    const r = spawnSync('bash', ['-c', `set -euo pipefail\nlistener_pids() { echo 4242; }\nstep_took() { :; }\n${cloneCopy}\n${publish}\n${tail}`], {
       encoding: 'utf-8',
       env: {
         PATH: process.env.PATH, SERVE_ROOT: checkout, REPO_ROOT: clone, REHEARSAL: '0', TMPDIR: root, STAGE_ROOT: root,

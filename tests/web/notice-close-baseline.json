@@ -97,7 +97,7 @@
   "web/src/components/org/ThreadOrganizeMerges.tsx": 1,
   "web/src/components/org/ThreadOrganizePrompt.tsx": 1,
   "web/src/components/org/ThreadOrganizeRun.tsx": 2,
-  "web/src/components/org/ThreadSweepBar.tsx": 2,
+  "web/src/components/org/ThreadSweepBar.tsx": 1,
   "web/src/components/org/main-quick-menus.tsx": 2,
   "web/src/components/org/stay-label.tsx": 2,
   "web/src/components/org/thread-card-answer.tsx": 2,

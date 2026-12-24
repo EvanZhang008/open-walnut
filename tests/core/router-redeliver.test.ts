@@ -233,7 +233,7 @@ describe('a hand-off with no outcome', () => {
     const began = at
     while (!r.sent.length && at - began < 24 * 60 * MINUTE) { at += 5 * MINUTE; await r.run() }
     expect(r.sent.map((one) => one.to)).toEqual(['marina-lead'])
-    expect(at - began).toBeLessThanOrEqual(60 * MINUTE)
+    expect(at - began).toBeLessThanOrEqual(60 * MINUTE) // wall-clock-ok: `at` is the test's own clock, moved by hand five minutes a turn.
   })
 })
 
