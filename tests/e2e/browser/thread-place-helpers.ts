@@ -13,6 +13,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pressHeaderTool } from './header-tool-helpers'
+import { waitForSessionLink } from './home-search-open'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, preparePage } from './thread-leave-stay-helpers'
 import { FLAGS, cleanLook, seedLook, type Look } from './thread-look-helpers'
@@ -57,9 +58,9 @@ async function taskWithThreads(request: APIRequestContext, s: { made: string[] }
   }))
   fs.writeFileSync(`${walnutHome}/org/threads/${task.id}.json`, JSON.stringify({ version: 1, taskId: task.id, threads }))
   await expect.poll(async () => (((await (await request.get(`/api/v1/tasks/${task.id}/threads`)).json()) as { threads?: unknown[] }).threads ?? []).length, { timeout: 30_000 }).toBe(count)
-  await send(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: task.id })
-  let sid = ''
-  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  const { sessionId: sid } = await send<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  // Its row opens the session only once the task names it.
+  await waitForSessionLink(request, task.id, sid, { readyMs: 90_000 })
   return { task: task.id, sid, title }
 }
 
