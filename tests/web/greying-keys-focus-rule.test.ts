@@ -56,7 +56,7 @@ describe('every key that greys a card has a focus rule', () => {
   it('the list\'s fallback for a focus on the page puts it back in the card while the card is still drawn', () => {
     const list = read('web/src/components/org/OrgThreadsByState.tsx')
     const body = list.slice(list.indexOf('function keepFocusHome('), list.indexOf('/** The line a card left in its place'))
-    expect(body.indexOf('focusBackIn(same)'), 'before any other card or head takes it').toBeGreaterThan(0)
-    expect(body.indexOf('focusBackIn(same)')).toBeLessThan(body.indexOf('org-thread-move-note'))
+    expect(body.indexOf('focusBackIn(same)'), 'the card still drawn takes it back').toBeGreaterThan(0)
+    expect(body.indexOf('focusBackIn(same)'), 'before any other card or head takes it').toBeLessThan(body.indexOf('const list = groups[at.group]'))
   })
 })

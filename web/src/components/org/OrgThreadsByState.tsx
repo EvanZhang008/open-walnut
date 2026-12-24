@@ -35,7 +35,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
-import { focusBackIn } from './ack-stay-focus';
+import { focusBackIn, focusCard } from './ack-stay-focus';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { needsAmong } from './thread-needs-him';
 import { countedIn } from './thread-cards-tree-model';
@@ -71,9 +71,9 @@ function placeOf(el: Element, groups: Record<ThreadGroup, OrgThread[]>): FocusPl
   return { id, group, index: Math.max(0, groups[group].findIndex((t) => t.id === id)) };
 }
 
-/** The card `id` still drawn in these Threads (never a copy of it, nor one under a cover). */
-const cardStill = (root: HTMLElement, id: string): HTMLElement | null =>
-  Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]:not([data-copy])`)).find((c) => !c.closest('[inert]')) ?? null;
+/** The card of `at` still drawn in its group in these Threads (never a copy of it, nor one under a cover, nor the card moved to another group). */
+const cardStill = (root: HTMLElement, at: FocusPlace): HTMLElement | null =>
+  Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="org-thread-group"][data-group="${at.group}"] [data-testid="org-thread"][data-thread-id="${CSS.escape(at.id)}"]:not([data-copy])`)).find((c) => !c.closest('[inert]')) ?? null;
 
 /**
  * The focus dropped to the page because the card it was in left (a move, his Acknowledge, a read
@@ -84,11 +84,6 @@ const cardStill = (root: HTMLElement, id: string): HTMLElement | null =>
 function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: Record<ThreadGroup, OrgThread[]>, typing: boolean, stillOurs: () => boolean): void {
   const active = document.activeElement;
   if (!root || !stillOurs() || (active && active !== document.body)) return;
-  // The card did not leave: it greyed in place and took its key (his Acknowledge, his ×), or the key he
-  // pressed was disabled. The focus goes back into that same card, never on to another one or a head
-  // (2026-12-24: Enter on a card's × left the focus on the group's head).
-  const same = at ? cardStill(root, at.id) : null;
-  if (same) { focusBackIn(same); return; }
   const line = at
     ? root.querySelector<HTMLElement>(`[data-testid="org-thread-move-note"][data-moved-id="${CSS.escape(at.id)}"]`)
     : [...root.querySelectorAll<HTMLElement>('[data-testid="org-thread-move-note"]')].at(-1) ?? null;
@@ -98,6 +93,12 @@ function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: 
     return;
   }
   if (!at) return;
+  // The card did not leave: it greyed in place and took its key (his Acknowledge, his ×), or the key he
+  // pressed was disabled. The focus goes back into that same card, never on to another one or a head
+  // (2026-12-24: Enter on a card's × left the focus on the group's head). From a field he typed in: the
+  // card itself, never a key his next keystroke would press.
+  const same = cardStill(root, at);
+  if (same) { if (typing) focusCard(same); else focusBackIn(same); return; }
   const list = groups[at.group];
   const next = list[at.index] ?? list[at.index - 1];
   const card = !typing && next ? root.querySelector<HTMLElement>(`[data-testid="org-thread-group"][data-group="${at.group}"] [data-testid="org-thread"][data-thread-id="${CSS.escape(next.id)}"] ${CARD_HEAD}`) : null;
