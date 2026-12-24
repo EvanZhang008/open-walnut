@@ -398,7 +398,7 @@ leave_run() {
 }
 
 # True when the run $1 ended cancelled.
-run_cancelled() { "$GH" run view "$1" -R "$REPO" --json conclusion 2>/dev/null | grep -q '"cancelled"'; }
+run_cancelled() { [[ "$("$GH" run view "$1" -R "$REPO" --json conclusion 2>/dev/null)" == *'"cancelled"'* ]]; }
 
 # The race's run $1 has a runner, or ($2 = lost) another caller wrote down that it lost: sets W to the
 # run that counts, and leaves the others. The first caller of these tests to get here decides for all.
