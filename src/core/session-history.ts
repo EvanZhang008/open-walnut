@@ -140,47 +140,52 @@ interface ParsedHistoryCacheEntry {
  * same-or-grown rewrite (/compact) is caught by re-reading from the last
  * known line start and verifying the line still matches `lastLineCheck`
  * (same trick as session-changes.ts). Mismatch → full re-parse.
+ *
+ * READ-ONLY: reads of one session run side by side (each option set has its own in-flight key)
+ * and all grow from the state the entry held when they began. A read that finds more stores a
+ * NEW state with its rows; changing this one under another read counted a turn twice or lost it
+ * (2026-12-24, tests/core/session-history-concurrent-reads.test.ts).
  */
 interface HistoryIncrementalState {
   /** Absolute path used for range reads (tilde form ok — daemon expands). */
-  filePath: string;
+  readonly filePath: string;
   /** Byte offset of the START of the frozen-prefix/tail boundary line. */
-  tailStartByte: number;
+  readonly tailStartByte: number;
   /** Messages parsed from bytes [0, tailStartByte) — never re-parsed. */
-  prefixMessages: SessionHistoryMessage[];
+  readonly prefixMessages: readonly SessionHistoryMessage[];
   /** Byte offset just past the last parsed '\n' (never mid-line). */
-  parsedBytes: number;
+  readonly parsedBytes: number;
   /** Start byte of the last parsed line (re-read for rewrite verification). */
-  lastLineStart: number;
+  readonly lastLineStart: number;
   /** Cheap identity check of the last parsed line. */
-  lastLineCheck: JsonlLineCheck | null;
+  readonly lastLineCheck: JsonlLineCheck | null;
   /** Raw text of the current tail segment [tailStartByte, parsedBytes). */
-  tailText: string;
+  readonly tailText: string;
   /** Bytes of the tail the seed kept: the roll size counts from it (incrementalTailRolls). */
-  seedTailBytes?: number;
+  readonly seedTailBytes?: number;
   /** The recorded in-place rewinds the dead set below was computed from (rewindCutsKey). */
-  cutsKey?: string;
+  readonly cutsKey?: string;
   /** tool_use ids in the FROZEN PREFIX that still lack a result (long-running
    *  tools, background Task agents). If an appended line references one (its
    *  tool_result finally arrived, or a <task-notification> proves the agent
    *  stopped), the segmented parse can't attach it across the boundary —
    *  incremental bails to a full read for that (rare) event. */
-  pendingToolIds: string[];
+  readonly pendingToolIds: readonly string[];
   /** Rewind-cut dead set at seed time (null = nothing dropped). The tail
    *  re-parse applies THIS exact set so its rows stay consistent with the
    *  frozen prefix. Safe to freeze: the set is deterministic given (cuts,
    *  file), appended lines sit after every cut's anchor and can never join
    *  it, and a new rewind commit invalidates this whole cache entry. */
-  deadUuids: Set<string> | null;
+  readonly deadUuids: ReadonlySet<string> | null;
   /** Queue dead keys paired with `deadUuids` (same computeRewindDeadSet call)
    *  — the tail re-parse suppresses Pattern-B enqueues whose identity key
    *  (queueEnqueueKey) is in the set. */
-  queueDeadKeys: Set<string>;
+  readonly queueDeadKeys: ReadonlySet<string>;
   /** Set only on a state seeded from a tail WINDOW (a bounded cold read) instead of the
    *  whole file: the bytes before `startByte` were never parsed, so every offset above
    *  is still an absolute file offset but the prefix starts there, not at 0. The entry
    *  stays `windowed` however many appends it takes (it never gains the head). */
-  window?: { startByte: number; epoch?: string; /** The window size the read was asked for (maxColdReadBytes). */ bytes: number };
+  readonly window?: { startByte: number; epoch?: string; /** The window size the read was asked for (maxColdReadBytes). */ bytes: number };
 }
 
 /** Tail segment re-parsed on every delta; rolled into the prefix past this. */
@@ -730,6 +735,12 @@ const WINDOW_STATE_GROWTH = 2;
 /** Default bounded-window size for cold tail-bounded reads (see maxColdReadBytes). */
 export const HISTORY_COLD_TAIL_READ_BYTES = 4 * 1024 * 1024;
 
+/** Whether the kept entry is a whole parse of a later file than the one stat'ed at (mtimeMs, size). */
+function newerParseLanded(kept: ParsedHistoryCacheEntry | undefined, mtimeMs: number, size: number | undefined): boolean {
+  return !!kept && !kept.windowed && (kept.mtimeMs > mtimeMs
+    || (kept.mtimeMs === mtimeMs && kept.size !== undefined && size !== undefined && kept.size > size));
+}
+
 /**
  * Incremental append-read (see HistoryIncrementalState). Reads only the bytes
  * appended since the last parse, re-parses the tail segment, and splices the
@@ -741,18 +752,22 @@ async function tryIncrementalHistoryRead(
   sessionId: string,
   host: string | undefined,
   cached: ParsedHistoryCacheEntry,
+  /** The state to grow from: the entry's own, or one just resumed and not yet anyone else's. */
+  from: HistoryIncrementalState,
   newMtimeMs: number,
   reader: InstanceType<(typeof import('./daemon-file-reader.js'))['DaemonFileReader']>,
   newSize?: number,
   at?: { mtimeMs: number; size: number; epoch?: string },
 ): Promise<SessionHistoryMessage[] | null> {
-  let inc = cached.inc!;
+  let inc = from;
+  // Only the state this read grew from: another read may have stored its own meanwhile.
+  const drop = (): null => { if (cached.inc === from) cached.inc = undefined; return null; };
   try {
     // Re-read from the last parsed line's start: verifies the file wasn't
     // rewritten in place (/compact) AND picks up the appended bytes in one RPC.
     // `at` only when the stat was of this very file: then a read of the same bytes in flight is joined.
     const res = await reader.readFileRange(inc.filePath, inc.lastLineStart, at);
-    if (res === null) { cached.inc = undefined; return null; }
+    if (res === null) return drop();
     const reread = res.content;
     // The re-read starts at the last parsed LINE's start, so its first line is
     // that line (byte offsets vs char offsets: slicing at the first '\n' is
@@ -761,8 +776,7 @@ async function tryIncrementalHistoryRead(
     const firstLine = firstLineEnd >= 0 ? reread.slice(0, firstLineEnd) : reread;
     if (inc.lastLineCheck && !jsonlLineMatches(firstLine, inc.lastLineCheck)) {
       // Rewrite (or offset drift) — full re-parse next.
-      cached.inc = undefined;
-      return null;
+      return drop();
     }
     // Appended region = everything past that verified line.
     const appended = firstLineEnd >= 0 ? reread.slice(firstLineEnd + 1) : '';
@@ -779,8 +793,7 @@ async function tryIncrementalHistoryRead(
     if (inc.pendingToolIds.length && appended) {
       for (const id of inc.pendingToolIds) {
         if (appended.includes(id)) {
-          cached.inc = undefined;
-          return null;
+          return drop();
         }
       }
     }
@@ -791,9 +804,8 @@ async function tryIncrementalHistoryRead(
     let rolledOrphans: Set<string> | undefined;
     if (incrementalTailRolls(inc, newTailText)) {
       const rolled = await rollIncrementalTail(sessionId, inc, newTailText);
-      if (!rolled) { cached.inc = undefined; return null; }
+      if (!rolled) return drop();
       inc = rolled.inc;
-      cached.inc = rolled.inc;
       rolledOrphans = rolled.orphanIds;
     }
 
@@ -843,16 +855,18 @@ async function tryIncrementalHistoryRead(
       bindEchoClaims(sessionId, messages);
     } catch { /* best-effort */ }
 
-    // Advance persisted state (complete lines only; a roll already did).
+    // The state the next read grows from (complete lines only; a roll already did).
     if (completePart && !rolledOrphans) {
       const lastLineStartInPart = completePart.lastIndexOf('\n', completePart.length - 2) + 1;
       const lastLine = completePart.slice(lastLineStartInPart, -1);
       // parsedBytes previously ended just past the verified line's '\n';
       // completePart begins right after it.
-      inc.parsedBytes += Buffer.byteLength(completePart, 'utf-8');
-      inc.lastLineStart = inc.parsedBytes - Buffer.byteLength(lastLine, 'utf-8') - 1;
-      inc.lastLineCheck = jsonlLineCheckOf(lastLine);
-      inc.tailText = newTailText;
+      const parsedBytes = inc.parsedBytes + Buffer.byteLength(completePart, 'utf-8');
+      inc = {
+        ...inc, parsedBytes, tailText: newTailText,
+        lastLineStart: parsedBytes - Buffer.byteLength(lastLine, 'utf-8') - 1,
+        lastLineCheck: jsonlLineCheckOf(lastLine),
+      };
     }
     // Charge the same quantity the full-read path charges (raw source size), NOT
     // the sum of message .text lengths. Tool inputs/results dominate a coding
@@ -877,6 +891,8 @@ async function tryIncrementalHistoryRead(
     // or the session would live on in the window regime and never warm up again.
     const now = cachePeek(sessionId, host);
     if (cached.windowed && now && now !== cached && !now.windowed) return messages;
+    // Nor does a slow read put back the older file another read has already passed.
+    if (now !== cached && newerParseLanded(now, newMtimeMs, newSize)) return messages;
     cacheSet(sessionId, {
       mtimeMs: newMtimeMs, ...(newSize !== undefined ? { size: newSize } : {}), messages, approxChars, inc,
       ...(cached.windowed ? { windowed: true } : {}),
@@ -888,7 +904,6 @@ async function tryIncrementalHistoryRead(
     // mtime included so the post-restart mtime fast-path can validate it. NEVER a
     // windowed entry: that store feeds full-read fallbacks, which must not adopt a partial parse.
     if (messages.length > 0 && !cached.windowed) {
-      // The state as of THIS read, taken now: the next read advances the same object.
       const incForDisk = incrementalStateForDisk(inc);
       import('./history-disk-cache.js').then(({ writeHistoryCache }) => {
         writeHistoryCache(sessionId, messages, newMtimeMs, [...orphanUnion], newSize, incForDisk);
@@ -899,8 +914,7 @@ async function tryIncrementalHistoryRead(
     log.session.debug('incremental history read failed — falling back to full read', {
       sessionId, error: err instanceof Error ? err.message : String(err),
     });
-    cached.inc = undefined;
-    return null;
+    return drop();
   }
 }
 
@@ -1231,19 +1245,33 @@ async function resumeFromKept(
   reader: InstanceType<(typeof import('./daemon-file-reader.js'))['DaemonFileReader']>,
   options: ReadHistoryOptions | undefined,
 ): Promise<SessionHistoryMessage[] | null> {
+  // It stays on the entry while it is being resumed: a read that starts meanwhile resumes it for
+  // itself, never from a state whose tail text is still on its way (that one answered only the
+  // rows after it, 2026-12-24). One that did not serve is not tried again.
   const kept = entry.diskInc!;
-  entry.diskInc = undefined;
+  const out = await resumeKeptState(sessionId, host, entry, kept, stat, reader, options);
+  if (!out) entry.diskInc = undefined;
+  return out;
+}
+
+async function resumeKeptState(
+  sessionId: string,
+  host: string | undefined,
+  entry: ParsedHistoryCacheEntry,
+  kept: PersistedHistoryInc,
+  stat: { path: string; mtimeMs: number; size: number },
+  reader: InstanceType<(typeof import('./daemon-file-reader.js'))['DaemonFileReader']>,
+  options: ReadHistoryOptions | undefined,
+): Promise<SessionHistoryMessage[] | null> {
   if (!options?.skipSubagents || kept.filePath !== stat.path || stat.size < kept.parsedBytes) return null;
   if (options.maxColdReadBytes && stat.size - kept.tailStartByte > options.maxColdReadBytes) return null;
   if (kept.cutsKey !== rewindCutsKey(await getInPlaceRewinds(sessionId))) return null;
   const inc = incrementalStateFromDisk(kept, entry.messages);
   if (!inc) return null;
-  entry.inc = inc;
-  const out = await resumeIncrementalState(sessionId, host, entry, stat.mtimeMs, reader, stat.size).catch(() => null);
+  const out = await resumeIncrementalState(sessionId, host, entry, inc, stat.mtimeMs, reader, stat.size).catch(() => null);
   log.session.info(out ? 'history incremental read resumed from disk cache' : 'history incremental resume from disk cache failed — full read', {
     sessionId, host: host ?? '__local__', fileSize: stat.size, appendedBytes: stat.size - kept.parsedBytes,
   });
-  if (!out) entry.inc = undefined;
   return out;
 }
 
@@ -1257,11 +1285,11 @@ async function resumeIncrementalState(
   sessionId: string,
   host: string | undefined,
   entry: ParsedHistoryCacheEntry,
+  inc: HistoryIncrementalState,
   newMtimeMs: number,
   reader: InstanceType<(typeof import('./daemon-file-reader.js'))['DaemonFileReader']>,
   newSize: number,
 ): Promise<SessionHistoryMessage[] | null> {
-  const inc = entry.inc!;
   const res = await reader.readFileRange(inc.filePath, inc.tailStartByte);
   if (!res) return null;
   const bytes = Buffer.from(res.content, 'utf-8');
@@ -1273,7 +1301,6 @@ async function resumeIncrementalState(
     const lastLine = tailText.slice(tailText.lastIndexOf('\n', tailText.length - 2) + 1, -1);
     if (inc.lastLineCheck && !jsonlLineMatches(lastLine, inc.lastLineCheck)) return null;
   }
-  inc.tailText = tailText;
   // The incremental read re-reads from the last parsed line: serve it from these bytes.
   const fromLastLine = bytes.subarray(inc.lastLineStart - inc.tailStartByte).toString('utf-8');
   const served = {
@@ -1281,7 +1308,7 @@ async function resumeIncrementalState(
       ? { content: fromLastLine, fileSize: res.fileSize }
       : reader.readFileRange(p, start)),
   } as unknown as typeof reader;
-  return tryIncrementalHistoryRead(sessionId, host, entry, newMtimeMs, served, newSize);
+  return tryIncrementalHistoryRead(sessionId, host, entry, { ...inc, tailText }, newMtimeMs, served, newSize);
 }
 
 /** The seed and its state shape, for tests and scripts/history-incremental-replay.ts. */
@@ -1493,9 +1520,7 @@ async function seedWindowIncrementalState(sessionId: string, win: HistoryWindowR
   const st = await seedIncrementalStateAt(sessionId, win.startByte, text + win.synthetic, text.length, win.messages, win.path, undefined, win.startByte > 0);
   if (!st) return undefined;
   // A window read never filters rewinds (a session with in-place rewinds skips it).
-  st.cutsKey = rewindCutsKey(undefined);
-  st.window = { startByte: win.startByte, bytes: windowBytes, ...(win.epoch !== undefined ? { epoch: win.epoch } : {}) };
-  return st;
+  return { ...st, cutsKey: rewindCutsKey(undefined), window: { startByte: win.startByte, bytes: windowBytes, ...(win.epoch !== undefined ? { epoch: win.epoch } : {}) } };
 }
 
 /**
@@ -2039,7 +2064,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
             let incMessages: Awaited<ReturnType<typeof tryIncrementalHistoryRead>> | undefined;
             try {
               incMessages = await tryIncrementalHistoryRead(
-                sessionId, host, cached, statResult.mtimeMs, reader, statResult.size,
+                sessionId, host, cached, cached.inc, statResult.mtimeMs, reader, statResult.size,
                 statResult.path === cached.inc.filePath ? { mtimeMs: statResult.mtimeMs, size: statResult.size, epoch: statResult.epoch } : undefined,
               );
             } finally { marks.mark('incremental'); }
@@ -2379,11 +2404,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // appended bytes (self-validating; undefined on any boundary hazard).
     // Only canonical daemon reads qualify — stream/outputFile fallbacks have no
     // stable byte-offset mapping to the canonical file.
-    const inc = (result && (result.source === 'local' || result.source === 'remote'))
+    const st = (result && (result.source === 'local' || result.source === 'remote'))
       ? await seedIncrementalState(sessionId, result, messages, statPath)
       : undefined;
-    if (inc) inc.cutsKey = rewindCutsKey(rewindCuts);
-    seeded = inc;
+    const inc = seeded = st && { ...st, cutsKey: rewindCutsKey(rewindCuts) };
     // Orphan finished-agent ids: the parser already marked `messages` in the
     // WeakMap; persist the set on the entry so future INCREMENTAL reads (whose
     // tail parse can't see prefix notifications) union it back in.
@@ -2392,10 +2416,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // mark) — charge it to the byte budget: ~40 chars per uuid.
     const deadSetChars = (getChainFilterMark(messages)?.deadUuids?.size ?? 0) * 40;
     // The seed gave the loop back between its parses: a full parse of a newer file may have landed.
-    const landed = cachePeek(sessionId, host);
-    const newer = !!landed && !landed.windowed && (landed.mtimeMs > mtimeMs
-      || (landed.mtimeMs === mtimeMs && landed.size !== undefined && statSize !== undefined && landed.size > statSize));
-    if (!newer) cacheSet(sessionId, {
+    if (!newerParseLanded(cachePeek(sessionId, host), mtimeMs, statSize)) cacheSet(sessionId, {
       mtimeMs, ...(statSize !== undefined ? { size: statSize } : {}), messages, approxChars: sourceChars + deadSetChars,
       ...(inc ? { inc } : {}),
       ...(orphanIds && orphanIds.size > 0 ? { orphanFinishedIds: [...orphanIds] } : {}),

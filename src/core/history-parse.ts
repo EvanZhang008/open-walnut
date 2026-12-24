@@ -87,8 +87,8 @@ export function setHistoryParseHooks(hooks: Partial<HistoryParseHooks>): void {
  *  seedIncrementalState can reuse the EXACT set + windows for its segment
  *  parses and the full-read path can log without recomputing. */
 export interface ChainFilterMark {
-  deadUuids: Set<string> | null;
-  queueDeadKeys: Set<string>;
+  deadUuids: ReadonlySet<string> | null;
+  queueDeadKeys: ReadonlySet<string>;
   droppedCount: number;
 }
 export const chainFilterMarks = new WeakMap<object, ChainFilterMark>();
@@ -529,8 +529,8 @@ export interface ParseSessionMessagesOptions {
    *  - absent: no filtering (subagent files own their own transcripts; a tail
    *    window can't resolve the cut anchors and is unfilterable by design). */
   chainFilter?: 'auto' | {
-    deadUuids: Set<string> | null;
-    queueDeadKeys?: Set<string>;
+    deadUuids: ReadonlySet<string> | null;
+    queueDeadKeys?: ReadonlySet<string>;
   };
   /** The session's recorded in-place rewind cuts (record.inPlaceRewinds),
    *  looked up by the CALLER — this function does no I/O. Only meaningful with
@@ -968,8 +968,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   }
 
   // ── In-place rewind filter (see transcript-chain.ts computeRewindDeadSet) ──
-  let deadUuids: Set<string> | null = null;
-  let queueDeadKeys: Set<string> = NO_QUEUE_DEAD_KEYS;
+  let deadUuids: ReadonlySet<string> | null = null;
+  let queueDeadKeys: ReadonlySet<string> = NO_QUEUE_DEAD_KEYS;
   let chainMark: ChainFilterMark | undefined;
   if (opts?.chainFilter === 'auto') {
     const deadSet = computeRewindDeadSet(rawMessages, opts.rewindCuts ?? []);

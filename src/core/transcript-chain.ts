@@ -345,7 +345,7 @@ export interface RewindDeadSetResult {
   /** Uuids of DEAD tree lines. null = nothing to drop — callers skip filtering
    *  entirely (identity fast path; a session with no recorded rewinds always
    *  lands here, so never-rewound sessions are provably served unfiltered). */
-  deadUuids: Set<string> | null;
+  deadUuids: ReadonlySet<string> | null;
   droppedCount: number;
   /** Identity keys (`queueEnqueueKey`) of the queue-operation enqueue lines
    *  found INSIDE resolved dead regions, plus each resolved cut's commit-time
@@ -354,7 +354,7 @@ export interface RewindDeadSetResult {
    *  of rewound-away messages — never to decide tree-line deadness. Identity,
    *  not a time window: file order is not time order, and a [min,max] window
    *  measurably deleted live pre-cut rows on real transcripts. */
-  queueDeadKeys: Set<string>;
+  queueDeadKeys: ReadonlySet<string>;
   /** Cuts this replay REFUSED to apply (anchor missing or duplicated), one entry
    *  each, always present (`[]` when every cut resolved). The caller logs them:
    *  this module has no logger (it is bundled into the daemon), and the named
