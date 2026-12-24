@@ -76,6 +76,9 @@ function writeHeld(): void {
 /** The text held under `path` (a note's path, or a field's own key), if any. */
 export function heldDraft(path: string): HeldDraft | undefined { return heldDrafts.get(path); }
 
+/** Every note (and field key) with held text. */
+export function heldPaths(): string[] { return [...heldDrafts.keys()]; }
+
 /** End a hold whose text is saved or let go; nothing goes beside it (a field has no such place). */
 export function forgetHeld(path: string): void { if (heldDrafts.delete(path)) writeHeld(); }
 

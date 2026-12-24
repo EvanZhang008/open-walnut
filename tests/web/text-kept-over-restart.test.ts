@@ -783,22 +783,30 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     await page.close();
   });
 
-  it('a delete waits for one save at most; one that fails gives the words back, one that works brings nothing back', async () => {
+  it('a delete saves the last words first; one that cannot is refused and gives the words back, one that works brings nothing back', async () => {
     server.notes.set('doomed.md', 'old\n');
     server.notes.set('other.md', 'other\n');
     const page = await openPage('doomed.md', 'rendered');
     await page.type('typed\n');
     server.up = false;
-    let undo!: () => void;
-    await act(async () => { undo = await page.note().beforeDelete('doomed.md'); });
+    let why: unknown;
+    await act(async () => { why = await page.note().beforeDelete('doomed.md').catch((e: unknown) => e); });
+    expect(String(why)).toContain('Not deleted: the last words typed');
+    expect(page.text()).toBe('typed\n');
     await page.type('typed and more\n');
-    await wait(3_000);
-    await act(async () => { undo(); }); // the delete could not reach the server
     server.up = true;
     await wait(5_000);
     expect(server.notes.get('doomed.md')).toBe('typed and more\n');
+    let undo!: () => void;
+    await act(async () => { undo = await page.note().beforeDelete('doomed.md'); });
+    await page.type('typed and more words\n');
+    await wait(3_000);
+    await act(async () => { undo(); }); // the delete could not reach the server
+    await wait(5_000);
+    expect(server.notes.get('doomed.md')).toBe('typed and more words\n');
     await page.type('typed and the end\n');
     await act(async () => { await page.note().beforeDelete('doomed.md'); });
+    expect(server.notes.get('doomed.md'), 'the last words are in its history').toBe('typed and the end\n');
     server.notes.delete('doomed.md');
     await page.type('typed after\n');
     await wait(1_000);
@@ -808,6 +816,66 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     expect(server.created.size).toBe(0);
     await page.show('doomed.md');
     expect(page.note().missing, 'no text of it is held either').toBe(true);
+    await page.close();
+  });
+
+  it('a delete that meets a change from elsewhere merges it first, and is refused when it cannot', async () => {
+    server.notes.set('d1.md', 'one\n\ntwo\n\nthree\n');
+    const page = await openPage('d1.md', 'rendered');
+    await page.type('one\n\ntwo\n\nthree, mine\n');
+    server.notes.set('d1.md', 'one, theirs\n\ntwo\n\nthree\n');
+    await act(async () => { (await page.note().beforeDelete('d1.md'))(); });
+    expect(server.notes.get('d1.md')).toBe('one, theirs\n\ntwo\n\nthree, mine\n');
+    await page.type('one, mine\n\ntwo\n\nthree, mine\n');
+    server.notes.set('d1.md', 'one, theirs again\n\ntwo\n\nthree, mine\n');
+    let why: unknown;
+    await act(async () => { why = await page.note().beforeDelete('d1.md').catch((e: unknown) => e); });
+    expect(String(why)).toContain('Not deleted');
+    await wait(5_000);
+    expect(page.text()).toBe('one, mine\n\ntwo\n\nthree, mine\n');
+    expect(page.note().pendingExternal).toMatchObject({ kind: 'conflict' });
+    // The banner is up: the words are in the editor alone, so a second press is refused too.
+    await act(async () => { why = await page.note().beforeDelete('d1.md').catch((e: unknown) => e); });
+    expect(String(why)).toContain('words that are not saved');
+    await act(async () => { page.note().applyExternalChange(); });
+    await wait(1_000);
+    await act(async () => { await page.note().beforeDelete('d1.md'); });
+    await page.close();
+  });
+
+  it('a delete never hangs: a save that gets no answer refuses it within seconds', async () => {
+    server.notes.set('d2.md', 'old\n');
+    const page = await openPage('d2.md', 'rendered');
+    await page.type('typed\n');
+    const spy = vi.spyOn(await import('@/api/notes-v2'), 'saveNoteContent').mockImplementationOnce(() => new Promise(() => {}));
+    let why: unknown = null;
+    await act(async () => { void page.note().beforeDelete('d2.md').catch((e: unknown) => { why = e; }); });
+    await wait(9_000);
+    expect(String(why)).toContain('Not deleted');
+    spy.mockRestore();
+    await wait(1_000);
+    expect(server.notes.get('d2.md')).toBe('typed\n');
+    await page.close();
+  });
+
+  it('a delete of a note left with its words on their way waits for them, and is refused when they are held', async () => {
+    server.notes.set('d3.md', 'old\n');
+    server.notes.set('other.md', 'other\n');
+    const page = await openPage('d3.md', 'rendered');
+    server.up = false;
+    await page.type('typed\n');
+    await page.show('other.md');
+    let why: unknown = null;
+    await act(async () => { void page.note().beforeDelete('d3.md').catch((e: unknown) => { why = e; }); });
+    await wait(9_000);
+    expect(String(why)).toContain('Not deleted');
+    await wait(KEEP_SAVING_LIMIT_MS);
+    expect(heldDraft('d3.md')).toMatchObject({ md: 'typed\n' });
+    await act(async () => { why = await page.note().beforeDelete('d3.md').catch((e: unknown) => e); });
+    expect(String(why)).toContain('words that are not saved');
+    forgetHeld('d3.md');
+    server.up = true;
+    await act(async () => { await page.note().beforeDelete('d3.md'); });
     await page.close();
   });
 

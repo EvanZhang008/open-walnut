@@ -360,3 +360,34 @@ test('Save as a new note that fails says why on the banner, and Try again saves 
   await expect.poll(() => readNote(request, target), { timeout: 15_000 }).toContain(`and words ${stamp}`)
   await expect(deletedBanner(page)).toHaveCount(0)
 })
+
+test('Delete on a note whose last words cannot be saved says so and keeps note and words; once they can, it deletes it', async ({ page, request }) => {
+  const target = `Unsaved delete ${uniqueStamp()}.md`
+  await makeNote(request, target, 'Kept line\n')
+  await openApp(page)
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+  await treeRow(page, target).click()
+  await expect(editor(page)).toContainText('Kept line')
+  const saves = (url: URL) => decodeURI(url.pathname) === `/api/notes-v2/content/${target}`
+  await page.route(saves, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()))
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' and the last words')
+  const pressDelete = async () => {
+    await treeRow(page, target).click({ button: 'right' })
+    await page.locator('.notes-context-menu button.danger', { hasText: 'Delete' }).click()
+    await page.locator('.app-modal .btn.btn-primary.btn-danger').click()
+  }
+  await pressDelete()
+  const said = page.locator('.app-modal', { hasText: 'Not deleted' })
+  await expect(said).toBeVisible({ timeout: 15_000 })
+  await page.screenshot({ path: 'test-results/notes-deleted-note/not-deleted.png' })
+  await said.getByRole('button').last().click()
+  await expect(editor(page)).toContainText('and the last words')
+  expect(await readNote(request, target)).toContain('Kept line')
+  await page.unroute(saves)
+  await expect.poll(() => readNote(request, target), { timeout: 20_000 }).toContain('and the last words')
+  await pressDelete()
+  await expect(treeRow(page, target)).toHaveCount(0, { timeout: 15_000 })
+  expect(await readNote(request, target)).toBeNull()
+})

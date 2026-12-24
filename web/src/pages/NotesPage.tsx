@@ -30,7 +30,7 @@ import { usePhoneNoteLayer, replaceUrlKeepingState } from '@/components/notes/us
 import { lastPopIsPhoneOverlayLanding } from '@/hooks/usePhoneOverlayHistory';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
 import { hasHeldText } from '@/hooks/useNoteGone';
-import { moveUnsavedText } from '@/components/notes/departed-note-save';
+import { moveUnsavedText, unsavedNotesUnder } from '@/components/notes/departed-note-save';
 import { primaryDoc, requestPageFind } from '@/utils/find-doc';
 import { useAlert } from '@/hooks/useConfirm';
 import { LockedNotePanel } from '@/components/notes/LockedNotePanel';
@@ -1034,14 +1034,15 @@ export function NotesPage() {
   const handleDeleteNote = useCallback(
     async (notePath: string) => {
       forgetAutoName(notePath);
-      // No save of the open note may come after the rm and re-create it; a delete that failed undoes that.
-      const undo = notePath === activeNotePath ? await beforeDelete(notePath) : null;
-      try { await removeNote(notePath); } catch (err) { undo?.(); throw err; }
+      // Its last words are saved first, or it is not deleted (the tree shows why). No save of the open note
+      // may come after the rm and re-create it; a delete that failed undoes that.
+      const undo = await beforeDelete(notePath);
+      try { await removeNote(notePath); } catch (err) { undo(); throw err; }
       dropUnsavedEdits((p) => p === notePath);
       choseTabs();
       dropTabs((t) => t.path === notePath);
     },
-    [removeNote, activeNotePath, beforeDelete, dropTabs],
+    [removeNote, beforeDelete, dropTabs],
   );
 
   // Deleted attachment open in a preview tab → same tab-drop rule as notes.
@@ -1059,8 +1060,11 @@ export function NotesPage() {
     async (folderPath: string) => {
       const prefix = folderPath.replace(/\/+$/, '') + '/';
       // As for one note: a save after the rm would re-create the note AND its parents.
-      const undo = activeNotePath?.startsWith(prefix) ? await beforeDelete(activeNotePath) : null;
-      try { await removeFolder(folderPath); } catch (err) { undo?.(); throw err; }
+      // The open note last: it alone has something to undo when another one cannot be settled.
+      let undo = () => {};
+      const others = unsavedNotesUnder(prefix).filter((p) => p !== activeNotePath);
+      for (const p of activeNotePath?.startsWith(prefix) ? [...others, activeNotePath] : others) undo = await beforeDelete(p);
+      try { await removeFolder(folderPath); } catch (err) { undo(); throw err; }
       dropUnsavedEdits((p) => p.startsWith(prefix));
       choseTabs();
       dropTabs((t) => t.path.startsWith(prefix));

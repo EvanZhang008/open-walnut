@@ -16,7 +16,7 @@ import { KEEP_SAVING_LIMIT_MS, keepSaving, stopSaving } from '@/api/keep-saving'
 import { WriteSuperseded } from '@/api/write-retry';
 import { putCachedNote } from '@/stores/note-content-cache';
 import { log } from '@/utils/log';
-import { holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
+import { heldPaths, holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
 import { keepUnsavedEdit } from './locked-note-saves';
 import { mergeOver, sameText, type SentText } from './unsaved-words';
 
@@ -126,6 +126,11 @@ export function saveLeftText(path: string, edit: DepartedEdit, sent: readonly Se
 
 /** The text on its way to `path`, for an editor opened on it: it shows that, not the older note. */
 export function leftText(path: string | null): LeftText | undefined { return path == null ? undefined : onItsWay.get(path); }
+
+/** The notes under `prefix` whose text is still on its way, or held: a delete of the folder settles each first. */
+export function unsavedNotesUnder(prefix: string): string[] {
+  return [...new Set([...onItsWay.keys(), ...heldPaths()])].filter((p) => p.startsWith(prefix));
+}
 
 /** The editor showing `t` was typed in: the text is that editor's again. A request already out may still land; `sent` knows it. */
 export function takeBack(t: LeftText): void {
