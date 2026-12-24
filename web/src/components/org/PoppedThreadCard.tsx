@@ -59,7 +59,7 @@ import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
-import { forgetBegun, noteBegun } from './words-begun';
+import { asBegun, forgetBegun, noteBegun } from './words-begun';
 import { ThreadSentWords } from './ThreadSentWords';
 import { TaskChips } from './ThreadTaskChips';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
@@ -74,7 +74,7 @@ import { CARD_ROWS } from './leave-motion-names';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardDescriptionOf } from './thread-description';
-import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
+import { cardAckKept, replyBoxOf, storedOfHeld } from './thread-card-boxes-model';
 import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
@@ -91,7 +91,7 @@ import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
-import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
+import { boxReplyRef, replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
 import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
@@ -103,11 +103,8 @@ const NO_SHARED: ReadonlySet<string> = new Set();
 
 const ALWAYS = () => true;
 
-/** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). */
-interface SentHere { m: OrgThreadMessage; sending?: true; whole?: boolean }
-
-/** No words of his to say under the card. */
-const NONE_SENT: never[] = [];
+/** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). `says`: what his stay calls it (stay-sent.ts StaySent `text`): the option he picked, else his words. `box`: words to a box of the card, which says them once they are taken. */
+interface SentHere { m: OrgThreadMessage; says: string; sending?: true; whole?: boolean; box?: boolean }
 
 export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
@@ -204,6 +201,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const [sent, setSent] = useState<readonly SentHere[]>([]);
   const recorded = sent.some((x) => t.messages.some((m) => m.id === x.m.id));
   useEffect(() => { if (recorded) setSent((was) => was.filter((x) => !t.messages.some((m) => m.id === x.m.id))); }, [recorded, t.messages]);
+  // His choice on its decision held greyed: the card drawn as at his press, none of his words since on it (ack-stay-draw.ts pictureOf).
+  const choiceHeld = useChoiceHeld(t.id);
+  // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves, and says his words. The
+  // decision greyed alone (something came as he typed it): the field is free, so his words are said as sent (ThreadSentWords).
+  const cardHeld = useCardGreyed(t.id);
   // His words (typed, or a choice's label clicked) go to the task that owns the thread, with the
   // pictures he put with them in the same request (2026-11-25, the user: "why can't I send
   // pictures for this thread?"). A retry of the same words and pictures keeps its key; anything
@@ -215,10 +217,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
-  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
-    const out: SentHere | null = from.box ? null : { m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text, via: 'follow-up' }, sending: true };
+  // `says`: said under the card as sent words (none: the Reply they went from says them).
+  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }, says?: Pick<SentHere, 'says' | 'box'>): Promise<OrgThread> => {
+    const out: SentHere | null = !says ? null : { ...says, m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text, via: 'follow-up' }, sending: true };
     if (out) setSent((was) => [...was, out]);
-    const settled = (m?: OrgThreadMessage) => setSent((was) => { const mine = was.find((x) => x.m.id === out?.m.id); return [...was.filter((x) => x !== mine), ...(m ? [{ m, ...(mine?.whole === undefined ? {} : { whole: mine.whole }) }] : [])]; });
+    const settled = (m?: OrgThreadMessage) => setSent((was) => { const mine = was.find((x) => x.m.id === out?.m.id); return [...was.filter((x) => x !== mine), ...(m && mine && !mine.box ? [{ m, says: mine.says, ...(mine.whole === undefined ? {} : { whole: mine.whole }) }] : [])]; });
     try {
       const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
       settled(back.message);
@@ -228,32 +231,35 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string, draft?: string): Promise<boolean> => { const seen = seenNow(draft); return leave.words(how, pick ?? text, async () => {
     setFailed(null);
     try {
-      return { ok: true, saved: await post(text, images, { seen }) };
+      return { ok: true, saved: await post(text, images, { seen }, { says: (pick ?? text).trim() }) };
     } catch (err) {
       const { message: why } = err as FollowUpRefused;
       setFailed(why);
       return { ok: false, why };
     }
-  }, images?.length ?? 0, how === 'reply' ? seen : undefined); };
+  }, images?.length ?? 0); };
   const answers = useAnswerFields(true);
-  const pickSend = (label: string, words: string, images?: ImageAttachment[]) => reply('choice', optionWithWords(label, words), images, label);
-  const decisionSend = withOption(answers, (text, images, draft) => reply('reply', text, images, undefined, draft));
+  const pickSend = (label: string, words: string, images?: ImageAttachment[]) => { setAnsweredFrom(undefined); return reply('choice', optionWithWords(label, words), images, label); };
+  // Which field his answer in words went from, by its draft key: only that one shows them while the card is held (HeldField `elsewhere`).
+  const [answeredFrom, setAnsweredFrom] = useState<string | undefined>();
+  const decisionSend = withOption(answers, (text, images, draft) => { setAnsweredFrom(draft); return reply('reply', text, images, undefined, draft); });
+  const { slot, sent: inPlace } = useCardFieldSlot();
   // Its own field: what he had before him as he began is what his words there read (words-begun.ts); a send on its way owns it.
   const fieldKey = draftKey('thread-follow', t.id);
   const onWay = useRef(false);
   const during = useRef('');
-  const fieldWords = (value: string) => { if (onWay.current) during.current = value; else noteBegun(fieldKey, value, null, seenNow()); };
+  const begunFor = () => replyBoxOf({ open: slot.drawn.current ?? boxes.open });
+  const fieldWords = (value: string) => { if (onWay.current) during.current = value; else noteBegun(fieldKey, value, begunFor(), seenNow()); };
   const fieldSend: WordsSend = async (text, images) => {
     onWay.current = true;
     during.current = '';
     try {
-      const ok = await decisionSend(text, images, fieldKey);
+      const ok = await (asksHim ? decisionSend(text, images, fieldKey) : followSend(text, images));
       // Words typed while it was on its way are begun now.
-      if (ok) { forgetBegun(fieldKey); noteBegun(fieldKey, during.current, null, seenNow()); }
+      if (ok) { forgetBegun(fieldKey); noteBegun(fieldKey, during.current, begunFor(), seenNow()); }
       return ok;
     } finally { onWay.current = false; }
   };
-  const { slot, sent: inPlace } = useCardFieldSlot();
   // What he just sent from a Reply is said there, or by its box: never both, nor again as sent words (sent-in-place.ts).
   const beside = useMemo(() => boxesBesideSent(boxes, inPlace), [boxes, inPlace]);
   const saidThere = (m: OrgThreadMessage) => inPlace.some((s) => !beside.said.has(s) && filedAs(s, m));
@@ -267,8 +273,23 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       return true;
     }),
     // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
-    ...(letter ? {} : { answer: decisionSend }),
+    // Once he has answered it, more words there are a reply that names their box: sent as its answer they would read every message of the card.
+    ...(letter || choiceHeld ? {} : { answer: decisionSend }),
   } : null;
+  // Its field answers its decision while that is open; else a line in it is a reply to the newest message, as on the node's own
+  // cards (thread-card-field.tsx): it names that box, so the server reads that one alone and every other keeps its Acknowledge.
+  const asksHim = (decides || group === 'needs') && !choiceHeld;
+  const followSend = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    const to = boxReply ? begunFor() : null;
+    // None takes them, or the thread is closed: a plain Follow up, which opens it again.
+    if (!to || !boxReplyRef(t, to)) return reply('follow-up', text, images);
+    setFailed(null);
+    // Drawn as at his answer, the card holds no new message: these words stay said under it as sent. Else only while they are on their way.
+    const says = { says: text.trim(), box: !(choiceHeld && !cardHeld) };
+    try {
+      return await replyFromBox(leave, t, asBegun(fieldKey, to), text, async (box) => { await post(text, images, box ? { box } : {}, says); return true; });
+    } catch (err) { setFailed((err as Error).message); return false; }
+  };
   const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
   useDecisionWordsBack(t.id, boxes.decision);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
@@ -280,18 +301,14 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace, status: headStatus?.status, boxKeys: useMemo(() => boxKeysOf(boxed ? boxes : null), [boxed, boxes]) });
   // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
   const stays = useAckStaysFor(t.id);
-  // His choice on its decision held greyed: the card drawn as at his press, none of his words since on it (ack-stay-draw.ts pictureOf).
-  const choiceHeld = useChoiceHeld(t.id);
-  // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves, and says his words. The
-  // decision greyed alone (something came as he typed it): the field is free, so his words are said as sent (ThreadSentWords).
-  const cardHeld = useCardGreyed(t.id);
   // Which press sent it is known as soon as it is drawn, never by a later press.
   useEffect(() => { if (sent.some((x) => x.whole === undefined)) setSent((was) => was.map((x) => (x.whole === undefined ? { ...x, whole: cardHeld } : x))); }, [sent, cardHeld]);
   // One on its way is said only where nothing else says it: its decision greyed alone.
   // The decision greyed alone holds what he sent in its own box (the stay's `sent`: his words where the field was, the option he
   // picked marked): said there, so never a second time under the card (2026-12-24: the card grew 65 to 82 px at his reply).
-  const saidInBox = choiceHeld && !cardHeld && !!stays.stays.get(t.id)?.sent;
-  const justSent = saidInBox ? NONE_SENT : sent.filter((x) => (x.sending ? choiceHeld && !cardHeld : !(cardHeld && x.whole)) && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
+  // Only that one: what he sent after it stands under the card.
+  const inBox = choiceHeld && !cardHeld ? stays.stays.get(t.id)?.sent?.text : undefined;
+  const justSent = sent.filter((x) => (x.sending ? !cardHeld && (choiceHeld || !!x.box) : !(cardHeld && x.whole)) && x.says !== inBox && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   const mayHold = useHoldsPresses();
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
@@ -383,7 +400,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />
           {decision ? (keysBelow && !letter && (<>
-            <HeldField threadId={t.id} field={field} live />
+            <HeldField threadId={t.id} field={field} live elsewhere={answeredFrom !== undefined && answeredFrom !== fieldKey} />
             {goesTo}
             <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />
           </>)) : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
@@ -408,7 +425,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             stayLive
             // Its words answer the card while it waits on him; else they are a Follow up, as the field says, and its stay says so ("Followed up", never "Replied").
             {...(group === 'needs' ? { answers: ALWAYS } : {})}
-            onSend={group === 'needs' ? fieldSend : (text, images) => reply('follow-up', text, images)}
+            onSend={fieldSend}
           />
           {/* His words go to that task's session, not this node's: said before he sends (his words after, ThreadSentWords). */}
           {goesTo}

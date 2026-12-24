@@ -84,8 +84,9 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * `live`: what he did is said in the decision's own row (threads_keys_below), so the field is held only for his words: after a click with none it is the field.
- * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
-export function HeldField({ threadId, field, live = false }: { threadId: string; field: ReactNode; live?: boolean }) {
+ * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once.
+ * `elsewhere`: his words went from another field of the card (the Reply under its decision), which shows them in its own place: here the field stays the field. */
+export function HeldField({ threadId, field, live = false, elsewhere = false }: { threadId: string; field: ReactNode; live?: boolean; elsewhere?: boolean }) {
   const inRow = useContext(StayInRow);
   const hint = useContext(AnswerPlaceholder);
   const m = useAckStaysFor(threadId);
@@ -95,7 +96,7 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
   // part of the card still unread by him): the list's own record of them goes once the thread has them.
   // Greyed alone by a click, the decision's box says the stay's word and the field takes his next words.
   const [last, setLast] = useState<typeof sent>();
-  const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
+  const typed = elsewhere ? undefined : cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
   if (live && last !== typed) setLast(typed);
   // Drawn alone (the Time view's item): nothing else of this card says them, so they stay once the thread is past the question too.
   const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);

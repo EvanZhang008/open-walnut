@@ -19,7 +19,7 @@ import { afterPaint } from '@/utils/after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
-import { patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
+import { patchLeaves, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
 import { entryAcksAnswered, noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { FollowUpRefused } from './thread-follow-up-send';
@@ -29,8 +29,8 @@ import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
 
 export interface CardLeave {
-  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. `seen`: what on it he had seen (stay-seen.ts): anything else to read stays live. */
-  words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>, pictures?: number, seen?: readonly AckSeen[]) => Promise<boolean>;
+  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. */
+  words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>, pictures?: number) => Promise<boolean>;
   /**
    * Acknowledge, Snooze (and every other patch of the card's own controls); `box`: the box whose own
    * Acknowledge sent it; `saved`: told the thread as the server answered (what a press's Undo names).
@@ -69,12 +69,12 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
   const failure = useSyncExternalStore(state.subscribeLeft ?? NOOP_SUBSCRIBE, state.failureOf ? () => state.failureOf!(threadId) : NO_FAILURE);
   const on = atOnce && !!state.leave;
   return {
-    words: async (how, words, send, pictures, seen) => {
+    words: async (how, words, send, pictures) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
-      const settle = on ? state.leave!(threadId, how, words, card, pictures, seen) : null;
+      const settle = on ? state.leave!(threadId, how, words, card, pictures) : null;
       // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
-      const held = settle ? undefined : state.hold?.(threadId, how, words, pictures, seen);
+      const held = settle ? undefined : state.hold?.(threadId, how, words, pictures);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
       const r = await send().catch((): WordsSent => false);

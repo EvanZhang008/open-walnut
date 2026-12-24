@@ -30,6 +30,11 @@ export interface DecisionSend {
    * own decision's): words he began for it there (the Inbox) come into the card's field once.
    */
   id: string;
+  /**
+   * He answered it and his answer holds the card: more words of his there are no answer to it (the thread is at work, and
+   * sent as one they would read every message of the card). They go as a reply that names its box.
+   */
+  answered?: boolean;
 }
 
 interface Entry { get: () => DecisionSend | null }
@@ -74,7 +79,7 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   const id = s?.id ?? '';
   useLayoutEffect(() => {
     if (!slot || !on) return undefined;
-    const me: Entry = { get: () => latest.current };
+    const me: Entry = { get: () => (latest.current?.answered ? null : latest.current) };
     slot.set(me, placeholder, id);
     return () => slot.clear(me);
   }, [slot, on, placeholder, id]);

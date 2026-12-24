@@ -322,11 +322,11 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const { leave } = choice;
   const typed = withOption(useContext(AnswerFieldsContext), async (text, images, draft) => {
     const seen = choice.seenNow(draft);
-    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0, seen);
+    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
     if (ok) choice.markSent();
     return ok;
   });
-  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id) } : null);
+  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id), answered: choiceHeld } : null);
   const goesTo = otherOwner(t.owner, field?.owner);
   // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
   const past = useContext(DecidedPick) !== undefined;
