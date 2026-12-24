@@ -164,6 +164,33 @@ test('a Follow up from a card drawn again during the send: the box is empty duri
   expect(errors).toEqual([])
 })
 
+// 2026-12-24: the caret in such a card's field took the card to the list above, its field drawn anew there with no caret,
+// and the words typed next went nowhere (web/src/components/org/thread-reply-held.ts repliedIn).
+test('a card in the "in progress" list keeps its place and its field from the caret on, also when its answer comes', async ({ page, request }) => {
+  await openPane(page)
+  await openInProgress(page)
+  const id = await thread(request, 'quince trees', 'working')
+  const card = cardOf(page, id)
+  const place = card.locator('xpath=ancestor::*[starts-with(@data-testid, "org-thread-list")][1]')
+  await expect(place).toHaveAttribute('data-testid', 'org-thread-list-hidden', { timeout: 30_000 })
+  const box = boxOf(card)
+  await box.evaluate((el) => { (el as HTMLTextAreaElement & { sameField?: boolean }).sameField = true })
+  const same = () => box.evaluate((el) => (el as HTMLTextAreaElement & { sameField?: boolean }).sameField === true && document.activeElement === el)
+  await box.click()
+  await page.keyboard.type('Thin the')
+  // The node answers while he types: the answer is drawn on the card in its place.
+  await call(request, 'patch', `${threadsUrl()}/${id}`, { reply: `Thinned on Monday ${STAMP}.`, state: 'answered' }, ids.sid)
+  await expect(card).toContainText('Thinned on Monday', { timeout: 15_000 })
+  await page.keyboard.type(' fruit')
+  await expect(box).toHaveValue('Thin the fruit')
+  expect(await same(), 'the same field, the caret in it').toBe(true)
+  await expect(place).toHaveAttribute('data-testid', 'org-thread-list-hidden')
+  // Emptied and left: the card goes to the list its answer puts it in.
+  await box.fill('')
+  await box.blur()
+  await expect(place).toHaveAttribute('data-testid', 'org-thread-list', { timeout: 15_000 })
+})
+
 test('a refused Follow up: the card is back with his words in the box, the Not sent line, and the words kept', async ({ page, request }) => {
   const sends = await openPane(page)
   await openInProgress(page)
