@@ -198,7 +198,8 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   await shot('3-acknowledged')
   expect.soft(acked.greyed || acked.boxStays.length === 2, 'everything he acted on is greyed').toBe(true)
   expect.soft(acked.acks, 'no Acknowledge is left').toEqual([])
-  expect.soft(acked.state, 'a card with nothing unread still says its status in its head').toBeTruthy()
+  expect.soft(acked.state ?? '', 'a card with nothing unread still says its status in its head').toMatch(/\S/)
+  expect.soft(acked.state ?? '', 'and asks him nothing any more').not.toMatch(/Need you to/)
   expect.soft(Math.abs(acked.top - before.top), 'the card stands where it stood at his Acknowledge').toBeLessThanOrEqual(1)
   // The message he acknowledged keeps its status word too, and so does the one greyed before it.
   expect.soft(wordOf(acked, w.second).word ?? '', `the acknowledged message keeps its status word in sight: ${JSON.stringify(acked.words)}`).toMatch(/\S/)
@@ -237,7 +238,8 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   await shot('3c-read-the-answer')
   expect.soft(all.acks, 'no Acknowledge is left').toEqual([])
   expect.soft(all.greyed || all.boxStays.includes(third), 'the answer he read is greyed').toBe(true)
-  expect.soft(all.state, 'the head still says a status').toBeTruthy()
+  expect.soft(all.state ?? '', 'the head still says a status').toMatch(/\S/)
+  expect.soft(all.state ?? '', 'and asks him nothing any more').not.toMatch(/Need you to/)
 
   // 4. His Clear all puts the greyed away.
   // Every card of the list that stands greyed, whole or in a box, as he sees it: which, by whose act, with which keys.
@@ -299,7 +301,7 @@ async function settled(page: Page, id: string, ready: (p: Place) => boolean = ()
 for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once, nothing moves`, async ({ page, request }) => {
   // NOT RUNNING YET: the seed below is served "Needs you" (its done reply is stored unread), so the walk has no Done card
   // to start from. It needs a reply stored as the node's done line stores it (src/core/org/thread-done-marks.ts: acted.how "done"),
-  // or a thread_update with state done before the page opens. The fix it is for has its unit test: tests/web/stay-head-words-out.test.ts.
+  // or a thread_update with state done before the page opens. The fix it is for has its unit test: tests/web/thread-pressed.test.ts (his words on a Done card).
   test.fixme(true, "the seed is not a Done card yet: its done reply is served unread")
   const id = doneWalks.get(width)!
   const name = `done-${width}`

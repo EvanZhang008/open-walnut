@@ -117,7 +117,7 @@ function needs(id: string, title: string, min: number): Thread {
     messages: [{ id: `tm-${id.slice(3, 11)}`, at: iso(-40), text: `How is the ${title}?`, via: 'chat', answer: { text: `The ${title} has two dead limbs.`, at: iso(min) } }],
   } as unknown as Thread
 }
-/** `t` with its answer read: nothing on it is left unread by him, so his words from its own field grey it whole (2026-12-24: with an answer unread they grey nothing, below). */
+/** `t` with its answer read: nothing on it is left unread by him. */
 const read = (t: Thread): Thread => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: iso(-1), answer: { ...m.answer!, readAt: iso(-1) } })) }) as unknown as Thread
 /** As the server files the press: his Follow up makes it the node's turn; his Snooze puts it aside. */
 function filed(t: Thread, how: 'follow-up' | 'snooze'): Thread {
@@ -129,7 +129,8 @@ function filed(t: Thread, how: 'follow-up' | 'snooze'): Thread {
 
 interface Key { how: 'follow-up' | 'snooze'; run: (s: State, t: Thread) => Promise<unknown> }
 const KEYS: readonly Key[] = [
-  // As useLeaveCard.ts sends his Follow up: the store's leave when it has one (threads_leave_at_once), else the list's hold.
+  // As useLeaveCard.ts sends his Follow up that names no box: the store's leave when it has one (threads_leave_at_once), else the
+  // list's hold. The server reads the whole card with it, its unread answer too, so the card greys whole. One that names a box: below.
   { how: 'follow-up', run: async (s, t) => { if (s.leave) { s.leave(t.id, 'follow-up', 'Did the frost get the buds?', 'card-1')(true, undefined); return } s.hold?.(t.id, 'follow-up', 'Did the frost get the buds?') } },
   { how: 'snooze', run: (s, t) => s.update(t.id, { snooze: iso(600) }, 'card-1') },
 ]
@@ -187,7 +188,7 @@ for (const atOnce of [true, false]) {
   describe(`the Threads list, ${atOnce ? 'through the store\'s leave' : 'the list\'s hold'}`, () => {
     it.each(KEYS.map((k) => [k.how, k] as const))('%s greys the card in place, drawn as at his press, till the stay ends', async (_how, key) => {
       const pear = needs('th-pear0000001', 'pear tree', -10)
-      const rows = [needs('th-apple000001', 'apple tree', -5), key.how === 'follow-up' ? read(pear) : pear, needs('th-plum0000001', 'plum tree', -20)]
+      const rows = [needs('th-apple000001', 'apple tree', -5), pear, needs('th-plum0000001', 'plum tree', -20)]
       const mid = rows[1]!
       await draw(rows, atOnce, LIST)
       await act(async () => { await key.run(out!.state, mid) })
@@ -215,6 +216,20 @@ for (const atOnce of [true, false]) {
     })
   })
 }
+
+describe('his line in the field of a card with an answer he has not read', () => {
+  it('names that answer\'s box and greys it alone: the card stands where it was, its decision still his', async () => {
+    const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
+    const mid = rows[1]!, box = mid.messages[0]!.id
+    await draw(rows, true, LIST)
+    await act(async () => { out!.state.heard(mid.id, undefined, 'Did the frost get the buds?', { re: box, seen: { id: box, at: iso(-10) }, key: box } as never) })
+    await draw([rows[0]!, { ...filed(mid, 'follow-up'), state: 'needs', needsAt: iso(-10) } as Thread], true, LIST)
+    expect(cardGreyed(out!.greyed, mid.id)).toBe(false)
+    expect(boxGreyed(out!.greyed, mid.id, box)).toBe(true)
+    expect(boxGreyed(out!.greyed, mid.id, 'decision')).toBe(false)
+    expect(out!.state.threads!.map((t) => t.id), 'in its place').toEqual(rows.map((t) => t.id))
+  })
+})
 
 describe('his Undo of a Snooze on the Threads list', () => {
   it('takes the snooze off and puts the card back live in its place', async () => {
