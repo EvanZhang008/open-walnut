@@ -19,7 +19,7 @@
  * and its end in thread-place-kept-search.spec.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
-import { loadHome, seedColumns } from './draft-helpers'
+import { loadHome, seedColumnsOnce } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { T } from './thread-look-helpers'
@@ -168,7 +168,7 @@ test('a task\'s Threads pane beside its chat, 1440 x 900: every view is back at 
 
 test('a phone draws no Threads pane beside a chat: its cards page one at a time, so there is no list to come back to', async ({ page }) => {
   await preparePage(page, { width: 1256, height: 775, theme: PHONE.theme }, ALL_FLAGS)
-  await seedColumns(page, [s!.pane.sid])
+  await seedColumnsOnce(page, [s!.pane.sid])
   await loadHome(page)
   await expect(page.locator(panelOf(s!.pane.sid)).getByTestId('session-threads-chip')).toBeVisible({ timeout: 30_000 })
   await page.setViewportSize({ width: PHONE.width, height: PHONE.height })

@@ -630,6 +630,23 @@ export async function seedColumns(page: Page, sids: readonly string[]): Promise<
   }, sids as unknown as string[])
 }
 
+/**
+ * The same, on the tab's next load only: a load after it draws the chats he left, as a real tab does. seedColumns seeds
+ * every load of the page, so after the browser's Back and Forward Home drew the seeded chat first and the one he had a
+ * moment later (thread-place-kept-columns, main CI 2026-12-24: the walk read the first). A spec that goes Forward to
+ * Home seeds with this one: tests/web/browser-spec-seeded-columns-once-guard.test.ts.
+ */
+export async function seedColumnsOnce(page: Page, sids: readonly string[]): Promise<void> {
+  await page.addInitScript((ids) => {
+    try {
+      const done = `test-columns-seeded:${ids.join()}`
+      if (sessionStorage.getItem(done)) return
+      sessionStorage.setItem(done, '1')
+      sessionStorage.setItem('open-walnut-home-session-columns', JSON.stringify(ids.map((id) => ({ id, locked: false }))))
+    } catch { /* ignore */ }
+  }, [...sids])
+}
+
 const panelPicker = (page: Page) =>
   page.locator('#settings-session-panels')
 

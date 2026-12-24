@@ -11,13 +11,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { loadHome, seedColumns } from './draft-helpers'
+import { loadHome, seedColumnsOnce } from './draft-helpers'
 import { pressHeaderTool } from './header-tool-helpers'
 import { waitForSessionLink } from './home-search-open'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, preparePage } from './thread-leave-stay-helpers'
 import { FLAGS, cleanLook, seedLook, type Look } from './thread-look-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { wheelLanded } from './wheel-seen'
 
 export const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const MEASURE = process.env.PLACE_MEASURE ?? ''
@@ -138,15 +139,15 @@ export async function pick(page: Page, scope: Scope, view: View): Promise<void> 
 export async function toMiddle(page: Page, scope: Scope, view: View): Promise<boolean> {
   const box = (await page.locator(scope.box).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, page.viewportSize()!.height - box.y) - 40)
+  const list = page.locator(scope.box)
   for (let i = 0; i < 8; i++) {
     const at = await read(page, scope, view)
     if (at.max < 300) return false
     const to = Math.round(at.max / 2)
     if (Math.abs(at.top - to) < 40) break
-    await page.mouse.wheel(0, to - at.top)
-    await framesDrawn(page, 8)
-    // A layout that takes no wheel (a phone's): the box is scrolled as a finger's fling ends, by its own scroll.
-    if (i === 3 && Math.abs((await read(page, scope, view)).top - at.top) < 1) await page.locator(scope.box).evaluate((el, to) => { el.scrollTop = to }, to)
+    // The wheel's scroll reached the page before the place is read (wheel-seen.ts). A layout that takes no wheel
+    // (a phone's): the box is scrolled as a finger's fling ends, by its own scroll.
+    if (await wheelLanded(page, list, to - at.top, { timeoutMs: 5_000 }) === 'stuck') await list.evaluate((el, to) => { el.scrollTop = to }, to)
   }
   await expect.poll(async () => (await read(page, scope, view)).soon, { timeout: 30_000 }).toBe(0)
   // The place is read once the box rests after a scroll (scrolled-at-rest.ts).
@@ -258,7 +259,7 @@ export async function openPane(page: Page, v: typeof WIDE, chats: readonly Made[
   await preparePage(page, v, flags)
   // What the walk sets before Home loads with its chats (how many stand side by side).
   await before?.()
-  await seedColumns(page, chats.map((c) => c.sid))
+  await seedColumnsOnce(page, chats.map((c) => c.sid))
   await loadHome(page)
   await showPane(page, chats[0]!)
   const scope = paneScope(chats[0]!.sid)
@@ -272,7 +273,7 @@ export async function openOnly(page: Page, v: { width: number; height: number; t
   await preparePage(page, v, ALL_FLAGS)
   // What the walk sets before Home loads with its chats (how many stand side by side).
   await before?.()
-  await seedColumns(page, chats.map((c) => c.sid))
+  await seedColumnsOnce(page, chats.map((c) => c.sid))
   await loadHome(page)
   const scope = onlyScope(chats[0]!.sid)
   await expect(page.locator(`${scope.root} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
