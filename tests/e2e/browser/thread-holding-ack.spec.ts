@@ -96,9 +96,12 @@ test.beforeAll(async ({ request }) => {
   // switch in force (holdServerFlags above, so after these seeds' times) and never moves it; it is kept
   // at the same install moment, as an install whose switch came on then has it.
   const since = at(120)
+  const moments = async () => { const on = (await (await request.get('/api/config')).json()).config?.experimental_on; return [on?.threads_holding_ack ?? '', on?.[HELD_READ_BY_HIM_KEY] ?? ''] }
+  // The server's own record first: made from a config it read before the write below, it would land over it.
+  await expect.poll(async () => (await moments()).filter(Boolean).length, { timeout: 30_000 }).toBe(2)
   const put = await request.put('/api/config', { data: { experimental_on: { threads_holding_ack: since, [HELD_READ_BY_HIM_KEY]: since } } })
   expect(put.ok(), await put.text()).toBe(true)
-  await expect.poll(async () => { const on = (await (await request.get('/api/config')).json()).config?.experimental_on; return [on?.threads_holding_ack, on?.[HELD_READ_BY_HIM_KEY]] }, { timeout: 15_000 }).toEqual([since, since])
+  await expect.poll(moments, { timeout: 15_000 }).toEqual([since, since])
   const base = (id: string, title: string, state: string, answerAt: string, reply: string, extra: object = {}) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(60), updatedAt: answerAt, reply, replyAt: answerAt, ...extra })
   const held = (text: string, ago: number, extra: object = {}) => ({ text, at: at(ago), part: true, interim: true, ...extra })
   const shared = held(LONG, 20)
