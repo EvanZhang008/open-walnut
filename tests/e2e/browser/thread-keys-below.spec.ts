@@ -968,13 +968,13 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Enter')
     await answered(request, task, id, words)
     await afterRest(page)
-    await still(page, card, `came-as-he-decided-${where}`, width)
     await expect(ackKey(came), 'it was not there as he began: his to acknowledge').toBeVisible()
     await expect(ackKey(stood), 'what he saw greys with his answer').toBeHidden()
     const t = await stored(request, task, id), read = (m: string) => t.messages.find((x) => x.id === m)!.readAt
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
     expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
+    await still(page, card, `came-as-he-decided-${where}`, width)
     // The decision's box alone is greyed: the card's own field takes his next words.
     await cardField(card).click()
     await page.keyboard.type('And bring tea.')
