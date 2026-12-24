@@ -9,6 +9,7 @@
 # number, the Xcode) and entitlements/<bundle>.entitlements (the ones each bundle asks for, as written
 # in the sources: an archive with no signature carries none). Like all a public repo's runs leave, it
 # is anyone's to download: it holds what these public sources build, nothing else.
+# When the archive itself fails, <run-dir>/out/archive-failed.txt holds the compiler's errors instead.
 set -euo pipefail
 BUILD=${1:-}
 [[ "$BUILD" =~ ^[1-9][0-9]*$ ]] || { echo "archive-unsigned: the build number must be digits, got \"$BUILD\"" >&2; exit 64; }
@@ -27,7 +28,13 @@ echo "archive-unsigned: archiving build $BUILD with $(xcodebuild -version | tr '
 bash tests/xcodebuild-bounded.sh archive -project Walnut.xcodeproj -scheme Walnut \
   -destination 'generic/platform=iOS' -archivePath "$WORK/Walnut.xcarchive" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= > "$WORK/archive.log" 2>&1 \
-  || { echo "archive-unsigned: ARCHIVE FAILED:"; grep -E 'error:' "$WORK/archive.log" | sort -u | head -20; tail -20 "$WORK/archive.log"; exit 1; }
+  || {
+    # Its own file, so the owner's Mac tells "these sources do not compile" from a runner's own trouble
+    # (a time limit, a missing tool), which leaves no compiler error.
+    mkdir -p "$OUT"
+    { grep -E 'error:' "$WORK/archive.log" || true; } | sort -u | head -20 > "$OUT/archive-failed.txt"
+    [ -s "$OUT/archive-failed.txt" ] || rm -f "$OUT/archive-failed.txt"
+    echo "archive-unsigned: ARCHIVE FAILED:"; cat "$OUT/archive-failed.txt" 2>/dev/null || true; tail -20 "$WORK/archive.log"; exit 1; }
 
 mkdir -p "$WORK/entitlements" "$OUT"
 grep -oE 'CODE_SIGN_ENTITLEMENTS: .+' project.yml | cut -d' ' -f2- | while IFS= read -r f; do cp "$f" "$WORK/entitlements/"; done

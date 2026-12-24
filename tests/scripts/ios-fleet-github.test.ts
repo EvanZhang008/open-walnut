@@ -805,6 +805,30 @@ describe('archive-unsigned.sh (the TestFlight build a runner compiles and a Mac 
     expect(run(['34x'], { GITHUB_ACTIONS: 'true' }).stderr).toContain('must be digits')
   })
 
+  it('says in a file of its own that the sources do not compile, and nothing of the kind when the runner itself has trouble', () => {
+    const app = path.join(dir, 'ios-native'), bin = path.join(dir, 'stub-bin')
+    fs.mkdirSync(path.join(app, 'tests/fleet'), { recursive: true }); fs.mkdirSync(bin, { recursive: true })
+    fs.copyFileSync(ARCHIVE, path.join(app, 'tests/fleet/archive-unsigned.sh'))
+    // The wrapper's own bounds have their tests (xcodebuild-bounded); here it only passes on.
+    fs.writeFileSync(path.join(app, 'tests/xcodebuild-bounded.sh'), 'exec xcodebuild "$@"\n')
+    const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+    stub('rustup', 'exit 0'); stub('xcodegen', 'exit ${XCODEGEN_EXIT:-0}')
+    // macOS's sed takes -i's suffix as its own argument; this one runs on either.
+    stub('sed', 'if [ "$1" = -i ] && [ -z "$2" ]; then shift 2; f="${@: -1}"; /usr/bin/sed "$@" > "$f.new" && mv "$f.new" "$f"; else exec /usr/bin/sed "$@"; fi')
+    stub('xcodebuild', 'case "$*" in *-version*) echo "Xcode 27.1";; *) [ -n "$KILLED" ] || echo "A.swift:3:5: error: cannot find x in scope"; echo "** ARCHIVE FAILED **"; exit 65;; esac')
+    const run = (out: string, env: Record<string, string> = {}) => {
+      fs.writeFileSync(path.join(app, 'project.yml'), 'targets:\n  Walnut:\n    CFBundleVersion: "1"\n')
+      return spawnSync('bash', [path.join(app, 'tests/fleet/archive-unsigned.sh'), '348'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ACTIONS: 'true', RUNNER_TEMP: dir, FLEET_OUT: out, ...env } })
+    }
+    const failed = run(path.join(dir, 'o1'))
+    expect(failed.status, failed.stderr).toBe(1)
+    expect(fs.readFileSync(path.join(dir, 'o1/archive-failed.txt'), 'utf8')).toBe('A.swift:3:5: error: cannot find x in scope\n')
+    for (const [i, trouble] of [{ XCODEGEN_EXIT: '1' }, { KILLED: '1' }].entries()) {
+      expect(run(path.join(dir, `t${i}`), trouble).status).toBe(1)
+      expect(fs.existsSync(path.join(dir, `t${i}/archive-failed.txt`))).toBe(false)
+    }
+  })
+
   it('every entitlements file is named after the bundle it is for, as the Mac that signs reads it', () => {
     const doc = parseYaml(fs.readFileSync(path.join(ROOT, 'ios-native/project.yml'), 'utf8')) as { targets: Record<string, { settings?: { base?: Record<string, string> } }> }
     const asked = Object.entries(doc.targets).flatMap(([name, t]) => (t.settings?.base?.CODE_SIGN_ENTITLEMENTS ? [[name, path.basename(t.settings.base.CODE_SIGN_ENTITLEMENTS)]] : []))
