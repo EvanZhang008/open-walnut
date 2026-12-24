@@ -63,10 +63,10 @@ async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url
 }
 const threadsUrl = () => `/api/v1/tasks/${ids.task}/threads`
 
-/** A thread from his message, answered with a short summary. */
+/** A thread from his message, answered by its session with a short summary. */
 async function answered(request: APIRequestContext, name: string): Promise<string> {
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', threadsUrl(), { text: `How is the ${name} doing ${STAMP}?` })
-  await call(request, 'patch', `${threadsUrl()}/${thread.id}`, { title: `The ${name} ${STAMP}`, reply: `The ${name} is checked: all fine, nothing else needed.`, state: 'answered' })
+  await call(request, 'patch', `${threadsUrl()}/${thread.id}`, { title: `The ${name} ${STAMP}`, reply: `The ${name} is checked: all fine, nothing else needed.`, state: 'answered' }, ids.sid)
   return thread.id
 }
 /** A thread that waits on his decision, with two choices as buttons. */
@@ -495,7 +495,7 @@ test('a conversation of 12 messages opens at its newest, in the pane and above t
   for (let k = 2; k <= 12; k++) {
     await call(request, 'post', threadsUrl(), { thread: long, text: `Message ${k} on the long talk ${STAMP}: ${'the hedge needs a trim along the north side, past the gate and round the old pear tree, '.repeat(4)}` })
   }
-  await call(request, 'patch', `${threadsUrl()}/${long}`, { reply: `The long talk ${STAMP} is summed up here.`, state: 'answered' })
+  await call(request, 'patch', `${threadsUrl()}/${long}`, { reply: `The long talk ${STAMP} is summed up here.`, state: 'answered' }, ids.sid)
   const { pane } = await openPane(page, ['top_thread'])
   const card = cardOf(page, long)
   await expect(card).toBeVisible({ timeout: 30_000 })
@@ -549,7 +549,7 @@ test('a conversation whose newest message has a picture that loads late still en
     await call(request, 'post', threadsUrl(), { thread: pic, text: `Message ${k} on the picture talk ${STAMP}: ${'the gate post leans a little to the left after the storm, '.repeat(4)}` })
   }
   await call(request, 'post', threadsUrl(), { thread: pic, text: `The photo of the gate ${STAMP}`, images: [{ data: PNG_1PX, mediaType: 'image/png' }] })
-  await call(request, 'patch', `${threadsUrl()}/${pic}`, { reply: `The picture talk ${STAMP} is summed up here.`, state: 'answered' })
+  await call(request, 'patch', `${threadsUrl()}/${pic}`, { reply: `The picture talk ${STAMP} is summed up here.`, state: 'answered' }, ids.sid)
   // Every picture arrives late, and is never served from the cache, so each open waits for it.
   await page.route((url) => /\/api\/(local-image|images\/)/.test(url.pathname), async (route) => {
     await new Promise((r) => setTimeout(r, LATE_MS))

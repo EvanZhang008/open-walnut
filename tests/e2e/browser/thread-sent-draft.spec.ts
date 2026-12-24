@@ -34,10 +34,10 @@ async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url
 }
 const threadsUrl = () => `/api/v1/tasks/${ids.task}/threads`
 
-/** A thread from his message, answered (or left working) with a short summary. */
+/** A thread from his message, answered (or left working) by its session with a short summary. */
 async function thread(request: APIRequestContext, name: string, state: 'answered' | 'working' = 'answered'): Promise<string> {
   const { thread: t } = await call<{ thread: { id: string } }>(request, 'post', threadsUrl(), { text: `How is the ${name} doing ${STAMP}?` })
-  await call(request, 'patch', `${threadsUrl()}/${t.id}`, { title: `The ${name} ${STAMP}`, reply: `The ${name}: checked, all fine.`, state })
+  await call(request, 'patch', `${threadsUrl()}/${t.id}`, { title: `The ${name} ${STAMP}`, reply: `The ${name}: checked, all fine.`, state }, ids.sid)
   return t.id
 }
 async function stateOf(request: APIRequestContext, id: string): Promise<string | undefined> {

@@ -60,10 +60,10 @@ export function wordsWithNoSession(src: string): Site[] {
     if (ts.isFunctionLike(n) || ts.isCallExpression(n)) return false
     return ts.forEachChild(n, (c) => holdsReply(c, seen) || undefined) ?? false
   }
-  /** A URL with the names it starts from written out: `${url}/${id}` where `url` is a node's threads. */
+  /** A URL with the names it starts from written out: `${url}/${id}`, or `${url()}/${id}`, where `url` is a node's threads. */
   const whole = (a: ts.Expression): string[] => {
     const text = a.getText(sf)
-    const head = /^`\$\{(\w+)\}/.exec(text)
+    const head = /^`\$\{(\w+)(?:\(\))?\}/.exec(text)
     return [text, ...(head ? (valueOf.get(head[1]!) ?? []).map((v) => `${v.getText(sf).slice(0, -1)}${text.slice(head[0].length)}`) : [])]
   }
   const isAt = (a: ts.Expression, at: RegExp): boolean => (ts.isIdentifier(a) ? valueOf.get(a.text) ?? [] : [a]).some((v) => whole(v).some((u) => at.test(u)))
@@ -119,6 +119,8 @@ describe('a browser spec writes the node\'s words from its session', () => {
     expect(lines(`const at = ${url}\nawait request.patch(at, { data: { reply: 'Dug.' } })`)).toEqual([2])
     const from = 'const url = `/api/v1/tasks/${lead}/threads`\n'
     expect(lines(`${from}await request.patch(\`\${url}/\${thread.id}\`, { data: { reply: 'Dug.' } })\nawait request.patch(\`\${url}/\${thread.id}\`, { data: { close: 'acked' } })`)).toEqual([2])
+    // The node's threads by a function (thread-sent-draft and thread-leaves-at-once, main CI 2026-12-24).
+    expect(lines('const url = () => `/api/v1/tasks/${lead}/threads`\nawait call(request, \'patch\', `${url()}/${thread.id}`, { reply: \'Dug.\' })\nawait call(request, \'patch\', `${url()}/${thread.id}`, { reply: \'Dug.\' }, sid)')).toEqual([2])
     expect(lines(`await request.fetch(${url}, { method: 'PATCH', data: { reply: 'Dug.' } })`)).toEqual([1])
     // A node's opening with its reply, spread in on a condition too.
     const open = '`/api/v1/tasks/${lead}/threads/open`'
