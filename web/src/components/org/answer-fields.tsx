@@ -18,8 +18,11 @@ import type { ImageAttachment } from '@/api/chat';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 
-/** Sends words from a field: true once taken, false keeps them (and their pictures) in it. */
-export type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
+/**
+ * Sends words from a field: true once taken, false keeps them (and their pictures) in it. `draft`: the
+ * field's draft, whose record says what he had before him (words-begun.ts).
+ */
+export type WordsSend = (text: string, images?: ImageAttachment[], draft?: string) => Promise<boolean>;
 
 interface Field { holds: () => boolean; press: () => boolean; typedAt: () => number }
 
@@ -44,9 +47,9 @@ export function useAnswerFields(own = false): AnswerFields {
 export const optionWithWords = (label: string, words: string): string => (words.trim() ? `${label}\n\n${words.trim()}` : label);
 
 /** A decision's words send, which carries the option he pressed when one was. */
-export const withOption = (at: AnswerFields | null, send: WordsSend): WordsSend => (text, images) => {
+export const withOption = (at: AnswerFields | null, send: WordsSend): WordsSend => (text, images, draft) => {
   const option = at?.option;
-  if (!at || !option) return send(text, images);
+  if (!at || !option) return send(text, images, draft);
   at.option = null;
   return option(text, images);
 };

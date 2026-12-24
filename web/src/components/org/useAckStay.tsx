@@ -378,7 +378,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
   // answer: one that did not go puts the stay back; until it comes, his Clear all keeps the card (`out`).
-  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0): ((ok?: boolean) => void) | undefined => {
+  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0, left = false): ((ok?: boolean) => void) | undefined => {
     // His Follow up on a list that holds every press greys the card whole, as his reply on a decision does.
     const followUp = every && how === 'follow-up';
     if (!holdsChoice(how) && !followUp) return undefined;
@@ -389,7 +389,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // to a letter, a Board choice or a held ask carries no `seen`, so the server reads none of the card's other
     // boxes: while another box still waits for him only the decision box greys and the rest keep their
     // Acknowledge (2026-12-11 review M1; the whole-card rule there waits for `seen` on those paths).
-    const owed = how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
+    // So with words that came on the card while he typed his answer (`left`): he has not read them (2026-12-24).
+    const owed = left || how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
     focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
     if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).

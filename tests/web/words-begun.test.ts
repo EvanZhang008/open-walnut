@@ -7,7 +7,7 @@ vi.mock('@/utils/drafts', () => ({
   writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) },
   clearDraft: (k: string) => { kept.delete(k) },
 }))
-const { asBegun, forgetBegun, moveBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
+const { asBegun, cardAsBegun, forgetBegun, moveBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
 
 const D = 'thread-reply:th-pond:tm-1'
 const box = (at: string | null, key = 'k1') => ({ key, ack: at === null ? null : { id: 'description', at } })
@@ -45,5 +45,14 @@ describe('a reply reads what he had before him at its first letter', () => {
     forgetBegun(D)
     expect(kept.size).toBe(0)
     expect(asBegun(D, box('2026-01-01T10:05')).ack?.at).toBe('2026-01-01T10:05')
+  })
+  it('his answer to the decision reads what stood on the card as he began it, as it stood', () => {
+    const was = [{ id: 'tm-1', at: '10:00' }, { id: 'tm-2', at: '10:01' }]
+    noteBegun(D, 'S', box(null, 'decision'), was)
+    const now = [{ id: 'tm-1', at: '10:00' }, { id: 'tm-2', at: '10:09' }, { id: 'tm-3', at: '10:08' }]
+    expect(cardAsBegun(D, now)).toEqual([{ id: 'tm-1', at: '10:00' }])
+    expect(cardAsBegun(undefined, now), 'a click on an option: all he sees').toEqual(now)
+    forgetBegun(D)
+    expect(cardAsBegun(D, now), 'a draft with no record').toEqual(now)
   })
 })

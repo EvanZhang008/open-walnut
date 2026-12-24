@@ -46,6 +46,7 @@ import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
+import { useSeenAtPress } from './stay-seen';
 import { asBegun, forgetBegun, moveBegun, noteBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -136,6 +137,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const [gone, setGone] = useState(false);
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
   const onWay = useRef(false);
+  const cardNow = useSeenAtPress(t.id);
   // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
   // (2026-12-23, the user: "keep whatever it is, just gray out"; the field closing moved the card 77 px).
   const below = useKeysBelow();
@@ -164,7 +166,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   };
   // What his words under the decision are for: the question asked as they began.
   const onWords = (value: string) => {
-    if (!onWay.current) noteBegun(draft, value, b);
+    if (!onWay.current) noteBegun(draft, value, b, decides ? cardNow().seen ?? [] : undefined);
     if (!decides) return;
     const now = lockOf(decisionOf(t));
     const was = begun();
@@ -189,8 +191,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     const answers = !!answer && !answering.has(t.id) && answersIt();
     if (answers) answering.add(t.id);
     onWay.current = true;
-    const ok = await (answers ? answer(text, images) : to.send(asBegun(draft, b), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', b); }
+    const ok = await (answers ? answer(text, images, draft) : to.send(asBegun(draft, b), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', b, decides ? cardNow().seen ?? [] : undefined); }
     // Words he typed on since were begun for the question he answered: they keep its name, so they never answer the next one.
     if (ok && decides && !holds()) clearDraft(begunKey(draft));
     // Words he typed while it was on its way stay, in the open field; so does the field he went back into and typed nothing in yet.

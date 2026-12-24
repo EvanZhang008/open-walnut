@@ -46,7 +46,7 @@ export interface OrgThreadsState {
    * went; none or false: it did not, the card is back), or undefined when nothing is held. useLeaveCard.ts
    * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
    */
-  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number) => ((ok?: boolean) => void) | undefined;
+  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number, left?: boolean) => ((ok?: boolean) => void) | undefined;
   /**
    * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
    * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the

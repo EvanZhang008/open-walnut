@@ -199,12 +199,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
-  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
+  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>['seen']; box?: ThreadBox }): Promise<OrgThread> => {
     const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
     if (back.message) setSent(back.message);
     return back.thread;
   };
-  const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string): Promise<boolean> => { const seen = seenNow(); return leave.words(how, pick ?? text, async () => {
+  const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string, draft?: string): Promise<boolean> => { const { seen, left } = seenNow(draft); return leave.words(how, pick ?? text, async () => {
     setFailed(null);
     try {
       return { ok: true, saved: await post(text, images, { seen }) };
@@ -213,10 +213,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       setFailed(why);
       return { ok: false, why };
     }
-  }, images?.length ?? 0); };
+  }, images?.length ?? 0, left); };
   const answers = useAnswerFields(true);
   const pickSend = (label: string, words: string, images?: ImageAttachment[]) => reply('choice', optionWithWords(label, words), images, label);
-  const decisionSend = withOption(answers, (text, images) => reply('reply', text, images));
+  const decisionSend = withOption(answers, (text, images, draft) => reply('reply', text, images, undefined, draft));
   const { slot, sent: inPlace } = useCardFieldSlot();
   // What he just sent from a Reply is said there, or by its box: never both, nor again as sent words (sent-in-place.ts).
   const beside = useMemo(() => boxesBesideSent(boxes, inPlace), [boxes, inPlace]);

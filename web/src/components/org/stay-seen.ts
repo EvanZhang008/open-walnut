@@ -9,12 +9,17 @@ import { useContext } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AckStayDrawnOfContext } from './useAckStay';
 import type { AckSeen } from './thread-left';
+import { cardAsBegun } from './words-begun';
 
-/** The read of what the card `threadId` shows now, called at his press. */
-export function useSeenAtPress(threadId: string): () => AckSeen[] | undefined {
+/** What the card showed him: `seen` for the server, and `left`: something on it came while he typed, and stays his to read. */
+export interface CardSeen { seen: AckSeen[] | undefined; left: boolean }
+
+/** The read of what the card `threadId` shows now, called at his press; `draft`: words he typed there read only what stood on it as he began them (words-begun.ts). */
+export function useSeenAtPress(threadId: string): (draft?: string) => CardSeen {
   const drawnOf = useContext(AckStayDrawnOfContext);
-  return useLeanCallback((): AckSeen[] | undefined => {
-    const drawn = drawnOf?.(threadId);
-    return drawn?.length ? drawn.map(({ id, at }) => ({ id, at })) : undefined;
+  return useLeanCallback((draft?: string): CardSeen => {
+    const drawn = drawnOf?.(threadId) ?? [];
+    const had = cardAsBegun(draft, drawn);
+    return { seen: had.length ? had.map(({ id, at }) => ({ id, at })) : undefined, left: had.length < drawn.length };
   }, [drawnOf, threadId]);
 }

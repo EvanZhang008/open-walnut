@@ -32,6 +32,7 @@ import { useDecisionWordsBack } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
+import { useSeenAtPress } from './stay-seen';
 import { asBegun, forgetBegun, noteBegun } from './words-begun';
 
 /** The draft key of the field that holds the focus in this window, if any. */
@@ -129,6 +130,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId, key]);
   useDecisionWordsBack(t.id, boxes.decision);
+  const cardNow = useSeenAtPress(t.id);
   // The decision said its own "Not sent" (an ask's, a letter's, a Board choice's Failed line): none here too.
   const said = useRef(false);
   const drawnOr = () => ({ open: slot.slot.drawn.current ?? boxes.open });
@@ -154,7 +156,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         // A send on its way owns its words' lock until it settles (the composer empties as it sends).
         if (sending.current) { during.current = has; if (has) setWords(true); return; }
         setWords(has);
-        noteBegun(key, value, replyBoxOf(drawnOr()));
+        noteBegun(key, value, replyBoxOf(drawnOr()), cardNow().seen ?? []);
         // From empty to words: what they are for is fixed now (as another window fixed it, when it did); emptied: free again.
         if (has && !now.current.lock) lockNow(parsedLock(stored()) ?? lockOf(now.current.open));
         else if (!has && now.current.lock) lockNow(null);
@@ -170,7 +172,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         during.current = false;
         let ok = false;
         try {
-          ok = await (d ? d.send(text, images)
+          ok = await (d ? d.send(text, images, key)
             : to.to === 'box' ? (() => {
               const box = asBegun(key, to.box), ref = boxRefOf(box);
               return leave.boxWords({ re: ref.re, seen: box.ack, key: box.key }, text, () => onFollowUp(t.id, text, images, ref));
@@ -185,7 +187,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         }
         forgetBegun(key);
         // Words he typed while it was on its way are a new start: locked now, with their line.
-        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); noteBegun(key, shows.current, replyBoxOf(drawnOr())); return ok; }
+        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); noteBegun(key, shows.current, replyBoxOf(drawnOr()), cardNow().seen ?? []); return ok; }
         setWords(false);
         lockNow(null);
         if (greyedNow.current) setKept(shown);
