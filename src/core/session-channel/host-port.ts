@@ -364,7 +364,8 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
       // The leader's list of the folders sessions start in: not this host's to write.
       loadFrequentDirs: async () => ({ recordDirectory: (async () => {}) as never }),
       // A list's name is the answering hub's (tool-listing-key.ts), so the leader names a start's in its
-      // bundle. A session this host brings back on its own has none and needs none: it was given its own list.
+      // bundle. A session this host brings back on its own has none and needs none: the list it was
+      // first given is kept as its own (walnut-mcp-stdio.ts firstList).
       loadToolListingKey: async () => {
         const { WALNUT_MCP_LISTING_ENV, listNamesOf } = await import('../../lib/tool-list-name.js')
         return { WALNUT_MCP_LISTING_ENV, toolListingNamesForSpawn: async ({ taskId }) => listNamesOf(o.bundles.get(taskId ?? undefined)?.toolLists) }

@@ -866,10 +866,10 @@ export function mainUploadSummary(sent: ReadonlyMap<string, number>, upAt: numbe
   return { upForMs: upAt > 0 ? Math.max(0, now - upAt) : null, sentKB: Math.round(total / 1024), topSent: top.join(' ') }
 }
 
-/** The hash of the tool catalog an answer carries whole (capability-router.ts tools.list {schemas}), or null: any other answer. */
-function catalogHashOfReply(reply: Record<string, unknown>): string | null {
+/** Does an answer carry a whole tool catalog, one the host keeps (capability-router.ts tools.list {schemas}, held-catalogs-core.ts)? */
+function carriesCatalog(reply: Record<string, unknown>): boolean {
   const result = reply.result as { catalogHash?: unknown; ops?: unknown } | null | undefined
-  return typeof result?.catalogHash === 'string' && Array.isArray(result.ops) ? result.catalogHash : null
+  return typeof result?.catalogHash === 'string' && Array.isArray(result.ops)
 }
 
 /** What a relayed request is for the memory meter: an agent's call by its op (a name from the host, so only one shaped like an op's). */
@@ -5082,8 +5082,8 @@ export class DaemonConnection {
   }
   /** Relay answers being sent now, by host run and relay id. */
   private answersGoingUp = new Map<string, Promise<boolean>>()
-  /** The tool catalogs being sent now, by their hash (capability-router.ts catalogHashOf). */
-  private catalogsGoingUp = new Set<string>()
+  /** How many whole tool catalogs are being sent now. */
+  private catalogsGoingUp = 0
 
   private async sendGatewayResultOnce(
     reply: Record<string, unknown>, relayId: number,
@@ -5107,21 +5107,23 @@ export class DaemonConnection {
         // On the paced connection, an answer that cannot reach the host before its caller stops
         // waiting is not sent: the caller gets why at once, not a timeout (paced-send-gate.ts).
         const late = this.lateRelayAnswer(packed, answerBy)
-        // A tool catalog goes up late all the same, one copy at a time: the host keeps one that comes
-        // after its relay gave up (held-catalogs-core.ts late) and names it from then on. Refused each
-        // time, it never got there, and every new session on that host came up with no Walnut tools
-        // for as long as the link was slow (2026-12-24: 14 lists refused in an hour, 15 turns without).
-        const catalog = catalogHashOfReply(reply)
-        if (late && (catalog === null || this.catalogsGoingUp.has(catalog))) {
+        // A tool catalog goes up late all the same: the host keeps one that comes after its relay gave
+        // up (held-catalogs-core.ts late) and names it from then on. Refused each time, it never got
+        // there, and every new session on that host came up with no Walnut tools for as long as the
+        // link was slow (2026-12-24: 14 lists refused in an hour, 15 turns without). Never behind
+        // another catalog: each role has its own, and three at once held a plain answer out past its
+        // caller's wait. The one refused asks again within seconds.
+        const catalog = carriesCatalog(reply)
+        if (late && (!catalog || this.catalogsGoingUp > 0)) {
           return await answerSmall('gateway answer cannot go up in time', tooSlowGatewayReply(relayId, this.hostKey, late), { ...late })
         }
         if (late) log.session.info('DaemonConnection: tool catalog sent past its caller, for the host to keep', { host: this.hostKey, relayId, ...late, ...said })
-        if (catalog !== null) this.catalogsGoingUp.add(catalog)
+        if (catalog) this.catalogsGoingUp += 1
         try {
           const ack = await this.send('gateway-result', packed) as { ok?: unknown } | undefined
           return ack?.ok === true
         } finally {
-          if (catalog !== null) this.catalogsGoingUp.delete(catalog)
+          if (catalog) this.catalogsGoingUp -= 1
         }
       } catch (err) {
         // Sent, it would end the paced connection (the host's keepalive) and every answer on it.

@@ -136,7 +136,7 @@ export interface WalnutMcpDeps {
   lostPauseMs?: number
   /** One line for this server's own log (its stderr, which the client keeps apart from the model's answer). */
   log?: (line: string) => void
-  /** The last whole list this session was given, kept across its processes (fileToolListCache). */
+  /** The last list this session was given, never one cut short, kept across its processes (fileToolListCache). */
   listCache?: ToolListCache
   /** The names of the lists this session may start with, its own first, from its spawner (tool-listing-key.ts, env WALNUT_MCP_LISTING); none: no host list is read. */
   listingKeys?: readonly string[]
@@ -466,6 +466,9 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     const kept = own ?? hostList(first)
     const standIn = kept ? null : others.reduce<McpTool[] | null>((found, key) => found ?? hostList(key), null)
     if (kept?.length || standIn?.length) {
+      // From now on the list this session was last given: a process of it that its host brings back on
+      // its own is named no list (host-port.ts), and may start before the hub's own came.
+      if (!own?.length) deps.listCache?.write((kept ?? standIn)!)
       void fetchList().then(settle).catch(() => scheduleRetry())
       // Another role's list that lacks some of this session's tools is told as short once its own came.
       return kept?.length ? answerList(id, kept) : answerShort(id, standIn!, 'short')

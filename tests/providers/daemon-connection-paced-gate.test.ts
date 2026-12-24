@@ -13,7 +13,7 @@
  *     with its real result;
  *   - P4: a relay answer that cannot arrive in time at the pace is answered at once with a small
  *     error (tooSlow), to the host and to the caller;
- *   - P15: but a tool catalog that cannot arrive in time goes up all the same, one copy at a time:
+ *   - P15: but a tool catalog that cannot arrive in time goes up all the same, never behind another:
  *     the host keeps it for its next sessions (2026-12-24: refused each time for an hour, it never
  *     reached the host, and sessions there began with no Walnut tools);
  *   - P5: with no pace nothing is gated, a big frame goes as before;
@@ -205,25 +205,27 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     expect(forwards).toHaveLength(1)
   }, 30_000)
 
-  it('P15: a tool catalog that would be late goes up for the host to keep, one copy at a time; the asks beside it get the small error', async () => {
+  it('P15: a tool catalog that would be late goes up for the host to keep, one at a time whatever its role; the asks beside it get the small error', async () => {
     await connectWithForward({ bytesPerSec: 32 * KB, burstBytes: 8 * KB })
     daemon.clearCommandHistory()
     const ops = [{ name: 'task_get', description: crypto.randomBytes(80 * KB).toString('base64') }]
     const catalog = (relayId: number, catalogHash: string) => ({ relayId, result: { ops, catalogHash, listingKey: '1111111111111111' } })
     const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
-    // About 100 KB at 32 KB/s, for callers that wait 1.5 s: two sessions asking at once.
+    // About 100 KB at 32 KB/s, for callers that wait 1.5 s: a second session of the same
+    // role and one of another ask meanwhile.
     const first = inner().sendGatewayResult(catalog(21, 'aaaa'), 21, kept, { answerBy: Date.now() + 1_500 })
     await waitFor(() => inner().bulkQueuedUp() > 0, 5_000, 'the catalog going up')
     await inner().sendGatewayResult(catalog(22, 'aaaa'), 22, undefined, { answerBy: Date.now() + 1_500 })
+    await inner().sendGatewayResult(catalog(24, 'bbbb'), 24, undefined, { answerBy: Date.now() + 1_500 })
     expect(await first).toBe(true)
     const answers = daemon.getCommandHistoryFor('gateway-result').map((a) => a.payload)
     const whole = answers.filter((a) => a.resultGz !== undefined || a.result !== undefined)
     expect(whole.map((a) => a.relayId)).toEqual([21])
-    expect(answers.filter((a) => a.relayId === 22)).toMatchObject([{ errorCode: 'bad_request', detail: { tooSlow: true } }])
+    for (const id of [22, 24]) expect(answers.filter((a) => a.relayId === id)).toMatchObject([{ errorCode: 'bad_request', detail: { tooSlow: true } }])
     // A resend of the first ask is answered with the catalog too, never an error.
     expect(await kept.reply).toEqual({})
-    // Once it is up, the next late ask may send it again (the host may have lost it with its process).
-    await inner().sendGatewayResult(catalog(23, 'aaaa'), 23, undefined, { answerBy: Date.now() + 1_500 })
+    // Once it is up, the next one may go.
+    await inner().sendGatewayResult(catalog(23, 'bbbb'), 23, undefined, { answerBy: Date.now() + 1_500 })
     const last = daemon.getCommandHistoryFor('gateway-result').map((a) => a.payload).filter((a) => a.relayId === 23)
     expect(last).toHaveLength(1)
     expect(last[0].errorCode).toBeUndefined()

@@ -98,7 +98,7 @@ How the role reaches each server:
 A list never waits on a slow link where the host has one. The order in which a session's first
 `tools/list` is answered (`src/providers/walnut-mcp-stdio.ts` `firstList`):
 
-1. the list this session was last given (its own file on the host);
+1. the list this session was last given (its own file on the host, kept 14 days after its last write);
 2. the host's last whole list of the session's own name (role, plugins, threads switch, a router's
    ops, the Walnut's home: `src/core/sessions/tool-listing-key.ts`), then of the other names the
    leader gave it, a list that covers its own first. The names go in the start's bundle
@@ -107,10 +107,11 @@ A list never waits on a slow link where the host has one. The order in which a s
    release's list stands in until the new one comes, and the client is then told;
 3. the hub's answer, waited for only when the host has none of these.
 
-A whole catalog too slow for its caller still goes up, one copy at a time, so the host has it for the
-next ask (`src/providers/daemon-connection.ts` `catalogsGoingUp`). Two cases can still begin with no
-Walnut tool: a host that was never given any of a session's lists, and a router whose own list the
-host does not have (nothing stands in for a router's).
+A whole catalog too slow for its caller still goes up, unless another one is going up already, so the
+host has it for the next ask (`src/providers/daemon-connection.ts` `catalogsGoingUp`). Behind a slow
+link, a session can still begin with no Walnut tool where the host has none of the lists it may use:
+a host never given one, a router whose own list is not there (nothing stands in for a router's), a
+session with no task, or one brought back after its file was swept.
 
 A session keeps the list it read at its MCP server's start: turning the experiment on or off
 reaches it at its next start. A stored profile from before this change has no `WALNUT_MCP_ROLE`,

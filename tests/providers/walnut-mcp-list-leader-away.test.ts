@@ -128,6 +128,12 @@ describe("a session's Walnut tools while the leader is briefly away or slow", ()
       },
     })
     expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'org_get'])
+    // Its process ends before the hub's list came, and its host brings it back with no names: it starts with the same list.
+    const back = createWalnutMcpHandler({
+      formatError, listRetryMs: 60_000, notify: () => {}, listCache: fileToolListCache(dir, 'sess-new'),
+      request: async (_op, args) => (args.report ? { ok: true, result: { recorded: true } } : tooSlow) as GatewayResponse,
+    })
+    expect(names(await back({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'org_get'])
     slow = false
     await vi.waitFor(() => { if (!told.length) throw new Error('not told yet') }, { timeout: 5_000, interval: 5 })
     expect(names(await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
