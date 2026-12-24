@@ -165,7 +165,7 @@
 .mail-pane-title {
   font-size: var(--font-size-sm);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
   flex: 1;

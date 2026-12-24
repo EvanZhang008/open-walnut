@@ -24,6 +24,7 @@
   font-size: var(--font-size-xs);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  font-weight: 600;
   color: var(--fg-muted);
 }
 

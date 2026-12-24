@@ -465,7 +465,7 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .approval-summary-words { margin: 0; color: var(--fg-secondary); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-detail-words pre { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; }
 .approval-context { margin-top: 4px; display: grid; gap: 8px; }
-.approval-part-label { margin-bottom: 3px; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.approval-part-label { margin-bottom: 3px; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .approval-part-value { overflow-wrap: anywhere; }
 .approval-context .approval-command {
   margin: 0;

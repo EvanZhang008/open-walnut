@@ -65,8 +65,8 @@
   justify-content: space-between;
   gap: 6px;
   font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
   padding: 2px 10px 8px;
@@ -262,7 +262,7 @@
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   cursor: pointer;
   justify-content: flex-start;
   text-align: left;

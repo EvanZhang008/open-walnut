@@ -296,7 +296,8 @@
 .hib-taskrefs-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
@@ -312,7 +313,8 @@
 .hib-thread-head {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 

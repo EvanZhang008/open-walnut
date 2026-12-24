@@ -136,7 +136,7 @@ html .draft-v6-field > .draft-v6-field-open:focus-visible { outline: none; }
 .draft-v6-field-key {
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
   line-height: 12px;

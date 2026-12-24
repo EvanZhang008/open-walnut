@@ -18,7 +18,7 @@
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   margin-bottom: 2px;
 }
 .launch-source-row {

@@ -20,6 +20,7 @@
 .subscription-limit-kicker {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 

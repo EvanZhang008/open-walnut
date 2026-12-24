@@ -1081,6 +1081,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   color: var(--fg-muted);
   font-size: var(--font-size-xs);
   text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -1463,7 +1464,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
 }
 
 /* Settings labels read as sentences (System Settings style), never shouted. */
@@ -1555,7 +1556,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   margin-bottom: 8px;
 }
 
@@ -2326,7 +2327,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .provenance-label {
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
 }
@@ -2488,6 +2489,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .provenance-address-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
@@ -3966,7 +3968,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 0 12px 2px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
 }
@@ -4285,7 +4287,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   opacity: 0.7;
 }
 
@@ -4345,8 +4347,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .chat-message-heartbeat .chat-message-role {
   color: var(--heartbeat);
   font-size: 0.85em;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 /* Dark mode handled by --heartbeat variable override in :root */
@@ -4363,8 +4363,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .chat-message-notification .chat-message-role {
   color: var(--accent);
   font-size: 0.85em;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 .chat-message-notification-error .chat-message-role {
@@ -4822,7 +4820,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   margin-bottom: 2px;
 }
@@ -5079,7 +5077,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   margin-bottom: 4px;
 }
@@ -5647,7 +5645,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   margin-bottom: 4px;
 }
 
@@ -5698,7 +5696,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   margin-bottom: 2px;
 }
@@ -6753,7 +6751,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);
@@ -9383,10 +9381,10 @@ body.walnut-dragging {
 
 .todo-pinned-sublabel-text {
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 /* Tier header "+" → a draft session pinned to that tier (R8). Same control and
@@ -10385,7 +10383,7 @@ body.walnut-dragging {
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.04em;
 }
 
 .todo-detail-meta {
@@ -10428,8 +10426,9 @@ body.walnut-dragging {
 
 .copyable-id-label {
   font-size: var(--font-size-xs);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  font-weight: 600;
   color: var(--fg-muted);
 }
 
@@ -11411,7 +11410,7 @@ body.walnut-dragging {
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   margin-bottom: 6px;
 }
@@ -11535,6 +11534,8 @@ body.walnut-dragging {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .detail-memory-text {
@@ -11881,8 +11882,8 @@ body.walnut-dragging {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.8px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
   cursor: text;
@@ -12951,7 +12952,7 @@ html .task-kebab-section-label.wn-menu-heading {
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
 }
 
 .context-msg-index {
@@ -15190,7 +15191,8 @@ html .model-picker-col-title.wn-menu-heading {
 .hook-card-detail-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 .hook-card-detail-value {
@@ -15206,7 +15208,8 @@ html .model-picker-col-title.wn-menu-heading {
 .hook-card-message-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   margin-bottom: 4px;
 }
@@ -15502,10 +15505,10 @@ html .model-picker-col-title.wn-menu-heading {
 
 .usage-card-label {
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
 }
 
 .usage-card-value {
@@ -15577,12 +15580,12 @@ html .model-picker-col-title.wn-menu-heading {
 .usage-table th {
   text-align: left;
   padding: 8px 10px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border);
   font-size: var(--font-size-sm);
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.04em;
 }
 
 .usage-table th.num,
@@ -15658,11 +15661,14 @@ html .model-picker-col-title.wn-menu-heading {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
+/* The date itself keeps its own weight, whatever the field passes down from its label in capitals. */
 .usage-daterange-field input {
   font-size: var(--font-size-md);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -15764,9 +15770,10 @@ td.usage-share-col {
   color: var(--accent);
   padding-right: 4px;
   margin-top: 2px;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.04em;
   text-align: right;
   text-transform: uppercase;
+  font-weight: 600;
 }
 
 /* Delivered: confirmed sent to CLI — subtle confirmation badge */
@@ -16854,7 +16861,7 @@ a.tag-chip:hover .tag-chip-value,
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.04em;
   flex-shrink: 0;
   color: var(--fg-muted);
 }
@@ -18042,7 +18049,7 @@ a.tag-chip:hover .tag-chip-value,
   font-size: var(--font-size-md);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
@@ -19556,8 +19563,8 @@ a.file-link:hover {
 .ref-panel-section {
   padding: 8px 10px 3px;
   font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
 }
@@ -20624,7 +20631,7 @@ a.file-link:hover {
 .side-question-composer-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   font-weight: 600;
   color: var(--fg-muted);
 }
@@ -21449,7 +21456,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   color: var(--fg-muted);
   margin-bottom: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 /* Body splits into a LEFT trunk+labels stack and a RIGHT rail strip. Flexbox so
    the two areas can never overlap; the rail strip's width is set inline. */
@@ -23703,7 +23710,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   font-size: var(--font-size-sm);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
@@ -25445,8 +25452,8 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    words' width, so its count follows it. */
 .nfc-cat-name {
   font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fg-muted);
 }
@@ -25936,7 +25943,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   color: var(--fg-muted);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
@@ -27408,6 +27415,7 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
   margin-top: 6px;
   font-size: var(--font-size-xs);
   text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--fg-muted);
 }

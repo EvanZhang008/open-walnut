@@ -277,7 +277,7 @@
 .ext-relay-title { flex: 1; font-weight: 700; font-size: 14px; }
 .ext-relay-agents-row { display: inline-flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); cursor: pointer; }
 .ext-relay-note { margin: 0 0 4px; color: var(--fg-muted); line-height: 1.4; }
-.ext-relay-label { margin: 6px 0 2px; font-size: var(--font-size-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); }
+.ext-relay-label { margin: 6px 0 2px; font-size: var(--font-size-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-muted); }
 .ext-relay-row { display: flex; align-items: center; gap: 8px; padding: 6px 6px; border-radius: var(--radius-sm); }
 .ext-relay-row.is-here { background: var(--hover-bg); }
 .ext-relay-row .ext-chip-fav { width: 18px; height: 18px; font-size: var(--font-size-xs); border-radius: var(--radius-xs); }
