@@ -6,7 +6,7 @@
  * the hold (a list added beside them would move under his pointer again). The browser half: tests/e2e/browser/threads-hold-still.spec.ts.
  */
 import fs from 'node:fs'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { LIST_BAR } from '../../web/src/components/org/thread-focus'
 import { stepHold } from '../../web/src/components/org/hold-order'
@@ -88,7 +88,7 @@ function fakeDom(cards: Array<{ id: string; top: number; bottom: number; box?: b
   // A card's button Chromium focused on a click.
   const clicked = { id: 'clicked-in-a', tagName: 'BUTTON', matches: () => false, closest: (s: string) => (s === THREAD_CARD_ROWS ? els[0] : null) }
   // A key of the bar row kept at the list's top (the List / Tree switch) the keyboard moved to.
-  const barKey = { id: 'bar-key', tagName: 'BUTTON', matches: (q: string) => q === ':focus-visible', closest: (s: string) => (s === '[data-thread-list-bar]' ? { id: 'bar', getBoundingClientRect: () => ({ top: 80, bottom: 120 }) } : null) }
+  const barKey = { id: 'bar-key', tagName: 'BUTTON', matches: (q: string) => q === ':focus-visible', closest: (s: string) => (s === '[data-thread-list-bar]' ? { id: 'bar' } : null) }
   const body = { id: 'body' }
   const root = { contains: (x: unknown) => x === inner || x === head || x === clicked || x === barKey || els.includes(x as El) || x === root, querySelectorAll: () => els, children: els } as unknown as HTMLElement
   const doc = (active: unknown, at: (y: number) => unknown) => ({ activeElement: active, body, elementFromPoint: (_x: number, y: number) => at(y) }) as unknown as Document
@@ -111,8 +111,13 @@ describe('the card he reads', () => {
   })
   // 2026-12-24: the pointer rested on the switch he had pressed; a new conversation went in above, the row's
   // cut end was taken for what he reads, and its answer pushed down the one he looked at (25 px).
-  it('with the pointer on the bar row, is the first card that starts below the row, never the one it cuts', () => {
-    expect((readCard(d.root, { x: 5, y: 100 }, d.doc(d.body, () => d.barKey)) as unknown as { id: string }).id).toBe('c')
+  it('with the pointer on the bar row, is the card whose head he sees, never the end of one the row cuts; a tall one he reads is itself', () => {
+    vi.stubGlobal('window', { innerHeight: 400 })
+    const onBar = (cards: Parameters<typeof fakeDom>[0]) => { const f = fakeDom(cards); Object.assign(f.root, { children: [{ hasAttribute: (a: string) => a === LIST_BAR, getBoundingClientRect: () => ({ top: 80, bottom: 120 }) }] }); return (readCard(f.root, { x: 5, y: 100 }, f.doc(f.body, () => f.barKey)) as unknown as { id: string }).id }
+    try {
+      expect(onBar([{ id: 'a', top: 0, bottom: 130 }, { id: 'b', top: 140, bottom: 200 }, { id: 'c', top: 210, bottom: 300 }])).toBe('b')
+      expect(onBar([{ id: 'a', top: -400, bottom: 350 }, { id: 'b', top: 358, bottom: 600 }, { id: 'c', top: 610, bottom: 700 }])).toBe('a')
+    } finally { vi.unstubAllGlobals() }
   })
   it('a focused element that is no card (a fold\'s head) is held itself', () => {
     expect(readCard(d.root, null, d.doc(d.head, under))).toBe(d.head)

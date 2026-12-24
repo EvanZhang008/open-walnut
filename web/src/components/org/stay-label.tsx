@@ -289,7 +289,8 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, short, und
   const ref = useRef<HTMLSpanElement>(null);
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
-    const host = ref.current?.closest<HTMLElement>(scope);
+    // A decision drawn with no card around it (the chat's, a conversation's): its own box.
+    const host = ref.current?.closest<HTMLElement>(scope) ?? ref.current?.closest<HTMLElement>(DECISION_ROWS);
     return host ? quietControls(host) : undefined;
   }, [on, scope]);
   // A press no Undo takes back says so in words where the Undo would be.

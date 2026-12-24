@@ -21,9 +21,9 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-list-bar-line { min-height: 44px; align-items: center; }
 }
-/* The dot at the top stands at the list's left edge, between the pane's and the words' (16 px outside a card, 15 px in it), so it
+/* The dot at the top stands at the list's left edge, between the pane's and the words' (16 px of the list's own room, 15 px in a card), so it
    covers no word he reads; a round key of its own ground, over the card's edge there. */
-.is-by-time .thread-feed-dot.is-top { left: -14px; transform: none; border-radius: var(--radius-full); background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+.is-by-time .thread-feed-dot.is-top { left: 2px; transform: none; border-radius: var(--radius-full); background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
 .thread-feed-dot.is-top .task-unread-dot.is-read { background: var(--fg-muted); }
 
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
@@ -98,9 +98,9 @@
 .is-by-time .org-thread-folded > .top-thread-line { padding-inline: 14px; }
 .is-by-time .org-thread-folded > .top-thread-line > .thread-time-when { order: 1; }
 /* One he has read is a plain grey line, as a read conversation is: the dot and the white ground are for what waits on him. */
-.is-by-time .org-thread-folded:not([data-unread], [data-state='needs'], [data-ack-stay-box]) > .top-thread-line { border-color: transparent; background: none; color: var(--fg-muted); }
-.is-by-time .org-thread-folded:not([data-unread], [data-state='needs'], [data-ack-stay-box]) > .top-thread-line:hover { background: var(--bg-hover); }
-.is-by-time .org-thread-folded:not([data-unread], [data-state='needs'], [data-ack-stay-box]) .org-thread-state i { opacity: 0; }
+.is-by-time .org-thread-folded:not([data-unread], [data-group='needs'], [data-group='read'], [data-ack-stay-box]) > .top-thread-line { border-color: transparent; background: none; color: var(--fg-muted); }
+.is-by-time .org-thread-folded:not([data-unread], [data-group='needs'], [data-group='read'], [data-ack-stay-box]) > .top-thread-line:hover { background: var(--bg-hover); }
+.is-by-time .org-thread-folded:not([data-unread], [data-group='needs'], [data-group='read'], [data-ack-stay-box]) .org-thread-state i { opacity: 0; }
 
 .thread-time-end { margin: 4px 0; }
 

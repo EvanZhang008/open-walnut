@@ -40,6 +40,7 @@ import { ownMove } from '@/api/own-thread-writes';
 import { snoozedNow } from '@open-walnut/thread-view';
 import { enteredIn, useKeptOrder, type Entered } from './kept-order';
 import { sentOnSince } from './sent-on';
+import { rowReadIn } from './thread-cards-tree-model';
 import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
@@ -135,13 +136,23 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   const card = hit && root.contains(hit) ? hit.closest(THREAD_CARD_ROWS) : null;
   if (card) return card;
-  // Over the bar row (he pressed a key of it): the rows run under it, so what he reads starts below it, never the one it cuts.
-  const bar = hit && root.contains(hit) ? hit.closest(`[${LIST_BAR}]`)?.getBoundingClientRect().bottom : undefined;
+  // Over the bar row (he pressed a key of it) the rows run under it: the row he reads by, as a view's place is read
+  // (rowReadIn), never the cut end of one that came in above.
+  if (hit && root.contains(hit) && hit.closest(`[${LIST_BAR}]`)) {
+    const view = viewOf(root);
+    const rows: Array<{ el: Element; top: number; bottom: number }> = [];
+    for (const el of root.querySelectorAll(THREAD_CARD_ROWS)) {
+      if (el.getClientRects().length === 0) continue;
+      const { top, bottom } = el.getBoundingClientRect();
+      rows.push({ el, top, bottom });
+      if (top >= view.top) break;
+    }
+    return rowReadIn(rows, view.top, view.bottom)?.el ?? root;
+  }
   let above: Element | null = null;
   for (const el of root.querySelectorAll(THREAD_CARD_ROWS)) {
     if (el.getClientRects().length === 0) continue;
-    const r = el.getBoundingClientRect();
-    if (bar === undefined ? r.bottom > pointer.y : r.top >= bar - 1) return el;
+    if (el.getBoundingClientRect().bottom > pointer.y) return el;
     above = el;
   }
   return above ?? root;

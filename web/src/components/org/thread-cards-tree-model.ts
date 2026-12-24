@@ -151,7 +151,7 @@ export const rowCard = (t: Pick<OrgThread, 'id' | 'owner'>): RowCard => ({ id: t
  * the box's keeper adds and takes away room above the list (useScrollAnchor, the room for the row he
  * reads), so one scroll position is two different places before and after.
  */
-export interface ViewPlace { root: number; row?: { id: string; offset: number; owner?: string } }
+export interface ViewPlace { root: number; row?: { id: string; offset: number; owner?: string; /** The first card that showed, where it is not this one: the list is drawn again from there (cards-soon.tsx reopen). */ from?: string } }
 
 /**
  * The row he reads in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)

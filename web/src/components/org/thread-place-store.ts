@@ -30,10 +30,10 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.is
 /** A stored view's place, when it is one. Pure. */
 function placeOf(v: unknown): ViewPlace | undefined {
   if (!v || typeof v !== 'object') return undefined;
-  const { root, row } = v as { root?: unknown; row?: { id?: unknown; offset?: unknown; owner?: unknown } };
+  const { root, row } = v as { root?: unknown; row?: { id?: unknown; offset?: unknown; owner?: unknown; from?: unknown } };
   if (!isNumber(root)) return undefined;
   if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !isNumber(row.offset)) return { root };
-  return { root, row: { id: row.id, offset: row.offset, ...(typeof row.owner === 'string' ? { owner: row.owner } : {}) } };
+  return { root, row: { id: row.id, offset: row.offset, ...(typeof row.owner === 'string' ? { owner: row.owner } : {}), ...(typeof row.from === 'string' ? { from: row.from } : {}) } };
 }
 
 /**

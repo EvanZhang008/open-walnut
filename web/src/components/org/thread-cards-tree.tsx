@@ -50,7 +50,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
@@ -158,11 +158,13 @@ const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: 
 };
 
 /** The row he reads in `view` of the list `root` (rowReadIn), below its bar row, with how far its top stands from `edge` (the box's top; `end`: its bottom). */
-function rowRead(view: PlacedView, root: Element, edge: number, end: number): { id: string; offset: number; owner?: string } | null {
+function rowRead(view: PlacedView, root: Element, edge: number, end: number): ViewPlace['row'] | null {
   const by = READ_BY[view];
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
-  const row = rowReadIn(by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below, end);
-  return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
+  const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
+  const row = rowReadIn(rows, below, end);
+  const from = firstShown(rows, below);
+  return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}), ...(from && from !== row ? { from: from.id } : {}) } : null;
 }
 
 /** The Tree's row that took him away: its record, and the row pressed. */
@@ -395,7 +397,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // by the switch the card he left at.
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
     const left = forCard ? null : placesOf(list)[to];
-    if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
+    if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.from ?? left.row.id) : undefined, !!left && !left.row);
     if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
   }, [shown, node, list, cards, readPlace]);
   const go = useLeanCallback<Go>((to, row, forCard) => {
@@ -414,7 +416,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // asked for meanwhile (a chat's thread line): that card's own jump places the list.
   const back = (): ViewPlace | undefined => (threadFocusAsk(owner) ? undefined : placesOf(list)[shown]);
   // Before its first cards take their places: the List comes back AT the card he read (cards-soon.tsx reopen).
-  useState(() => { const at = asCards(shown) ? back()?.row : undefined; if (at) cards?.reopen(cardKey(at.id)); });
+  useState(() => { const at = asCards(shown) ? back()?.row : undefined; if (at) cards?.reopen(cardKey(at.from ?? at.id)); });
   useLayoutEffect(() => {
     if (back()) entering.current = { view: shown, restore: true };
     // His own scroll before that place is taken (the threads are still being read): where he scrolled
