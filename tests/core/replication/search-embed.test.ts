@@ -356,10 +356,37 @@ describe('a text that ends the follower\'s passage worker', () => {
     expect(await l.passages(['POISON'], doc('poison'), crashSpace)).toBe('kept')
     expect(tries()).toBe(2)
     expect(await l.passages(['fine'], doc('fine'), crashSpace)).toMatchObject({ by: 'companion' })
-    // Each later pass tries it once, with no other doc between: the worker is still there after five.
-    for (let i = 0; i < 4; i++) { clock += 10 * 60_000; expect(await pass()).toEqual(['kept']) }
+    // Each later pass, an hour on, tries it once, with no other doc between: the worker is still there after five.
+    for (let i = 0; i < 4; i++) { clock += 60 * 60_000; expect(await pass()).toEqual(['kept']) }
     expect(tries()).toBe(6)
     expect(await l.passages(['fine too'], doc('fine'), crashSpace)).toMatchObject({ by: 'companion' })
+  })
+
+  it('gets past a whole screen of docs that each end the worker slowly', async () => {
+    const l = leader([target('companion', async (body) => {
+      if (!(body.texts as string[])[0]!.startsWith('POISON')) return right(body)
+      clock += 60_000
+      return { ok: false, outcome: 'failed', status: 409, error: 'embed_failed' }
+    })])
+    const screen = Array.from({ length: 16 }, (_, i) => `POISON ${i}`)
+    // The walk asks for the screen from its first doc again after a hold, and goes on once none holds it.
+    const pass = async (): Promise<boolean> => {
+      for (const text of screen) if (await l.passages([text], doc(text), SPACE) === null) return false
+      return true
+    }
+    const from = clock
+    while (!await pass()) {
+      clock += 30_000
+      expect(clock - from, 'the screen still holds the walk').toBeLessThan(12 * 3600_000)
+    }
+    expect(await l.passages(['fine'], doc('fine'), SPACE)).toMatchObject({ by: 'companion' })
+    // Never for good: an hour later at most, each is tried again.
+    for (let i = 0; i < 6; i++) {
+      const tries = sent.length
+      clock += 60 * 60_000
+      await l.passages([screen[0]!], doc(screen[0]!), SPACE)
+      expect(sent.length).toBe(tries + 1)
+    }
   })
 
   it('a worker closed after crashes says it is unavailable, which rests its passages alone', async () => {

@@ -44,9 +44,12 @@ const FAIL_REST_MAX_MS = 10 * 60_000
 const LONG_REST_MS = 30 * 60_000
 /** The filter or the setting could not be read here: nobody is asked for this long. */
 const UNREAD_REST_MS = 30_000
-/** A doc no follower could embed this often in a row is left alone this long: the rest of a pass, less than the 10 minutes to the next. */
+/** A doc no follower could embed this often in a row is left alone: first for less than the 10 minutes to the next
+ *  pass, then twice as long after each failure. A fixed time would run out for the first docs of a screen while the
+ *  last ones still fail, and the walk would never get past that screen. */
 const DOC_TRIES = 2
 const DOC_LEFT_MS = 5 * 60_000
+const DOC_LEFT_MAX_MS = 60 * 60_000
 const DOCS_LEFT_MAX = 200
 const REFUSED_REST_MS = 2 * 60_000
 /** A follower's last answers all took longer than a caller waits: that caller's own model loads instead, for this long. */
@@ -198,7 +201,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
   function docFailed(key: string): boolean {
     const times = (docsLeft.get(key)?.times ?? 0) + 1
     docsLeft.delete(key)
-    docsLeft.set(key, { times, until: times >= DOC_TRIES ? now() + DOC_LEFT_MS : 0 })
+    docsLeft.set(key, { times, until: times >= DOC_TRIES ? now() + Math.min(DOC_LEFT_MAX_MS, DOC_LEFT_MS * 2 ** (times - DOC_TRIES)) : 0 })
     if (docsLeft.size > DOCS_LEFT_MAX) for (const oldest of docsLeft.keys()) { docsLeft.delete(oldest); break }
     return times >= DOC_TRIES
   }
