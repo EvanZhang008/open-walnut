@@ -108,6 +108,9 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
   clearDraft(cardTargetKey(t.id));
 }
 
+/** Whether the thread as drawn holds the words he sent as a message of its own. */
+const filedOn = (t: OrgThread, words: string) => t.messages.some((m) => m.text.trim() === words.trim());
+
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
 export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined): { key: ReactNode; field: ReactNode } {
   const draft = boxReplyDraftKey(t.id, b.key);
@@ -126,7 +129,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const [sent, setSent] = useState<{ words: string; height: number } | null>(null);
   // Once the card draws his words as the thread files them (a live card; a greyed one holds them back till its stay
   // lets go: ack-stay-draw.ts greyedLive), this line is over: his words are drawn once, never here and in their own box.
-  const filed = !!sent && t.messages.some((m) => m.text.trim() === sent.words.trim());
+  const filed = !!sent && filedOn(t, sent.words);
   // One place to write: the card's own field gives way while this one is open or what he sent stands in its place (its
   // return grew the card 76 px under his Send), and stands again the moment it holds anything (his words back from a
   // send that failed, a picture, words brought in): card-field-slot.ts watchField.

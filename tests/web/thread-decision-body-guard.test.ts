@@ -356,6 +356,7 @@ describe('his message on a card is his words, never the frame', () => {
 
   it('every read of a message\'s text in the card views is listed: a draw goes through hisWords', () => {
     const READS: Record<string, string> = {
+      [`${ORG}/thread-box-reply.tsx filedOn`]: 'no draw: whether the card draws the words he sent as a message, so the greyed line in the Reply\'s place is over (it draws what he typed)',
       [`${ORG}/thread-card-text.tsx hisWords`]: 'the one helper: cardAnswerWordsOn on the card\'s own asks',
       [`${ORG}/thread-exchange.tsx quoteOf`]: 'the quote above an answer: a picture alone when he wrote no words, else hisWords',
       [`${ORG}/ThreadSentWords.tsx ThreadSentWords`]: 'his words the task below has not answered: drawn when he wrote any, through hisWords',
