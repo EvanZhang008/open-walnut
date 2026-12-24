@@ -18,7 +18,7 @@
  * spec does not judge it.)
  *   4. With the one-card setting off (threads_one_card): the cards are today's as before it: a needs
  *      thread has no ask card frame and no option buttons but its Follow up and Acknowledge, a needs
- *      write listing choices goes without options, an open answered thread reads Done, and a new
+ *      write listing choices goes without options, an open answered thread reads Need you to read, and a new
  *      ask stays the task's own card, not its thread's.
  * The setting is turned on for the spec and put back as it was after it.
  * Real: the fixture server, a mock CLI session, the threads routes, the report route, the status sync.
@@ -209,7 +209,7 @@ test('the task\'s own thread waiting on him with options: the one card\'s row, n
   expect(errors).toEqual([])
 })
 
-test('with the one-card setting off, the cards are today\'s: no frame, no option buttons, Acknowledge shown, answered reads Done', async ({ page, request }) => {
+test('with the one-card setting off, the cards are today\'s: no frame, no option buttons, Acknowledge shown, answered reads Need you to read', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await setOneCard(request, false)
@@ -260,7 +260,8 @@ test('with the one-card setting off, the cards are today\'s: no frame, no option
   const own = page.locator(`[data-testid="action-item"][data-kind="ask"][data-item-id="${offAsk}"]`).first()
   await expect(own.getByTestId('org-answer-form').getByTestId('org-answer-option')).toHaveText([`Later ${STAMP}`, `Now ${STAMP}`], { timeout: 30_000 })
   await expect(own.locator('[data-recommended]')).toHaveCount(0)
-  await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${read}"]`).getByTestId('org-thread-state')).toHaveText('Done', { timeout: 15_000 })
+  // An answer he has not read is his to read: its own word under the one Needs you head (main 0d5251e080), never Done.
+  await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${read}"]`).getByTestId('org-thread-state')).toHaveText('Need you to read', { timeout: 15_000 })
   await expect(pane.getByTestId('org-thread-state').filter({ hasText: /^To read$/ })).toHaveCount(0)
   await pane.locator(`[data-testid="org-thread"][data-thread-id="${stored}"]`).scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOT_DIR}/5-one-card-off.png`, clip: { x: 0, y: 0, width: 1280, height: 900 } })
