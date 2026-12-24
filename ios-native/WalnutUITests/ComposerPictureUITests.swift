@@ -29,7 +29,13 @@ extension LetterReplyUITests {
     @MainActor
     func testAPictureInTheChatComposerOpensAndClosesAndTheWordsStay() async throws {
         let stub = try await prepared()
-        let app = try launchPaired()
+        // The composer's own camera on: in the simulator it takes a drawn whiteboard. The system's
+        // photo picker is no way in for a test: its Add did nothing on CI (iOS 26.5, 2026-12-24).
+        let kept = try JSONSerialization.data(withJSONObject: [
+            "server": stub.base.absoluteString, "showAll": false, "experimental": ["camera_capture": true],
+        ])
+        let hex = kept.map { String(format: "%02x", $0) }.joined()
+        let app = try launchPaired(["-walnut.showWalnutAdditions.v1", "<\(hex)>"])
         XCTAssertTrue(app.tab(.chat).waitForExistence(timeout: 60), "the tab bar never appeared")
         app.tab(.chat).tap()
         let field = element(app, "chat.composer")
@@ -39,24 +45,16 @@ extension LetterReplyUITests {
         field.typeText(words)
 
         element(app, "chat.plus").tap()
-        let photos = element(app, "chat.photo")
-        XCTAssertTrue(photos.waitForExistence(timeout: 10), "no Photos in the menu")
-        photos.tap()
-        let cell = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 30), "the photo picker shows no picture")
-        waitStill(cell)
-        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        // By its identifier: the composer's own `+`, behind the picker, is labelled "Add" too.
-        let done = app.buttons.matching(identifier: "Add").firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "no Add in the photo picker")
-        // The picker is another process's page: one press of it was lost on CI (2026-12-24), so by its
-        // place once it holds still, and again while the picker stays up.
-        for _ in 0..<4 where done.exists {
-            waitStill(done)
-            done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            if done.waitForNonExistence(timeout: 6) { break }
-        }
-        XCTAssertFalse(done.exists, "the photo picker never closed")
+        let camera = element(app, "chat.camera")
+        XCTAssertTrue(camera.waitForExistence(timeout: 10), "no Camera in the menu")
+        camera.tap()
+        let shutter = element(app, "camera.shutter")
+        XCTAssertTrue(shutter.waitForExistence(timeout: 30), "the composer's camera did not open")
+        XCTAssertTrue(element(app, "camera.on").waitForExistence(timeout: 30), "the camera shows no picture")
+        shutter.tap()
+        XCTAssertTrue(element(app, "camera.added").waitForExistence(timeout: 15), "the photo was not added")
+        element(app, "camera.close").tap()
+        XCTAssertTrue(shutter.waitForNonExistence(timeout: 10), "the camera did not close")
         try await opensAndCloses(app, stub, thumbnail: element(app, "chat.image"), "chat") {
             (field.value as? String) == words
         }
