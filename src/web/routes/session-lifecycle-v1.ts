@@ -154,6 +154,16 @@ async function boundSessionRead<T>(sessionId: string, read: () => Promise<T>): P
 const RESERVED_SESSION_SUBPATHS = new Set(['list-dirs', 'recent', 'summaries'])
 
 /**
+ * The session's note for a detail this box answers itself (its own kept edits, else its copy of the Mac's
+ * session). Left out when it does not know the note: a reader that took "no note" for an empty one showed
+ * an empty box, and what was typed there went over the note.
+ */
+async function noteHere(sessionId: string): Promise<{ human_note?: string }> {
+  const note = await (await import('../../core/control-queue.js')).sessionNoteHere(sessionId)
+  return note === undefined ? {} : { human_note: note }
+}
+
+/**
  * Degraded read-only detail for when the PRIMARY can't answer: the git-synced
  * projection row, liveness-corrected by asking the SESSION HOST's own daemon
  * over its own bridge when that link is up.
@@ -212,6 +222,7 @@ async function degradedSessionDetail(sessionId: string): Promise<Record<string, 
         ...(row.host_label ? { host_label: row.host_label } : {}),
         ...(row.title ? { title: row.title } : {}),
         ...(mode ? { mode } : {}),
+        ...await noteHere(sessionId),
       },
       pendingPermissions,
       degraded: true,
@@ -243,7 +254,8 @@ sessionLifecycleV1Router.get('/sessions/:id', async (req: Request, res: Response
         return
       }
       if (read?.from === 'host') {
-        res.status(200).json((await import('../../core/session-channel/companion-host-ops.js')).listenedDetail(read.t))
+        const detail = (await import('../../core/session-channel/companion-host-ops.js')).listenedDetail(read.t)
+        res.status(200).json({ ...detail, session: { ...detail.session as Record<string, unknown>, ...await noteHere(sessionId) } })
         return
       }
       // While this companion leads the session's host the Mac is away: the
@@ -307,8 +319,8 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       ...(body.thread_anchors !== undefined ? { thread_anchors: body.thread_anchors } : {}),
       ...(body.thread_meta !== undefined ? { thread_meta: body.thread_meta } : {}),
     }
-    // The note's version goes to whoever writes it now, never into a patch kept for the Mac: that one is
-    // applied by arrival, and an older Mac refuses a kept patch with a field it does not know.
+    // The note's version goes to whoever writes it now. A patch kept for the Mac carries it beside the
+    // patch (control-queue.ts): an older Mac refuses a kept patch with a field it does not know.
     const versioned = body.expectedHash !== undefined && body.human_note !== undefined ? { ...patch, expectedHash: body.expectedHash } : patch
     // The core tolerates an empty patch; the route requires at least one field
     // so a client bug (empty body) fails loudly instead of no-opping.
@@ -317,6 +329,11 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       return
     }
     if (CLOUD_MODE) {
+      // A note the Mac would refuse is refused here at once: kept for it, the refusal would come after a 200.
+      if (body.human_note !== undefined) {
+        const { assertSessionNote } = await import('../../core/sessions/session-lifecycle.js')
+        try { assertSessionNote(body.human_note) } catch (err) { await sendLocalError(res, next, err); return }
+      }
       // Metadata-only patches (title/archived/human_note/output_mode/thread_anchors/
       // thread_meta; meta is an upsert, so a late replay is safe) FAST-ACCEPT when the
       // bridge is down: persist the intent in the durable control queue and
@@ -327,14 +344,14 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       if (!metadataOnly) {
         // A session its host judges, the Mac away: its host takes the mode over its listener link,
         // after the caller's ceiling above (companion-host-ops.ts patchModeViaHost).
-        const viaHost = await (await import('../../core/session-channel/companion-host-ops.js')).patchModeViaHost(sessionId, body.mode, patch)
+        const viaHost = await (await import('../../core/session-channel/companion-host-ops.js')).patchModeViaHost(sessionId, body.mode, patch, body.expectedHash)
         if (viaHost) { res.status(viaHost.status).json(viaHost.body); return }
         // While this companion leads the session's host, that host takes the
         // mode (it is the one that can truthfully accept it); the rest of the
         // patch is metadata and goes the metadata way below.
         const lead = await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
         if (!lead) {
-          await relayControlAction(res, 'patch', sessionId, patch, 200)
+          await relayControlAction(res, 'patch', sessionId, versioned, 200)
           return
         }
         const applied = await lead.control.mode(lead.target, body.mode)
@@ -342,14 +359,14 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
           res.status(applied.answer.status).json(applied.answer.body)
           return
         }
-        const taken = await (await import('../../core/session-channel/companion-host-ops.js')).modeTakenAnswer(sessionId, lead.target.row, applied.mode, patch, 'viaCompanion')
+        const taken = await (await import('../../core/session-channel/companion-host-ops.js')).modeTakenAnswer(sessionId, lead.target.row, applied.mode, patch, 'viaCompanion', body.expectedHash)
         res.status(taken.status).json(taken.body)
         return
       }
       const queue = await import('../../core/control-queue.js')
       /** Kept for the Mac: the optimistic row in the frozen { session } shape (additive `queued`). */
       const kept = async (): Promise<boolean> => {
-        if (!(await queue.keepSessionPatch(sessionId, patch))) return false
+        if (!(await queue.keepSessionPatch(sessionId, patch, body.expectedHash))) return false
         res.status(200).json({ session: { ...(await projectedSessionRecord(sessionId)), ...patch }, queued: true })
         return true
       }

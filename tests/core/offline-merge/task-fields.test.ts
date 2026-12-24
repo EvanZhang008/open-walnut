@@ -113,6 +113,12 @@ describe('mergeText', () => {
   it('two equal edits of the same line merge cleanly', () => {
     expect(mergeText('a\nb\n', 'a\nZ\n', 'a\nZ\n')).toEqual({ clean: true, text: 'a\nZ\n' })
   })
+  it('a changed last line without a newline does not run into the line added under it, and that line is added once', () => {
+    const want = { clean: true, text: 'call Oak at 4\nbring the bill' }
+    expect(mergeText('call Oak\n', 'call Oak at 4', 'call Oak\nbring the bill')).toEqual(want)
+    expect(mergeText('call Oak\n', want.text, 'call Oak\nbring the bill'), 'delivered again').toEqual(want)
+    expect(mergeText('a\r\nb\r\n', 'a\r\nX', 'a\r\nb\r\nc')).toEqual({ clean: true, text: 'a\r\nX\r\nc' })
+  })
   it('two different insertions at one point conflict', () => {
     expect(mergeText('a\nb\n', 'a\nX\nb\n', 'a\nY\nb\n')).toMatchObject({ clean: false, conflicts: 1 })
   })

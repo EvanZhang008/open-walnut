@@ -43,6 +43,7 @@ import { log } from '../logging/index.js'
 import { createOfflineJournal, type AppendOpts, type AppendResult, type JournalRecord, type OfflineJournal } from '../providers/offline-journal-core.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { followerKind } from './server-role.js'
+import type { NoteFrom } from './sessions/kept-session-patch.js'
 import { COMPANION_FIELDS_KIND } from './offline-merge/companion-task-fields.js'
 
 /** The one home this journal keeps (its files are named by it). */
@@ -397,13 +398,16 @@ export const SESSION_META_FIELDS: ReadonlySet<string> = new Set(['title', 'archi
 /**
  * Save one session metadata patch for the Mac: `session-meta` (slice 3b). Null when the
  * Mac does not drain the kind, or the patch names a field it does not carry: the caller
- * queues as before (control-queue.ts).
+ * queues as before (control-queue.ts). `noteFrom`: the note the patch's note was made from; it stands
+ * beside the patch, so a Mac from before it reads past it (that Mac refuses a patch with an unknown field).
  */
-export function journalSessionMeta(input: { sessionId: string; patch: Record<string, unknown> }): AppendResult | null {
+export function journalSessionMeta(input: { sessionId: string; patch: Record<string, unknown>; noteFrom?: NoteFrom }): AppendResult | null {
   if (!macDrains('session-meta')) return null
   const keys = Object.keys(input.patch)
   if (keys.length === 0 || keys.some((k) => !SESSION_META_FIELDS.has(k))) return null
-  const r = journalOf().append(COMPANION_JOURNAL_HOME, { kind: 'session-meta', sid: input.sessionId, patch: input.patch }, { limit: true })
+  const r = journalOf().append(COMPANION_JOURNAL_HOME, {
+    kind: 'session-meta', sid: input.sessionId, patch: input.patch, ...(input.noteFrom ? { noteFrom: input.noteFrom } : {}),
+  }, { limit: true })
   if (r.ok) {
     log.session.info('companion journal: saved a session change for the Mac', { sessionId: input.sessionId, opId: r.opId, seq: r.seq, fields: keys })
     for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }

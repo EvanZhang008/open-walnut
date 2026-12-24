@@ -67,8 +67,8 @@ export function toItsSessionAlone(e: ConflictEntry): boolean {
   return refusedBySession(e) || heldCloseUnchecked(e);
 }
 
-/** Task fields that hold words someone wrote: the merged texts, the title, the tags. */
-const WORD_TASK_FIELDS = new Set([...TEXT_TASK_FIELDS, 'title', 'tags']);
+/** Fields that hold words someone wrote: a task's merged texts, title and tags, and a session's note (apply-session-meta.ts). */
+const WORD_TASK_FIELDS = new Set([...TEXT_TASK_FIELDS, 'title', 'tags', 'human_note']);
 
 /**
  * Does this conflict need the user? A setting both sides changed (a phase, a priority, a

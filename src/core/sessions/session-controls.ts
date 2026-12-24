@@ -1411,8 +1411,16 @@ export async function handleSessionControlRelay(
       }
       // ── Wave 1 lifecycle family — same shared core the web routes use ──
       case 'patch': {
-        const { patchSession } = await import('./session-lifecycle.js');
-        const session = await patchSession(sessionId, p);
+        // `note_from`: a patch the companion kept while this Mac was away (control-queue.ts).
+        const { note_from: noteFrom, ...patch } = p;
+        let session: import('../types.js').SessionRecord;
+        if (noteFrom !== undefined) {
+          const { patchRelayedKeptSession } = await import('./kept-session-patch.js');
+          session = await patchRelayedKeptSession(sessionId, patch, noteFrom);
+        } else {
+          const { patchSession } = await import('./session-lifecycle.js');
+          session = await patchSession(sessionId, patch);
+        }
         result = { session } as unknown as Record<string, unknown>;
         break;
       }

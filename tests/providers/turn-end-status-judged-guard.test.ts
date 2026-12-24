@@ -558,8 +558,13 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
   ['src/core/sessions/session-lifecycle.ts > patchSession', { args: ['updates'], reason: 'the fields the client sent, checked and built before the write: a value, run by nothing' }],
 ])
 
+/** Conditional writes judged since CHECKED was last counted whose functions change nothing: the site, and why it is one. */
+const JUDGED_CLEAN = new Map<string, string>([
+  ['src/core/sessions/kept-session-patch.ts > patchKeptSession', 'the patch is the note alone, no status, so a person\'s end stands; its predicate only compares the note with the one the text was settled against, and a lost race is read from the write\'s answer and settled again'],
+])
+
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
-const CHECKED = 91
+const CHECKED = 91 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {
@@ -600,8 +605,10 @@ describe('every conditional write in src/ changes only what its functions declar
     const unread = new Map<string, string[]>()
     const readOnlySeen = new Set<string>()
     let checked = 0
+    const checkedSites = new Set<string>()
     const check = (site: string, fn: Fn): void => {
       checked++
+      checkedSites.add(site)
       const all = findings(fn)
       for (const w of all) if (!reported(w)) readOnlySeen.add(callKey(w)!)
       const writes = all.filter(reported).map((w) => (callKey(w) && !READ_ONLY_CALLS.has(callKey(w)!) ? `${w.text}   (at ${w.at})` : w.text))
@@ -640,6 +647,7 @@ describe('every conditional write in src/ changes only what its functions declar
       }
     }
     expect(checked).toBe(CHECKED)
+    expect([...JUDGED_CLEAN.keys()].filter((site) => !checkedSites.has(site)), 'JUDGED_CLEAN: a site no longer there').toEqual([])
     expect(Object.fromEntries(found), `findings not kept as listed (CHANGES_OUTSIDE holds the changes, READ_ONLY_CALLS the calls)\n${FOUND_HELP}`).toEqual(
       Object.fromEntries([...CHANGES_OUTSIDE].map(([site, { writes }]) => [site, writes])))
     expect(Object.fromEntries(passedIn), 'PASSED_IN: a write handed a parameter whose callers are not all read').toEqual(

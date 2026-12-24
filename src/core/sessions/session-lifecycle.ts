@@ -662,6 +662,17 @@ export function normalizeThreadAnchors(value: unknown): import('../types.js').Se
   return out;
 }
 
+/** How long a session's note may be saved. */
+export const SESSION_NOTE_MAX_CHARS = 50_000;
+
+/** Refuse a value that can not be a session's note. The companion asks it too before it keeps one for the Mac. */
+export function assertSessionNote(note: unknown): void {
+  if (typeof note !== 'string') throw new SessionControlError('human_note must be a string', 400);
+  if (note.length > SESSION_NOTE_MAX_CHARS) {
+    throw new SessionControlError(`The note is too long: ${note.length.toLocaleString('en-US')} characters, and a note holds ${SESSION_NOTE_MAX_CHARS.toLocaleString('en-US')}. Shorten it, then save again.`, 400);
+  }
+}
+
 /**
  * Update session record fields. Identical semantics to the web PATCH
  * /api/sessions/:sessionId (validation, archive terminal-state guard, live
@@ -680,9 +691,7 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
   if (activity !== undefined && typeof activity !== 'string') {
     throw new SessionControlError('activity must be a string', 400);
   }
-  if (human_note !== undefined && (typeof human_note !== 'string' || human_note.length > 50000)) {
-    throw new SessionControlError('human_note must be a string (max 50000 chars)', 400);
-  }
+  if (human_note !== undefined) assertSessionNote(human_note);
   if (archived !== undefined && typeof archived !== 'boolean') {
     throw new SessionControlError('archived must be a boolean', 400);
   }

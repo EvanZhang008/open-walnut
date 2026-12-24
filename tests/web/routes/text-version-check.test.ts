@@ -155,6 +155,14 @@ describe('a session patch', () => {
     expect((await getSessionByClaudeId(SID))?.title).not.toBe('Renamed');
   });
 
+  it('the companion kept while the Mac was away writes over nothing written here since', async () => {
+    const { handleSessionControlRelay } = await import('../../../src/core/sessions/session-controls.js');
+    const relay = (params: Record<string, unknown>) => handleSessionControlRelay('patch', SID, params);
+    expect(await relay({ human_note: 'mine', title: 'Renamed', note_from: { text: 'old' } })).toMatchObject({ ok: true, result: { session: { human_note: 'mine\nfrom the agent', title: 'Renamed' } } });
+    // One that is not a kept one is a live write, as before.
+    expect(await relay({ human_note: 'live' })).toMatchObject({ ok: true, result: { session: { human_note: 'live' } } });
+  });
+
   it('refuses a version it could not judge in the same write', async () => {
     const res = await request(app).patch(`/api/sessions/${SID}`).send({ human_note: 'mine', thread_anchors: [], expectedHash: computeContentHash('from the agent') });
     expect(res.status).toBe(400);

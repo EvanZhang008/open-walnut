@@ -273,10 +273,12 @@ describe('the Mac drained once: away writes go into the journal', () => {
   })
 
   it('a session change (slice 3b) is a session-meta record; a session with a queued patch keeps to the queue', async () => {
-    const r = await patchSession(S2, { title: 'Acme two, renamed away', human_note: 'Ask about the invoice' })
+    const r = await patchSession(S2, { title: 'Acme two, renamed away', human_note: 'Ask about the invoice', expectedHash: sha('').slice(0, 12) })
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ queued: true, session: { title: 'Acme two, renamed away' } })
     expect(sessionRecords(S2).map((x) => x.patch)).toEqual([{ title: 'Acme two, renamed away', human_note: 'Ask about the invoice' }])
+    // The note it was made from goes beside the patch (an older Mac refuses a patch with a field it does not know).
+    expect(sessionRecords(S2)[0]).toMatchObject({ noteFrom: { text: '', hash: sha('').slice(0, 12) } })
     expect(await queuedPatches(S2)).toEqual([])
     expect((await patchSession(S1, { human_note: 'Second note' })).status).toBe(200)
     expect((await queuedPatches(S1)).map((o) => o.patch)).toEqual([{ title: 'Acme one, renamed away' }, { human_note: 'Second note' }])
@@ -367,7 +369,7 @@ describe('the Mac comes back', () => {
       await flushControlQueue()
       expect(sentPatches).toEqual([
         { sid: S1, patch: { title: 'Acme one, renamed away' } },
-        { sid: S1, patch: { human_note: 'Second note' } },
+        { sid: S1, patch: { human_note: 'Second note', note_from: {} } },
       ])
       expect(await queuedPatches(S1)).toEqual([])
       expect(await queuedPatches(S2)).toHaveLength(1)

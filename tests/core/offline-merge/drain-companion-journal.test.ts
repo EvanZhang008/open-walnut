@@ -14,7 +14,8 @@
  *   - a field the Mac changed meanwhile is a conflict, lettered as the companion's;
  *   - slice 3b: a session metadata patch lands through the online patch's own call; one
  *     that call refuses (an archive of a running session) is lettered with the session's
- *     title, never its id; a field the record may not carry is refused whole;
+ *     title, never its id; a field the record may not carry is refused whole; its note never
+ *     goes over what was written on the Mac meanwhile (sessions/kept-session-patch.ts);
  *   - slice 3c: an inbox flag lands with the human's moment as `since`, so a newer change
  *     made on the Mac wins; a flag of a letter the Mac no longer has is skipped quietly
  *     (no letter about a read mark);
@@ -89,6 +90,7 @@ async function loadMac() {
     letter: await import('../../../src/core/offline-merge/letter.js'),
     ingest: await import('../../../src/core/cloud-ingest.js'),
     sessions: await import('../../../src/core/session-tracker.js'),
+    kept: await import('../../../src/core/sessions/kept-session-patch.js'),
     inbox: await import('../../../src/core/human-inbox/store.js'),
     outbox: await import('../../../src/core/task-outbox.js'),
     chatOutbox: await import('../../../src/core/cloud-chat-outbox.js'),
@@ -239,6 +241,103 @@ describe('the Mac drains the companion\'s journal', () => {
     const letter = mac.letter.buildConflictLetter(mine!.l)!.markdown
     expect(letter).toContain('the session "Acme epsilon, renamed away" (archived): Stop session before archiving')
     expect(letter).not.toContain(sid)
+  })
+
+  describe('a session note saved on the companion while the Mac was away', () => {
+    let n = 0
+    /** A session whose note both had as `had`. */
+    const session = async (had?: string) => {
+      const id = (await mac.tm.addTask({ title: `Acme note ${++n}`, project: 'Acme' } as never)).task.id
+      const sid = `cccccccc-3333-4333-8333-${String(n).padStart(12, '0')}`
+      await mac.sessions.createSessionRecord(sid, id, 'Acme', '/tmp', { title: `Acme note run ${n}` })
+      if (had) await mac.sessions.updateSessionRecord(sid, { human_note: had } as never)
+      return {
+        id, sid,
+        keep: (patch: Record<string, unknown>, noteFrom?: { text?: string; hash?: string }) => {
+          const r = companion.journal.journalSessionMeta({ sessionId: sid, patch, ...(noteFrom ? { noteFrom } : {}) })
+          expect(r).toMatchObject({ ok: true })
+          return (r as { opId: string }).opId
+        },
+        macWrites: (human_note: string) => mac.sessions.updateSessionRecord(sid, { human_note } as never),
+        now: async () => {
+          await mac.drain.drainCompanionJournalNow()
+          expect(companion.journal.companionJournalRecords()).toEqual([])
+          return mac.sessions.getSessionByClaudeId(sid)
+        },
+      }
+    }
+
+    /** What the conflict logs say of one kept record. */
+    const entriesOf = (op: string) => fs.readdirSync(mac.conflicts.conflictDir()).filter((f) => f.endsWith('.json'))
+      .flatMap((f) => mac.conflicts.readConflictLog(f.slice(0, -5))?.entries ?? []).filter((e) => e.opId === op)
+
+    it('the Mac wrote another line meanwhile: both are there', async () => {
+      const s = await session('plan\n\nbring the draft')
+      s.keep({ human_note: 'plan\n\nbring the draft and the bill' }, { text: 'plan\n\nbring the draft' })
+      await s.macWrites('plan, at 5\n\nbring the draft')
+      expect((await s.now())?.human_note).toBe('plan, at 5\n\nbring the draft and the bill')
+    })
+
+    it('the same line written on both, twice on the companion: both texts are in the note', async () => {
+      const s = await session('call Oak')
+      s.keep({ human_note: 'call Oak at 4', title: 'Acme renamed away' }, { text: 'call Oak' })
+      s.keep({ human_note: 'call Oak at 4, bring the plan' }, { text: 'call Oak at 4' })
+      await s.macWrites('call Oak at 5')
+      expect(await s.now()).toMatchObject({ human_note: 'call Oak at 4, bring the plan\ncall Oak at 5', title: 'Acme renamed away' })
+    })
+
+    it('made from a note the companion never had: nothing on the Mac goes', async () => {
+      const s = await session('old')
+      s.keep({ human_note: 'mine' }, { hash: 'abcdef123456' })
+      await s.macWrites('from the Mac')
+      expect((await s.now())?.human_note).toBe('mine\n\nfrom the Mac')
+    })
+
+    it('a record of an older companion, which names no text: its text is the note, once, and the letter has the one it replaced', async () => {
+      const s = await session('plan')
+      const first = s.keep({ human_note: 'plan B' })
+      const second = s.keep({ human_note: 'plan B, at 4' })
+      expect((await s.now())?.human_note).toBe('plan B, at 4')
+      expect(entriesOf(first)).toMatchObject([{ field: 'human_note', taskId: s.id, mac: 'plan', replica: 'plan B', kept: 'replica' }])
+      expect(entriesOf(second), 'what it replaced was the companion\'s own').toEqual([])
+      const letter = mac.letter.buildConflictLetter({ v: 2, drainId: 'd', hostKey: 'companion', home: '', startedAt: '', entries: entriesOf(first) })
+      expect(letter?.markdown).toContain('the note of its session: kept the change made while away. Mac: "plan"')
+      const cleared = s.keep({ human_note: '' })
+      expect((await s.now())?.human_note ?? '').toBe('')
+      expect(entriesOf(cleared)).toMatchObject([{ mac: 'plan B, at 4' }])
+    })
+
+    it('one relayed by the older queue is settled the same, with a letter of its own', async () => {
+      const s = await session('plan')
+      const letters = async () => (await mac.inbox.listLetters()).letters.length
+      const before = await letters()
+      expect((await mac.kept.patchRelayedKeptSession(s.sid, { human_note: 'plan B' }, null)).human_note).toBe('plan B')
+      expect(await letters()).toBe(before + 1)
+      expect((await mac.kept.patchRelayedKeptSession(s.sid, { human_note: 'plan B' }, null)).human_note).toBe('plan B')
+      expect(await letters(), 'delivered again').toBe(before + 1)
+    })
+
+    it('unchanged on the Mac: the companion\'s text is the note, a cleared one too', async () => {
+      const s = await session('old')
+      s.keep({ human_note: 'new' }, { text: 'old' })
+      expect((await s.now())?.human_note).toBe('new')
+      s.keep({ human_note: '' }, { text: 'new' })
+      expect((await s.now())?.human_note ?? '').toBe('')
+    })
+
+    it('kept with a change the Mac refuses: the words land all the same, and the letter names the other change', async () => {
+      const s = await session('old')
+      const op = s.keep({ human_note: 'mine', archived: 'yes' }, { text: 'old' })
+      expect((await s.now())?.human_note).toBe('mine')
+      expect(entriesOf(op)[0]?.reason).toContain('(archived)')
+    })
+
+    it('refused before anything was written: the letter names the note too', async () => {
+      const s = await session('old')
+      const op = s.keep({ human_note: 'x'.repeat(50_001), title: 'Acme not renamed' }, { text: 'old' })
+      expect((await s.now())?.human_note).toBe('old')
+      expect(entriesOf(op)[0]?.reason).toMatch(/\(human_note, title\): The note is too long: 50,001 characters, .*Shorten it/)
+    })
   })
 
   it('a session record naming a field it may not carry is refused whole', async () => {

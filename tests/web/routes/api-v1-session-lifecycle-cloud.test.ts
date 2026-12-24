@@ -33,6 +33,13 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   setMobileEventHandler: () => {},
 }))
 
+/** The Mac's sessions as the companion's copy has them. */
+let sessionCopy: Array<{ claudeSessionId: string; human_note?: string }> = []
+vi.mock('../../../src/core/replication/kinds/sessions.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/replication/kinds/sessions.js')>()),
+  readCompanionSessions: async () => sessionCopy,
+}))
+
 import express from 'express'
 import request from 'supertest'
 import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
@@ -51,6 +58,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  sessionCopy = []
 })
 
 afterEach(async () => {
@@ -363,7 +371,7 @@ describe('PATCH fast-accept (metadata patches survive a dead bridge)', () => {
     expect(await queuedSessionPatchCount()).toBe(0)
   })
 
-  it('the version of a note goes to the Mac that judges it, never into a patch kept for it', async () => {
+  it('the version of a note goes to the Mac that judges it, and beside a patch kept for it', async () => {
     bridgeRequestMock.mockResolvedValueOnce({ ok: true, result: { session: { claudeSessionId: SID } } })
     await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'n', expectedHash: 'abc' })
     expect(JSON.stringify(bridgeRequestMock.mock.calls)).toContain('"expectedHash":"abc"')
@@ -376,7 +384,42 @@ describe('PATCH fast-accept (metadata patches survive a dead bridge)', () => {
     const names = await fs.readdir(CONTROL_QUEUE_DIR)
     const queued = await Promise.all(names.filter((n) => n.endsWith('.json')).map((n) => fs.readFile(`${CONTROL_QUEUE_DIR}/${n}`, 'utf8')))
     expect(queued).toHaveLength(1)
+    expect(JSON.parse(queued[0]!)).toMatchObject({ patch: { human_note: 'n' }, noteFrom: { hash: 'abc' } })
     expect(JSON.parse(queued[0]!).patch).toEqual({ human_note: 'n' })
+  })
+
+  it('a kept note goes to the Mac with the note it was made from: the one this box shows, its own kept edit first', async () => {
+    sessionCopy = [{ claudeSessionId: SID, human_note: 'old' }]
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
+    const patch = (body: Record<string, unknown>) => request(createApp()).patch(`/api/v1/sessions/${SID}`).send(body)
+    await patch({ human_note: 'old, one' })
+    const second = await patch({ human_note: 'old, one, two', title: 'T' })
+    expect(second.body.session).toEqual({ claudeSessionId: SID, title: 'T', human_note: 'old, one, two' })
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockResolvedValue({ ok: true, result: { session: {} } })
+    const { flushControlQueue } = await import('../../../src/core/control-queue.js')
+    expect(await flushControlQueue()).toBe(2)
+    expect(bridgeRequestMock.mock.calls.map((c) => c[2].params)).toEqual([
+      { human_note: 'old, one', note_from: { text: 'old' } },
+      { human_note: 'old, one, two', title: 'T', note_from: { text: 'old, one' } },
+    ])
+  })
+
+  it('the detail this box answers itself shows the note, a kept edit of it first, and none it does not know', async () => {
+    const path = await import('node:path')
+    await fs.mkdir(path.join(WALNUT_HOME, 'sessions'), { recursive: true })
+    const now = new Date().toISOString()
+    await fs.writeFile(path.join(WALNUT_HOME, 'sessions', 'projection.json'), JSON.stringify({
+      version: 1, exportedAt: now,
+      sessions: [{ id: SID, host: 'clouddev', process_status: 'idle', started_at: now, last_active_at: now, message_count: 1 }],
+    }))
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
+    const note = async () => (await request(createApp()).get(`/api/v1/sessions/${SID}`)).body.session
+    expect(await note()).not.toHaveProperty('human_note')
+    sessionCopy = [{ claudeSessionId: SID, human_note: 'from the Mac' }]
+    expect((await note()).human_note).toBe('from the Mac')
+    await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'mine' })
+    expect((await note()).human_note).toBe('mine')
   })
 
   it('flush keeps the patch on transport failure and drops it on domain rejection', async () => {
@@ -395,5 +438,46 @@ describe('PATCH fast-accept (metadata patches survive a dead bridge)', () => {
     bridgeRequestMock.mockResolvedValue({ ok: false, error: 'session not found', errorKind: 'not_found' })
     expect(await flushControlQueue()).toBe(1)
     expect(await queuedSessionPatchCount()).toBe(0)
+  })
+
+  it.each([
+    ['a note over the limit', 'x'.repeat(50_001), 'The note is too long: 50,001 characters, and a note holds 50,000. Shorten it, then save again.'],
+    ['a note that is no text', 7, 'human_note must be a string'],
+  ])('%s is refused at once while the Mac is away, and nothing is kept', async (_what, human_note, message) => {
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
+    for (const more of [{}, { mode: 'plan' }]) {
+      const res = await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note, title: 'T', ...more })
+      expect(res.status).toBe(400)
+      expect(res.body.error).toEqual({ code: 'bad_request', message })
+    }
+    const { queuedSessionPatchCount } = await import('../../../src/core/control-queue.js')
+    expect(await queuedSessionPatchCount()).toBe(0)
+    expect((await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'x'.repeat(50_000) })).body.queued).toBe(true)
+  })
+
+  it('a failure of the Mac\'s own keeps the patch and the later ones of its session, and lets other sessions go', async () => {
+    const OTHER = 'dddddddd-4444-4444-8444-dddddddddddd'
+    const { enqueueSessionPatch, queuedSessionPatchCount, flushControlQueue } = await import('../../../src/core/control-queue.js')
+    await enqueueSessionPatch(SID, { human_note: 'one' }, { text: 'old' })
+    await enqueueSessionPatch(SID, { human_note: 'one, two' }, { text: 'one' })
+    // As an older build queued it: no text named.
+    await enqueueSessionPatch(OTHER, { human_note: 'Acme other' })
+    let failing = true
+    const sent: string[] = []
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockImplementation(async (_host, _cmd, p: { sessionId: string; params: { human_note: string; note_from: unknown } }) => {
+      sent.push(p.params.human_note)
+      if (p.sessionId === OTHER) expect(p.params.note_from).toBeNull()
+      return failing && p.sessionId === SID
+        ? { ok: false, error: 'the note kept changing while a kept edit of it was applied', errorKind: 'internal' }
+        : { ok: true, result: { session: {} } }
+    })
+    expect(await flushControlQueue()).toBe(1)
+    expect(sent).toEqual(['one', 'Acme other'])
+    expect(await queuedSessionPatchCount()).toBe(2)
+    failing = false
+    expect(await flushControlQueue()).toBe(2)
+    expect(sent.slice(2)).toEqual(['one', 'one, two'])
   })
 })

@@ -9,14 +9,27 @@
  * archive of a running session) is the RefusedWrite the batch letters, where the old queue
  * dropped it with a log line. A store failure is thrown as is (retried). Last write wins by
  * arrival, as the queue did: patchSession is idempotent by value, so a redrain is harmless.
+ *
+ * The note alone is not last write wins: it is a person's text, and one written here meanwhile stays
+ * beside the companion's (sessions/kept-session-patch.ts, by the record's `noteFrom`: the note the edit
+ * was made from). A companion from before `noteFrom` sends none: its text is the note, as before, and the
+ * text it replaced here goes in the batch's letter.
  */
 
 import { RefusedWrite } from './patch-check.js';
 import { thisMachine } from '../own-machine.js';
+import { entryBase } from './apply-fields.js';
+import type { ConflictEntry, ConflictLog } from './conflict-log.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const FIELDS = new Set(['title', 'archived', 'human_note', 'output_mode', 'thread_anchors', 'thread_meta']);
+
+/**
+ * The note each session got from the companion, by drain: what its next record without `noteFrom` replaces is
+ * then the companion's own earlier text, which no letter needs to give back.
+ */
+const notesOfDrain = new WeakMap<ConflictLog, Map<string, string>>();
 
 export async function applySessionMeta(ctx: V2Context, record: V2Record): Promise<void> {
   const sid = typeof record.sid === 'string' ? record.sid : '';
@@ -26,12 +39,26 @@ export async function applySessionMeta(ctx: V2Context, record: V2Record): Promis
   if (!patch || keys.length === 0) throw new RefusedWrite('a session change with nothing in it');
   const bad = keys.filter((k) => !FIELDS.has(k));
   if (bad.length) throw new RefusedWrite(`a session change can not set ${bad.join(', ')} while the Mac is away; nothing of it was applied`);
-  const { patchSession } = await import('../sessions/session-lifecycle.js');
+  const { noteFromOf, patchKeptSession, replacedNoteEntry } = await import('../sessions/kept-session-patch.js');
   const { SessionControlError } = await import('../sessions/session-controls.js');
+  const ours = notesOfDrain.get(ctx.conflicts) ?? new Map<string, string>();
+  notesOfDrain.set(ctx.conflicts, ours);
+  let noteIn = false;
+  let replaced: ConflictEntry[] = [];
   try {
-    await patchSession(sid, patch);
+    await patchKeptSession(sid, patch, noteFromOf(record.noteFrom), {
+      replacing: (mac, session) => {
+        ctx.conflicts.retract(replaced);
+        replaced = ours.get(sid) === mac ? [] : [{ ...entryBase(record), ...replacedNoteEntry(session, mac, patch.human_note) }];
+        ctx.conflicts.addDurable(replaced);
+      },
+      noteIn: (text) => { noteIn = true; ours.set(sid, text); },
+    });
   } catch (err) {
-    if (err instanceof SessionControlError && err.statusCode < 500) throw new RefusedWrite(`${await sessionName(sid, patch)} (${keys.join(', ')}): ${err.message}`);
+    if (!noteIn) ctx.conflicts.retract(replaced);
+    // The note is applied first, on its own: once it is in, what was refused is the rest.
+    const refused = noteIn ? keys.filter((k) => k !== 'human_note') : keys;
+    if (err instanceof SessionControlError && err.statusCode < 500) throw new RefusedWrite(`${await sessionName(sid, patch)} (${refused.join(', ')}): ${err.message}`);
     throw err;
   }
   ctx.result.replayed++;

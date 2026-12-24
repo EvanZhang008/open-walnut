@@ -49,7 +49,7 @@ interface Words {
   none: string;
   empty: string;
   /** Walnut's words for a task field (others stay as given); `undefined` is any change. */
-  fields: { 'project+group_id': string; change: string };
+  fields: { 'project+group_id': string; human_note: string; change: string };
   /** A note change lettered after the host had freed its text (offline-handover.ts noteBodies). */
   lost: string;
   attached: string;
@@ -107,7 +107,7 @@ const WORDS: ByLang<Words> = {
     },
     none: '(none)',
     empty: '(empty)',
-    fields: { 'project+group_id': 'project and folder', change: 'change' },
+    fields: { 'project+group_id': 'project and folder', human_note: 'the note of its session', change: 'change' },
     lost: ' Its text was no longer on the host, so it could not be attached.',
     attached: ' The change is attached.',
     stop: '.',
@@ -158,7 +158,7 @@ const WORDS: ByLang<Words> = {
     },
     none: '（无）',
     empty: '（空）',
-    fields: { 'project+group_id': '项目和文件夹', change: '改动' },
+    fields: { 'project+group_id': '项目和文件夹', human_note: '会话的笔记', change: '改动' },
     lost: '它的内容已不在该主机上，所以没能附上。',
     attached: '改动已附上。',
     stop: '。',
@@ -201,7 +201,7 @@ function preview(w: Words, v: unknown): string {
 }
 
 function fieldName(w: Words, f: string | undefined): string {
-  return f === 'project+group_id' ? w.fields['project+group_id'] : f ?? w.fields.change;
+  return f === 'project+group_id' || f === 'human_note' ? w.fields[f] : f ?? w.fields.change;
 }
 
 function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
