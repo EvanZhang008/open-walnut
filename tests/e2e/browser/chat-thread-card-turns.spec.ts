@@ -107,10 +107,26 @@ test('a decision in a reply the stop check held offers its choices while the tur
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
   test.setTimeout(300_000)
   const { card, choices, end, id, taskId } = await heldDecision(page, 'Planting', 'p')
+  // Every frame from his press on: the card never says what he chose and still that he is to decide.
+  await card.evaluate((el) => {
+    const w = window as unknown as { __torn: string[] }
+    w.__torn = []
+    const look = () => {
+      const said = el.querySelector('[data-testid="chat-thread-card-conversation"]')?.textContent ?? ''
+      if (el.querySelector('[data-testid="chat-thread-card-chose"]') && said.includes('decide')) w.__torn.push(said)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
   await choices.first().click()
   await expect(card).toContainText('Chose 1 November', { timeout: 20_000 })
+  // Its choices stay drawn, greyed.
+  await expect(card.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
+  // Said once in the decision's box, in the row its keys were in.
+  await expect(card.locator('[data-decision-box] [data-testid="thread-ack-stay-label"]')).toHaveCount(1)
   // Longer than a card waits before it says its reply is still being worked on.
   await holdsStill(page, async () => expect(await card.textContent(), 'what he chose stays').toContain('Chose 1 November'), 6_000)
+  expect(await page.evaluate(() => (window as unknown as { __torn: string[] }).__torn), 'chosen, and still to decide').toEqual([])
   end()
   // The turn's end puts his question on the thread and writes the reply's lines; only then is "not asked again" said of
   // anything. Read on the thread: the mock session keeps no row of what he sent, so its next turn's reply and this one

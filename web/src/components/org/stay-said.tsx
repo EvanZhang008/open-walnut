@@ -17,8 +17,9 @@
  * The page knows what he sent (stay-sent.ts), so this does not wait for the thread's record. A send
  * that did not go takes the stay away: the field is back with his words and its error line.
  */
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { StayInRow } from './keys-below';
 import { useChoiceHeld } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
@@ -78,9 +79,11 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
   };
 }
 
-/** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it. */
-/** `live`: his choice is said in the decision's own row (threads_keys_below), so after a click the field stays the field. */
+/** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
+ * `live`: his choice is said in the decision's own row (threads_keys_below), so after a click the field stays the field.
+ * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
 export function HeldField({ threadId, field, live = false }: { threadId: string; field: ReactNode; live?: boolean }) {
+  const inRow = useContext(StayInRow);
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
   const held = useChoiceHeld(threadId) && !(live && sent?.pick);
@@ -108,7 +111,7 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
         </div>
         {/* One word for the result where the send key was; after a click, the stay's word in the empty box. */}
         <div className="thread-stay-foot" {...(words && place?.foot ? { style: place.foot } : {})}>
-          {words ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : <DecisionStayLabel threadId={threadId} />}
+          {words ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : !inRow && <DecisionStayLabel threadId={threadId} />}
         </div>
       </div>
     </div>

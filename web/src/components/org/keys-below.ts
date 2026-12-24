@@ -20,6 +20,8 @@ import { frameLater } from '@/utils/frame-later';
  * node's own card and one of a task below read alike there (OrgThreads.tsx ThreadItem gives it, for both).
  */
 export const KeysBelowPlace = createContext(true);
+/** Inside a decision's box: his choice is said in the box's own last row, so its field says it no second time (thread-decision-box.tsx, stay-said.tsx). */
+export const StayInRow = createContext(false);
 export const useKeysBelow = (): boolean => {
   const on = useExperimental('threads_keys_below');
   return useContext(KeysBelowPlace) && on;

@@ -16,7 +16,7 @@ import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
-import { useKeysBelow } from './keys-below';
+import { StayInRow, useKeysBelow } from './keys-below';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -53,6 +53,9 @@ export const THIS_DECISION = "This thread's decision";
 export function DecisionBox({ parts, description, lead, label, stay, status, reply, when }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode } }) {
   const { controls } = parts;
   const below = useKeysBelow();
+  // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
+  const lastRow = !!reply?.key || (below && !!status);
+  const inRow = below && lastRow;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
   const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
@@ -66,12 +69,12 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description && <div className="org-thread-decision-words">{description}</div>}
-          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!below && !parts.stayInField && stay?.label}{controls}</div>}
+          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}>{controls}</StayInRow.Provider></div>}
           {parts.status}
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
-      {(reply?.key || (below && status)) && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}{below && stay?.label}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

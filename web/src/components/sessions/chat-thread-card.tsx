@@ -408,7 +408,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       </> : light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
-        {said && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord {...said} now={now} /></div>}
+        {/* His choice stands at his press, as the head says it: never "Need you to decide" until the thread is read again. The line keeps its room. */}
+        {said && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord {...(chose !== undefined && said.status === 'decide' ? { status: 'acknowledged' as const } : said)} now={now} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && !boxSays && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
