@@ -3446,8 +3446,8 @@ type LegacyPlan =
   | { kind: 'merge'; branch: string; localHead: string; remoteHead: string };
 
 /**
- * legacyWorktreePull with the app's own writes held while git works, as the apply holds them
- * (git-sync-apply.ts). git refuses a file written since the commit, but a step beside cron-jobs.json
+ * legacyWorktreePull, with the app's own writes held while git works when it brings another
+ * cron-jobs.json, as the apply holds them (git-sync-apply.ts). git refuses a file written since the commit, but a step beside cron-jobs.json
  * (core/cron/definition-steps-file.ts) leaves that file as committed, so git would replace it and the step
  * would count over nothing: a trigger added is gone, one removed is back. So one is looked for once no
  * more can come, and the pull waits a tick (foldCronStepsForPull takes it in then). git's own time limits
@@ -3455,7 +3455,8 @@ type LegacyPlan =
  */
 async function legacyPullHoldingWrites(plan: LegacyPlan): Promise<PullResult> {
   const [from, to] = plan.kind === 'move' ? [plan.oldHead, plan.target] : [plan.localHead, plan.remoteHead];
-  const replacesCronJobs = await otherCronJobs(from, to);
+  // Only for that file: git itself refuses every other store written since the commit, so none waits for it.
+  if (!(await otherCronJobs(from, to))) return legacyWorktreePull(plan);
   const deferred = (reason: string, files: string[]): PullResult => {
     notePullStalled(reason, files);
     log.git.warn('git-sync: a store changed while the pull was in flight — merge deferred to the next tick', {
@@ -3465,7 +3466,7 @@ async function legacyPullHoldingWrites(plan: LegacyPlan): Promise<PullResult> {
   };
   if (!(await closeWrites(writeDrainMsNow()))) return deferred('the app\'s writes under way did not finish in time', []);
   try {
-    if (replacesCronJobs && cronStepsWaitSync(path.join(WALNUT_HOME, CRON_JOBS_FILE))) {
+    if (cronStepsWaitSync(path.join(WALNUT_HOME, CRON_JOBS_FILE))) {
       return deferred('changes wait beside a store the pull replaces', [CRON_JOBS_FILE]);
     }
     return await legacyWorktreePull(plan);
