@@ -14,8 +14,9 @@
  *     title, and where the row has room for neither it is not drawn;
  *  4. a row has one key named Show, its own: a moved or merged row says where the thread went in words;
  *     a key of another name (Reopen, Unsnooze) stays on the row;
- *  5. a row has one dot, its state mark's: red when it asks him to decide or a reply waits unread on it
- *     (whatever its group's word), its own quiet colour otherwise; no second dot beside it.
+ *  5. a row has one dot, its state mark's: red when it asks him to decide, or a reply waits unread on it
+ *     beside a word that does not say so (Wait); quiet beside Need you to read, as on the card's head, and
+ *     on every other row; no second dot beside it.
  * Stills go to TREE_FIT_SHOTS when set.
  */
 import fs from 'node:fs'
@@ -53,7 +54,7 @@ const WALKS = [{ width: 1280, height: 900, tag: '1' }, { width: 390, height: 844
 type Walk = (typeof WALKS)[number]
 const goneId = (w: Walk, g: Gone | 'into') => tid(`${w.tag}${['move', 'close', 'snooze', 'merge', 'into'].indexOf(g)}`)
 const T = {
-  first: tid('f0'), under: [tid('e0'), tid('e1'), tid('e2'), tid('e3')], wait: tid('c0'), waitUnread: tid('c1'), seen: tid('f1'),
+  first: tid('f0'), under: [tid('e0'), tid('e1'), tid('e2'), tid('e3')], wait: tid('c0'), waitUnread: tid('c1'), asideUnread: tid('c2'), seen: tid('f1'),
   below: [tid('d0'), tid('d1')],
 }
 const TITLES: Record<Gone | 'into', string> = {
@@ -102,6 +103,8 @@ test.beforeAll(async ({ request }) => {
       id: T.waitUnread, title: `Book the chipper ${STAMP}`, titled: true, state: 'pending', createdAt: at(125), updatedAt: at(72), latest: 'The hire shop holds one for Saturday', latest_at: at(72),
       messages: [{ id: `tm-${T.waitUnread.slice(3)}1`, at: at(125), text: 'Can we hire a chipper for Saturday?', via: 'chat', answer: { at: at(72), text: 'The hire shop holds one for Saturday, they confirm the price tomorrow.', part: true } }],
     },
+    // An answer he has not read, on a card he put aside: its row says Wait.
+    { ...readCard(T.asideUnread, `Sharpen the shears ${STAMP}`, 76), snoozed: { until: new Date(now + 3 * 86_400_000).toISOString(), at: at(75) } },
     ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => readCard(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
     ...T.under.map((id, i) => readCard(id, `${['Mend the gate', 'Sow the peas', 'Tie up the vines', 'Stack the pots'][i]} ${STAMP}`, 50 + i * 2)),
     // His question answered with words for him under a waiting line: drawn for him, reading Waiting, a reply unread.
@@ -349,13 +352,16 @@ test('a row of a task below gives its title the room, and every row has one dot,
       if (!isPhone(w)) expect(fit.from, `${what}: the label is drawn where there is room`).not.toBeNull()
       expect(fit.show, `${what}: Show is on screen and takes the press`).toMatchObject({ inWindow: true, takesPress: true })
     }
-    // 5. One dot a row, its state mark's: red when the row asks him to decide or a reply waits unread on it, its own colour otherwise.
+    // 5. One dot a row, its state mark's: red when the row asks him to decide, or a reply waits unread beside a word that
+    // does not say so. Beside Need you to read the dot is that word's grey since 2026-12-24 (e6775feb4c: red beside a word
+    // that asks him is a decision, in the List, the Tree and Time alike).
     await openTreeGroups(page)
     const dotsOf = async (id: string) => (await fitOf(page, id)).dots
     for (const id of T.below) expect(await dotsOf(id), `a row that asks him to decide at ${w.width} px`).toEqual({ state: 1, red: true, other: 0 })
-    for (const id of [T.first, ...T.under, T.waitUnread]) {
+    for (const [ids, word, red] of [[[T.first, ...T.under, T.waitUnread], 'Need you to read', false], [[T.asideUnread], 'Wait', true]] as const) for (const id of ids) {
       await expect(rowOf(page, id), 'the fixture row holds a reply he has not read').toHaveAttribute('data-unread', 'true')
-      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread: one red dot`).toEqual({ state: 1, red: true, other: 0 })
+      await expect(rowOf(page, id).getByTestId('org-thread-state')).toHaveText(word)
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread, "${word}": one dot, ${red ? 'red' : 'quiet'}`).toEqual({ state: 1, red, other: 0 })
       await expect(rowOf(page, id).getByTestId('org-thread-folded-unread'), 'said once for a screen reader').toHaveText('A reply you have not read')
     }
     for (const id of [T.seen, T.wait]) {
