@@ -85,6 +85,27 @@ describe('what his presses leave on a card', () => {
   })
 })
 
+describe('his words on a Done card', () => {
+  /** A thread the node called done (its result in, read): Done for him. */
+  const DONE = { ...OLD, id: 'th-0a0000000020', messages: OLD.messages.map((m) => ({ ...m, readAt: iso(-5), answer: { ...(m as unknown as { answer: object }).answer, readAt: iso(-5) } })) } as unknown as OrgThread
+
+  it('the fixture is Done', () => {
+    expect(statusOf(DONE)).toBe('done')
+  })
+
+  it('his words on it make it the node\'s work: WIP in its head at his send, before the server says so', () => {
+    expect(leftOnPress(DONE, 'card', T0)).toEqual({ status: 'wip', his: false })
+    expect(heldHeadStatus('done', 'done', headLeft(DONE, 'card')), 'the served word still the one from before his words').toBe('wip')
+    expect(heldHeadStatus('done', 'wip', 'wip'), 'once the server served it').toBe('wip')
+    expect(heldHeadStatus('done', 'wait', 'wip'), 'the server\'s word stands once it says another').toBe('wait')
+  })
+
+  it('a card he only acknowledged a message of stays Done', () => {
+    const closed = { ...DONE, closed: { how: 'acked', at: iso(-1), by: 'human' } } as unknown as OrgThread
+    expect(leftOnPress(closed, [{ id: PRUNED }], T0)?.status).toBe('done')
+  })
+})
+
 describe('the head of a held card says what is left at his press', () => {
   it('after a choice: what is left to read, then the node\'s work, never the decision he answered', () => {
     expect(heldHeadStatus('decide', 'decide', 'read'), 'another answer unread, his write still out').toBe('read')
