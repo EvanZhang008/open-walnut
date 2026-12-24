@@ -6,20 +6,16 @@
  * The class guard: every op that hands the user words is checked or says why not.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { guardedPath } from '../setup/exec-guard.js'
 import { timePerCall } from '../helpers/wall-clock-cures.js'
 import {
   askUserQuestionText, linkNoteOps, findMissingLinks, linkNotes, opLinkNotes, opMissingLinksNote,
 } from '../../src/lib/missing-links.js'
 import { USER_TEXT_EXEMPT, USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { _setGithubCommitCheck, deadCommitLinksNote, findDeadCommitLinks } from '../../src/lib/github-commit-check.js'
-import { ASK_LINKS_HOOK_COMMAND, askLinksHooks } from '../../src/providers/ask-links-hook.js'
-import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { definePluginOp, getOp, listOps, removePluginOps } from '../../src/ops/registry.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -203,49 +199,13 @@ describe('the executor adds the note to a session\'s op result', () => {
   })
 })
 
-describe('the AskUserQuestion hook', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-links-'))
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
-
-  /** Runs the hook with a `walnut` that keeps the stdin it got and answers as link_check would. */
-  function hook(toolInput: unknown, env: Record<string, string> = {}, answer = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"n"}}'): { out: string; stdin: string } {
-    fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
-    const got = path.join(root, 'stdin.json')
-    fs.rmSync(got, { force: true })
-    fs.writeFileSync(path.join(root, 'bin', 'walnut'), `#!/bin/sh\ncat > '${got}'\nprintf '%s\\n' '${answer}'\n`, { mode: 0o755 })
-    const input = JSON.stringify({ session_id: '3ccf06d9-dbdd-49a1-ab98-1537944f64d4', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: toolInput })
-    const r = spawnSync('/bin/sh', ['-c', ASK_LINKS_HOOK_COMMAND], {
-      input, encoding: 'utf8', env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: root, ...env },
-    })
-    expect(r.status, r.stderr).toBe(0)
-    return { out: r.stdout.trim(), stdin: fs.existsSync(got) ? fs.readFileSync(got, 'utf8') : '' }
-  }
-
-  it('pipes its input to link_check as hook_input and prints only a hook answer', async () => {
-    const q = { questions: [{ question: 'Approve CR-1234567?', header: 'Ship', options: [{ label: 'Yes' }, { label: 'No' }] }] }
-    const r = hook(q)
-    expect(JSON.parse(r.out).hookSpecificOutput.hookEventName).toBe('PreToolUse')
-    const args = JSON.parse(r.stdin) as { hook_input: Record<string, unknown> }
-    expect(args.hook_input.tool_input).toEqual(q)
-    // The op answers the hook's shape from that input, and nothing for a linked question.
+describe('link_check for the AskUserQuestion hook of a session started before 2026-12-24', () => {
+  it('takes the hook\'s input and answers nothing, so its question goes on with no note', async () => {
     await import('../../src/ops/index.js')
-    const check = getOp('link_check')!.handler!
-    const answer = await check(args, async () => ({})) as { hookSpecificOutput?: { additionalContext?: string } }
-    expect(answer.hookSpecificOutput?.additionalContext).toMatch(/^Walnut note: Your question to the user \(AskUserQuestion\) names CR-1234567/)
-    const linked = { ...args, hook_input: { ...args.hook_input, tool_input: { questions: [{ question: 'Approve [CR-1234567](https://code.example.com/reviews/CR-1234567)?' }] } } }
-    expect(await check(linked, async () => ({}))).toEqual({})
-  })
-
-  it('prints nothing when link_check has no note, stays quiet when turned off, never decides the permission', () => {
-    expect(hook({ questions: [{ question: 'Ship it?' }] }, {}, '{}').out).toBe('')
-    expect(hook({ questions: [{ question: 'CR-1234567?' }] }, { WALNUT_LINK_NOTE: '0' })).toEqual({ out: '', stdin: '' })
-    expect(ASK_LINKS_HOOK_COMMAND).not.toMatch(/permissionDecision/)
-  })
-
-  it('rides every session\'s hooks unless turned off', () => {
-    const groups = (sessionSettingsHooks({}) as { PreToolUse: Array<{ matcher?: string }> }).PreToolUse
-    expect(groups.some((g) => g.matcher === 'AskUserQuestion')).toBe(true)
-    expect(askLinksHooks({ WALNUT_LINK_NOTE: '0' })).toBeNull()
+    const args = { hook_input: { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Approve CR-1234567?' }] } } }
+    const r = await executeOp('link_check', args, { origin: LOCAL_ORIGIN })
+    expect(r).toMatchObject({ ok: true, result: {} })
+    expect(JSON.stringify(r)).not.toContain('CR-1234567')
   })
 })
 

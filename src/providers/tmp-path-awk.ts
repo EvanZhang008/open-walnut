@@ -1,9 +1,7 @@
 /**
- * The awk functions both temp-directory hooks share (git-tmp-guard-hook.ts
- * refuses git work there, tmp-write-note-hook.ts reminds about drafts there):
- * reading one string field out of the hook's JSON stdin, path normalising, and
- * the one answer to "is this path in a temp directory". One copy, so the two
- * hooks never disagree about what a temp directory is.
+ * The awk functions the session hooks share: reading one string field out of the
+ * hook's JSON stdin, path normalising, and the one answer to "is this path in a
+ * temp directory" (git-tmp-guard-hook.ts refuses git work there).
  *
  * POSIX awk only (macOS, glibc and busybox hosts all have it; a remote host
  * may have no node). Callers set HOME, TMPD (the session's TMPDIR) and TD (its

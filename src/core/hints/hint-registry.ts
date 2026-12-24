@@ -304,11 +304,10 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'hand-on',
     label: 'Hand the work on',
-    description: 'Main, the leads and a Pure leader (by its own switch, whatever roles are ticked): how to get a fact without doing the work, the task that owns it first, then a read-only subagent; a look of its own is the exception. At session start; the readback after a compaction says it too, and the 3rd command of its own in a turn brings a reminder with its result.',
+    description: 'Main, the leads and a Pure leader (by its own switch, whatever roles are ticked): how to get a fact without doing the work, the task that owns it first, then a read-only subagent; a look of its own is the exception. At session start; the readback after a compaction says it too.',
     allowed: SCHEDULED,
     // 2026-11-03, the user: "walnut probally shoudo't stoop it, it shudo use prompt and in correct time
-    // to avoid forget, some instruction eaach compation or at start some ever xround". The reminder at
-    // the 3rd command inside a turn is the org work hook's (providers/org-work-guard-hook.ts).
+    // to avoid forget, some instruction eaach compation or at start some ever xround".
     // 2026-12-22, the user: "every turn reminds you, I think that is a waste": no longer every 3 messages.
     defaults: { enabled: true, triggers: ['session_start'], every_turns: 3, placement: 'after', audience: { roles: ['main', 'lead'] } },
     identity: (i) => handOnText(i.role, i.pureLeader),

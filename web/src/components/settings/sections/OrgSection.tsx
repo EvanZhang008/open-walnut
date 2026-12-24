@@ -3,8 +3,8 @@
  * on by default. 2026-11-03, the user: "people can have setting to disable that that will disable
  * all the communications or the org, but default enable".
  *
- * There is no switch to refuse Main's or a VP's own commands: Walnut only reminds them (2026-11-04,
- * the user, of such a switch: "remove this shodln;'t do this at all"; providers/org-work-guard-hook.ts).
+ * There is no switch to refuse Main's or a VP's own commands (2026-11-04, the user, of such a
+ * switch: "remove this shodln;'t do this at all").
  *
  * Saved through the org's own settings route (PUT /api/v1/org/settings), as the org's name is, so
  * every window reads it from one place (useOrgSettings) and the Org page follows at once. The Org

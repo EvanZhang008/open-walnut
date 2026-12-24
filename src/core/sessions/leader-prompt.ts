@@ -49,8 +49,8 @@ export interface LeaderPromptAnswer {
 export const NO_PROMPT_MOVE: LeaderPromptAnswer = { fresh: null, debtBytes: 0, otherRole: false };
 
 /**
- * A process started as a worker keeps the worker's hook words after its task became a Pure leader (Auto
- * crosses its line mid-run), and the other way round: hooks are read once, at start.
+ * A process started as a worker keeps the worker's prompt after its task became a Pure leader (Auto
+ * crosses its line mid-run), and the other way round. Its hooks are the same in both roles.
  */
 export function hooksOfOtherRole(rec: Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'profile'>, task: Task | null | undefined): boolean {
   if (process.env.WALNUT_HOOKS_RESPAWN === '0' || rec.profile?.slim || !task || !rec.appliedAppendSystemPrompt) return false;

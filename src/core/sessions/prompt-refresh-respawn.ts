@@ -322,7 +322,7 @@ export class PromptRefreshRespawn {
     const prompts = here || !!asked;
     const folder = here && await this.deps.folderDue(rec, task);
     const hooks = this.deps.hooksBehind(rec);
-    // A process of another role pays whatever the debt, but only with a prompt of the new role: its hooks are read from it.
+    // A process of another role pays whatever the debt, but only with a prompt of the new role.
     const role = here ? hooksOfOtherRole(rec, task) : !!asked?.otherRole;
     const verdict = this.verdict(rec, here ? this.deps.debtBytes(rec, task) : asked?.debtBytes ?? 0, folder, hooks || role);
     const base = { compactUuid: boundary, debtBytes: verdict.debtBytes, ...(verdict.rewriteTokens !== undefined ? { rewriteTokens: verdict.rewriteTokens } : {}) };

@@ -9,15 +9,11 @@
  * or subtask, acreate the subagtne or usubtask"; the design he agreed, "Yes go, A is good,"): a task
  * that is no org node reads the worker's rules ("do the work with your own tools ... however big it
  * is", a task only on the user's signal, ask before splitting), and only Main and a VP had the rule
- * and the reminders that hand the work on. Turned on, the task gets the same three levers they have:
+ * and the reminders that hand the work on. Turned on, the task gets the same two levers they have:
  *  - its rule, as a versioned block of its prompt (session-context.ts), so a running session hears it
  *    with its next message and hears it gone when turned off;
  *  - the `hand-on` message hint at its start (hints/hint-registry.ts), and the same order read back after a
- *    compaction (sessions/open-items.ts);
- *  - the reminder at its 3rd command of its own in a turn (providers/org-work-guard-hook.ts, role
- *    `leader`), installed when its Claude Code process starts with this block in its prompt: a task
- *    that turns Pure leader mid-run (Auto crossing the line) gets it at its next process start, so
- *    the rules promise no reminder.
+ *    compaction (sessions/open-items.ts).
  * 2026-12-12 (the user, in a leader's chat, after it drew two wrong conclusions of its own): Auto,
  * the default, and no command nor conclusion of its own: its workers conclude, and a doubt goes back to
  * them or to a fresh agent, and a piece is verified before he hears it is done.
@@ -25,9 +21,8 @@
  * forward to that task right", "if anytask that is bigger require writing code for a task, liek issueing a cr,
  * it shoudl be a new task"): code and CRs are always a new subtask, a question goes to the subtask that did
  * the work, and its subagents only look up what no subtask owns or check a subtask's answer.
- * It only reminds and never refuses a command (2026-11-04, the user of a switch that refused the 4th:
- * "remove this shodln;'t do this at all"). Unlike a VP, a subagent of any kind is handing on, not
- * doing: starting one never counts.
+ * It never refuses a command (2026-11-04, the user of a switch that refused the 4th:
+ * "remove this shodln;'t do this at all"). Unlike a VP, a subagent of any kind is handing on, not doing.
  */
 import { createHash } from 'node:crypto';
 import { versionedBlock } from '../sessions/instruction-diff.js';
@@ -83,7 +78,7 @@ const RULES = [
 
 const VERSION = `v${createHash('sha1').update(RULES).digest('hex').slice(0, 8)}`;
 
-/** The block's head, as instruction-diff.ts names its kind and org-work-guard reads the role from a prompt. */
+/** The block's head, as instruction-diff.ts names its kind and pureLeaderOfPrompt reads the role from a prompt. */
 export const PURE_LEADER_HEAD_RE = /(^|\n)Pure leader, the user's setting for your task \(v[0-9a-f]{8}\): (he turned Pure leader on for it|it is on for your task)/;
 
 /** The versioned block of a Pure leader's prompt (session-context.ts), '' for any other task. */
@@ -93,7 +88,7 @@ export function pureLeaderBlock(task: PureLeaderTask | null | undefined): string
   return versionedBlock(`Pure leader, the user's setting for your task (${VERSION}): it is on for your task (${why}), so you lead it and hand the work on.`, VERSION, RULES);
 }
 
-/** Whether a session's prompt says it runs as a Pure leader (the spawn reads it to add the reminder hook). */
+/** Whether a session's prompt says it runs as a Pure leader (leader-prompt.ts tells a prompt behind the task's setting by it). */
 export function pureLeaderOfPrompt(prompt: string | undefined): boolean {
   return !!prompt && PURE_LEADER_HEAD_RE.test(prompt);
 }

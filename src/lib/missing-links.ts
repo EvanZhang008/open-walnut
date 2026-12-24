@@ -12,8 +12,7 @@
  * no commit links): a hash with no link stays quiet.
  *
  * Where it runs: a session's Walnut op that hands the user words (an entry of lib/user-text-ops.ts with `links`, ops/executor.ts adds
- * the note to the op's answer) and a Claude Code AskUserQuestion (the PreToolUse hook in
- * providers/ask-links-hook.ts, through the link_check op). Class guard:
+ * the note to the op's answer), and the link_check op on a draft. Class guard:
  * tests/lib/missing-links.test.ts (every op that hands the user words is listed or exempt).
  *
  * What counts as named (few false alarms on purpose):
@@ -206,6 +205,3 @@ export function askUserQuestionText(toolInput: unknown): string {
   at(toolInput, ['questions', 'options', 'description'], parts)
   return parts.join('\n\n')
 }
-
-export const ASK_LINKS_WHAT = 'Your question to the user (AskUserQuestion)'
-export const ASK_LINKS_FIX = 'Give the user the links in your next words to them.'

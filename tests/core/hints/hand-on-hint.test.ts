@@ -2,8 +2,7 @@
  * The `hand-on` message hint (hint-registry.ts, core/org/core-instructions.ts ORG_HAND_ON_HINT): how Main, every VP and
  * a Pure leader get a fact without doing the work, said at a session's start. From 11-03 to 12-22 it came back every 3
  * messages and after a compaction; 2026-12-22, the user: "every turn reminds you, I think that is a waste". After a
- * compaction the readback says it (sessions/open-items.ts), and the 3rd command inside a turn the org work hook
- * (tests/providers/org-work-guard-hook.test.ts). A worker, an ask and a plain task never hear it.
+ * compaction the readback says it (sessions/open-items.ts). A worker, an ask and a plain task never hear it.
  */
 import { describe, expect, it } from 'vitest'
 import type { SessionHintState, Task } from '../../../src/core/types.js'

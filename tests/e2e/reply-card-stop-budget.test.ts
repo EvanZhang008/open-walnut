@@ -159,14 +159,14 @@ describe('the card line check never costs the Stop hook its other checks', () =>
     // "Fruit": one character is nine bytes of a request line. The hook sends the last lines and
     // its lists only while the two weigh 9,000 bytes there (stop-unanswered-hook.ts LAST_LINES_AWK).
     const lines = (chars: number) => '\u679c'.repeat(chars)
-    const paths = `/tmp/${'a'.repeat(4395)}`
-    expect(encodeURIComponent(lines(500)).length + encodeURIComponent(paths).length).toBeLessThanOrEqual(9000)
-    const fits = await call({ last_lines: lines(500), tmp_paths: paths })
+    const lists = { asked: '1'.repeat(4000), answered: '2'.repeat(400) }
+    expect(encodeURIComponent(lines(500)).length + lists.asked.length + lists.answered.length).toBeLessThanOrEqual(9000)
+    const fits = await call({ last_lines: lines(500), ...lists })
     expect(fits.ok, JSON.stringify(fits).slice(0, 300)).toBe(true)
     expect(JSON.stringify(fits)).toContain(rq)
-    // 4,000 bytes of such text beside five long temp paths: 17 KB, past what the server takes (431),
+    // 4,000 bytes of such text beside long lists: 17 KB, past what the server takes (431),
     // and the answer names no field, so the request check was lost with it.
-    const over = await call({ last_lines: lines(1333), tmp_paths: `/tmp/${'a'.repeat(4900)}` })
+    const over = await call({ last_lines: lines(1333), asked: '1'.repeat(4000), answered: '2'.repeat(900) })
     expect(over.ok).toBe(false)
     expect(JSON.stringify(over)).toContain('431')
     expect(JSON.stringify(over)).not.toContain(rq)

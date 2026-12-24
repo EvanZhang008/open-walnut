@@ -300,9 +300,7 @@ line cap with long titles.
 only): how a session that leads gets a fact: the task that owns it, else one read-only subagent with one question, a
 look of its own as the exception (`src/core/org/core-instructions.ts` `ORG_HAND_ON_HINT`, from `org/source-check.ts`). Until
 2026-12-22 it came back every 3 messages; the user: "every turn reminds you, I think that is a waste". After a
-compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Its other half runs inside the turn: the org work hook
-(`src/providers/org-work-guard-hook.ts`) adds the same reminder to the result of the node's 3rd command
-of its own in a turn, once per turn, and never refuses one (2026-11-04, the user: "remove this
+compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Nothing refuses a node's own command (2026-11-04, the user: "remove this
 shodln;'t do this at all"; an older `org.block_own_commands` in config.yaml is ignored).
 
 `user-words` (every task whose messages Walnut keeps; after a compaction only, before the message) is

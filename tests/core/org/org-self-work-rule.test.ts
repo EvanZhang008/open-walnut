@@ -6,20 +6,23 @@
  *
  * Pinned here: the rule is the FIRST line of both default core instructions, it still holds under the
  * user's own words, the prompt an org node reads carries no line that tells it to do the work itself
- * (a class guard: any new such phrase in Main's or a VP's default instructions fails), and the spawn
- * reads the role from every prompt variant Walnut writes, the oldest included, so the guard hook
- * (org-work-guard-hook.ts) reaches every org node.
+ * (a class guard: any new such phrase in Main's or a VP's default instructions fails), nothing refuses
+ * Main's or a VP's own command, and the spawn reads the role from every prompt variant Walnut writes, the
+ * oldest included, so the readback hook (own-readback-hook.ts) reaches every org node.
  */
 import { describe, it, expect, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-org-self-work-rule'))
 
-import { DEFAULT_ORG_INSTRUCTIONS, ORG_SELF_COMMAND_LIMIT, orgSelfWorkRule } from '../../../src/core/org/core-instructions.js'
+import { DEFAULT_ORG_INSTRUCTIONS, orgSelfWorkRule } from '../../../src/core/org/core-instructions.js'
 import { TELL_AND_ASK_RULE } from '../../../src/core/tell-and-ask-rule.js'
 import { coreInstructionsBlock, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
-import { orgWorkReminder } from '../../../src/providers/org-work-guard-hook.js'
+import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js'
+import { OWN_READBACK_MARK } from '../../../src/core/sessions/own-readback-mark.js'
 import { ORG_HAND_ON_HINT } from '../../../src/core/org/core-instructions.js'
 import { LEAD_ORDER, LEAD_WHY } from '../../../src/core/org/source-check.js'
 
@@ -44,8 +47,7 @@ const ORG_TASKS = [
 ]
 
 describe('Main and a VP never do the work themselves', () => {
-  it('the rule is the first line of both defaults, with the limit Walnut enforces', () => {
-    expect(ORG_SELF_COMMAND_LIMIT).toBe(3)
+  it('the rule is the first line of both defaults', () => {
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[0]).toBe(orgSelfWorkRule(role))
       expect(orgSelfWorkRule(role)).toMatch(/^You orchestrate, your team does the work(, an investigation, script, build, review or test included)?: what lasts or writes code goes to a task/)
@@ -92,26 +94,64 @@ describe('Main and a VP never do the work themselves', () => {
     expect(coreInstructionsBlock({ project: 'Walnut' })).toBe('')
   })
 
-  it('the mid-turn reminder names the hand-on and the hint says hand it to the team, never "do it here"', () => {
+  it('the hint says hand it to the team, never "do it here", and no text says a command is refused', () => {
+    for (const bad of DO_IT_YOURSELF) expect(ORG_HAND_ON_HINT).not.toMatch(bad)
+    // The hint is one short line; the ops it names are in the prompt (orgSelfWorkRule).
+    expect(ORG_HAND_ON_HINT).toMatch(/^you lead\. To know or check something, ask the task that owns it/)
+    expect(ORG_HAND_ON_HINT).toContain('a look of your own is the rare exception')
+    // Short: it rides a message.
+    expect(ORG_HAND_ON_HINT.length).toBeLessThan(550)
+    // 2026-11-04: "remove this shodln;'t do this at all".
     for (const role of ['main', 'lead'] as const) {
-      for (const text of [orgWorkReminder(role), ORG_HAND_ON_HINT]) {
-        for (const bad of DO_IT_YOURSELF) expect(text).not.toMatch(bad)
-      }
-      expect(orgWorkReminder(role)).toMatch(/task_create/)
-      // The hint is one short line; the ops it names are in the prompt (orgSelfWorkRule).
-      expect(ORG_HAND_ON_HINT).toMatch(/^you lead\. To know or check something, ask the task that owns it/)
-      expect(ORG_HAND_ON_HINT).toContain('a look of your own is the rare exception')
-      // Short: they ride a tool result or a message.
-      expect(orgWorkReminder(role).length).toBeLessThan(330)
-      expect(ORG_HAND_ON_HINT.length).toBeLessThan(550)
-    }
-    // The rule says Walnut reminds, and never that it refuses (2026-11-04: "remove this shodln;'t do this at all").
-    for (const role of ['main', 'lead'] as const) {
-      expect(orgSelfWorkRule(role)).toMatch(/Walnut reminds you at your 3rd command in a turn, never stops one/)
-      for (const text of [orgSelfWorkRule(role), orgWorkReminder(role), ORG_HAND_ON_HINT, defaultInstructions({ org_role: role, project: 'Walnut' })]) {
+      for (const text of [orgSelfWorkRule(role), ORG_HAND_ON_HINT, defaultInstructions({ org_role: role, project: 'Walnut' })]) {
         expect(text).not.toMatch(/Walnut refuses (your|the) (next|4th)|refuses? (your|the) 4th/)
       }
     }
+  })
+})
+
+/**
+ * The class: no path refuses Main's or a VP's own command (2026-11-03, the user: "walnut probally shoudo't
+ * stoop it"; 2026-11-04, of a switch that refused the 4th: "remove this shodln;'t do this at all"). An org
+ * role adds no hook that runs before a tool, no hook it adds prints a permission decision, and no source
+ * file may tie a deny to an org role, except the ones listed here with why.
+ */
+const ORG_DENY_EXEMPT: Record<string, string> = {
+  'src/providers/claude-code-session.ts': 'the permission prompt answers the user\'s own allow or deny, for every session alike; the org role only picks the readback hook',
+}
+
+describe('nothing refuses Main\'s or a VP\'s own command', () => {
+  it.each(['main', 'lead'] as const)('no hook only an org node gets (%s) can refuse a call', (role) => {
+    type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
+    const commandsOf = (h: Hooks, events = Object.keys(h)) => events.flatMap((e) => (h[e] ?? []).flatMap((g) => g.hooks.map((x) => x.command)))
+    const worker = new Set(commandsOf(sessionSettingsHooks({}) as Hooks))
+    const org = sessionSettingsHooks({}, { orgRole: role, prompt: OWN_READBACK_MARK }) as Hooks
+    const orgOnly = commandsOf(org).filter((c) => !worker.has(c))
+    expect(orgOnly.length).toBeGreaterThan(0)
+    for (const command of orgOnly) expect(command).not.toContain('permissionDecision')
+    expect(commandsOf(org, ['PreToolUse']).filter((c) => !worker.has(c))).toEqual([])
+  })
+
+  it('no source file ties a deny to an org role', () => {
+    const SRC = path.resolve(__dirname, '../../../src')
+    const walk = (d: string, out: string[] = []): string[] => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) walk(p, out); else if (/\.(ts|tsx|mjs|cjs)$/.test(e.name)) out.push(p)
+      }
+      return out
+    }
+    const DENY = /permissionDecision|behavior:\s*'deny'|"deny"/
+    // A Pure leader is never refused either (core/org/pure-leader.ts).
+    const ORG = /orgRole|org_role|block_own_commands|blockOwnCommands|pureLeader|pure_leader/
+    const hits = walk(SRC).filter((f) => { const t = fs.readFileSync(f, 'utf8'); return DENY.test(t) && ORG.test(t) })
+      .map((f) => path.relative(path.resolve(SRC, '..'), f))
+    expect(hits.filter((f) => !ORG_DENY_EXEMPT[f]), 'A path that may refuse Main\'s or a VP\'s own command: the user asked for reminders only').toEqual([])
+    for (const f of Object.keys(ORG_DENY_EXEMPT)) expect(hits, `${f} is listed but no longer matches: drop it`).toContain(f)
+    // The retired switch is read nowhere (org-settings.ts only drops an older Walnut's value).
+    const readers = walk(SRC).filter((f) => /block_own_commands|blockOwnCommands/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(path.resolve(SRC, '..'), f))
+    expect(readers).toEqual(['src/core/org/org-settings.ts'])
   })
 })
 

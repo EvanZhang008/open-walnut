@@ -8,8 +8,8 @@
  * The shape never carries the reply's words: a line of words is "x", a blank line is empty, a code
  * fence is its mark, and only a card line is kept as written.
  *
- * MACHINE SAFETY: the only files made are this test's own two folders in the temp directory (a stub
- * `walnut` in one, five empty files in the other, both removed at the end); the hook only reads its stdin.
+ * MACHINE SAFETY: the only files made are in this test's own folder in the temp directory (a stub
+ * `walnut` and a made-up transcript, removed at the end); the hook only reads its stdin and that transcript.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'node:child_process'
@@ -19,11 +19,11 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../src/providers/stop-unanswered-hook.js'
 import { cardTagLine, readCardTags } from '../../src/lib/card-tag.js'
+import { askHintText } from '../../src/core/sessions/ask-thread.js'
 
 const FENCE = 'th-0a1b2c3d4e5f'
 const SEEDS = 'th-1b2c3d4e5f60'
 let root = ''
-let tmp = ''
 
 /** Every stub notes each call it gets (one line per call), so a test can count them. */
 const NOTE = '#!/bin/sh\necho call >> "$(dirname "$0")/calls"\n'
@@ -41,26 +41,24 @@ const FREE = `${NOTE}echo '{}'\n`
 const calls = () => fs.readFileSync(path.join(root, 'bin', 'calls'), 'utf8').split('\n').filter(Boolean).length
 const encoded = (s: string | undefined) => encodeURIComponent(s ?? '').length
 
-function stop(message: string | undefined, opts: { active?: boolean; walnut?: string } = {}): { hook?: string; last_lines?: string; tmp_paths?: string } | null {
+function stop(message: string | undefined, opts: { active?: boolean; walnut?: string; transcript?: string } = {}): { hook?: string; last_lines?: string; asked?: string } | null {
   fs.writeFileSync(path.join(root, 'bin', 'walnut'), opts.walnut ?? ECHO, { mode: 0o755 })
   fs.writeFileSync(path.join(root, 'bin', 'calls'), '')
-  const input = JSON.stringify({ session_id: 's', transcript_path: '/nonexistent.jsonl', cwd: '/home/u', hook_event_name: 'Stop', stop_hook_active: opts.active ?? false, ...(message === undefined ? {} : { last_assistant_message: message }) })
+  const input = JSON.stringify({ session_id: 's', transcript_path: opts.transcript ?? '/nonexistent.jsonl', cwd: '/home/u', hook_event_name: 'Stop', stop_hook_active: opts.active ?? false, ...(message === undefined ? {} : { last_assistant_message: message }) })
   const r = spawnSync('/bin/sh', ['-c', STOP_UNANSWERED_HOOK_COMMAND], {
     input, encoding: 'utf8',
     env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: '/home/u', WALNUT_TASK_DIR: '/home/u/task' },
   })
   expect(r.status, r.stderr).toBe(0)
   const out = r.stdout.trim()
-  return out ? (JSON.parse(out) as { args: { hook?: string; last_lines?: string } }).args : null
+  return out ? (JSON.parse(out) as { args: { hook?: string; last_lines?: string; asked?: string } }).args : null
 }
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-reply-tail-'))
   fs.mkdirSync(path.join(root, 'bin'))
-  // The hook reads temp paths under /tmp itself, wherever this run's own temp directory is.
-  tmp = fs.mkdtempSync('/tmp/walnut-last-lines-')
 })
-afterAll(() => { for (const dir of [root, tmp]) fs.rmSync(dir, { recursive: true, force: true }) })
+afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('the Stop hook sends the shape of the reply\'s last lines', () => {
   it('a card line comes whole, his words and the reply\'s never', () => {
@@ -199,25 +197,24 @@ describe('the last lines never cost the hook its other checks', () => {
     expect(calls()).toBe(1)
   })
 
-  it('beside long temp paths the last lines give way: the two together stay under the cap', () => {
-    // Five files that exist in the temp directory the hook looks in, each path about 950 characters: it sends them as tmp_paths.
-    const deep = path.join(tmp, 'a'.repeat(220), 'b'.repeat(220), 'c'.repeat(220), 'd'.repeat(220))
-    fs.mkdirSync(deep, { recursive: true })
-    const files = [1, 2, 3, 4, 5].map((i) => path.join(deep, `plan-${i}.md`))
-    for (const f of files) fs.writeFileSync(f, 'x')
+  it('beside long lists the last lines give way: the two together stay under the cap', () => {
+    // Forty open threads with long ids: the hook sends them as `asked`.
+    const open = Array.from({ length: 40 }, (_, i) => `${i + 1}.${'7'.repeat(115)}`)
+    const transcript = path.join(root, 'many-asks.jsonl')
+    fs.writeFileSync(transcript, open.map((id) => `${JSON.stringify({ type: 'user', message: { content: askHintText(id, 'plan') } })}\n`).join(''))
     const lines = ids.slice(0, 2).map(long)
     // Alone, the two lines are sent.
     expect(readCardTags(stop(['Done.', ...lines].join('\n'))!.last_lines).cards).toHaveLength(2)
-    // With the paths the request would pass the cap: the paths go, the lines do not.
-    const both = stop([`The plans: ${files.join(' ')}`, ...lines].join('\n'))!
-    expect(both.tmp_paths?.split('|')).toEqual(files)
+    // With the lists the request would pass the cap: the lists go, the lines do not.
+    const both = stop(['Done.', ...lines].join('\n'), { transcript })!
+    expect(both.asked?.split(',').sort()).toEqual([...open].sort())
     expect(both.last_lines).toBeUndefined()
-    expect(encoded(both.tmp_paths) + encoded(['x', ...lines].join('\n'))).toBeGreaterThan(9000)
+    expect(encoded(both.asked) + encoded(['x', ...lines].join('\n'))).toBeGreaterThan(9000)
     // Short lines still fit beside them.
-    const short = stop([`The plans: ${files.join(' ')}`, cardTagLine(FENCE)].join('\n'))!
-    expect(short.tmp_paths?.split('|')).toEqual(files)
+    const short = stop(['Done.', cardTagLine(FENCE)].join('\n'), { transcript })!
+    expect(short.asked?.split(',').sort()).toEqual([...open].sort())
     expect(short.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
-    expect(encoded(short.tmp_paths) + encoded(short.last_lines)).toBeLessThanOrEqual(9000)
+    expect(encoded(short.asked) + encoded(short.last_lines)).toBeLessThanOrEqual(9000)
   })
 
   it('a request the server refuses as too large is asked again without the last lines', () => {

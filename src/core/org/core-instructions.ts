@@ -20,34 +20,11 @@ import { threadsOnNow } from './keeps-threads.js';
 
 export type CoreInstructionRole = 'main' | 'lead';
 
-/**
- * At which command of its own in one turn a session that leads is reminded to hand the rest on: past the odd look
- * its rule leaves it (source-check.ts LEAD_ORDER). 2026-11-03, the user: "U never never nver do it urslef unless it
- * is under 3 command run ... this si the most improt rule, for a VP or CEO"; never refused (2026-11-04, the user:
- * "remove this shodln;'t do this at all"; 2026-12-22: "I do not want to programmatically stop this"). Counted by
- * src/providers/org-work-guard-hook.ts. A Pure leader was reminded at its 1st from 12-12 to 12-22: a reminder in
- * almost every turn, in words that had nothing to do with the turn, and it changed nothing.
- */
-export const ORG_SELF_COMMAND_LIMIT = 3;
-
-/** 1st, 2nd, 3rd, 4th ... (English: the model reads it). */
-export function ordinal(n: number): string {
-  const t = n % 100;
-  const suffix = t >= 11 && t <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
-  return `${n}${suffix}`;
-}
-
-/** Who hears the hand-on rule: Main, a VP, or `leader`, a task the user turned Pure leader on for (pure-leader.ts). */
-export type HandOnRole = CoreInstructionRole | 'leader';
-
-/** How Main, a VP or a Pure leader hands work on, in the words every reminder of the rule uses. */
-export function orgHandOn(role: HandOnRole): string {
+/** How Main or a VP hands work on (a Pure leader's own words: pure-leader.ts). */
+function orgHandOn(role: CoreInstructionRole): string {
   return role === 'main'
     ? 'task_send to the task that owns it, task_create for new work, or org_send to the VP of its project'
-    : role === 'leader'
-      // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
-      ? 'task_send to the subtask that owns it (a question about its work too), task_create for new work (any code or CR is a new subtask), a read-only subagent for one question no subtask owns'
-      : 'task_send to the team that owns it, or task_create for new work';
+    : 'task_send to the team that owns it, or task_create for new work';
 }
 
 /**
@@ -60,10 +37,15 @@ export function orgHandOn(role: HandOnRole): string {
 export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
   + DELEGATE_WORDS_HAND_ON;
 
-/** The rule, the first line of both defaults (also said when the user's own words replace them). */
+/**
+ * The rule, the first line of both defaults (also said when the user's own words replace them). 2026-11-03, the
+ * user: "U never never nver do it urslef unless it is under 3 command run ... this si the most improt rule, for a
+ * VP or CEO". Nothing refuses a command (2026-11-04: "remove this shodln;'t do this at all"; 2026-12-22: "I do not
+ * want to programmatically stop this"), and nothing counts them.
+ */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
   return `You orchestrate, your team does the work${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: what lasts or writes code goes to a task (${orgHandOn(role)}), with what you saw so far in the hand-over. `
-    + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command in a turn, never stops one. `
+    + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. `
     + `${LEAD_OTHER_TEXT} A start with no free slot waits and starts by itself: do not retry it.`;
 }
 

@@ -1,13 +1,11 @@
 /**
  * link_check: which code reviews, tickets or pull requests a text for the user names with
- * no link to open them (src/lib/missing-links.ts). A session may call it on a draft; Walnut's own
- * PreToolUse hook on AskUserQuestion (providers/ask-links-hook.ts) pipes the hook's input to it and
- * prints the note it answers as the hook's additionalContext. It runs in the caller's own process
- * and asks only GitHub, whether a linked commit exists (github-commit-check.ts).
+ * no link to open them (src/lib/missing-links.ts). A session may call it on a draft. It runs in the
+ * caller's own process and asks only GitHub, whether a linked commit exists (github-commit-check.ts).
  */
 import { z } from 'zod'
 import { defineOp } from './registry.js'
-import { ASK_LINKS_FIX, ASK_LINKS_WHAT, askUserQuestionText, findMissingLinks, linkNotes, missingLinksNote } from '../lib/missing-links.js'
+import { findMissingLinks, missingLinksNote } from '../lib/missing-links.js'
 import { deadCommitLinksNote, findDeadCommitLinks } from '../lib/github-commit-check.js'
 
 defineOp({
@@ -19,16 +17,11 @@ defineOp({
     + 'letter or question names is a link they can click.',
   input: {
     text: z.string().max(200000).optional().describe('The text to check (Markdown or HTML)'),
-    hook_input: z.record(z.string(), z.unknown()).optional().describe('Set by Walnut\'s AskUserQuestion hook: the hook\'s own input; the answer is then the hook\'s output'),
+    // Accepted and answered with nothing, for the AskUserQuestion hook of a session started before 2026-12-24: until each of those was respawned (its next compaction does it).
+    hook_input: z.record(z.string(), z.unknown()).optional().describe('Sent by an older AskUserQuestion hook; the answer is then empty'),
   },
   handler: async (args) => {
-    if (args.hook_input) {
-      if (process.env.WALNUT_LINK_NOTE === '0') return {}
-      const hook = args.hook_input as { tool_name?: unknown; tool_input?: unknown }
-      if (hook.tool_name !== 'AskUserQuestion') return {}
-      const notes = await linkNotes(askUserQuestionText(hook.tool_input), ASK_LINKS_WHAT, ASK_LINKS_FIX)
-      return notes.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notes.join(' ') } } : {}
-    }
+    if (args.hook_input) return {}
     const text = String(args.text ?? '')
     const missing = findMissingLinks(text)
     const dead = await findDeadCommitLinks(text)

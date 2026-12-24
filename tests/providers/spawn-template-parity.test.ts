@@ -87,8 +87,8 @@ const CASES: Case[] = [
   { name: 'defaults: Auto model, the host default mode, debug and the compact hook on', sid: '11111111-2222-4333-8444-555555555551', env: {} },
   { name: 'plan, opus, low effort', sid: '11111111-2222-4333-8444-555555555552', mode: 'plan', model: 'opus', effort: 'low', env: {} },
   { name: 'haiku with an effort', sid: '11111111-2222-4333-8444-555555555553', model: 'haiku', effort: 'high', env: {} },
-  { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note and reply-language gate off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', ...ALL_SESSION_HOOKS_OFF } },
-  { name: 'the /tmp write note alone (compact hook and git guard off)', sid: '11111111-2222-4333-8444-55555555555b', env: { WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0' } },
+  { name: 'debug off, compact hook, /tmp git guard, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait and reply-language gate off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', ...ALL_SESSION_HOOKS_OFF } },
+  { name: 'compact hook and /tmp git guard off', sid: '11111111-2222-4333-8444-55555555555b', env: { WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0' } },
   { name: 'the /tmp git guard alone (compact hook off)', sid: '11111111-2222-4333-8444-55555555555a', env: { WALNUT_COMPACT_OPEN_ITEMS: '0' } },
   { name: 'the Codex provider guard on (off by default)', sid: '11111111-2222-4333-8444-55555555555c', env: { WALNUT_CODEX_PROVIDER_GUARD: '1' } },
   { name: 'no partial messages, no permission prompt tool', sid: '11111111-2222-4333-8444-555555555555', env: {}, streamPartial: false, permissionPrompt: false },
@@ -166,14 +166,14 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
           ...(c.env.WALNUT_TMP_GIT_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_APPROVALS_GUARD === '0' ? [] : ['Bash|Write|Edit|MultiEdit|NotebookEdit']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
           ...(c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_PATTERN_KILL_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
           ...(c.env.WALNUT_TYPECHECK_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_CODEX_PROVIDER_GUARD === '1' ? ['Bash'] : []),
-          ...(c.env.WALNUT_LINK_NOTE === '0' ? [] : ['AskUserQuestion']), ...(c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? [] : ['AskUserQuestion']),
+          ...(c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? [] : ['AskUserQuestion']),
           // The transcript read guard (transcript-read-guard-hook.ts) on every tool that can read or copy a file.
           ...(c.env.WALNUT_TRANSCRIPT_READ_GUARD === '0' ? [] : [TRANSCRIPT_READ_GUARD_MATCHER]),
           // The user-data export guard (user-data-export-guard-hook.ts) on every shell command.
           ...(c.env.WALNUT_USER_DATA_EXPORT_GUARD === '0' ? [] : ['Bash|Monitor']),
         ]))
         expect(settings.hooks?.PostToolUse?.map((g) => g.matcher)).toEqual([
-          ...(c.env.WALNUT_TMP_WRITE_NOTE === '0' ? [] : ['Write|Bash']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
+          ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
           // The screen gate's end stamp rides with the sound guard (screen-gate.ts).
           ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
         ])

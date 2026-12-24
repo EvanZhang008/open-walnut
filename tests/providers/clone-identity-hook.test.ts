@@ -297,7 +297,7 @@ for (const shell of SHELLS) {
 }
 
 describe('cloneIdentityHooks', () => {
-  it('rides every session on Bash before and after each command, beside the temp-dir guard and the /tmp write note; WALNUT_CLONE_IDENTITY=0 turns it off', () => {
+  it('rides every session on Bash before and after each command, beside the temp-dir guard; WALNUT_CLONE_IDENTITY=0 turns it off', () => {
     type Groups = Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }>
     const hooks = cloneIdentityHooks({}) as { PreToolUse: Groups; PostToolUse: Groups }
     for (const [g, command] of [[hooks.PreToolUse[0], CLONE_IDENTITY_COMMAND], [hooks.PostToolUse[0], CLONE_IDENTITY_SETTLE_COMMAND]] as const) {
@@ -310,12 +310,12 @@ describe('cloneIdentityHooks', () => {
     const all = sessionSettingsHooks({}) as Record<string, Groups>
     // Beside it on PreToolUse: the guards, which share a shell or two (guard-group.ts); it adds context, so it keeps its own.
     expect(all.PreToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND).map((g) => g.matcher)).toEqual(['Bash'])
-    // After each Bash command, beside it: the /tmp write note and the screen gate's end stamp (sound-guard-hook.ts).
-    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', 'Bash'])
+    // After each Bash command, beside it: the screen gate's end stamp (sound-guard-hook.ts).
+    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Bash', 'Bash'])
     expect(all.PostToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_SETTLE_COMMAND)).toHaveLength(1)
     const off = sessionSettingsHooks({ WALNUT_CLONE_IDENTITY: '0' }) as Record<string, Groups>
     expect(off.PreToolUse).toHaveLength(all.PreToolUse.length - 1)
-    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash'])
+    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Bash'])
     expect(off.PostToolUse.some((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toBe(false)
   })
 })

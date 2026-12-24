@@ -45,7 +45,7 @@ describe('the rule itself', () => {
       /Anything needed later goes in a merged commit or the task's note/,
       /clone with `git clone --shared` or a worktree, keep one build output per repo/,
       /delete build output \(DerivedData, dist, node_modules, \.xcresult, installers\) once its result is recorded/,
-      /Walnut refuses a git clone, worktree add or commit in a temp directory and flags a draft or plan saved there/,
+      /Walnut refuses a git clone, worktree add or commit in a temp directory\./,
       /`walnut tools call task_dir` makes it/,
     ]) expect(WORK_PLACE_RULE).toMatch(re)
   })
@@ -112,7 +112,6 @@ describe('shipped skills', () => {
     expect(skill).toContain('`$WALNUT_TASK_DIR`')
     expect(skill).toMatch(/`git clone`, `git worktree add` or `git commit` in a temp directory is refused/)
     expect(skill).toMatch(/drafts, plans and notes you write/)
-    expect(skill).toMatch(/A draft, plan, note or evidence\s+file you write into a temp directory with the Write tool is kept, with a note/)
     for (const name of fs.readdirSync(path.join(REPO, 'src/data/skills'))) {
       const file = path.join(REPO, 'src/data/skills', name, 'SKILL.md')
       if (!fs.existsSync(file)) continue
@@ -124,10 +123,9 @@ describe('shipped skills', () => {
 })
 
 describe('the program side', () => {
-  it('every Claude Code spawn path gets the /tmp git guard and the /tmp write note next to the compact hook', () => {
+  it('every Claude Code spawn path gets the /tmp git guard next to the compact hook', () => {
     const hooks = sessionSettingsHooks({}) as Record<string, Array<{ matcher: string }>>
     expect(hooks.PreToolUse[0].matcher).toBe('Bash')
-    expect(hooks.PostToolUse[0].matcher).toBe('Write|Bash')
     expect(hooks.SessionStart[0].matcher).toBe('compact')
     // Both paths build their settings through the one builder, which asks for the hooks.
     expect(read('src/providers/claude-session-settings.ts')).toMatch(/sessionSettingsHooks\(/)

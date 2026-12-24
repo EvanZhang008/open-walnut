@@ -109,28 +109,6 @@ export function askIdsScript(bytes: number = ASK_SCAN_BYTES, secs: number = ASK_
 }
 
 /**
- * Adds `,"tmp_paths":"<a>|<b>"` to `$q`: the paths in /tmp or /var/folders that the turn's final
- * text (`last_assistant_message`) names and that exist on this host, read here because only the
- * session's own host can say they exist (a moved file or an example stays quiet). open_items judges
- * which of them is a draft, plan or evidence file and puts its note first in the one block reason
- * (src/lib/tmp-draft-path.ts stopTmpPathNote). 2026-11-04: a task asked the user a question naming
- * the temp folder its draft was in, and nothing flagged it. A path starts only where a path can
- * (never the tail of a/tmp/x; a JSON escape before it is a space), and trailing punctuation is
- * dropped. At most 50 candidates; an input over 400 KB is never read.
- */
-export const TMP_PATHS_SCRIPT =
-  'if [ -n "$WALNUT_TASK_DIR" ] && [ "$WALNUT_TMP_WRITE_NOTE" != 0 ] && [ ${#in} -le 400000 ]; then case "$in" in *\'"last_assistant_message"\'*/tmp/*|*\'"last_assistant_message"\'*/var/folders/*) '
-  + 'p=$(printf \'%s\' "$in" | tr \'\\n\' \' \' | sed -nE \'s/.*"last_assistant_message"[[:space:]]*:[[:space:]]*"(([^"\\\\]|\\\\.)*)".*/\\1/p\' | sed -E \'s/\\\\[nrt]/ /g\' '
-  + '| grep -oE \'(^|[^A-Za-z0-9_.~/-])/(private/)?(tmp|var/folders)/[^] <>(){}[|,;*`\\\\]+\' | head -n 50 '
-  // No `case` inside $(...): macOS /bin/sh (bash 3.2) misreads its `)` there.
-  // Each path once, at most 5 that exist, each under 1000 characters; one glued to a non-ASCII
-  // word (CJK text right after it) is tried without that tail.
-  + '| sed -E "s/^[^/]*//; s/[.:!?\']+\\$//" | awk \'!s[$0]++\' | { n=0; while [ $n -lt 5 ] && IFS= read -r x; do '
-  + '[ ${#x} -le 1000 ] || continue; [ -e "$x" ] || x=$(printf \'%s\' "$x" | LC_ALL=C sed \'s/[^ -~].*//; s/[.:!?]*$//\'); '
-  + '[ -n "$x" ] && [ -e "$x" ] && { printf \'%s|\' "$x"; n=$((n+1)); }; done; }); '
-  + '[ -n "$p" ] && q="$q,\\"tmp_paths\\":\\"${p%|}\\""; ;; esac; fi; '
-
-/**
  * The card tags of the turn's final text, by the server's own rule (src/lib/card-tag.ts cardSpans),
  * for both awk programs below. `spans(n)` reads the lines `a[1..n]` (still JSON-escaped: a line ends
  * at the two characters backslash and n, a quote is backslash and quote) and sets, per line: `pf`
@@ -227,14 +205,11 @@ export const REPLY_LANG_SCRIPT =
   + `| LC_ALL=C awk '${REPLY_LANG_AWK}' 2>/dev/null); `
   + 'case "$rl" in [0-9]*:[0-9]*) lg=",\\"reply_lang\\":\\"$rl\\"";; esac; ;; esac; fi; '
 
-/**
- * The Stop hook's command; `tmpPaths` false (WALNUT_TMP_WRITE_NOTE=0 on the server) leaves the temp
- * paths out. `scan`: the transcript scan's window and time box (tests use small ones).
- */
 /** A reply this short asks nothing on a stop that follows a hold: STOP_MIN_WORDS of core/sessions/reply-language-stop.ts (a test holds them equal). */
 export const AGAIN_MIN_WORDS = 8
 
-export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?: number } = {}): string {
+/** The Stop hook's command. `scan`: the transcript scan's window and time box (tests use small ones). */
+export function stopHookCommand(scan: { bytes?: number; secs?: number } = {}): string {
   // A stop that follows a hold asks only whether the reply is still in another language than his
   // (`again`, core/sessions/reply-language-stop.ts; the server caps it), and nothing else, so no other
   // check holds a turn twice. Only a server that knew the field holds it (ops/work.ts open_items).
@@ -249,8 +224,6 @@ export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?
   // answered inside their tag (an assistant line's `<walnut-ask-answer thread=`), read here, on
   // the session's own host, from the CLI's own transcript (sessions/ask-unanswered.ts).
   + askIdsScript(scan.bytes, scan.secs)
-  // The temp paths the turn's final text names, for the note on a draft kept there.
-  + (tmpPaths ? TMP_PATHS_SCRIPT : '')
   // Only a block answer is printed: an older walnut, server or host copy that answers with
   // anything else (an error, the whole open-items read) leaves the turn alone.
   // The shape of the final text's last lines, for its thread card lines.
@@ -268,7 +241,7 @@ export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?
   + 'case "$out" in *\'"decision"\'*) printf \'%s\\n\' "$out";; esac; exit 0'
 }
 
-export const STOP_UNANSWERED_HOOK_COMMAND = stopHookCommand(true)
+export const STOP_UNANSWERED_HOOK_COMMAND = stopHookCommand()
 
 /** Seconds the CLI waits for the hook before it gives up on it and lets the turn end: the bound
  *  on what a slow or frozen server can add to any turn end (a normal answer takes well under one). */
@@ -277,6 +250,6 @@ const HOOK_TIMEOUT_SECS = 5
 export function stopUnansweredHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
   if (env.WALNUT_STOP_UNANSWERED === '0') return null
   return {
-    Stop: [{ hooks: [{ type: 'command', command: stopHookCommand(env.WALNUT_TMP_WRITE_NOTE !== '0'), timeout: HOOK_TIMEOUT_SECS }] }],
+    Stop: [{ hooks: [{ type: 'command', command: STOP_UNANSWERED_HOOK_COMMAND, timeout: HOOK_TIMEOUT_SECS }] }],
   }
 }

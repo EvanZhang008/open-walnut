@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { HIDDEN_FROM_CHAT_MARK } from '../lib/hidden-from-chat.js';
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../core/sessions/instruction-hook-parts.js';
 import { WORDS_HOOK_PARTS_MAX } from '../core/sessions/user-words-readback.js';
 import { MORE_HOOK_PARTS_MAX } from '../core/sessions/restatement-parts.js';
@@ -23,7 +22,6 @@ import { isInboxProject, SESSION_EFFORT_IDS, SESSION_ENGINE_IDS, SESSION_MODE_ID
 import { CLAUDE_PLUGIN_ID_MAX_CHARS, CLAUDE_PLUGINS_OFF_MAX_ITEMS } from '../core/sessions/claude-plugins-off.js';
 import { isoDateTime, LIST_MAX } from '../lib/zod-rules.js'
 import { OPEN_ITEMS_ANSWER } from './org-answer-shapes.js'
-import { TASK_DIR_VAR, stopTmpPathNote } from '../lib/tmp-draft-path.js';
 import { OwnRefusalError, badInput } from './own-refusal.js';
 import { frameOutsideData } from '../core/outside-content.js';
 
@@ -650,7 +648,8 @@ defineOp({
       + 'stop = at a turn end, only whether a request to you or an Ask here question is still unanswered, as a Stop hook\'s block answer'),
     asked: z.string().max(4000).optional().describe('Set by the Stop hook: the Ask here thread ids your transcript was asked, comma separated'),
     answered: z.string().max(4000).optional().describe('Set by the Stop hook: the Ask here thread ids your transcript answered inside their tag, comma separated'),
-    tmp_paths: z.string().max(8000).optional().describe('Set by the Stop hook: the temp-dir paths your final text names that exist on your host, | separated'),
+    // Accepted and unread, for the Stop hook of a session started before 2026-12-24: until each of those was respawned (its next compaction does it).
+    tmp_paths: z.string().max(8000).optional().describe('Sent by an older Stop hook; read by nothing'),
     last_lines: z.string().max(8000).optional().describe('Set by the Stop hook: the shape of your final text\'s last lines, with its thread card lines whole'),
     reply_lang: z.string().max(40).optional().describe('Set by the Stop hook: your final text\'s Chinese characters and Latin words, as <han>:<latin>'),
     again: z.boolean().optional().describe('Set by the Stop hook on a stop that follows a hold: only whether the reply is still in another language than the user\'s'),
@@ -680,14 +679,7 @@ defineOp({
       // A stop that follows a hold: only this server's own answer to `again` holds it (an older server
       // that ignores the field runs every check, and one of them could hold the turn without end).
       if (args.again === true && stop?.again !== true) return {};
-      // A draft in a temp dir the turn's text names goes first in the one reason (tmp-draft-path.ts).
-      const own = process.env.WALNUT_TASK_DIR?.trim();
-      const tmpNote = process.env.WALNUT_TMP_WRITE_NOTE === '0' ? null
-        : stopTmpPathNote(args.tmp_paths, { taskDir: own || TASK_DIR_VAR, ...(own && process.env.TMPDIR ? { tmpdir: process.env.TMPDIR } : {}) });
-      const own_ = stop && typeof stop.reason === 'string' ? stop.reason : null;
-      // A note no chat draws stays first, so the line Claude Code writes opens with its mark (lib/hidden-from-chat.ts).
-      const reason = (own_?.startsWith(HIDDEN_FROM_CHAT_MARK) ? [own_, tmpNote] : [tmpNote, own_]).filter(Boolean).join(' ');
-      return reason ? { decision: 'block', reason } : {};
+      return stop && typeof stop.reason === 'string' && stop.reason ? { decision: 'block', reason: stop.reason } : {};
     }
     if (args.hook === 'compact') {
       // A part hook prints only a part the server says it is: an older server answers with the whole readback.

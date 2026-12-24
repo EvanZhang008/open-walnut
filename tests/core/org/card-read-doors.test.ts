@@ -153,7 +153,7 @@ describe('every door that hands him a card reads it', () => {
     const route = session.slice(session.indexOf('private _routeQuestionOrAskUser('), session.indexOf('private _awaitUserDecision('))
     expect(route).toMatch(/if \(!routed\) \{/)
     expect(route).not.toMatch(/unclear/i)
-    // The links hook stays a note: it never refuses (the leader answers a worker's question first).
+    // The links check never refuses (the leader answers a worker's question first).
     expect(src('ops/link-check.ts')).not.toMatch(/permissionDecision/)
   })
 })

@@ -2,8 +2,7 @@
  * Pure leader (src/core/org/pure-leader.ts; 2026-12-10, the user: "turn a button on, pure leader, so it
  * shoudl only orchedtraer, do task delegation, make decision, plan and for detiala or subtask, acreate
  * the subagtne or usubtask"): which tasks the switch holds for, the block their prompt carries, that a
- * running session hears it turned on and gone, the hand-on hint's words, and the reminder hook the
- * spawn adds from the prompt.
+ * running session hears it turned on and gone, and the hand-on hint's words.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
@@ -15,8 +14,6 @@ import { instructionNoticeFor } from '../../../src/core/sessions/instruction-not
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
 import { hintTargetOf } from '../../../src/core/hints/hint-send.js'
 import { effectiveHints, hintApplies } from '../../../src/core/hints/hint-registry.js'
-import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js'
-import { orgWorkReminder } from '../../../src/providers/org-work-guard-hook.js'
 import { PROMPT_BLOCKS, charLength } from '../../../src/core/sessions/prompt-blocks.js'
 
 const LEADER = { id: 'pl-1', title: 'Fleet cost review', project: 'Orchard', pure_leader: true } as const
@@ -166,16 +163,12 @@ describe('the prompt block', () => {
     expect(instructionNoticeFor({ appliedAppendSystemPrompt: on, engine: 'claude-code' } as never, LEADER as never, { ignoreTold: false })).toBeNull()
   })
 
-  it('the spawn reads the role from it: the reminder hook, never an org role', () => {
+  it('the role is read from it, never as an org role', () => {
     setPureLeaderSwitch(true)
     const prompt = defaultInstructions(LEADER as never)
     expect(pureLeaderOfPrompt(prompt)).toBe(true)
     expect(orgRoleOfPrompt(prompt)).toBeUndefined()
     expect(pureLeaderOfPrompt(defaultInstructions({ ...LEADER, pure_leader: undefined } as never))).toBe(false)
-    const hooks = JSON.stringify(sessionSettingsHooks({}, { pureLeader: pureLeaderOfPrompt(prompt), prompt }))
-    expect(hooks).toContain("ROLE='leader'")
-    expect(hooks).toContain(orgWorkReminder('leader').slice(0, 40))
-    expect(JSON.stringify(sessionSettingsHooks({}, { prompt: 'x' }))).not.toContain("ROLE='leader'")
   })
 })
 
@@ -189,9 +182,6 @@ describe('the hand-on hint', () => {
     const handOn = effectiveHints(null).find((h) => h.kind === 'hand-on')!
     expect(hintApplies(handOn, target)).toBe(true)
     expect(handOn.identity({ config: null, record: null, role: 'other', pureLeader: true } as never)).toBe(ORG_HAND_ON_HINT)
-    // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
-    expect(orgWorkReminder('leader')).toContain('task_send to the subtask that owns it (a question about its work too)')
-    expect(orgWorkReminder('leader')).toContain('any code or CR is a new subtask')
     // A saved audience from before the switch (Main's and the leads' only) still reaches it.
     const saved = effectiveHints({ session: { hints: { 'hand-on': { audience: { roles: ['main', 'lead'] } } } } } as never).find((h) => h.kind === 'hand-on')!
     expect(hintApplies(saved, target)).toBe(true)

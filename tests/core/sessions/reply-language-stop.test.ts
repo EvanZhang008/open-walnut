@@ -204,21 +204,4 @@ describe('open_items at the turn end', () => {
     // An older server ignores the field and runs every check: its hold is never printed.
     expect(map({ body: { stop: { reason: 'Walnut: a request waits for your reply.' } }, args: { hook: 'stop', again: true } })).toEqual({})
   })
-
-  it('keeps the hidden note first, before a temp-path note, so the line still opens with the mark', async () => {
-    await import('../../../src/ops/index.js')
-    const map = getOp('open_items')!.mapResult!
-    const saved = process.env.WALNUT_TASK_DIR
-    process.env.WALNUT_TASK_DIR = '/home/u/.local/state/open-walnut/tasks/t1'
-    try {
-      const reason = replyLanguageStopReason('Talk to the user in Chinese.')
-      const held = map({ body: { stop: { reason } }, args: { hook: 'stop', tmp_paths: '/tmp/x/plan.md' } }) as { decision?: string; reason?: string }
-      expect(held.decision).toBe('block')
-      expect(held.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
-      expect(held.reason).toContain('/tmp/x/plan.md')
-      expect(hiddenFromChat(`Stop hook feedback:\n${held.reason}`)).toBe(true)
-    } finally {
-      if (saved === undefined) delete process.env.WALNUT_TASK_DIR; else process.env.WALNUT_TASK_DIR = saved
-    }
-  })
 })

@@ -81,7 +81,7 @@ describe('the scan reads a window at the transcript\'s end', () => {
     // the lists below say only the window was read. The box is longer than run()'s 20 s limit: a
     // busy host (the 32 MiB window read taking over the default box) must not drop the lists, and
     // a whole-file read still shows in the lists (3 named) or in run()'s own limit.
-    const { args, calls } = run(stopHookCommand(true, { secs: 60 }), file)
+    const { args, calls } = run(stopHookCommand({ secs: 60 }), file)
     expect(calls).toBe(1)
     expect(args?.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
     // 7 is open, 6 answered after its ask; 3 was asked 2 GiB ago, past the window, and is knowingly not named.
@@ -96,14 +96,14 @@ describe('the scan reads a window at the transcript\'s end', () => {
     for (let i = 0; i < 200; i++) lines.push(bulk(1000, i))
     lines.push(user(askHintText('6', 'six')), bulk(500, 900), answer('6', 'six'), user(askHintText('8', 'eight')), '')
     fs.writeFileSync(file, lines.join('\n'))
-    const { args } = run(stopHookCommand(true, { bytes: 8192 }), file)
+    const { args } = run(stopHookCommand({ bytes: 8192 }), file)
     expect(sorted(args?.asked)).toEqual(['8'])
     expect(args?.answered).toBe('6')
     // A follow-up in 6 inside the window counts again, as before.
     fs.appendFileSync(file, `${user(askHintText('6', 'six'))}\n`)
-    expect(sorted(run(stopHookCommand(true, { bytes: 8192 }), file).args?.asked)).toEqual(['6', '8'])
+    expect(sorted(run(stopHookCommand({ bytes: 8192 }), file).args?.asked)).toEqual(['6', '8'])
     // The whole file read (a window wider than it) still finds the ask from the start.
-    expect(sorted(run(stopHookCommand(true, { bytes: 10_000_000 }), file).args?.asked)).toEqual(['3', '6', '8'])
+    expect(sorted(run(stopHookCommand({ bytes: 10_000_000 }), file).args?.asked)).toEqual(['3', '6', '8'])
   })
 
   it('a window that starts inside a line drops that line: a tag at its end is never read as a line of its own', () => {
@@ -112,7 +112,7 @@ describe('the scan reads a window at the transcript\'s end', () => {
     const quoted = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: `${'y'.repeat(9000)}` } }] } }).replace(/"}}]}}$/, '')
     const tail = `{"type":"user","message":{"content":"${askHintText('9', 'nine').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"}}`
     fs.writeFileSync(file, `${quoted}${tail}\n${user(askHintText('8', 'eight'))}\n`)
-    const { args } = run(stopHookCommand(true, { bytes: 4096 }), file)
+    const { args } = run(stopHookCommand({ bytes: 4096 }), file)
     expect(sorted(args?.asked)).toEqual(['8'])
   })
 })
@@ -131,7 +131,7 @@ describe('the scan never costs the call', () => {
     expect(ASK_SCAN_SECS * 1000 + 3000).toBeLessThan(5000)
     // A fast scan never waits for the box: with a box longer than run()'s 20 s limit, only a scan
     // that ends and stops the box lets the hook return, and its lists are read.
-    expect(run(stopHookCommand(true, { secs: 60 }), file).args?.asked).toBe('7')
+    expect(run(stopHookCommand({ secs: 60 }), file).args?.asked).toBe('7')
   })
 
   it('a path that is no regular file (a pipe, a folder) is not read, and the call still goes out', () => {
@@ -140,7 +140,7 @@ describe('the scan never costs the call', () => {
     for (const target of made.status === 0 ? [fifo, root] : [root]) {
       // The box is longer than run()'s 20 s limit: a hook that opened the pipe (no writer ever comes)
       // or waited for the box would fail there.
-      const { args } = run(stopHookCommand(true, { secs: 60 }), target)
+      const { args } = run(stopHookCommand({ secs: 60 }), target)
       expect(args).toMatchObject({ hook: 'stop', last_lines: `x\n${cardTagLine(FENCE)}` })
       expect(args?.asked).toBeUndefined()
     }

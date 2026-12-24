@@ -180,7 +180,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('every hook its Claude Code process starts with', () => {
-    const hooks = sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK })
+    const hooks = sessionSettingsHooks({}, { ...(role === 'leader' ? {} : { orgRole: role }), prompt: OWN_READBACK_MARK })
     const words = hookWords(hooks)
     // The extraction reads a hook's own words: the temp-dir guard's.
     expect(words).toContain('Temp directories are emptied')
@@ -196,7 +196,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('asks the task that owns the work before it sends a subagent to look', () => {
-    const hooks = hookWords(sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK }))
+    const hooks = hookWords(sessionSettingsHooks({}, { ...(role === 'leader' ? {} : { orgRole: role }), prompt: OWN_READBACK_MARK }))
     const texts = [defaultInstructions(TASK[role] as never), ...hintTexts(role).map(([, t]) => t), hooks, LEAD_AFTER_COMPACTION, GUIDANCE_FOR_LEADS]
     expect(texts.flatMap(skipsOwner)).toEqual(NONE)
   })
@@ -353,7 +353,7 @@ describe('the texts that differ by role', () => {
   })
 
   it('every session\'s compaction is asked not to write a broken rule down as a practice', () => {
-    for (const opts of [{}, { pureLeader: true }, { orgRole: 'lead' as const }, { subagent: true }]) {
+    for (const opts of [{}, { orgRole: 'lead' as const }, { subagent: true }]) {
       const pre = (sessionSettingsHooks({}, opts) as { PreCompact: Array<{ hooks: Array<{ command: string }> }> }).PreCompact
       expect(pre.flatMap((g) => g.hooks).map((h) => h.command).join('\n')).toContain('never write it as a practice')
     }

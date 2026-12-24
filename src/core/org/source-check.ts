@@ -1,6 +1,6 @@
 /**
  * How a session that leads others (Main, a VP, a Pure leader) gets a fact: the one definition, which every text
- * that tells it to look or check takes (its rule, the hand-on hint, the reminder inside a turn, the head of its
+ * that tells it to look or check takes (its rule, the hand-on hint, the head of its
  * team's guidance, what it reads after a compaction, the readback hook).
  *
  * Why (2026-12-22, the user, to a lead on Pure leader that ran 16 commands of its own in one turn: "where is

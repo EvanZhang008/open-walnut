@@ -30,10 +30,8 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { setSelfApiRoot } from '../../src/lib/self-api-root.js'
 import { GIT_TMP_GUARD_COMMAND } from '../../src/providers/git-tmp-guard-hook.js'
 import { SUBAGENT_WAIT_HOOK_COMMAND } from '../../src/providers/subagent-wait-hook.js'
-import { ASK_LINKS_HOOK_COMMAND } from '../../src/providers/ask-links-hook.js'
 import { REPLY_LANGUAGE_HOOK_COMMAND } from '../../src/providers/reply-language-hook.js'
 import { APPROVALS_GUARD_COMMAND } from '../../src/providers/approvals-guard-hook.js'
-import { TMP_WRITE_NOTE_COMMAND } from '../../src/providers/tmp-write-note-hook.js'
 import { CLONE_IDENTITY_COMMAND, CLONE_IDENTITY_SETTLE_COMMAND } from '../../src/providers/clone-identity-hook.js'
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../src/providers/stop-unanswered-hook.js'
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../src/providers/shell-dollar-guard-hook.js'
@@ -87,13 +85,11 @@ function settingsEnv(args: string[]): Record<string, string> | undefined {
 // (compact-open-items-hook.ts; its own shape is pinned in instruction-hook-parts.test.ts).
 const COMPACT_HOOK = compactOpenItemsHooks({})!
 
-// The /tmp git guard rides the same settings arg (0b1a6017e, git-tmp-guard-hook.ts), then
-// the note after a Write of a draft or plan into /tmp (tmp-write-note-hook.ts), then the clone
-// identity hook before and after every Bash command (clone-identity-hook.ts).
+// The /tmp git guard rides the same settings arg (0b1a6017e, git-tmp-guard-hook.ts), then the
+// clone identity hook before and after every Bash command (clone-identity-hook.ts).
 const GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: GIT_TMP_GUARD_COMMAND, timeout: 10 }] }
 // Then the guard refusing a write to Walnut's approval records (approvals-guard-hook.ts).
 const APPROVALS_GUARD = { matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: APPROVALS_GUARD_COMMAND, timeout: 10 }] }
-const WRITE_NOTE = { matcher: 'Write|Bash', hooks: [{ type: 'command', command: TMP_WRITE_NOTE_COMMAND, timeout: 10 }] }
 const CLONE_IDENTITY = { matcher: 'Bash', hooks: [{ type: 'command', command: CLONE_IDENTITY_COMMAND, timeout: 10 }] }
 const CLONE_SETTLE = { matcher: 'Bash', hooks: [{ type: 'command', command: CLONE_IDENTITY_SETTLE_COMMAND, timeout: 10 }] }
 // Then the guard refusing a walnut call the shell would cut a "$14.99" from (shell-dollar-guard-hook.ts).
@@ -110,8 +106,7 @@ const TYPECHECK_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: T
 const STOP = { Stop: [{ hooks: [{ type: 'command', command: STOP_UNANSWERED_HOOK_COMMAND, timeout: 5 }] }] }
 // And the SubagentStop hook that keeps a background subagent waiting for its own commands (subagent-wait-hook.ts).
 const SUBAGENT_WAIT = { SubagentStop: [{ hooks: [{ type: 'command', command: SUBAGENT_WAIT_HOOK_COMMAND, timeout: 10 }] }] }
-// And the note on a question to the user that names an id with no link (ask-links-hook.ts).
-const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: ASK_LINKS_HOOK_COMMAND, timeout: 5 }] }
+// And the check of the language a question to the user is in (reply-language-hook.ts).
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
 // And the transcript read guard on every tool that can read or copy a file (transcript-read-guard-hook.ts).
 const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
@@ -120,7 +115,7 @@ const EXPORT_GUARD = (userDataExportGuardHooks({}) as { PreToolUse: unknown[] })
 // And what every compaction is asked for (compact-summary-hook.ts).
 const SUMMARY_RULE = compactSummaryHooks({}) as { PreCompact: unknown[] }
 /** The guards of a Bash call ride as the build groups them, in one shell (guard-group.ts, its own test). */
-const TOOL_HOOKS = { PreToolUse: groupBashGuards([GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD] as HookGroup[]), PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
+const TOOL_HOOKS = { PreToolUse: groupBashGuards([GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD] as HookGroup[]), PostToolUse: [CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

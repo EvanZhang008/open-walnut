@@ -221,7 +221,6 @@ import { buildSessionSettings, sessionHooksVersion, subagentModelEnv } from './c
 import { CLI_VALUE_RE } from './host-start-core.js'
 import { currentCodexProviderGuard, currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
 import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
-import { pureLeaderOfPrompt } from '../core/org/pure-leader.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
@@ -3888,14 +3887,14 @@ export class ClaudeCodeSession {
       ? { ANTHROPIC_CUSTOM_HEADERS: withRequestTagHeaders(host ? undefined : readUserSettingsEnv().ANTHROPIC_CUSTOM_HEADERS, requestTagValue(this.taskId), this.taskId ? this.project : undefined) }
       : {}
     const slimOverrides = slim ? slimChildSettingsArg() : undefined
-    // Main's or a VP's session (read from its own prompt) is reminded of its first rule by hooks too.
-    // Its own readback too (own-readback-hook.ts), when its prompt says so.
+    // Main's or a VP's session (read from its own prompt) gets its own readback (own-readback-hook.ts),
+    // when its prompt says so.
     const hookPrompt = slim ? '' : [profile?.systemPrompt ?? '', ...appendParts].join('\n\n')
     const sessionSettings = buildSessionSettings({
       env: process.env, slim, overrides: slimOverrides ? JSON.parse(slimOverrides) as Record<string, unknown> : undefined,
       sessionEnv: { ...slimEnv, ...walnutEnv, ...tagEnv, ...subagentModelEnv(this._subagentModel) },
       // The outward hook (lib/outward-language.ts) watches the steps the user listed as ones others read.
-      hooks: { orgRole: orgRoleOfPrompt(hookPrompt), pureLeader: pureLeaderOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage(), codexProvider: currentCodexProviderGuard() },
+      hooks: { orgRole: orgRoleOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage(), codexProvider: currentCodexProviderGuard() },
     })
     // A slim lane gets no hooks and is never respawned for them (prompt-refresh.ts promptRefreshable).
     this._spawnHooksVersion = slim ? undefined : sessionHooksVersion()

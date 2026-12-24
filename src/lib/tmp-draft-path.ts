@@ -1,15 +1,13 @@
 /**
  * Which path in a temp directory is work a session must not lose (a draft, plan, note or evidence
- * file), and the note that tells the session to move it into its task directory. The TypeScript
- * twin of the Write/Bash hook's awk (src/providers/tmp-write-note-hook.ts): that hook runs as POSIX
- * sh on a host that may have no node, this one runs in a session's own `walnut` CLI or MCP server
- * process, on the session's host. tests/lib/tmp-draft-path.test.ts runs both on one table, so they
- * never judge a path differently.
+ * file), and the note that tells the session to move it into its task directory. It runs in a
+ * session's own `walnut` CLI or MCP server process, on the session's host, or on the server
+ * answering a session.
  *
  * Why (2026-11-04): a task asked the user a question naming the temp folder its draft lived in
- * (a folder named for a risk report), waited 10 hours, and nothing flagged it: only a Write of a
- * draft got a note. Now a Walnut op's arguments (executor.ts) and the text a turn ends with (the
- * Stop hook through open_items) are checked too.
+ * (a folder named for a risk report), waited 10 hours, and nothing flagged it. So a Walnut op's
+ * arguments (executor.ts) are checked. Where a session writes its files, and what its reply names,
+ * is the prompt's own rule (core/work-place.ts).
  *
  * What counts (from the path alone, never the content):
  * - prose formats always: .md .markdown .mdx .rst .org .adoc;
@@ -155,7 +153,7 @@ function joined(paths: string[]): string {
 
 /**
  * The one line a session hears when text it hands on names temp draft paths: `what` names the
- * text ("Your reply", "This Walnut call (task_send)"), `sendTo` where the new path goes.
+ * text ("This Walnut call (task_send)"), `sendTo` where the new path goes.
  */
 export function handedPathNote(what: string, paths: string[], taskDir: string, sendTo: string): string {
   return `Walnut note: ${what} names ${joined(paths)}, in a temp directory. Temp directories are emptied at every reboot `
@@ -166,7 +164,7 @@ export function handedPathNote(what: string, paths: string[], taskDir: string, s
 
 /**
  * Walnut ops whose arguments are not text handed to a reader: a temp path in them is the thing
- * they work on (a command to run, a file to copy or upload), or Walnut's own hook call. Every
+ * they work on (a command to run, a file to copy or upload), or Walnut's own hooks call it. Every
  * other op, a new one included, is checked (tests/lib/tmp-draft-path.test.ts).
  */
 export const TMP_NOTE_EXEMPT_OPS: Readonly<Record<string, string>> = {
@@ -177,7 +175,7 @@ export const TMP_NOTE_EXEMPT_OPS: Readonly<Record<string, string>> = {
   host_mcp_call: 'calls an MCP tool on a host',
   mcp_call: 'calls an MCP tool',
   browser: 'drives a browser; a temp path is a screenshot or a file to upload',
-  open_items: 'Walnut\'s own hooks call it; the Stop hook\'s note on the turn\'s text is built in it',
+  open_items: 'Walnut\'s own hooks call it, and it hands no text to a reader',
 }
 
 /** Every string inside an op's arguments, joined (keys left out). */
@@ -203,16 +201,4 @@ export function opTmpPathNote(op: string, args: unknown, o: { taskDir: string; t
   const env = { tmpdir: o.tmpdir, taskDir: o.taskDir.startsWith('$') ? undefined : o.taskDir }
   const paths = findTempDraftPaths(text, env, o.checkDisk ? (o.exists ?? fs.existsSync) : () => true)
   return paths.length ? handedPathNote(`This Walnut call (${op})`, paths, o.taskDir, 'send the new path where this call sent it') : null
-}
-
-/**
- * The Stop hook's note: the temp paths its sh read from the turn's final text and found on the
- * session's host (`tmp_paths`, `|` separated), judged by their words here. Null when none is a
- * draft. `taskDir`: the session's, or TASK_DIR_VAR when this process does not know it.
- */
-export function stopTmpPathNote(tmpPaths: unknown, o: { taskDir: string; tmpdir?: string }): string | null {
-  if (typeof tmpPaths !== 'string' || !tmpPaths) return null
-  const env = { tmpdir: o.tmpdir, taskDir: o.taskDir.startsWith('$') ? undefined : o.taskDir }
-  const paths = findTempDraftPaths(tmpPaths.split('|').join(' '), env, () => true)
-  return paths.length ? handedPathNote('Your reply', paths, o.taskDir, 'tell the reader the new path in one line') : null
 }

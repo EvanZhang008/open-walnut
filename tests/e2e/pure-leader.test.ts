@@ -6,7 +6,7 @@
  *   1. off by default, and with the experiment off the field changes nothing;
  *   2. the switch (PATCH /api/tasks/:id pure_leader) stores it, null clears it, a bad value is refused;
  *   3. on under the experiment: the prompt carries the block, a running session spawned before hears
- *      it, the hand-on hint rides a message, and the spawn's hooks hold the leader's reminder;
+ *      it, and the hand-on hint rides a message;
  *   4. off again: the block leaves the prompt and a session spawned on hears it is gone;
  *   5. Auto: on with 3 open subtasks, off below and when Off; a task is made with its setting;
  *   6. Main or a VP with the field set reads no block (they always lead).
@@ -35,7 +35,6 @@ import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { instructionNoticeFor } from '../../src/core/sessions/instruction-notice.js'
 import { pureLeaderOfPrompt } from '../../src/core/org/pure-leader.js'
 import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
-import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
 const SID = '77777777-6666-4777-8888-999999999a01'
 const HEAD = "Pure leader, the user's setting for your task ("
@@ -99,7 +98,7 @@ describe('Pure leader on a task', () => {
     spawnedOff = defaultInstructions(leader)
   })
 
-  it('on: the prompt has the block, a running session hears it, the hint rides, the hooks remind', async () => {
+  it('on: the prompt has the block, a running session hears it, the hint rides', async () => {
     await setExperiment(true)
     const leader = await getTask(leaderId)
     spawnedOn = defaultInstructions(leader)
@@ -109,7 +108,6 @@ describe('Pure leader on a task', () => {
     expect(told).toContain(HEAD)
     expect(await hintsOn('why does it need so much?')).toContain('you lead. To know or check something')
     expect(pureLeaderOfPrompt(spawnedOn)).toBe(true)
-    expect(JSON.stringify(sessionSettingsHooks({}, { pureLeader: pureLeaderOfPrompt(spawnedOn), prompt: spawnedOn }))).toContain("ROLE='leader'")
   })
 
   it('a host that runs the session asks for its prompt: a worker\'s prompt on a Pure leader comes back as the leader\'s', async () => {
@@ -128,7 +126,8 @@ describe('Pure leader on a task', () => {
     }
     const behind = await ask(spawnedOff, { decided: true })
     expect(behind.otherRole).toBe(true)
-    expect(behind.debtBytes).toBeGreaterThan(4096)
+    // The role changed, so the respawn pays whatever its size (prompt-refresh-respawn.ts verdict).
+    expect(behind.debtBytes).toBeGreaterThan(0)
     expect(behind.fresh).toContain(HEAD)
     expect(behind.fresh).not.toContain('do the work with your own tools')
     const now = await ask(behind.fresh!, { decided: true })
