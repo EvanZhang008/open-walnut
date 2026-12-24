@@ -1,6 +1,6 @@
 /** Host placement reads the same durable facts as Fleet, without requiring a page visit or a network read. */
 import { getConfig, isFallbackConfig } from '../config-manager.js';
-import { declaredTags, hostCapabilities, type HostCapabilities } from './capabilities.js';
+import { ALWAYS_ON_TAG, declaredTags, hostCapabilities, type HostCapabilities } from './capabilities.js';
 import { fleetCacheEntry, loadFleetCache } from './fleet-cache.js';
 import { readHostProfile } from './host-profile.js';
 
@@ -22,4 +22,9 @@ export async function readHostCapabilities(host: string): Promise<HostCapabiliti
     week: week ?? null,
     declared: declaredTags(local ? config.local_capabilities : def?.capabilities, profile),
   });
+}
+
+/** The host carries the always-on tag, as far as is known now: one not known does not (background work goes to no laptop). */
+export async function hostStaysOn(host: string): Promise<boolean> {
+  return (await readHostCapabilities(host))?.tags.includes(ALWAYS_ON_TAG) === true;
 }

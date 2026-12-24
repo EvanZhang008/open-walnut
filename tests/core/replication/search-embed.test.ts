@@ -129,7 +129,8 @@ function leader(targets: ReplicaTarget[], over: Partial<SearchEmbedLeaderDeps> &
     statuses: () => targets.map((t) => ({ id: t.id, state: 'ready', cpus: 4, totalMb: 16_000, ...statusOf?.(t) })),
     off: async () => false,
     filterFor: (t) => searchCopyFilterFor({ privacy: async () => privacy, notePrefix: 'note:~/notes/', keep: async () => ({ notes: true, memory: true, skills: true, notesExclude: ['diary'] }) }, t),
-    storedPassages: (_limit, allow) => [KNOWN].filter(allow),
+    storedPassages: async (_limit, allow) => [KNOWN].filter(allow),
+    takesBackground: async () => true,
     home: HOME, now: () => clock, sleep: async (ms) => { clock += ms },
     ...rest,
   })
@@ -188,7 +189,7 @@ describe('the leader', () => {
     clock += 30_000
     up = true
     expect(await l.query('q', SPACE)).toMatchObject({ by: 'companion' })
-    expect(l.passagesReady()).toBe(true)
+    await expect.poll(() => l.passagesReady()).toBe(true)
   })
 
   it('takes a follower slower than the caller\'s wait for no answer to that caller only', async () => {
@@ -245,14 +246,42 @@ describe('the leader', () => {
 
   it('embeds nothing on a follower it can compare with nothing, and looks again', async () => {
     let known: typeof KNOWN[] = []
-    const l = leader([target('companion', async (body) => right(body))], { storedPassages: () => known })
+    const l = leader([target('companion', async (body) => right(body))], { storedPassages: async () => known })
     expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toBeNull()
     expect(sent).toEqual([])
     expect(l.passagesReady()).toBe(false)
     expect(l.queryReady(Infinity)).toBe(true)
+    // Nothing again: the next look is later, at most 10 minutes away.
+    const waits: number[] = []
+    for (let i = 0; i < 6; i++) {
+      const since = clock
+      while (!l.passagesReady()) clock += 10_000
+      waits.push((clock - since) / 60_000)
+      await l.passages(['x'], doc(PUBLIC), SPACE)
+    }
+    expect(waits).toEqual([1, 2, 4, 8, 10, 10])
     known = [KNOWN]
-    clock += 60_000
+    clock += 10 * 60_000
     expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'companion' })
+  })
+
+  it('gives passages to no host without the always-on tag, however fast, and asks again before each batch', async () => {
+    const tags = new Map<string, boolean | Error>([['host:laptop', false], ['host:kept-on', true], ['host:silent', new Error('its card could not be read')]])
+    const l = leader([target('host:laptop'), target('host:silent'), target('host:kept-on')], {
+      statusOf: (t) => ({ cpus: t.id === 'host:kept-on' ? 2 : 48 }),
+      takesBackground: async (t) => { const v = tags.get(t.id)!; if (v instanceof Error) throw v; return v },
+    })
+    const all: string[] = []
+    const seen = () => { all.push(...sent.map((s) => s.to)); sent = [] }
+    // Not read yet is a no; the first look reads it.
+    expect(l.passagesReady()).toBe(false)
+    await expect.poll(() => l.passagesReady()).toBe(true)
+    for (let i = 0; i < 3; i++) { expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'host:kept-on' }); seen() }
+    tags.set('host:kept-on', false)
+    expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toBeNull()
+    expect(l.passagesReady()).toBe(false)
+    seen()
+    expect(new Set(all)).toEqual(new Set(['host:kept-on']))
   })
 
   it('compares a follower again after a day, and when it is another machine', async () => {

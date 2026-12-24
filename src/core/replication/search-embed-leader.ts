@@ -5,6 +5,8 @@
  * its last copy round said (search-replica.ts): same model, enough memory, the setting not off.
  *
  *  - A query goes to the companion alone, never to a host's server.
+ *  - Passages are background work: they go to the companion, or to a host with the always-on tag
+ *    (hosts/capabilities.ts), never to a machine someone carries about. A tag not known is a no.
  *  - A doc's passages go to a follower whose copy may hold that doc (search-copy-filter.ts, the copy
  *    rounds' own answer, asked again for every batch). `passages` takes the doc, not a verdict, so no
  *    caller can skip it. The fastest box first (`ready`), one batch at a time, and the rest it asks for kept.
@@ -46,8 +48,11 @@ const TIMES_KEPT = 3
 const PROOF_TEXTS = 4
 export const PROOF_MIN_COSINE = 0.999
 const DIFFERENT_REST_MS = 24 * 60 * 60_000
-/** Nothing to compare with yet (a new index): nothing is embedded there, looked again after this. */
+/** Nothing to compare with yet (a new index): nothing is embedded there, looked again after this, doubling to the next. */
 const UNPROVEN_REST_MS = 60_000
+const UNPROVEN_REST_MAX_MS = 10 * 60_000
+/** Whether a follower may take background work is read again after this for `passagesReady`; before every batch anyway. */
+const BACKGROUND_KNOWN_MS = 60_000
 const PROVEN_FOR_MS = 24 * 60 * 60_000
 /** A follower's measured speed counts this long; then it is measured again. */
 const MEASURED_FOR_MS = 30 * 60_000
@@ -64,7 +69,9 @@ export interface SearchEmbedLeaderDeps {
   off: () => Promise<boolean>
   filterFor: (target: ReplicaTarget) => Promise<SearchCopyFilter>
   /** Passages this index has vectors for (SearchIndex.storedPassages). */
-  storedPassages: (limit: number, allow: (doc: { kind: string; ref: string }) => boolean) => StoredPassage[]
+  storedPassages: (limit: number, allow: (doc: { kind: string; ref: string }) => boolean) => Promise<StoredPassage[]>
+  /** The follower may be given background work: the companion, or a host that stays on. Not known: false. */
+  takesBackground: (target: ReplicaTarget) => Promise<boolean>
   home: string
   now?: () => number
   sleep?: (ms: number) => Promise<void>
@@ -81,6 +88,11 @@ interface Follower {
   /** Its vectors were compared with this index's: good until then, for the model and the machine it was then. */
   provenUntil: number
   provenAs: string
+  /** Looks in a row that found nothing to compare it with. */
+  unproven: number
+  /** It may be given background work, as last read. */
+  background: boolean
+  backgroundAt: number
   /** The rest it asked for after its last batch ends then. */
   paceUntil: number
   /** How long a passage took there, its rest included (a moving mean); 0: not measured, or not lately. */
@@ -101,8 +113,25 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
 
   const stateOf = (id: string): Follower => {
     let f = followers.get(id)
-    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, provenAs: '', paceUntil: 0, passageMs: 0, measuredAt: 0 })
+    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, provenAs: '', unproven: 0, background: false, backgroundAt: -Infinity, paceUntil: 0, passageMs: 0, measuredAt: 0 })
     return f
+  }
+
+  /** Read before every batch: a host can lose its tag at any time. */
+  async function takesBackground(target: ReplicaTarget): Promise<boolean> {
+    const f = stateOf(target.id)
+    f.backgroundAt = now()
+    f.background = await deps.takesBackground(target).catch(() => false)
+    return f.background
+  }
+
+  /** The followers for passages, from what is known without I/O; one not read lately is read for the next look. */
+  function readyForPassages(): ReplicaTarget[] {
+    return ready('passage').filter((t) => {
+      const f = stateOf(t.id)
+      if (now() - f.backgroundAt >= BACKGROUND_KNOWN_MS) void takesBackground(t)
+      return f.background
+    })
   }
 
   /** The followers whose copy is on and who do not rest from `role`: one whose speed is not known yet
@@ -187,7 +216,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     const box = deps.statuses().find((s) => s.id === target.id)
     const as = JSON.stringify([space, box?.cpus, box?.totalMb])
     if (now() < f.provenUntil && f.provenAs === as) return 'yes'
-    let known = deps.storedPassages(PROOF_TEXTS, await readerOf(target))
+    let known = await deps.storedPassages(PROOF_TEXTS, await readerOf(target))
     let compared = 0
     let least = 1
     while (known.length > 0) {
@@ -202,7 +231,11 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       known = known.slice(r.vectors.length)
     }
     // Not a fault of the follower's, so no log line.
-    if (compared === 0) { f.restUntil.passage = now() + UNPROVEN_REST_MS; return 'no' }
+    if (compared === 0) {
+      f.restUntil.passage = now() + Math.min(UNPROVEN_REST_MAX_MS, UNPROVEN_REST_MS * 2 ** f.unproven++)
+      return 'no'
+    }
+    f.unproven = 0
     const same = least >= PROOF_MIN_COSINE
     log.memory[same ? 'info' : 'warn'](same
       ? 'search embed: a follower makes the same vectors as this index has'
@@ -231,6 +264,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     let kept = false
     let busy = false
     for (const target of ready('passage')) {
+      if (!await takesBackground(target)) continue
       if (!(await readerOf(target))(doc)) { kept = true; continue }
       const f = stateOf(target.id)
       // One that has no room now leaves the doc to the next one.
@@ -288,7 +322,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
         queries--
       }
     },
-    passagesReady: () => ready('passage').length > 0,
+    passagesReady: () => readyForPassages().length > 0,
     async passages(texts, doc, space) {
       if (batchRunning) return 'busy'
       batchRunning = true

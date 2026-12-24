@@ -524,8 +524,8 @@ export interface SearchIndex {
   /** What was embedded since the open, by who did it; null without an embedder. */
   embedCounts(): EmbedCounts | null;
   /** Up to `limit` stored passages with their vectors, newest docs first, of docs `allow` takes: to
-   *  compare another machine's vectors with (a few row reads). */
-  storedPassages(limit: number, allow: (doc: { kind: string; ref: string }) => boolean): StoredPassage[];
+   *  compare another machine's vectors with (a few row reads, the loop's turn between them). */
+  storedPassages(limit: number, allow: (doc: { kind: string; ref: string }) => boolean): Promise<StoredPassage[]>;
   /** Index-to-index copy (replica.ts): the source's states and exports, the
    *  copy's import and stamps. Writes go through the same change listener. */
   readonly replica: {
@@ -1622,7 +1622,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     },
     elsewhere: () => (embedder && !closed ? embedder.elsewhere() : { query: false, passages: false }),
     embedCounts: () => embedder?.embedCounts() ?? null,
-    storedPassages: (limit, allow) => (closed || !model ? [] : sampleStoredPassages(db, passagesOf, model.dims, limit, allow)),
+    storedPassages: async (limit, allow) => (closed || !model ? [] : sampleStoredPassages(db, passagesOf, model.dims, limit, allow, { closed: () => closed })),
     embedShortTexts: {
       running: () => (embedder && !closed && !embedderStopped ? embedder.running() : { query: false, passage: false }),
       // The check and the submit run in one tick (the embed calls submit before their first

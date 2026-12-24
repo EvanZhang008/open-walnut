@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createSearchIndex, type EmbedElsewhere, type PassageSource, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { borrowedEmbedder } from '../../src/lib/hybrid-search/borrowed-embedder.js';
+import { sampleStoredPassages } from '../../src/lib/hybrid-search/stored-passages.js';
 import type { Embedder } from '../../src/lib/hybrid-search/embedder.js';
 import { drainBackfill, makeTempDir, paragraphs, TEXT_KINDS } from './text-embed-index.js';
 
@@ -243,22 +244,37 @@ describe('an index that borrows this model', () => {
 });
 
 describe('stored passages to compare with', () => {
+  it('gives the event loop its turn during a long scan, and ends with the index', async () => {
+    const index = make(fake());
+    for (let i = 0; i < 20; i++) index.upsert({ kind: 'note', ref: `n${i}`, title: `Note ${i}`, updatedAt: i + 1 });
+    await drainBackfill(index);
+    let clock = 0;
+    let turns = 0;
+    let closed = false;
+    const scan = () => sampleStoredPassages(index.db, (d) => [d.title], 4, 4, () => false, {
+      now: () => (clock += 1), turn: async () => { turns++; if (turns === 3) closed = true; }, closed: () => closed,
+    });
+    await scan();
+    // Ended at its third turn, not at the 20th doc.
+    expect(turns).toBe(3);
+  });
+
   it('finds them behind newer docs that have no vectors, and takes a long doc only when there is no short one', async () => {
     const index = make(fake());
     index.upsert({ kind: 'note', ref: 'long', title: 'Long', note: paragraphs('long', 12), updatedAt: 3_000 });
     await drainBackfill(index);
-    expect(index.storedPassages(4, () => true).map((p) => p.ref)).toEqual(['long']);
+    expect((await index.storedPassages(4, () => true)).map((p) => p.ref)).toEqual(['long']);
     seed(index);
     await drainBackfill(index);
     index.upsert({ kind: 'note', ref: 'new', title: 'No vector yet', updatedAt: 4_000 });
-    expect(index.storedPassages(4, () => true).map((p) => p.ref).sort()).toEqual(['bill', 'cat']);
+    expect((await index.storedPassages(4, () => true)).map((p) => p.ref).sort()).toEqual(['bill', 'cat']);
   });
 
   it('gives texts with the vectors stored for exactly them, only of docs the caller allows', async () => {
     const index = make(fake());
     seed(index);
     await drainBackfill(index);
-    const got = index.storedPassages(4, (d) => d.ref === 'cat');
+    const got = await index.storedPassages(4, (d) => d.ref === 'cat');
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: 'note', ref: 'cat' });
     expect([...got[0]!.vec]).toEqual([...vecOf(got[0]!.text)]);

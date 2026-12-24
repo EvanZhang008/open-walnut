@@ -14,19 +14,30 @@ export interface StoredPassage {
 }
 
 /** Docs looked at, from the newest that has vectors (after a long time without a model the newest docs
- *  have none): two key seeks each, about 60 us a doc on a loaded machine. */
+ *  have none), two key seeks each. */
 const DOCS_SCANNED = 150;
 /** A doc's whole text is read and split on the host's thread: short ones, or with none of those the
  *  shortest long one, so an index of long docs alone is compared too. */
 const SHORT_PASSAGES = 4;
+/** The scan gives the event loop its turn after this long (9 to 27 ms in one go on a loaded machine). */
+const SLICE_MS = 5;
 
-export function sampleStoredPassages(
+export async function sampleStoredPassages(
   db: SearchDb,
   passagesOf: (doc: { kind: string; title: string; summary: string; note: string }) => string[],
   dims: number,
   limit: number,
   allow: (doc: { kind: string; ref: string }) => boolean,
-): StoredPassage[] {
+  opts: { closed?: () => boolean; now?: () => number; turn?: () => Promise<void> } = {},
+): Promise<StoredPassage[]> {
+  const now = opts.now ?? (() => performance.now());
+  const turn = opts.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  let since = now();
+  /** False: the index was closed meanwhile. */
+  const goOn = async (): Promise<boolean> => {
+    if (now() - since >= SLICE_MS) { await turn(); since = now(); }
+    return opts.closed?.() !== true;
+  };
   const before = db.prepare('SELECT doc_id, seq FROM doc_vec WHERE doc_id < ? ORDER BY doc_id DESC, seq DESC LIMIT 1');
   const head = db.prepare('SELECT kind, ref FROM doc WHERE id = ?');
   const digest = db.prepare('SELECT vec, pkey FROM doc_vec WHERE doc_id = ? AND seq = 0');
@@ -44,6 +55,7 @@ export function sampleStoredPassages(
   const long: Array<{ id: number; seq: number; doc: { kind: string; ref: string } }> = [];
   let last = Number.MAX_SAFE_INTEGER;
   for (let n = 0; n < DOCS_SCANNED && out.length < limit; n++) {
+    if (!await goOn()) return [];
     // A doc's last passage says how long it is.
     const at = before.get(last) as { doc_id: number; seq: number } | undefined;
     if (!at) break;
@@ -51,11 +63,13 @@ export function sampleStoredPassages(
     const doc = head.get(at.doc_id) as { kind: string; ref: string } | undefined;
     if (!doc || !allow({ kind: doc.kind, ref: doc.ref })) continue;
     if (at.seq >= SHORT_PASSAGES) { long.push({ id: at.doc_id, seq: at.seq, doc }); continue; }
+    if (!await goOn()) return [];
     const got = sampleOf(at.doc_id, doc);
     if (got) out.push(got);
   }
   if (out.length > 0 || limit < 1) return out;
   for (const l of long.sort((a, b) => a.seq - b.seq).slice(0, 3)) {
+    if (!await goOn()) return [];
     const got = sampleOf(l.id, l.doc);
     if (got) return [got];
   }

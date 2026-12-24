@@ -559,7 +559,9 @@ export function startSearchReplicaSync(given?: SearchReplicaDeps): { stop: () =>
       statuses: followerSearchStatuses,
       off: async () => (await d.mode()) === 'off',
       filterFor: (target) => searchCopyFilterFor(d, target),
-      storedPassages: (limit, allow) => d.index()?.storedPassages(limit, allow) ?? [],
+      storedPassages: async (limit, allow) => (await d.index()?.storedPassages(limit, allow)) ?? [],
+      takesBackground: async (target) => target.kind === 'companion'
+        || (await import('../hosts/capability-reader.js')).hostStaysOn(target.id.replace(/^host:/, '')),
       home: d.home,
     })))
   }

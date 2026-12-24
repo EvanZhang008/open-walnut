@@ -478,8 +478,9 @@ leader answers).
 - **It embeds for the leader** (step `embed`, `search-embed-wire.ts`; `search-embed-leader.ts`
   asks, `search-embed-follower.ts` answers). While the leader's query model is cold or given back
   for memory pressure, a query gets its vector from the companion, never from a host; passages go
-  to the fastest follower whose copy may hold that doc (`search-copy-filter.ts`, the rounds' own
-  rule), one batch at a time, while the leader sheds memory too. The follower's own user goes
+  to the companion or a host with the `always-on` tag, never to a laptop: the fastest of them whose
+  copy may hold that doc (`search-copy-filter.ts`, the rounds' own rule), one batch at a time, while
+  the leader sheds memory too. The follower's own user goes
   first, a small box asks for a rest as long as each batch, and a follower's vectors are compared
   with a few the index already has (cosine 0.999) before its first ones are stored, and again each
   day; an index with none yet makes its first ones itself. An older
