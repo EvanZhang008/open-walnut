@@ -24,6 +24,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
+import { nodeSays } from './thread-reply-card-helpers'
 import { GLIDE_MAX_PX } from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -54,6 +55,8 @@ test.afterAll(async ({ request }) => {
   await release?.(request)
 })
 
+/** What he asked, in none of the answer's words: a summary that says his message back to him is refused (thread-summary-content.ts summaryRepeatsHim). */
+const ASKED = 'Tell me where each vegetable should stand this summer, how often the watering can comes out, what covers the soil against drying, and how the heap in the corner is kept going. Say it so I can follow it on Saturday with the gloves already on, and leave nothing for me to look up.'
 const PARA = 'The raised bed by the north fence gets the morning sun only, so the lettuce and the spinach stay there through the summer while the tomatoes move to the south wall. Water at dawn, mulch with straw after the first warm week, and turn the compost every second weekend.'
 
 /** A task with Threads on and `n` answered threads, each reply long; the first one filed is the one asked for (drawn last). */
@@ -70,9 +73,9 @@ async function tallNode(request: APIRequestContext, n: number, tag: string): Pro
   let target = ''
   const others: string[] = []
   for (let i = 0; i < n; i++) {
-    const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text: `Bed ${i}: ${PARA}` })
+    const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text: `Bed ${i}: ${ASKED}` })
     const reply = Array.from({ length: 18 }, (_, k) => `${k + 1}. ${PARA}`).join('\n\n') + (i === 0 ? ` ${WORD}` : '')
-    await call(request, 'patch', `/api/v1/tasks/${task.id}/threads/${thread.id}`, { title: `Garden bed ${i}`, reply, state: 'answered' })
+    await nodeSays(request, task.id, thread.id, { title: `Garden bed ${i}`, reply, state: 'answered' })
     if (i === 0) target = thread.id
     else others.push(thread.id)
   }

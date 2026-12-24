@@ -12,11 +12,10 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { nodeSays, startNode } from './thread-reply-card-helpers'
 
-const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FROM = `Moved from ${STAMP}`
 const TO = `Moved to ${STAMP}`
@@ -75,15 +74,13 @@ test.beforeAll(async ({ request }) => {
   ids.fromLead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: FROM })).task.id
   ids.toLead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: TO })).task.id
   made.push(ids.fromLead, ids.toLead)
-  // The VP he follows the thread up with has a session (the Follow up is a message into its chat).
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.toLead })
-  await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.toLead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
+  // Both VPs have a session: the first answers from its own, and his Follow up is a message into the other's chat.
+  await startNode(request, ids.fromLead)
+  await startNode(request, ids.toLead)
   // His request on the first VP's Threads, handed to the research task and answered there.
   const filed = await post<{ thread: { id: string; messages: Array<{ id: string }> } }>(request, `/api/v1/tasks/${ids.fromLead}/threads`, { text: `What can our org learn from this open-source bot? ${STAMP}` })
   ids.thread = filed.thread.id
-  const res = await request.patch(`/api/v1/tasks/${ids.fromLead}/threads/${ids.thread}`, { data: { title: `Bot lessons ${STAMP}`, reply: 'A research task is on it; the report comes here.', state: 'answered', tasks: [ids.work] } })
-  expect(res.ok(), await res.text()).toBe(true)
+  await nodeSays(request, ids.fromLead, ids.thread, { title: `Bot lessons ${STAMP}`, reply: 'A research task is on it; the report comes here.', state: 'answered', tasks: [ids.work] })
 })
 
 test.afterAll(async ({ request }) => {

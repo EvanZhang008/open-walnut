@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
 import { withCssColor } from './css-color'
 
 /** When the fixture's seen-mark store began: before every row a spec backdates (src/core/org/card-seen-store.ts `since`). */
@@ -31,13 +32,40 @@ export async function send<R>(request: APIRequestContext, method: 'post' | 'patc
   return (await res.json()) as R
 }
 
-/** The node's own words on its thread, from its session: a PATCH that names no session is his own words, which are never his to read. */
-export async function nodeSays(request: APIRequestContext, node: string, thread: string, patch: { reply: string; state: string }): Promise<void> {
+/** The session of `node`, once it has one: a task, a lead made by org_contact included, has none until it is given one (startNode). */
+export async function sessionOf(request: APIRequestContext, node: string, timeout = 60_000): Promise<string> {
   let sid = ''
-  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${node}`)).json()).task?.session_id ?? ''), { timeout: 60_000 }).not.toBe('')
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${node}`)).json()).task?.session_id ?? ''), { timeout, message: `the session of ${node}` }).not.toBe('')
+  return sid
+}
+
+/** A session of its own for a task that has none, its first turn over: what it writes on its threads is its words, never his (nodeSays). */
+export async function startNode(request: APIRequestContext, node: string): Promise<string> {
+  const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: node })
+  const sid = await sessionOf(request, node, 90_000)
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ role?: string }> }).messages?.some((m) => m.role === 'assistant') ?? false, { timeout: 90_000 }).toBe(true)
+  return sid
+}
+
+/**
+ * The node's own words on its thread, from its session. A PATCH that names no session is his own words, which are never
+ * his to read (since 2026-12-24, 1635c3c5bb, thread-view.ts summaryUnread): the card is then in no open list.
+ * Guard: tests/core/browser-node-words-guard.test.ts.
+ */
+export async function nodeSays(request: APIRequestContext, node: string, thread: string, patch: Record<string, unknown>): Promise<void> {
+  const sid = await sessionOf(request, node)
   const url = `/api/v1/tasks/${node}/threads/${thread}`
   const res = await request.patch(url, { data: patch, headers: { 'x-walnut-caller-sid': sid } })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+}
+
+/** A thread the node opens itself, its first words its own: opened with no session they are his, and the same words written again by the session stay his. */
+export async function nodeOpens(request: APIRequestContext, node: string, data: Record<string, unknown>): Promise<string> {
+  const url = `/api/v1/tasks/${node}/threads/open`
+  const res = await request.post(url, { data: { from: 'node', ...data }, headers: { 'x-walnut-caller-sid': await sessionOf(request, node) } })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
 export async function removeTask(request: APIRequestContext, id: string): Promise<void> {

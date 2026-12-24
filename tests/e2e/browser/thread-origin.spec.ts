@@ -26,6 +26,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
+import { nodeSays } from './thread-reply-card-helpers'
 import { choiceOptions } from '../../helpers/choice-card'
 
 interface PlayData {
@@ -155,7 +156,7 @@ test.beforeAll(async ({ request }) => {
   // Its summary ends with a picture's path, as the user's did ("why picture is not render in the thread?").
   picture = `${fixtureRoot}/projects/walnut/greenhouse-${STAMP}.png`
   fs.copyFileSync(`${process.cwd()}/web/public/icon-192.png`, picture)
-  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${ids.ownAsked}`, { title: PLAY.ownAsked ?? `Greenhouse ${STAMP}`, reply: `${PLAY.askedReply ?? 'The vents are fixed.'}\n\nPicture: ${picture}`, state: 'answered' })
+  await nodeSays(request, ids.lead, ids.ownAsked, { title: PLAY.ownAsked ?? `Greenhouse ${STAMP}`, reply: `${PLAY.askedReply ?? 'The vents are fixed.'}\n\nPicture: ${picture}`, state: 'answered' })
   // A thread of the subtask and one of its own subtask, both waiting on him: they pop up to the lead.
   ids.childThread = await needsThread(request, ids.child, ids.childSid, PLAY.child ?? `Lime or sulfur ${STAMP}`)
   ids.grandThread = await needsThread(request, ids.grand, ids.grandSid, PLAY.grand ?? `Which seed vendor ${STAMP}`)

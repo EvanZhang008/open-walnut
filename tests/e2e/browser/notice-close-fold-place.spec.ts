@@ -12,6 +12,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -58,7 +59,7 @@ test('a Threads card folded by its × becomes its one line in the same place, wi
   for (let n = 1; n <= 4; n++) {
     const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `How is bed ${n} doing ${s}?` })
     const reply = Array.from({ length: 6 }, (_, i) => `Bed ${n}, check ${i + 1}: the soil is moist and the netting holds against the birds.`).join('\n')
-    await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { title: `Garden bed ${n} ${s}`, reply, state: 'answered' })
+    await nodeSays(request, taskId, thread.id, { title: `Garden bed ${n} ${s}`, reply, state: 'answered' })
   }
   await isolateUiPrefs(page)
   await seedColumns(page, [sid])

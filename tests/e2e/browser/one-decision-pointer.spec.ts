@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { loadHome } from './draft-helpers';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { discoverBrowserFixture } from './codex-test-audit';
+import { nodeSays } from './thread-reply-card-helpers';
 
 // An Org row draws only its avatar, its name and a dot (2026-11-22); its line is in its hover.
 const hoverHas = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -32,8 +33,7 @@ test('a linked review decision has one task ask and a lead-thread pointer that r
     const thRes = await request.post(`/api/v1/tasks/${lead}/threads/open`, { data: { title: 'Thread read permission review', text: 'The request needs a security review.', from: 'task', state: 'needs', tasks: [owner] } });
     expect(thRes.ok(), await thRes.text()).toBe(true);
     const thread = (await thRes.json()).thread.id as string;
-    const patch = await request.patch(`/api/v1/tasks/${lead}/threads/${thread}`, { data: { ask, reply: `${ask} The review covers both channel kinds.`, tasks: [owner] } });
-    expect(patch.ok(), await patch.text()).toBe(true);
+    await nodeSays(request, lead, thread, { ask, reply: `${ask} The review covers both channel kinds.`, tasks: [owner] });
     const set = await request.put(`/api/v1/tasks/${owner}/report`, { data: { state: 'needs', ask, user_kind: 'outward', user_kind_why: 'The person decides this submission.' } });
     expect(set.ok(), await set.text()).toBe(true);
     await expect.poll(async () => (await (await request.get(`/api/tasks/${owner}`)).json()).task?.user_status?.state).toBe('needs');

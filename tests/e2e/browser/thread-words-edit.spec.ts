@@ -18,7 +18,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
@@ -295,7 +295,7 @@ test('in Pending triage: the agent places the card while he writes, an Escape of
   await expect(field(card, 'title')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-title')).toHaveText('Paint it blue')
   await field(card, 'description').fill('Half a thou')
-  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.fresh}`, { reply: 'Blue paint is on the shelf.', state: 'answered', title: 'Paint it sky blue' })
+  await nodeSays(request, ids.lead, T.fresh, { reply: 'Blue paint is on the shelf.', state: 'answered', title: 'Paint it sky blue' })
   // The title he is not writing is drawn as saved, so the update has reached this card.
   await expect(card.getByTestId('org-thread-title')).toHaveText('Paint it sky blue', { timeout: 15_000 })
   await expect(field(card, 'description')).toBeFocused()

@@ -19,6 +19,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdTaskArrival } from './task-arrival-hold'
+import { nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -43,7 +44,7 @@ test.beforeAll(async ({ request }) => {
   await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text: `How is the plum tree doing ${STAMP}?` })
-  await call(request, 'patch', `/api/v1/tasks/${task.id}/threads/${thread.id}`, { title: `The plum tree ${STAMP}`, reply: 'The plum tree: checked, all fine.', state: 'answered' })
+  await nodeSays(request, task.id, thread.id, { title: `The plum tree ${STAMP}`, reply: 'The plum tree: checked, all fine.', state: 'answered' })
 })
 
 test.afterAll(async ({ request }) => {

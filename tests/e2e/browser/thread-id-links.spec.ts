@@ -30,6 +30,7 @@ import { loadHome } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { popoutFromKebab } from './session-kebab-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { nodeOpens } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -128,8 +129,8 @@ test.beforeAll(async ({ request }) => {
   ].join(' '))
   ids.compostSid = await session(request, ids.compost, `Compost started ${STAMP}.`)
   // A card of the beds task whose reply names the compost thread: a link inside Threads only (test 4).
-  await post(request, `/api/v1/tasks/${ids.beds}/threads/open`, {
-    title: `Compost check ${STAMP}`, text: 'How is the compost doing?', from: 'node', state: 'answered',
+  await nodeOpens(request, ids.beds, {
+    title: `Compost check ${STAMP}`, text: 'How is the compost doing?', state: 'answered',
     reply: `See the compost card, thread ${ids.turning}.`, separate_reason: 'test: a card whose reply names another task\'s thread',
   })
 })

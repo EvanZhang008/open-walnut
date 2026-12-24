@@ -35,6 +35,7 @@ import { cssColorToRgba } from './css-color'
 import { PHONE } from './phone-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { startNode } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 // A made-up word only this run's replies hold.
@@ -67,6 +68,7 @@ test.beforeAll(async ({ request }) => {
   lead = contact.task.id
   if (!made.includes(lead)) made.push(lead)
   await call(request, 'patch', `/api/tasks/${lead}`, { threads_on: true })
+  await startNode(request, lead)
   await answered(request, docs, lead, 'Compost bay', `The compost bay takes the trimmings of ${WORD} once they dry.`)
   await answered(request, docs, lead, 'Water butt', 'The water butt sits under the shed gutter.')
 })

@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type ElementHandle, type Locator,
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -61,6 +61,8 @@ test.beforeAll(async ({ request }) => {
   }
   await seed(walk, [decision(A, 'Pickers on Monday', 'TS_ASK May the pickers start on Monday?', 4), answered(B, 'The north rows', 8), answered(C, 'The cider press', 12)])
   await seed(news, [decision(N, 'Nets over the cherries', 'TS_ASK2 Do the nets go on this week?', 4), answered(N2, 'The south rows', 8)])
+  // The news is written by the node, from its own session (the chat on the page stays the mocked one).
+  await startNode(request, news.task)
 })
 
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
@@ -189,13 +191,6 @@ test('his answer and his Acknowledge grey the card above the chat where it stand
   expect(errors).toEqual([])
 })
 
-/** The node's own write on a thread of `task`, as its session does when it has one. */
-async function nodeWrites(request: APIRequestContext, task: string, thread: string, data: Record<string, unknown>): Promise<void> {
-  const sid = ((await (await request.get(`/api/tasks/${task}`)).json()) as { task?: { session_id?: string } }).task?.session_id
-  const res = await request.patch(`/api/v1/tasks/${task}/threads/${thread}`, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
-  expect(res.ok(), `the node writes on ${thread}: ${await res.text()}`).toBe(true)
-}
-
 test('news the node writes on a card that stands greyed never takes it away: it is drawn in place, till his own arrows', async ({ page, request }) => {
   const t = await topOf(page, news, N)
   await expect(t.pos).toHaveText('1 / 2')
@@ -214,18 +209,18 @@ test('news the node writes on a card that stands greyed never takes it away: it 
     await expect(t.pos, what).toHaveText(bar)
   }
   // Its node takes his answer: nothing new for him, and the card stays greyed.
-  await nodeWrites(request, news.task, N, { state: 'working' })
+  await nodeSays(request, news.task, N, { state: 'working' })
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${news.task}/threads`)).json()) as { threads?: { id: string; state: string }[] }).threads?.find((x) => x.id === N)?.state, { timeout: 30_000 }).toBe('working')
   await inPlace(N, 'the node takes his answer', '1 / 2')
   await expect(t.card(N)).toHaveAttribute('data-ack-stay', '')
   // Its node says how far it is, still at work: news ends the grey, and the thread is no longer one that
   // waits on him. The card stays where it is, drawn live with those words.
-  await nodeWrites(request, news.task, N, { reply: 'TS_PROG The nets are being unrolled.', state: 'working' })
+  await nodeSays(request, news.task, N, { reply: 'TS_PROG The nets are being unrolled.', state: 'working' })
   await expect(t.card(N)).toContainText('TS_PROG', { timeout: 30_000 })
   await inPlace(N, 'progress while its node works', '1 / 2')
   await shot(page, 'top-e-progress')
   // News that needs him: drawn live, in place, his to answer.
-  await nodeWrites(request, news.task, N, { reply: 'TS_NEEDS The third row has a torn net.', state: 'needs', ask: 'TS_ASK3 Buy a new net for the third row?', options: [{ id: 'o-buy', label: 'Buy it' }, { id: 'o-mend', label: 'Mend it' }] })
+  await nodeSays(request, news.task, N, { reply: 'TS_NEEDS The third row has a torn net. A new one costs forty and comes on Friday; mending it takes a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'It spends his own money.', ask: 'TS_ASK3 Buy a new net for the third row?', options: [{ id: 'o-buy', label: 'Buy it' }, { id: 'o-mend', label: 'Mend it' }] })
   await expect(t.card(N)).toContainText('TS_ASK3', { timeout: 30_000 })
   await inPlace(N, 'a reply that needs him', '1 / 2')
   await expect(t.card(N).getByTestId('org-answer-option').filter({ hasText: 'Buy it' })).toBeEnabled()
@@ -237,7 +232,8 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   await t.card(N2).getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
   await expect(t.card(N2)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
   watch = await watchCard(t, N2)
-  await nodeWrites(request, news.task, N2, { reply: 'TS_PROG2 The south rows are being raked again.', state: 'working' })
+  // Named by no session: his Acknowledge closed it, and the server takes nothing more from the node on a thread he closed.
+  await send(request, 'patch', `/api/v1/tasks/${news.task}/threads/${N2}`, { reply: 'TS_PROG2 The south rows are being raked again.', state: 'working' })
   await expect(t.card(N2)).toContainText('TS_PROG2', { timeout: 30_000 })
   await inPlace(N2, 'progress on a card he acknowledged', '2 / 2')
   await t.top.getByTestId('top-thread-prev').click()

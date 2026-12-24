@@ -25,6 +25,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { nodeSays, startNode } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const LED = `Merged rows ${STAMP}`
@@ -144,12 +145,14 @@ test.beforeAll(async ({ request }) => {
       opener: { text: 'The nursery wrote: the apple saplings arrive on Thursday.', at: at(380), from: 'mail', by: `task:${ids.lead}` },
     }],
   }))
+  // The lead's own session, whose words its summaries are; the file above was written first.
+  await startNode(request, ids.lead)
   ids.target = await his(request, `Fix the barn roof before the rain ${STAMP}`, 300)
   ids.merged = await his(request, `The barn roof leaks over the hay too ${STAMP}`, 200)
   ids.acked = await his(request, `Order more hay ${STAMP}`, 150)
   ids.standIn = await his(request, `Plan the garden beds ${STAMP}`, 100)
-  await patch(request, ids.target, { title: `Barn roof ${STAMP}`, reply: 'The roofer comes on Saturday; both leaks are on his list.', state: 'answered' })
-  await patch(request, ids.acked, { reply: 'Ordered 20 bales.', state: 'answered' })
+  await nodeSays(request, ids.lead, ids.target, { title: `Barn roof ${STAMP}`, reply: 'The roofer comes on Saturday; both leaks are on his list.', state: 'answered' })
+  await nodeSays(request, ids.lead, ids.acked, { reply: 'Ordered 20 bales.', state: 'answered' })
   await patch(request, ids.acked, { close: 'acked' })
   // A thread with only the gist of his ask: its card shows Walnut's stand-in summary.
   await patch(request, ids.standIn, { title: `Garden beds ${STAMP}`, ask: 'Where the three new beds go and what is planted in each', state: 'answered' })
@@ -158,7 +161,7 @@ test.beforeAll(async ({ request }) => {
   // A target with a title of about the longest kind, and a remark merged into it.
   ids.longTarget = await his(request, `Fix the north fence ${STAMP}`, 90)
   ids.longMerged = await his(request, `The fence by the orchard road leans as well ${STAMP}`, 80)
-  await patch(request, ids.longTarget, { title: LONG_TITLE, reply: 'The fencer comes next week.', state: 'answered' })
+  await nodeSays(request, ids.lead, ids.longTarget, { title: LONG_TITLE, reply: 'The fencer comes next week.', state: 'answered' })
   await patch(request, ids.longMerged, { merge_into: ids.longTarget, left_open: 'none' })
 })
 

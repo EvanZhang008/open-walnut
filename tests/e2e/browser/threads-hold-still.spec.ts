@@ -17,6 +17,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
+import { nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -43,7 +44,7 @@ async function patch(request: APIRequestContext, url: string, data: unknown): Pr
 async function answeredThread(request: APIRequestContext, n: number): Promise<string> {
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.task}/threads`, { text: `How is bed ${n} of the garden doing ${STAMP}?` })
   const lines = Array.from({ length: 4 }, (_, i) => `Bed ${n}, check ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds.`)
-  await patch(request, `/api/v1/tasks/${ids.task}/threads/${thread.id}`, { title: `Garden bed ${n} ${STAMP}`, reply: lines.join('\n'), state: 'answered' })
+  await nodeSays(request, ids.task, thread.id, { title: `Garden bed ${n} ${STAMP}`, reply: lines.join('\n'), state: 'answered' })
   return thread.id
 }
 
@@ -117,7 +118,7 @@ test('the card he reads stays where it is while cards come, go and change around
   const held = await order(pane)
   const y1 = await topOf(reading)
   const below = held[held.length - 2]!
-  await patch(request, `/api/v1/tasks/${ids.task}/threads/${below}`, { reply: `Bed news ${STAMP}: the tomatoes are ripe.`, state: 'answered' })
+  await nodeSays(request, ids.task, below, { reply: `Bed news ${STAMP}: the tomatoes are ripe.`, state: 'answered' })
   await expect(cardIn(pane, below).getByTestId('org-thread-reply')).toContainText('the tomatoes are ripe', { timeout: 15_000 })
   const another = await answeredThread(request, 14)
   await expect(cardIn(pane, another)).toHaveCount(1, { timeout: 15_000 })

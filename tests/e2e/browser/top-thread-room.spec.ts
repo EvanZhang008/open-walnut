@@ -31,6 +31,7 @@ import { startProofVideo } from './proof-video'
 import { PHONE, setKeyboardInset } from './phone-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { serverFlags } from './server-flags'
+import { nodeSays } from './thread-reply-card-helpers'
 import { fadedOverFirstLine } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -129,7 +130,7 @@ test.beforeAll(async ({ request }) => {
   // Three threads: the first waits on him, a long summary and two choices.
   for (const title of ['Soil test', 'Seed order']) {
     const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.task}/threads`, { text: `${title} ${STAMP}, how does it stand?` })
-    await call(request, 'patch', `/api/v1/tasks/${ids.task}/threads/${thread.id}`, { title: `${title} ${STAMP}`, reply: `${title}: done, the notes are in.`, state: 'answered' })
+    await nodeSays(request, ids.task, thread.id, { title: `${title} ${STAMP}`, reply: `${title}: done, the notes are in.`, state: 'answered' })
   }
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.task}/threads`, { text: `Release the Mac app ${STAMP}? ${ASK}` })
   ids.thread = thread.id

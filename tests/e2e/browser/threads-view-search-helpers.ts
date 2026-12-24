@@ -6,11 +6,11 @@
  * view the specs read.
  */
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pressHeaderTool } from './header-tool-helpers'
 import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { nodeSays, startNode } from './thread-reply-card-helpers'
 
 export const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const FLAGS = { threads_search: true, threads_modes: true }
@@ -28,21 +28,17 @@ export async function call<T>(request: APIRequestContext, method: 'post' | 'patc
 
 /** A task with Threads on and a session whose first turn is done; its id goes into `made`. */
 export async function taskWithThreads(request: APIRequestContext, title: string, made: string[]): Promise<{ id: string; sid: string; title: string }> {
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
   made.push(task.id)
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
-  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Ready.', taskId: task.id })
-  let sid = ''
-  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ role?: string }> }).messages?.some((m) => m.role === 'assistant') ?? false, { timeout: 90_000 }).toBe(true)
+  const sid = await startNode(request, task.id)
   return { id: task.id, sid, title }
 }
 
 /** An answered thread on `node`, kept in `docs` for the stub. */
 export async function answered(request: APIRequestContext, docs: Doc[], node: string, title: string, reply: string): Promise<string> {
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node}/threads`, { text: `What about the ${title.toLowerCase()}?` })
-  await call(request, 'patch', `/api/v1/tasks/${node}/threads/${thread.id}`, { title, reply, state: 'answered' })
+  await nodeSays(request, node, thread.id, { title, reply, state: 'answered' })
   docs.push({ node, threadId: thread.id, title, reply })
   return thread.id
 }

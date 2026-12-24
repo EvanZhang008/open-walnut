@@ -35,6 +35,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PHONE } from './phone-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { startNode } from './thread-reply-card-helpers'
 import { CARDS_PAGE, FLAGS, TEST_PORT, answered, call, removeMade, showThreadsPane, stubThreadLane, taskWithThreads, type Doc } from './threads-view-search-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -68,6 +69,7 @@ test.beforeAll(async ({ request }) => {
   lead = contact.task.id
   if (!made.includes(lead)) made.push(lead)
   await call(request, 'patch', `/api/tasks/${lead}`, { threads_on: true })
+  await startNode(request, lead)
   await plant(request, lead)
 })
 
@@ -116,10 +118,11 @@ async function leadView(page: Page, width: number): Promise<View> {
   if ((await page.getByTestId('org-top-threads').getAttribute('aria-selected')) !== 'true') await page.getByTestId('org-top-threads').click()
   const rail = page.getByTestId('org-rail')
   await expect(rail.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
-  // A lead's cards gain their Acknowledge key and the note that the summary predates his message a
-  // moment after the list draws (78 px a card, read once on a loaded host after the cards had stood
-  // still for three reads): every card holds both before anything is measured.
-  await expect.poll(() => rail.locator('[data-testid="org-thread"]').evaluateAll((cs) => cs.filter((c) => c.querySelector('[data-testid="org-thread-ack"]') && c.querySelector('[data-testid="org-thread-summary-stale"]')).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(PLANTS.length)
+  // A lead's cards gain their Acknowledge key a moment after the list draws (read once on a loaded host
+  // after the cards had stood still for three reads): every card holds it before anything is measured.
+  // Since 2026-12-24 the lead's summaries are its session's own words, newer than his message: none says it is old.
+  await expect.poll(() => rail.locator('[data-testid="org-thread"]').evaluateAll((cs) => cs.filter((c) => c.querySelector('[data-testid="org-thread-ack"]')).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(PLANTS.length)
+  await expect(rail.getByTestId('org-thread-summary-stale')).toHaveCount(0)
   return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body') }
 }
 

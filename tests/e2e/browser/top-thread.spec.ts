@@ -35,6 +35,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { fadedOverFirstLine } from './top-word-fade'
+import { nodeSays } from './thread-reply-card-helpers'
 import { PARENT_LABEL } from '../../../src/core/org/thread-card-words'
 import { choiceOptions } from '../../helpers/choice-card'
 
@@ -102,7 +103,7 @@ async function needsThread(request: APIRequestContext, node: string, sid: string
 /** His request, answered by the node: something to read. */
 async function readThread(request: APIRequestContext, node: string, title: string): Promise<string> {
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${node}/threads`, { text: `${title}, how does it stand?` })
-  await patch(request, `/api/v1/tasks/${node}/threads/${thread.id}`, { title, reply: `${title}: done, the notes are in.`, state: 'answered' })
+  await nodeSays(request, node, thread.id, { title, reply: `${title}: done, the notes are in.`, state: 'answered' })
   return thread.id
 }
 
@@ -430,7 +431,7 @@ test('a branch card above the chat: its "Parent:" title opens the closed Threads
   // A parent in progress (nothing for him, so no card above the chat) and a branch of it waiting on him.
   const parentTitle = `Plan the shed roof ${STAMP}`
   const { thread: parent } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: `${parentTitle}, how does it stand?` })
-  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${parent.id}`, { title: parentTitle, reply: `${parentTitle}: under way.`, state: 'working' })
+  await nodeSays(request, ids.lead, parent.id, { title: parentTitle, reply: `${parentTitle}: under way.`, state: 'working' })
   const branch = await needsThread(request, ids.lead, ids.leadSid, `Roof tiles or sheet ${STAMP}`)
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { branch_of: parent.id })
   await isolateUiPrefs(page)

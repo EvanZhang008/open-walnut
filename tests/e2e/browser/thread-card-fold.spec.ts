@@ -14,6 +14,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { nodeOpens, nodeSays, startNode } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Card fold ${STAMP}`
@@ -58,10 +59,12 @@ let related = ''
 const ids: Record<'needs' | 'done' | 'short', string> = { needs: '', done: '', short: '' }
 
 async function openThread(request: APIRequestContext, title: string, reply: string, state: 'needs' | 'answered', extra: Record<string, unknown> = {}): Promise<string> {
-  const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${lead}/threads/open`, { title, text: title, state, from: 'node', ...WHY, ...(state === 'answered' ? { reply } : {}) })
-  const res = await request.patch(`/api/v1/tasks/${lead}/threads/${opened.thread.id}`, { data: { reply, state, ...WHY, ...extra } })
-  expect(res.ok(), await res.text()).toBe(true)
-  return opened.thread.id
+  // An answered one opens with its summary, the node's own words; an ask gets its summary, its choices and its review in the write after.
+  const id = state === 'answered'
+    ? await nodeOpens(request, lead, { title, text: title, state, ...WHY, reply })
+    : (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${lead}/threads/open`, { title, text: title, state, from: 'node', ...WHY })).thread.id
+  await nodeSays(request, lead, id, { reply, state, ...WHY, ...extra })
+  return id
 }
 
 test.beforeAll(async ({ request }) => {
@@ -73,7 +76,8 @@ test.beforeAll(async ({ request }) => {
   related = made[1]
   lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
-  ids.needs = await openThread(request, `Where new tasks run ${STAMP}`, NEEDS_BODY, 'needs', { options: OPTIONS })
+  await startNode(request, lead)
+  ids.needs = await openThread(request, `Where new tasks run ${STAMP}`, NEEDS_BODY, 'needs', { options: OPTIONS, design_review: 'sol: function 9/10, experience 9/10, interface 9/10; nothing to change' })
   ids.done = await openThread(request, `Done long ${STAMP}`, DONE_BODY, 'answered', { tasks: [related] })
   ids.short = await openThread(request, `Done short ${STAMP}`, 'Shipped; nothing more to do.', 'answered')
 })

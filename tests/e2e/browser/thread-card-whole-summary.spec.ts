@@ -20,6 +20,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { nodeOpens, nodeSays, removeTask, startNode } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Whole summary ${STAMP}`
@@ -65,11 +66,11 @@ async function experimental(request: APIRequestContext, key: string, on: boolean
 }
 
 async function openThread(request: APIRequestContext, taskId: string, row: Row, state: 'needs' | 'answered'): Promise<void> {
-  const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${taskId}/threads/open`, {
-    title: row.title, text: row.title, state, from: 'node', ...WHY, ...(state === 'answered' ? { reply: row.reply } : {}),
-  })
-  const res = await request.patch(`/api/v1/tasks/${taskId}/threads/${opened.thread.id}`, { data: { reply: row.reply, state, ...WHY } })
-  expect(res.ok(), await res.text()).toBe(true)
+  // An answered one opens with its summary, the node's own words; an ask gets its summary in the write after.
+  const id = state === 'answered'
+    ? await nodeOpens(request, taskId, { title: row.title, text: row.title, state, ...WHY, reply: row.reply })
+    : (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${taskId}/threads/open`, { title: row.title, text: row.title, state, from: 'node', ...WHY })).thread.id
+  await nodeSays(request, taskId, id, { reply: row.reply, state, ...WHY })
 }
 
 test.beforeAll(async ({ request }) => {
@@ -81,11 +82,13 @@ test.beforeAll(async ({ request }) => {
   }
   const lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
+  await startNode(request, lead)
   await openThread(request, lead, OWN, 'answered')
   for (const [i, row] of BELOW.entries()) {
     const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Team ${i + 1} ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead })
     made.push(task.id)
     expect((await request.patch(`/api/tasks/${task.id}`, { data: { threads_on: true } })).ok()).toBe(true)
+    await startNode(request, task.id)
     await openThread(request, task.id, row, 'needs')
   }
 })
@@ -93,13 +96,7 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   await restoreOneCard(request, oneCardWas)
   if (popUpWas !== null) await experimental(request, 'threads_pop_up', popUpWas)
-  for (const id of made) {
-    for (let i = 0; i < 10; i++) {
-      const res = await request.delete(`/api/tasks/${id}?force=true`)
-      if (res.ok() || res.status() === 404) break
-      await new Promise((r) => setTimeout(r, 500))
-    }
-  }
+  for (const id of made) await removeTask(request, id)
 })
 
 async function openLead(page: Page): Promise<void> {

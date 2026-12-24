@@ -20,7 +20,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send, shotTo } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, shotTo } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -199,7 +199,7 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   if (countBefore !== null) await expect(forHim).toHaveText(countBefore)
 
   // 3. The latches card comes to need him: it opens by itself (his fold was for Waiting).
-  await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${T.move}`, { state: 'needs', reply: 'Order the latch for the south gate now?', ...WHY })
+  await nodeSays(request, lead, T.move, { state: 'needs', reply: 'Order the latch for the south gate now?', ...WHY })
   await expect(head(cardIn(rail, T.move))).toBeVisible({ timeout: 20_000 })
   await expect(cardIn(rail, T.move)).toHaveAttribute('data-group', 'needs')
 

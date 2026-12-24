@@ -26,6 +26,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { showTasks } from './org-view-helpers'
 import { openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
+import { nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -266,10 +267,7 @@ test('top_thread on: a line about a thread the top lists steps the top to it', a
   await flag(request, true, 'top_thread')
   const folders = (await threads(request)).find((t) => t.messages.some((m) => m.text === FOLDERS))!.id
   // Both of his threads answered: both are his to read, so the top lists both ("1 / 2").
-  for (const id of [folders, ids.opened]) {
-    const res = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${id}`, { data: { reply: `Done, see the notes ${STAMP}.`, state: 'answered' } })
-    expect(res.ok(), await res.text()).toBe(true)
-  }
+  for (const id of [folders, ids.opened]) await nodeSays(request, ids.lead, id, { reply: `Done, see the notes ${STAMP}.`, state: 'answered' })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)

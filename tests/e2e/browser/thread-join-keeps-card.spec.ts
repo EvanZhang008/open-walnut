@@ -13,6 +13,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
+import { nodeSays } from './thread-reply-card-helpers'
 import { HELD_CHAT, holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -69,8 +70,7 @@ test('a chat message on another subject, right after his last one, leaves the ca
   // His question, answered on its card a moment ago (the window starts at his message).
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.task}/threads`, { text: `Can the error chart tell us when it is not normal ${STAMP}?` })
   ids.thread = thread.id
-  const patched = await request.patch(`/api/v1/tasks/${ids.task}/threads/${thread.id}`, { data: { title: `Error chart: is it normal ${STAMP}`, reply: 'Yes: the weekly report compares the chart with its last 3 weeks; this week is inside the normal range.', state: 'answered' } })
-  expect(patched.ok(), await patched.text()).toBe(true)
+  await nodeSays(request, ids.task, thread.id, { title: `Error chart: is it normal ${STAMP}`, reply: 'Yes: the weekly report compares the chart with its last 3 weeks; this week is inside the normal range.', state: 'answered' })
 
   if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   const pane = panel.getByTestId('session-threads-pane')

@@ -28,6 +28,7 @@ import { longTaskBudget, referenceDrawMs } from './cpu-reference'
 import { pinPageFlags } from './page-flags'
 import { TEST_PORT, call, removeMade, taskWithThreads } from './threads-view-search-helpers'
 import { holdServerFlags } from './server-flags'
+import { nodeSays } from './thread-reply-card-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 
 test.use({ viewport: { width: 1600, height: 900 } })
@@ -53,10 +54,10 @@ test.beforeAll(async ({ request }) => {
   for (let i = 0; i < OPEN + CLOSED; i++) {
     // His words, filed as an import files them (no turn of the session), then answered.
     const { thread } = await call<{ thread: { id: string } }>(request, 'post', url, { text: `What should happen with bed ${i} this season, given its light and soil?` })
-    await call(request, 'patch', `${url}/${thread.id}`, { title: `Bed ${i} this season`, reply: answer(i), state: 'answered' })
+    await nodeSays(request, lead.id, thread.id, { title: `Bed ${i} this season`, reply: answer(i), state: 'answered' })
     for (let k = 1; i < OPEN && k < ROUNDS; k++) {
       await call(request, 'post', url, { text: `And for bed ${i}: the compost before or after the lime? (${k})`, thread: thread.id })
-      await call(request, 'patch', `${url}/${thread.id}`, { reply: answer(i * 10 + k), state: 'answered' })
+      await nodeSays(request, lead.id, thread.id, { reply: answer(i * 10 + k), state: 'answered' })
     }
     if (i >= OPEN) await call(request, 'patch', `${url}/${thread.id}`, { close: 'acked' })
   }

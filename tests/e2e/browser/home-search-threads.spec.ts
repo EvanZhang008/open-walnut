@@ -19,6 +19,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs, pinTaskPanelWidth } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SERVER_ON = { threads_search: true }
@@ -65,7 +66,7 @@ async function answeredThread(request: APIRequestContext): Promise<{ taskId: str
   // Its turn done first: a turn ending later writes the task's report over one written before it.
   await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ role?: string }> }).messages?.some((m) => m.role === 'assistant') ?? false, { timeout: 90_000 }).toBe(true)
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text: 'What should we make with the quinces from the old tree?' })
-  await call(request, 'patch', `/api/v1/tasks/${task.id}/threads/${thread.id}`, {
+  await nodeSays(request, task.id, thread.id, {
     title: 'Quince harvest',
     reply: `Slow-cooked ${WORD} keeps for months; the rest can go into a crumble with the late apples.`,
     state: 'answered',

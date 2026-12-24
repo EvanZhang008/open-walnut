@@ -28,6 +28,7 @@ import { expectArrowAboveComposer, expectPaletteStacksAboveTranscript, geometry 
 import { openThreadsSession, expectStackDepth, REWRITTEN_SESSION } from './threads-helpers';
 import { discoverBrowserFixture } from './codex-test-audit';
 import { withCssColor } from './css-color';
+import { nodeSays } from './thread-reply-card-helpers';
 
 /**
  * The experiment chat_glass_edges on for this page only (its GET /api/config answers with the switch
@@ -341,7 +342,7 @@ export async function runFloatingStripGlass(page: Page): Promise<void> {
     await ok(await request.post('/api/sessions/quick-start', { data: { cwd: `${fixtureRoot}/projects/walnut`, message: `Glass ready ${stamp}`, taskId } }));
     await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${taskId}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('');
     const { thread } = await ok(await request.post(`/api/v1/tasks/${taskId}/threads`, { data: { text: `Seed order ${stamp}, how does it stand?` } }));
-    await ok(await request.patch(`/api/v1/tasks/${taskId}/threads/${thread.id}`, { data: { title: `Seed order ${stamp}`, reply: 'Seed order: done, the notes are in.', state: 'answered' } }));
+    await nodeSays(request, taskId, thread.id, { title: `Seed order ${stamp}`, reply: 'Seed order: done, the notes are in.', state: 'answered' });
 
     const messages = denseRows(sid);
     await page.route(`**/api/sessions/${sid}/history**`, (route) => route.fulfill({
