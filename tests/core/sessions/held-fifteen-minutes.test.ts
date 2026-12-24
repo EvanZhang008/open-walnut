@@ -21,6 +21,8 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 });
 
 const needs = new Set<string>();
+/** Handed back to the user while its session still runs: the phase says so, the derived status reads working. */
+const handedBack = new Set<string>();
 const snoozed = new Set<string>();
 const done = new Set<string>();
 vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
@@ -28,7 +30,8 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   return {
     ...actual,
     getTask: async (id: string) => ({
-      id, phase: done.has(id) ? 'COMPLETE' : needs.has(id) ? 'NEED_ACTION' : 'IN_PROGRESS',
+      id, phase: done.has(id) ? 'COMPLETE' : needs.has(id) || handedBack.has(id) ? 'NEED_ACTION' : 'IN_PROGRESS',
+      ...(handedBack.has(id) ? { user_status: { state: 'working' } } : {}),
       ...(needs.has(id) ? { user_status: { state: 'needs' } } : {}),
       ...(snoozed.has(id) ? { start_date: new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10) } : {}),
     }),
@@ -109,7 +112,7 @@ beforeEach(async () => {
   _resetSessionTrackerForTesting();
   resetQuietTurnsForTest();
   _resetOrgEnabledForTesting(true);
-  for (const s of [needs, snoozed, done, alive, running]) s.clear();
+  for (const s of [needs, handedBack, snoozed, done, alive, running]) s.clear();
   vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid: string) => running.has(sid));
   vi.spyOn(sessionRunner, 'holdsLiveSession').mockImplementation((sid: string) => alive.has(sid));
   vi.spyOn(sessionRunner, 'onlyBackgroundRuns').mockReturnValue(false);
@@ -151,6 +154,50 @@ describe('a held note goes within 15 minutes, whatever its target is doing', () 
       expect(waited).toBeGreaterThanOrEqual(COLD_HOLD_MAX_MS - HOLD_EARLY_MS);
       expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(quiet);
     }
+  });
+
+  it.each([
+    { name: 'runs no tool at all (only its subagents work, and it still reads as running)', short: false },
+    { name: 'runs only tools that end within a second', short: true },
+  ])('a target whose turn $name', async ({ short }) => {
+    // 2026-12-24, the day after the fix: two notes waited 85 and 22 minutes for a tool that ran long enough.
+    for (const [i, off] of OFFSETS.entries()) {
+      const sid = await target(i + 1, 'running');
+      toolDone(sid);
+      const boot = Date.now() + i * 60 * MIN;
+      const at = boot + 3 * MIN + off;
+      await note(sid, `qm-${i}`, at);
+      const onLap = () => { if (short) { tool(sid, 0, `tu-short-${i}`); toolDone(sid, `tu-short-${i}`); } };
+      const waited = (await walk([sid], boot, at + 60 * MIN, { onLap })).get(sid)! - at;
+      expect(waited, `came ${off} ms after a lap`).toBeLessThanOrEqual(COLD_HOLD_MAX_MS); // wall-clock-ok: the test drives the clock (walk), no real time passes
+      // It waited a lap for a tool first.
+      expect(waited).toBeGreaterThan(COLD_HOLD_MAX_MS - HOLD_EARLY_MS);
+      expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(false);
+    }
+  });
+
+  it('a task handed back while its session still runs keeps its place: no normal turn for its notes', async () => {
+    const sid = await target(1, 'running');
+    toolDone(sid);
+    handedBack.add('t-1');
+    const boot = Date.now();
+    const at = boot + 3 * MIN;
+    await note(sid, 'qm-h', at);
+    const ends = at + 16 * MIN;
+    const onLap = (now: number) => { if (now >= ends) { running.delete(sid); handedBack.delete('t-1'); needs.add('t-1'); } };
+    const went = (await walk([sid], boot, at + 60 * MIN, { onLap })).get(sid)!;
+    expect(went - ends).toBeGreaterThanOrEqual(0);
+    expect(went - ends).toBeLessThanOrEqual(HOLD_LAP_MS);
+    expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(true);
+  });
+
+  it('ten notes go into a running turn on the next lap, a tool or none', async () => {
+    const sid = await target(1, 'running');
+    toolDone(sid);
+    const at = Date.now();
+    for (let i = 0; i < 10; i++) await note(sid, `qm-ten-${i}`, at);
+    await deliverDueQuietNotes(at + HOLD_LAP_MS, HOLD_EARLY_MS);
+    expect((await getQueue(sid)).length).toBe(1);
   });
 
   it('a server restart just before the note would go', async () => {
@@ -288,7 +335,7 @@ describe('which running turn a held note may join', () => {
     toolDone(sid);
     const at = Date.now();
     await note(sid, 'qm-b', at);
-    await lapAhead(at + COLD_HOLD_MAX_MS);
+    await lapAhead(at + COLD_HOLD_MAX_MS - HOLD_EARLY_MS);
     expect(await rows(1)).toBe(0);
     tool(sid, 5_000, 'tu-2');
     await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 15_000 });

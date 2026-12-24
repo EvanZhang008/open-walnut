@@ -33,6 +33,11 @@ export function wantTool(sid: string): void {
   for (const at of open.get(sid)?.values() ?? []) lookAt(sid, at + JOIN_AFTER_MS);
 }
 
+/** What waited for a tool went without one: the next tool lets nothing newer go early. */
+export function dropWant(sid: string): void {
+  wanting.delete(sid);
+}
+
 function lookAt(sid: string, at: number): void {
   const timer = setTimeout(() => {
     timers.delete(timer);

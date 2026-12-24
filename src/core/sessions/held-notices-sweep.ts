@@ -53,8 +53,8 @@ import {
 } from './held-notices.js';
 import { randomUUID } from 'node:crypto';
 import { isAcpEngine } from '../agents/engine-registry.js';
-import { startToolRunning, stopToolRunning, wantTool } from './tool-running.js';
-import { COLD_HOLD_MAX_MS, HOLD_EARLY_MS, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from './hold-limits.js';
+import { dropWant, startToolRunning, stopToolRunning, wantTool } from './tool-running.js';
+import { COLD_HOLD_MAX_MS, HOLD_EARLY_MS, HOLD_LAP_MS, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from './hold-limits.js';
 import type { SessionRecord } from '../types.js';
 
 const SWEEP_MS = 10 * 60_000;
@@ -387,9 +387,10 @@ export const QUIET_WAITS = {
   /**
    * Due while its target runs a turn, a note goes into that turn while a tool runs (cold-hold.ts joinsTurn:
    * the CLI reads it at the tool's end, no turn of its own starts), or at the turn's next tool; until 2026-12-23 it waited for the turn's
-   * end, 17 to 33 minutes in that day's audit. This wait is a turn between tools, or one it cannot join (its task waits on
-   * the user or is snoozed, a prompt is open, a quiet turn, an engine that takes no line mid-turn): it
-   * goes the first lap after that turn; one that does not end for hours tells.
+   * end, 17 to 33 minutes in that day's audit. This wait is a turn between tools, which ends a lap before
+   * the limit (quietVerdict), or one it cannot join (its task waits on the user or is snoozed, a prompt
+   * is open, a quiet turn, an engine that takes no line mid-turn): it goes the first lap after that
+   * turn; one that does not end for hours tells.
    */
   running: {
     cause: 'its target is running a turn that cannot take it now', then: 'it goes into that turn when it can, or once it ends, with that session\'s next message or on its own when due',
@@ -643,8 +644,11 @@ function targetName(sid: string, taskId: string | undefined, title: string | und
   return t ? `"${t}"` : taskId ? `task ${taskId}` : `session ${sid}`;
 }
 
-/** What to do with what the lap watches for `sid`, due now. 'deliver': it could take a message. */
-async function quietVerdict(sid: string): Promise<QuietVerdict> {
+/**
+ * What to do with what the lap watches for `sid`, due now. 'deliver': it could take a message.
+ * `noLaterThan` (the lap's): a batch due by then, or full, waits for no tool of a running turn any more.
+ */
+async function quietVerdict(sid: string, noLaterThan?: number): Promise<QuietVerdict> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const rec = await getSessionByClaudeId(sid);
   if (!rec || rec.archived || rec.supersededBy) return { act: 'leave' };
@@ -659,7 +663,14 @@ async function quietVerdict(sid: string): Promise<QuietVerdict> {
   const { joinsTurn, turnRunning } = await import('./cold-hold.js');
   const running = await turnRunning(sid, rec.process_status);
   if (running) {
-    const joins = task?.phase === 'COMPLETE' ? 'no' : await joinsTurn(rec);
+    let joins = task?.phase === 'COMPLETE' ? 'no' as const : await joinsTurn(rec);
+    // The next tool is worth a lap's wait, never the limit: a turn whose tools all end within seconds, or
+    // one that reads as running while only its subagents work, offers none (2026-12-24: 22 and 85
+    // minutes). Written now, the line is read at the turn's next step, or starts a normal turn of its own.
+    // Not once the task is handed back to the user, which reads `working` until its session stops: that
+    // turn would take it off their board, so its notes go quietly after this one.
+    if (joins === 'at-next-tool' && noLaterThan !== undefined && task?.phase !== 'NEED_ACTION'
+      && (batchDue(sid)?.at ?? Infinity) <= noLaterThan) joins = 'now';
     if (joins !== 'now') return { act: 'wait', wait: 'running', target, ...(joins === 'at-next-tool' ? { atNextTool: true as const } : {}) };
   }
   if (task?.phase === 'COMPLETE') return { act: 'complete' };
@@ -867,7 +878,7 @@ export async function reopenQuietNoteTurns(sessionIds: readonly string[]): Promi
 async function lookAtQuiet(
   sid: string, now: number, early: number, tellBaseMs: number, mayStart: boolean, named: (target: string) => void,
 ): Promise<{ changed: boolean; sent: boolean; started?: true; capped?: true }> {
-  const v = await quietVerdict(sid);
+  const v = await quietVerdict(sid, now + HOLD_LAP_MS);
   if (v.act === 'leave') {
     setQuietWaitWhy(sid, null);
     quietRetryAt.set(sid, now + QUIET_RETRY_MS);
@@ -928,6 +939,7 @@ async function lookAtQuiet(
   if (v.running) {
     if (!isDue(batch)) return { changed: waitOn(sid, 'running', v.target, now, tellBaseMs), sent: false };
     setQuietWaitWhy(sid, null);
+    dropWant(sid);
     return { changed: false, sent: await deliverQuiet(sid, v.rec, false, dueBy) === 'sent' };
   }
   // No warning for an idle wait: nothing is wrong, the notes go by their rule (tellStillWaiting logs each tell).
@@ -977,8 +989,9 @@ async function lookAtQuiet(
  *    quiet row for a task that waits on the user or is snoozed (the resume's turn is quiet), when a
  *    quiet turn can carry it (else it waits), a normal one for any other task; never a task that is
  *    gone (QUIET_WAITS.taskGone); a batched notice alone does not start it (STOPPED_WAIT_WHY);
- *  - runs a turn: what is due goes into it as a normal message, which starts no turn; one it cannot
- *    join (QUIET_WAITS.running) keeps them for its next message, or the first lap after it;
+ *  - runs a turn: what is due goes into it as a normal message, inside a tool so it starts no turn, and
+ *    with no such tool by the limit, all the same; one it cannot join (QUIET_WAITS.running) keeps them
+ *    for its next message, or the first lap after it;
  *  - its task is COMPLETE: not woken; its notes are recorded not delivered (DROP_WHY.complete) and
  *    each sending session is told (dropParts, the drop-tell path);
  *  - the org off for CEO or a VP, a router: not woken;
