@@ -2462,8 +2462,11 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
 
 export interface OpenThreadInput {
   title: string;
+  /** Its first message, an ordinary one; a caller with only a summary (`reply`) gives that. */
   text: string;
   from: ThreadSource;
+  /** The thread in one line (OrgThread.latest). */
+  tldr?: string;
   ref?: string;
   /** Asks of the writer's task this one replaces, and why others stay open beside it (thread-supersede.ts). */
   supersedes?: string[];
@@ -2519,10 +2522,10 @@ function checkChoicesAsOptions(by: ThreadWriter, words: readonly (string | undef
   }
 }
 
-/** The node opens a thread itself: its first post is what reached it (thread_create). */
+/** The node opens a thread itself (thread_create): its title, TLDR and description say what it is, and its first message is one like any other. */
 export function openThread(file: ThreadsFile, input: OpenThreadInput, by: ThreadWriter, at: string, source?: ThreadTextSource): { file: ThreadsFile; thread: OrgThread } {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new ThreadError('bad_input', 400, 'title must be a few words.');
-  if (typeof input.text !== 'string' || !input.text.trim()) throw new ThreadError('bad_input', 400, 'text (what reached you, for him) is required.');
+  if (typeof input.text !== 'string' || !input.text.trim()) throw new ThreadError('bad_input', 400, 'text (what reached you, for him) is required, or reply (the card\'s summary).');
   if (!THREAD_SOURCES.includes(input.from)) throw new ThreadError('bad_input', 400, `from must be one of ${THREAD_SOURCES.join(', ')}.`);
   if (input.state !== undefined && !THREAD_STATES.includes(input.state)) throw new ThreadError('bad_input', 400, `state must be one of ${THREAD_STATES.join(', ')}.`);
   const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_ANSWER_MAX) : undefined;
@@ -2556,6 +2559,8 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   };
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, input.reply.trim(), by, source); thread.replyAt = at; }
+  // A TLDR that says its title again is left out, never a reason to lose the thread: a call held for a host is replayed after its turn, with nobody to say it again.
+  if (isStr(input.tldr) && !tldrRefusal({ id: thread.id, title: input.title, description: input.description ?? '' }, input.tldr)) applyLatest(thread, thread, input.tldr, at);
   if (isStr(input.description)) applyDescription(thread, input.description);
   if (input.description_by && thread.description) thread.descriptionBy = input.description_by;
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };

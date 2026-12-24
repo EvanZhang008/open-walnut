@@ -78,8 +78,9 @@ describe('an open about an object an open thread names', () => {
     expect(first.status, JSON.stringify(first)).toBe(201)
     review = first.thread
     const n = await openCount()
-    const again = await open({ title: 'New review comments', text: 'Two comments arrived on the review.', reply: 'Two review comments came in; Both ask for a thicker post.', state: 'answered', from: 'trigger', ref: REVIEW })
+    const again = await open({ title: 'New review comments', text: 'Two comments arrived on the review.', reply: 'Two review comments came in; Both ask for a thicker post.', state: 'answered', from: 'trigger', ref: REVIEW, tldr: 'Reviewers want a thicker post' })
     expect(again.status).toBe(200)
+    expect(again.thread.latest).toBe('Reviewers want a thicker post')
     expect(again.joined).toMatchObject({ into: review.id })
     expect(again.thread.id).toBe(review.id)
     expect(await openCount()).toBe(n)

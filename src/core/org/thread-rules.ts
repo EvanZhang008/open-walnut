@@ -152,9 +152,10 @@ export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to
  */
 export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply if worth tracking. '
-  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: what it is, where it stands, no cause the replies did not give; each line\'s latest= rewrites it), which answers its id, takes this turn\'s messages and lists your other open threads; '
-  + 'more of an open thread: your lines for it, which take them when they write one thread; neither: they stay chat. '
-  + DESCRIPTION_RULE + 'Never a thread per message; never his words on a thread waiting on his decision';
+  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages, lists your other open threads; '
+  + 'more of an open thread: your lines for it, which take them when they write one thread; neither: chat. '
+  + 'A thread is like a task: title, tldr, description; each write is an update. '
+  + DESCRIPTION_RULE + 'Never a thread per message, nor his words on a thread waiting on his decision';
 /** The head's clause that AGENT_OPENS_TAG_RULE says otherwise: it leaves with it. */
 export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its thread. ';
 

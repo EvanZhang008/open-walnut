@@ -54,6 +54,14 @@ afterAll(async () => {
 })
 
 describe('a new thread keeps its description', () => {
+  it('thread_create\'s door stores its TLDR as the head line, and opens without one that only says the title again', async () => {
+    const open = (tldr: string) => store.openNodeThread(NODE, { title: 'Bean poles', text: 'Hazel: it is free from the hedge.', from: 'node', state: 'answered', tldr, description: WHY }, BY())
+    const t = await one((await open('Hazel poles picked, cut on Saturday')).id)
+    expect(t.latest).toBe('Hazel poles picked, cut on Saturday')
+    expect(t.latest_at).toBe(t.createdAt)
+    expect((await one((await open('Bean poles')).id)).latest).toBeUndefined()
+  })
+
   it('thread_create\'s door stores the description it was given, and under it what its first post says beside the reply', async () => {
     const t = await store.openNodeThread(NODE, { title: 'Bean poles', text: 'Bamboo or hazel poles for the beans?', from: 'node', state: 'answered', reply: 'Hazel: it is free from the hedge.', description: 'He asked which poles to use for the runner beans.' }, BY())
     expect((await one(t.id)).description).toBe('He asked which poles to use for the runner beans.\n\nBamboo or hazel poles for the beans?')

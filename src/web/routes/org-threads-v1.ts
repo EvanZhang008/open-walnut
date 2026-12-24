@@ -806,7 +806,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
   const under = branchTo ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
   const input: OpenThreadInput = {
-    title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
+    // Its summary alone is its one message: nobody has to write a first post beside it.
+    title: str(b, 'title') ?? '', text: str(b, 'text')?.trim() ? str(b, 'text')! : str(b, 'reply') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
+    ...(described && str(b, 'tldr') ? { tldr: str(b, 'tldr') } : {}),
     ...(described && str(b, 'description') ? { description: str(b, 'description') } : {}),
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
     ...(str(b, 'state') ? { state: str(b, 'state') as ThreadState } : {}),
@@ -840,7 +842,10 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(toFix ? { to_fix: toFix } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
+  // A TLDR the open left out (threads-model.ts openThread): said, with what to write instead.
+  const tldrOut = described ? (await import('../../core/org/thread-tldr-check.js')).tldrRefusal(thread, input.tldr) : null
+  const fixes = [toFix, tldrOut].filter(Boolean).join(' ')
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(fixes ? { to_fix: fixes } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */

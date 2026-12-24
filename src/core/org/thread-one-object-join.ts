@@ -14,6 +14,7 @@ import { log } from '../../logging/index.js';
 import { oneMatterOpenOn } from './thread-one-object-switch.js';
 import { openThreadOnObject } from './thread-one-object.js';
 import { ThreadError, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadWriter } from './threads-model.js';
+import { tldrRefusal } from './thread-tldr-check.js';
 import type { ThreadTextSource } from './thread-answer-write.js';
 
 /** A topic's quiet thread on its host (topics/topic-host.ts) points at its topic by id. */
@@ -56,7 +57,9 @@ export async function joinOnObject(taskId: string, input: OpenThreadInput, by: T
     // under the lock the thread must still be open here: one closed or moved since the read takes nothing, and the open goes on.
     // threads_explicit_open: a description the open gave goes on the thread it joins when that has none (thread-label-check.ts).
     const described = input.description?.trim() && !hit.thread.description?.trim() ? { description: input.description } : {};
-    const thread = await store.patchThread(taskId, hit.thread.id, { ...joinPatch(input), ...described }, by, source, { author: true, openOnly: true });
+    // The TLDR it gave says where the matter stands now, as an update's `latest` does.
+    const tldr = input.tldr?.trim() && !tldrRefusal(hit.thread, input.tldr) ? { latest: input.tldr } : {};
+    const thread = await store.patchThread(taskId, hit.thread.id, { ...joinPatch(input), ...described, ...tldr }, by, source, { author: true, openOnly: true });
     log.task.info('thread open written on the open thread about its object', { taskId, into: thread.id, object: hit.object.split(':')[0], from: input.from, by });
     return { thread, object: hit.object, from: input.from };
   } catch (err) {

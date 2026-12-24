@@ -136,8 +136,8 @@ describe('a held thread_create replayed after the server is back never drops the
 
   it('a replay refused for another reason tells its session the refusal and its reason', async () => {
     const from = told.length
-    // No first post: refused on every release, live or replayed.
-    const rec = heldRecord('thread_create', { title: 'Docs empty open', text: ' ', from: 'task', state: 'answered', reply: 'Built.' })
+    // No message at all, neither a summary nor a first one: refused on every release, live or replayed.
+    const rec = heldRecord('thread_create', { title: 'Docs empty open', text: ' ', from: 'task', state: 'answered' })
     const r = await replay(rec)
     expect(r.refused ?? '').toMatch(/text \(what reached you, for him\) is required/)
     expect(r.acks).toHaveLength(1)

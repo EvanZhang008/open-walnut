@@ -234,7 +234,7 @@ describe('Org Threads', () => {
     const res = await fetch(`${base}/api/v1/tasks/${workerId}/threads`)
     expect(res.status).toBe(409)
     await expect(fs.access(path.join(WALNUT_HOME, 'org', 'threads', `${workerId}.json`))).rejects.toThrow()
-    expect((await patch(first.id, { state: 'done' })).status).toBe(400)
+    expect((await patch(first.id, { state: 'finished' })).status).toBe(400)
     expect((await patch('th-ffffffffffff', { state: 'working' })).status).toBe(404)
     expect((await patch(first.id, {})).status).toBe(400)
     // A merge goes alone: anything else would be written onto a thread the merge removes.
@@ -311,6 +311,12 @@ describe('Org Threads', () => {
     const now = (await threads()).find((x) => x.id === opened.id)!
     expect(now.messages.map((m) => m.text)).toEqual(['yes, confirm it'])
     expect(now.state).toBe('working')
+    // A thread is a name, a TLDR and a Description; its summary is its one message, with no first post written beside it.
+    const post = (body: Record<string, unknown>) => fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ title: 'Seed trays', from: 'node', state: 'answered', tldr: 'Trays washed, ready for sowing', description: 'He asked for clean trays before the sowing.', ...body }) })
+    const bare = await post({ reply: 'All twelve trays are washed and dry.' })
+    expect(bare.status).toBe(201)
+    expect(((await bare.json()) as { thread: OrgThread }).thread).toMatchObject({ latest: 'Trays washed, ready for sowing', description: 'He asked for clean trays before the sowing.', opener: { text: 'All twelve trays are washed and dry.' } })
+    expect((await post({})).status).toBe(400)
     // Bad input is refused.
     const bad = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', text: 'y', from: 'fax' }) })
     expect(bad.status).toBe(400)
