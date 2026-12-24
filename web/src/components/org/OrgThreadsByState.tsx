@@ -31,6 +31,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { CARD_HEAD } from './thread-focus';
+import { useExperimental } from '@/hooks/useExperimental';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
@@ -96,9 +97,9 @@ function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: 
  *  into view. It goes by itself MOVE_NOTE_MS after it showed: a read that moved the card on out of
  *  sight only renames it, a new move (another group left: moveKey) is a new line with its own
  *  clock. Its × takes it away at once. One holding the focus hands it to its group's head, never to
- *  the page. `kept` (threads_feed_stable: nothing he sees moves by itself): no clock; it stays for
- *  the visit until his × (2026-12-23: its end 6 s after his Send moved the cards below it up 38 px
- *  while he read them). */
+ *  the page. `kept` (threads_ack_clear: where he has the Clear key no clock takes anything he sees
+ *  out of its place): no clock; it stays for the visit until his × or its Show (2026-12-23: its end
+ *  6 s after his Send moved the cards below it up 38 px while he read them). */
 function MoveNote({ m, onShow, onDone, said, kept = false }: { m: ThreadMove; onShow: (m: ThreadMove) => void; onDone: (id: string) => void; said?: MoveSaid | null; kept?: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
   const leave = useLeanCallback(() => {
@@ -180,6 +181,8 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
   const stays = useContext(AckStayContext);
   const { moves: found, dismiss } = useThreadMoves(groups, shown, epoch, (id) => stayHold(stays, id));
   const moves = noMoveLines ? NO_MOVES : found;
+  // Where he clears greyed things himself, a move's line goes by no clock either (MoveNote `kept`).
+  const keepLines = useExperimental('threads_ack_clear');
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
   // when the card it was on leaves, the focus would drop to the page (keepFocusHome).
@@ -216,7 +219,7 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
     if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
-    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} kept={!!feed} />);
+    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} kept={keepLines} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
     // Needs you says how many of its cards still need him: the tab's number.
     const counted = needs && FOR_HIM_GROUPS.includes(g) ? { needs: needsAmong(list, needs) } : {};

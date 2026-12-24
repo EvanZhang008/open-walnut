@@ -59,7 +59,9 @@ const DARK = process.env.STILLS_DARK === '1'
 const PROJECT = `Orchard rules ${STAMP}`
 const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
   'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
-  'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable']
+  'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable',
+  // Where he clears greyed things himself, a move's line goes by no clock (OrgThreadsByState MoveNote `kept`).
+  'threads_ack_clear']
 // threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
 const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', 'threads_feed_stable']
 const TOLERANCE = 2
@@ -821,8 +823,9 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
   await page.mouse.move(5, 5)
   // His own move is over first: the card he answered has left its group (to Working).
   await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered leaves its group' }).not.toBe(group)
-  // The line it left in its place ("Moved to Working") goes by no clock (thread-moves.ts MOVE_NOTE_MS
-  // was 6 s, and the cards below went up 38 px by themselves): past that time it still stands and no
+  // The line it left in its place ("Moved to Working") goes by no clock with threads_ack_clear on
+  // (thread-moves.ts MOVE_NOTE_MS, 6 s, with it off: the cards below went up 38 px by themselves):
+  // past that time it still stands and no
   // card he sees has moved, read every frame.
   const note = page.locator(`${box} [data-testid="org-thread-move-note"]`)
   await expect(note).toHaveCount(1, { timeout: 15_000 })
