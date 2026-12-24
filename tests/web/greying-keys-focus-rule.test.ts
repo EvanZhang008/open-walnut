@@ -56,6 +56,15 @@ describe('every key that greys a card has a focus rule', () => {
     expect(body, 'the card\'s own label, else the card').toMatch(/\(o\.home \?\? focusOwnLabel\)\(card,/)
   })
 
+  it('his Undo keeps the focus on its card through the draw that ends the grey, whenever the server answers, in every view', () => {
+    const undo = callbacks.filter((c) => /\bundoSteps\(/.test(c))
+    expect(undo.length, 'the one callback that takes a press back').toBe(1)
+    const watch = undo[0]!.indexOf('const settled = focusThroughUndo(threadId, onward);')
+    expect(watch, 'watched from his press').toBeGreaterThan(0)
+    expect(watch, 'before the grey can go').toBeLessThan(undo[0]!.indexOf('try {'))
+    expect(undo[0], 'ended on every way out: answered, refused, nothing to write').toMatch(/finally \{[^\n]*\bsettled\(\);/)
+  })
+
   it('every place that draws a card\'s × presses it through the one handler that keeps the focus in the card', () => {
     const dir = 'web/src/components/org'
     const sites = fs.readdirSync(dir).filter((f) => f.endsWith('.tsx')).filter((f) => /testId="org-thread-close"/.test(read(`${dir}/${f}`)))

@@ -45,7 +45,7 @@ import type { Writers } from './closed-reason';
 import { goneBetween, goneKey, stayGone } from './gone-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
-import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
+import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusThroughUndo, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
@@ -467,6 +467,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const folded = ackId === undefined && foldHeld(was, threadId);
     if ((!press && back === undefined && !folded) || undoing.current.has(key)) return;
     undoing.current.add(key);
+    // The key he pressed goes in whichever draw ends the grey: the focus stays on this card through it (ack-stay-focus.ts).
+    const settled = focusThroughUndo(threadId, onward);
     const end = beginOut(out.current, threadId);
     // What it takes back (his Snooze's stay or his ×'s, else the press the server filed), and when the grey ends (undoSteps).
     const how = { press, snooze: back !== undefined, live: liveUndo && ackId === undefined && (back !== undefined || (!!press && !press.local)), every };
@@ -500,7 +502,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       if (!steps.atOnce && undoWaits(was, threadId, press, true) !== was) setHeld((h) => ({ key: h.key, m: undoWaits(h.m, threadId, press, true) }));
       let gone = false; const failed = (err: unknown) => { gone = undoGone(err); };
       answered(await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), ...rowOwner(threadId), failed }), gone);
-    } finally { undoing.current.delete(key); end(); }
+    } finally { undoing.current.delete(key); settled(); end(); }
   }, [given.update, every, liveUndo, onward]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
   // His × on a list that holds folds: the card greys "Folded" where it is, drawn as at his press (stayFolded).

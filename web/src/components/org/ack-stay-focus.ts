@@ -3,7 +3,7 @@
  * card he greyed (focusOnwardFrom), and goes past every card his Clear all lets go. Never to the page,
  * never to another card at his press, never a scroll.
  */
-import { CARD_ROWS, wholeIn } from './leave-motion-parts';
+import { CARD_ROWS, ENTRY_ROWS, wholeIn } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
 import { viewOf } from '@/utils/clip-ancestors';
 
@@ -93,7 +93,8 @@ export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: Focu
 }
 
 /** What on a greyed card's own label takes the focus: its Undo or Reopen key, else the label, else "Undone" once his Undo took. */
-const OWN_LABEL = ['[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-gone-key"]', '[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'];
+const OWN_KEY = '[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-gone-key"]';
+const OWN_LABEL = [OWN_KEY, '[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'];
 const OWN_ANY = OWN_LABEL.join(', ');
 
 /** What of `root` (a label, or a part holding one) takes the focus, by OWN_LABEL's order; `root` itself counts. Pure over the DOM. */
@@ -246,6 +247,66 @@ export function focusAfterUndo(threadId: string, o: FocusOnward | undefined): vo
   const lost = !a || a === document.body;
   const card = lost ? o.pressedIn?.(threadId, CARD_ROWS) : a.closest(OWN_ANY) ? a.closest<HTMLElement>(CARD_ROWS) : null;
   if (card?.dataset.threadId === threadId) o.home(card, { from: null });
+}
+
+/** A conversation of the Time view (ThreadTimeList.tsx): a box drawn with no card around it, its own row by its `data-group`. */
+const TIME_ROW = '[data-testid="thread-time-item"][data-group]';
+
+/**
+ * His Undo pressed from its key (Enter, a click that focused it): the focus stays on the card he is on, in
+ * every view, whenever the grey goes. A Threads list keeps the card greyed until the server answered, so the
+ * key that holds the focus goes later, in some draw after his press (the answer, or a read that came before
+ * it), and the focus fell to the page there: only the List had a catch for it (OrgThreadsByState
+ * keepFocusHome), the Time view none (2026-12-24, Undo of a Snooze). Watched from his press: in the draw
+ * that takes the key, before it is painted, the focus goes to that card's own label ("Undone") when it draws
+ * one, else to the card (focusCard), never to a key a second Enter would press again, never a scroll. The
+ * card drawn anew as another element is found by its thread.
+ *
+ * His own move ends it: the focus anywhere else, or a press or a Tab or Escape of his that left it on the
+ * page. Returns what `undo` calls once it is over (answered, refused or nothing to write): the draw it
+ * brings is waited for OWN_LABEL_FRAMES frames, then the watch ends. `o` with a `home` of its own (a list
+ * whose Undo is live at once) places the focus itself (focusAfterUndo).
+ */
+export function focusThroughUndo(threadId: string, o?: FocusOnward): () => void {
+  const none = () => {};
+  if (o?.home || typeof document === 'undefined' || typeof MutationObserver === 'undefined' || typeof requestAnimationFrame === 'undefined') return none;
+  const pressed = document.activeElement;
+  const was = pressed?.closest<HTMLElement>(`${CARD_ROWS}, ${TIME_ROW}`);
+  if (!pressed || !was || was.dataset.threadId !== threadId) return none;
+  // The key that holds the focus now: his Undo, or the same Undo drawn anew while it waits (stay-label.tsx moves it into view).
+  let from: Element = pressed;
+  const root = was.closest<HTMLElement>(LIST_ONWARD.list) ?? was.parentElement ?? was;
+  const row = was.matches(TIME_ROW) ? `${TIME_ROW}[data-group="${cssValue(was.dataset.group ?? '')}"]` : `${CARD_ROWS}[data-thread-id="${cssValue(threadId)}"]`;
+  const copy = was.hasAttribute('data-copy');
+  const cardNow = () => (was.isConnected ? was : Array.from(root.querySelectorAll<HTMLElement>(row)).find((c) => c.hasAttribute('data-copy') === copy && !c.closest('[inert]')));
+  const part = partKey(pressed.closest<HTMLElement>(ENTRY_ROWS) ?? undefined);
+  let moved = false;
+  const his = (e: Event) => { if (e.type === 'pointerdown' || (e as KeyboardEvent).key === 'Tab' || (e as KeyboardEvent).key === 'Escape') moved = true; };
+  const stop = () => { watch.disconnect(); document.removeEventListener('pointerdown', his, true); document.removeEventListener('keydown', his, true); };
+  const place = (): boolean => {
+    const a = document.activeElement;
+    if (a === from && !(from as HTMLButtonElement).disabled) return false;
+    const card = cardNow();
+    if (!moved && a?.matches(OWN_KEY) && card?.contains(a)) { from = a; return false; }
+    if (moved || (a && a !== document.body && a !== from)) { stop(); return true; }
+    if (!card) return false;
+    // A draw that moved the row in the list took the focus off a key that still stands: back on that key.
+    if (from.isConnected && !(from as HTMLButtonElement).disabled) { (from as HTMLElement).focus({ preventScroll: true }); return false; }
+    const label = ownLabelOf(card, part ? card.querySelector<HTMLElement>(`[${part[0]}="${cssValue(part[1])}"]`) : null);
+    if (label) focusLabel(label); else focusCard(card);
+    if (label?.matches(OWN_KEY)) { from = label; return false; }
+    stop();
+    return true;
+  };
+  const watch = new MutationObserver(() => { place(); });
+  watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  document.addEventListener('pointerdown', his, true);
+  document.addEventListener('keydown', his, true);
+  return () => {
+    let frames = 0;
+    const tick = () => { if (place()) return; if (++frames > OWN_LABEL_FRAMES) stop(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
 }
 
 /**

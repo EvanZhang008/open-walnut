@@ -22,6 +22,7 @@ import { cardSel, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { movesSeen, noteMove, watchMoves } from './thread-place-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -32,6 +33,8 @@ const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view'
 const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const VIEWS = (process.env.FOCUS_KEPT_VIEWS ?? 'list,tree,time').split(',').filter(Boolean)
 const WIDTHS = (process.env.FOCUS_KEPT_WIDTHS ?? '1440,390').split(',').filter(Boolean).map(Number)
+/** FOCUS_KEPT_MOVES=1: every scroll, move of the focus and change of height from the first Enter on, with the code that made it, goes to <label>-<walk>-moves.txt. */
+const MOVES = process.env.FOCUS_KEPT_MOVES === '1'
 /** Walks beside the keys' own, by name: `followup` (his follow-up on a greyed card is drawn at once; its fix is thread-sending.tsx). */
 const EXTRA = (process.env.FOCUS_KEPT_WALKS ?? '').split(',').filter(Boolean)
 const WALKS = [...VIEWS.flatMap((v) => WIDTHS.map((w) => `${v}@${w}`)), ...EXTRA.map((k) => `${k}@1440`)]
@@ -220,6 +223,7 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
       await page.locator('[data-fk-key]').first().focus()
       if (k.how === 'type') await page.keyboard.type('More on this, please')
       const before = await rested(page, id)
+      if (MOVES) { if (!rows.length) await watchMoves(page); await noteMove(page, `${k.key}: Enter, the card at ${before.cardTop}, scroll ${before.scroll}`) }
       await page.keyboard.press('Enter')
       if (k.how === 'menu') {
         const menu = page.getByTestId('org-thread-snooze-menu')
@@ -230,7 +234,9 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
       }
       const one = await rested(page, id, (r) => r.greyed || r.greyedBoxes > 0 || r.folded)
       await page.keyboard.press('Enter')
+      if (MOVES) await noteMove(page, `${k.key}: the second Enter, the card at ${one.cardTop}, scroll ${one.scroll}, focus on ${one.focus}`)
       const two = await rested(page, id)
+      if (MOVES) fs.writeFileSync(`${OUT}/${LABEL}-${walk}-moves.txt`, await movesSeen(page))
       rows.push({ key: k.key, found: true, id, before, one, two, moved1: one.scroll - before.scroll, moved2: two.scroll - one.scroll })
       await save()
       // A list that keeps no fold greyed (useAckStay `folds` off) folds the card to its line at his ×: that
