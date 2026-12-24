@@ -455,7 +455,7 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
     const opened = (await threads()).find((t) => t.title === 'Move the sync button to the toolbar')!
     expect((await patch(opened.id, { state: 'answered', reply: 'Moved it; the toolbar holds sync now.' })).status).toBe(200)
     const before = (await threads()).find((t) => t.id === opened.id) as OrgThread & { shown?: boolean }
-    expect(before.shown).toBe(true)
+    expect(before.shown, JSON.stringify(before)).toBe(true)
 
     expect((await announce(opened.id, 'qm-mobile-relay-follow-1')).status).toBe(200)
     expect((await relay('and keep it on the right', 'qm-mobile-relay-follow-1')).result).toBeTruthy()
