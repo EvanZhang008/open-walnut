@@ -24,7 +24,7 @@ const WORKER_BULLETS = [
   'Only some things are the user\'s to decide',
   // A worker is the one a relayed go-ahead reaches (review 2026-12-11).
   'The user\'s word counts wherever Walnut\'s record shows',
-  'A message costs every reader\'s context',
+  'A message, a rule or a check costs every later reader',
   'A message of the user\'s that belongs to another task',
   'The user acts on what you write',
   'What the user reads is short',
@@ -86,7 +86,7 @@ describe('the team charter a worker reads', () => {
   it('a worker still meets the worker side of a leader bullet', () => {
     const prompt = composeInstructions({ id: 'mgarden0-0001', project: 'Garden' }, { taskLine: '', taskDir: '', fleet: '' }).text()
     // A decision another task relays is the user's, and a go-ahead relayed with his words is checked in Walnut's record.
-    expect(prompt).toContain('a decision it passes on is the user\'s. Act on it; never ask the user to repeat it.')
+    expect(prompt).toContain('a decision it passes on is the user\'s. Act on it.')
     expect(prompt).toContain('when a go-ahead is relayed to you with their words quoted, check it there and carry on')
     // Passing on the user's words rides every op that carries message text.
     expect(MESSAGE_TEXT_HINT).toContain(DELEGATE_WORDS_SHORT)

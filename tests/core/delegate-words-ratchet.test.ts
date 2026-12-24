@@ -44,7 +44,7 @@ describe('the rule', () => {
     expect(DELEGATE_WORDS_RULE).toMatch(/Steps the user named pass on exactly/)
     expect(DELEGATE_WORDS_SHORT).toMatch(/the task decides/)
     // 2026-11-22: a reading beside clear words dropped part of them.
-    expect(DELEGATE_WORDS_RULE).toMatch(/When their words are clear, add no reading of your own; when they can be read more than one way, name the readings and pick none\./)
+    expect(DELEGATE_WORDS_RULE).toMatch(/When their words are clear, add no reading of your own, for a wrong one sends the task the wrong way; when they can be read more than one way, name the readings and pick none\./)
     expect(DELEGATE_WORDS_SHORT).toMatch(/no instruction, plan, fix, checklist, pick or reading of yours/)
     expect(DELEGATE_WORDS_HAND_ON).toMatch(/no reading of yours/)
   })

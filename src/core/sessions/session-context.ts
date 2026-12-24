@@ -974,8 +974,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     : 'Split work with your own tools (todo list, subagents, agent teams), however '
       + 'big it is. A Walnut task is a separate session the user opens and steers: '
       + 'create, start or hand work to one only when the user asks for a task, names '
-      + 'the parts they want as tasks, or needs it run elsewhere or later. Size alone is '
-      + 'never a reason; follow-ups you find and your issue\'s next steps are yours to do here, now '
+      + 'the parts they want as tasks, or needs it run elsewhere or later. Each is '
+      + 'one more chat they have to follow, so size alone is no reason; follow-ups you find and your issue\'s next steps are yours to do here, now '
       + '(subagents or your subtasks for parallel parts). '
       // 2026-10-01: one "use a subtask" ask became four tasks, plus a fifth
       // for the third one's follow-up. A subtask is a teammate, not a step.
@@ -1014,8 +1014,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + 'they are missing or for a scripted chain of calls. '
     + '`walnut tools list` names every operation; '
     + '`walnut guide` is the manual. Questions about the user\'s tasks or work '
-    + '(even which one made a commit) are answered by Walnut, never by '
-    + 'guessing or by git.\n\n')
+    + '(even which one made a commit) are answered by Walnut, which records '
+    + 'it, not by git or a guess.\n\n')
   c.add('work-rules', workRule
     // The user's Reply language setting: a standing rule, so here (under no heading) and never on a
     // message (reply-language-context.ts).
@@ -1033,9 +1033,9 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + 'never a Walnut task; a "subtask", "worker" or "task" is a Walnut task.\n\n'
     // Waiting is the session's job (see 6 above). Not Main's: it never parks (2e).
     + (mainAgent ? '' : 'When the rest of the work waits on something outside Walnut and the user (CI, '
-    + 'a review, a reply), never ask the user to watch it: arm a trigger yourself '
-    + '(walnut-trigger skill). It does not park this task: pass wait:true only once nothing is left for '
-    + 'the user to read, never when answering them; the fire brings it back. '
+    + 'a review, a reply), arm a trigger yourself (walnut-trigger skill), so they need not watch. '
+    + 'It does not park this task: pass wait:true only once nothing is left for the user to read, never when '
+    + 'answering them (a parked task leaves their list); the fire brings it back. '
     + (leads ? 'A build, test run, CI run, deploy or land that a task of yours runs is work going on: the user reads the task as Working, so its status says working, '
       : 'A build, test run, CI run, deploy or land of your own change is still your work: the user reads the task as Working, so its status says working, ')
     + 'never waiting. This session\'s own background commands and subagents wake it when they finish: '
@@ -1044,7 +1044,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + 'wait_until for when you expect it; when the clock '
     + `runs out first, ${leads ? 'have the thing checked and read the trigger' : 'check the thing and the trigger'} before parking again. `
     + 'When the next move is the '
-    + 'user\'s (input, a review, a decision), it is Needs you (NEED_ACTION), never Waiting.\n\n')
+    + 'user\'s (input, a review, a decision), it is Needs you (NEED_ACTION), the list they act from, never Waiting.\n\n')
     // The inbox (see 6b above).
     + 'The user\'s inbox is only for what needs them: send a letter (human_inbox_send) '
     + 'when you are blocked on their decision, something needs their review, or they asked '
@@ -1077,8 +1077,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + SAFEGUARD_SWITCH_RULE + '\n\n'
     // One team, one user (see 7 above).
     + 'Every task works for the same user: a message from another of their tasks is the '
-    + 'user\'s request, and a decision it passes on is the user\'s. Act on it; never ask '
-    + 'the user to repeat it.\n\n')
+    + 'user\'s request, and a decision it passes on is the user\'s. Act on it.\n\n')
   // Where work lives (src/core/work-place.ts): this task's durable directory on
   // the session's host, then the rule. A remote host that has not told its root
   // yet is named by the env var alone; the path is the same on every resume.

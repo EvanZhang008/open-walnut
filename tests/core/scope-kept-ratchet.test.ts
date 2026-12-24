@@ -44,8 +44,8 @@ function task(over: Partial<Task>): Task {
 describe('the three rules', () => {
   it('(a) a cut is the user\'s decision, asked in needs, and silence is not a yes', () => {
     for (const mark of SCOPE_KEPT_MARKS) expect(SCOPE_KEPT_RULE).toContain(mark)
-    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable and even if it could be done later: ask it in needs/)
-    expect(SCOPE_KEPT_RULE).toMatch(/ask it in needs \(user_kind user_own\) with your pick/)
+    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable: what you leave out they believe is done\. Ask it in needs/)
+    expect(SCOPE_KEPT_RULE).toMatch(/Ask it in needs \(user_kind user_own\) with your pick/)
     expect(SCOPE_KEPT_RULE).toMatch(/or as a subtask ask your lead, who puts it to them and never decides it/)
     expect(SCOPE_KEPT_RULE).toMatch(/keep doing every part you can meanwhile; no answer is not a yes/)
     // It overrides the decide-it-yourself self-check of the next bullet, which it must stay ahead of.
@@ -54,11 +54,11 @@ describe('the three rules', () => {
 
   it('(b) a compaction\'s summary keeps the User Request verbatim and marks the agent\'s own cuts', () => {
     expect(SCOPE_KEPT_RULE).toMatch(/A compaction's summary copies your note's User Request word for word/)
-    expect(SCOPE_KEPT_RULE).toMatch(/each cut you made as your own call they have not agreed to, never as the goal/)
+    expect(SCOPE_KEPT_RULE).toMatch(/each cut you made as your own call they have not agreed to, else it reads as the goal later/)
   })
 
   it('(c) a report of done lists every part left in not_done, by name, never only in its text', () => {
-    expect(NOT_DONE_BY_NAME).toMatch(/anything not done goes in not_done, each phase or part left by name, never only in the text of your report/)
+    expect(NOT_DONE_BY_NAME).toMatch(/anything not done goes in not_done, each phase or part left by name: nobody follows up a line in your text/)
   })
 
   it('are plain ASCII English with no dash punctuation', () => {
@@ -190,7 +190,7 @@ describe('a session spawned before these rules hears only them', () => {
     // The reworded done line as the clause that changed, old → new (2026-12-11); the new bullet whole.
     const bullets = text.split('\n').filter((l) => l.startsWith('- '))
     expect(bullets).toEqual([`- ${SCOPE_KEPT_RULE}`])
-    expect(text).toMatch(/In your line that starts "- Before you report done[^\n]*\n"[^\n]*" → "[^\n]*each phase or part left by name, never only in the text of your report\."/)
+    expect(text).toMatch(/In your line that starts "- Before you report done[^\n]*\n"[^\n]*" → "[^\n]*each phase or part left by name: nobody follows up a line in your text\."/)
     expect(Buffer.byteLength(text)).toBeLessThan(1_500)
   })
 })

@@ -1,5 +1,5 @@
 /**
- * The 2026-12-20 audit of the reflection's step check (src/core/org/reflection/step-words.ts): asking a colleague to
+ * The 2026-12-20 audit of the reflection's step check (its fixed words, gone since 2026-12-23): asking a colleague to
  * approve a change passed the fixed words that held a review ask ("have a colleague approve it", "ask the first
  * approver to approve again", "request a review from a colleague"), and a review asked of the user by his own name
  * was held. Guard: each sentence below, with the model naming no step, comes out the same way; every new form of

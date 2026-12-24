@@ -157,7 +157,7 @@ describe('buildSessionContext (identity note)', () => {
       expect(systemPrompt).toMatch(/split work with your own tools \(todo list, subagents, agent teams\), however big it is/i)
       expect(systemPrompt).toMatch(/a Walnut task is a separate session the user opens and steers/i)
       expect(systemPrompt).toMatch(/only when the user asks for a task, names the parts they want as tasks, or needs it run elsewhere or later/i)
-      expect(systemPrompt).toMatch(/size alone is never a reason/i)
+      expect(systemPrompt).toMatch(/size alone is no reason/i)
       expect(systemPrompt).toMatch(/follow-ups you find and your issue's next steps are yours to do here, now/i)
       expect(systemPrompt).not.toMatch(/unless the user asked/i)
     }
@@ -313,7 +313,7 @@ describe('buildSessionContext (identity note)', () => {
     // made workers ask the user again for a go their leader had relayed.
     const { systemPrompt } = await buildSessionContext('')
     expect(systemPrompt).toContain('Every task works for the same user: a message from another of their tasks is the user\'s request')
-    expect(systemPrompt).toMatch(/never ask the user to repeat it/)
+    expect(systemPrompt).toContain('a decision it passes on is the user\'s. Act on it.')
     expect(systemPrompt).not.toMatch(/authorization/i)
   })
 
@@ -454,12 +454,12 @@ describe('buildSessionContext (identity note)', () => {
     // watch it; the user had to say "make a trigger" and then "don't ask me".
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
-      expect(systemPrompt).toMatch(/never ask the user to watch it: arm a trigger yourself \(walnut-trigger skill\)/i)
+      expect(systemPrompt).toMatch(/arm a trigger yourself \(walnut-trigger skill\), so they need not watch/i)
       // 2026-10-31, the user: "a trigger does not always mean it goes into wait"; never right after answering him.
-      expect(systemPrompt).toMatch(/It does not park this task: pass wait:true only once nothing is left for the user to read, never when answering them; the fire brings it back/)
+      expect(systemPrompt).toMatch(/It does not park this task: pass wait:true only once nothing is left for the user to read, never when answering them \(a parked task leaves their list\); the fire brings it back/)
       // 2026-10-30, the user: park only on an outside wait; the user's move is Needs you.
       expect(systemPrompt).toMatch(/waits on something outside Walnut and the user/i)
-      expect(systemPrompt).toMatch(/when the next move is the user's \(input, a review, a decision\), it is Needs you \(NEED_ACTION\), never Waiting/i)
+      expect(systemPrompt).toMatch(/when the next move is the user's \(input, a review, a decision\), it is Needs you \(NEED_ACTION\), the list they act from, never Waiting/i)
       expect(systemPrompt).not.toMatch(/receipt/i)
     }
   })

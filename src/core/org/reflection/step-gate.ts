@@ -103,7 +103,7 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * correction held for "in the request's first sentence" and "until one takes over"). 20: "deploy to dev", Chinese, names
  * the dev place as "to the dev" does, and a clause acting on a place named by its shape (a cell or region code, a
  * name ending in a direction) keeps it with him beside a dev clause (2026-12-18 audit). 21: sending a code review out for
- * others to review is held by fixed words, the model's verdict aside (step-words.ts); Chinese "towards" names a place
+ * others to review is held by fixed words, the model's verdict aside (removed in 26); Chinese "towards" names a place
  * as "to" does, and a clause writing to the card or asking whether a count is right names no place (2026-12-19 audit).
  * 22: asking a colleague to approve a change is held as a review ask is, and one asked of the user by his own name is
  * none (2026-12-20 audit). 23: reaching a colleague about a change out for review (forwarding the CR, a direct

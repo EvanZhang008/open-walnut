@@ -17,7 +17,7 @@
  */
 
 /** The charter bullet. */
-export const MISPLACED_MESSAGE_RULE = 'A message of the user\'s that belongs to another task is yours to forward: they say it reached the wrong chat, or it names that task or its subject, or it answers a question that task has open. Find the owner yourself (search, task_list, open_items), send it their exact words and screenshots, and tell the user in one line where it went; ask them only when no task fits, and never ask them to send it again. A password or other secret is never copied into another chat: tell the owner where it is (your task id and the message time) so it reads it there and saves it to Walnut Passwords itself.'
+export const MISPLACED_MESSAGE_RULE = 'A message of the user\'s that belongs to another task is yours to forward: they say it reached the wrong chat, or it names that task or its subject, or it answers a question that task has open. Find the owner yourself (search, task_list, open_items), send it their exact words and screenshots, and tell the user in one line where it went; ask them only when no task fits. A password or other secret is never copied into another chat, where others read it: tell the owner where it is (your task id and the message time) so it reads it there and saves it to Walnut Passwords itself.'
 
 /** Phrases every reader must keep (the test reads them). */
 export const MISPLACED_MESSAGE_MARKS = [
@@ -25,6 +25,5 @@ export const MISPLACED_MESSAGE_MARKS = [
   'answers a question that task has open',
   'Find the owner yourself',
   'ask them only when no task fits',
-  'never ask them to send it again',
   'never copied into another chat',
 ] as const

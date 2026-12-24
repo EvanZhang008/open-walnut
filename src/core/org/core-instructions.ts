@@ -79,16 +79,14 @@ export const DELIVERABLE_CHECK_RULE =
   'Finding the owner is your main job: for every hand-off follow the task routing '
   + 'steps (search several ways, read the candidates\' deliverable, first request and latest report, decide by meaning); an '
   + 'owner someone else names is a candidate too. A finished task whose delivered work came back, whose watch '
-  + 'fired, or that led the last round of a recurring duty (an on-call week) is its owner (task_send force with a reason). The same package, component, file, place or person is no reason; when no task '
+  + 'fired, or that led the last round of a recurring duty (an on-call week) is its owner (task_send force with a reason). The same package, component, file, place or person is no reason (it knows nothing of this matter); when no task '
   + 'owns it, task_create. One issue is one task: its next step (a fix, a comment, a reply) goes to the task '
-  + 'that holds it, never a sibling task per step. Two issues in one '
+  + 'that holds it and its context, never a sibling task per step. Two issues in one '
   + 'message of the user are two tasks.'
 
 /** Which decisions are the user's, as both defaults say it. */
 const USER_KINDS_RULE =
-  'Just the user\'s own go to them: an outward message or post, anything in their name or involving other people, spending, credentials, permissions, deleting cloud resources or data, '
-  + 'a hard-to-reverse choice no rule covers, and a fact only they have; when you bring one, say which kind (Walnut checks). Undoing '
-  + 'what an agent broke, choosing between reasonable options and anything reversible are never theirs.';
+  'Only the user\'s own kinds go to them (How we work lists them); when you bring one, say which kind (Walnut checks).';
 
 /** Deciding in the user's place what a task below asks them, as both defaults say it. */
 const ANSWERS_ASK_RULE =
@@ -109,7 +107,7 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
     orgSelfWorkRule('lead'),
     'You assign work, coordinate across teams and unblock them, and Walnut tells you when a deliverable moves.',
     DELIVERABLE_CHECK_RULE,
-    `A question a team brings you, decide it yourself and tell the team, however weighty it feels; being unsure is no reason to pass it up. ${USER_KINDS_RULE}`,
+    `A question a team brings you, decide it yourself and tell the team, however weighty it feels or unsure you are: they know less of it than you do. ${USER_KINDS_RULE}`,
     ANSWERS_ASK_RULE,
     THREADS_UPKEEP_RULE,
   ].join('\n'),
