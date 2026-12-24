@@ -228,7 +228,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       return back.thread;
     } catch (err) { settled(); throw err; }
   };
-  const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string, draft?: string): Promise<boolean> => { const seen = seenNow(draft); return leave.words(how, pick ?? text, async () => {
+  const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string, draft?: string): Promise<boolean> => { const seen = seenNow(draft); return leave.words(how, text, async () => {
     setFailed(null);
     try {
       return { ok: true, saved: await post(text, images, { seen }, { says: (pick ?? text).trim() }) };
@@ -239,10 +239,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     }
   }, images?.length ?? 0); };
   const answers = useAnswerFields(true);
-  const pickSend = (label: string, words: string, images?: ImageAttachment[]) => { setAnsweredFrom(undefined); return reply('choice', optionWithWords(label, words), images, label); };
+  const pickSend = (label: string, words: string, images?: ImageAttachment[]) => reply('choice', optionWithWords(label, words), images, label);
   // Which field his answer in words went from, by its draft key: only that one shows them while the card is held (HeldField `elsewhere`).
   const [answeredFrom, setAnsweredFrom] = useState<string | undefined>();
-  const decisionSend = withOption(answers, (text, images, draft) => { setAnsweredFrom(draft); return reply('reply', text, images, undefined, draft); });
+  const answerSend = withOption(answers, (text, images, draft) => reply('reply', text, images, undefined, draft));
+  // An option pressed with words in a field goes by that field's send too.
+  const decisionSend: WordsSend = (text, images, draft) => { setAnsweredFrom(draft); return answerSend(text, images, draft); };
   const { slot, sent: inPlace } = useCardFieldSlot();
   // Its own field: what he had before him as he began is what his words there read (words-begun.ts); a send on its way owns it.
   const fieldKey = draftKey('thread-follow', t.id);

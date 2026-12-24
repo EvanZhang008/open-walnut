@@ -39,6 +39,7 @@ import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { ListClearContext, useClearAll } from './stay-clear-all';
 import { sentAccepted, withSent } from './stay-sent';
+import { pressSaid } from './option-words';
 import { useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, useAckStaysOf, useAckStaysStore, type StayAttrs } from './ack-stay-store';
 import type { Writers } from './closed-reason';
@@ -399,7 +400,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
     // With the decision box greyed alone too (his choice or his typed reply: else the field stood empty and greyed, his
     // words nowhere on the card). An answer to the ask the card holds keeps its own answer row there.
-    const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
+    const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { ...pressSaid(row, how, words), pictures } : null;
     setHeld((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? ''); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = beginOut(out.current, threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).

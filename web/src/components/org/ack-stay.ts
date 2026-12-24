@@ -52,6 +52,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
+import { pressSaid } from './option-words';
 import { leftOnPress, type Press } from './thread-pressed';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
@@ -299,12 +300,9 @@ export function elseWaits(m: AckStays, id: string, acks: readonly { id: string; 
  * words are one of the card's options too), else "Replied" for words he typed. Pure.
  */
 export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
-  const said = words?.trim() ?? '';
-  if (how === 'choice') return choseWord(said);
-  // His Follow up on a card says so, never "Replied" (QA review 2026-12-10 r3).
-  if (how === 'follow-up') return REPLIED_WORD;
-  const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
-  return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
+  // A pick says its option, whatever words of his own went with it.
+  const said = pressSaid(row, how, words);
+  return said.pick ? choseWord(said.text) : REPLIED_WORD;
 }
 
 /** The word a greyed card or box of it says for his choice, if it was his choice that greyed it. Pure. */

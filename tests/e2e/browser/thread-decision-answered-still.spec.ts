@@ -1,13 +1,13 @@
 /**
  * What he answered stays where he answered it (threads_keys_below; 2026-12-24, the user: "just keep whatever it is,
  * you just gray out"). A card that asks him to decide is answered by a press on a choice, by words sent from the
- * card's field, on a card of the task he looks at and on one of a task below it, at 1440 and 390 px.
+ * card's field, and by both, on a card of the task he looks at and on one of a task below it, at 1440 and 390 px.
  * Every painted frame is read from his press, through the session's turn, to its answer and after: the card, its
  * title, each message on it, the question, every choice and every part of the decision's last row stand where they
  * stood, to the pixel. What the session says comes in under the decision and moves nothing over it.
  * And his words from the field of a card that asks nothing move neither the card nor the message he reads.
  * A decision he had put aside with its Snooze, a card whose other answers he has read, and one that has some he has not, stand the same; his typed words are on the
- * card once in every frame; and in the By conversation view, where a thread is many items, only
+ * card once in every frame, his pick with them or not; and in the By conversation view, where a thread is many items, only
  * the decision's own item changes.
  * A decision's own Reply opens under it with the card's field still at its end: the field and the next card go down
  * by the opened Reply's own height and nothing else, and come back when he closes it.
@@ -35,7 +35,7 @@ const PAGE_ON = [...PROD, 'threads_keys_below', 'threads_ack_clear', 'threads_ca
 const SERVER_ON = { ...Object.fromEntries(PROD.map((f) => [f, true])), threads_keys_below: true, threads_ack_clear: true, threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
 const WIDTHS = [1440, 390] as const
 const CARDS = ['own', 'below'] as const
-const ACTS = ['choice', 'words', 'streamed'] as const
+const ACTS = ['choice', 'words', 'both', 'streamed'] as const
 type CardOf = (typeof CARDS)[number] | 'plain'
 /** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view and one he clears there, a decision whose Reply only is opened and closed, one he answered as the session's notice comes and goes. */
 const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'notice', 'cleared', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
@@ -253,7 +253,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     const said = `${root}/still-${width}-${k}.txt`
     fs.writeFileSync(said, [`<walnut-card open="${id}"/>`, ...Array.from({ length: 6 }, (_, i) => `Note ${i + 1}: the bulbs go in one row along the bed.`), ANSWER, `<walnut-card thread="${id}" state="answered" latest="Sunday, all set"/>`].join('\n\n'))
     const words = act === 'streamed' ? `chunk-delay:40 stream-partial-sayfile:${said}` : 'slow:1500 Sunday, once the ground is dry.'
-    const picks = act === 'choice' || act === 'read' || act === 'snoozed', types = act === 'words' || act === 'streamed'
+    const picks = act === 'choice' || act === 'both' || act === 'read' || act === 'snoozed', types = act === 'words' || act === 'both' || act === 'streamed'
     if (types) { await inMiddle(page, field); await field.click(); await field.fill(words) }
     if (act === 'snoozed') {
       await inMiddle(page, decision.getByTestId('org-thread-box-more'))
@@ -269,7 +269,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     await shot('0-asked')
     const moved = await watchCard(page, id, types ? words.split(' ')[0] : '')
     if (picks) await pick.click(); else await page.keyboard.press('Enter')
-    await expect(c.locator('.thread-ack-stay-label:visible').first(), 'what he did is said on the card').toBeVisible()
+    await expect(decision.locator('.thread-ack-stay-label').first(), 'what he did is said on the decision').toBeVisible()
     await shot('1-pressed')
     // What he sent went, and the session's turn is over.
     await page.waitForTimeout(act === 'streamed' ? 1000 : 3500)
@@ -363,6 +363,17 @@ for (const width of WIDTHS) for (const k of CARDS) {
     expect.soft(await moved(), 'nor does closing it').toEqual([])
     expect(Math.abs(back.field - was.field), 'the field is back in its place').toBeLessThanOrEqual(0.5)
     expect(Math.abs(back.next - was.next), 'and so is the next card').toBeLessThanOrEqual(0.5)
+    if (k === 'own') return
+    // An option takes the words he typed in that Reply with it: they stand there alone, never in the card's field too.
+    await key.click()
+    await opened.locator('textarea').fill('slow:1500 Monday, from the Reply.')
+    await decision.getByTestId('org-answer-option').nth(1).click()
+    await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
+    for (const wait of [0, 1000, 3000]) {
+      await page.waitForTimeout(wait)
+      await expect.soft(c.getByText('from the Reply.').and(page.locator(':visible')), `his words are said once, ${wait} ms on`).toHaveCount(1)
+    }
+    await page.screenshot({ path: `${STILLS}/${width}-${k}-reply-2-picked.png` })
   })
 }
 
