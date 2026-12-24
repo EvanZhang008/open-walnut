@@ -79,6 +79,7 @@ import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrow
 import { SCOPED_RECALL_MAX_DOCS, scopedRecall } from './scoped-recall.js';
 import { passageKey } from './vector-reuse.js';
 import {
+  fitsOnePassage,
   passagesForDoc,
   passagesFromStart,
   DEFAULT_PASSAGE_POLICY,
@@ -262,6 +263,9 @@ export interface BackfillVectorsResult {
    *  They still miss vectors, though the walk went past them: the caller's next walk must reach
    *  down to `lowestUpdatedAt` again. */
   waiting?: { docs: number; lowestUpdatedAt: number };
+  /** Docs passed over because they still change (BackfillVectorsOptions.stillChanging), by id. Like
+   *  the ones `waiting`, they still miss vectors, and the next walk must reach `lowestUpdatedAt`. */
+  settling?: { ids: number[]; lowestUpdatedAt: number };
   /** The embed worker is not working (it cannot start, or a probe after a
    *  failure did not answer). No doc was blamed; try again later. */
   stalled?: true;
@@ -299,6 +303,9 @@ export interface BackfillVectorsOptions {
    * awaits: the inference itself runs in the worker process. Omitted: no limit.
    */
   budgetMs?: number;
+  /** Whether a doc is changing too fast to embed now: of more than one passage, it is passed over
+   *  (BackfillVectorsResult.settling). A doc of one passage is not asked about. */
+  stillChanging?: (doc: { id: number; kind: string; ref: string; updatedAt: number }) => boolean;
 }
 
 export type { StoredDoc } from './db.js';
@@ -1399,6 +1406,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const passOver = (updatedAt: number) => {
         waiting = { docs: (waiting?.docs ?? 0) + 1, lowestUpdatedAt: Math.min(waiting?.lowestUpdatedAt ?? Infinity, updatedAt) };
       };
+      let settling: BackfillVectorsResult['settling'];
       const sourceOf = (doc: { kind: string; ref: string }): PassageSource => ({
         kind: doc.kind, ref: doc.ref,
         embedded: (who, passages, ms) => {
@@ -1414,6 +1422,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         ...(sparesPlaced ? { spares: sparesPlaced } : {}),
         ...(passagesRun ? { passagesByKind: { ...byKind }, passagesBy: { ...by } } : {}),
         ...(waiting ? { waiting } : {}),
+        ...(settling ? { settling } : {}),
       });
       // A yield hands back the INCOMING cursor: the next call re-lists the same
       // window, where the docs finished here are vectored (the probe skips them)
@@ -1459,6 +1468,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       };
       for (const doc of docs) {
         if (closed) return { embedded, drained: true, cursor, scanned };
+        if (backfillOptions.stillChanging?.(doc) && !fitsOnePassage(doc)) {
+          settling = { ids: [...(settling?.ids ?? []), doc.id], lowestUpdatedAt: Math.min(settling?.lowestUpdatedAt ?? Infinity, doc.updatedAt) };
+          continue;
+        }
         const { passages } = passagesForDoc(doc, kindPolicies.get(doc.kind));
         if (passages.length === 0) {
           // Mark empty docs done with one zero vector (cosine 0 = no boost);

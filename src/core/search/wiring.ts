@@ -61,6 +61,7 @@ import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
 import { setSearchFirstPassPending } from './first-pass.js';
+import { docStillChanging } from './settle.js';
 import { searchEmbedElsewhere } from './embed-elsewhere.js';
 import { SEARCH_WORKER_WARM_AFTER_MS, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 
@@ -1433,6 +1434,9 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   let vecScanned = 0;
   /** Docs this pass went past that still wait for their vectors (kept off every follower that answers). */
   let vecWaiting = 0;
+  /** Docs this pass went past because they still change (settle.ts), by id: a batch that stopped early
+   *  meets them again, and so does the second phase. */
+  const vecSettling = new Set<number>();
   /** A pass is in flight. Tracked on its own: a yielded batch hands back a
    *  null cursor in the light phase too, and that is not a new pass. */
   let vecPassOpen = false;
@@ -1473,6 +1477,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           if (!vecPassOpen) {
             vecFloor = vectorPass.beginPass();
             vecScanned = 0;
+            vecSettling.clear();
             vecPassOpen = true;
           }
           const batchStartedAt = performance.now();
@@ -1482,6 +1487,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             minUpdatedAt: vecFloor ?? undefined,
             scanLimit: MISSING_VEC_SCAN_LIMIT,
             budgetMs: VEC_BATCH_BUDGET_MS,
+            stillChanging: (doc) => docStillChanging(doc, Date.now()),
           });
           const { embedded, drained, cursor, scanned } = result;
           // Only an inference on this machine is felt by the person at work on it.
@@ -1490,6 +1496,11 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           if (result.waiting) {
             vectorPass.observeUpsert(result.waiting.lowestUpdatedAt);
             vecWaiting += result.waiting.docs;
+          }
+          // The same for the docs that still change.
+          if (result.settling) {
+            vectorPass.observeUpsert(result.settling.lowestUpdatedAt);
+            for (const id of result.settling.ids) vecSettling.add(id);
           }
           const totalBefore = vecTotal;
           vecCursor = cursor;
@@ -1500,10 +1511,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           vecScanned += scanned ?? 0;
           const batchLine = backfillBatchLogFields(result, performance.now() - batchStartedAt, {
             phase: vecPhase, passEmbedded: vecTotal, fullPass: vecFloor === null, fullWhy: vectorPass.state().fullWhy,
+            settling: vecSettling.size,
           });
           if (batchLine) {
             // What the upserts since the last line did to vectors (reused at the write, laid out,
-            // left to this backfill): the batch's own `spares` count only what it placed itself.
+            // left to this backfill, and how many of the `compared` passages kept their text: `same`):
+            // the batch's own `spares` count only what it placed itself.
             const upserts = index.takeUpsertVectorCounts();
             log.memory.info('search-v2 vector backfill batch', Object.keys(upserts).length ? { ...batchLine, upserts } : batchLine);
           }
@@ -1528,6 +1541,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
               log.memory.info('search-v2 vector backfill drained', {
                 embedded: vecTotal, docsScanned: vecScanned, fullPass: full, ...(full && fullWhy ? { fullWhy } : {}),
                 ...(vecWaiting > 0 ? { waiting: vecWaiting } : {}),
+                ...(vecSettling.size > 0 ? { settling: vecSettling.size } : {}),
               });
             }
             vecWaiting = 0;

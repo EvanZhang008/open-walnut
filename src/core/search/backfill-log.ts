@@ -35,6 +35,8 @@ export interface BatchLogContext {
   fullPass: boolean;
   /** Why a full pass walks the whole table (wiring.ts FullPassReason). */
   fullWhy?: string | null;
+  /** Docs this pass passed over so far because they still change (settle.ts). */
+  settling?: number;
 }
 
 /**
@@ -58,6 +60,7 @@ export function backfillBatchLogFields(
     ...(result.spares ? { spares: result.spares } : {}),
     // Which kinds the passages belong to: without it the log could not say what the worker embeds.
     ...(result.passagesByKind ? { kinds: result.passagesByKind } : {}),
+    ...(ctx.settling ? { settling: ctx.settling } : {}),
     // Who embedded them, and how long each took of the batch: this machine, or a follower for it.
     ...(result.passagesBy ? { by: Object.fromEntries(Object.entries(result.passagesBy).map(([who, c]) => [who, { passages: c.passages, ms: Math.round(c.ms) }])) } : {}),
     ...(result.waiting ? { waiting: result.waiting.docs } : {}),
