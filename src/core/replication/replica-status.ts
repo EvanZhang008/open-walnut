@@ -31,6 +31,12 @@ export interface KindState {
   kind: string
   /** The manifest hash the target last took whole (null: send it next round). */
   manifest: string | null
+  /**
+   * When the kind was last asked to go again (forgetKindManifests, forgetTarget). A round under way
+   * then carries an earlier `asOf`, so it leaves `manifest` null at its end (`takenBy`): else the
+   * round that was asked for would find nothing changed and never go.
+   */
+  askedAt?: number
   /** Rest after `unknown_kind` / `schema_newer` / an older follower: no step before this (ms epoch). */
   restUntil: number
   restWhy?: string
@@ -140,7 +146,17 @@ export function restedAsOlder(targetId: string, now = Date.now()): string | null
 /** Send these kinds' manifests again on every target (the sweep). */
 export function forgetKindManifests(kinds: readonly string[]): void {
   const want = new Set(kinds)
-  for (const t of targets.values()) for (const s of t.kinds.values()) if (want.has(s.kind)) s.manifest = null
+  for (const t of targets.values()) for (const s of t.kinds.values()) if (want.has(s.kind)) askAgain(s)
+}
+
+function askAgain(s: KindState): void {
+  s.manifest = null
+  s.askedAt = Date.now()
+}
+
+/** What `manifest` is after a round of `asOf` was taken whole: null when the kind was asked to go again since. */
+export function takenBy(st: KindState, asOf: number, hash: string): string | null {
+  return asOf >= (st.askedAt ?? 0) ? hash : null
 }
 
 /**
@@ -150,7 +166,7 @@ export function forgetKindManifests(kinds: readonly string[]): void {
  */
 export function forgetTarget(id: string): void {
   for (const s of targets.get(id)?.kinds.values() ?? []) {
-    s.manifest = null
+    askAgain(s)
     s.restUntil = 0
     s.restWhy = undefined
     s.deltaRestUntil = undefined

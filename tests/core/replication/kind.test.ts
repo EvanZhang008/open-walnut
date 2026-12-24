@@ -215,6 +215,26 @@ describe('targets and restarts', () => {
     expect(statuses.map((s) => s.id)).toEqual(['host:acme', 'host:marina'])
   })
 
+  it('asked to go again while a round is under way: the next round goes, though nothing changed', async () => {
+    // A drain's ack lands while a copy round is on its way: that round is from before the ack, so the
+    // follower's "awaiting copy" mark waits for the next one, which must not be skipped as unchanged.
+    const f = memFollower()
+    const target = memTarget('host:marina', f, { calls })
+    const post = target.post.bind(target)
+    let asked = false
+    const during = { ...target, post: async (...a: Parameters<typeof post>) => {
+      if (!asked) { asked = true; forgetKindManifests([KIND.kind]) }
+      return post(...a)
+    } }
+    const manifest = await buildKindManifest(KIND, leader, async () => {})
+    expect(await runKindRound(KIND, manifest, during, { asOf: Date.now() - 1_000 })).toMatchObject({ action: 'synced', sent: 5 })
+    calls = []
+    expect(await round(f)).toMatchObject({ action: 'synced', sent: 0 })
+    expect(calls).toHaveLength(1)
+    calls = []
+    expect(await round(f)).toMatchObject({ action: 'unchanged' })
+  })
+
   it('a follower restart, and a leader restart, ask for no row again', async () => {
     const f = memFollower()
     leader = rows(40)

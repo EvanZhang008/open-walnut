@@ -26,7 +26,7 @@
 import { HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
 import { putRow, type KindManifest, type KindRoundResult, type LeaderKind } from './kind-leader.js'
 import { DigestMap, entryHash48 } from './search-digest.js'
-import type { KindState } from './replica-status.js'
+import { takenBy, type KindState } from './replica-status.js'
 import type { ReplicaTarget } from './replica-targets.js'
 
 /** A delta of more rows than this goes as a manifest round instead. */
@@ -138,7 +138,7 @@ export function forgetTaken(st: KindState): void {
 }
 
 function noteTaken(st: KindState, manifest: KindManifest<unknown>, asOf: number, at: number, action: 'synced' | 'unchanged', sent: number): void {
-  st.manifest = manifest.hash
+  st.manifest = takenBy(st, asOf, manifest.hash)
   taken.set(st, entriesMap(manifest))
   st.refusals = 0
   st.lastRefusal = undefined

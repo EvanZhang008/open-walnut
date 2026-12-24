@@ -16,7 +16,7 @@ import {
   CONFIRM_AFTER_REFUSALS, CONFIRM_TTL_MS, HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, REFUSAL_ERROR, REST_ERRORS, refusalWarnsNow,
   UNSUPPORTED_REST_MS, manifestHashOf, manifestKeysHashOf, type ConfirmFor, type ManifestEntry,
 } from './kind.js'
-import { kindState, type KindState } from './replica-status.js'
+import { kindState, takenBy, type KindState } from './replica-status.js'
 import type { RowOwners } from './host-private.js'
 
 export interface LeaderKind<Row> {
@@ -177,7 +177,7 @@ export async function runKindRound<Row>(
     throw noteFailure(st, kind.kind, target.id, manifest, err, now(), opts)
   }
   // A held row comes back once the follower's own write reaches the leader.
-  st.manifest = held === 0 ? manifest.hash : null
+  st.manifest = held === 0 ? takenBy(st, asOf, manifest.hash) : null
   const removed = Number(reply.removed) || 0
   Object.assign(st, { action: 'synced', entries: manifest.entries.length, held, sent, removed, asOf, syncedAt: now(), error: undefined })
   // Section 13 observability: a round that sent a manifest (an unchanged one is not a round).

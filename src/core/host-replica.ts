@@ -470,8 +470,12 @@ const heldReruns = new Map<string, ReturnType<typeof setTimeout>>()
  * after the ack stored them).
  */
 export function noteRecordsAcked(hostKey: string, kind: ReplicaKind = 'notes'): void {
-  lastManifest.delete(`${hostKey}\u0000${kind}`)
+  const memoKey = `${hostKey}\u0000${kind}`
+  lastManifest.delete(memoKey)
+  acksNoted.set(memoKey, (acksNoted.get(memoKey) ?? 0) + 1)
 }
+/** Acks noted per host and kind: a round under way at one read its rows before it, so it is not the round from after the ack. */
+const acksNoted = new Map<string, number>()
 
 function scheduleHeldRerun(target: ReplicaTarget, kind: ReplicaKind, held: number): void {
   if (heldReruns.has(target.hostKey)) return
@@ -551,6 +555,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     forgetTaken(memoKey)
     return { kind, action: 'dropped' }
   }
+  const acks = acksNoted.get(memoKey) ?? 0
   let entries: ReplicaEntry[]
   let bodies: Map<string, string> | null = null
   let extras: Extras | null = null
@@ -664,7 +669,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   const skipped = put.skipped
   // A body that moved under us leaves the daemon one short: send the manifest again next round.
   // Keys an away write holds there (WP11) are not in the copy yet: the round runs again later.
-  if (skipped === 0 && held === 0) lastManifest.set(memoKey, manifestHash)
+  if (skipped === 0 && held === 0 && (acksNoted.get(memoKey) ?? 0) === acks) lastManifest.set(memoKey, manifestHash)
   else lastManifest.delete(memoKey)
   if (held > 0) scheduleHeldRerun(target, kind, held)
   return { kind, action: 'synced', entries: entries.length, listed, sent, ...(held ? { held } : {}), ...(typeof reply.moved === 'number' && reply.moved > 0 ? { moved: reply.moved } : {}) }

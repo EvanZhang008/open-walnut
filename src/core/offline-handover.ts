@@ -325,6 +325,25 @@ async function drainRevoked(conn: HandoverConnection): Promise<boolean> {
 const heldLoggedAt = new Map<string, number>();
 const HELD_LOG_EVERY_MS = 10 * 60_000;
 
+/**
+ * The replicas' copies go again after a drain took records: a host replica lets an "awaiting
+ * copy" mark go once a manifest from after the ack stored the key, and a write that changed no
+ * row (a duplicate create, a refused one) brings no round of its own. Never awaited.
+ */
+function sendCopiesAgain(batch: Batch): void {
+  const { hostKey } = batch.conn;
+  void (async () => {
+    (await import('./replication/task-replica.js')).resendTaskReplicaSoon();
+    (await import('./replication/kinds/copy-kind.js')).resendCopyKindsSoon();
+    if (batch.notesAcked) {
+      // The companion's copy goes over HTTPS (stage 4), a host's over its daemon link.
+      const notes = await import('./host-replica.js');
+      if (hostKey === notes.COMPANION_REPLICA_HOST) void notes.syncCompanionHostReplica();
+      else (await import('../providers/daemon-connection.js')).getConnectedDaemonConnection(hostKey)?.pushHostReplica();
+    }
+  })().catch((err) => log.session.warn('offline handover: could not send the copies again', { host: hostKey, error: err instanceof Error ? err.message : String(err) }));
+}
+
 async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const result: HandoverResult = { rounds: 0, records: 0, imported: 0, settled: 0, replayed: 0, skipped: 0, failed: 0 };
   // A revoked host's journal is held, not dropped: its records are what its sessions and its
@@ -359,6 +378,9 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     if (!(await drainRounds(batch, measureHostClock, hostClockOffset)) || batch.retryIn !== null) result.pending = true;
     if (result.pending && !result.held && !batch.leftOther && batch.notYet.size > 0) result.waitsOnCloses = [...new Set(batch.notYet.values())];
   } finally {
+    // Also when a round threw: an ack whose answer the link lost was still taken there, and the
+    // redrain, with no record left, would send nothing.
+    if (result.records > 0) sendCopiesAgain(batch);
     // How full the host's journal got while this Mac was away: a Walnut Health item, never awaited.
     if (batch.fill) void noteJournalFill(conn.hostKey, batch.fill);
     // Also when a round threw after a conflict was durable (the ack's link dropped, a
@@ -414,19 +436,6 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
       merged: new Set(conflicts.map((e) => e.seq)).size,
       conflicts: conflicts.length,
     });
-    // The replicas' copies go again now: a host replica lets an "awaiting copy" mark go
-    // once a manifest from after the ack stored the key, and a write that changed no row
-    // (a duplicate create, a refused one) brings no round of its own.
-    void (async () => {
-      (await import('./replication/task-replica.js')).resendTaskReplicaSoon();
-      (await import('./replication/kinds/copy-kind.js')).resendCopyKindsSoon();
-      if (batch.notesAcked) {
-        // The companion's copy goes over HTTPS (stage 4), a host's over its daemon link.
-        const notes = await import('./host-replica.js');
-        if (conn.hostKey === notes.COMPANION_REPLICA_HOST) void notes.syncCompanionHostReplica();
-        else (await import('../providers/daemon-connection.js')).getConnectedDaemonConnection(conn.hostKey)?.pushHostReplica();
-      }
-    })().catch((err) => log.session.warn('offline handover: could not send the copies again', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) }));
   }
   return result;
 }
@@ -486,19 +495,15 @@ async function drainRounds(
     if (v2) {
       // `now`: this server's clock after it applied them, so a host replica can tell a copy
       // manifest built after this ack from one built before it (replica/overlay.ts).
-      if (acked.length) await conn.send('offline.ack', { home: WALNUT_HOME, seqs: acked, now: Date.now() }, RPC_TIMEOUT_MS);
+      // Also when its answer was lost: the host may have taken it, and holds the acked notes until a
+      // copy round from after it.
+      try {
+        if (acked.length) await conn.send('offline.ack', { home: WALNUT_HOME, seqs: acked, now: Date.now() }, RPC_TIMEOUT_MS);
+      } finally {
+        await noteCopiesAcked(batch, records, acked);
+      }
       // The ack lifted the holds: a set the push above did not get there in time goes now.
       if (pushedTriggers) void conn.pushTriggers?.().catch(() => undefined);
-      // WP11: the host holds an acked note until a copy round from after the ack: send its notes again.
-      if (records.some((r) => ((r.kind as string) === 'note' || (r.kind as string) === 'note-move') && acked.includes(r.seq))) {
-        (await import('./host-replica.js')).noteRecordsAcked(conn.hostKey);
-        batch.notesAcked = true;
-      }
-      // Stage 4d: the companion holds an acked memory save the same way.
-      if (records.some((r) => (r.kind as string) === 'memory' && acked.includes(r.seq))) {
-        (await import('./host-replica.js')).noteRecordsAcked(conn.hostKey, 'memory');
-        batch.notesAcked = true;
-      }
     } else {
       // An old daemon acks by watermark: only the prefix before the first record that waits.
       let upTo = 0;
@@ -512,6 +517,16 @@ async function drainRounds(
   // Out of rounds: more may be there.
   batch.leftOther = true;
   return false;
+}
+
+/** An acked note (WP11) or memory save (stage 4d) is held there until a copy round from after the ack: that kind's manifest goes again. */
+async function noteCopiesAcked(batch: Batch, records: readonly OfflineRecord[], acked: readonly number[]): Promise<void> {
+  const took = (...kinds: string[]): boolean => records.some((r) => kinds.includes(r.kind as string) && acked.includes(r.seq));
+  const kinds = [...(took('note', 'note-move') ? ['notes' as const] : []), ...(took('memory') ? ['memory' as const] : [])];
+  if (kinds.length === 0) return;
+  const { noteRecordsAcked } = await import('./host-replica.js');
+  for (const kind of kinds) noteRecordsAcked(batch.conn.hostKey, kind);
+  batch.notesAcked = true;
 }
 
 /** One drain's state across its rounds. */
