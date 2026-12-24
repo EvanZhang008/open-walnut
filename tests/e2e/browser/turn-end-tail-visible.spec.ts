@@ -278,6 +278,7 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
   // With subtasks at work their row stands under the line: it moved everything by 4 px at each turn's
   // start and end while the line changed its place around it.
   for (const subtasks of [0, 2]) test(`a turn's end moves nothing: the working line's place stays until the next line takes it (${subtasks} subtasks at work)`, async ({ page }) => {
+    test.setTimeout(180_000); // three turns, watched frame by frame: over a minute in WebKit on a busy host
     // 2026-12-24: the line left with its turn and everything on screen fell back by its height (43 px),
     // on every turn of every session. Each frame across the end is measured, for a reader at the end
     // and for one who scrolled up, over three turns: one place, never one per turn.
