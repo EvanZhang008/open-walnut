@@ -310,7 +310,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
       'core/user-status.ts': 'the status he reads, derived from the cards above',
       'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
-      'core/org/card-decision.ts': 'reads the words of one set aside, writes none',
+      'core/org/ask-alike.ts': 'reads one set aside as it asks, to compare two asks (asItAsks), writes none',
       'core/org/thread-held-ask.ts': 'a card\'s own decision set aside for his question, read at its door when it was put up',
       'core/org/thread-held-ask-release.ts': 'the same one put back when he asks for the choices',
       'core/org/threads-model.ts': 'one set aside as it goes to another card or node, its words unchanged',

@@ -107,6 +107,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/ask-threads.ts': ['closed.by:agent'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
+  // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
+  'src/core/org/one-record-look.ts': [],
   'src/core/org/organize/close.action.ts': ['closed.settled:organize'],
   'src/core/org/reply-card-decision.ts': ['state:answered'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],
@@ -196,6 +198,8 @@ describe('every writer of a card out of needs names its exits', () => {
     const files = walk(path.join(ROOT, 'src', 'core')).map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
     const writers = files.filter((rel) => !NOT_THREADS.has(rel) && WRITE.test(code(read(rel)))).sort()
     expect(writers).toEqual(Object.keys(WRITERS).sort())
+    // A file that makes no exit reaches no door of the thread store.
+    for (const [rel, exits] of Object.entries(WRITERS)) if (!exits.length) expect(code(read(rel)), rel).not.toMatch(/threads-store|\b(?:mutateThreads|writeThreadsFor|patchThread|updateThread)\(/)
     for (const [rel, exits] of Object.entries(WRITERS)) for (const e of exits) expect(Object.keys(EXITS), `${rel}: ${e}`).toContain(e)
   })
 })

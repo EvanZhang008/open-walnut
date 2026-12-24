@@ -25,7 +25,7 @@
  * that waits on him: on any other write it is refused, never ignored.
  */
 import { pointsElsewhere, type DecisionWords } from '../ask-decision.js';
-import { sameDecisionExactly, threadWords } from './ask-alike.js';
+import { asItAsks, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { staysAside } from './thread-held-ask.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, setReply, ThreadError } from './threads-model.js';
@@ -65,7 +65,7 @@ export function ownNeedsThreads(file: ThreadsFile, taskId: string, except?: stri
       && (((t.opener?.by === by || t.letter?.task === taskId)
         && (t.state === 'needs' || !!t.askAfterAnswer || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
         || sameTask(t)))
-    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: askedOn(t.askAfterAnswer ? { ...t, state: 'needs', ...t.askAfterAnswer.patch } as OrgThread : t), ...(staysAside(t) ? { aside: true as const } : {}) }));
+    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: askedOn(asItAsks(t)), ...(staysAside(t) ? { aside: true as const } : {}) }));
 }
 
 /** The tasks an ask names: its own input's, and on an update the thread's (`except`) too. */

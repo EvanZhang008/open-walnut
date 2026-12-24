@@ -31,7 +31,7 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asItAsks, asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -56,7 +56,7 @@ export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: strin
 export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean => !!t.snoozed && t.snoozed.by !== 'human' && snoozedNow(t, now);
 
 /** The decision set aside on `t` for his question, as an ask is compared with it. */
-const heldWords = (t: OrgThread): DecisionWords => threadWords({ ...t, state: 'needs', options: undefined, ...t.askAfterAnswer!.patch } as OrgThread);
+const heldWords = (t: OrgThread): DecisionWords => threadWords(asItAsks(t));
 
 /**
  * The open thread that already carries this decision in needs, or null (threads_reply_tag on
