@@ -224,6 +224,11 @@ export interface SessionHistoryResult {
   /** The first held row whose turn that delta placed whole (src/core/org/row-lines.ts applyRowLines). */
   rowLinesFrom?: string;
   forkBoundaryIndex?: number;
+  /** Given when these rows begin where the fork does and bring none of its source's (server:
+   *  core/sessions/fork-prefix.ts sourceHoldsEarlier). Never beside a `forkBoundaryIndex`.
+   *  true: an earlier part is in the source and cannot be read from here (EarlierInSourceLine);
+   *  false: there is none, the fork holds the whole conversation; absent: not such an answer. */
+  earlierInSource?: boolean;
   /** The session this one was forked from (its rows come first in a whole read). */
   forkedFromSessionId?: string;
   /** Orphan finished-agent toolUseIds (inc-1786496042099): nested background
@@ -447,6 +452,7 @@ async function fetchSessionHistoryRaw(
     rowLines?: RowLine[];
     rowLinesFrom?: string;
     forkBoundaryIndex?: number;
+    earlierInSource?: boolean;
     finishedAgentIds?: string[];
     cursor?: number;
     delta?: boolean;
@@ -488,6 +494,7 @@ async function fetchSessionHistoryRaw(
     ...(res.rowLines?.length ? { rowLines: res.rowLines } : {}),
     ...(res.rowLinesFrom ? { rowLinesFrom: res.rowLinesFrom } : {}),
     forkBoundaryIndex: res.forkBoundaryIndex,
+    ...(res.earlierInSource !== undefined ? { earlierInSource: res.earlierInSource } : {}),
     finishedAgentIds: res.finishedAgentIds,
     cursor: res.cursor,
     delta: res.delta,
@@ -520,6 +527,9 @@ export interface SessionHistoryPage {
   /** A fork's page that reached the start of its own transcript carries its ancestors
    *  above it: the index of the fork's first own row in `messages`. */
   forkBoundaryIndex?: number;
+  /** That page begins where the fork does with nothing of its source above it: the three values of
+   *  SessionHistoryResult's. */
+  earlierInSource?: boolean;
 }
 
 /** A page's windowStart as a server answered it: a whole byte, and the file's epoch. */
@@ -569,6 +579,7 @@ export async function fetchSessionHistoryBefore(
     }
     return {
       messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex,
+      ...(res.earlierInSource !== undefined ? { earlierInSource: res.earlierInSource } : {}),
       ...(validFileStart(res.windowStart) ? { windowStart: res.windowStart } : {}),
     };
   }

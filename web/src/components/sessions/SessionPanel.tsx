@@ -886,7 +886,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const {
     messages: historyMessages, loading: historyLoading,
     phase2Pending: historyPhase2Pending, olderHidden: historyOlderHidden,
-    olderWindowed: historyOlderWindowed, initialUserText: historyInitialUserText,
+    olderWindowed: historyOlderWindowed, initialUserText: historyInitialUserText, earlierInSource: historyEarlierInSource,
   } = useSessionHistory(sessionId, 0, shownSignal);
   // A refused send that history shows the server took after all: its restored draft goes.
   useEffect(() => { if (!historyLoading) settleConfirmedDrafts(sessionId, historyMessages); }, [sessionId, historyMessages, historyLoading]);
@@ -897,9 +897,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // user message. historyMessages is a lazy TAIL — its first user row can be
   // mid-conversation (the collapse-mode bubble used to show a recent message as
   // the "Initial Prompt"). Fall back to the window head ONLY when we provably
-  // hold the full history (nothing hidden before messages[0], fetch settled).
+  // hold the full history (nothing hidden before messages[0], none of it in a fork's source, fetch settled).
   const initialPromptText = historyInitialUserText
-    ?? (!historyPhase2Pending && historyOlderHidden === 0 && !historyOlderWindowed
+    ?? (!historyPhase2Pending && historyOlderHidden === 0 && !historyOlderWindowed && !historyEarlierInSource
       ? historyMessages.find(m => m.role === 'user')?.text
       : undefined);
 
@@ -3019,6 +3019,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     sessionCwd: session?.cwd,
     sessionHost: session?.host,
     chatLane: !!session?.lane?.startsWith('chat:'),
+    forkSourceId: session?.forkedFromSessionId,
     optimisticMessages: optimisticMsgs,
     queueSync: queueSyncProp,
     onEditQueued: handleEdit,
@@ -3031,7 +3032,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     onFileOpen: handleFileOpen,
     onQuoteInChat: quoteInChat,
     readTimeline: timelineShare,
-  }), [sessionId, session?.engine, taskPhase, initialPromptText, session?.cwd, session?.host, session?.lane, optimisticMsgs, queueSyncProp,
+  }), [sessionId, session?.engine, taskPhase, initialPromptText, session?.cwd, session?.host, session?.lane, session?.forkedFromSessionId, optimisticMsgs, queueSyncProp,
     handleEdit, handleDelete, handleRetry, session?.cwdGone?.history, session?.archived, dismissFailed, onSessionClick,
     handleFileOpen, quoteInChat, timelineShare]);
 
@@ -4633,6 +4634,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             chatLane={!!session?.lane?.startsWith('chat:')}
             earlierSessionsTaskId={(session?.engineSwitch || session?.resumedBySwitch) && session.taskId ? session.taskId : undefined}
             onOpenEarlierSession={onSessionClick}
+            forkSourceId={session?.forkedFromSessionId}
             optimisticMessages={optimisticMsgs}
             queueSync={queueSyncProp}
             onMessagesDelivered={handleMessagesDelivered}

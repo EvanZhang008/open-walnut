@@ -156,7 +156,7 @@ function closeOf(src: string, open: number): number {
  * call of one sits inside a bound read with the request's ceiling, inside a first-paint preview bounded
  * by what is left (firstPaintWait), or in a named reader such a bound read runs (readHistory, readPage).
  */
-const HOST_READERS = ['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix', 'fetchReadyView']
+const HOST_READERS = ['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix', 'sourceHoldsEarlier', 'fetchReadyView']
 
 describe('every host reader the history route calls is under its ceiling', () => {
   const src = fs.readFileSync(path.join(ROOT, FILE), 'utf8')
@@ -196,7 +196,7 @@ describe('every host reader the history route calls is under its ceiling', () =>
   }
 
   it('finds the route\'s host readers', () => {
-    expect(new Set(calls.map((c) => c.name))).toEqual(new Set(['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix']))
+    expect(new Set(calls.map((c) => c.name))).toEqual(new Set(['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix', 'sourceHoldsEarlier']))
   })
 
   it.each(calls.map((c) => [`${FILE}:${c.line} ${c.name}`, c]))('%s', (_key, c) => {

@@ -10,7 +10,7 @@
  */
 import { log } from '../../logging/index.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
-import { rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
+import { readSessionHistoryRange, rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
 import { joinParsedRows } from '../history-parse.js'
 import { joinFork, type ForkJoin } from './fork-join.js'
@@ -112,6 +112,19 @@ export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead
 }
 
 /**
+ * Where a fork's ancestor is read, in order. Claude Code forks only in one folder on one host: an
+ * ancestor on another host that a move's fork replaced (supersededBy) had its transcript placed in
+ * the fork's folder there, so it is read there first and a host that may be gone is never waited
+ * on; its own host only when nothing is there. A transfer's fork (staged elsewhere) is read on its
+ * parent's host.
+ */
+async function ancestorPlaces(record: SessionRecord, ancestor: SessionRecord): Promise<{ here?: SessionRecord; own: SessionRecord }> {
+  const { normalizeHost } = await import('../transfer/planner.js')
+  const away = normalizeHost(ancestor.host) !== normalizeHost(record.host) && ancestor.supersededBy === record.claudeSessionId
+  return { ...(away ? { here: { ...ancestor, host: record.host, cwd: record.cwd } } : {}), own: ancestor }
+}
+
+/**
  * The history a fork inherits, read from its ancestors' transcripts. The pointer walk is serial
  * (a local lookup); the transcripts are read in parallel (the expensive host part).
  */
@@ -121,12 +134,7 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
   const chain = (await forkAncestorsOf(record, sessionId)).reverse()
   const { normalizeHost } = await import('../transfer/planner.js')
   const fetched = await Promise.all(chain.map(async (ancestor) => {
-    // Claude Code forks only in one folder on one host: an ancestor on another host that a move's fork replaced
-    // (supersededBy) had its transcript placed in the fork's folder there, so it is read there first and a host that
-    // may be gone is never waited on; its own host only when nothing is there. A transfer's fork (staged elsewhere) is
-    // read on its parent's host, as before.
-    const away = normalizeHost(ancestor.host) !== normalizeHost(record.host) && ancestor.supersededBy === record.claudeSessionId
-    const here = away ? { ...ancestor, host: record.host, cwd: record.cwd } : null
+    const { here } = await ancestorPlaces(record, ancestor)
     const hereSrc = here ? await readProviderSessionHistory(here.claudeSessionId, here, here.host).catch(() => null) : null
     const sourceRecord = here && hereSrc?.messages.length ? here : ancestor
     const src = sourceRecord === here && hereSrc ? hereSrc : await readProviderSessionHistory(ancestor.claudeSessionId, ancestor, ancestor.host)
@@ -144,18 +152,82 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
   }
 }
 
+/** How much of a source's transcript answers whether it holds anything older than a fork. */
+export const SOURCE_HEAD_BYTES = 256 * 1024
+const HOLDS_EARLIER_MAX = 500
+/** What sourceHoldsEarlier found, by fork and by when it began: an append-only file keeps its head. */
+const holdsEarlier = new Map<string, boolean>()
+
+/** The time of the oldest row at the head of a transcript; undefined when it cannot be read or no row there says. */
+async function oldestAtHead(places: readonly SessionRecord[]): Promise<number | undefined> {
+  for (const at of places) {
+    let head: Awaited<ReturnType<typeof readSessionHistoryRange>> = null
+    try {
+      head = await readSessionHistoryRange(at.claudeSessionId, at.cwd, at.host, 0, SOURCE_HEAD_BYTES)
+    } catch (err) {
+      // Its host is away or still sending it: the place after it may hold another copy.
+      log.session.debug('fork: head of a source unreadable', { sessionId: at.claudeSessionId, error: err instanceof Error ? err.message : String(err) })
+    }
+    // Every row, not the first: a source that is a fork begins with the lines it queued, newer than the copy below them.
+    let oldest = Infinity
+    for (const m of head?.messages ?? []) {
+      const t = m.timestamp ? Date.parse(m.timestamp) : NaN
+      if (t < oldest) oldest = t
+    }
+    if (oldest !== Infinity) return oldest
+  }
+  return undefined
+}
+
+/**
+ * Whether a source of the fork holds anything older than the fork's first row (`began`, fork-join.ts
+ * forkBeganAt), asked when the join left out everything it inherited (`earlierInSource`). A fork
+ * made before its source's first compaction copied the conversation from its first message: such a
+ * fork is whole, however far its source went on.
+ *
+ * Read from the heads of the sources' transcripts, a small range each. A head that cannot be read
+ * (its host away, a source that went back in place, one that ran no turn and has no transcript)
+ * is not known, and so is a chain not walked to its end (deeper than forkAncestorsOf goes, or a
+ * source whose row is gone): a source nobody asked may hold the older part. Not known counts as
+ * true: the fork's reader is then told of a part that may be there, never that nothing is. Only
+ * what was read is remembered. A line with no time is no such case: the parser stamps it with the
+ * time it is read (history-parse.ts), so it reads as not older.
+ * 2026-12-24: without this question a fork that held its whole conversation said its earlier
+ * messages were in its source, and there were none.
+ */
+export async function sourceHoldsEarlier(record: SessionRecord, sessionId: string, began: number | undefined): Promise<boolean> {
+  if (began === undefined) return true
+  const key = `${sessionId}\u0000${began}`
+  const known = holdsEarlier.get(key)
+  if (known !== undefined) return known
+  const ancestors = await forkAncestorsOf(record, sessionId)
+  const oldest = await Promise.all(ancestors.map(async (ancestor) => {
+    const { here, own } = await ancestorPlaces(record, ancestor)
+    return oldestAtHead(here ? [here, own] : [own])
+  }))
+  const found = oldest.some((t) => t !== undefined && t < began)
+  // The last source reached names one of its own that was not asked: "none older" is not known.
+  const unasked = !!ancestors[ancestors.length - 1]?.forkedFromSessionId
+  if (!found && (oldest.length === 0 || oldest.includes(undefined) || unasked)) return true
+  if (holdsEarlier.size >= HOLDS_EARLIER_MAX) holdsEarlier.delete(holdsEarlier.keys().next().value!)
+  holdsEarlier.set(key, found)
+  return found
+}
+
 /**
  * A fork's ancestors and rows of its own transcript as one history, and where its own part
  * begins: the one rule of fork-join.ts, with rows joined as one parse of both reads them.
  *   - `window`: the rows are a later stretch of the fork's transcript (an ancestor read as a window);
  *   - `page`: the rows may stop before the fork's copy does (an older page that reached the start);
- *     `next` names the row its reader holds after them.
+ *     `next` names the row its reader holds after them, and `nextTime` its time.
+ * What the join says beside the rows (`earlierInSource`: nothing inherited is older than the fork)
+ * is passed on as it is; sourceHoldsEarlier says whether there is an older part at all.
  * A reader holding only a later stretch of the fork it SHOWS never calls this: the ancestors are
  * older than everything in it, one "Load earlier" away.
  */
 export function joinForkPrefix(
   prefix: readonly SessionHistoryMessage[], own: SessionHistoryMessage[],
-  o: { window?: boolean; page?: boolean; next?: string } = {},
+  o: { window?: boolean; page?: boolean; next?: string; nextTime?: string } = {},
 ): ForkJoin<SessionHistoryMessage> {
   return joinFork(prefix, own, {
     ...o,

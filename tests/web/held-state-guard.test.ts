@@ -60,7 +60,7 @@ export function stateMirrors(src: string): string[] {
 const historyReaders = () => sourceFiles(WEB_SRC).filter((f) => /\bfetchSessionHistory\s*\(/.test(readFileSync(f, 'utf8')));
 
 /** The state a read's answer writes in useSessionHistory, with its ref. */
-const HELD = [['messages', 'messagesRef'], ['forkBoundaryIndex', 'forkBoundaryRef'], ['olderWindowed', 'olderWindowedRef'], ['phase2Pending', 'phase2PendingRef']] as const;
+const HELD = [['messages', 'messagesRef'], ['forkBoundaryIndex', 'forkBoundaryRef'], ['earlierInSource', 'earlierInSourceRef'], ['olderWindowed', 'olderWindowedRef'], ['phase2Pending', 'phase2PendingRef']] as const;
 
 /** What the held-state rule finds wrong in useSessionHistory's source (empty when it holds). */
 export function heldStateProblems(src: string): string[] {

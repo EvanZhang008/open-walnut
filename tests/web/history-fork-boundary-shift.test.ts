@@ -38,4 +38,18 @@ describe('fork boundary after a fold', () => {
     });
     expect(bad).toEqual([]);
   });
+
+  // `earlierInSource` says what the boundary cannot (the fork starts at the first row, its earlier part
+  // is in its source), so a write of the one without the other shows or loses the line by accident.
+  it.each([
+    ['hooks/useSessionHistory.ts', /^\s*(?:if \(.*\) )?setForkBoundaryIndex\(/, /setEarlierInSource\(/, 11],
+    ['hooks/useSessionHistory.ts', /^\s*forkBoundaryIndex: /, /^\s*earlierInSource: /, 9],
+    ['cache/session-cache.ts', /^\s*forkBoundaryIndex: /, /^\s*earlierInSource: /, 3],
+  ] as const)('every write of the boundary in %s that matches %s writes earlierInSource beside it', (file, write, beside, atLeast) => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src', file), 'utf8').split('\n');
+    const writes = src.flatMap((line, i) => (write.test(line) ? [i] : []));
+    expect(writes.length, 'the scan is live').toBeGreaterThanOrEqual(atLeast);
+    const alone = writes.filter((i) => !src.slice(Math.max(0, i - 6), i + 5).some((line) => beside.test(line)));
+    expect(alone.map((i) => `${i + 1}: ${src[i]!.trim()}`)).toEqual([]);
+  });
 });

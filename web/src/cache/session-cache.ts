@@ -45,7 +45,7 @@ import { promoteCompletedBlocks, buildIdOnlyEvidence, type DeltaEvidence } from 
 import { getFinishedAgentIds } from './finished-agents-store';
 import { noteSentBack } from '@/stream/sent-back';
 import { computeHistoryAnchor, collectUnsettledIds } from '@/hooks/history-anchor';
-import { planDeltaMerge, foldFullPayload, boundaryAfterFold, boundaryAfterDelta } from '@/hooks/history-merge';
+import { planDeltaMerge, foldFullPayload, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterDelta, initialTextAfter } from '@/hooks/history-merge';
 import type { HistoryGap } from '@/hooks/history-gap';
 import { recordFlight, trimStreamEvent } from '@/stream/flight-recorder';
 import { tracePhase } from '@/utils/main-thread-tracer';
@@ -70,6 +70,8 @@ export const MAX_CACHED_MESSAGES = 8_000;
 export interface CachedHistory {
   messages: SessionHistoryMessage[];
   forkBoundaryIndex?: number;
+  /** The fork's earlier part is in its source: `messages` begins where the fork does (api/sessions.ts). */
+  earlierInSource?: boolean;
   msgCount: number;
   /** Messages hidden BEFORE messages[0] (lazy tail load — msgCount counts them).
    *  Undefined/0 = full history. Must ride every cache write or the delta
@@ -638,7 +640,7 @@ function registerGlobalListeners(): void {
         // Fold via the SHARED merge planner (history-merge.ts) — same function
         // as useSessionHistory, so the two mirrors can't drift apart again.
         const plan = r.delta && cached
-          ? planDeltaMerge(cached.messages, r, cached.msgCount, { baseOffset: cached.baseOffset ?? 0 })
+          ? planDeltaMerge(cached.messages, r, cached.msgCount, { baseOffset: cached.baseOffset ?? 0, forkBoundary: cached.forkBoundaryIndex })
           : undefined;
 
         // GC streaming blocks proven present in history (memory bound for
@@ -664,9 +666,10 @@ function registerGlobalListeners(): void {
                 historyCacheSet(sid, {
                   messages: folded.messages,
                   forkBoundaryIndex: boundaryAfterFold(full.forkBoundaryIndex, folded.kept, now.forkBoundaryIndex),
+                  earlierInSource: earlierAfterFold(full, folded.kept, !!now.earlierInSource),
                   msgCount: folded.cursor,
                   baseOffset: Math.max(0, folded.cursor - folded.messages.length),
-                  initialUserText: full.initialUserText ?? cached?.initialUserText,
+                  initialUserText: initialTextAfter(full, cached?.initialUserText),
                   gaps: folded.gaps,
                 });
               })
@@ -675,9 +678,10 @@ function registerGlobalListeners(): void {
             historyCacheSet(sid, {
               messages: plan.messages,
               forkBoundaryIndex: boundaryAfterDelta(r, plan.messages.length, cached.forkBoundaryIndex),
+              earlierInSource: earlierAfterDelta(r, !!cached.earlierInSource),
               msgCount: plan.cursor,
               baseOffset: cached.baseOffset ?? 0,
-              initialUserText: cached.initialUserText,
+              initialUserText: initialTextAfter(r, cached.initialUserText),
               gaps: cached.gaps,
             });
             log.info('session-cache', `bg delta for ${sid.substring(0, 8)}: +${r.messages.length} → ${plan.messages.length}`);
@@ -693,9 +697,10 @@ function registerGlobalListeners(): void {
           historyCacheSet(sid, {
             messages: folded.messages,
             forkBoundaryIndex: boundaryAfterFold(r.forkBoundaryIndex, folded.kept, now?.forkBoundaryIndex),
+            earlierInSource: earlierAfterFold(r, folded.kept, !!now?.earlierInSource),
             msgCount: folded.cursor,
             baseOffset: Math.max(0, folded.cursor - folded.messages.length),
-            initialUserText: r.initialUserText ?? cached?.initialUserText,
+            initialUserText: initialTextAfter(r, cached?.initialUserText),
             gaps: folded.gaps,
           });
           log.info('session-cache', `bg-updated history for ${sid.substring(0, 8)}`, { msgCount: r.messages.length });

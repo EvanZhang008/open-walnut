@@ -822,6 +822,26 @@ describe('WS: session:batch-completed', () => {
     expect((mockFetchHistory.mock.calls[1][1] as { since?: number }).since).toBeUndefined();
   });
 
+  it('a fork whose list the server now begins at the fork: the longer kept one is read whole, and what the server said is kept', async () => {
+    const row = (msgId: string) => ({ role: 'assistant', text: msgId, msgId, timestamp: '' });
+    trackSession('sid');
+    // Kept from before 2026-12-24: a row the source wrote after the fork, above the fork.
+    setHistoryCache('sid', { messages: [row('source-later'), row('f-1')], forkBoundaryIndex: 1, msgCount: 2 });
+    mockFetchHistory
+      .mockResolvedValueOnce({ messages: [row('f-2')], delta: true, cursor: 3, total: 2, earlierInSource: true })
+      .mockResolvedValueOnce({ messages: [row('f-1'), row('f-2')], delta: false, cursor: 2, total: 2, earlierInSource: true });
+    fireEvent('session:batch-completed', { sessionId: 'sid' });
+    await vi.waitFor(() => expect(getHistoryCache('sid')!.earlierInSource).toBe(true));
+    expect(getHistoryCache('sid')!.messages.map((m) => m.msgId)).toEqual(['f-1', 'f-2']);
+    expect(getHistoryCache('sid')!.forkBoundaryIndex).toBeUndefined();
+
+    // A delta that says nothing of the fork's start leaves it.
+    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-3')], delta: true, cursor: 3, total: 3 });
+    fireEvent('session:batch-completed', { sessionId: 'sid' });
+    await vi.waitFor(() => expect(getHistoryCache('sid')!.messages).toHaveLength(3));
+    expect(getHistoryCache('sid')!.earlierInSource).toBe(true);
+  });
+
   it('ignores untracked sessions', () => {
     fireEvent('session:batch-completed', { sessionId: 'untracked' });
     expect(mockFetchHistory).not.toHaveBeenCalled();

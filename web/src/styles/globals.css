@@ -1668,6 +1668,13 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-weight: 500;
 }
 
+/* The same line at the top of a fork whose earlier part is in its source (EarlierInSourceLine.tsx):
+   its words wrap in a narrow pane. */
+.session-fork-earlier .session-fork-divider-label {
+  white-space: normal;
+  text-align: center;
+}
+
 /* A hole inside the loaded history (history-gap.ts): the fork divider's shape,
    dashed, with the button that fills it. */
 .session-gap-divider {

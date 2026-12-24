@@ -180,6 +180,8 @@ export interface SessionRecord {
   passageComments?: SessionPassageComment[];
   /** Per-question metadata keyed by head msgId (merged by headId on write). */
   threadMeta?: SessionThreadMeta[];
+  /** The session this one was forked from. */
+  forkedFromSessionId?: string;
   /** Set on a session born from a rewind: the parent message uuid its spawn
    *  resumed at. Labels the boundary divider as a rewind, not a plain fork. */
   rewoundAtMessageUuid?: string;

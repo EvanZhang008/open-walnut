@@ -15,8 +15,14 @@
  *   - the source goes on after the fork, and those rows are not the fork's.
  *
  * The rule, by the ids the two share:
- *   1. nothing shared (the fork ran no turn, or its rows are a later stretch of its transcript):
- *      all that is inherited, then the fork's rows;
+ *   1. nothing shared (the fork ran no turn, its rows are a later stretch of its transcript, or
+ *      what it inherits is a later stretch of its source's): what is inherited, then the fork's
+ *      rows. Nothing inherited that is newer than the fork's first row is the fork's: a source
+ *      writes it after the fork began, so it is left out. The first row is the oldest row of the
+ *      copy when lines the fork queued stand above it, and for an older page with no row it is
+ *      the row its reader holds next. When that leaves nothing of what is inherited, the join says
+ *      so (`earlierInSource`): the fork's earlier part, if it has one, is in its source, out of
+ *      this read's reach;
  *   2. else the fork reads as its source reads up to the last row it copied, and as its own
  *      transcript reads after it:
  *      - what is inherited before the first copied row comes first;
@@ -33,19 +39,36 @@
  * No message is there under two ids, and no row a source shows up to the fork's last copied row
  * is left out.
  *
- * Known gaps, each one a row NOT shown that the fork's model may hold:
+ * Known gaps, each one but the last a row NOT shown that the fork's model may hold:
  *   - a message the source took mid-turn right before the fork was made, when no row of the copy
  *     follows it: the ids cannot tell it from a turn a rewind took back, and the copy keeps no
  *     line a parse draws for it;
  *   - a fork too long to read whole is read as its end and older pages, and only the page that
  *     reaches its start is joined with its sources: a row the fork did not copy is shown there up
  *     to the row its reader holds next (`next`; none past the page's last copied row when the
- *     reader does not name it), and one further down the copy is on no page.
+ *     reader does not name it), and one further down the copy is on no page;
+ *   - a source read as a later stretch that begins with rows the copy lacks (a message taken
+ *     mid-turn, a dropped reply) and shares no row with the fork: those rows are newer than the
+ *     copy's first row and go with the rest of the stretch;
+ *   - a line of the source that carries no time, when the two share no row: the parser
+ *     (history-parse.ts) stamps such a line with the time it is read, so it reads as newer than the
+ *     fork and goes. Only a row that reaches the join with no time, or one that does not parse,
+ *     stays. No such line was among 45,803 rows of real sessions (2026-12-24);
+ *   - an older page with no row of the fork, or only lines it queued, whose reader holds one of
+ *     those lines next: its clock is when that line was sent, not when the copy below it begins,
+ *     so a fork that holds its whole conversation can be told its earlier part is in its source
+ *     (fork-prefix.ts sourceHoldsEarlier) until the next full read or delta says otherwise;
+ *   - rows shown that are not the fork's: in a fork of a fork whose middle one is read as a later
+ *     stretch, the clock reads that stretch's first row, not when the middle one began, so what the
+ *     first source wrote between the two still stands above it (fork-prefix.ts inheritedRows).
  *
  * 2026-12-23: three cases stood here (the copy found by the sources' last three rows, else by
  * their first three, else the two laid end to end), and a fourth for a source read as a window. A
  * fork of a compacted source that went on matched neither test: 15 forks on one machine showed
  * their sources whole, later turns included, and then their copy again.
+ * 2026-12-24: a source too long to read whole is read as its end, which shares no row with a
+ * fork made before that stretch began. 27 of 70 forks showed, above their own first message,
+ * what their source wrote weeks after they were made (5,086 rows).
  */
 import { joinedRun } from '../drained-sends.js'
 
@@ -78,12 +101,21 @@ export interface ForkJoinOptions<T> {
    * fork did not copy between the two closes the page, and the own part does not begin in it.
    */
   next?: string
+  /** With `page`: the time of that row. A page with no row of the fork has none to read its clock from. */
+  nextTime?: string
 }
 
 export interface ForkJoin<T> {
   messages: T[]
   /** Where the fork's own part begins in `messages`; absent when nothing is inherited or it is not known. */
   forkBoundaryIndex?: number
+  /**
+   * Rows were inherited and all of them are newer than the fork (case 1): what came before its
+   * first row, if anything did, is in the source, above the stretch that was read. The rows cannot
+   * tell a fork that holds its conversation from the first message: fork-prefix.ts
+   * sourceHoldsEarlier asks the source's head.
+   */
+  earlierInSource?: true
   /**
    * The lines the fork queued above its copy, by id, and where the rows of its transcript begin
    * in `messages`. None of them is a row above the copy in what the fork shows, so a rewind that
@@ -139,6 +171,37 @@ function undelivered(lines: readonly string[], firsts: readonly string[]): numbe
   return left
 }
 
+/**
+ * The fork's first row, as an index into its own rows: past the lines it queued above an older
+ * copy (their time is when they were sent; the copy below them begins long before) and past a row
+ * that says no time. -1 when no row says. Where its conversation begins when nothing is inherited:
+ * the lines above it are the fork's first sends, not the conversation's first message.
+ */
+export function forkFirstRow(own: readonly ForkRow[]): number {
+  let lines = 0
+  while (lines < own.length && queueLine(own[lines]!)) lines++
+  const below = timeOf(own[lines])
+  for (let i = 0; i < own.length; i++) {
+    const t = timeOf(own[i])
+    if (Number.isNaN(t) || (i < lines && t > below)) continue
+    return i
+  }
+  return -1
+}
+
+/**
+ * When the fork began, by its own rows: the time of its first row (forkFirstRow). An older page
+ * with no row of the fork reads the row its reader holds next (`nextTime`). Undefined when no row
+ * says. The clock of case 1, and of the question whether its source holds anything older
+ * (fork-prefix.ts sourceHoldsEarlier).
+ */
+export function forkBeganAt(own: readonly ForkRow[], o: Pick<ForkJoinOptions<never>, 'page' | 'nextTime'> = {}): number | undefined {
+  const first = forkFirstRow(own)
+  if (first >= 0) return timeOf(own[first])
+  const held = o.page && o.nextTime ? Date.parse(o.nextTime) : NaN
+  return Number.isNaN(held) ? undefined : held
+}
+
 export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o: ForkJoinOptions<T>): ForkJoin<T> {
   if (inherited.length === 0) return { messages: own }
   const place = new Map<string, number>()
@@ -163,7 +226,14 @@ export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o
     const t = timeOf(own[i])
     if (t > newest) newest = t
   })
-  if (last < 0) return { messages: o.join(inherited, own), forkBoundaryIndex: inherited.length }
+  if (last < 0) {
+    // Nothing shared: no id says where the fork left its source, so the clock does. The fork's
+    // first row is its first message or the oldest row it copied, and a source wrote nothing the
+    // fork holds after either. A row with no time the clock can read stays.
+    const began = forkBeganAt(own, o)
+    const mine = began === undefined ? inherited : inherited.filter((m) => !(timeOf(m) > began))
+    return mine.length === 0 ? { messages: own, earlierInSource: true } : { messages: o.join(mine, own), forkBoundaryIndex: mine.length }
+  }
 
   // The lines the fork queued before the CLI wrote its copy: queue lines above it, newer than all of it.
   const queued: number[] = []

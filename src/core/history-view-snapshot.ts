@@ -73,6 +73,8 @@ export interface HistoryViewSnapshot {
   forkedFromSessionId?: string;
   /** Index into `messages`. */
   forkBoundaryIndex?: number;
+  /** Set when the view begins where the fork does: whether its source holds an earlier part (sessions/fork-prefix.ts sourceHoldsEarlier). */
+  earlierInSource?: boolean;
   initialUserText?: string;
   finishedAgentIds?: string[];
   /** The daemon's key for this view (history-ready-core.ts readyViewKey); only on a ready view. */
@@ -332,6 +334,7 @@ export function saveHistoryView(sessionId: string, view: Omit<HistoryViewSnapsho
     ...(view.windowed ? { windowed: true } : {}),
     ...(view.forkedFromSessionId ? { forkedFromSessionId: view.forkedFromSessionId } : {}),
     ...(boundary != null ? { forkBoundaryIndex: boundary } : {}),
+    ...(view.earlierInSource !== undefined ? { earlierInSource: view.earlierInSource } : {}),
     ...(view.initialUserText ? { initialUserText: view.initialUserText } : {}),
     ...(view.finishedAgentIds?.length ? { finishedAgentIds: view.finishedAgentIds } : {}),
     ...(view.origin === 'ready' && view.readyKey ? { readyKey: view.readyKey, origin: 'ready' as const } : {}),

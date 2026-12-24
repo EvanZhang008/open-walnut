@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
+import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterOlderPage, earlierAfterFold, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
 
 interface Row { msgId?: string; timestamp?: string; role?: string; text?: string }
 
@@ -293,6 +293,94 @@ describe('a windowed fork\'s refresh (2026-11-17)', () => {
     // Silent on it: rows are only added below, so the held one stands.
     expect(boundaryAfterDelta({ total: 9, cursor: 9 }, 9, 6)).toBe(6);
     expect(boundaryAfterDelta({ total: 9, cursor: 9 }, 9, undefined)).toBeUndefined();
+  });
+});
+
+describe('a list kept from before 2026-12-24, with rows its source wrote after the fork above the fork', () => {
+  const source = range(0, 6), wroteLater = range(200, 206), own = range(100, 104);
+  const ids = (rows: ReadonlyArray<{ msgId?: string }>) => rows.map((m) => m.msgId);
+
+  it('folds to the fork\'s own rows when the server shows nothing of the source, windowed or not', () => {
+    const held = [...wroteLater, ...own];
+    const next = [...own, ...range(104, 106)];
+    // The fork's list begins where the fork does whether its source holds an earlier part (true) or not (false).
+    for (const [windowed, earlierInSource] of [[false, true], [true, true], [false, false], [true, false]]) {
+      const folded = foldFullPayload(held, { messages: next, cursor: next.length, windowed, earlierInSource }, { acrossGap: true });
+      expect(ids(folded.messages)).toEqual(ids(next));
+      expect(folded).toMatchObject({ kept: 0, cursor: next.length, gaps: [] });
+      expect(boundaryAfterFold(undefined, folded.kept, wroteLater.length)).toBeUndefined();
+      expect(earlierAfterFold({ earlierInSource }, folded.kept, !earlierInSource)).toBe(earlierInSource);
+    }
+  });
+
+  it('folds to fewer rows of the source: the ones older than the fork', () => {
+    const payload = { messages: [...source, ...own], cursor: source.length + own.length, windowed: true, forkBoundaryIndex: source.length };
+    // Held from the same stretch of the source, and from one that began later and so holds none of them.
+    for (const held of [[...source, ...wroteLater, ...own], [...wroteLater, ...own]]) {
+      const folded = foldFullPayload(held, payload, { acrossGap: true });
+      expect(ids(folded.messages)).toEqual(ids(payload.messages));
+      expect(folded.kept).toBe(0);
+      expect(boundaryAfterFold(payload.forkBoundaryIndex, folded.kept, held.length - own.length)).toBe(source.length);
+    }
+    // The stretch moved on: what is held above its first row is the source's too, and older. It stays.
+    const slid = { ...payload, messages: payload.messages.slice(2), forkBoundaryIndex: source.length - 2 };
+    expect(ids(foldFullPayload([...source, ...own], slid).messages)).toEqual(ids(payload.messages));
+  });
+
+  it('is read whole when a delta says the server shows nothing of the source', () => {
+    const held = [...wroteLater, ...own];
+    const at = { baseOffset: 0, forkBoundary: wroteLater.length };
+    for (const [messages, earlierInSource] of [[[], true], [range(104, 105), true], [[], false], [range(104, 105), false]] as const) {
+      const delta = { messages: [...messages], cursor: held.length + messages.length, earlierInSource };
+      expect(planDeltaMerge(held, delta, held.length, at).kind).toBe('rebuild');
+      // Rows that hold nothing of the source take the delta as ever.
+      expect(planDeltaMerge(own, { ...delta, cursor: own.length + messages.length }, own.length, { baseOffset: 0 }).kind).toBe(messages.length ? 'merged' : 'unchanged');
+    }
+  });
+});
+
+describe('where a fork\'s earlier part is, through what is folded in after it was said', () => {
+  it('a delta keeps it, and takes the server\'s word when it gives one', () => {
+    expect(earlierAfterDelta({}, true)).toBe(true);
+    expect(earlierAfterDelta({}, false)).toBe(false);
+    expect(earlierAfterDelta({ earlierInSource: true }, false)).toBe(true);
+    expect(earlierAfterDelta({ earlierInSource: false }, true)).toBe(false);
+    expect(earlierAfterDelta({ forkBoundaryIndex: 2 }, true)).toBe(false);
+  });
+
+  it('a full read says it, or keeps it while the fork\'s start stays held above a window of it', () => {
+    expect(earlierAfterFold({}, 40, true)).toBe(true);
+    expect(earlierAfterFold({}, 0, true)).toBe(false);
+    expect(earlierAfterFold({ forkBoundaryIndex: 3 }, 40, true)).toBe(false);
+    expect(earlierAfterFold({}, 40, false)).toBe(false);
+    // Its source holds nothing earlier: the held word goes, rows kept above or not.
+    expect(earlierAfterFold({ earlierInSource: false }, 40, true)).toBe(false);
+    expect(earlierAfterFold({ earlierInSource: false }, 0, true)).toBe(false);
+  });
+
+  it('an older page says it, or keeps it, and never while the source\'s rows are in view above the fork', () => {
+    expect(earlierAfterOlderPage({ earlierInSource: true }, false, {})).toBe(true);
+    expect(earlierAfterOlderPage({ earlierInSource: false }, true, {})).toBe(false);
+    // A page short of the fork's start says nothing.
+    expect(earlierAfterOlderPage({}, true, {})).toBe(true);
+    expect(earlierAfterOlderPage({}, false, {})).toBe(false);
+    // The page brought the fork's place, at its first row too; or rows were held above the fork already.
+    expect(earlierAfterOlderPage({}, true, { boundary: 0 })).toBe(false);
+    expect(earlierAfterOlderPage({}, true, { boundary: 3 })).toBe(false);
+    expect(earlierAfterOlderPage({ earlierInSource: true }, false, { heldBoundary: 4 })).toBe(false);
+    expect(earlierAfterOlderPage({ earlierInSource: true }, false, { heldBoundary: 0 })).toBe(true);
+  });
+
+  it('the first message pinned above the list goes when an answer says the earlier part is in the source', () => {
+    expect(initialTextAfter({ initialUserText: 'first' }, undefined)).toBe('first');
+    // A delta or a degraded answer carries none: the held one stays.
+    expect(initialTextAfter({}, 'first')).toBe('first');
+    expect(initialTextAfter({ earlierInSource: false }, 'first')).toBe('first');
+    expect(initialTextAfter({ earlierInSource: false, initialUserText: 'newer' }, 'first')).toBe('newer');
+    // The list begins where the fork does: its first row is not the conversation's first message,
+    // whatever an earlier answer or a stored copy named (2026-12-24: a compaction summary was pinned).
+    expect(initialTextAfter({ earlierInSource: true }, 'a compaction summary')).toBeUndefined();
+    expect(initialTextAfter({ earlierInSource: true, initialUserText: 'a compaction summary' }, undefined)).toBeUndefined();
   });
 });
 

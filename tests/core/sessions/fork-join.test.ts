@@ -10,7 +10,7 @@
  * copied row left out, nothing of after it shown, the fork's rows in their order.
  */
 import { describe, expect, it } from 'vitest'
-import { joinFork, type ForkRow } from '../../../src/core/sessions/fork-join.js'
+import { forkBeganAt, forkFirstRow, joinFork, type ForkRow } from '../../../src/core/sessions/fork-join.js'
 import { inheritedRows, joinForkPrefix, type ChainRead } from '../../../src/core/sessions/fork-prefix.js'
 import { lastRowKeptByRewind, REWIND_KEEPS_NO_ROW } from '../../../src/core/sessions/session-rewind.js'
 import { parseSessionMessages } from '../../../src/core/history-parse.js'
@@ -27,9 +27,10 @@ const row = (msgId: string, t: number, o: { role?: string; said?: string; lineUu
 }
 const join = (earlier: readonly ForkRow[], later: readonly ForkRow[]): ForkRow[] => [...earlier, ...later]
 const ids = (rows: readonly ForkRow[]): string[] => rows.map((m) => m.msgId!)
-const joined = (inherited: ForkRow[], own: ForkRow[], o: { window?: boolean; page?: boolean; next?: string } = {}) => {
+const joined = (inherited: ForkRow[], own: ForkRow[], o: { window?: boolean; page?: boolean; next?: string; nextTime?: string } = {}) => {
   const out = joinFork(inherited, own, { join, ...o })
-  return { ids: ids(out.messages), boundary: out.forkBoundaryIndex }
+  // `earlier` only when the join says it, so every shape below also says that the others do not.
+  return { ids: ids(out.messages), boundary: out.forkBoundaryIndex, ...('earlierInSource' in out ? { earlier: out.earlierInSource } : {}) }
 }
 
 /** The source's rows are written in seconds 1 to 4; the fork's own from second 105 on. */
@@ -41,6 +42,7 @@ describe('a fork with nothing of its sources in its own rows', () => {
     const out = joinFork([], own, { join })
     expect(out.messages).toBe(own)
     expect(out.forkBoundaryIndex).toBeUndefined()
+    expect(out.earlierInSource, 'nothing was inherited: there is no earlier part to name').toBeUndefined()
   })
 
   it('shows all it inherits until its first turn, the boundary at the end', () => {
@@ -49,6 +51,68 @@ describe('a fork with nothing of its sources in its own rows', () => {
 
   it('shows all it inherits and then its rows when it copied none (a conversation carried as text)', () => {
     expect(joined(source, [row('u9', 110), row('a9', 111)])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'u9', 'a9'], boundary: 4 })
+  })
+
+  it('shows nothing its source wrote after the fork\'s first row: the source went on, and no id says where the fork left it', () => {
+    // 2026-12-24: 27 of 70 forks showed, above their own first message, what their source wrote weeks later.
+    const wentOn = [...source, row('u5', 200), row('a5', 201)]
+    expect(joined(wentOn, [row('u9', 110), row('a9', 111)])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'u9', 'a9'], boundary: 4 })
+  })
+
+  it('a source read as a later stretch that began after the fork was made: the fork\'s rows alone, with no boundary, and the join says the earlier part is in the source', () => {
+    const stretch = [row('u5', 200), row('a5', 201), row('u6', 300)]
+    const own = [row('u9', 110), row('a9', 111)]
+    const out = joinFork(stretch, own, { join })
+    expect(out.messages).toBe(own)
+    expect(out.forkBoundaryIndex).toBeUndefined()
+    expect(out.earlierInSource).toBe(true)
+    // One row of the source older than the fork is an earlier part shown: a boundary, and no such word.
+    expect(joined([row('x3', 104), ...stretch], own)).toEqual({ ids: ['x3', 'u9', 'a9'], boundary: 1 })
+  })
+
+  it('the fork\'s first row is its clock, whatever it is: a line it queued, or the oldest row of a copy the stretch does not reach', () => {
+    const stretch = [row('x3', 104), row('u5', 200)]
+    // Queued at 105, before the CLI wrote anything: what the source wrote up to then stays.
+    expect(joined(stretch, [row('queue-first', 105), row('u9', 110)])).toEqual({ ids: ['x3', 'queue-first', 'u9'], boundary: 1 })
+    // A copy that starts at second 1 and ends before the stretch begins: nothing of the stretch is the fork's.
+    expect(joined(stretch, [row('u1', 1), row('a1', 2), row('u9', 110)])).toEqual({ ids: ['u1', 'a1', 'u9'], boundary: undefined, earlier: true })
+  })
+
+  it('lines the fork queued above its copy are not its clock: the copy below them began long before', () => {
+    // The shape most forks have: the queue line of the first message, the copy, the fork's turns.
+    const stretch = [row('x3', 104), row('u5', 200)]
+    const own = [row('queue-first', 105), row('u1', 1), row('a1', 2), row('u9', 110)]
+    expect(joined(stretch, own)).toEqual({ ids: ['queue-first', 'u1', 'a1', 'u9'], boundary: undefined, earlier: true })
+    // Two lines queued, then the copy.
+    expect(joined(stretch, [row('queue-first', 105), row('queue-second', 106), row('u1', 1), row('u9', 110)]).ids).toEqual(['queue-first', 'queue-second', 'u1', 'u9'])
+    // A queue line that is the fork's oldest row is its clock (no copy below it).
+    expect(joined(stretch, [row('queue-first', 105), row('queue-second', 106)])).toEqual({ ids: ['x3', 'queue-first', 'queue-second'], boundary: 1 })
+  })
+
+  it('an older page that holds no row of the fork takes its clock from the row its reader holds next', () => {
+    // 2026-12-24 (review): "Load earlier" at the fork's first row asked for a page with no row, and
+    // the page brought back every row the first read had left out.
+    const stretch = [row('x3', 104), row('u5', 200), row('a5', 201)]
+    expect(joined(stretch, [], { page: true, next: 'u9', nextTime: at(110) })).toEqual({ ids: ['x3'], boundary: 1 })
+    expect(joined([row('u5', 200)], [], { page: true, next: 'u9', nextTime: at(110) })).toEqual({ ids: [], boundary: undefined, earlier: true })
+    // A reader that names no time gets what it got before.
+    expect(joined(stretch, [], { page: true })).toEqual({ ids: ['x3', 'u5', 'a5'], boundary: 3 })
+  })
+
+  it('a row that reaches the join with no time stays, on either side (a parsed line always has one: the next test)', () => {
+    const untimed: ForkRow = { msgId: 'n1', role: 'system', text: '' }
+    expect(joined([untimed, row('u5', 200)], [row('u9', 110)])).toEqual({ ids: ['n1', 'u9'], boundary: 1 })
+    expect(joined([row('u5', 200)], [{ msgId: 'n2', role: 'user', text: 'no clock' }])).toEqual({ ids: ['u5', 'n2'], boundary: 1 })
+    expect(joined([{ ...untimed, timestamp: 'no time' }, row('u5', 200)], [row('u9', 110)])).toEqual({ ids: ['n1', 'u9'], boundary: 1 })
+  })
+
+  it('known gap: a source line written with no time is stamped by the parser with the time it is read, so it goes', () => {
+    const line = (uuid: string, said: string, timestamp?: string) => JSON.stringify({ type: 'user', uuid, sessionId: 's', ...(timestamp ? { timestamp } : {}), message: { role: 'user', content: said } })
+    const parse = (...lines: string[]) => parseSessionMessages(`${lines.join('\n')}\n`)
+    // Both lines were written before the fork began; the fork's own is a minute old.
+    const before = new Date(Date.now() - 120_000).toISOString()
+    const out = joinForkPrefix(parse(line('n1', 'no time'), line('n2', 'timed', before)), parse(line('f1', 'fork', new Date(Date.now() - 60_000).toISOString())))
+    expect(out.messages.map((m) => m.text)).toEqual(['timed', 'fork'])
   })
 })
 
@@ -388,6 +452,35 @@ describe('rows standing for the fork\'s parse keep what that parse could not pla
   })
 })
 
+describe('when a fork began (forkBeganAt), as the join and the question about its source read it', () => {
+  it('is its first row, past the lines it queued above an older copy', () => {
+    const at = (n: number) => Date.parse(row('x', n).timestamp!)
+    expect(forkBeganAt([row('u9', 110), row('a9', 111)])).toBe(at(110))
+    expect(forkBeganAt([row('queue-1', 120, { said: 'go' }), row('u5', 60), row('a5', 61)])).toBe(at(60))
+    // A queued line with nothing older below it is the first row itself.
+    expect(forkBeganAt([row('queue-1', 120, { said: 'go' })])).toBe(at(120))
+  })
+
+  it('is the row its reader holds next for an older page with none, and unknown when no row says', () => {
+    const nextTime = row('x', 110).timestamp
+    expect(forkBeganAt([], { page: true, nextTime })).toBe(Date.parse(nextTime!))
+    expect(forkBeganAt([row('u1', 40)], { page: true, nextTime })).toBe(Date.parse(row('x', 40).timestamp!))
+    expect(forkBeganAt([], { nextTime })).toBeUndefined()
+    expect(forkBeganAt([], { page: true, nextTime: 'no time' })).toBeUndefined()
+    expect(forkBeganAt([])).toBeUndefined()
+  })
+
+  it('that row has a place (forkFirstRow): below it the conversation\'s first message is looked for', () => {
+    expect(forkFirstRow([row('u9', 110), row('a9', 111)])).toBe(0)
+    // The fork's first sends stand above its copy: the conversation begins below them.
+    expect(forkFirstRow([row('queue-1', 120, { said: 'go' }), row('queue-2', 121, { said: 'on' }), row('u5', 60), row('a5', 61)])).toBe(2)
+    // A queue line of a session that is no fork is its first row: nothing below it is older.
+    expect(forkFirstRow([row('queue-1', 50, { said: 'go' }), row('u5', 60)])).toBe(0)
+    expect(forkFirstRow([{ msgId: 'x', role: 'user', text: 'no time' }, row('u5', 60)])).toBe(1)
+    expect(forkFirstRow([])).toBe(-1)
+  })
+})
+
 describe('every shape a fork can have', () => {
   /** A small deterministic generator, so a failure names its seed. */
   const random = (seed: number) => () => {
@@ -397,6 +490,8 @@ describe('every shape a fork can have', () => {
 
   it('no row twice, nothing up to the last copied row left out, nothing after it shown, each row in its place', () => {
     let joinedByIds = 0
+    let joinedByClock = 0
+    let leftOut = 0
     for (let seed = 1; seed <= 1500; seed++) {
       const next = random(seed)
       const pick = (n: number): number => Math.floor(next() * n)
@@ -450,12 +545,22 @@ describe('every shape a fork can have', () => {
       const place = new Map(inherited.map((m, i) => [m.msgId!, i]))
       const shared = own.filter((m) => place.has(m.msgId!))
       if (shared.length === 0) {
-        // Nothing of the sources in these rows: all that is inherited, then the rows.
-        expect(got, label).toEqual([...ids(inherited), ...ids(own)])
-        expect(out.forkBoundaryIndex, label).toBe(inherited.length)
+        joinedByClock++
+        if (out.earlierInSource) leftOut++
+        // Nothing of the sources in these rows: what is inherited and no newer than the fork's
+        // first row, then the rows.
+        // The fork's first row, or the first row of its copy when its queued first message stands above it.
+        const queuedAbove = own.length > 1 && own[0]!.msgId!.startsWith('queue-') && Date.parse(own[1]!.timestamp!) < Date.parse(own[0]!.timestamp!)
+        const began = Date.parse(own[queuedAbove ? 1 : 0]!.timestamp!)
+        const mine = inherited.filter((m) => Date.parse(m.timestamp!) <= began)
+        expect(got, label).toEqual([...ids(mine), ...ids(own)])
+        expect(out.forkBoundaryIndex, label).toBe(mine.length > 0 ? mine.length : undefined)
+        expect(out.earlierInSource, label).toBe(inherited.length > 0 && mine.length === 0 ? true : undefined)
+        for (const m of later) expect(got, `a row the source wrote after the fork is shown: ${m.msgId}. ${label}`).not.toContain(m.msgId)
         continue
       }
       joinedByIds++
+      expect(out.earlierInSource, `the two share a row. ${label}`).toBeUndefined()
       expect(new Set(got).size, `a row twice. ${label}`).toBe(got.length)
       const ownIds = new Set(ids(own))
       const sharedIds = new Set(ids(shared))
@@ -490,7 +595,10 @@ describe('every shape a fork can have', () => {
       expect(got.slice(boundary).every((id) => !place.has(id) && (!heldIds.has(id) || !own.includes(first))), `a row of the copy below the boundary. ${label}`).toBe(true)
       expect(got.slice(0, boundary).every((id) => place.has(id) || heldIds.has(id)), `a row of the fork above the boundary. ${label}`).toBe(true)
     }
-    // Most shapes are joined by the ids they share, not laid end to end.
+    // Most shapes are joined by the ids they share, and enough of them share none.
     expect(joinedByIds).toBeGreaterThan(900)
+    expect(joinedByClock).toBeGreaterThan(120)
+    // Of those, the ones that inherited only what their source wrote after them.
+    expect(leftOut).toBeGreaterThan(15)
   })
 })

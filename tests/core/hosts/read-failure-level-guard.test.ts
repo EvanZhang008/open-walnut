@@ -87,6 +87,7 @@ const REVIEWED: Record<string, string> = {
   'search/build.ts': 'failed reads are skipped without a log',
   'session-hooks/builtins.ts': 'its reads are caught without a log; its warns are for other failures',
   'sessions/context-full-recovery.ts': 'the read is caught to null, no log',
+  'sessions/fork-prefix.ts': 'the head of a fork\'s source, asked by a history route that answers a host outage itself: a failed read counts as not known and is logged at debug; its warn is for a rewind point not found',
   'sessions/host-history-answer.ts': 'runs on the host, reading its own files',
   'sessions/host-history-probe-keep.ts': 'one info line a round, at most six after a page; no round asks while the host is away',
   'sessions/session-lifecycle.ts': 'answers routes, which answer a host outage as 503 (remote-read-bound.ts)',

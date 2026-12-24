@@ -16,7 +16,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import { personHasPressed } from '@/utils/press-served';
@@ -83,6 +83,8 @@ export interface UseSessionHistoryReturn {
   loadingFrom: string | null;
   /** Index in messages[] where the fork boundary is (source messages end, forked messages start) */
   forkBoundaryIndex?: number;
+  /** A fork whose earlier part is in its source and cannot be read from here (api/sessions.ts). */
+  earlierInSource: boolean;
   /** Messages that exist at the source but were NOT loaded (lazy tail load).
    *  0 = we hold the full history. */
   olderHidden: number;
@@ -243,6 +245,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const staleSinceRef = useRef(0);
   const [loadingFrom, setLoadingFrom] = useSetOnChange<string | null>(null);
   const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(undefined);
+  const [earlierInSource, earlierInSourceRef, setEarlierInSource] = useHeldState(false);
 
   // Cursor = combined-message count the client has synced to. Advances on every
   // successful full/delta fetch; reset on session switch. Held in a ref so a
@@ -285,14 +288,16 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   // True first user message (server-computed). Sticky for the session's life —
-  // deltas and degraded payloads don't carry it, so only adopt, never clear
-  // (except on session switch). Ref mirror for cache writes inside callbacks.
+  // deltas and degraded payloads don't carry it, so only adopt, never clear, except on
+  // session switch and when an answer says the fork's earlier part is in its source
+  // (history-merge.ts initialTextAfter). Ref mirror for cache writes inside callbacks.
   const [initialUserText, setInitialUserText] = useSetOnChange<string | undefined>(undefined);
   const initialUserTextRef = useRef<string | undefined>(undefined);
-  const adoptInitialUserText = (v: string | undefined) => {
-    if (v && v !== initialUserTextRef.current) {
-      initialUserTextRef.current = v;
-      setInitialUserText(v);
+  const adoptInitialUserText = (result: { initialUserText?: string; earlierInSource?: boolean }) => {
+    const next = initialTextAfter(result, initialUserTextRef.current);
+    if (next !== initialUserTextRef.current) {
+      initialUserTextRef.current = next;
+      setInitialUserText(next);
     }
   };
   // A REFRESH must never come back with fewer rows than we already show. Every
@@ -328,6 +333,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   };
   const foldedBoundary = (result: { forkBoundaryIndex?: number }, folded: { kept: number }): number | undefined =>
     boundaryAfterFold(result.forkBoundaryIndex, folded.kept, forkBoundaryRef.current);
+  const foldedEarlier = (result: SessionHistoryResult, folded: { kept: number }): boolean =>
+    earlierAfterFold(result, folded.kept, earlierInSourceRef.current);
   // Before adoptOffset: rows held from the transcript's start that a window was
   // laid after (a gap fold) still start there, so no "Load earlier" above them.
   const noteGapFold = (folded: { kept: number; gaps: HistoryGap[] }, heldLen: number) => {
@@ -348,6 +355,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setStale(null);
       setLoadingFrom(null);
       setForkBoundaryIndex(undefined);
+      setEarlierInSource(false);
       cursorRef.current = 0;
       cursorKnownRef.current = false;
       baseOffsetRef.current = 0;
@@ -468,13 +476,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             const folded = foldFullPayload(messagesRef.current, full, foldOpts());
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(full, folded));
-            adoptInitialUserText(full.initialUserText);
+            setEarlierInSource(foldedEarlier(full, folded));
+            adoptInitialUserText(full);
             adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, full.windowed, folded.kept);
             setHistoryCache(sessionId, {
               messages: folded.messages,
               forkBoundaryIndex: foldedBoundary(full, folded),
+              earlierInSource: foldedEarlier(full, folded),
               msgCount: folded.cursor,
               baseOffset: Math.max(0, folded.cursor - folded.messages.length),
               initialUserText: full.initialUserText ?? initialUserTextRef.current,
@@ -529,12 +539,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // drift apart again (drifted guards are how the sliding-window bug
             // survived undetected; inc-1785993576822).
             const plan = planDeltaMerge(messagesRef.current, result, cursorRef.current,
-              { baseOffset: baseOffsetRef.current });
+              { baseOffset: baseOffsetRef.current, forkBoundary: forkBoundaryRef.current });
             if (plan.kind === 'rebuild') {
               log.warn('session-history', `delta merge inconsistent — rebuilding (${plan.reason}, had=${messagesRef.current.length} +delta=${result.messages.length})`, { sessionId });
               rebuildFull();
               return;
             }
+            const earlier = earlierAfterDelta(result, earlierInSourceRef.current);
+            setEarlierInSource(earlier);
+            adoptInitialUserText(result);
             if (plan.kind === 'merged') {
               const boundary = boundaryAfterDelta(result, plan.messages.length, forkBoundaryRef.current);
               setMessages(plan.messages);
@@ -542,6 +555,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               setHistoryCache(sessionId, {
                 messages: plan.messages,
                 forkBoundaryIndex: boundary,
+                earlierInSource: earlier,
                 msgCount: plan.cursor,
                 baseOffset: baseOffsetRef.current,
                 initialUserText: initialUserTextRef.current,
@@ -557,13 +571,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             const folded = foldFullPayload(messagesRef.current, result, foldOpts());
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
-            adoptInitialUserText(result.initialUserText);
+            setEarlierInSource(foldedEarlier(result, folded));
+            adoptInitialUserText(result);
             adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
             setHistoryCache(sessionId, {
               messages: folded.messages,
               forkBoundaryIndex: foldedBoundary(result, folded),
+              earlierInSource: foldedEarlier(result, folded),
               msgCount: folded.cursor,
               baseOffset: Math.max(0, folded.cursor - folded.messages.length),
               initialUserText: result.initialUserText ?? initialUserTextRef.current,
@@ -600,6 +616,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // A first load says where the fork starts. A turn's delta keeps the held boundary: cleared at every
     // turn's end, the fork divider left the chat until a reload (2026-12-23).
     setForkBoundaryIndex(undefined);
+    setEarlierInSource(false);
 
     const stage = sessionOpenStageRecorder(sessionId);
     // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes
@@ -633,6 +650,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const readable = noteReady(cached.messages);
       setMessages(cached.messages);
       setForkBoundaryIndex(cached.forkBoundaryIndex);
+      setEarlierInSource(!!cached.earlierInSource);
       adoptCursor(cached.msgCount);
       gapsRef.current = liveGaps(cached.messages, cached.gaps);
       setGapsState(gapsRef.current);
@@ -678,13 +696,14 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           }
           setStale(null);
           diagnoseOrdering('cache-verify', sid, result.messages);
-          adoptInitialUserText(result.initialUserText);
+          adoptInitialUserText(result);
           const heldLen = messagesRef.current.length;
           const folded = foldFullPayload(heldFor(result), result, foldOpts());
           const readable = noteReady(folded.messages);
           setHistoryCache(sessionId, {
             messages: folded.messages,
             forkBoundaryIndex: foldedBoundary(result, folded),
+            earlierInSource: foldedEarlier(result, folded),
             msgCount: folded.cursor,
             baseOffset: Math.max(0, folded.cursor - folded.messages.length),
             initialUserText: result.initialUserText ?? initialUserTextRef.current,
@@ -697,6 +716,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           setMessages(folded.messages);
           current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
           setForkBoundaryIndex(foldedBoundary(result, folded));
+          setEarlierInSource(foldedEarlier(result, folded));
           if (readable) stage('historyAdopted');
           // NOTE: turn-boundary block cleanup is driven by the version-bump delta
           // path (evidence-based), not here. A plain cache re-verify only refreshes
@@ -769,7 +789,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             setMessages(result.messages);
           }
           if (result.forkBoundaryIndex != null) setForkBoundaryIndex(result.forkBoundaryIndex);
-          adoptInitialUserText(result.initialUserText);
+          if (result.earlierInSource !== undefined) setEarlierInSource(result.earlierInSource);
+          adoptInitialUserText(result);
           // Phase 1 carries no cursor, but it DOES know the source count — so
           // seed the older-message bookkeeping from it. Otherwise the pinned
           // initial prompt and the "Load N earlier" button first appear when
@@ -842,6 +863,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                     const readable = noteReady(result.messages, 'network');
                     setMessages(result.messages);
                     setForkBoundaryIndex(result.forkBoundaryIndex);
+                    setEarlierInSource(!!result.earlierInSource);
                     if (readable) stage('historyAdopted');
                   }
                   fallBackToLateCache(shown());
@@ -859,7 +881,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
-                adoptInitialUserText(result.initialUserText);
+                setEarlierInSource(foldedEarlier(result, folded));
+                adoptInitialUserText(result);
                 adoptCursor(folded.cursor);
                 setGaps(folded.gaps);
                 adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
@@ -867,6 +890,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 setHistoryCache(sessionId, {
                   messages: folded.messages,
                   forkBoundaryIndex: foldedBoundary(result, folded),
+                  earlierInSource: foldedEarlier(result, folded),
                   msgCount: folded.cursor,
                   baseOffset: Math.max(0, folded.cursor - folded.messages.length),
                   initialUserText: result.initialUserText ?? initialUserTextRef.current,
@@ -1058,13 +1082,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             const folded = foldFullPayload(heldFor(result), result, foldOpts());
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
-            adoptInitialUserText(result.initialUserText);
+            setEarlierInSource(foldedEarlier(result, folded));
+            adoptInitialUserText(result);
             adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
             setHistoryCache(sessionId, {
               messages: folded.messages,
               forkBoundaryIndex: foldedBoundary(result, folded),
+              earlierInSource: foldedEarlier(result, folded),
               msgCount: folded.cursor,
               baseOffset: Math.max(0, folded.cursor - folded.messages.length),
               initialUserText: result.initialUserText ?? initialUserTextRef.current,
@@ -1134,12 +1160,16 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const forkRow = page.forkBoundaryIndex != null ? page.messages[page.forkBoundaryIndex] : undefined;
           const forkAt = forkRow ? merged.indexOf(forkRow) : -1;
           if (forkAt >= 0) setForkBoundaryIndex(forkAt);
+          const earlier = earlierAfterOlderPage(page, earlierInSourceRef.current, { boundary: forkAt >= 0 ? forkAt : undefined, heldBoundary: forkBoundaryRef.current });
+          setEarlierInSource(earlier);
+          adoptInitialUserText({ earlierInSource: earlier });
           if (page.reachedStart) pagedToStart.add(sessionId); else pagedToStart.delete(sessionId);
           setOlderWindowed(!page.reachedStart);
           setOlderPageSeq(olderPageSeqRef.current + 1);
           setHistoryCache(sessionId, {
             messages: merged,
             forkBoundaryIndex: forkAt >= 0 ? forkAt : undefined,
+            earlierInSource: earlier,
             msgCount: cursor,
             baseOffset: 0,
             initialUserText: initialUserTextRef.current,
@@ -1168,13 +1198,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         const mergedGaps = merged === result.messages ? [] : liveGaps(merged, gapsRef.current);
         setGaps(mergedGaps);
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
-        adoptInitialUserText(result.initialUserText);
+        setEarlierInSource(!!result.earlierInSource);
+        adoptInitialUserText(result);
         const fullCursor = (result.cursor ?? result.messages.length) + merged.length - result.messages.length;
         adoptCursor(fullCursor);
         adoptOffset(merged.length, fullCursor, result.windowed);
         setHistoryCache(sessionId, {
           messages: merged,
           forkBoundaryIndex: shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length),
+          earlierInSource: !!result.earlierInSource,
           msgCount: fullCursor,
           baseOffset: Math.max(0, fullCursor - merged.length),
           gaps: mergedGaps,
@@ -1223,6 +1255,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         setHistoryCache(sid0, {
           messages: filled.messages,
           forkBoundaryIndex: undefined,
+          earlierInSource: earlierInSourceRef.current,
           msgCount: cursorRef.current,
           baseOffset: baseOffsetRef.current,
           initialUserText: initialUserTextRef.current,
@@ -1269,5 +1302,5 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     loadFullHistory();
   }, [phase2Pending, loadFullHistory]);
 
-  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: staleBanner, forkBoundaryIndex, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
+  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: staleBanner, forkBoundaryIndex, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
 }

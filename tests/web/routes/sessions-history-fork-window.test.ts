@@ -18,6 +18,9 @@ const own = new Map<string, { messages: Row[]; windowed: boolean }>();
 const reads: string[] = [];
 let pageAnswer: { messages: Row[]; reachedStart: boolean } = { messages: [], reachedStart: false };
 
+/** The rows at the head of a session's transcript; none for one whose head cannot be read, an error for one whose read fails. */
+const heads = new Map<string, Row[] | Error>();
+
 const windowedArrays = new WeakSet<object>();
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>();
@@ -29,6 +32,11 @@ vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
       const arr = [...h.messages];
       if (h.windowed) windowedArrays.add(arr);
       return arr;
+    },
+    readSessionHistoryRange: async (sessionId: string) => {
+      const head = heads.get(sessionId);
+      if (head instanceof Error) throw head;
+      return head ? { messages: head, fileSize: 1 } : null;
     },
     isWindowedHistory: (messages: object) => windowedArrays.has(messages),
   };
@@ -65,7 +73,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
   await fs.mkdir(WALNUT_HOME, { recursive: true });
   _resetSessionTrackerForTesting?.();
-  own.clear(); reads.length = 0;
+  own.clear(); reads.length = 0; heads.clear();
   await createSessionRecord('fw-parent', 'task-parent', 'proj');
   await createSessionRecord('fw-child', 'task-child', 'proj', undefined, { forkedFromSessionId: 'fw-parent' });
   own.set('fw-parent', { messages: parent, windowed: false });
@@ -111,6 +119,139 @@ describe('a windowed fork', () => {
     const whole = await readSessionRichHistory('fw-child', 400);
     expect(whole.messages.map((m) => m.msgId)).toEqual(['p1', 'p2', 'p3', 'f80', 'f81', 'f82']);
     expect(whole.forkBoundaryIndex).toBe(3);
+  });
+});
+
+describe('a fork made before the stretch of its source that a read reaches (2026-12-24)', () => {
+  // The source is read as its end, all of it written after the fork's first row (minute 10).
+  const wroteLater = [row('p100', 100), row('p101', 101)];
+  const forkRows = [row('f1', 10), ...forkTail];
+  const history = (query: Record<string, string | number>) => request(app()).get('/api/sessions/fw-child/history').query(query);
+  beforeEach(() => {
+    heads.set('fw-parent', parent);
+    own.set('fw-parent', { messages: wroteLater, windowed: true });
+    own.set('fw-child', { messages: forkRows, windowed: false });
+  });
+
+  it('the full read is the fork\'s own rows, says where the earlier part is, and offers no older page', async () => {
+    const res = await history({ tail: 400 });
+    expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['f1', 'f80', 'f81', 'f82']);
+    expect(res.body).toMatchObject({ earlierInSource: true, forkedFromSessionId: 'fw-parent', total: 4, cursor: 4 });
+    expect(res.body.forkBoundaryIndex).toBeUndefined();
+    // Whole from the fork's own first row: a "Load earlier" would bring nothing, and its first
+    // message is not the conversation's.
+    expect(res.body.windowed).toBeUndefined();
+    expect(res.body.initialUserText).toBeUndefined();
+  });
+
+  it('a turn\'s delta and the next open\'s first paint say it too', async () => {
+    await history({ tail: 400 });
+    own.set('fw-child', { messages: [...forkRows, row('f83', 83)], windowed: false });
+    const delta = await history({ since: 4, anchorMsgId: 'f82', anchorTail: 0 });
+    expect(delta.body).toMatchObject({ delta: true, earlierInSource: true, cursor: 5 });
+    expect(delta.body.messages.map((m: Row) => m.msgId)).toEqual(['f83']);
+    const paint = await history({ source: 'streams', tail: 400 });
+    expect(paint.body).toMatchObject({ firstPaintSource: 'snapshot', earlierInSource: true });
+    expect(paint.body.messages.map((m: Row) => m.msgId)).toEqual(['f1', 'f80', 'f81', 'f82', 'f83']);
+  });
+
+  it('the quick first answer of a fork names no first message: its own rows do not begin with the conversation\'s', async () => {
+    // No full answer was given yet, so no view is saved: the quick answer is the fork's own rows,
+    // read whole here. Its first user row is a line it queued or the start of its copy (2026-12-24:
+    // a long fork pinned its compaction summary as the "Initial Prompt", kept from this answer).
+    (await import('../../../src/core/history-view-snapshot.js'))._resetHistoryViewsForTesting();
+    const paint = await history({ source: 'streams', tail: 400 });
+    expect(paint.body.firstPaintSource).toBe('preview');
+    expect(paint.body.messages.map((m: Row) => m.msgId)).toEqual(['f1', 'f80', 'f81', 'f82']);
+    expect(paint.body).not.toHaveProperty('initialUserText');
+    // A session that is no fork still names its own: the same answer, the same rows.
+    await createSessionRecord('fw-plain', 'task-plain', 'proj');
+    own.set('fw-plain', { messages: forkRows, windowed: false });
+    const plain = await request(app()).get('/api/sessions/fw-plain/history').query({ source: 'streams', tail: 400 });
+    expect(plain.body).toMatchObject({ firstPaintSource: 'preview', initialUserText: 'row f1' });
+  });
+
+  it('an older page with no row of the fork brings no row newer than the one its reader holds next', async () => {
+    pageAnswer = { messages: [], reachedStart: true };
+    const ask = { before: forkRows[0]!.timestamp, beforeId: 'f1' };
+    expect((await history(ask)).body).toEqual({ messages: [], reachedStart: true, earlierInSource: true });
+    // With one row of the source older than that: it, and nothing else of the source.
+    own.set('fw-parent', { messages: [row('p5', 5), ...wroteLater], windowed: true });
+    expect((await history(ask)).body).toEqual({ messages: [row('p5', 5)], reachedStart: true, forkBoundaryIndex: 1 });
+  });
+
+  describe('and before its source was ever compacted: it copied the conversation from the first message', () => {
+    const first = row('p0', 0);
+    const whole = [first, row('p1', 1), ...forkRows];
+    beforeEach(() => {
+      heads.set('fw-parent', [first, ...parent]);
+      own.set('fw-child', { messages: whole, windowed: false });
+    });
+
+    it('the full read says there is no earlier part, offers no older page, and names the first message', async () => {
+      const res = await history({ tail: 400 });
+      expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['p0', 'p1', 'f1', 'f80', 'f81', 'f82']);
+      expect(res.body).toMatchObject({ earlierInSource: false, initialUserText: 'row p0', total: 6, cursor: 6 });
+      expect(res.body).not.toHaveProperty('windowed');
+      expect(res.body).not.toHaveProperty('forkBoundaryIndex');
+    });
+
+    it('the first message it names is the conversation\'s, not the line the fork queued above its copy', async () => {
+      // Most forks: the first message sent to the fork is queued before the CLI writes the copy, so it
+      // stands at the top of the fork's rows, newer than the conversation's first message below it.
+      const queued = row('queue-8', 8);
+      own.set('fw-child', { messages: [queued, ...whole], windowed: false });
+      const res = await history({ tail: 400 });
+      expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['queue-8', 'p0', 'p1', 'f1', 'f80', 'f81', 'f82']);
+      expect(res.body).toMatchObject({ earlierInSource: false, initialUserText: 'row p0' });
+      // The view kept for the next open's first paint names it too, after a turn's delta as well.
+      expect((await history({ source: 'streams', tail: 400 })).body).toMatchObject({ firstPaintSource: 'snapshot', initialUserText: 'row p0' });
+      own.set('fw-child', { messages: [queued, ...whole, row('f83', 83)], windowed: false });
+      expect((await history({ since: 7, anchorMsgId: 'f82', anchorTail: 0 })).body).toMatchObject({ delta: true, earlierInSource: false, cursor: 8 });
+      expect((await history({ source: 'streams', tail: 400 })).body).toMatchObject({ firstPaintSource: 'snapshot', initialUserText: 'row p0' });
+    });
+
+    it('a turn\'s delta, the next open\'s first paint and the older page say it too', async () => {
+      await history({ tail: 400 });
+      own.set('fw-child', { messages: [...whole, row('f83', 83)], windowed: false });
+      expect((await history({ since: 6, anchorMsgId: 'f82', anchorTail: 0 })).body).toMatchObject({ delta: true, earlierInSource: false, cursor: 7 });
+      const paint = await history({ source: 'streams', tail: 400 });
+      expect(paint.body).toMatchObject({ firstPaintSource: 'snapshot', earlierInSource: false, initialUserText: 'row p0' });
+      expect(paint.body).not.toHaveProperty('windowed');
+      pageAnswer = { messages: [first, row('p1', 1)], reachedStart: true };
+      expect((await history({ before: forkRows[0]!.timestamp, beforeId: 'f1' })).body)
+        .toEqual({ messages: pageAnswer.messages, reachedStart: true, earlierInSource: false });
+      pageAnswer = { messages: [], reachedStart: true };
+      expect((await history({ before: first.timestamp, beforeId: 'p0' })).body).toEqual({ messages: [], reachedStart: true, earlierInSource: false });
+    });
+  });
+
+  it.each([['cannot be read', undefined], ['fails', new Error('the host is away')]])('a source whose head %s: the earlier part is said to be there', async (_what, head) => {
+    // Rows that begin at minutes no other test asked about: what is known of a fork is remembered.
+    const began = head ? 12 : 14;
+    if (head) heads.set('fw-parent', head); else heads.delete('fw-parent');
+    own.set('fw-child', { messages: [row(`f${began}`, began), ...forkTail], windowed: false });
+    const res = await history({ tail: 400 });
+    expect(res.status).toBe(200);
+    expect(res.body.earlierInSource).toBe(true);
+    expect(res.body).not.toHaveProperty('initialUserText');
+  });
+
+  it('a page short of the fork\'s start, and a fork read as a window, say nothing of it', async () => {
+    pageAnswer = { messages: [row('f40', 40)], reachedStart: false };
+    expect((await history({ before: forkTail[0]!.timestamp })).body).toEqual({ messages: pageAnswer.messages, reachedStart: false });
+    own.set('fw-child', { messages: forkTail, windowed: true });
+    const res = await history({ tail: 400 });
+    expect(res.body.windowed).toBe(true);
+    expect(res.body).not.toHaveProperty('earlierInSource');
+  });
+
+  it('with a row of the source older than the fork there is a boundary, and the older part is still a page away', async () => {
+    own.set('fw-parent', { messages: [row('p5', 5), ...wroteLater], windowed: true });
+    const res = await history({ tail: 400 });
+    expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['p5', 'f1', 'f80', 'f81', 'f82']);
+    expect(res.body).toMatchObject({ forkBoundaryIndex: 1, windowed: true });
+    expect(res.body).not.toHaveProperty('earlierInSource');
   });
 });
 

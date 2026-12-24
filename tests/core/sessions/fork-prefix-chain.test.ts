@@ -25,7 +25,17 @@ const files = vi.hoisted(() => new Map<string, Array<Record<string, unknown>>>()
 const windows = vi.hoisted(() => new Map<string, number>())
 
 vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => records.get(sid) ?? null }))
-vi.mock('../../../src/core/session-history.js', () => ({ rewriteHistoryRemoteImages: async (m: unknown) => m }))
+vi.mock('../../../src/core/session-history.js', async () => {
+  const { parseSessionMessages } = await import('../../../src/core/history-parse.js')
+  return {
+    rewriteHistoryRemoteImages: async (m: unknown) => m,
+    // The head of a transcript: these are short, so the whole of it. None for a session that ran no turn.
+    readSessionHistoryRange: async (sid: string) => {
+      const lines = files.get(sid)
+      return lines ? { messages: parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n') + '\n'), fileSize: 1 } : null
+    },
+  }
+})
 vi.mock('../../../src/core/sessions/session-lifecycle.js', async () => {
   const { parseSessionMessages } = await import('../../../src/core/history-parse.js')
   return {
@@ -38,7 +48,8 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', async () => {
   }
 })
 
-import { readForkPrefix, joinForkPrefix } from '../../../src/core/sessions/fork-prefix.js'
+import { forkBeganAt } from '../../../src/core/sessions/fork-join.js'
+import { readForkPrefix, joinForkPrefix, sourceHoldsEarlier } from '../../../src/core/sessions/fork-prefix.js'
 import { lastRowKeptByRewind } from '../../../src/core/sessions/session-rewind.js'
 import { parseSessionMessages } from '../../../src/core/history-parse.js'
 import { forkAgainFrom } from '../../../src/providers/untouched-fork.js'
@@ -91,14 +102,15 @@ function rewindCopy(sid: string, from: string, backTo?: string): void {
   fork(sid, from, { rewoundAtMessageUuid: lines[at - 1]!.uuid, rewoundAtRowId: lastRowKeptByRewind(rows, target) })
 }
 
-/** The words the session's panel is given: its own rows under what it inherits (the join every history read makes). */
-async function shown(sid: string): Promise<string[]> {
+/** What the session's panel is given: its own rows under what it inherits (the join every history read makes). */
+async function answered(sid: string): Promise<Pick<ReturnType<typeof joinForkPrefix>, 'messages' | 'earlierInSource'>> {
   const rec = records.get(sid)!
   const mine = rowsOf(own(sid) ?? [])
-  if (!rec.forkedFromSessionId) return mine.map((r) => r.text)
+  if (!rec.forkedFromSessionId) return { messages: mine }
   const prefix = await readForkPrefix(rec as never, sid)
-  return joinForkPrefix(prefix.messages, mine).messages.map((r) => r.text)
+  return joinForkPrefix(prefix.messages, mine)
 }
+const shown = async (sid: string): Promise<string[]> => (await answered(sid)).messages.map((r) => r.text)
 const holds = async (sid: string) => rowsOf(await held(sid)).map((r) => r.text)
 const re = (...asks: string[]) => asks.flatMap((a) => [a, `re: ${a}`])
 
@@ -189,6 +201,37 @@ describe('the history a fork of a fork shows', () => {
     prefix = await readForkPrefix(records.get('x') as never, 'x')
     expect(prefix.messages.map((r) => r.text)).toEqual(re('g one', 'g two', 'w one', 'w two'))
     windows.delete('w')
+  })
+
+  it('a source read from after the fork was made gives the chain below it nothing, the join of the fork that shares no row with it marks that, and a fork that copied from the first message is found whole', async () => {
+    root('v'); await turns('v', 'v one', 'v two')
+    fork('v1', 'v'); await turn('v1', 'v1 one')
+    fork('v2', 'v1')
+    await turns('v', 'v three', 'v four', 'v five')
+    windows.set('v', 4)
+    // The join cannot tell a copy of the whole conversation from one of its later part; the heads of the sources can.
+    const earlierPart = (sid: string) => sourceHoldsEarlier(records.get(sid) as never, sid, forkBeganAt(rowsOf(own(sid)!)))
+    // The fork's copy holds what it was made from; "v four" and "v five" were written after it.
+    const first = await answered('v1')
+    expect(first.messages.map((r) => r.text)).toEqual(re('v one', 'v two', 'v1 one'))
+    expect(first.earlierInSource).toBe(true)
+    expect(await earlierPart('v1'), 'the fork holds the first message: nothing is above it').toBe(false)
+    // A fork of that fork reads as its parent does, before its first turn and after. Its parent's
+    // rows are its earlier part, so it says nothing of the sort.
+    for (const turned of [false, true]) {
+      if (turned) await turn('v2', 'v2 one')
+      const second = await answered('v2')
+      expect(second.messages.map((r) => r.text)).toEqual(re('v one', 'v two', 'v1 one', ...(turned ? ['v2 one'] : [])))
+      expect(second.earlierInSource).toBeUndefined()
+    }
+    // The parent goes on too, and is read from after its fork was made: nothing of either is the fork's.
+    await turns('v1', 'v1 two', 'v1 three')
+    windows.set('v1', 2)
+    const third = await answered('v2')
+    expect(third.messages.map((r) => r.text)).toEqual(re('v one', 'v two', 'v1 one', 'v2 one'))
+    expect(third.earlierInSource).toBe(true)
+    expect(await earlierPart('v2')).toBe(false)
+    windows.delete('v'); windows.delete('v1')
   })
 
   it('a copy that went back to a row above its parent\'s window is still cut there', async () => {

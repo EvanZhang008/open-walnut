@@ -39,6 +39,8 @@ export interface DeltaResultLike {
   /** The first held row whose turn the delta placed whole: from it on, a row no line names has no `wrote`. */
   rowLinesFrom?: string;
   cursor?: number;
+  /** The server's list begins with the fork's own first row (api/sessions.ts). */
+  earlierInSource?: boolean;
 }
 
 export type DeltaMergeOutcome =
@@ -58,9 +60,16 @@ export function planDeltaMerge(
      *  would make the guard tautological, which is exactly how the sliding-
      *  window bug stayed invisible (inc-1785993576822). */
     baseOffset?: number;
+    /** Where the fork's own turns start in `base`. The rows above are what it inherits: its copy of
+     *  them, and what its source alone shows. */
+    forkBoundary?: number;
   },
 ): DeltaMergeOutcome {
   const baseOffset = opts?.baseOffset ?? 0;
+  // The server's list begins where the fork does (`earlierInSource` true or false) and `base` holds
+  // rows above that: a copy kept from before
+  // 2026-12-24 (rows the source wrote after the fork). A delta only adds below, so read it whole.
+  if (result.earlierInSource !== undefined && opts?.forkBoundary) return { kind: 'rebuild', reason: `fork-prefix:${opts.forkBoundary}` };
   // Revised prefix rows replace BY IDENTITY first, so the append below builds
   // on the corrected array (a late bgTaskFinished / tool result — the frozen-
   // prefix bug, inc-1785965937858).
@@ -244,13 +253,26 @@ export function shiftedForkBoundary(boundary: number | undefined, kept: number):
   return boundary == null ? undefined : boundary + Math.max(0, kept);
 }
 
+/**
+ * Whether held rows may stay above a windowed payload. Not when the payload begins where the fork
+ * does (`earlierInSource` given, true or false), and not when it brings rows of the source above the fork and none of
+ * them is held: what is held up there is then another stretch of the source, which can be what the
+ * source wrote after the fork (a list kept from before 2026-12-24).
+ */
+function mayStayAbove(held: readonly RowIdentity[], result: { messages: readonly RowIdentity[]; forkBoundaryIndex?: number; earlierInSource?: boolean }): boolean {
+  if (result.earlierInSource !== undefined) return false;
+  if (!result.forkBoundaryIndex) return true;
+  const have = new Set(held.map(rowKey));
+  return result.messages.slice(0, result.forkBoundaryIndex).some((m) => { const k = rowKey(m); return !!k && have.has(k); });
+}
+
 export function foldFullPayload<T extends RowIdentity>(
   held: readonly T[],
-  result: { messages: T[]; cursor?: number; windowed?: boolean },
+  result: { messages: T[]; cursor?: number; windowed?: boolean; forkBoundaryIndex?: number; earlierInSource?: boolean },
   opts?: { acrossGap?: boolean; gaps?: readonly HistoryGap[] },
 ): { messages: T[]; cursor: number; kept: number; gaps: HistoryGap[] } {
   const cursor = result.cursor ?? result.messages.length;
-  if (!result.windowed) return { messages: result.messages, cursor, kept: 0, gaps: [] };
+  if (!result.windowed || !mayStayAbove(held, result)) return { messages: result.messages, cursor, kept: 0, gaps: [] };
   const messages = stitchHeldOlder(held, result.messages);
   const kept = messages.length - result.messages.length;
   if (kept > 0) {
@@ -298,6 +320,11 @@ export function copyBeatsScreen(rows: readonly RowIdentity[], shownCount: number
  * fork's payload is its own window alone (the server's fork-prefix.ts); held rows above a boundary
  * that did not come from paging to the fork's start are an older server's [ancestors][window]
  * answer, months missing between the two (2026-11-17), so the payload replaces them.
+ *
+ * It never answers true today: the page's reader of a full answer (api/sessions.ts) drops
+ * `forkedFromSessionId`. Do not bring it back by passing that field on. After a server restart the
+ * first open of a fork past 4 MB is a window read, and this rule would then take away the upper part
+ * that the page holds rightly.
  */
 export function heldForkPrefixIsStale(
   result: { windowed?: boolean; forkedFromSessionId?: string; forkBoundaryIndex?: number },
@@ -330,4 +357,40 @@ export function boundaryAfterDelta(
   if (result.forkBoundaryIndex == null) return heldBoundary;
   const at = result.forkBoundaryIndex - ((result.total ?? result.cursor ?? rows) - rows);
   return at >= 0 ? at : undefined;
+}
+
+/**
+ * `earlierInSource` (api/sessions.ts) after a fold, by the rule of the boundary above it: the
+ * payload's own when it gives one (`false` clears a held `true`), else the held one while the held
+ * top rows stayed above a payload that does not reach the fork's start. What is held is true only
+ * when the line is to be shown.
+ */
+export function earlierAfterFold(result: { earlierInSource?: boolean; forkBoundaryIndex?: number }, kept: number, held: boolean): boolean {
+  return result.earlierInSource ?? (held && kept > 0 && result.forkBoundaryIndex == null);
+}
+
+/** `earlierInSource` after a delta: what it says of the fork's start, else the held one (rows are only added below). */
+export function earlierAfterDelta(result: { earlierInSource?: boolean; forkBoundaryIndex?: number }, held: boolean): boolean {
+  return result.earlierInSource ?? (held && result.forkBoundaryIndex == null);
+}
+
+/**
+ * The conversation's first message after an answer: the answer's own, else the one held (a delta
+ * and a degraded answer carry none). None when the answer says the fork's earlier part is in its
+ * source: no row held is the conversation's first then, and a text kept from before goes.
+ */
+export function initialTextAfter(result: { initialUserText?: string; earlierInSource?: boolean }, held: string | undefined): string | undefined {
+  return result.earlierInSource === true ? undefined : (result.initialUserText || held);
+}
+
+/**
+ * `earlierInSource` after an older page. `boundary`: the fork's place in the list with the page put
+ * in, when the page brought it; `heldBoundary`: the one held before. Never while rows of the source
+ * are held above the fork: its earlier part is in view then.
+ */
+export function earlierAfterOlderPage(
+  page: { earlierInSource?: boolean }, held: boolean, at: { boundary?: number; heldBoundary?: number },
+): boolean {
+  if (at.boundary != null || at.heldBoundary) return false;
+  return page.earlierInSource ?? held;
 }

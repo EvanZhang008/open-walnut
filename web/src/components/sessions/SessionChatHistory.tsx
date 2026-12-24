@@ -62,6 +62,7 @@ import { AgentWaitNote } from './AgentWaitNote';
 import { HeldNotesLine } from './HeldNotesLine';
 import { EngineSignInNote, parseNotSignedIn } from './EngineSignInNote';
 import { HistoryGapDivider } from './HistoryGapDivider';
+import { EarlierInSourceLine, showsEarlierInSource } from './EarlierInSourceLine';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
 import { unloadedSpans } from '@/utils/unloaded-rows';
 import { typedUserText } from '@open-walnut/history-injected-banner';
@@ -495,6 +496,9 @@ interface SessionChatHistoryProps {
   earlierSessionsTaskId?: string;
   /** Open one of those earlier sessions in its own panel. */
   onOpenEarlierSession?: (sessionId: string) => void;
+  /** The session this one was forked from, for the line that opens it (EarlierInSourceLine). Left out
+   *  where that session is the one right beside this chat (the side-chat drawer): no line then. */
+  forkSourceId?: string;
   /** The panel's own timeline publishes its history and stream here. */
   publishTimeline?: TimelineShare;
   /** A second view of the session (the split's left half) reads them from here
@@ -819,7 +823,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -1036,7 +1040,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
-  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
+  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
   const { rows: loadedMessages, queued: queuedRows } = useMemo(() => splitQueuedTail(historyRows), [historyRows]);
@@ -1108,7 +1112,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields, not the hook's fresh object
   [publishTimeline, ownHistory.messages, ownHistory.loading, ownHistory.phase2Pending, ownHistory.firstCheckPending, ownHistory.olderLoading, ownHistory.error,
-    ownHistory.stale, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.olderHidden, ownHistory.olderWindowed,
+    ownHistory.stale, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.olderHidden, ownHistory.olderWindowed,
     ownHistory.olderUnavailable, ownHistory.olderUnavailableWhy, ownHistory.olderPageSeq, ownHistory.gaps, ownHistory.gapStatus,
     ownStream.blocks, ownStream.isStreaming, ownStream.completedLen]);
   useLayoutEffect(() => { if (published && publishTimeline) publishTimeline.set(published); }, [published, publishTimeline]);
@@ -7704,6 +7708,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           <div className="session-earlier-unavailable" data-testid="session-earlier-unavailable">
             {olderUnavailableText(olderUnavailableWhy)}
           </div>
+        )}
+        {!onQuestionPage && forkSourceId && showsEarlierInSource({ earlierInSource, undrawnRows: hiddenOnPage, olderHidden, olderWindowed, olderUnavailable }) && (
+          <EarlierInSourceLine sourceId={forkSourceId} onSessionClick={onSessionClick} />
         )}
         {/* ── Stack page: the passage it exists for, then its own turns ──
             Everything below the quote head is rendered by the SAME row renderer
