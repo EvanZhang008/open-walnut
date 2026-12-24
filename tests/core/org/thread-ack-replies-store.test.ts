@@ -34,6 +34,8 @@ let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
+/** News the node adds under a request: past BARE_HOLDING_MAX, as shorter words only say it is on it and are nothing for him to read. */
+const NEWS = 'I also ordered a lid for the bin: the wind took the last one off twice this month, and the rain washes the good part of the compost out. It comes on Friday, in green, with two hinges.'
 
 afterAll(async () => {
   setThreadsRequests(false)
@@ -89,7 +91,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
     const pressed = await store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
     // Within the stay the node says more on #1 (its summary: a new reply A2 under the same request).
-    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, state: 'working' as const, reply: 'I also ordered a lid for the bin.', replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, state: 'working' as const, reply: NEWS, replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
     expect(requestsOf(await read(q1.thread.id))[0]!.replies.map((r) => r.name)).toEqual(['A1', 'A2'])
     const back = await store.patchThread(NODE, q1.thread.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')
     expect(back.ackUndo).toBeUndefined()
@@ -118,7 +120,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const q1 = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
       await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
       await store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
-      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, closed: undefined, state: 'working' as const, reply: 'I also ordered a lid for the bin.', replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
+      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, closed: undefined, state: 'working' as const, reply: NEWS, replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
       const t = await read(q1.thread.id)
       const under = requestsOf(t)[0]!
       expect(under.replies.map((r) => [r.name, r.acted?.how ?? null])).toEqual([['A1', 'ack'], ['A2', null]])
