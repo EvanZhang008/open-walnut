@@ -4,6 +4,7 @@
  * request-runs.ts), on a node's Threads-only view at 1280 and 390 px, the switches as production has them plus
  * this one. Real server, his real clicks, invented greenhouse threads:
  *
+ *  0. Every word written to him stands under its own Request, whatever it was marked.
  *  1. A question he asked twice is one card with both times he asked, each with its own Response; one that builds on
  *     it is a card of its own whose link goes to it; one with no answer says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
@@ -145,6 +146,27 @@ const barrel = (w: Width) => {
   }
 }
 
+/**
+ * Two questions in a row, each answered while the node was still at work (so marked "on it"), news in between, and one
+ * last answer the store filed under both; the first of the two was read, with its message, before the news came in.
+ */
+const PUMP = 6
+const pump = (w: Width) => {
+  const m = (n: number) => msg(w, PUMP, n)
+  const reply = (name: string, minAgo: number, kind: string, from: string, text: string, more: object = {}) => ({ name, id: `rp-0000000e${TAG[w]}6${name.toLowerCase().charCodeAt(0)}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), kind, text, from, placed: true, ...more })
+  const last = { at: at(20), text: 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.', part: true }
+  return {
+    id: threadId(w, PUMP), title: `The pump that switches over ${STAMP}`, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(5), latest: 'The new pump runs',
+    messages: [
+      { ...asked(m(1), 1, 60, 'does it switch over by itself', null, { asks: 'Does the spare pump start by itself?' }), answer: last, replies: [reply('A1', 55, 'working', 'answer', 'It does: the float falls, and the spare starts within a minute.', { said: true })] },
+      { ...asked(m(2), 2, 50, 'and who tells me when it did', null, { asks: 'Who tells him it switched?' }), answer: last, replies: [
+        reply('B1', 45, 'working', 'answer', 'The controller sends one mail when the spare starts.', { said: true }),
+        reply('B2', 40, 'update', 'summary', 'The float is wired.'), reply('B3', 35, 'update', 'summary', 'The mail is tested.'),
+        reply('B4', 20, 'answer', 'answer', last.text, { for: [1], replaces: 'A1' })] },
+    ],
+  }
+}
+
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 
@@ -156,7 +178,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -275,6 +297,23 @@ for (const w of WIDTHS) {
     await still(page, card, '3-all-acknowledged', w)
   })
 
+  test(`every word written to him stands under its own Request, two Requests on two cards (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, PUMP))
+    await expect(card.locator('[data-request]')).toHaveCount(2)
+    const words = (n: number) => cardN(card, n).locator('.org-request-words').allInnerTexts()
+    expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.'])
+    expect((await words(2)).map((x) => x.trim())).toEqual(['The controller sends one mail when the spare starts.', 'The float is wired.', 'The mail is tested.', 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.'])
+    expect(await faults(card)).toEqual([])
+    await still(page, card, '7-every-word', w)
+    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    const whole = await tall()
+    await cardN(card, 2).getByTestId('org-thread-entry-ack').click()
+    await expect(card.getByRole('button', { name: /undo/i }).first()).toBeVisible()
+    await atRest(cardN(card, 2))
+    expect(Math.abs((await tall()) - whole), 'his press moves nothing').toBeLessThan(1)
+    await expect(cardN(card, 2)).toContainText('The float is wired.')
+  })
+
   test(`opened from Load earlier, each of his messages has its response (${w})`, async ({ page }) => {
     const card = await openCard(page, w, threadId(w, OLD))
     await expect(card.locator('[data-request]')).toHaveCount(1)
@@ -318,7 +357,7 @@ test('one answer to two questions is said once and read once; a question joined 
   await expect(card.getByText(BOTH)).toHaveCount(1)
   // In the order he asked, though the first was answered last.
   expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['1', '2', '3'])
-  await expect(cardN(card, 1).getByTestId('org-request-with')).toHaveText('Answered with Request 3')
+  await expect(cardN(card, 1)).toContainText('No response of its own')
   await expect(cardN(card, 1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
   await still(page, card, '5-answered-once', 1280)
