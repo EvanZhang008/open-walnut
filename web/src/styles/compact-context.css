@@ -32,7 +32,7 @@
   padding: 2px 6px;
   text-align: right;
 }
-.idle-compact-percent:disabled { opacity: 0.5; }
+.idle-compact-percent:disabled { opacity: var(--off-fade); }
 /* A share out of range is a warning (the line says what it will use), not an error: the one
    field edge that is not --error. */
 .idle-compact-percent[aria-invalid='true'] { border-color: var(--warning); }

@@ -118,7 +118,7 @@
 }
 
 .engine-setting-control:disabled {
-  opacity: 0.55;
+  opacity: var(--off-fade);
 }
 
 .engine-setting-select,

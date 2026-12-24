@@ -7,7 +7,7 @@
  * 8 px of block padding around a 28 px key and the bar's 1 px line make 45. The chat's bar beside
  * them stayed 43, so the line under the two bars stepped 2 px at the divider. And a view's name
  * was 13 px in four bars (Board, Threads, Inbox, Changed) and 12 px in three (VS Code, Web, an
- * App). The user, 2026-11-23, of controls that each had a look: "why they are not even consistent".
+ * App). The user, 2026-11-21, of controls that each had a look: "why they are not even consistent".
  *
  * So a split bar's block padding is 0, the token `--split-bar-pad` (which leaves a 28 px key
  * exactly the bar's height) or at most 7 px, no rule gives a bar a height over 43 px, and the name

@@ -4,7 +4,7 @@
 .answer-box {
   min-width: 0; transition: border-color 0.12s;
 }
-.answer-box.is-disabled { opacity: 0.6; }
+.answer-box.is-disabled { opacity: var(--off-fade); }
 .answer-box-input {
   flex: 1; min-width: 0; margin: 0; padding-left: 0; padding-right: 0;
   border: none; outline: none; background: transparent; color: var(--fg);

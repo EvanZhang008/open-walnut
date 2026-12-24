@@ -67,7 +67,7 @@
   padding: 2px 4px;
   font-size: var(--font-size-md);
 }
-.detail-setting-select:disabled { opacity: 0.6; }
+.detail-setting-select:disabled { opacity: var(--off-fade); }
 .project-launch-defaults .launch-source-tag { flex-shrink: 0; max-width: 90px; }
 .project-launch-defaults-hint {
   margin: 4px 0 0;

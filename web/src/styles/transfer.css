@@ -17,7 +17,7 @@
 .xfer-intro { margin-top: 4px; font-size: var(--font-size-md); color: var(--fg-muted); }
 .xfer-body { margin-top: 12px; overflow-y: auto; min-height: 0; padding-right: 2px; }
 .xfer-fields { border: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.xfer-fields:disabled { opacity: 0.7; }
+.xfer-fields:disabled { opacity: var(--off-fade); }
 .xfer-status { font-size: var(--font-size-md); color: var(--fg-muted); padding: 12px 0; display: flex; gap: 10px; align-items: center; }
 .xfer-status-error { color: var(--error); }
 

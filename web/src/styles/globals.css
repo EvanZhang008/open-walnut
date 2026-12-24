@@ -103,6 +103,9 @@
   --heartbeat: #FF6B6B;
   --overlay-bg: rgba(0, 0, 0, 0.3);
   --bg-hover: rgba(0, 0, 0, 0.04);
+  /* How far what is off fades: a field, a switch, a tick box, a group or a card. A key never
+     fades: its off look is --btn-off-text (buttons.css). */
+  --off-fade: 0.55;
   --bg-elevated: #FFFFFF;
 
   /* Entity ref colors — task=blue (accent), session=purple */
@@ -12978,7 +12981,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .cron-job-card.cron-job-disabled {
-  opacity: 0.6;
+  opacity: var(--off-fade);
 }
 
 .cron-job-header {
@@ -15219,7 +15222,7 @@ html .model-picker-col-title.wn-menu-heading {
   font-family: var(--font-mono);
 }
 .hook-card-disabled {
-  opacity: 0.55;
+  opacity: var(--off-fade);
 }
 /* Hook settings — the knobs a hook declares (see core/hooks/settings.ts).
    Rendered inside the hook card so a hook with parameters is configured in ONE
@@ -18142,7 +18145,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .repo-form-input:disabled {
-  opacity: 0.6;
+  opacity: var(--off-fade);
   cursor: not-allowed;
 }
 

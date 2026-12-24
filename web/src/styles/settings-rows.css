@@ -53,7 +53,7 @@
   color: var(--btn-off-text); /* the help and the footer are already the quieter grey: they keep it */
 }
 :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] :is(.wn-seg-item, .wn-chip, .wn-tab, .settings-input) { color: var(--btn-off-text); }
-:is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] :is(.toggle-switch.settings-switch, .settings-checkbox-input) { opacity: 0.55; }
+:is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] :is(.toggle-switch.settings-switch, .settings-checkbox-input) { opacity: var(--off-fade); }
 
 .settings-group-heading {
   display: flex;

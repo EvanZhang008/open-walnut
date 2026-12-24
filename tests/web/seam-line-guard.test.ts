@@ -7,7 +7,7 @@
  * answer of their own: a 6 px band at 35 % (the Tasks page's rail), 2 px at full strength (the Org
  * panes), a 1 px hairline turned full blue (the notes chat, the file explorer), a 5 px band at full
  * strength (the diff's file tree), a tinted hairline with a 32 px pill (the diff and the chat), and
- * the same 3 px at 55 % (the mail page) or 70 % (a sheet's edge). The user, 2026-11-23, of controls
+ * the same 3 px at 55 % (the mail page) or 70 % (a sheet's edge). The user, 2026-11-21, of controls
  * that each had a look: "why they are not even consistent".
  *
  * So the line is one rule in `globals.css`: a handle joins its two selector lists and, when it is

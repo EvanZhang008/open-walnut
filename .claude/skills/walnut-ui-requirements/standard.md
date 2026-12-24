@@ -180,7 +180,8 @@ that is off (Settings) is never faded either: its words take the off words, its 
 switches and boxes their own fade. A question's choices that are locked (its answer on the way)
 read off the same way, with no hover, and the one picked keeps a neutral ring on the off grey, never
 the main colour; Submit is the busy key. A switch and a box to tick have no words to grey and fade as on
-macOS; a field or a card that is off is not a key. Source: the user's pick on 2026-11-29 of the design
+macOS; a field or a card that is off is not a key. What fades, fades to one strength, `--off-fade`
+(0.55, `globals.css`; `tests/web/off-fade-guard.test.ts`). Source: the user's pick on 2026-11-29 of the design
 card's look changes (half strength read about 2.2:1; 67 rules in 36 files drew their own faded look).
 `tests/web/ui-standard-ratchet.test.ts` fails, in any file, on an off key drawn faded or a row or
 group that is off fading what it holds (`fadedKey`, `tests/web/ui-off-key-scan.ts`); on a key that a

@@ -683,7 +683,7 @@
 }
 
 .toggle-switch.settings-switch:disabled {
-  opacity: 0.55;
+  opacity: var(--off-fade);
   cursor: default;
 }
 
@@ -764,7 +764,7 @@
 }
 
 .wn-check:disabled {
-  opacity: 0.55;
+  opacity: var(--off-fade);
   cursor: default;
 }
 
