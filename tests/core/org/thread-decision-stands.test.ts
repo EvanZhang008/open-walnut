@@ -26,6 +26,7 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { replyBoxSeen } from '../../../src/core/org/thread-requests-ack.js'
 
 let NODE = 'node-decision-stands'
@@ -61,11 +62,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   /** #1 answered (For your information), then #2 asking a decision (Needs you). */
-  async function twoRequests(labels = ['Rain chain', 'Barrel']): Promise<{ t: OrgThread; first: string }> {
+  async function twoRequests(labels = ['Rain chain', 'Barrel'], id = true): Promise<{ t: OrgThread; first: string }> {
     const q1 = await store.fileThreadMessage(NODE, { text: 'Is the gutter clear?', via: 'chat', at: ago(40) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Yes, cleared this morning.', at: ago(39) }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'What goes under the downpipe?', via: 'chat', at: ago(30), threadId: q1.thread.id })
-    await nodeWrites(q1.thread.id, { state: 'needs', ask: 'Rain chain or barrel under the downpipe?', askId: 'ak-0000000071', needsAt: ago(25), reply: 'Both fit under the downpipe.', options: labels.map((label, i) => ({ id: `o${i + 1}`, label })) })
+    await nodeWrites(q1.thread.id, { state: 'needs', ask: 'Rain chain or barrel under the downpipe?', ...(id ? { askId: 'ak-0000000071' } : {}), needsAt: ago(25), reply: 'Both fit under the downpipe.', options: labels.map((label, i) => ({ id: `o${i + 1}`, label })) })
     expect(await statuses(q2.thread.id)).toEqual([[1, 'fyi'], [2, 'needs']])
     return { t: await read(q1.thread.id), first: q1.message.id }
   }
@@ -217,6 +218,36 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
     expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
     expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])
+  })
+
+  const askOn = (t: OrgThread) => requestsOf(t).flatMap((r) => r.replies).find((x) => x.kind === 'ask')!
+  const stands5 = (t: OrgThread) => status5Of(t, Date.now()).thread
+
+  const PICKS = [
+    ['the button on the card (its label)', { text: 'Barrel' }],
+    ['the button of a task\'s card, which names the decision', { text: 'Barrel', answers: { ask_id: 'ak-0000000071' } }],
+    ['his own words on the card', { text: 'Go with the barrel, the chain rattles' }],
+  ] as const
+  it.each(PICKS.flatMap(([way, sent]) => [true, false].flatMap((id) => (sent.text === 'Barrel' && 'answers' in sent && !id ? [] : [false, true].map((other) => ({ way, sent, id, other }))))))(
+    'once he picks, the thread is the node\'s work: $way (the decision has an id: $id; after his words on another request: $other)', async ({ sent, id, other }) => {
+      const { t } = await twoRequests(undefined, id)
+      if (other) {
+        await store.fileThreadMessage(NODE, { text: 'Which brush did you use for the gutter?', via: 'follow-up', at: ago(8), threadId: t.id })
+        expect(stands5(await read(t.id)), 'his words on another request keep it').toBe('decide')
+      }
+      await store.fileThreadMessage(NODE, { via: 'follow-up', at: ago(1), threadId: t.id, ...sent })
+      const after = await read(t.id)
+      expect(askOn(after).acted?.how).toBe('choice')
+      expect(stands5(after)).not.toBe('decide')
+      // Whatever he wrote with it still waits for the node.
+      expect(status5Of(after, Date.now()).boxes[after.messages[after.messages.length - 1]!.id]).toBe(sent.text === 'Barrel' ? 'acknowledged' : 'wip')
+    })
+
+  it('words that decide nothing settle none', async () => {
+    const { t } = await twoRequests()
+    await store.fileThreadMessage(NODE, { text: 'I have not decided on the barrel yet', via: 'follow-up', at: ago(3), threadId: t.id })
+    expect(askOn(await read(t.id)).acted).toBeUndefined()
+    expect(stands5(await read(t.id))).toBe('decide')
   })
 
   it('his write that files an answer left unfiled keeps another request\'s decision open: only the node\'s own write takes it back (round 4, D3)', async () => {

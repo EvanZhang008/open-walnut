@@ -199,6 +199,9 @@ describe('beyond the table', () => {
     expect(boxes([his([reply('ask')])], { state: 'needs' })).toEqual({ [one]: 'acknowledged', [DECISION_KEY]: 'decide' })
     expect(boxes([his([reply('answer')]), { ...second, req: undefined, reactsTo: { req: 1, name: 'A1' } } as unknown as ThreadMessage]), 'an ok asks for nothing').toEqual({ [one]: 'read', [two]: 'acknowledged' })
     expect(boxes([his([])], { closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), 'closed: nothing is owed').toEqual({ [one]: 'acknowledged' })
+    // The node called the thread answered; an unread reply waits on him, and his newer message has none: that one is the node's work.
+    expect(status5Of(thread([his([reply('answer')]), second], { state: 'answered' }), NOW)).toMatchObject({ thread: 'read', boxes: { [one]: 'read', [two]: 'wip' } })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), 'a finished thread stays finished').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
   })
 
   // 2026-12-23, the user: "if already acked, why still show?"

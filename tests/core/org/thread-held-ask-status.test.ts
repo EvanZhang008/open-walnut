@@ -95,4 +95,36 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await reads(id)).head, 'decided in his words').toBe('read')
     expect((await reads(id)).requests).not.toContain('needs')
   })
+
+  const asks = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies).filter((r) => r.kind === 'ask')
+
+  it('his words that decide it settle it: the node\'s work, and nothing is asked again', async () => {
+    const id = await decision()
+    const mine = await says(id, 'Go with the big pot, the small ones dry out.')
+    // The first answer is still his to read; what he just wrote is the node's work.
+    expect((await reads(id)).head).toBe('read')
+    expect((await asks(id)).map((r) => r.acted?.how)).toEqual(['choice'])
+    expect(status5Of(await read(id), Date.now()).boxes[mine]).toBe('wip')
+  })
+
+  it('his question on it settles nothing: WIP until the node answers and asks it again, then the same decision, with its choices', async () => {
+    const id = await decision()
+    const q = await says(id, 'Why not one long trough?')
+    expect((await reads(id)).head).toBe('read')
+    expect(status5Of(await read(id), Date.now()).boxes[q]).toBe('wip')
+    expect((await asks(id)).every((r) => !r.acted)).toBe(true)
+    await answers(q, 'A trough does not fit the sill.')
+    await write(id, { ...ASK, decision: 'same' })
+    const t = await read(id)
+    expect((await reads(id)).head).toBe('decide')
+    expect(t.options?.map((o) => o.label)).toEqual(ASK.options.map((o) => o.label))
+    expect((await asks(id)).pop()).toMatchObject({ ask: ASK.ask, options: ASK.options.map((o) => o.label) })
+  })
+
+  it('a remark settles nothing and sets nothing aside: the decision still waits on him', async () => {
+    const id = await decision()
+    await says(id, 'The sill gets sun until noon.')
+    expect((await reads(id)).head).toBe('decide')
+    expect((await asks(id)).every((r) => !r.acted)).toBe(true)
+  })
 })

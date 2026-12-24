@@ -300,6 +300,8 @@ yet. "Every experiment on" turns it on.
   while the thread waits on nothing, its answer pipeline alone with no state write after it). Words
   that are, whole, a choice's label of a decision that stands are his choice before any reading as a
   plain reaction (a click on "Yes" or "OK"); a decision that no longer stands keeps no label alive.
+  His own words on the card that decide the one open decision (thread-decision-words.ts decidesInWords)
+  settle it too, and stay a message the node answers.
   Words typed in a box (`re`) pick only the decision of that box's request, or the thread's own
   decision while no other request holds one: "Yes" typed in #1's box never answers #2's [Yes, No]
   (round 3, N1). His words sent to a decision's own box (`re` with `reReplies` naming the decision

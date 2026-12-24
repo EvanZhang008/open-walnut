@@ -240,10 +240,12 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   const pointer = isPointerThread(t) || !!t.movedTo || !!t.mergedInto;
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
   const boxes: Record<string, BoxStatus5> = {};
-  // Where a box he waits on stands: with the node, or with whom it handed the thread to.
-  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : 'acknowledged';
-  if (!pointer) for (const { key, item, boxes: drawn, owed, onItsWay } of statusItemsOf(t)) {
-    const m = messageStatus(item, now);
+  const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
+  // Where a box he waits on stands: with the node, or with whom it handed the thread to. A thread the node
+  // called finished is over only when nothing on it is his to act on: beside an unread reply, what he wrote is the node's work (2026-12-23).
+  const his = !t.closed && items.some(({ m }) => m === 'decide' || m === 'read');
+  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : his ? 'wip' : 'acknowledged';
+  for (const { key, boxes: drawn, owed, onItsWay, m } of items) {
     if (key) messages[key] = m;
     // A message still on its way is work to come, whatever the node said before it.
     const says: BoxStatus5 = owed ? (onItsWay && !t.closed ? 'wip' : waitsOn) : m;

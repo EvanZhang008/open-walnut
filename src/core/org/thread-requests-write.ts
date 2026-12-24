@@ -28,6 +28,7 @@ import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './thread
 import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
@@ -190,7 +191,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
 
 /**
  * A decision's standing across a write that moves its thread out of needs (askStands): his words on
- * another request (a write of his) keep each decision he has not answered open on its reply
+ * another request (a write of his) keep each decision he has not answered (decideInWords) open on its reply
  * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
  * or one that takes the question off, or a result it filed in this write while the thread waits on
  * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
@@ -200,6 +201,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
+  if (his) decideInWords(e, before);
   const leftNeeds = before.state === 'needs' && !before.closed && e.t.state !== 'needs';
   // A result the node wrote in this write (round 4, D3): an answer new on a message, not one stored
   // before and only filed now by a write of his, which leaves his other decisions kept open.
@@ -227,6 +229,26 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     });
     if (changed) head.set({ replies: next });
   }
+}
+
+/**
+ * His own words on the card that decide its one open decision ("go with the barrel") settle it as a
+ * click on a choice does; they stay a message of his that waits for the node. Kept open instead, the
+ * thread read "Need you to decide" after he had decided (2026-12-23). The same reading as a decision
+ * set aside (thread-held-ask.ts); with two decisions open his words do not say which, so none is.
+ */
+function decideInWords(e: Edit, before: OrgThread): void {
+  const had = new Set(before.messages.map((m) => m.id));
+  const said = e.msgs.filter((m) => !had.has(m.id) && !m.inBox && !m.re && !m.answer && !m.reactsTo && !!m.text?.trim());
+  if (!said.length) return;
+  const open = e.keys().flatMap((key) => {
+    const r = standingAsk(e.head(key)?.replies() ?? [], before);
+    return r ? [{ key, r }] : [];
+  });
+  if (open.length !== 1) return;
+  const { key, r } = open[0]!;
+  const m = said.find((x) => x.at >= r.at && decidesInWords(x.text, (r.options ?? []).map((label) => ({ label }))));
+  if (m) actOnAskReply(e, key, r.name, m.at);
 }
 
 /** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */
