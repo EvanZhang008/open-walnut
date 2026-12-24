@@ -33,22 +33,31 @@ export async function pinHiddenLines(page: Page, on: boolean | undefined, instal
  * holds it, and a row's `asides`, as src/web/routes/raw-text-json.ts serves them. `hold.wait`: a read
  * waits for it. The chat's saved first screen answers at once and as it was saved before hidden parts came on (no
  * lines): the chat shows its rows from it while the whole read, which brings the replies as written, is out.
- * Gives the raw reads' query strings, in order, that screen's not among them.
+ * Gives the raw reads' query strings, in order, that screen's not among them. `newest`: the whole read reaches
+ * only that many rows from the end (a long transcript); the page before them holds the rest.
  */
-export async function serveRawReplies(page: Page, rows: readonly unknown[], written: Record<string, string>, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}): Promise<string[]> {
+export async function serveRawReplies(page: Page, rows: readonly unknown[], written: Record<string, string>, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}, newest?: number): Promise<string[]> {
   const rawReads: string[] = []
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
-    if (url.searchParams.get('raw') !== '1' || url.searchParams.get('source') === 'streams') return route.fallback()
+    const raw = url.searchParams.get('raw') === '1' && url.searchParams.get('source') !== 'streams'
+    const older = url.searchParams.get('before') !== null
+    const since = url.searchParams.get('since')
+    if (newest !== undefined && since !== null) return route.fulfill({ json: { messages: [], cursor: Number(since), delta: true } })
+    const cut = newest === undefined ? undefined : rows.length - newest
+    if (!raw && cut === undefined) return route.fallback()
+    const part = cut === undefined ? rows : older ? rows.slice(0, cut) : rows.slice(cut)
+    const more = cut === undefined ? {} : older ? { reachedStart: true } : { windowed: true }
+    if (!raw) return route.fulfill({ json: { messages: part, cursor: part.length, delta: false, ...more } })
     rawReads.push(url.search)
     await hold.wait
     const tail = Number(url.searchParams.get('tail') ?? rows.length)
-    const messages = (rows as { msgId?: string }[]).slice(-tail).map((r) => ({
+    const messages = (part as { msgId?: string }[]).slice(older ? 0 : -tail).map((r) => ({
       ...r,
       ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}),
       ...(r.msgId && asides[r.msgId] ? { asides: asides[r.msgId] } : {}),
     }))
-    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+    await route.fulfill({ json: { messages, cursor: part.length, delta: false, ...more } })
   })
   return rawReads
 }

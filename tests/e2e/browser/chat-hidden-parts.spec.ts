@@ -81,11 +81,11 @@ async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, en
 }
 
 /** `written`: each reply as the raw read gives it, this test's own copy; `hold`: a raw read waits for it; `asides`: the lines no chat draws, by the row they stand beside. */
-async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}) {
+async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}, newest?: number) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await mockSession(page, rows, 'idle');
-  const rawReads = await serveRawReplies(page, rows, written, hold, asides);
+  const rawReads = await serveRawReplies(page, rows, written, hold, asides, newest);
   const hist = await open(page);
   await waitForWs(page);
   await expect(hist).toContainText('HP_ASK', { timeout: 60_000 });
@@ -142,9 +142,11 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   // The words are the reply's words alone, and the fold of the developer switch is not drawn too.
   await expect(one.locator('.markdown-body')).not.toContainText('walnut-card');
   await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(0);
-  // The chat's own whole read brought the replies as written: one read, and none more for them.
+  // One read brought the replies as written: the chat's own whole read (`written`), or, when that went out before the
+  // page had its switches, one of the reader's own, of exactly the chat's rows: no turn window on top of the tail.
   expect(rawReads).toHaveLength(1);
-  expect(new URLSearchParams(rawReads[0]).get('written')).toBe('1');
+  const asked = new URLSearchParams(rawReads[0]);
+  expect(asked.get('written') ?? [asked.get('turns'), asked.get('tail')]).toEqual(asked.has('written') ? '1' : ['0', String(ROWS.length)]);
   await one.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-parts-on.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
@@ -1016,7 +1018,7 @@ async function worstDrift(page: Page, hist: ReturnType<Page['locator']>, words: 
 
 /** A transcript longer than the chat first draws: its older turns come with "Load earlier turns". */
 const EARLIER_ROWS = Array.from({ length: 150 }, (_, i) => (i % 2 === 0
-  ? { role: 'user', text: i === 0 ? 'HP_ASK the first question' : `HP_EARLY_ASK ${i}`, timestamp: at(i), msgId: `hp-e${i}` }
+  ? { role: 'user', text: i === 0 ? 'HP_ASK the first question' : i === 148 ? 'HP_ASK the last question' : `HP_EARLY_ASK ${i}`, timestamp: at(i), msgId: `hp-e${i}` }
   : { role: 'assistant', timestamp: at(i), msgId: `hp-e${i}`, text: Array.from({ length: 3 }, (_l, n) => `HP_EARLY ${i}.${n} a line of an older answer.`).join('\n\n') }));
 
 // 2026-12-12: in his chat, 0.5 to 3.1 s after "Load earlier turns" two rows above the one he read each got their
@@ -1183,9 +1185,10 @@ test('on: after "Load earlier turns", the hidden lines of the older rows land la
   // place was kept; their hidden lines came 0.5 to 3.1 s later and the line read went down.
   await pinExperiment(page, true);
   const hold: { wait?: Promise<void> } = {};
-  // Every older answer has lines before it.
+  // Every older answer has lines before it. The whole read reaches the newest 12 rows, all drawn, with their lines; the rows
+  // before them come with a page, and their lines with a read of their own.
   const asides = Object.fromEntries(EARLIER_ROWS.filter((r) => r.role === 'assistant').map((r) => [r.msgId, [countOf(2, 'x')]]));
-  const { hist, errors, rawReads } = await openChat(page, EARLIER_ROWS, {}, hold, asides);
+  const { hist, errors, rawReads } = await openChat(page, EARLIER_ROWS, {}, hold, asides, 12);
   await expect(hist).toContainText('HP_EARLY 149.2', { timeout: 30_000 });
   await expect(hist.getByTestId('hidden-asides').first()).toBeVisible({ timeout: 30_000 });
   // The reader wheels up to the first row drawn, where the older turns are offered.
@@ -1204,7 +1207,7 @@ test('on: after "Load earlier turns", the hidden lines of the older rows land la
   await load.click();
   // The older rows are in, the read for them was asked and is still out, and the place the press kept has settled.
   await expect.poll(() => hist.locator('[data-message-id]').count(), { timeout: 30_000 }).toBeGreaterThan(drawnBefore);
-  await expect.poll(() => rawReads.length, { timeout: 15_000 }).toBeGreaterThan(readsBefore);
+  await expect.poll(() => rawReads.slice(readsBefore).filter((q) => new URLSearchParams(q).has('before')).length, { timeout: 15_000 }).toBeGreaterThan(0);
   let last = -1;
   await expect.poll(async () => {
     const now = await hist.evaluate((el) => el.scrollTop);
