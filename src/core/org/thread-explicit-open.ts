@@ -109,7 +109,7 @@ export function openForChat(file: ThreadsFile, input: ChatOpenInput, taken: stri
   // Who opened it for his chat (the Threads benchmark counts these opens: thread-benchmark-rules.ts), whether it took a message of his or none.
   const next = { ...rest, title: clipTo(input.title, THREAD_TITLE_MAX), titled: true, state: 'working', updatedAt: at, by, chatOpenedBy: by } as OrgThread;
   if (input.apart) next.apart = { reason: input.apart.reason.trim(), at, by, from: [...input.apart.from] };
-  applyDescription(next, input.description);
+  if (next.descriptionBy !== 'human') applyDescription(next, input.description);
   applyLatest(next, cur, input.tldr, at);
   const threads = base ? file.threads.map((t) => (t.id === next.id ? next : t)) : [...file.threads, next];
   return { file: { ...file, threads }, out: { thread: next, took: base ? [...next.messages] : [] } };

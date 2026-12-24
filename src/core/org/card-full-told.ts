@@ -82,7 +82,7 @@ export function mergeFullTold(stored: ThreadFullTold | undefined, mark: ThreadFu
 }
 
 /** Walnut's own bookkeeping on a card, never part of a read: its tellings, and its card read (ask-read-mark.ts). */
-const BOOKKEEPING: ReadonlySet<string> = new Set(['fullTold', 'askRead']);
+const BOOKKEEPING: ReadonlySet<string> = new Set(['fullTold', 'askRead', 'describeWas']);
 
 /**
  * `body` without any card's `fullTold` or `askRead`: Walnut's own bookkeeping, never part of a read

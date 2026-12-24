@@ -259,6 +259,9 @@ export class ThreadError extends Error {
   }
 }
 
+/** Words he wrote on a card are his: a node's description never goes over them. */
+const HIS_DESCRIPTION = 'He wrote this thread\'s description himself, so it stays. Send the call without description.';
+
 /** The keys of a patch that only acknowledge: a patch of nothing else carries nothing but its Acknowledge. */
 const ACK_ONLY_KEYS: ReadonlySet<string> = new Set(['ack_answer', 'ack_answer_at', 'ack_answers', 'ack_skip_stale', 'user_words']);
 /** The patch carries something besides its Acknowledge (a state, a reply, a close...). Pure. */
@@ -1587,6 +1590,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
+  if (by !== 'human' && cur.descriptionBy === 'human' && isStr(patch.description) && patch.description.trim() !== cur.description?.trim()) throw new ThreadError('bad_input', 409, HIS_DESCRIPTION);
   // threads_explicit_open: a node's TL;DR that says its title again or names nothing of the thread is not written: a call
   // is refused in words, a card line's goes (the Stop check sent it back in its turn: reply-card-stop.ts) (thread-tldr-check.ts).
   const tldrWhy = by !== 'human' && isStr(patch.latest) ? tldrRefusal({ id, title: isStr(patch.title) ? patch.title : cur.title, description: isStr(patch.description) ? patch.description : cur.description }, patch.latest) : null;
@@ -1779,6 +1783,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (asideStale(next)) { delete next.replyWhole; delete next.replyEarlier; delete next.replyKey; }
   applyLatest(next, cur, patch.latest, at);
   applyDescription(next, patch.description);
+  // Who wrote it, once its words changed: his own stay his (refused above for a node).
+  if (by === 'human' && next.description !== cur.description) { if (next.description) next.descriptionBy = 'human'; else delete next.descriptionBy; }
   if (patch.state !== undefined) next.state = patch.state;
   // Its answer taken off: the question waits again, on the node.
   else if (patch.answer_off !== undefined) next.state = 'working';
@@ -1922,7 +1928,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
-  // Nor its latest line alone, or its title and description in his words (thread-latest-write.ts): his list does not re-sort for it.
+  // Nor its latest line alone, its description alone, or its title in his words (thread-latest-write.ts): his list does not re-sort for it.
   if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
     next.updatedAt = cur.updatedAt;
     // A task's latest line over a task's last write: the card's head names who wrote it (2026-12-23, two raters: another

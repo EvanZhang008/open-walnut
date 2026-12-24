@@ -448,6 +448,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/session-extras.ts': 'feeds: a promoted task title',
   'src/core/sessions/side-thread-promote.ts': 'feeds: a promoted task title',
   'src/core/quick-task-parse.ts': 'feeds: a quick-add task title',
+  'src/core/org/thread-describe.ts': 'feeds: a thread title and description the model wrote; the words it read stay on the thread',
   'src/core/sessions/quick-start.ts': 'feeds: a quick-start task title',
   'src/core/sessions/adopt-search-session.ts': 'feeds: a search session title',
   'src/core/sessions/thread-title.ts': 'feeds: a side thread title; and what its titling model reads',

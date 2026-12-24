@@ -94,7 +94,7 @@ export function replyHead(text: string, max: number): string {
 }
 
 const LATEST_KEYS = ['latest', 'latest_at', 'latestCut'];
-const WORDS_KEYS = ['title', 'titled', 'titleHeld', 'description'];
+const WORDS_KEYS = ['title', 'titled', 'titleHeld', 'description', 'descriptionBy'];
 
 /** Whether `next` differs from `cur` in some of `keys` and in nothing else (but who wrote last, and when). Pure. */
 function onlyThese(cur: OrgThread, next: OrgThread, keys: readonly string[]): boolean {
@@ -107,5 +107,5 @@ function onlyThese(cur: OrgThread, next: OrgThread, keys: readonly string[]): bo
 /** Whether `next` differs from `cur` only in its latest line (and who wrote last). Pure. */
 export const onlyLatestMoved = (cur: OrgThread, next: OrgThread): boolean => (cur.latest ?? '') !== (next.latest ?? '') && onlyThese(cur, next, LATEST_KEYS);
 
-/** Whether `next` is `cur` with only its title or description in his words: he tidied the card and answered nothing on it. Pure. */
-export const onlyWordsMoved = (cur: OrgThread, next: OrgThread, by: ThreadWriter): boolean => by === 'human' && onlyThese(cur, next, WORDS_KEYS);
+/** Whether `next` is `cur` with only its title or description in his words, or only its description in a node's: the card is tidied, nothing on it is news. Pure. */
+export const onlyWordsMoved = (cur: OrgThread, next: OrgThread, by: ThreadWriter): boolean => onlyThese(cur, next, by === 'human' ? WORDS_KEYS : ['description']);

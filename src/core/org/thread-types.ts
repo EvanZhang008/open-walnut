@@ -187,6 +187,10 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * thread-reply-view.ts descriptionOf). Additive: an older version keeps it unread.
    */
   description?: string;
+  /** He wrote the description himself: no node's write and no run of Walnut's replaces it. Absent: a node's. */
+  descriptionBy?: 'human';
+  /** Walnut wrote its description (and title) again (thread-describe.ts): what it wrote, and what stood there before, for the undo. */
+  describeWas?: { at: string; by: ThreadWriter; wrote: { description: string; title?: string }; was: { title: string; titled?: boolean; description?: string } };
   /**
    * Who opened it for his chat with thread_create (threads_explicit_open, thread-explicit-open.ts): a
    * thread his message made holds no opener, so the open-thread list reads here that it is the node's
