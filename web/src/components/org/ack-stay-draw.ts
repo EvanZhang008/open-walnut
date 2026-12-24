@@ -28,9 +28,11 @@ export function dropStay(m: AckStays, id: string): AckStays {
  * `needs` (a list that holds every press): the row needs him now (its group is one of his). News on a held card
  * never moves it: it is drawn live in its kept place only while it needs him, else it stays greyed there, its new
  * words drawn; a held card drawn live that needs him no more greys again. So no live card stands in a group the
- * server no longer has it in. Pure.
+ * server no longer has it in. `needs` null: he has no Clear all key (threads_ack_clear off), so nothing would let
+ * such a grey go: the ways out are as before the one stay, his act from elsewhere ends the stay and news leaves
+ * only its place held, live, till his next input. Pure.
  */
-export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS, needs: (row: OrgThread) => boolean = NEEDS_HIM): AckStays {
+export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS, needs: ((row: OrgThread) => boolean) | null = NEEDS_HIM): AckStays {
   if (!m.stays.size || !live) return m;
   let next: Map<string, Stay> | null = null;
   const edit = () => (next ??= new Map(m.stays));
@@ -56,17 +58,18 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
     if (s.gone && hisDoing(s.gone === s.row, row)) { edit().delete(id); continue; }
     // On a list that holds every press his act from elsewhere is one more press on the same stay: greyed where it stands.
-    if (hisActSince(s, row)) { if (every && !s.gone) edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD)); else edit().delete(id); continue; }
+    if (hisActSince(s, row)) { if (every && needs && !s.gone) edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD)); else edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) {
-      if (s.news && !needs(row)) edit().set(id, greyedAgain(row, s));
+      if (needs && s.news && !needs(row)) edit().set(id, greyedAgain(row, s));
       else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row });
       continue;
     }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
     const gone = () => {
       if (!every) edit().delete(id);
+      else if (!needs) edit().set(id, placeOf(row, s));
       else if (needs(row)) edit().set(id, { ...placeOf(row, s), news: true });
       else edit().set(id, s.whole ? readOn(row, s, listed.has(id)) : greyedAgain(row, s));
     };

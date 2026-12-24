@@ -175,8 +175,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const b = gone.length ? stayGone(base, gone, Date.now()) : base;
     if (!b.stays.size || !live) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
-    return settleStays(b, live, listed, every, away, (row) => FOR_HIM_GROUPS.includes(threadGroupOf(row, listed.has(row.id), minute)));
-  }, [base, left, given.threads, live, away, minute, every]);
+    // Without the Clear all key nothing would end a grey the one stay keeps: the old ways out hold (settleStays `needs` null).
+    return settleStays(b, live, listed, every, away, clearOn ? (row) => FOR_HIM_GROUPS.includes(threadGroupOf(row, listed.has(row.id), minute)) : null);
+  }, [base, left, given.threads, live, away, minute, every, clearOn]);
   if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const latest = useRef(m);

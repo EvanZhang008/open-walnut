@@ -141,3 +141,40 @@ describe('only his Clear all lets the held cards go, and a greyed card is not co
     expect(groups.needs.length - stayedIn(groups.needs, m), 'sweep off: the cards of the group less the greyed').toBe(1)
   })
 })
+
+describe('where he has no Clear all key (threads_ack_clear off), a held card keeps its old ways out', () => {
+  /** The read of a list that holds every press, with no key: `needs` null (useAckStay.tsx). */
+  const noKey = (m: AckStays, row: OrgThread) => settleStays(m, [row], listed([row]), true, undefined, null)
+  /** Every stay such a read leaves can end without Clear all: none, or only a place, which his next input lets go. */
+  const endsWithoutKey = (m: AckStays) => [...m.stays.values()].every((s) => placeOnly(s))
+
+  it('news that does not need him leaves only its place held, live: never a grey nothing would end', () => {
+    const m = noKey(noKey(replied(), WORKING), ANSWERED)
+    expect(endsWithoutKey(m)).toBe(true)
+    expect(drawStays([ANSWERED], m)![0], 'drawn live').toBe(ANSWERED)
+  })
+
+  it('a card held for its place that needs him no more is not greyed again', () => {
+    const m = noKey(noKey(noKey(replied(), WORKING), ANSWERED), READ)
+    expect(endsWithoutKey(m)).toBe(true)
+    expect(greyedCount(m)).toBe(0)
+  })
+
+  it('his act from elsewhere ends the stay, as before the one stay', () => {
+    const placed = noKey(noKey(replied(), WORKING), ANSWERED)
+    const acted = { ...READ, updatedAt: iso(6), messages: [...READ.messages, NEXT] } as unknown as OrgThread
+    expect(hisActSince(placed.stays.get(ASKS.id)!, acted), 'the fixture is his act').toBe(true)
+    expect(noKey(placed, acted).stays.has(ASKS.id)).toBe(false)
+    // With the key the same read greys it again where it stands: the one stay.
+    expect(cardGreyed(read(read(read(replied(), WORKING, false), ANSWERED, true), acted, false), ASKS.id)).toBe(true)
+  })
+
+  it('the class: after any reads with no key, every stay left can end without Clear all', () => {
+    for (const rows of [[WORKING], [WORKING, ANSWERED], [WORKING, ANSWERED, READ], [ANSWERED, READ], [READ]]) {
+      let m = replied()
+      for (const row of rows) m = noKey(m, row)
+      const greyedByNews = [...m.stays.values()].filter((s) => !placeOnly(s) && s.row !== ASKS)
+      expect(greyedByNews, rows.map((r) => r.state).join(' > ')).toEqual([])
+    }
+  })
+})
