@@ -17,11 +17,19 @@
  * phone layout the field always shows (threads-view-search.ts searchFieldOpen): it never opens or
  * goes, so only the words coming and going are steps there.
  *
+ * What comes or goes above the list's box is not the search's to pay where the list is held in the
+ * window (useHeldInWindow.ts, on with the cards' keys at their bottom): that hold scrolls the box for
+ * it, but after layout, later than the layout effect that ends a search. So before a card is read
+ * there, the hold pays (payWindowShift), and the search puts back only what is left (2026-12-24: both
+ * paid for the hits' head line leaving, and the list stood 32 px lower after every search ended by Esc,
+ * in every view).
+ *
  * Every mounted view of a node notes its own place (watchSearchPlace): two views of one node (a
  * task's pane and the Org page's Threads view) share its search, and the one that did not open it
  * keeps its own list as well.
  */
 import { tellKeepersMoved } from '@/hooks/scroll-jump';
+import { payWindowShift } from '@/hooks/useHeldInWindow';
 import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { searchFieldOpen, type ThreadsViewSearchKept } from './threads-view-search';
@@ -59,8 +67,12 @@ function cardOf(scroller: HTMLElement, key: string): Element | null {
   return null;
 }
 
-/** How far the card of `place` moved on screen since it was read (0 when it is gone). */
+/**
+ * How far the card of `place` moved on screen since it was read (0 when it is gone), the window's hold
+ * of the box having paid first for a move of the box (payWindowShift).
+ */
 export function movedSince(scroller: HTMLElement, place: ListPlace): number {
+  payWindowShift(scroller);
   const card = place.key ? cardOf(scroller, place.key) : null;
   return card ? card.getBoundingClientRect().top - place.y : 0;
 }
@@ -86,12 +98,15 @@ export function tellIfMoved(scroller: HTMLElement, before: ListPlace): void {
 
 /**
  * Puts the list back at `place`, `shift` px lower than it was read (the field's row gone: minus what
- * opening moved it): its card there on screen (a card gone since: the scroll it had). `before`: where
+ * opening moved it): its card there on screen (a card gone since: the scroll it had), after the
+ * window's hold of the box paid for a move of the box (payWindowShift). `before`: where
  * the list stood as the search changed, before the change was drawn; after the write, or after
  * deciding to write nothing, the list's keeper reads its place again when the cards moved inside the
  * box since (tellIfMoved). Never before the write: that would mark the place the write leaves.
  */
 export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0, before: ListPlace | null = null): void {
+  // The window's hold pays for the box's move first: this write is only for what is left.
+  payWindowShift(scroller);
   const card = place.key ? cardOf(scroller, place.key) : null;
   const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrolled;
   if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(scroller); scroller.scrollTop = to; }

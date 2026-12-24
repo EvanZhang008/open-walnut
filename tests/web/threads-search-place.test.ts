@@ -2,33 +2,36 @@
  * Where a Threads list stands for its view search (web/src/components/org/threads-search-place.ts),
  * on invented boxes: which place an ending owes (his own scrolling with the list on screen is never
  * thrown away), the card noted is the first whose top is in view, the restore's write is marked as
- * the page's own, and every mounted view of a node notes its own place.
+ * the page's own, every mounted view of a node notes its own place, and a move of the box that the
+ * window's hold pays for (web/src/hooks/useHeldInWindow.ts) is never paid a second time here.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { movedInside, noteSearchPlaces, placeOf, placeOwed, restorePlace, watchSearchPlace, type PlaceNoter } from '@/components/org/threads-search-place'
+import { movedInside, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, watchSearchPlace, type PlaceNoter } from '@/components/org/threads-search-place'
 import { THREADS_SEARCH_CLOSED } from '@/components/org/threads-view-search'
 import { isProgrammaticScroll } from '@/utils/programmatic-scroll'
 import { SCROLL_RELAID_EVENT } from '@/hooks/scroll-anchor'
+import { holdPays } from '@/hooks/useHeldInWindow'
 
-/** A scroller at y 100, 500 px tall, its cards `at` px down its content (plus `lift`: the box's own padding moving them), each 120 px tall. */
+/** A scroller at y 100 (plus `down`: what stands above it grew), 500 px tall, its cards `at` px down its content (plus `lift`: the box's own padding moving them), each 120 px tall. */
 function list(at: Array<[string, number]>, scrollTop: number) {
   const box = {
     scrollTop,
     lift: 0,
+    down: 0,
     clientHeight: 500,
-    getBoundingClientRect: () => ({ top: 100, bottom: 600, height: 500 }),
+    getBoundingClientRect: () => ({ top: 100 + box.down, bottom: 600, height: 500 - box.down }),
     querySelectorAll: () => cards,
     /** What the box was told (the list's keeper listens here), with its scroll then. */
     told: [] as Array<{ type: string; scrollTop: number }>,
     dispatchEvent(e: Event) { box.told.push({ type: e.type, scrollTop: box.scrollTop }); return true },
   }
   const cards = at.map(([id, down]) => ({
-    getBoundingClientRect: () => { const top = 100 + down + box.lift - box.scrollTop; return { top, bottom: top + 120, height: 120 } },
+    getBoundingClientRect: () => { const top = 100 + box.down + down + box.lift - box.scrollTop; return { top, bottom: top + 120, height: 120 } },
     getClientRects: () => [{}],
     getAttribute: (name: string) => (name === 'data-thread-id' ? id : name === 'data-group' ? 'open' : null),
     contains: () => false,
   }))
-  return box as unknown as HTMLElement & { scrollTop: number; lift: number; told: Array<{ type: string; scrollTop: number }> }
+  return box as unknown as HTMLElement & { scrollTop: number; lift: number; down: number; told: Array<{ type: string; scrollTop: number }> }
 }
 
 const ROWS: Array<[string, number]> = [['th-thyme', 0], ['th-sage', 130], ['th-dill', 260], ['th-basil', 390], ['th-borage', 520], ['th-sorrel', 650]]
@@ -112,6 +115,66 @@ describe('threads search place', () => {
     restorePlace(box, open, 0, open)
     expect(box.scrollTop).toBe(281)
     expect(box.told.map((t) => t.type)).toEqual([SCROLL_RELAID_EVENT, SCROLL_RELAID_EVENT])
+  })
+
+  // 2026-12-24: the hits' head line (32 px) left above the list as the search ended, the search put the
+  // list back for it, the window's hold then scrolled it again, and the list stood 32 px lower.
+  it('has the window\'s hold pay for a move of the box first, and writes nothing for it', () => {
+    const box = list(ROWS, 200)
+    const place = placeOf(box)
+    // The hits' head line came above the box, and the hold scrolled the list by it: dill still at 160.
+    box.down = 32
+    box.scrollTop = 232
+    const before = placeOf(box)
+    expect(before.y).toBe(160)
+    // The search ends: the line is gone, and the hold, whose observer runs after layout, has not paid yet.
+    box.down = 0
+    let asked = 0
+    const end = holdPays(box, () => { asked++; if (asked === 1) box.scrollTop -= 32 })
+    restorePlace(box, place, 0, before)
+    expect(asked, 'the hold is asked to pay before the card is read').toBe(1)
+    expect(box.scrollTop, 'the hold\'s scroll alone').toBe(200)
+    expect(box.told).toEqual([])
+    expect(placeOf(box)).toEqual(place)
+    end()
+  })
+
+  it('pays what the hold could not: refused (the list\'s keeper stood down), the search puts the list back itself', () => {
+    const box = list(ROWS, 200)
+    const place = placeOf(box)
+    box.down = 32
+    box.scrollTop = 232
+    box.down = 0
+    // The hold is asked and scrolls nothing.
+    const end = holdPays(box, () => {})
+    restorePlace(box, place)
+    expect(box.scrollTop).toBe(200)
+    end()
+  })
+
+  it('puts back only what is left after the hold paid: a list that moved under the hits', () => {
+    const box = list(ROWS, 200)
+    const place = placeOf(box)
+    box.down = 32
+    box.scrollTop = 232 + 300
+    box.down = 0
+    const end = holdPays(box, () => { box.scrollTop -= 32 })
+    restorePlace(box, place)
+    expect(box.scrollTop).toBe(200)
+    end()
+  })
+
+  it('measures how far a card moved on screen after the hold paid for the box\'s move (a phone\'s field opening)', () => {
+    const box = list(ROWS, 200)
+    const place = placeOf(box)
+    // The field's row came above the box: 62 px down, until the hold scrolls the list by as much.
+    box.down = 62
+    const end = holdPays(box, () => { box.scrollTop = 262 })
+    expect(movedSince(box, place)).toBe(0)
+    end()
+    // Nothing holds the box in the window: the card stands 62 px lower.
+    box.scrollTop = 200
+    expect(movedSince(box, place)).toBe(62)
   })
 
   it('has every mounted view of the node note its own place, and only that node\'s', () => {

@@ -704,7 +704,13 @@ bug among them, all three decisions opened beside an answered thread.
   the view's bar, lined up with the cards' edges, and never takes the focus by itself
   (`searchFieldOpen`, 2026-12-16), over a view with no thread too; on a phone a key in the bar opens it. While it holds words a layer covers the
   list, which stays mounted and untouched beneath, and the list comes back where it stood when the
-  words go (`threads-search-place.ts`). The last answer and a failure go with the words, so the next
+  words go (`threads-search-place.ts`). What comes and goes above the list's box (the hits' head
+  line) is paid once: where the list is held in the window (`useHeldInWindow.ts`, on with
+  `threads_keys_below`) that hold scrolls the box for it after layout, so the search has it pay first
+  (`payWindowShift`) and puts back only what is left, nothing for the same move (2026-12-24:
+  both paid, and the list stood 32 px lower after every search; walk
+  `tests/e2e/browser/thread-place-kept-search.spec.ts`, every view and surface, the switch on and off).
+  The last answer and a failure go with the words, so the next
   words never start under another search's hits. Where the cards list draws:
   - **The hits are the cards.** Each hit the view holds is its real thread card, in the answer's
     order (the server's rank), in one ordered list: the list draws them itself through a portal into
