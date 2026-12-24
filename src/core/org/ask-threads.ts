@@ -41,6 +41,8 @@ import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type Threa
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
+import { isAskThread } from './ask-thread-mark.js';
+export { isAskThread };
 
 const flag = experimentCache('ask_threads');
 
@@ -56,9 +58,6 @@ export async function askThreadsOn(): Promise<boolean> {
   setAskThreads(on);
   return on;
 }
-
-/** Walnut opened this thread for a task's question. */
-export const isAskThread = (t: Pick<OrgThread, 'askThread'>): boolean => !!t.askThread;
 
 /** A task that holds ask threads but keeps no Threads of its own: it is served only its ask threads. */
 export function holdsAskThreadsOnly(task: ThreadKeeper | null | undefined, on = askThreadsNow()): boolean {

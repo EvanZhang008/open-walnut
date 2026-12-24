@@ -26,7 +26,7 @@
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
 import { oneDecision } from '../ask-decision.js';
-import { isAskThread } from './ask-threads.js';
+import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { summaryAnswers } from './thread-owed.js';

@@ -239,8 +239,9 @@ describe('each reader on a card reads the store data-ack-stay reads, never the l
     'OrgInlineAnswer ThreadOptions': { draw: () => h(ThreadOptions, { thread: DECIDES, onAnswer: async () => true }), greyed: () => stayChose(NO_STAYS, DECIDES, T0, choseWord('Cedar'), false) },
   }
   // The card's boxes as the compact render test draws them (tests/web/thread-compact-render.test.ts): its switches on for this group only.
-  beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z') })
-  afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+  // The clock stands: an approval's time left turned a minute between two draws compared with each other (2026-12-24).
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: T0 }); setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z') })
+  afterAll(() => { vi.useRealTimers(); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
   /** `draw` with the list's context telling `ctx` and its store telling `store`. */
   const drawn = (name: string, ctx: Stays, store: Stays): string => {
     // A client root, its effects run (a store read a server render refuses: useSyncExternalStore with no server snapshot).
