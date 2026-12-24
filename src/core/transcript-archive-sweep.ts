@@ -26,6 +26,8 @@ const SWEEP_EVERY_MS = 6 * 3_600_000
 const RESUME_AFTER_MS = 30 * 60_000
 /** Originals set aside are removed by a pass an hour later (transcript-archive.ts ASIDE_KEEP_MS): this one. */
 const FINALIZE_AFTER_MS = 70 * 60_000
+/** A lowered age gets its pass this soon; a further change meanwhile starts the wait again. */
+const AGE_CHANGE_MS = 60_000
 /** A pass is cut short here; the next one goes on where it stopped. */
 const PASS_BUDGET_MS = 10 * 60_000
 const PASS_TIMEOUT_MS = PASS_BUDGET_MS + 5 * 60_000
@@ -207,25 +209,88 @@ async function writeDueAt(file: string | null, dueAt: number): Promise<void> {
   } catch { /* the clock only: a start without it waits FIRST_SWEEP_MS */ }
 }
 
-export function startTranscriptArchiveSweep(deps?: { dueFile?: string | null; now?: () => number }): { stop: () => void } {
+/** Does this change of the age ask for a pass now? Only one that leaves more to compress: a lower age, or the archive turned on. */
+export function ageAsksForPass(was: number, now: number): boolean {
+  return now > 0 && (was === 0 || now < was)
+}
+
+const AGE_WATCH = 'history-archive-age'
+
+/** Calls `changed` at each config change. */
+async function onConfigChanged(changed: () => void): Promise<() => void> {
+  const { bus, EventNames } = await import('./event-bus.js')
+  bus.subscribe(AGE_WATCH, (event) => { if (event.name === EventNames.CONFIG_CHANGED) changed() }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+  return () => bus.unsubscribe(AGE_WATCH)
+}
+
+export interface ArchiveSweepDeps {
+  dueFile?: string | null
+  now?: () => number
+  pass?: () => Promise<ArchivePassRow[] | null>
+  days?: () => Promise<number>
+  ageChangeMs?: number
+  onChange?: (changed: () => void) => Promise<() => void>
+}
+
+export function startTranscriptArchiveSweep(deps?: ArchiveSweepDeps): { stop: () => void } {
   let stopped = false
   let again: ReturnType<typeof setTimeout> | null = null
   let first: ReturnType<typeof setTimeout> | null = null
   const now = deps?.now ?? Date.now
   const file = deps && 'dueFile' in deps ? Promise.resolve(deps.dueFile ?? null) : dueFile()
+  const pass = deps?.pass ?? (() => historyArchiveAllowed().then((ok) => (ok ? archiveHistoryNow() : null)))
+  let running: Promise<unknown> | null = null
+  /** A lowered age waits for its pass: one that began before it leaves the due time alone. */
+  let asked = false
   const run = (): void => {
     if (stopped) return
-    void historyArchiveAllowed().then((ok) => (ok ? archiveHistoryNow() : null)).then(async (rows) => {
-      if (stopped || again) return
+    const mine: Promise<void> = pass().then(async (rows) => {
+      if (stopped || again || asked) return
       // An archive that is off or not allowed yet keeps no due time: the next start waits as before.
       if (!rows) return
       const ms = nextPassMs(rows)
       await writeDueAt(await file, now() + ms)
-      if (stopped || again || ms >= SWEEP_EVERY_MS) return
+      if (stopped || again || asked || ms >= SWEEP_EVERY_MS) return
       again = setTimeout(() => { again = null; run() }, ms)
       again.unref?.()
-    }).catch(() => { /* next round */ })
+    }).catch(() => { /* next round */ }).finally(() => { if (running === mine) running = null })
+    running = mine
   }
+  // A lowered age (Settings, an agent) used to wait for the next pass, up to 6 hours away, with nothing to
+  // show for it (2026-12-24). It gets one soon, after the pass at work, which read the old age.
+  const days = deps?.days ?? (async () => {
+    const { getConfig, isFallbackConfig } = await import('./config-manager.js')
+    const config = await getConfig()
+    // A file that could not be read answers the defaults: that is no change the user made.
+    if (isFallbackConfig(config)) throw new Error('config.yaml could not be read')
+    return historyCompressDays(config)
+  })
+  let age: Promise<number | null> = days().catch(() => null)
+  const soon = deps?.ageChangeMs ?? AGE_CHANGE_MS
+  let changed: ReturnType<typeof setTimeout> | null = null
+  const onChange = (): void => {
+    age = age.then(async (was) => {
+      const next = await days().catch(() => null)
+      if (next === null) return was
+      if (stopped || was === null || !ageAsksForPass(was, next)) return next
+      asked = true
+      // Kept: a server restarted meanwhile runs it soon after its start.
+      await writeDueAt(await file, now() + soon)
+      if (stopped) return next
+      if (changed) clearTimeout(changed)
+      changed = setTimeout(() => {
+        changed = null
+        void (running ?? Promise.resolve()).then(() => {
+          if (again) { clearTimeout(again); again = null }
+          asked = false
+          run()
+        })
+      }, soon)
+      changed.unref?.()
+      return next
+    })
+  }
+  const watch = (deps?.onChange ?? onConfigChanged)(onChange).catch(() => () => {})
   const firstMs = Number(process.env.WALNUT_HISTORY_ARCHIVE_FIRST_MS)
   if (Number.isFinite(firstMs) && firstMs >= 0 && process.env.WALNUT_HISTORY_ARCHIVE_FIRST_MS !== '') {
     first = setTimeout(run, firstMs)
@@ -243,5 +308,14 @@ export function startTranscriptArchiveSweep(deps?: { dueFile?: string | null; no
   }
   const every = setInterval(run, SWEEP_EVERY_MS)
   every.unref?.()
-  return { stop: () => { stopped = true; if (first) clearTimeout(first); clearInterval(every); if (again) clearTimeout(again) } }
+  return {
+    stop: () => {
+      stopped = true
+      if (first) clearTimeout(first)
+      clearInterval(every)
+      if (again) clearTimeout(again)
+      if (changed) clearTimeout(changed)
+      void watch.then((off) => off())
+    },
+  }
 }

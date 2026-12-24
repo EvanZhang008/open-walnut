@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { archiveHistoryOnce, firstPassMs, startTranscriptArchiveSweep, historyArchiveAllowed, historyCompressDays, nextPassMs, type ArchiveConn } from '../../src/core/transcript-archive-sweep.js'
+import { ageAsksForPass, archiveHistoryOnce, firstPassMs, startTranscriptArchiveSweep, historyArchiveAllowed, historyCompressDays, nextPassMs, type ArchiveConn } from '../../src/core/transcript-archive-sweep.js'
 
 function conn(host: string, caps: string[], answer: Record<string, unknown> = { ok: true, sessions: 2, files: 3, bytesBefore: 1000, bytesAfter: 300 }) {
   const sent: Array<{ cmd: string; args: Record<string, unknown> }> = []
@@ -93,5 +93,67 @@ describe('session history archive sweep', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+  it('only a lower age, or the archive turned on, asks for a pass', () => {
+    expect(ageAsksForPass(60, 30)).toBe(true)
+    expect(ageAsksForPass(0, 60)).toBe(true)
+    expect(ageAsksForPass(30, 60)).toBe(false)
+    expect(ageAsksForPass(60, 60)).toBe(false)
+    expect(ageAsksForPass(60, 0)).toBe(false)
+  })
+  it('a lowered age gets a pass soon: one for several changes, after the pass at work; a raised one gets none', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-archive-age-'))
+    const dueFile = path.join(dir, 'due.json')
+    fs.writeFileSync(dueFile, JSON.stringify({ dueAt: Date.now() + 5 * 3_600_000 }))
+    let age = 60
+    let tell = (): void => {}
+    const passes: number[] = []
+    let release: (() => void) | null = null
+    let hold = false
+    const sweep = startTranscriptArchiveSweep({
+      dueFile, ageChangeMs: 60, days: async () => age, onChange: async (f) => { tell = f; return () => { tell = () => {} } },
+      pass: async () => {
+        passes.push(age)
+        if (hold) await new Promise<void>((r) => { release = r })
+        return [{ host: 'a' }]
+      },
+    })
+    const set = (v: number): void => { age = v; tell() }
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    try {
+      await wait(20)
+      set(70)
+      await wait(150)
+      expect(passes).toEqual([])
+      hold = true
+      set(55); await wait(20); set(54)
+      await expect.poll(() => passes).toEqual([54])
+      set(53) // that pass read 54 and still runs
+      await wait(150)
+      expect(passes).toEqual([54])
+      // The pass at work ends while the change's own runs: a restart now still finds the change due.
+      release!()
+      await expect.poll(() => passes).toEqual([54, 53])
+      await wait(50)
+      expect(JSON.parse(fs.readFileSync(dueFile, 'utf8')).dueAt).toBeLessThan(Date.now() + 60_000)
+      hold = false
+      release!()
+      // The due time a restart reads is the one after the last pass, or the change's own.
+      await expect.poll(() => JSON.parse(fs.readFileSync(dueFile, 'utf8')).dueAt).toBeGreaterThan(Date.now() + 5.9 * 3_600_000)
+      set(52); sweep.stop()
+      await wait(150)
+      expect(passes).toEqual([54, 53])
+    } finally { sweep.stop(); fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+  it('the real config event reaches it', async () => {
+    const { bus, EventNames } = await import('../../src/core/event-bus.js')
+    let age = 60
+    let passes = 0
+    const sweep = startTranscriptArchiveSweep({ dueFile: null, ageChangeMs: 10, days: async () => age, pass: async () => { passes++; return [] } })
+    try {
+      await new Promise((r) => setTimeout(r, 50))
+      age = 30
+      bus.emit(EventNames.CONFIG_CHANGED, { key: 'session' }, ['web-ui'])
+      await expect.poll(() => passes).toBe(1)
+    } finally { sweep.stop() }
+  })
 })
-
