@@ -6,10 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import { parseHTML } from 'linkedom'
-import { act, createElement as h } from '../../web/node_modules/react/index.js'
+import { act, createElement as h, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 const { replyRows, useReplyHeld, useReplyOnShow } = await import('../../web/src/components/org/thread-reply-held')
+const { noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { holdWritten } = await import('../../web/src/components/org/thread-words-held')
 const { placesIn } = await import('../../web/src/components/org/stay-places')
 const { threadLists } = await import('../../web/src/components/org/useThreadLists')
@@ -63,6 +64,7 @@ describe('where the card stands', () => {
 
 describe('when it is held', () => {
   let root: ReturnType<typeof createRoot>, held: readonly Thread[] = [], top: Thread[] = [], show: (list: Thread[], all: Thread[]) => Promise<void>, active: Element | null = null
+  let List: (p: { list: Thread[]; all: Thread[]; seen?: () => void }) => ReturnType<typeof h>
   const field = (id: string) => document.querySelector(`[data-thread-id="${id}"] textarea`) as HTMLTextAreaElement
   const fire = (el: Element, type: string) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event(type, { bubbles: true })) })
   const focus = async (el: Element | null) => { const was = active; active = el; if (was) await fire(was, 'focusout'); if (el) await fire(el, 'focusin') }
@@ -76,8 +78,9 @@ describe('when it is held', () => {
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active ?? document.body })
     Object.assign(globalThis, { window: Object.assign(window, { setTimeout, clearTimeout, getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 }) }), document, IS_REACT_ACT_ENVIRONMENT: true })
     const ref = { current: null as HTMLElement | null }, place = { current: 1 }
-    const List = ({ list, all }: { list: Thread[]; all: Thread[] }) => {
+    List = ({ list, all, seen }) => {
       held = useReplyHeld(ref, all)
+      useLayoutEffect(() => { seen?.() })
       top = useReplyOnShow(ref, list, all, place)
       return h('div', { ref }, ...[BEANS, PEAS].map((t) => h('li', { key: t.id, 'data-testid': 'org-thread', 'data-thread-id': t.id }, h('textarea'), h('span', { className: 'thread-words' }, h('textarea')))))
     }
@@ -147,6 +150,27 @@ describe('when it is held', () => {
     await pass(5_000)
     active = null
     await show([PEAS, BEANS], [PEAS, { ...BEANS }])
+    await pass(2_200)
+    expect(ids()).toEqual([])
+  })
+
+  // 2026-12-24: a card he sent words from stood 2.1 s after his Clear all, then left as if the agent had moved it.
+  it('his Clear all lets the card go in the same commit; words under his caret keep it', async () => {
+    const f = field(BEANS.id)
+    const drawn: string[] = []
+    const news = { ...BEANS, state: 'working' } as unknown as Thread
+    const clear = () => act(async () => { noteReleased([BEANS.id]); root.render(h(List, { list: [PEAS], all: [PEAS, { ...news }], seen: () => drawn.push(ids().join()) })) })
+    await focus(f)
+    await type(f, 'Which fence?')
+    await fire(f, 'keydown')
+    f.value = ''
+    await clear()
+    expect(drawn, 'sent, the field empty: no commit draws it held').toEqual([''])
+    await type(f, 'And the gate')
+    await clear()
+    await pass(60_000)
+    expect(ids(), 'he types on').toEqual([BEANS.id])
+    await focus(null)
     await pass(2_200)
     expect(ids()).toEqual([])
   })

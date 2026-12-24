@@ -30,15 +30,15 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.OLDLIST_STILLS ?? 'test-results/thread-list-every-press'
 const made: string[] = []
-type How = 'follow-up' | 'ack' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-keys' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
+type How = 'follow-up' | 'follow-up-keys' | 'ack' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-keys' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
 const WIDTHS = [1440, 800, 390] as const
-const HOWS: readonly How[] = ['follow-up', 'ack', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename']
+const HOWS: readonly How[] = ['follow-up', 'follow-up-keys', 'ack', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename']
 /** The stay's two rules for news (the lead, 2026-12-10), walked at 800 px only. */
 const AT_800: ReadonlySet<How> = new Set(['his-message', 'resort', 'rename'])
 /** Threads he acknowledged, their answers read: the card's own Follow up field, no box of its own. */
-const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'resort', 'his-message', 'rename'])
+const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'follow-up-keys', 'ack', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'resort', 'his-message', 'rename'])
 /** Leads whose session his words go to (a Follow up, a choice). */
-const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename'])
+const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'follow-up-keys', 'ack', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename'])
 const leads = new Map<string, { project: string; lead: string; below: string; ids: [string, string, string]; until?: string }>()
 const keyOf = (width: number, how: How) => `${width}-${how}`
 /**
@@ -150,7 +150,7 @@ test.afterAll(async ({ request }) => {
 async function open(page: Page, width: number, how: How, off: readonly string[] = [], seed: string = how): Promise<{ rail: Locator; ids: [string, string, string]; lead: string; below: string; until?: string }> {
   const l = leads.get(`${width}-${seed}`)!
   // A phone has no sidebar: the Org page is opened wide, then the window narrowed.
-  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, how === 'box-follow-keys' ? [...PROD, 'threads_keys_below'] : PROD, [...off])
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, how === 'box-follow-keys' || how === 'follow-up-keys' ? [...PROD, 'threads_keys_below'] : PROD, [...off])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -375,8 +375,11 @@ async function snooze(page: Page, card: Locator): Promise<void> {
 }
 
 for (const width of WIDTHS) {
-  for (const key of keysAt(width)) for (const how of ['follow-up', 'snooze'] as const) {
-    test(`${width} px${key ? '' : ', no Clear all key'}: his ${how === 'follow-up' ? 'Follow up' : 'Snooze'} greys the card in place for the stay, then it leaves ${key ? 'at his Clear all, never by the clock' : 'at the stay\'s end'}`, async ({ page, request }) => {
+  // `follow-up-keys`: with every message's keys at its foot (threads_keys_below), where no copy of a card that left is drawn
+  // and a move that is not his says so in a line: his Clear all leaves neither (2026-12-24: "Moved to Working" stood there).
+  for (const key of keysAt(width)) for (const how of key ? ['follow-up', 'follow-up-keys', 'snooze'] as const : ['follow-up', 'snooze'] as const) {
+    const wrote = how !== 'snooze'
+    test(`${width} px${key ? '' : ', no Clear all key'}: his ${wrote ? 'Follow up' : 'Snooze'}${how === 'follow-up-keys' ? ', its keys at the bottom,' : ''} greys the card in place for the stay, then it leaves ${key ? 'at his Clear all, never by the clock' : 'at the stay\'s end'}`, async ({ page, request }) => {
       const { ids: [, pressed, next], lead } = await open(page, width, how, key ? [] : KEY_OFF, seedOf(how, key))
       // A card of Waiting is drawn as one line: he shows it whole first.
       const card = await openCard(page, pressed)
@@ -386,7 +389,7 @@ for (const width of WIDTHS) {
       const inFrom = page.locator(inFromSel)
       const shot = key ? how : `${how}-no-key`
       await still(page, `${width}-${shot}-1-before`)
-      if (how === 'follow-up') {
+      if (wrote) {
         const field = card.getByTestId('org-thread-follow-input')
         await field.click()
         await field.pressSequentially('Did the frost get the buds?')
@@ -408,11 +411,11 @@ for (const width of WIDTHS) {
       await expect(inFrom, 'greyed in place, in its group').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
       await still(page, `${width}-${shot}-2-pressed`)
       // The card's reply field stays his in the stay, never under its label (review r2, finding 1).
-      if (how === 'follow-up') await expectFieldReached(page, pressed, key)
+      if (wrote) await expectFieldReached(page, pressed, key)
       // The server filed it: every frame, the card holds its place and height, and the card below it stays.
       await page.waitForTimeout(4_200)
       expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
-      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'follow-up' ? 'Followed up' : 'Snoozed')
+      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(wrote ? 'Followed up' : 'Snoozed')
       // Filed on the server as he pressed it.
       const row = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; snoozed?: unknown; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === pressed)
       if (how === 'snooze') await expect.poll(async () => !!(await row())?.snoozed, { timeout: 10_000 }).toBe(true)
@@ -438,7 +441,9 @@ for (const width of WIDTHS) {
       await expect(page.locator(`[data-testid="thread-leaving"][data-leaving-id="${pressed}"], [data-testid="thread-leaving"]:has([data-leaving-id="${pressed}"])`), 'its leave is over').toHaveCount(0, { timeout: 15_000 })
       const below = page.locator(`[data-testid="org-thread"][data-thread-id="${next}"]:not([data-copy])`)
       const topOf = async () => Math.round((await below.boundingBox())?.y ?? NaN)
-      const settled = await topOf()
+      // Its leave is one glide of the rows below (260 ms): with its keys at the bottom no copy stands for it, so it is read here.
+      let settled = await topOf()
+      await expect.poll(async () => { const was = settled; settled = await topOf(); return settled === was }, { timeout: 5_000, intervals: [250] }).toBe(true)
       expect(Number.isFinite(settled), 'the card below it is drawn').toBe(true)
       await page.waitForTimeout(moveNoteMs() + 500)
       expect(await line.count(), 'still no line where it stood').toBe(0)

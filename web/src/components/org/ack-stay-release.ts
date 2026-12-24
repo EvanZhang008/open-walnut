@@ -27,11 +27,20 @@ function prune(now: number): void {
   for (const [id, at] of released) if (now - at > RELEASE_MS) released.delete(id);
 }
 
+/** What else keeps a card at its place (thread-reply-held.ts) hears its release here, before React draws it. */
+const heard = new Set<(ids: readonly string[]) => void>();
+/** `fn` is told the threads let go, in the task that lets them go: what it lets go then leaves in the same commit. Returns its stop. */
+export function onReleased(fn: (ids: readonly string[]) => void): () => void {
+  heard.add(fn);
+  return () => { heard.delete(fn); };
+}
+
 /** The list's timer ran out: these threads' cards, and these boxes (`[thread id, ack id]`) of cards that stay, leave in the next commit. */
 export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = [], now: number = performance.now()): void {
   prune(now);
   for (const id of ids) released.set(id, now);
   for (const [id, ack] of boxes) released.set(boxKey(id, ack), now);
+  if (ids.length) for (const fn of heard) fn(ids);
 }
 
 /** When the timer let this box of a card go lately, else null. */

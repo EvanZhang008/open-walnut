@@ -9,7 +9,10 @@
  * would take the field away: the card closed, snoozed, placed out of Pending triage, or gone from the
  * rows. It lets go once his caret has left the field, or his words went, for SETTLE_MS: so keys typed
  * straight on after a send are kept too (utils/composer-caret-keep.ts parkAfterSend). A field with no
- * words in it never keeps such a waiting change back. Every list of cards he replies in uses it: the
+ * words in it never keeps such a waiting change back. A stay that lets the card go (his Clear all) ends
+ * the hold with it, in the same commit, unless his caret stands on words there: held on alone, the card
+ * he had sent words from left 2.1 s after his Clear all, which read as the agent's move, and "Moved to
+ * Working" stood in its place (2026-12-24). Every list of cards he replies in uses it: the
  * Threads list, grouped or plain (OrgThreads.tsx), and the card above a chat (useReplyOnShow).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -19,6 +22,7 @@ import { KEEP_MS } from '@/utils/composer-caret-keep';
 import { heldRows } from './thread-words-held';
 import { awaitsTriage } from './thread-triage';
 import { withKeptOnShow } from './top-thread-model';
+import { onReleased } from './ack-stay-release';
 
 const NONE: readonly OrgThread[] = [];
 /** A little past the caret keeper's own time, so a key it gives back finds the card. */
@@ -64,9 +68,9 @@ export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: reado
       if (!now) return;
       const box = document.activeElement as HTMLTextAreaElement | null;
       if (isOf(cardOf(box), now.row) && (box!.value.trim() || (!now.words && !waits(latest.current ?? [], now.row, Date.now())))) return;
-      now = null;
-      setHeld(NONE);
+      letGo();
     };
+    const letGo = () => { window.clearTimeout(timer); timer = 0; now = null; setHeld(NONE); };
     const later = () => { window.clearTimeout(timer); timer = window.setTimeout(settle, SETTLE_MS); };
     const on = (e: Event) => {
       const card = cardOf(e.target);
@@ -83,12 +87,17 @@ export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: reado
     const off = () => { if (now) later(); };
     // Reads that keep coming never put it off.
     look.current = () => { if (now && !timer) later(); };
+    const unheard = onReleased((ids) => {
+      const box = document.activeElement as HTMLTextAreaElement | null;
+      if (now && ids.includes(now.row.id) && !(isOf(cardOf(box), now.row) && box!.value.trim())) letGo();
+    });
     const heard = ['focusin', 'input', 'keydown'] as const;
     for (const t of heard) document.addEventListener(t, on, true);
     document.addEventListener('focusout', off, true);
     return () => {
       for (const t of heard) document.removeEventListener(t, on, true);
       document.removeEventListener('focusout', off, true);
+      unheard();
       window.clearTimeout(timer);
     };
   }, [rootRef]);
