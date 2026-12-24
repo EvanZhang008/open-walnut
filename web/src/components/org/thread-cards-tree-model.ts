@@ -156,7 +156,7 @@ export interface ViewPlace { root: number; row?: { id: string; offset: number; o
 /**
  * The row he reads in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)
  * that shows below `edge` (the bottom of what covers the view's top), or null with none. The List's
- * place is this card, as the Tree's is the row he pressed. Pure.
+ * place is this card and the Tree's this row (a Tree row he pressed is the row his leave is read by). Pure.
  */
 export function firstShown<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number): T | null {
   return rows.find((r) => r.bottom > edge + 1) ?? null;

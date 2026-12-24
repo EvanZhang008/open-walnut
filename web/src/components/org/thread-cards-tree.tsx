@@ -146,15 +146,20 @@ const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelect
 
 /** The items of Time by conversation (ThreadTimeList.tsx), in the order drawn: each named by its own id. */
 const itemRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>('.thread-time-item[data-group]'));
-/** What he reads by in `view`: its cards, or its conversations; null: the Tree, whose row is the one he pressed. */
-const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: string } | null> = {
-  list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: null, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
+/**
+ * What he reads by in `view`: its cards (the Tree's rows are the cards' folded lines, so the same
+ * rows), or its conversations. The Tree's place at rest is a row too, as the List's is a card: read
+ * as the list's pixels only, a Tree whose rows above came back taller or shorter after a reload
+ * stood 342 px from the row he read (2026-12-24, a list of 400 threads). A row he pressed is still
+ * the row his leave is read by (readPlace).
+ */
+const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: string }> = {
+  list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: { rows: cardRowsOf, id: 'data-thread-id' }, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
 };
 
 /** The row he reads in `view` of the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
 function rowRead(view: PlacedView, root: Element, edge: number): { id: string; offset: number; owner?: string } | null {
   const by = READ_BY[view];
-  if (!by) return null;
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
   const row = firstShown(by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
@@ -350,7 +355,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
     const short = unreached.current;
     const held = short && short.node === list && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
-    // The row the place is read by: the Tree's, the row he pressed; any other's, the card or conversation he reads.
+    // The row the place is read by: the Tree row he pressed, when a press took him away; else the card, row or conversation he reads.
     // Not a List at its very start (what lands above its first card while he is away shows when he
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
     const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
@@ -448,7 +453,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       if (!place?.row) return null;
       const line = shown === 'tree'
         ? treeRowIn(treeRef.current, place.row.id, place.row.owner)
-        : root.current ? READ_BY[shown]?.rows(root.current).find((el) => el.getAttribute(READ_BY[shown]!.id) === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
+        : root.current ? READ_BY[shown].rows(root.current).find((el) => el.getAttribute(READ_BY[shown].id) === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what
