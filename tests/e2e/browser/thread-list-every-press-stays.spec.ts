@@ -379,7 +379,7 @@ for (const width of WIDTHS) {
   // and a move that is not his says so in a line: his Clear all leaves neither (2026-12-24: "Moved to Working" stood there).
   for (const key of keysAt(width)) for (const how of key ? ['follow-up', 'follow-up-keys', 'snooze'] as const : ['follow-up', 'snooze'] as const) {
     const wrote = how !== 'snooze'
-    test(`${width} px${key ? '' : ', no Clear all key'}: his ${wrote ? 'Follow up' : 'Snooze'}${how === 'follow-up-keys' ? ', its keys at the bottom,' : ''} greys the card in place for the stay, then it leaves ${key ? 'at his Clear all, never by the clock' : 'at the stay\'s end'}`, async ({ page, request }) => {
+    test(`${width} px${key ? '' : ', no Clear all key'}: his ${wrote ? 'Follow up' : 'Snooze'}${how === 'follow-up-keys' ? ', its keys at the bottom,' : ''} greys the card in place for the stay, then it leaves ${key ? 'at his Clear all, never by the clock' : wrote ? 'at his next press elsewhere once the stay ended' : 'at the stay\'s end'}`, async ({ page, request }) => {
       const { ids: [, pressed, next], lead } = await open(page, width, how, key ? [] : KEY_OFF, seedOf(how, key))
       // A card of Waiting is drawn as one line: he shows it whole first.
       const card = await openCard(page, pressed)
@@ -431,6 +431,20 @@ for (const width of WIDTHS) {
       } else {
         // The stay's end lets it go (the clock moved past it, as thread-ack-stays.spec.ts does).
         expect(await endTimer(page)).toBeGreaterThan(0)
+        if (wrote) {
+          // Without the key a stay's end takes no card from the turn it is in. His caret stands in its field after his send, so
+          // his next press elsewhere ends the grey (stay-writing.ts); his words on their way keep the card where he wrote them,
+          // live, till the press after that (turn-groups.ts, 43fbd673ca).
+          const elsewhere = async () => { await page.locator(cardSel(next)).click({ position: { x: 4, y: 4 } }); await page.mouse.move(5, 5) }
+          await elsewhere()
+          await expect(card, 'its grey is over').not.toHaveAttribute('data-ack-stay', '')
+          await page.waitForTimeout(1_000)
+          await expect(inFrom, 'it stands where he wrote on it').toHaveCount(1)
+          await elsewhere()
+          await expect(inFrom, 'it leaves its group at his next press elsewhere').toHaveCount(0, { timeout: 10_000 })
+          // It leaves as a card the agent moved, which says where it went: the rest is his Clear all's.
+          return
+        }
       }
       await expect(inFrom, key ? 'it leaves its group at his Clear all' : 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
       // No line where it stood (main b46159a8a1, the task owner's rule of 2026-12-11: the greyed card said
