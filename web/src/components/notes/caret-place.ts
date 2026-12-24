@@ -6,8 +6,8 @@
 import type { Node as Doc } from '@tiptap/pm/model';
 import { diffArrays } from 'diff';
 
-/** Changed words past which the diff gives up (the caret then stays at its number). */
-const MAX_EDIT = 4_000;
+/** Changed words past which the diff gives up (the caret then stays at its number): a 200 KB note written anew held the page for a second at 4,000. */
+const MAX_EDIT = 1_000;
 
 /** The document as words and block starts: what each is, where, and how long. */
 function pieces(doc: Doc): { what: string; at: number; len: number }[] {

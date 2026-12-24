@@ -1100,6 +1100,25 @@ describe('text from elsewhere reaches the open field\'s editor', () => {
     await page.close();
   });
 
+  it.each(['the banner is up', '"Load latest" was pressed'])('a save waiting for its next try is not sent once %s', async (when) => {
+    const key = `retry ${when}`;
+    const disks = { [key]: 'old\n' };
+    const page = await fieldPage(key, disks);
+    server.up = false;
+    await page.type('mine\n');
+    await wait(1_500);
+    server.up = true;
+    disks[key] = 'theirs\n';
+    await page.show(key);
+    expect(page.field().pendingExternal).toMatchObject({ kind: 'conflict' });
+    if (when !== 'the banner is up') await act(async () => { page.field().applyExternalChange(); });
+    await wait(40_000);
+    expect(page.saves).toEqual([]);
+    expect(disks[key]).toBe('theirs\n');
+    expect(page.text()).toBe(when === 'the banner is up' ? 'mine\n' : 'theirs\n');
+    await page.close();
+  });
+
   it('another field opened: its text never goes into the editor of the one before', async () => {
     const disks = { left: 'left text\n', next: 'next text\n' };
     const page = await fieldPage('left', disks);

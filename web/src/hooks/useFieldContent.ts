@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
-import { keepSaving, unsavedText } from '@/api/keep-saving';
+import { keepSaving, stopSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
 import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -167,6 +167,7 @@ export function useFieldContent(
     const { text: theirs, hash } = latestRef.current;
     const merge = threeWayMerge(savedRef.current, ours, theirs);
     if (!merge.ok) {
+      stopSaving(saveKey(field)!); // a save still being tried again would write over what the banner asks about
       dirtyRef.current = false;
       setHeld(saveKey(field)!, { md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
       show(ours);
@@ -245,6 +246,7 @@ export function useFieldContent(
     if (!pendingRef.current || keyRef.current === null) return;
     editorText(); // the raw view's last keys go too, instead of coming back over the latest
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    stopSaving(saveKey(keyRef.current)!); // the words let go of here are not sent again
     forgetHeld(saveKey(keyRef.current)!);
     showPending(null);
     dirtyRef.current = false;
