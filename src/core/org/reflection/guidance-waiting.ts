@@ -142,7 +142,10 @@ export async function writeWaitingFile(node: Task, nodeName: string, deps: { che
     const said = normalizeForQuote([...texts, ...org].join('\n'));
     aside = await updateReflectionState(node.id, (s) => {
       const his = new Set(s.userRemoved ?? []);
-      const keep = (s.setAside ?? []).filter((x) => !said.includes(normalizeForQuote(x.text)) && !his.has(normalizeForQuote(x.text)));
+      // Two lines that differed by a rule dropped since say the same now: listed once.
+      const listed = new Set<string>();
+      const once = (k: string) => !listed.has(k) && !!listed.add(k);
+      const keep = (s.setAside ?? []).filter((x) => !said.includes(normalizeForQuote(x.text)) && !his.has(normalizeForQuote(x.text)) && once(normalizeForQuote(x.text)));
       if (keep.length) s.setAside = keep; else delete s.setAside;
       return keep;
     }, nowMs);

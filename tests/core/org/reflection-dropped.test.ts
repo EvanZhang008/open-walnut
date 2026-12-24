@@ -247,6 +247,15 @@ describe('guidance-more.md', () => {
     expect((await readReflectionState(node.id, NOW)).setAside?.map((x) => x.text)).toEqual([LINE])
   })
 
+  it('two lines that differ by a dropped rule alone are listed once', async () => {
+    const rest = `${GOOD.join('; ')}.`
+    await start(node, [{ text: KEPT, from: 'x' }])
+    await updateReflectionState(node.id, (s) => { s.setAside = [LINE, rest].map((text) => ({ at: '2026-12-24T04:00:00.000Z', text })) }, NOW)
+    await fs.writeFile(waitingFileOf(node.id), `- ${BAD} (dropped on purpose: x)\n`)
+    await writeWaitingFile(node, node.title, {}, NOW)
+    expect((await readReflectionState(node.id, NOW)).setAside?.map((x) => x.text)).toEqual([rest])
+  })
+
   it('a marked rule is no lesson for the sessions, and an older build reads none in it', async () => {
     await start(node, [{ text: KEPT, from: 'x' }])
     await fs.writeFile(waitingFileOf(node.id), `- ${BAD} (dropped on purpose: x)\n`)
