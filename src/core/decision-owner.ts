@@ -105,11 +105,13 @@ function standingPointed(task: Task, owner: Task | undefined, ref: Ref): Pointed
  * `follow`: a task whose ask has another id or another place by now (reworded, put on a card, in a
  * letter) is still the one to wait on while it asks him anything; whether that is the pointed decision is
  * read later, by meaning (sessions/owner-reask.ts; 2026-12-24, one task said its ask in other words and
- * the two that waited on it asked him too). Not while that read is off: nobody would say when it is another.
+ * the two that waited on it asked him too). Not while that read is off: nobody would say when it is another,
+ * nor for a task the pass never reads. What it found then has `unread`: the one word on whether an ask was
+ * read as the pointed decision, for the fold (same-ask.ts) and for the pass (movedOwner) alike.
  */
 export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>, lettersOf?: LettersOf, follow = false): PointedAsk | undefined {
   if (binding?.apart) return undefined;
-  const goesOn = follow && !standingPassKnownOff();
+  const goesOn = follow && !standingPassKnownOff() && !task.plugin_only;
   // `tasksById`: the tasks as the caller reads them now (a pass that wrote onto copies of some of `all`'s rows); `all` is for the tree.
   const byId = tasksById ?? tasksByIdOf(all);
   if (binding && leftOutside(binding)) return outsidePointed(task, byId.get(ownerId), binding, lettersOf);
@@ -117,6 +119,10 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
   const seen = new Set([task.id]);
   let id = ownerId;
   let ref = binding;
+  /** Whose pointer `ref` is, and the first of them that names an ask its place no longer has. */
+  let holder = task.id;
+  let unread: string | undefined;
+  const found = (a: PointedAsk | undefined): PointedAsk | undefined => (a && unread ? { ...a, unread } : a);
   let settled: PointedAsk | undefined;
   for (let hops = 0; hops < 12; hops++) {
     const owner = byId.get(id);
@@ -125,7 +131,8 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     // A pointer to a card is read from that card alone (org/card-pointer.ts).
     if (ref?.thread) {
       const card = held ? cardPointed(owner, held.threads, ref) : undefined;
-      if (card || !goesOn || !leftCard(owner, held, ref)) return card;
+      if (card || !goesOn || !leftCard(owner, held, ref)) return found(card);
+      unread ??= holder;
       ref = undefined;
     }
     // The decision a needs thread of its own carries (org/thread-held-decision.ts): the one the ref names, else the asking words'.
@@ -133,16 +140,17 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (ref && !holds(owner, ref, onThread)) {
       if (!goesOn) return undefined;
       // Read as a pointer that names no decision yet: the ask as it is now, wherever it is.
+      unread ??= holder;
       ref = undefined;
       onThread = decisionFor(owner, held, ref, hint);
     }
     seen.add(id);
-    if (settled) return owner.user_status?.state === 'needs' ? undefined : { ...settled, id: owner.id, title: owner.title };
+    if (settled) return owner.user_status?.state === 'needs' ? undefined : found({ ...settled, id: owner.id, title: owner.title });
     const cards = !ref && held ? openCardsOf(owner, held.threads) : [];
     const { words, naming } = cardsFor(cards, task.id, hint);
     // An Org node shows no ask of its own: its cards are where he answers, whatever its chat points at.
     const direct = owner.org_role ? words ?? (naming.length === 1 ? naming[0] : undefined) : undefined;
-    if (direct && !finished(owner)) return cardAsk(owner, direct);
+    if (direct && !finished(owner)) return found(cardAsk(owner, direct));
     if (finished(owner)) return undefined;
     const s = owner.user_status;
     const left = owner.status_report?.state === 'needs' ? owner.status_report.decision_owner : undefined;
@@ -153,12 +161,13 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (stored && leftOutside(stored)) {
       // Never back to the asker: each would wait on the other, and nobody would show the decision.
       const held = seen.has(stored.taskId) ? undefined : outsidePointed(owner, byId.get(stored.taskId), stored, lettersOf);
-      if (held) return { id: owner.id, title: owner.title, ask: owner.status_report!.ask!, ...(held.answered ? { answered: true } : {}) };
+      if (held) return found({ id: owner.id, title: owner.title, ask: owner.status_report!.ask!, ...(held.answered ? { answered: true } : {}) });
     } else {
       if (s?.sameAsk?.answered) {
         settled = { id: s.sameAsk.id, title: s.sameAsk.title, ask: s.sameAsk.ask, answered: true };
         id = s.sameAsk.id; ref = undefined; continue;
       }
+      holder = owner.id;
       if (stored) { id = stored.taskId; ref = stored; continue; }
       if (s?.sameAsk) { id = s.sameAsk.id; ref = undefined; continue; }
       // Legacy self reports may name an owner before this build has bound them.
@@ -167,14 +176,21 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
       }
     }
     // Its decision is on its own thread now, where he answers it: still the one to wait on.
-    if (onThread) return threadAsk(owner, onThread);
+    if (onThread) return found(threadAsk(owner, onThread));
     if (s?.state === 'needs' && s.ask && s.source && FOLDABLE_SOURCES.has(s.source)) {
-      return { id: owner.id, title: owner.title, ask: s.ask, ...(s.decision ? { decision: s.decision } : {}) };
+      return found({ id: owner.id, title: owner.title, ask: s.ask, ...(s.decision ? { decision: s.decision } : {}) });
     }
     // A pointer that names no decision, to a task whose decision is on a card: the words', or the one naming the asker.
     // Never a card for being the only one: it may ask about something else.
     const card = words ?? (naming.length === 1 ? naming[0] : undefined);
-    return card ? cardAsk(owner, card) : goesOn ? ownerAsksNow(owner, held)[0] : undefined;
+    if (card) return found(cardAsk(owner, card));
+    if (!goesOn) return undefined;
+    const [asks] = ownerAsksNow(owner, held);
+    // The pointed ask itself, held by its report beneath what its status shows; without one, whatever it asks now.
+    const r = owner.status_report;
+    if (asks && ref && r?.state === 'needs' && r.ask?.trim()) return found({ id: owner.id, title: owner.title, ask: r.ask, decision: reportDecision(r, owner.due_date) ?? undefined });
+    unread ??= holder;
+    return found(asks);
   }
   return undefined;
 }
@@ -196,23 +212,23 @@ export interface MovedOwner {
   owner: Task;
   /** What the pointing task waits on now: the owner's ask, or that of the place the owner left it to; `more`: what he reads under it. */
   asks: Array<PointedAsk & { more?: string }>;
+  /** The task whose pointer holds no more: the pointing one, or one in between, whose own read may put it right. */
+  by: string;
 }
 
-/** Whether the pointer of `task` to another task names an ask that has another id or place by now, and what is asked there; null: it holds, or nothing is asked. */
+/** What `task` waits on unread (resolveDecisionOwner): the ask at the end of its pointers is not the one that was pointed at. Null: they hold, or nothing is asked. */
 export async function movedOwner(task: Task, all: readonly Task[]): Promise<MovedOwner | null> {
   const ref = task.status_report?.decision_owner;
   const owner = ref && !leftOutside(ref) ? tasksByIdOf(all).get(ref.taskId) : undefined;
   if (!ref || !owner) return null;
   const chain = ownerChain(owner.id, tasksByIdOf(all));
   const [threads, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);
-  const held = threads.get(owner.id);
-  if (ref.thread ? !!(held && cardPointed(owner, held.threads, ref)) : holds(owner, ref, decisionFor(owner, held, ref, undefined))) return null;
   const now = resolveDecisionOwner(task, owner.id, all, { ...ref, apart: undefined }, (id) => threads.get(id), task.status_report?.ask, undefined, lettersOf, true);
-  if (!now || now.answered) return null;
+  if (!now?.unread || now.answered) return null;
   const pointsOn = !!owner.status_report?.decision_owner && !owner.status_report.decision_owner.apart;
-  const asks = now.id === owner.id && !pointsOn ? ownerAsksNow(owner, held) : [now];
+  const asks = now.id === owner.id && !pointsOn ? ownerAsksNow(owner, threads.get(owner.id)) : [now];
   const more = (a: PointedAsk) => (a.card ? threads.get(a.id)?.threads.find((t) => t.id === a.card)?.reply : a.ask === owner.status_report?.ask ? owner.status_report.ask_more : undefined);
-  return { owner, asks: asks.map((a) => ({ ...a, more: more(a) })) };
+  return { owner, asks: asks.map((a) => ({ ...a, more: more(a) })), by: now.unread };
 }
 
 /** The pointer kept once `ask` was read to be the pointed decision: the same task, by its ask of now. A task's own card is not named: its ask may leave it again. */

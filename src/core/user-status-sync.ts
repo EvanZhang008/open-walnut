@@ -1667,6 +1667,9 @@ async function derivePass(
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
       if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
+    } else if (pointed && prior?.sameAsk?.unread && !next.sameAsk && next.state === 'needs' && next.source === 'session') {
+      // The question it was kept behind ended before anybody read it: its own ask is his again, and it is told why.
+      void import('./sessions/owner-reask.js').then((m) => m.tellEndedUnread(task.id, prior.sameAsk!)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});

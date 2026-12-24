@@ -44,8 +44,8 @@ export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame
         const { mark: there, threads } = await followedPlace(m, threadsOf);
         const keeper = now.byId.get(there.node!);
         const e = endedHow(there, { task: keeper, ...(threads ? { threads } : {}) }, now.open);
-        // In its turn the task may be putting it another way right now: what its turn's end says is read.
-        if (e?.how !== 'reasked' || !keeper || (!there.threadId && (keeper.user_status?.state === 'working' || keeper.user_status?.transient))) continue;
+        // In its turn too: the question stands meanwhile, and a turn may take hours (owner-reask.ts).
+        if (e?.how !== 'reasked' || !keeper) continue;
         const card = threads?.find((t) => t.id === there.threadId);
         const at = there.threadId ?? '';
         const found = await readChanged({
