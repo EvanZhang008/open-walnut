@@ -828,7 +828,9 @@ room; Org names were cut at every tree level while right-edge counts stayed.
   two panes one above the other, a seam with no grip draws the same line lying down
   (`--seam-line-top`), and a bar with a grip answers the pointer one way, by two rules in
   `globals.css`: its grip one step darker (`--fg-secondary`) under the pointer, the accent while
-  dragged, and no fill on the bar (the reader's divider, a band, steps its band too).
+  dragged, and no fill on the bar (the reader's divider, a band, steps its band too). At rest
+  every such grip is one bar, 32 by 3 px of `--fg-muted` at 0.3, by one rule there; a bar's own
+  rule only places it.
   Guards: `tests/web/seam-line-guard.test.ts`, `tests/web/grip-bar-guard.test.ts`.
 
 ## Page grounds

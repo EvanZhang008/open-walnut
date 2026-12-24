@@ -391,11 +391,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 32px;
-  height: 3px;
   margin: -1.5px 0 0 -16px;
-  border-radius: 2px;
-  background: var(--border-strong);
 }
 
 .hib-thread-scroll:focus { outline: none; }

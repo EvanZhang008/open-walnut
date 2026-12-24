@@ -18,9 +18,13 @@
  * (`row-resize` or `ns-resize` on an element), and a bar with a grip by an `::after` that has a
  * width and a height.
  *
- * What it cannot see: the grip's size and strength at rest (four still differ), a handle with no
- * resize cursor, and whether a component marks its bar while dragged (`.dragging`) or leaves it to
- * `:active`.
+ * At rest the six grips were five looks (measured the same day): 32 by 4 px at 0.55 (a tier), 32 by
+ * 3 px at 0.3 (the two splitters), 40 by 3 px of `--border-strong` at 0.6 (the notes), 28 by 2 px at
+ * 0.3 (the calendar), 32 by 3 px of `--border-strong` (the inbox). Now one rule in `globals.css`
+ * draws every grip at rest, 32 by 3 px of `--fg-muted` at 0.3, and a bar's own rule only places it.
+ *
+ * What it cannot see: a handle with no resize cursor, and whether a component marks its bar while
+ * dragged (`.dragging`) or leaves it to `:active`.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -101,6 +105,27 @@ describe('a handle that resizes two panes one above the other answers the pointe
     // Both rules weigh the same, so the dragged one stands after the pointer's.
     expect(dragged!.line).toBeGreaterThan(under!.line)
     expect([...under!.selectors, ...dragged!.selectors].filter((s) => !s.endsWith('::after'))).toEqual([])
+  })
+
+  const REST = ['width: 32px', 'height: 3px', 'border-radius: 2px', 'background: var(--fg-muted)', 'opacity: 0.3', 'transition: background 0.15s, opacity 0.15s']
+  const rest = rules.find((r) => r.rel === FAMILY_SHEET && r.selectors.includes('.todo-tier-resize-handle::after') && value(r, 'width') !== undefined)
+
+  it('a grip at rest is one bar: 32 by 3 px of --fg-muted at 0.3', () => {
+    expect(look(rest)).toEqual(REST)
+    // The pointer's and the dragged rules stand after it.
+    expect(rest!.line).toBeLessThan(under!.line)
+  })
+
+  it.each(gripBars)('.%s draws the one grip at rest and nothing of its own', (h) => {
+    expect(rest?.selectors ?? [], `.${h}::after has a size of its own: add it to the rule that draws a grip at rest (${FAMILY_SHEET}) and leave its own rule to place it`).toContain(`.${h}::after`)
+    const drawn: string[] = []
+    for (const r of rules) {
+      if (r === rest || !r.selectors.some((s) => s.endsWith(`.${h}::after`) && !STATE.test(s))) continue
+      for (const prop of ['width', 'height', 'border-radius', 'background', 'background-color', 'opacity']) {
+        if (value(r, prop) !== undefined) drawn.push(`${r.rel}: .${h}::after { ${prop}: ${value(r, prop)} }`)
+      }
+    }
+    expect(drawn, 'a bar\'s own rule only places its grip').toEqual([])
   })
 
   it.each(gripBars)('.%s, a bar with a grip, is in both rules', (h) => {

@@ -9014,17 +9014,29 @@ body.walnut-dragging {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+}
+
+/* A grip at rest is one bar: 32 by 3 px of --fg-muted at 0.3, the same on every bar that has one
+   (2026-12-24, the UI audit: five looks on six bars, from 28 by 2 px to 40 by 3 px, at four
+   strengths in two colours). A bar's own rule only places its grip. The reader's divider keeps its
+   own (reader-split.css). */
+.todo-tier-resize-handle::after,
+.todo-detail-splitter::after,
+.todo-pinned-splitter::after,
+.global-notes-resize-handle::after,
+.cal-allday-resize-handle::after,
+.hib-thread-bar::after {
   width: 32px;
-  height: 4px;
+  height: 3px;
   border-radius: 2px;
   background: var(--fg-muted);
-  opacity: 0.55;
+  opacity: 0.3;
   transition: background 0.15s, opacity 0.15s;
 }
 
 /* A bar with a grip (it resizes two panes one above the other) answers the pointer one way: its
    grip one step darker under the pointer, the accent while dragged, and no fill on the bar. A new
-   bar joins both lists (tests/web/grip-bar-guard.test.ts). */
+   bar joins the three lists (tests/web/grip-bar-guard.test.ts). */
 .todo-tier-resize-handle:hover::after,
 .todo-detail-splitter:hover::after,
 .todo-pinned-splitter:hover::after,
@@ -10323,12 +10335,6 @@ body.walnut-dragging {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 32px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--fg-muted);
-  opacity: 0.3;
-  transition: background 0.15s, opacity 0.15s;
 }
 
 /* Disable transitions while dragging splitter */
@@ -10824,11 +10830,6 @@ body.walnut-dragging {
 
 .global-notes-resize-handle::after {
   content: '';
-  width: 40px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border-strong);
-  opacity: 0.6;
 }
 
 /* ── Tiptap editor base styles (shared inline + popup) ── */
@@ -24156,15 +24157,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .cal-allday-resize-handle::after {
   content: '';
   position: absolute;
-  top: 2px;
+  top: 50%;
   left: 50%;
-  width: 28px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--fg-muted);
-  opacity: 0.3;
-  transform: translateX(-50%);
-  transition: background 0.15s, opacity 0.15s;
+  transform: translate(-50%, -50%);
 }
 
 .cal-dropover {
