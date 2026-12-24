@@ -24,7 +24,12 @@ export async function readHostCapabilities(host: string): Promise<HostCapabiliti
   });
 }
 
-/** The host carries the always-on tag, as far as is known now: one not known does not (background work goes to no laptop). */
+/**
+ * The host may take heavy background work: it carries the always-on tag, as far as is known now (one
+ * not known does not), and is no Mac. A week online earns the tag by itself, so a MacBook left on its
+ * charger has it too, and that is a person's computer.
+ */
 export async function hostStaysOn(host: string): Promise<boolean> {
-  return (await readHostCapabilities(host))?.tags.includes(ALWAYS_ON_TAG) === true;
+  const tags = (await readHostCapabilities(host))?.tags ?? [];
+  return tags.includes(ALWAYS_ON_TAG) && !tags.includes('macos');
 }
