@@ -13,7 +13,8 @@
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { withMoreAnswers } from './request-more-answers';
-import { oneAnswerJoined } from './request-one-answer';
+import { withDecidedQuestions } from './request-decided';
+import { oneAnswerOnce } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
 import { storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesOfCard, readsWithOf, type CardBox } from './thread-card-boxes-model';
@@ -75,7 +76,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
   const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once }), t, storedAlone(!!card.decision, facts.once));
-  const boxes = facts.once ? oneAnswerJoined(withMoreAnswers(each, t)) : each;
+  const boxes = facts.once ? withDecidedQuestions(oneAnswerOnce(withMoreAnswers(each, t)), t) : each;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;

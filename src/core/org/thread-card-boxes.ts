@@ -92,12 +92,14 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   readBy?: { id: string; at: string };
   /** The node's update, drawn as the Response of the question it is stored under (web request-runs.ts withUpdatesUnder). */
   fromUpdate?: true;
-  /** One answer to several of his messages, shown whole in the box of this key alone (web request-one-answer.ts): this box names it. */
-  answeredWith?: string;
-  /** On that box: the same answer as its other messages hold it, read by this box's one Acknowledge. */
+  /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string }>;
-  /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place. */
-  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true }>;
+  /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string }>;
+  /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
+  decided?: string;
+  /** On one of `more` as a box of its own: news on the way to an answer, read. */
+  note?: true;
 }
 
 export interface BoxesInput<M extends ViewMessage> {

@@ -98,6 +98,21 @@ const watering = () => {
   }
 }
 
+/** A decision he made: the thread keeps what it asked beside the words that explained it, and his choice after them. */
+const CHOSE = 5
+const chosen = () => {
+  const m = (n: number) => msg(1280, CHOSE, n)
+  const q = asked(m(1), 1, 80, 'the shed roof leaks again', 'A patch lasts one winter and costs 40 euros. A new sheet lasts ten years and costs 300.', { asks: 'What do we do about the leaking roof?' }, { read: true })
+  return {
+    id: threadId(1280, CHOSE), title: `The shed roof ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(20), latest: 'The new sheet is ordered',
+    messages: [
+      { ...q, answer: undefined, replies: [{ ...q.replies![0]!, kind: 'ask', from: 'ask', ask: 'Patch the roof or replace the sheet?', options: ['Replace the sheet', 'Patch it'], askId: 'ask-roof', acted: { how: 'choice', at: at(70) } }] },
+      { id: m(2), at: at(70), text: 'Replace the sheet', via: 'chat', readsNothing: true, answers: { ask_id: 'ask-roof' }, reactsTo: { req: 1 } },
+      asked(m(3), 2, 30, 'when does it come', 'On Friday morning.', { asks: 'When does the new sheet come?' }),
+    ],
+  }
+}
+
 /** A follow-up at the end of a long thread whose first question he has read. */
 const LAMPS = 4
 const lamps = (w: Width) => ({
@@ -141,7 +156,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w)]), watering()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -234,13 +249,21 @@ for (const w of WIDTHS) {
     // One press reads the card; its Undo gives it back; nothing moves.
     const top = async () => (await cardN(card, 2).evaluate((el) => el.getBoundingClientRect().top)) - (await first.evaluate((el) => el.getBoundingClientRect().top))
     const before = await top()
+    // The next thread's card stands under this one: it moves by what this one grows or shrinks.
+    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    const whole = await tall()
     await first.getByTestId('org-thread-entry-ack').click()
     await expect(first).toHaveAttribute('data-ack-stay-box', '')
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
     expect(Math.abs((await top()) - before)).toBeLessThan(1)
+    expect(Math.abs((await tall()) - whole), 'the next thread as he presses').toBeLessThan(1)
     await still(page, card, '2-acknowledged', w)
     await first.getByRole('button', { name: /undo/i }).click()
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
+    await atRest(cardN(card, 2))
+    expect(Math.abs((await top()) - before), 'the next card stays where it was as his Undo gives this one back').toBeLessThan(1)
+    expect(Math.abs((await tall()) - whole), 'the next thread as his Undo gives it back').toBeLessThan(1)
+    await still(page, card, '2b-undone', w)
     await card.getByTestId('org-thread-ack-all').click()
     await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeHidden()
     // The one still waiting for its Response is not greyed with them: it is white and says so.
@@ -265,6 +288,19 @@ for (const w of WIDTHS) {
     await still(page, card, '4-earlier', w)
     await cardN(card, 2).evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await still(page, cardN(card, 2), '4-answered-twice', w)
+    // The last one to read greys the whole card: its Undo gives it back, and the next thread's card stays where it was both times.
+    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    const whole = await tall()
+    await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
+    const undo = card.getByRole('button', { name: /undo/i }).first()
+    await expect(undo).toBeVisible()
+    await atRest(undo)
+    const greyed = (await tall()) - whole
+    await still(page, card, '4c-last-read', w)
+    await undo.click()
+    await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await atRest(cardN(card, 3))
+    expect({ greyed: Math.round(greyed), undone: Math.round((await tall()) - whole) }).toEqual({ greyed: 0, undone: 0 })
     // Everything read and drawn anew: the first Request keeps its head and his words, though they are the thread's title.
     await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
     // The last one to read: the whole card is greyed.
@@ -308,6 +344,15 @@ test('one answer to two questions is said once and read once; a question joined 
   const anew = await openCard(page, 1280, threadId(1280, ONCE))
   await expect(anew.locator('[data-request]')).toHaveCount(1)
   await expect(cardN(anew, 2)).toBeVisible()
+})
+
+test('a decision he made still says what it decided, over the words that explained it', async ({ page }) => {
+  const card = await openCard(page, 1280, threadId(1280, CHOSE))
+  if (!(await cardN(card, 1).count())) await card.getByTestId('org-thread-history').click()
+  await expect(cardN(card, 1).getByTestId('org-thread-decided-question')).toHaveText('Patch the roof or replace the sheet?')
+  await expect(cardN(card, 1)).toContainText('A patch lasts one winter')
+  await cardN(card, 1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await still(page, cardN(card, 1), '8-decided', 1280)
 })
 
 for (const w of WIDTHS) {

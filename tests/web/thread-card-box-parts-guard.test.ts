@@ -29,6 +29,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   ThreadReplyDescription: 'one answer',
   // Its answer's words, stored or being written (card-live-words.tsx), and the time line's word while written.
   RowWords: 'one answer',
+  // What else the thread keeps beside it, each with its time (request-updates.tsx).
+  MoreWords: 'one answer',
   LiveWhen: 'its time line',
   // The room of its Acknowledge while its answer is still written.
   LiveRoom: 'its keys',
@@ -79,12 +81,14 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'readBy',
   // The node's update as the Response of the question it is stored under (withUpdatesUnder): drawn as any answer's.
   'fromUpdate',
-  // The Request whose card shows this same answer: in place of the words, the link "Answered with Request N" (request-one-answer.ts).
-  'answeredWith',
   // The same answer as his other messages hold it: drawn by nothing, its one Acknowledge reads them too (acksOf).
   'also',
   // Its other stored answers, each a Response with its own time on a Request (request-more-answers.ts).
-  'more']
+  'more',
+  // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
+  'decided',
+  // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
+  'note']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

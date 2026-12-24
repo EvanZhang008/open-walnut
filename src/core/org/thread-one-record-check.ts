@@ -271,7 +271,7 @@ export function checkThread(a: Raw, b: Raw, drawn: readonly string[] = []): Chec
   return { faults, left, why };
 }
 /** The fields of a message of the node read by a rule of their own above, or that the reading may give anew. */
-const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'n']);
+const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'corrects', 'n']);
 
 /** What is wrong with a node read as `after`, its threads aside (checkThread). Pure. */
 export function checkNode(before: ThreadsFile, after: ThreadsFile | null): Record<string, number> {

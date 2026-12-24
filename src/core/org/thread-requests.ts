@@ -88,6 +88,12 @@ export interface ThreadReply extends ReplyItemFields {
    */
   replaces?: string;
   /**
+   * With `replaces`: the agent said so (replaces="#57 A2": that answer was wrong), so the page may put the wrong one
+   * behind its updates. Absent: the store's own reading (a slot written again), and then both are answers he was given
+   * (2026-12-24: an answer to one question went off his page because the next one was written in the same slot).
+   */
+  corrects?: true;
+  /**
    * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
    * the length guess (answerKind): a later write that only guesses never changes it between holding
    * words and news (thread-requests-replies.ts mergedKind).
@@ -106,6 +112,13 @@ export interface ThreadReply extends ReplyItemFields {
    */
   placed?: true;
 }
+
+/**
+ * A reply that answered him, not news on the way to one: told by where its words came from (a turn's own reply to him),
+ * never by the label the agent gave them. "On it" was put on a 450-character answer, and it went off his page
+ * (2026-12-24). A decision he acted on is what was said then. Pure.
+ */
+export const isAnswerToHim = (r: Pick<ThreadReply, 'kind' | 'from' | 'acted'>): boolean => (r.kind === 'ask' ? !!r.acted : r.kind === 'answer' || r.from === 'answer');
 
 /** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
 export interface RequestFields extends ItemFields {

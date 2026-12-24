@@ -28,6 +28,11 @@
 /* A row of a list has its own padding; here it stands on the line of "Response", where the words will. */
 .org-request-yet { margin: -8px -12px; }
 .org-request-words .org-thread-desc { margin: 0; padding: 0; }
+/* What a decision he made decided, over the words that asked it (request-decided.ts). */
+.org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+/* News on the way to an answer, behind one quiet row (request-updates.tsx): its chevron on the line where the answers start. */
+.org-request-updates { color: var(--fg-muted); }
+.org-request-updates-key { grid-column: 2; justify-self: start; margin-inline-start: -4px; padding-inline-start: 0; }
 /* The earlier times he asked: a step lighter, whole. */
 .org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */

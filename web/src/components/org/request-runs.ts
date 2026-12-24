@@ -46,7 +46,15 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const byId = new Map(msgs.map((m) => [m.id, m]));
   const place = new Map(msgs.map((m, i) => [m.id, i]));
   const groups = new Map<string, { ids: string[]; times: number }>();
+  // He often says one thing in a few lines before anything comes back. Lines with no reply of their own, which no agent made
+  // a Request of, are in the one after them: two of them on one card had two heads (2026-12-24, the user: "why 2 request").
+  all.sort((a, b) => place.get(a[0]!)! - place.get(b[0]!)!);
+  const loose = (ids: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
+  const into = new Map<string, string>();
+  for (let i = all.length - 2; i >= 0; i--) if (loose(all[i]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
   for (const ids of all) {
+    const own = into.get(ids[0]!);
+    if (own) { (groups.get(own) ?? groups.set(own, { ids: [], times: 0 }).get(own)!).ids.push(...ids); continue; }
     const head = heads.get(ids[0]!) ?? ids[0]!;
     const g = groups.get(head) ?? groups.set(head, { ids: [], times: 0 }).get(head)!;
     g.ids.push(...ids);
@@ -134,26 +142,38 @@ function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: strin
  * 68 of 673). Such a part has no words here, and withUpdatesUnder and withStoredReplies give it its own; one he has not
  * acted on, in a box he has not read, has them at once and stays in view: it asks to be read and that box's Acknowledge
  * reads it (`readBy`), as it does on the server. Messages with no answer of their own stay with the next one that has:
- * he often writes two in a row, and one turn answers both. Pure.
+ * he often writes two in a row, and one turn answers both. Two Requests are never on one card (2026-12-24, the user: "it
+ * should also be separated"): words said while at work are an answer of its own here, and a box is cut wherever the next
+ * message is another Request, answered or not. Pure.
  */
 export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
+  const heads = requestHeads(t);
+  const atWork = storedAlone(!!boxes.decision, true);
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const updates = new Set([...boxes.open, ...boxes.earlier].filter((b) => b.kind === 'update').map((b) => flat(b.text ?? '')));
   const cut = (b: Box): Box[] => {
-    if (b.messages.length < 2 || !(b.text?.trim() || b.live) || b.part || b.kind === 'decision') return [b];
+    if (b.messages.length < 2 || b.part || b.kind === 'decision') return [b];
+    const bare = !(b.text?.trim() || b.live);
     const its = flat(ownPart(b.text ?? ''));
     const out: Box[] = [];
     let from = 0;
     b.messages.slice(0, -1).forEach((m, i) => {
       const has = byId.get(m.id);
-      const own = has && stored(has);
+      const next = heads.get(b.messages[i + 1]!.id)?.id !== heads.get(m.id)?.id;
+      // A box that waits is cut between Requests alone: withUpdatesUnder gives each part its reply.
+      if (bare && !next) return;
+      const own = has && (stored(has) ?? atWork(has));
       const text = own && (own.text.trim() || own.ask!.trim());
-      if (!own || !text || flat(text) === its) return;
+      const says = !!text && flat(text) !== its;
+      if (!says && !next) return;
       const messages = b.messages.slice(from, i + 1);
       const asked = messages[0]!.at;
       const part = { key: from ? messages[0]!.id : b.key, ackId: m.id, messages, asked, ack: null };
-      out.push(b.ack && !b.live && !own.acted && !updates.has(flat(text))
-        ? { ...part, kind: 'answer', text, at: own.at, unread: true, readBy: b.ack, filed: 'reply' }
+      if (bare) out.push({ ...b, ...part, at: asked, ...(own?.atWork ? { kind: 'holding', text, at: own.at, filed: 'work' } : {}), ...(b.exchange ? { exchange: { ...b.exchange, messages } } : {}) });
+      else if (!says) out.push({ ...part, kind: 'waiting', at: asked, waits: false });
+      else if (own!.atWork) out.push({ ...part, kind: 'answer', text, at: own!.at, waits: false, filed: 'work' });
+      else out.push(b.ack && !b.live && !own!.acted && !updates.has(flat(text))
+        ? { ...part, kind: 'answer', text, at: own!.at, unread: true, readBy: b.ack, filed: 'reply' }
         : { ...part, kind: 'waiting', at: asked, waits: false });
       from = i + 1;
     });

@@ -78,6 +78,7 @@ import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
+import { headSaysUnread } from './request-unread-in-view';
 import { requestBoxes } from './request-one-answer';
 import { poppedCardAck } from './thread-card-ack';
 import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
@@ -192,9 +193,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const ownKey = boxed && !!carriedAck && saysToHim(built, rowWords);
   // threads_request_response: as the node's own card draws them (request-one-answer.ts requestBoxes).
   const asRequests = useExperimental('threads_request_response') && keysBelow;
-  const boxes = useMemo(() => { const rows = messageRowsOf(built, rowWords, ownKey); return asRequests ? requestBoxes(rows, boxThread) : rows; }, [built, rowWords, ownKey, asRequests, boxThread]);
+  const rows = useMemo(() => messageRowsOf(built, rowWords, ownKey), [built, rowWords, ownKey]);
+  const boxes = useMemo(() => (asRequests ? requestBoxes(rows, boxThread) : rows), [asRequests, rows, boxThread]);
   const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
-  const headStatus = useHeadStatus(t, boxed ? boxes : null, footKey);
+  const headStatus = useHeadStatus(t, boxed ? boxes : null, footKey && (!asRequests || headSaysUnread(built, rows)));
   const badge = useHeadBadge(listBadge, headStatus);
   // His replies this card sent, each shown from his press until the thread's record holds it; then forgotten, so a message
   // split or moved away later never comes back from here. `whole`: sent with the press that greyed the card whole, whose field says it.

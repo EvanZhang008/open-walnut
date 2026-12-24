@@ -58,7 +58,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 export const SAME_REPLY_MS = 2 * 60_000;
 
 
-interface ReplyEvent { at: string; text: string; kind: ReplyKind; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; said?: true; write?: string; acted?: ThreadReply['acted'] }
+interface ReplyEvent { at: string; text: string; kind: ReplyKind; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted'] }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. */
 type Filing = ReplyEvent & { now?: true; to?: number };
 
@@ -147,7 +147,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   if (said?.done && before && asksHim(before)) { const { done: _d, ...rest } = said; said = rest; }
   // The place the line named, checked (thread-requests-said.ts validateSaid): for the words this
   // write put there (a slot it wrote, the summary it changed), never a decision; else today's rule.
-  const placed = (ev: Filing): Filing => (place ? { ...ev, ...(place.for ? { for: place.for } : {}), ...(place.replaces ? { replaces: place.replaces } : {}) } : ev);
+  const placed = (ev: Filing): Filing => (place ? { ...ev, ...(place.for ? { for: place.for } : {}), ...(place.replaces ? { replaces: place.replaces, corrects: true as const } : {}) } : ev);
   // The answer slots this write wrote (the line's words): an older slot filed now keeps the rule's kind.
   const slotBefore = new Map((before?.messages ?? []).map((m) => [m.id, m.answer?.text ? answerMark(m.answer) : '']));
   const wroteSlot = (m: Msg) => !!m.answer && slotBefore.get(m.id) !== answerMark(m.answer);

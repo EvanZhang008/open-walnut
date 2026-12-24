@@ -14,6 +14,7 @@
  */
 import { HisOwnWords } from './card-id-words';
 import type { ReactNode } from 'react';
+import { useCardIds } from './card-ids';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
 import { liveWordsOf } from './card-live-thread';
@@ -23,11 +24,17 @@ import { threadAnswerSource } from './thread-text-source';
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
-export function RowWords({ t, text, source, live, whole = false, his = false }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean }) {
+export function RowWords({ t, text, source, live, whole = false, his = false, decided }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean; /** The question of a decision he made: over the words that asked it (request-decided.ts). */ decided?: string }) {
   // `whole`: an answer he has not read that is only the title, drawn whole (thread-message-rows.ts keepsTitle).
   const words = live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
   // `his`: words he wrote (an opener of his), drawn as he wrote them, an id he pasted included.
+  if (decided) return <><DecidedQuestion text={decided} />{words}</>;
   return his ? <HisOwnWords>{words}</HisOwnWords> : words;
+}
+
+function DecidedQuestion({ text }: { text: string }) {
+  const said = useCardIds()(text).trim();
+  return said ? <p className="org-thread-decided-question" data-testid="org-thread-decided-question">{said}</p> : null;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {

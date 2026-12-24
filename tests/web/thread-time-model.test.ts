@@ -68,10 +68,10 @@ describe('an answer the node wrote on the thread', () => {
     expect(done.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text])).toEqual([[['Then call someone'], 'He comes at three.'], [['Is the lock mended?'], 'On it, checking.']]);
   });
 
-  it('as Requests, words kept as said at work under one question and as the answer of the next, a moment apart, are one item', () => {
+  it('as Requests, words kept as said at work under one question and as the answer of the next, a moment apart, are said once, under the next', () => {
     const lock = thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 4, 'He comes at three.', 'working')]), asked('m9', 10, 'Then call someone', [reply('B1', 5, 'He comes at three.')])], { reply: 'He comes at three.', replyAt: ago(5) });
     const list = byConversation([lock], NONE, NOW, { ...FACTS, once: true });
-    expect(list.map((c) => [c.b?.messages.map((m) => m.id), c.b?.text])).toEqual([[['m7', 'm9'], 'He comes at three.']]);
+    expect(list.map((c) => [c.b?.messages.map((m) => m.id), c.b?.text])).toEqual([[['m9'], 'He comes at three.'], [['m7'], undefined]]);
   });
 
   it('a decision he has not made is said once, and the question it is stored under keeps the answer it had', () => {

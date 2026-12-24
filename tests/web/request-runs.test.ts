@@ -39,7 +39,7 @@ describe('the Requests of a thread', () => {
     expect(runOfBox(heads, box('m3', t, { kind: 'decision' }))).toBe('m3')
   })
   it('words on their way to the thread are a Request of their own', () => {
-    expect(requestHeads(thread([m('m1', 57), m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })
+    expect(requestHeads(thread([{ ...m('m1', 57), replies: [{ name: 'A1', at: '1', filedAt: '1', kind: 'answer', text: 'Yes.', from: 'answer' }] } as never, m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })
   })
 })
 

@@ -1,14 +1,16 @@
 /**
  * One answer to several of his messages is shown once and read once (experiment threads_request_response;
- * 2026-12-24, the user: "find any duplicate"). The thread files it under each message it answers, so two
- * messages with others between them drew the same words twice, each with its own Acknowledge. The one asked
- * last shows it whole, whatever is read (so no press moves the words to another card), and its Acknowledge
- * reads it in every place it is filed. When that one is read already and an earlier one is not, the earlier
- * one keeps its own key: nothing is read without his press. Pure.
+ * 2026-12-24, the user: "find any duplicate"). An answer belongs to one Request ("which request it answers is what
+ * matters"), but the thread of an older server filed it under each message a turn had left open, so the same words stood
+ * twice, each with its own Acknowledge. The one asked last has it, whatever is read (so no press moves the words to
+ * another card), and its Acknowledge reads it in every place it is filed; the others show what else they were answered,
+ * and name nothing. Pure.
  */
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
+import { withDecidedQuestions } from './request-decided';
+import { withUnreadInView } from './request-unread-in-view';
 import { withMoreAnswers } from './request-more-answers';
 import { ownPart, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -24,7 +26,7 @@ function saidOnce(all: readonly Box[]): Box[][] {
   const his = all.flatMap((b) => b.messages.map((m) => m.at));
   const same = new Map<string, Box[]>();
   for (const b of all) {
-    if (b.kind !== 'answer' || b.live || b.part || !b.messages.length || !b.text?.trim()) continue;
+    if ((b.kind !== 'answer' && b.kind !== 'holding') || b.live || b.part || !b.messages.length || !b.text?.trim()) continue;
     // Filed with the older words a write kept at its end, or without them: one reply.
     const k = flat(ownPart(b.text));
     same.set(k, [...(same.get(k) ?? []), b]);
@@ -57,29 +59,41 @@ function shownIn(all: readonly Box[], open: readonly Box[]): Map<Box, Box> {
     const from = asks.length ? asks : byAsked;
     const last = [...from].reverse().find((b) => !b.filed) ?? from[from.length - 1]!;
     // Words he has not read stand in view, never only behind Load earlier.
-    const whole = open.includes(last) ? last : [...from].reverse().find((b) => b.unread && open.includes(b)) ?? last;
+    const whole = open.includes(last) ? last : [...from].reverse().find((b) => (b.unread || b.ack) && open.includes(b)) ?? last;
     for (const b of twins) if (b !== whole) out.set(b, whole);
   }
   return out;
 }
 
-/** A card's boxes with each answer whole in one of them; the others name it (`answeredWith`). */
+/** `b` without the words another box has: the last thing it was answered besides, else his words alone, waiting for nothing. */
+function without(b: Box): Box {
+  const { text: _text, more, unread: _unread, readBy: _readBy, seen: _seen, also: _also, exchange, ...rest } = b;
+  const own = [...(more ?? [])].reverse().find((r) => !r.note && !r.whole);
+  const left = more?.filter((r) => r !== own && !r.whole);
+  const kept: Box = { ...rest, ack: null, waits: false, ...(exchange ? { exchange: { ...exchange, answer: undefined } as Box['exchange'] } : {}), ...(left?.length ? { more: left } : {}) };
+  return own ? { ...kept, kind: 'answer', text: own.text, at: own.at, filed: 'reply' } : { ...kept, kind: 'waiting', at: b.asked ?? b.at };
+}
+
+/** A card's boxes with each answer in one of them alone. */
 export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): B {
   const at = shownIn([...boxes.earlier, ...boxes.open], boxes.open);
   if (!at.size) return boxes;
   const also = new Map<Box, Array<{ id: string; at: string }>>();
-  for (const [b, whole] of at) if (b.ack && whole.ack) also.set(whole, [...(also.get(whole) ?? []), b.ack]);
+  for (const [b, whole] of at) if (b.ack) also.set(whole, [...(also.get(whole) ?? []), b.ack]);
   const one = (b: Box): Box => {
-    const whole = at.get(b);
-    if (whole) return { ...b, ...(whole.ack ? { ack: null } : {}), answeredWith: whole.key };
-    return also.has(b) ? { ...b, also: also.get(b)! } : b;
+    if (at.has(b)) return without(b);
+    const its = also.get(b);
+    if (!its) return b;
+    // Read under this message, and not under the other: its key is that one's, so nothing is read without his press.
+    if (!b.ack) return { ...b, ack: its[its.length - 1]!, ackId: its[its.length - 1]!.id, ...(its.length > 1 ? { also: its.slice(0, -1) } : {}) };
+    return { ...b, also: its };
   };
   return { ...boxes, open: boxes.open.map(one), earlier: boxes.earlier.map(one) };
 }
 
 /**
  * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
- * answer the thread keeps under it, what else it keeps under them, and then each answer whole in one place. A read question the node only said "on it" to shows that. In this order: an answer put in after
+ * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
  */
 export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
@@ -87,24 +101,7 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): 
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, filled), t, stored));
-}
-
-/** The same for a list of conversations, one item each (thread-time-model.ts): his messages stand together over the one answer. */
-export function oneAnswerJoined<B extends CardBoxes<OrgThreadMessage>>(boxes: B): B {
-  const once = oneAnswerOnce(boxes);
-  if (once === boxes) return boxes;
-  const all = [...once.earlier, ...once.open];
-  const join = (b: Box): Box => {
-    const twins = all.filter((x) => x.answeredWith === b.key && !x.ack);
-    if (!twins.length) return b;
-    const messages = [...twins.flatMap((x) => x.messages), ...b.messages].sort((x, y) => x.at.localeCompare(y.at));
-    const more = [...twins, b].flatMap((x) => x.more ?? []).sort((x, y) => x.at.localeCompare(y.at));
-    return { ...b, messages, asked: messages[0]!.at, ...(more.length ? { more } : {}) };
-  };
-  // One he has not read under an answer he read elsewhere is an item of its own.
-  const own = (bs: readonly Box[]): Box[] => bs.filter((b) => !b.answeredWith || b.ack).map((b) => (b.answeredWith ? { ...b, answeredWith: undefined } : join(b)));
-  return { ...once, open: own(once.open), earlier: own(once.earlier) };
+  return withUnreadInView(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, filled), t, stored)), t), t);
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */
