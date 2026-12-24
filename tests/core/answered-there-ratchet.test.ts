@@ -28,6 +28,9 @@ describe('the answered-there rule', () => {
     // the rule names them (a first wording merged a change that handed out payment cards, unasked); and the rule
     // goes in the note: after a compaction the note is the only place it lives.
     expect(TELL_AND_ASK_RULE).toMatch(/A yes covers one thing; a rule they state is their yes ahead in its words \(money, people, deletes only if named\): keep it in your note\./)
+    // A press is his message, so "I" on a button changes person (2026-12-24: he pressed "raise it to Level 1, I do it",
+    // meaning the agent; it read "I" as him and waited six days). Only the button names the actor, and with the why.
+    expect(TELL_AND_ASK_RULE).toContain('makes every answer a button that says what happens next; where who acts differs, only the button says "agent" or "human": pressed, its "I" would mean them.')
     // The sentence it replaced read as "his words are never a rule".
     expect(TELL_AND_ASK_RULE).not.toMatch(/cover only what they were about/)
     expect(ANSWERED_THERE_RECHECK).toMatch(/close the thread or set it answered/)

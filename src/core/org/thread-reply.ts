@@ -290,9 +290,16 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const { boxWords } = await import('./thread-capture.js');
   const { boxQuestionOf } = await import('./thread-box-follow-up.js');
   const follows = (g: { thread: OrgThread; message: ThreadMessage }) => { const b = g.message.re ? boxQuestionOf(g.thread, g.message.re) : null; return b ? `${boxWords(b).trim()}\n` : ''; };
+  // The note says the first one's press (thread-capture.ts): each other one of his says its own.
+  const { pressedOnThread } = await import('./thread-pressed.js');
+  const { pressedButtonLine } = await import('../pressed-button.js');
+  const pressedIn = (g: { thread: OrgThread; message: ThreadMessage }) => {
+    const p = human && g !== going[0] && g.message.took ? pressedOnThread(g.thread, g.message.text, g.message.took) : undefined;
+    return p ? `${pressedButtonLine(p)}\n` : '';
+  };
   const body = going.length === 1
     ? wordsOf(going[0].message, header)
-    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${wordsOf(g.message, header)}`).join('\n\n');
+    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${pressedIn(g)}${wordsOf(g.message, header)}`).join('\n\n');
   const { rideLine } = await import('../sessions/status-riding.js');
   for (const g of going) {
     if (!g.message.answers?.stale) continue;

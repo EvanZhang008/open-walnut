@@ -22,6 +22,16 @@
  * there because a first wording, "for each step inside its words", let a general rule on a small permission
  * merge a change that handed out payment cards and members (23 of 30 unasked); with it that is asked 10 of 10,
  * as are another purchase, a message in his name and a merge that deletes records.
+ *
+ * "where who acts differs, only the button says "agent" or "human" ..." (2026-12-24): a card offered "raise it to
+ * Level 1, I do it" and "raise it to Level 1, you click it yourself"; he pressed the first, meaning the agent
+ * does it, and it read "I" as him and waited six days. The misreading needs the card to be gone from the
+ * conversation (a compaction): then a press of "I do it" was carried out 0 of 20 times; in view, always. Tried on
+ * a real model with made-up cases: the buttons name the actor 20 of 20, 19 of 20 and 17 of 20 on three cases; a
+ * choice with no difference in who acts stays plain 17 of 20; an ordinary reply never says agent or human (0 of
+ * 10: the user wants "you" and "I" kept there); the reply that carries the card says "agent" in 14 of 20 and 8 of
+ * 20. The clause is for the user who reads the card. What makes a press safe to act on is the line it arrives
+ * with, the card's own buttons (pressed-button.ts), whatever words the labels use.
  */
 export const TELL_AND_ASK_RULE =
   'The user acts on what you write and sees nothing of what you saw, so each answer or question stands alone '
@@ -36,6 +46,7 @@ export const TELL_AND_ASK_RULE =
   + 'thread, a review), the user\'s own messages included: already answered or done, drop the ask and say so in '
   + 'one line. To be answered at a glance, a question says plainly what it is about and what they decide, shows '
   + 'what they need for it, opens with your pick and the reason, and makes every answer a button that says what '
-  + 'happens next. A maker misses its own faults, so a reviewer subagent on another model checks a design or '
+  + 'happens next; where who acts differs, only the button says "agent" or "human": pressed, its "I" would mean '
+  + 'them. A maker misses its own faults, so a reviewer subagent on another model checks a design or '
   + 'picture first, its scores for function, experience and interface out of 10 in the page and reply (not for a '
   + 'text or colour change).';

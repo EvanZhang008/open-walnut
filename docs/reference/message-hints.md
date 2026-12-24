@@ -252,6 +252,12 @@ tracks it (since 2026-12-19, for everyone with Threads on), and the line says on
 (#n) is chat until a thread takes it.`: no thread id offered, no merge asked. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here,
 and what the server enforces with a refusal that names the fix lives in that refusal, not in the
 prompt either (`thread-rules.ts` `threadsOneTagRules`, `docs/reference/threads.md`).
+When his message is a button he pressed (a card's option, or an option of the task's own question,
+which any task can hear), the same note says so and names every button that stood there, with the line
+under each (`src/core/pressed-button.ts`, told from typed words in `src/core/org/thread-pressed.ts`): at
+most 700 bytes, on that one message. 2026-12-24: a session read a pressed "I do it" as his own words,
+with the card gone from its conversation, and waited for him for six days. A letter's action and a Board
+choice say the same in their own delivery text (guard: `tests/core/pressed-button-guard.test.ts`).
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).

@@ -15,6 +15,7 @@
 
 import { log } from '../../logging/index.js';
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
+import { pressedButtonLine } from '../pressed-button.js';
 import { choiceSpecs, own, threadMeta } from './board-html.js';
 import { BOARD_PROJECT_STATUS_LABELS } from './board-items.js';
 import type { BoardChoice, BoardProject, BoardProjectStatus, BoardReminder, BoardWriter } from './board-store.js';
@@ -100,7 +101,8 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
         : ` (recommended was ${r + 1} "${options[r].label}")`;
     }
     head = `On your Board ${picker} chose option ${num} "${label}"${recommended}${what} ${where}:\n\n${quote(`${num}. ${label}`)}\n\n`
-      + (words ? `and ${writer === picker ? '' : `${writer} `}wrote in their own words:\n\n${quote(words)}\n\n` : '');
+      + (words ? `and ${writer === picker ? '' : `${writer} `}wrote in their own words:\n\n${quote(words)}\n\n` : '')
+      + (options.length ? `${pressedButtonLine({ on: 'Board choice', options }, picker)}\n\n` : '');
   } else {
     head = `On your Board ${writer} answered${what} ${where} in their own words, picking no option:\n\n${quote(words)}\n\n`;
     // The choice has gone from him with his words: the same one back, or acting on a question as on a yes, reads as his words ignored.

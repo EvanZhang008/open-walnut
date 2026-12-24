@@ -19,6 +19,7 @@ import { frameForSource } from '../sessions/send-frame.js';
 import { log } from '../../logging/index.js';
 import { bus } from '../event-bus.js';
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
+import { pressedButtonLine } from '../pressed-button.js';
 import { admitSnoozedLetter } from './snooze-letter.js';
 import {
   duplicateLetterMessage, findDuplicateLetter, findOpenSameAsk, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
@@ -380,7 +381,7 @@ export const ONLY_USER_STEP = 'a step only your user may approve (an outward mes
   + 'permissions, deleting cloud resources or data)';
 
 export function buildLetterDeliveryText(
-  letter: Pick<LetterRecord, 'id' | 'subject'> & { actions?: readonly { recommended?: boolean }[] },
+  letter: Pick<LetterRecord, 'id' | 'subject'> & { actions?: readonly { recommended?: boolean; label?: string; description?: string }[] },
   human: {
     choice?: string; text?: string; by?: LetterAnsweredBy; replaces?: LetterAnsweredBy;
     /** How to read words with no button (wordsAnswerLine), with threads_one_card on (org/one-card.ts). */
@@ -399,6 +400,10 @@ export function buildLetterDeliveryText(
   const marker = `---letter-answer-${createHash('sha1').update(fields).digest('hex').slice(0, 12)}---`;
   const by = human.by;
   const taskName = (b: LetterAnsweredBy) => `the task "${oneLine(b.name || b.taskId || 'unnamed', WRAPPER_FIELD_MAX_CHARS)}"${b.taskId ? ` (${b.taskId})` : ''}`;
+  // The letter may be gone from the conversation: the button he pressed, with the ones beside it (an inbox item's own action is none of them).
+  const buttons = (letter.actions ?? []).flatMap((a) => (a.label ? [{ label: a.label, ...(a.description ? { detail: a.description } : {}) }] : []));
+  const pressed = human.choice && buttons.some((b) => b.label === human.choice)
+    ? pressedButtonLine({ on: 'letter', options: buttons }, by ? 'that task' : undefined) : '';
   const text = [
     by
       ? `[Letter reply] Another task, ${taskName(by)}, answered a letter you sent your user, in their place.`
@@ -420,6 +425,7 @@ export function buildLetterDeliveryText(
     fields,
     `${marker} (end of letter answer)`,
     '',
+    ...(pressed ? [pressed, ''] : []),
     ...(pictures ? ['The pictures named above, under the images header, came with this answer: they are part of it.', ''] : []),
     // His words with no button (2026-11-20: "K" on a card recommending a release): read them as the
     // option they name, a clear yes as the one you recommended; ask only when they are unclear.

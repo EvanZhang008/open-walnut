@@ -36,6 +36,8 @@ import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { asksThere, picksChoice } from './thread-return.js';
+import { pressedOnThread } from './thread-pressed.js';
+import { pressedButtonLine, type PressedButton } from '../pressed-button.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -74,6 +76,10 @@ export interface ThreadHintState {
   endedAsk?: true;
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
+  /** His message pressed one of the card's buttons (thread-pressed.ts): the line that says so names them all (pressed-button.ts). */
+  pressed?: PressedButton;
+  /** Only that is told: nothing was filed the session hears of (thread-pressed.ts hintWithPress). */
+  pressedOnly?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
   /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
@@ -132,8 +138,9 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box);
+  const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text);
   return {
-    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const } : {}) },
+    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const } : {}), ...(pressed ? { pressed } : {}) },
     ...(ended ? {} : { silent: true as const }),
     async commit() {
       await store.fileThreadMessage(taskId, draft).catch((err) => log.session.warn('org threads: reply on an ask thread not filed', { taskId, threadId: target.id, error: err instanceof Error ? err.message : String(err) }));
@@ -337,6 +344,8 @@ export async function prepareThreadCapture(input: {
   // A reply on a card of a task below is on its thread before its task is woken (thread-reply.ts): a duplicate here, which hears its question all the same.
   const about = planned.message.re ? boxQuestionOf(boxThread, planned.message.re) : null;
   const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
+  // Kept on the message as it was filed (`took`): his reply from a card above is filed before this send. A letter's answer says its press itself (letter-ops.ts).
+  const pressed = planned.message.took && planned.message.via !== 'letter' ? pressedOnThread(boxThread, planned.message.text, planned.message.took) : undefined;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -349,6 +358,7 @@ export async function prepareThreadCapture(input: {
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
     ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsAskThread(boxThread, words.text, !!input.box)) && !planned.message.picked ? { endedAsk: true as const } : {}),
+    ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
   return {
@@ -445,6 +455,7 @@ export const ENDED_QUESTION_WORDS = `His words ended the question you had waitin
  */
 export function threadHintText(s: ThreadHintState): string {
   if (s.endedOnly) return ENDED_QUESTION_WORDS;
+  if (s.pressedOnly && s.pressed) return pressedButtonLine(s.pressed);
   let text: string;
   if (s.switched) return threadsSwitchedText(s.switched);
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;
@@ -484,6 +495,7 @@ export function threadHintText(s: ThreadHintState): string {
       ? ` Open: ${open}. ${threadsLayersNow() ? `Serves its work: thread_update merge_into; ${followUpJoinsNow() ? 'a separate piece of work of one: branch_of with separate_reason' : 'a separate question of one: branch_of'}` : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
+  if (s.pressed) text += ` ${pressedButtonLine(s.pressed)}`;
   if (s.endedAsk) text += ` ${ENDED_ASK_WORDS}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.

@@ -902,7 +902,7 @@ const REPORT_CHANGE = z.object({
   ask_kind: z.enum(['yes_no', 'single', 'multi', 'text']).optional()
     .describe('With needs: how the user answers: single (pick one), multi (pick several), yes_no (its keys read Yes and No) or text'),
   ask_options: z.array(z.union([z.string().max(80), z.object({ id: z.string().max(40).optional(), label: z.string().max(80), detail: z.string().max(200).optional(), recommended: z.boolean().optional() })]))
-    .max(5).optional().describe('With single or multi: 1 to 5 options, a few words each; recommended marks your pick (shown first). One alone when the question has one answer ("I am ready"): never a made-up second'),
+    .max(5).optional().describe('With single or multi: 1 to 5 options, a few words each; recommended marks your pick (shown first). One alone when the question has one answer ("Ready"): never a made-up second'),
   ask_more: z.string().max(2000).optional().describe('With needs: the detail behind the ask, shown under More'),
   ask_id: z.string().max(40).optional()
     .describe('With needs: the decision the ask is (its id, ask-..., in task_get user_status.decision): left out, a reworded ask keeps the id it has, so nobody is told it changed; "new" when it is a different decision'),

@@ -134,7 +134,7 @@ defineOp({
     deadline: z.string().optional().describe('for_user: the day by which only they can act, YYYY-MM-DD, at most 60 days ahead'),
     only_person: z.string().max(500).optional().describe('for_user: why only the person can do it, and why it reaches them nowhere else'),
     options: z.array(z.object({ label: z.string().min(1).max(60), description: z.string().max(300).optional() })).min(ASK_OPTIONS_MIN).max(ROUTER_OPTIONS_MAX).optional()
-      .describe('for_user: one to four answers, your pick first (e.g. "I will do it today", "Not needed"; one alone when it has one answer). Their answer comes back to you; take no further step on it'),
+      .describe('for_user: one to four answers, your pick first (e.g. "human does it today", "Not needed"; one alone when it has one answer). Their answer comes back to you; take no further step on it'),
     retry: z.boolean().optional().describe('Retry only the same target whose earlier delivery was refused'),
   },
   bind: { method: 'POST', path: '/router/route' },

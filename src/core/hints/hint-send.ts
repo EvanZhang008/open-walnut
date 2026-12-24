@@ -371,6 +371,18 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
   }
 }
 
+/** What the threads hint says of this message: its filing, and the button he pressed, on a card or on the task's own question (org/thread-pressed.ts). Never throws. */
+async function threadHintWithPress(thread: ThreadCapture | null, task: Task | undefined, message: string, opts: HintSendOptions): Promise<ThreadHintState | undefined> {
+  try {
+    const [{ hintWithPress, pressedOnAsk }, { userWordsOf }] = await Promise.all([import('../org/thread-pressed.js'), import('../org/thread-row-words.js')]);
+    const said = task?.user_status?.askForm ? userWordsOf(message, { inChat: opts.inChat ?? opts.sentBy === 'person' }) : null;
+    return hintWithPress(thread, said?.via === 'chat' ? pressedOnAsk(task!.user_status, said.text) : undefined);
+  } catch (err) {
+    log.session.warn('message hints: a pressed button was not read', { error: err instanceof Error ? err.message : String(err) });
+    return thread && !thread.silent ? thread.hint : undefined;
+  }
+}
+
 /** The user's message to a task that is no Org node, filed as an ask it owes an answer (sessions/user-asks.ts). Never throws. */
 async function captureUserAsk(record: HintRecord | null | undefined, task: Task | undefined, message: string, opts: HintSendOptions): Promise<UserAskCapture | null> {
   if (!record?.taskId) return null;
@@ -682,6 +694,7 @@ async function hintedSendInScope(
     // The reading of its last answer was cut (voice mode): whatever message comes next says so, asked
     // for or not (the phone's send through the companion asks for nothing).
     const voiceCut = voiceCutOf(sessionId, record, now());
+    const threadHint = usersWords ? await threadHintWithPress(thread, task, words, opts) : undefined;
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
       hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
@@ -689,8 +702,8 @@ async function hintedSendInScope(
       ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
       ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
-      // A filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
-      ...(thread && !thread.silent ? { thread: thread.hint } : {}),
+      // Absent too for a filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
+      ...(threadHint ? { thread: threadHint } : {}),
       ...(voiceCut ? { voiceCut } : {}),
     });
     const carriesHints = plan.before.length + plan.after.length + (upstream ? upstream.before.length + upstream.after.length : 0) > 0;

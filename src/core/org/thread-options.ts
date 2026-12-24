@@ -21,7 +21,7 @@ export function threadOptionsOf(raw: unknown): AskOption[] {
 
 /** The refusal's words: what to pass. */
 export const NEEDS_OPTIONS_MESSAGE = 'Not handed to the user: a card that waits on him needs options, 1 to 5 buttons [{ "label": "...", "detail": "...", '
-  + '"recommended": true }, ...]. One button is enough when all he does is say it is done ("I signed in"). Only a fact he has to type (user_kind user_info) goes without.';
+  + '"recommended": true }, ...]. One button is enough when all he does is say it is done ("Signed in"). Only a fact he has to type (user_kind user_info) goes without.';
 
 /** Whether an ask of `kind` handed to him with `options` lacks its buttons. */
 export const lacksOptions = (options: unknown, kind: unknown): boolean => kind !== 'user_info' && !(Array.isArray(options) && options.length);
