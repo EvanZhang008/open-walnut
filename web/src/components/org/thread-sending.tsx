@@ -8,7 +8,8 @@
  * or when the line goes (the slot keeps its room, hidden, while the card stays).
  *
  * The line ends (finding 2): at the card's first update after the send was taken (the stored copy is in,
- * or the words changed on the server), when the thread already holds his words at the moment it is taken,
+ * or the words changed on the server; on a card that holds its place only once the card as drawn holds
+ * his words, so they are never nowhere), when the thread already holds his words at the moment it is taken,
  * when the card's stay ends, and at a failure (the field has his words back, never lost, never twice). A
  * send that answers a decision draws none: the decision box draws its own answered line.
  * Guard: tests/e2e/browser/thread-card-round2.spec.ts (6), tests/web/thread-sending.test.ts.
@@ -28,6 +29,10 @@ export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messa
 
 interface Sending { text: string; before: ReadonlySet<string>; taken: string | null }
 
+/** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them. Pure. */
+export const holdsWords = (t: CardNews, s: Pick<Sending, 'text' | 'before'>): boolean =>
+  (t.messages ?? []).some((m) => !s.before.has(m.id) && flat(m.text) === flat(s.text));
+
 /** The send on its way from the card's field. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying). */
 export function useSending(t: CardNews, staying: boolean) {
   const on = useExperimental('threads_one_card');
@@ -35,8 +40,11 @@ export function useSending(t: CardNews, staying: boolean) {
   const news = newsOf(t);
   const now = useRef({ news, t });
   now.current = { news, t };
-  // The card's first update after the send was taken.
-  useEffect(() => { if (s && s.taken !== null && news !== s.taken) set(null); }, [news, s]);
+  // The card's first update after the send was taken. A card that holds its place draws itself as at his
+  // press (ack-stay-draw.ts), so an update there may bring no words of his: the line stays, their one place
+  // on the card, till the card as drawn holds them or its stay ends (2026-12-24: his follow-up on a card he
+  // had acknowledged was nowhere on it till his Clear all).
+  useEffect(() => { if (s && s.taken !== null && news !== s.taken && (!staying || holdsWords(t, s))) set(null); }, [news, s, staying]);
   // The card's stay ends.
   const was = useRef(staying);
   useEffect(() => { if (was.current && !staying) set(null); was.current = staying; }, [staying]);
@@ -50,8 +58,7 @@ export function useSending(t: CardNews, staying: boolean) {
     taken: () => set((x) => {
       if (!x) return x;
       // The thread holds his words already (the stored copy came before the answer): drawn there, no line.
-      const stored = (now.current.t.messages ?? []).some((m) => !x.before.has(m.id) && flat(m.text) === flat(x.text));
-      return stored ? null : { ...x, taken: now.current.news };
+      return holdsWords(now.current.t, x) ? null : { ...x, taken: now.current.news };
     }),
     failed: () => set(null),
   };

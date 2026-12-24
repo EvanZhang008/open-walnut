@@ -80,6 +80,34 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw(T0, false)
     expect(seen()).toEqual({ text: null, mark: null })
   })
+  // 2026-12-24: his follow-up on a card he had greyed with Acknowledge was nowhere on it till his Clear all.
+  // The greyed card is drawn as at his press, so its update brings no words of his: the line is their one place.
+  it('on a card that holds its place the line stays through an update that brings none of his words', async () => {
+    await draw(T0, true)
+    await act(async () => { api.begin(WORDS) })
+    await act(async () => { api.taken() })
+    await draw({ ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages] }, true)
+    expect(seen(), 'his words are still on the card').toEqual({ text: WORDS, mark: 'Sent' })
+    await draw({ ...T0, updatedAt: '2026-12-20T10:02:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a03', text: 'The heap is at 55 degrees.' }] }, true)
+    expect(seen(), 'still, through words that are not his').toEqual({ text: WORDS, mark: 'Sent' })
+  })
+  it('on a card that holds its place the line ends once the card as drawn holds his words: said once, never twice', async () => {
+    await draw(T0, true)
+    await act(async () => { api.begin(WORDS) })
+    await act(async () => { api.taken() })
+    await draw(stored, true)
+    expect(seen()).toEqual({ text: null, mark: null })
+  })
+  // The class: every way the line can end names where his words are then. A new way to end it joins this list.
+  it('every end of the line is one of the known ones: a failure, the stay\'s end, or his words drawn by the card', () => {
+    const src = fs.readFileSync('web/src/components/org/thread-sending.tsx', 'utf8')
+    const ends = src.match(/set\(null\)|\? null :/g) ?? []
+    expect(ends.length, 'a new end of the line: say where his words are drawn after it, then count it here').toBe(4)
+    expect(src).toMatch(/news !== s\.taken && \(!staying \|\| holdsWords\(t, s\)\)\) set\(null\)/)
+    expect(src).toMatch(/if \(was\.current && !staying\) set\(null\)/)
+    expect(src).toMatch(/holdsWords\(now\.current\.t, x\) \? null :/)
+    expect(src).toMatch(/failed: \(\) => set\(null\)/)
+  })
   it('a failure takes it away at once', async () => {
     await draw(T0)
     await act(async () => { api.begin(WORDS) })
