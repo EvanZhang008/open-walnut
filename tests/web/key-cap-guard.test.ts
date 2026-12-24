@@ -1,6 +1,6 @@
 /**
  * A key named in a line of words is the family's key cap: `<kbd className="wn-key">`
- * (overlay-family.css; standard.md, "Menus and overlays").
+ * (overlay-family.css; standard.md, "The button family", after the keyboard-only rule).
  *
  * 2026-12-24, the UI audit, measured in the page: the family's cap is 11 px, weight 500, the muted
  * grey, no fill, a 1 px hairline, a 4 px corner, 18 px tall. Beside it the composer's recall line
