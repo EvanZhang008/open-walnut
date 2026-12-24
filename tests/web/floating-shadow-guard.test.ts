@@ -6,7 +6,9 @@
  * 0.16 to 0 10px 30px at 0.16, beside the menus' and popovers' `--overlay-shadow`
  * (0 6px 20px at 0.1 with 0 1px 3px at 0.06). Written by hand they were the same black in the dark
  * theme, where a light shadow does not show; one of them had two rules of its own to repair that.
- * The token is stronger in the dark theme by itself.
+ * The token is stronger in the dark theme by itself. Two dialogs drawn without `.wn-dialog` (the
+ * phone's scratchpad sheet, the vault's unlock card) joined the same day: each wrote a deep
+ * shadow, three times the dialog's (tests/web/deep-shadow-guard.test.ts).
  *
  * The class: the rules named in FLOATING. Each declares `box-shadow: var(--overlay-shadow)` (a
  * 1 px ring of the edge colour may follow), and no rule for the same element, under a theme's
@@ -41,6 +43,8 @@ const FLOATING = [
   '[data-peek-expanded][popover]',
   '.rail-item-pill',
   '.stale-build-pill',
+  '.scratchpad-sheet',
+  '.pw-unlock-sheet .pw-gate-card',
 ]
 
 const clean = (v: string) => v.replace(/\s*!important$/, '').replace(/\s+/g, ' ').trim()

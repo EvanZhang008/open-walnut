@@ -65,6 +65,11 @@
   --sheet-shadow-left: -8px 0 24px rgba(0, 0, 0, 0.18);
   --sheet-shadow-right: 8px 0 24px rgba(0, 0, 0, 0.18);
   --sheet-shadow-up: 0 -8px 24px rgba(0, 0, 0, 0.18);
+  /* A sheet laid over the whole page (a pane gone full screen) casts the one deep shadow. A
+     dialog is no such sheet: it casts --overlay-shadow (2026-12-24, the UI audit: six rules
+     wrote five deep shadows, 40 to 80 px wide, 20% to 40% strong; three were full page sheets,
+     two were dialogs, one was never drawn). tests/web/deep-shadow-guard.test.ts. */
+  --sheet-shadow-full: 0 24px 80px rgba(0, 0, 0, 0.3);
   /* A tooltip is dark in both themes (one step lighter than the page in dark). */
   --tip-bg: #1d1d1f;
   --tip-fg: #fff;

@@ -426,7 +426,7 @@
   width: min(560px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 24px));
   display: flex; flex-direction: column; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 12px 12px;
   background: var(--card-bg); color: var(--fg);
-  border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--overlay-shadow);
 }
 .home-companion-scratchpad .global-notes-header { justify-content: flex-start; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 /* Its label is the pane title (.global-notes-label.pane-title: GlobalNotesSection, page-head.css). */
