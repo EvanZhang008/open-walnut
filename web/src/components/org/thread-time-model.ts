@@ -15,6 +15,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { conversationsOf, readByStatus } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withDecidedQuestions } from './request-decided';
+import { withUnreadInView } from './request-unread-in-view';
 import { oneAnswerOnce } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
 import { storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
@@ -77,7 +78,8 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
   const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once }), t, storedAlone(!!card.decision, facts.once));
-  const boxes = facts.once ? withDecidedQuestions(oneAnswerOnce(withMoreAnswers(each, t)), t) : each;
+  // What asks him goes by his acts on each reply, as on the card (request-unread-in-view.ts).
+  const boxes = facts.once ? withUnreadInView(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(each, t)), t), t, conversationsOf(t)) : each;
   const conv = facts.status ? conversationsOf(t) : null;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.

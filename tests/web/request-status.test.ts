@@ -50,6 +50,9 @@ const thread = (messages: Array<{ replies: Said[] }>, extra: object = {}) => {
   return { id: 'th-garden000001', title: 'Beds by the wall', state: 'working', tno: 1, createdAt: at(0), updatedAt: at(500), messages, ...(summary ? { reply: summary.text, replyAt: summary.at } : {}), ...extra }
 }
 
+/** The items of `raw` in the Time view by conversation. */
+const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true })
+
 /** What the page draws of `raw`: the thread's group and head, and each box and Request with its word and key. */
 function drawn(raw: ReturnType<typeof thread>) {
   const t = { ...raw, status5: status5Of(raw as never, NOW) } as never as Parameters<typeof requestHeads>[0]
@@ -97,8 +100,7 @@ describe('unread words under a Request', () => {
     // The List and the Tree place a card by this one badge.
     const badge = threadBadge(t as never, listedForHim([t as never], NOW).length > 0, NOW)
     expect([headOf(badge.group), badge.label]).toEqual(['needs', 'Needs you'])
-    const items = itemsOfThread(t as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true })
-    expect(items.filter((x) => x.b?.text === WARM).map((x) => [x.read, !!x.b?.ack])).toEqual([[false, true]])
+    expect(inTime(t).filter((x) => x.b?.text === WARM).map((x) => [x.read, !!x.b?.ack])).toEqual([[false, true]])
   })
 
   it('no box he is through with has a key, and none has one without saying Needs you', () => {
@@ -133,6 +135,21 @@ describe('right after he picks a choice', () => {
     // Before the server has answered the thread itself still asks; then it says WIP too.
     expect([heldHeadStatus('decide', 'decide', 'wip'), heldHeadStatus('decide', 'wip', 'wip')]).toEqual(['wip', 'wip'])
     expect(left([his('beans', 1, 1, [ask(), said('update', 10, WARM)])])).toBe('read')
+  })
+
+  it('news he has not read beside the decision stays his: at the press, once the server answered and after a reload, in view with its key, till he acts on it', () => {
+    const news = said('update', 10, WARM)
+    const before = thread([his('beans', 1, 1, [ask(), news])], asked)
+    // At the press: something on the card is still his, so the choice greys the decision alone (ack-stay.ts elseWaits asks this).
+    expect(leftOnPress(before as never, [{ id: DECISION_KEY }], NOW)).toEqual({ status: 'read', his: true })
+    for (const stored of [asked, { state: 'working' }]) {
+      const d = drawn(thread([his('beans', 1, 1, [ask(['choice', 12]), news])], stored))
+      expect([d.group, d.head]).toEqual(['Needs you', 'Needs you'])
+      expect(d.lines.filter((x) => x.text === WARM)).toMatchObject([{ word: 'Needs you', key: true, open: true }])
+      expect(d.boxes.filter((x) => x.b.text === WARM).map((x) => x.grey)).toEqual([false])
+    }
+    const read = { ...news, acted: { how: 'ack' as const, at: at(13) } }
+    expect(drawn(thread([his('beans', 1, 1, [ask(['choice', 12]), read])], { state: 'working' }))).toMatchObject({ group: 'WIP', head: 'WIP' })
   })
 })
 
@@ -175,9 +192,12 @@ describe('any thread', () => {
       if (d.head !== d.group) wrong.set(`${d.head} in ${d.group}`, t)
       // One he put aside keeps its Acknowledge and says Snoozed.
       for (const x of d.boxes) if (x.says !== 'wait' && (x.says === 'read') !== !!(x.b.ack || x.b.readBy)) wrong.set(`says ${x.says}, key ${!!x.b.ack}`, t)
+      // The Time view asks for nothing the card does not.
+      if (!d.unread.length && t.state !== 'needs') for (const x of inTime(t)) if (x.b?.ack && !d.boxes.some((y) => y.says === 'wait')) wrong.set('an item of the Time view with a key, and nothing unread', t)
       for (const m of t.messages) for (const r of m.replies) {
         if (!d.unread.includes(r.id)) continue
         const at = d.boxes.filter((x) => [x.b.text, ...(x.b.more ?? []).map((y) => y.text)].some((y) => y?.includes(r.text)))
+        if (!inTime(t).some((x) => !x.read && (x.b?.ack || x.b?.readBy) && [x.b.text, ...(x.b.more ?? []).map((y) => y.text)].some((y) => y?.includes(r.text)))) wrong.set(`an unread ${r.kind} no item of the Time view asks him to read`, t)
         if (!at.some((x) => x.says === 'read' && x.open && !x.grey)) wrong.set(`an unread ${r.kind} no box asks him to read: ${at.map((x) => `${x.says}${x.grey ? ' grey' : ''}`).join()}`, t)
       }
     }
