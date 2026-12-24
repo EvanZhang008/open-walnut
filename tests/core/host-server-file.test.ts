@@ -27,8 +27,9 @@ import {
 import { sha512sOf } from '../../src/core/host-server/host-file-download.js'
 import { packTar } from '../../src/lib/tar.js'
 import { WORK_OWNER, type CloneBuild } from '../../src/core/host-server/host-file-build.js'
-import type { HostFileTarget } from '../../src/core/host-server/host-target.js'
+import { HOST_FILE_TARGETS, type HostFileTarget } from '../../src/core/host-server/host-target.js'
 import type { BuildInfo } from '../../src/lib/build-info.js'
+import { log } from '../../src/logging/index.js'
 
 let dir = ''
 let cacheDir = ''
@@ -518,6 +519,9 @@ function release(base: string, version: string, files: Record<string, Buffer>, o
 const released = (over: Partial<BuildInfo> = {}, what = 'this compiled walnut file'): BuildOrigin =>
   ({ kind: 'release', info: info(over), id: `0.6.14-80dc024a8`, what })
 
+/** The target of a walnut file this machine runs, or null (a system Walnut has no file for). */
+const OWN = HOST_FILE_TARGETS.find((t) => t === `${process.platform}-${process.arch}`) ?? null
+
 describe('from the release of this server\'s version', () => {
   const linuxFile = Buffer.from('the linux-x64 walnut file\n'.repeat(5000))
 
@@ -611,6 +615,34 @@ describe('from the release of this server\'s version', () => {
     // It ran the downloaded file itself, unpacked.
     expect(lines).toEqual(['the linux'])
     expect((await answering('0.6.14 (80dc024a8, 2026-10-22)').file('linux-x64')).commit).toBe('80dc024a8')
+  })
+
+  // With the real check (versionHere), on this machine's own kind of file: a script stands in for it.
+  it.skipIf(!OWN)('a downloaded file that runs here is really asked its commit; one that cannot run is not called checked', async () => {
+    const base = path.join(dir, 'releases')
+    const says = (line: string) => Buffer.from(`#!/bin/sh\necho "${line}"\n`)
+    const src = () => source({ origin: async () => released(), releaseBase: `file://${base}`, versionHere: undefined })
+    const infoLog = vi.spyOn(log.session, 'info')
+    const warnLog = vi.spyOn(log.session, 'warn')
+    const said = (spy: typeof infoLog) => spy.mock.calls.filter(([m]) => /downloaded file/.test(String(m)))
+    try {
+      release(base, '0.6.14', { [OWN!]: says('0.6.14 (5bf3ccc9f, 2026-10-20)') })
+      await expect(src().file(OWN!)).rejects.toThrow(/was built from another commit than this Walnut/)
+      expect(fs.existsSync(path.join(cacheDir, 'files'))).toBe(false)
+      release(base, '0.6.14', { [OWN!]: says('0.6.14 (80dc024a8, 2026-10-22)') })
+      expect((await src().file(OWN!)).commit).toBe('80dc024a8')
+      expect(said(infoLog)).toHaveLength(1)
+      expect(said(warnLog)).toEqual([])
+      // Another system's file cannot run here: it is taken as before, and the log says it was not checked.
+      const other = OWN!.startsWith('linux') ? 'darwin-arm64' : 'linux-arm64'
+      release(base, '0.6.14', { [other]: linuxFile })
+      expect((await src().file(other)).commit).toBe('80dc024a8')
+      expect(said(infoLog)).toHaveLength(1)
+      expect(said(warnLog)).toEqual([['host file: the commit of the downloaded file was not checked', expect.objectContaining({ target: other, why: 'it is for another system' })]])
+    } finally {
+      infoLog.mockRestore()
+      warnLog.mockRestore()
+    }
   })
 
   it('a build from uncommitted changes with no checkout, or one that names no commit, is refused before anything is fetched', async () => {

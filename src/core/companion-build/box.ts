@@ -182,6 +182,9 @@ async function activateStatus(d: Dirs): Promise<BoxBuildStatus['activate']> {
   if (rec.state === 'smoking' && activation?.id !== rec.id) {
     return { id: rec.id, state: 'failed', message: 'the server restarted during the smoke boot', at: rec.at }
   }
+  // 'restarting' only while the launcher has it as the trial (startActivateLocked asks the same): once it
+  // is confirmed, given up or stepped back from, the record is over, and would hold the Mac's next send.
+  if (rec.state === 'restarting' && (await readLine(d.trial)) !== rec.id) return null
   return { id: rec.id, state: rec.state, ...(rec.message ? { message: rec.message } : {}), at: rec.at }
 }
 
@@ -318,8 +321,9 @@ async function startInstallLocked(d: Dirs, req: InstallRequest): Promise<StepRep
   const noBun = dependencyInstallProblem(req)
   if (noBun) return { ok: false, error: 'bad_request', message: noBun }
 
-  const [current, trial] = await Promise.all([readLine(d.current), readLine(d.trial)])
-  const keep = [current, trial, runningBuild().id].filter(validBuildId)
+  // `previous` too: it is what a step back goes to, also after a build that was refused.
+  const [current, trial, previous] = await Promise.all([readLine(d.current), readLine(d.trial), readLine(d.previous)])
+  const keep = [current, trial, previous, runningBuild().id].filter(validBuildId)
   let script: string
   try {
     script = installScript({

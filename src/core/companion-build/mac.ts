@@ -543,8 +543,9 @@ async function update(ctx: Ctx, status: BoxBuildStatus): Promise<void> {
   if (!retrying && install?.state === 'failed') { failed(ctx, install.message || 'the install failed', true, install.logTail); return }
   if (!retrying && activate?.state === 'failed') { failed(ctx, activate.message || 'the new build did not start', true); return }
 
-  // Resume from where the box stands.
-  if (status.running.id === mine || status.trial?.id === mine || (activate && activate.state !== 'failed')) { await waitForStart(ctx); return }
+  // Resume from where the box stands. A box that is starting this build names it as its trial: 'restarting'
+  // alone is the record of an earlier try (an older box still answers it after a step back).
+  if (status.running.id === mine || status.trial?.id === mine || activate?.state === 'smoking') { await waitForStart(ctx); return }
   if (install?.state === 'ready') { if (await activateStep(ctx) !== 'end') await waitForStart(ctx); return }
   if (install?.state === 'running') { if (await waitForInstall(ctx) === 'ready' && await activateStep(ctx) !== 'end') await waitForStart(ctx); return }
 

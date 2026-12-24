@@ -547,6 +547,17 @@ describe('tickCompanionBuild', () => {
     expect(gaveUp()[h.mine]).toBeDefined()
   })
 
+  it('a "restarting" left from before a step back does not hold it: the build is started again', async () => {
+    // Installed here once and left by a step back; an older box still answers the old record.
+    box.ready.add(h.mine)
+    box.install = { id: h.mine, state: 'ready' }
+    box.activate = { id: h.mine, state: 'restarting', at: Date.now() - 60_000 }
+    await tickCompanionBuild('probe')
+    expect(box.activates).toBe(1)
+    expect(box.puts).toEqual([])
+    expect(companionBuildView()).toMatchObject({ state: 'current', theirs: h.mine })
+  })
+
   it('is off when auto_update is false, and asks the box nothing', async () => {
     h.autoUpdate = false
     await tickCompanionBuild('probe')

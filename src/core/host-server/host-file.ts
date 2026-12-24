@@ -589,10 +589,16 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
         const got: Fetched = await get()
         if ('absent' in got) { missing.push(got.absent); continue }
         // A file of the same version from another commit is not this server's build. Seen here
-        // when the file runs on this machine; the host's install checks it either way.
+        // when the file runs on this machine; a host's install checks it either way, a companion's does not.
         const said = await askVersion(got.file, target).catch(() => null)
         if (said && !versionLineMatches(said.line, version, commit)) {
           throw new Error(`Walnut ${version} from ${got.from} was built from another commit than this Walnut (its file says "${said.line}", this is ${formatBuildVersion(o.info)}), and ${noCheckout}.`)
+        }
+        if (said) log.session.info('host file: the downloaded file names this commit', { target, from: got.from, commit })
+        else {
+          log.session.warn('host file: the commit of the downloaded file was not checked', {
+            target, from: got.from, commit, why: ownTargets().includes(target) ? 'it did not run on this computer' : 'it is for another system',
+          })
         }
         return got.gz ? await store(o.id, version, commit, target, got.gz, got.sha256) : await storeFile(o.id, o.info, target, got.file, work)
       }

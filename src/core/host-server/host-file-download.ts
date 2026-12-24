@@ -163,6 +163,8 @@ export async function fromGithubRelease(ctx: DownloadContext, base: string, vers
   await pipeline(fs.createReadStream(gzTmp), zlib.createGunzip(), hasher(fileHash, MAX_FILE_BYTES, 'the walnut file'), fs.createWriteStream(plain))
   const sha256 = fileHash.digest('hex')
   if (sums.file && sums.file !== sha256) throw new Error(`${asset} does not unpack to the file its SHA256SUMS names.`)
+  // Runnable, as npm's is below: the caller asks the file which commit it is.
+  await fs.promises.chmod(plain, 0o755)
   return { file: plain, sha256, gz: gzTmp, from: asset }
 }
 

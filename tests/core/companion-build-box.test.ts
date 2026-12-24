@@ -390,6 +390,9 @@ describe('install and activate on a real tree', () => {
     expect(has('companion/failed/g1')).toBe(false)
     expect((await boxBuildStatus()).activate).toMatchObject({ id: 'g1', state: 'restarting' })
     expect(await startActivate({ id: 'g1' })).toEqual({ ok: true, state: 'restarting' })
+    // A step back (or the launcher giving it up) takes the trial away and leaves the record: over, not restarting.
+    fs.rmSync(path.join(R, 'companion/trial'))
+    expect((await boxBuildStatus()).activate).toBeNull()
 
     // What the smoke server saw: an isolated home, none of the launcher's variables.
     const n = notes('g1')
@@ -470,6 +473,16 @@ describe('install and activate on a real tree', () => {
     write('companion/trial', 'k3\n')
     await install('k5')
     expect(fs.readdirSync(path.join(R, 'app')).sort()).toEqual(['k1', 'k3', 'k4', 'k5'])
+  })
+
+  it('the previous build stays installed however many builds come after it, so a step back has one', async () => {
+    await install('p1')
+    await install('p2')
+    write('companion/current', 'p2\n')
+    write('companion/previous', 'p1\n')
+    // Two builds that never become current (each refused in its test start).
+    for (const id of ['p3', 'p4']) await install(id)
+    expect(fs.readdirSync(path.join(R, 'app')).sort()).toEqual(['p1', 'p2', 'p3', 'p4'])
   })
 })
 
