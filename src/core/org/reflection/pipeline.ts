@@ -17,7 +17,7 @@ import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type 
 import { reflectionModelDown } from './model-health.js';
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
-import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
+import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, withoutDropped, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
 import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_ASKS_MAX, hisCalls, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
@@ -121,6 +121,9 @@ const cardWordsKey = (c: Candidate): string => crypto.createHash('sha256').updat
 /** Messages from other agents and Walnut since the moment that the judge's LATER holds, apart from the session's own turns. */
 const LATER_MAIL = 3;
 
+/** Rules dropped on purpose the judge is told, the newest. */
+const DROPPED_FOR_JUDGE = 20;
+
 /** What the judge reads for one candidate: its turns (a thread's own, or the session's), the ask and his recent messages. */
 export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void): Promise<JudgeInput> {
   // A session that cannot be read, or answers nothing at all, is not one with nothing to judge: he wrote in it.
@@ -157,7 +160,7 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
     saidSources: [...turns.filter((t) => t.role === 'user' && t.at <= c.to), ...c.messages, ...(c.evidence ?? [])].map((m) => ({ at: m.at, text: m.text })),
     ...(c.ask?.text ? { askText: c.ask.text } : {}),
     ...(c.evidence ? { evidenceText: c.evidence.map((m: SpokenMessage) => `[${m.at}] ${m.text}`).join('\n\n') } : {}),
-    rulesText: await deps.rulesText(node), guidance, replyLanguage: await deps.replyLanguage(),
+    rulesText: await deps.rulesText(node), guidance, dropped: ((await readReflectionState(node.id)).droppedOnPurpose ?? []).slice(-DROPPED_FOR_JUDGE), replyLanguage: await deps.replyLanguage(),
     // His complaints already filed, newest first: the judge names the one this is, or a new one.
     pains: (await readPains(node.id)).sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, PAIN_TITLES_FOR_JUDGE).map((e) => ({ id: e.id, title: e.title })),
   };
@@ -186,14 +189,17 @@ async function keepRule(node: Task, nodeName: string, c: Candidate, f: Finding, 
   if (f.guidance && !f.same_as) {
     const state = await readReflectionState(node.id, now);
     const addedToday = (await readGuidance(node.id)).filter((l) => l.date === date).length;
-    const added = await addGuidance(node.id, nodeName, { text: f.guidance, from: c.task.title.slice(0, 60), date }, { removed: state.removed, addedToday, nowMs: now });
-    if (added === 'added') await updateReflectionState(node.id, (s) => { s.written.push(normalizeForQuote(f.guidance)); }, now);
+    // Less what the lead dropped on purpose, but in a lesson of his own words.
+    const text = f.user_quote?.trim() ? f.guidance : withoutDropped(f.guidance, state.droppedOnPurpose ?? []);
+    const line = { text, from: c.task.title.slice(0, 60), date };
+    const added = text ? await addGuidance(node.id, nodeName, line, { removed: state.removed, addedToday, nowMs: now }) : 'removed';
+    if (added === 'added') await updateReflectionState(node.id, (s) => { s.written.push(normalizeForQuote(text)); }, now);
     // A full day or file merges the lesson into the closest line instead (guidance-merge.ts); the record says why when it cannot.
     const merged = added === 'day_full' || added === 'file_full'
-      ? await mergeGuidance(node, nodeName, { text: f.guidance, from: c.task.title.slice(0, 60), date }, deps, now).catch((err) => ({ kind: 'failed' as const, why: String(err) }))
+      ? await mergeGuidance(node, nodeName, line, deps, now).catch((err) => ({ kind: 'failed' as const, why: String(err) }))
       : null;
-    rule = added === 'added' ? { kind: 'guidance', text: f.guidance, line: await lineOf(f.guidance) }
-      : added === 'known' ? { kind: 'existing', text: f.guidance, line: await lineOf(f.guidance) }
+    rule = added === 'added' ? { kind: 'guidance', text, line: await lineOf(text) }
+      : added === 'known' ? { kind: 'existing', text, line: await lineOf(text) }
       : merged?.kind === 'merged' ? { kind: 'guidance', text: merged.text, line: merged.line, was: merged.was }
       : merged?.kind === 'same' ? { kind: 'existing', text: merged.text, line: merged.line }
       : { kind: 'none', text: `not added (${added}${merged?.kind === 'failed' ? `; not merged: ${merged.why}` : ''}): ${f.guidance}` };

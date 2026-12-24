@@ -30,7 +30,7 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
-import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
+import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, withoutDropped, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
@@ -381,6 +381,15 @@ export async function hisRecordedWords(nodeId: string, nowMs: number): Promise<s
   return [...out];
 }
 
+/** A waiting lesson less what the node dropped on purpose: one that quotes the user stays whole. Pure. */
+export const lessonLeft = (l: Pick<DroppedLesson, 'text' | 'own'>, dropped: ReflectionState['droppedOnPurpose']): string => (l.own ? l.text : withoutDropped(l.text, dropped ?? []));
+/** The keys a waiting lesson is settled under: its own words, and those left of it. Pure. */
+export const lessonKeys = (l: Pick<DroppedLesson, 'text' | 'own'>, dropped: ReflectionState['droppedOnPurpose']): string[] => [normalizeForQuote(l.text), normalizeForQuote(lessonLeft(l, dropped))];
+
+/**
+ * Every lesson the day records hold as not added, his own words first. One the node dropped on purpose is none any more
+ * (state.ts droppedOnPurpose), but for those that quote the user: his are his to withdraw.
+ */
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
   const at = new Map<string, DroppedLesson>();
@@ -420,10 +429,11 @@ export async function droppedLessons(nodeId: string, nowMs: number): Promise<Dro
     }
   }
   // The ones past the records read every pass, kept on the state until placed (backfillDropped carries them).
-  const carried = (await readReflectionState(nodeId, nowMs)).backfillCarried ?? [];
+  const { backfillCarried: carried = [], droppedOnPurpose = [] } = await readReflectionState(nodeId, nowMs);
   const known = new Set(out.map((l) => normalizeForQuote(l.text)));
   const old = carried.filter((l) => !known.has(normalizeForQuote(l.text)));
-  return [...old.filter((l) => l.own), ...out.filter((l) => l.own), ...old.filter((l) => !l.own), ...out.filter((l) => !l.own)];
+  const wanted = (l: DroppedLesson) => !l.own && lessonLeft(l, droppedOnPurpose) !== '';
+  return [...old.filter((l) => l.own), ...out.filter((l) => l.own), ...old.filter(wanted), ...out.filter(wanted)];
 }
 
 /**
@@ -496,7 +506,7 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
   const done = new Set(state.backfilled ?? []);
   const covered = new Set([...(state.covered ?? []), ...(state.stepHeld ?? [])]);
   const dropped = await droppedLessons(node.id, nowMs);
-  const open = (l: DroppedLesson) => !state.removed.includes(normalizeForQuote(l.text)) && !covered.has(normalizeForQuote(l.text));
+  const open = (l: DroppedLesson) => !state.removed.includes(normalizeForQuote(l.text)) && !lessonKeys(l, state.droppedOnPurpose).some((k) => covered.has(k));
   const todo = dropped.filter((l) => open(l) && !done.has(normalizeForQuote(l.text)));
   const date = localDate(nowMs);
   // Carried: every lesson still waiting, one given up for today included (a later day tries it again).
@@ -529,7 +539,7 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     // check cannot judge now waits for a later pass. Each lesson is asked about once (checkCached).
     const g = await checkCached(node.id, l.text, check, nowMs);
     if (verdictOf(g) === 'failed') continue;
-    let text = l.text;
+    let text = lessonLeft(l, state.droppedOnPurpose);
     if (g.steps.length) {
       // Rewritten once: kept on the state, so a lesson that waits for room is not rewritten every pass.
       const asked = !l.own ? null : state.askFirst?.[key]

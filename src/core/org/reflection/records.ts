@@ -130,6 +130,39 @@ export async function readTextKept(file: string): Promise<string | null> {
 export const waitingFileOf = (nodeId: string): string => path.join(nodeArtifactsDir(nodeId), 'guidance-more.md');
 export const WAITING_HEAD = '## New lessons, waiting for a place in guidance.md';
 export const ASIDE_HEAD = '## Taken out of guidance.md by a rewrite, kept word for word';
+/** Always under ASIDE_HEAD: an older build reads the waiting lessons up to that head. */
+export const DROPPED_HEAD = '## Dropped on purpose, never put back';
+/** How a node says a rule was dropped on purpose, at the end of its line (guidance-dropped.ts). */
+export const DROPPED_FORM = '(dropped on purpose: <why>)';
+const DROPPED_RE = /^\s*[-*]\s+(.+?)\s*[(\uff08]\s*dropped on purpose\s*[:\uff1a]?\s*(.*?)\s*[)\uff09]\s*[.\u3002]?$/i;
+const FROM_RE = /\s*\(from [^)]*\)\s*$/;
+
+/** The rules marked as dropped on purpose, anywhere in guidance-more.md. Pure. */
+export function parseDropped(text: string): Array<{ text: string; why: string }> {
+  return text.split('\n').flatMap((raw) => {
+    const m = DROPPED_RE.exec(raw.trimEnd().replace(FROM_RE, '').trimEnd());
+    return m ? [{ text: m[1]!.replace(FROM_RE, '').trim(), why: m[2]! }] : [];
+  });
+}
+const unmarked = (text: string): string => text.split('\n').filter((l) => !parseDropped(l).length).join('\n');
+
+/** The rules of a line, each with the mark that ends it (split where agent-memory-keep.ts splits a lost line's sentences). Pure. */
+export const rulesOf = (text: string): string[] => text.split(/(?<=[;\uff1b\u3002\uff01\uff1f])|(?<=[.!?]\s)/).filter((x) => ruleKey(x));
+export const ruleKey = (rule: string): string => normalizeForQuote(rule.replace(/[.,;:!?\s\u3002\uff0c\uff1b\uff01\uff1f]+$/, ''));
+
+/**
+ * `text` without what `dropped` took out: as it stands when that is nothing, '' when nothing else is left. A mark of
+ * several rules (`line`, as it was marked) takes them out of a line that holds them all, the one it was on, never one
+ * of them out of another line: only a rule marked alone goes from every line. Pure.
+ */
+export function withoutDropped(text: string, dropped: ReadonlyArray<{ text: string; line?: string }>): string {
+  if (!dropped.length) return text;
+  const rules = rulesOf(text);
+  const here = new Set(rules.map(ruleKey));
+  const gone = new Set(dropped.map((d) => rulesOf(d.line ?? d.text).map(ruleKey)).filter((ks) => ks.length && ks.every((k) => here.has(k))).flat());
+  if (!gone.size) return text;
+  return rules.filter((x) => !gone.has(ruleKey(x))).join('').trim().replace(/[;\uff1b]$/, (m) => (m === ';' ? '.' : '\u3002'));
+}
 
 /** The waiting lessons of the file's text, newest first; what a rewrite took out is no lesson for a session. Pure. */
 export const parseWaiting = (text: string): string[] => parseWaitingLines(text).map((l) => l.text);
@@ -138,13 +171,13 @@ export function parseWaitingLines(text: string): Array<{ text: string; date: str
   const from = text.indexOf(WAITING_HEAD);
   if (from < 0) return [];
   const to = text.indexOf(ASIDE_HEAD, from);
-  return parseGuidance(text.slice(from, to < 0 ? undefined : to)).map((l) => ({ text: l.text, date: l.date ?? '', own: false }));
+  return parseGuidance(unmarked(text.slice(from, to < 0 ? undefined : to))).map((l) => ({ text: l.text, date: l.date ?? '', own: false }));
 }
 
 /** What a rewrite took out, as the file's text lists it, oldest first. Pure. */
 export function parseAside(text: string): Array<{ at: string; text: string }> {
   const from = text.indexOf(ASIDE_HEAD);
-  return from < 0 ? [] : parseGuidance(text.slice(from)).map((l) => ({ at: l.date ?? '', text: l.text })).reverse();
+  return from < 0 ? [] : parseGuidance(unmarked(text.slice(from))).map((l) => ({ at: l.date ?? '', text: l.text })).reverse();
 }
 
 /** The waiting lessons for the hint a send shows, read from the kept text while the file is unchanged. */

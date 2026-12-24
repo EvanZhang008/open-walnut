@@ -78,6 +78,8 @@ export interface JudgeInput {
   rulesText: string;
   /** The team guidance already written, one line each, numbered from 1. */
   guidance: readonly string[];
+  /** Rules its lead dropped from the guidance on purpose, with the reason (guidance-dropped.ts). */
+  dropped?: ReadonlyArray<{ text: string; why: string }>;
   /** The user's reply-language setting, which the correction is written in. */
   replyLanguage: string | null;
   /** The pains already in the node's registry (pains.ts), newest first: a complaint is matched against them. */
@@ -147,6 +149,7 @@ export function judgePrompt(input: JudgeInput): string {
     `REPLY LANGUAGE: ${input.replyLanguage ?? 'the language the user writes in'}`,
     '', 'RULES:', input.rulesText || '(none)',
     '', 'GUIDANCE (already written for this team):', guidance,
+    ...(input.dropped?.length ? ['', 'DROPPED ON PURPOSE by the team\'s lead, with the reason (it weighed each rule and found it wrong, so teaching it again, in other words too, would undo its decision: write no guidance that says one of these):', ...input.dropped.map((d) => `- ${d.text}${d.why ? ` (why: ${d.why})` : ''}`)] : []),
     ...(input.pains?.length ? ['', 'PAINS (his complaints already in the registry, id then title):', ...input.pains.map((p) => `${p.id} ${p.title}`)] : []),
     ...(input.askText ? ['', 'THE ASK (what Needs you showed him, in the task\'s own words):', input.askText] : []),
     ...(input.evidenceText !== undefined

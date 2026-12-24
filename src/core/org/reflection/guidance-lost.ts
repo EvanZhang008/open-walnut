@@ -20,10 +20,11 @@ import { normalizeForQuote, type CallModel } from './judge.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { QUOTE_SPAN_RE } from './guidance-budget.js';
-import { appendDayNote, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, type GuidanceLine } from './records.js';
+import { appendDayNote, DROPPED_FORM, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, withoutDropped, type GuidanceLine } from './records.js';
 import { limitsLeft as readLimitsLeft, type LimitLeft } from './guidance-check.js';
 import { localDate, noteTeamWrote, readReflectionState, SET_ASIDE_MAX, updateReflectionState } from './state.js';
 import { readOrgRules } from '../org-rules-store.js';
+import { takeDropped } from './guidance-dropped.js';
 import type { TidyDeps } from './guidance-tidy.js';
 
 /**
@@ -177,7 +178,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
       `Your rewrite of the team guidance stands. Since ${since} it lost ${left.length === 1 ? 'this rule' : 'these rules'}, and not by the reflection (no line of it holds ${left.length === 1 ? 'it' : 'them'} now); ${left.length === 1 ? 'it is' : 'all are'} kept word for word in ${more}:`,
       ...left.slice(0, LEFT_NAMED_MAX).map((x) => `- ${x}`),
       ...(left.length > LEFT_NAMED_MAX ? [`- ... and ${left.length - LEFT_NAMED_MAX} more there`] : []),
-      `If you (or a subagent shortening the file) left out one that still holds, say it again in ${file}, shorter or in another line. One dropped on purpose needs nothing.`,
+      `If you (or a subagent shortening the file) left out one that still holds, say it again in ${file}, shorter or in another line. One you dropped on purpose: end its line in ${more} with ${DROPPED_FORM}, and it never comes back (not one of the user's own: those are his to withdraw).`,
     ] : []),
     ...(named.length ? [
       `${left.length ? 'It also lost' : `Since ${since}, your team guidance lost`} ${named.length === 1 ? 'a line' : 'lines'} the step check had named to you: ${named.map((x) => `"${x}"`).join('; ')}. ${named.length === 1 ? 'It stays' : 'They stay'} out as written; if its rule is still wanted, write it again within the user's own rules.`,
@@ -196,6 +197,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
  * once told, or when nothing left; a note that could not go is tried again on the next pass. True when told.
  */
 export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' | 'confirmSend' | 'currentSession' | 'callModel' | 'checkStep' | 'userRules'>, nowMs: number, nodeName = node.title): Promise<boolean> {
+  await takeDropped(node, nodeName, nowMs);
   const state = await readReflectionState(node.id, nowMs);
   const seen = state.guidanceSeen;
   const read = await readGuidanceStrict(node.id);
@@ -227,7 +229,17 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const userGone = new Set(state.userRemoved ?? []);
   const backHere = texts.map((t) => normalizeForQuote(t)).filter((k) => userGone.has(k));
   if (backHere.length) await updateReflectionState(node.id, (s) => { s.userRemoved = (s.userRemoved ?? []).filter((k) => !backHere.includes(k)); }, nowMs);
-  const before = seen.lines.filter((t) => !aligned.has(normalizeForQuote(t)) && !userGone.has(normalizeForQuote(t)));
+  // A rule the node dropped on purpose, with its reason, is no loss; a line of the user's own is his to withdraw.
+  const onPurpose = state.droppedOnPurpose ?? [];
+  const ownKeys = new Set((seen.his ?? []).map((x) => x.key));
+  const before = seen.lines.filter((t) => !aligned.has(normalizeForQuote(t)) && !userGone.has(normalizeForQuote(t)))
+    .flatMap((t) => {
+      const k = normalizeForQuote(t);
+      if (kept.has(k) || his(t) || ownKeys.has(k)) return [t];
+      const rest = withoutDropped(t, onPurpose);
+      // One the step check named is known by its words: what is dropped of it goes where it is set aside.
+      return !rest ? [] : [toldHeld.has(k) ? t : rest];
+    });
   let file = normalizeForQuote(keptTexts.join('\n'));
   // Gone: a quote of it no longer in the file (a line shortened around its quote keeps it: review of the 12-12 diff).
   const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
@@ -369,14 +381,15 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // A line the step check holds is kept there too, whole: it stays out of the list as written, and a rule it holds
   // beside the step is not gone (2026-12-23, a real run: "never write a key into a document" was in neither file).
   const heldGone = before.filter((t) => isHeld(t) && !kept.has(normalizeForQuote(t)));
-  const aside = [...new Set([...lost, ...hisGone, ...heldGone])];
+  const ofHis = (t: string) => his(t) || hisLine.has(normalizeForQuote(t)) || hisGone.includes(t);
+  const aside = [...new Set([...lost, ...hisGone, ...heldGone])].flatMap((t) => { const text = ofHis(t) ? t : withoutDropped(t, onPurpose); return text ? [{ text, ...(ofHis(t) ? { his: true } : {}) }] : []; });
   if (aside.length) {
     const at = new Date(nowMs).toISOString();
     const fresh = await updateReflectionState(node.id, (s) => {
       const had = new Set((s.setAside ?? []).map((x) => normalizeForQuote(x.text)));
-      const add = aside.filter((t) => !had.has(normalizeForQuote(t)));
-      s.setAside = [...(s.setAside ?? []), ...add.map((text) => ({ at, text }))].slice(-SET_ASIDE_MAX);
-      return add;
+      const add = aside.filter((t) => !had.has(normalizeForQuote(t.text)));
+      s.setAside = [...(s.setAside ?? []), ...add.map((x) => ({ at, ...x }))].slice(-SET_ASIDE_MAX);
+      return add.map((x) => x.text);
     }, nowMs);
     if (fresh.length) await appendDayNote(node.id, nodeName, localDate(nowMs), `Kept beside the guidance: ${fresh.length} line${fresh.length === 1 ? '' : 's'} or sentence${fresh.length === 1 ? '' : 's'} a rewrite outside the reflection took out ${fresh.length === 1 ? 'stands' : 'stand'} word for word in guidance-more.md; the rewrite was left as it is: ${fresh.map((t) => `"${t.slice(0, 120)}"`).join('; ')}.`, nowMs).catch(() => {});
   }

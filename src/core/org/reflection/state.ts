@@ -160,7 +160,9 @@ export interface ReflectionState {
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
   limitsToTell?: string[];
   /** Lines and sentences a rewrite by the node took out of its guidance, word for word (guidance-waiting.ts), until a line says them again. */
-  setAside?: Array<{ at: string; text: string }>;
+  setAside?: Array<{ at: string; text: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean }>;
+  /** Rules the node dropped on purpose, with its reason (guidance-dropped.ts): never put back, named or taught again. */
+  droppedOnPurpose?: Array<{ at: string; /** The rules still dropped. */ text: string; why: string; /** The line as marked, once guidance.md says one of its rules again. */ line?: string }>;
   /** Guidance lines (normalized) the user himself deleted in Walnut's editor (guidance-user-edit.ts): never put back. */
   userRemoved?: string[];
 }
@@ -352,6 +354,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Array.isArray(r.limitsToTell) ? { limitsToTell: r.limitsToTell.filter((x): x is string => typeof x === 'string').slice(-50) } : {}),
     ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.setAside) ? { setAside: r.setAside.filter((x: unknown): x is { at: string; text: string } => !!x && typeof (x as { at?: unknown }).at === 'string' && typeof (x as { text?: unknown }).text === 'string').slice(-SET_ASIDE_MAX) } : {}),
+    ...(Array.isArray(r.droppedOnPurpose) ? { droppedOnPurpose: r.droppedOnPurpose.filter((x: unknown): x is { at: string; text: string; why: string; line?: string } => !!x && ['at', 'text', 'why'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string')) } : {}),
     ...(Array.isArray(r.userRemoved) ? { userRemoved: r.userRemoved.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(r.judgedFindings && typeof r.judgedFindings === 'object' ? { judgedFindings: Object.fromEntries(Object.entries(r.judgedFindings).filter(([, v]) => !!v && typeof v === 'object' && typeof (v as JudgedFinding).finding?.guidance === 'string' && typeof (v as JudgedFinding).task?.id === 'string')) as Record<string, JudgedFinding> } : {}),
     day: r.day?.date === today && Number.isFinite(r.day.calls) ? r.day : { date: today, calls: 0 },
