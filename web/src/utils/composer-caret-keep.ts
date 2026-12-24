@@ -23,6 +23,11 @@
  * landed on that key and was lost. Such a send hands the focus over by parkAfterSend, which says how
  * its field opens again: the next printable key goes back into it.
  *
+ * 2026-12-24, 5 keys on the body "after a click": a mouse press on a box's own Send, or on the empty
+ * part of its frame (the row of keys under the words), took the caret out of the words, and what he typed
+ * on was lost. Such a press leaves the caret where it is (keepsCaret), so a send by the mouse goes on as
+ * one by Enter does.
+ *
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves
  * the caret where the person put it.
@@ -70,6 +75,23 @@ function backToSentField(k: KeyboardEvent, doc: Document, now: number): boolean 
 function caretOnNothing(doc: Document): boolean {
   const a = doc.activeElement;
   return !a || a === doc.body || a === doc.documentElement;
+}
+
+/** Every input box's frame, and its Send (styles/input-box.css). */
+const FRAME = '.wn-input', SEND = '.wn-input-send';
+/** What a press inside a frame is for, when it is not the frame's empty part. */
+const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
+/** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
+const hasWords = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && !!n.textContent?.trim());
+
+/** A mouse press on `target` leaves the caret in the box he types in: that box's own Send, or the empty part of its frame. */
+export function keepsCaret(target: Element | null, active: Element | null): boolean {
+  if (!isTypingPlace(active)) return false;
+  const frame = target?.closest?.(FRAME);
+  if (!frame?.contains(active)) return false;
+  const control = target!.closest(CONTROL);
+  if (control && control !== frame && frame.contains(control)) return control.matches(SEND);
+  return !hasWords(target!);
 }
 
 /** A box still on the page that can take text: enabled, writable, drawn, not inert. */
@@ -127,9 +149,17 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   // box, the page), Tab or Escape. A remount after it gives nothing back either. 2026-11-12: the
   // extension's Save as task re-keyed its composer after the click on Save, and the new box took
   // the caret, so it never docked.
+  // A finger's press is left as it is: on a phone it puts the keyboard away.
+  let mouse = true;
   const onPress = (e: Event) => {
+    if (e.type === 'pointerdown') mouse = (e as PointerEvent).pointerType === 'mouse';
     parked = null;
     const t = typed;
+    // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
+    if (mouse && keepsCaret(e.target as Element | null, doc.activeElement)) {
+      if (e.type === 'mousedown' && (e as MouseEvent).button === 0) e.preventDefault();
+      return;
+    }
     if (t && !t.box.contains(e.target as Node | null)) typed = null;
   };
   const onKey = (e: Event) => {

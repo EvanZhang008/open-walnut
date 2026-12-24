@@ -218,6 +218,35 @@ for (const way of CARET_TAKERS) {
   })
 }
 
+// 2026-12-24, the typing record: 5 keys on the body after a click.
+for (const [where, press, left] of [
+  ['its Send', (page: Page) => page.locator(`${REAL_PANEL} .wn-input-send`).first().click(), ''],
+  // The second click of a double click lands on a Send with nothing left to send.
+  ['its Send twice', (page: Page) => page.locator(`${REAL_PANEL} .wn-input-send`).first().dblclick(), ''],
+  ['the empty part of the row under the words', async (page: Page) => {
+    const b = (await page.locator(`${REAL_PANEL} .chat-input-controls-spacer`).first().boundingBox())!
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+  }, 'hello '],
+] as const) {
+  test(`keys typed on after a click on ${where} go into the composer`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await seedColumns(page, ['pw-normal-session'])
+    await loadHome(page)
+    const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+    await expect(box).toBeVisible({ timeout: 30_000 })
+    await box.click()
+    await box.fill('')
+    await page.keyboard.type('hello ', { delay: 0 })
+    await press(page)
+    await expect(box).toHaveValue(left)
+    await page.keyboard.type('abc', { delay: 0 })
+    await expect(box).toHaveValue(`${left}abc`)
+    await expect(box).toBeFocused()
+    expect((await integrity(page)).offBoxAt).toEqual([])
+    await box.fill('')
+  })
+}
+
 test('a person who clicks away after typing keeps the caret where they put it', async ({ page }) => {
   test.setTimeout(120_000)
   await seedColumns(page, ['pw-normal-session'])
@@ -239,7 +268,7 @@ test('a person who clicks away after typing keeps the caret where they put it', 
   await page.keyboard.type('x', { delay: 0 })
   await expect(box).toHaveValue('hello ')
   const after = await integrity(page)
-  expect(after.offBoxAt.some((at) => at.includes('(after a click)'))).toBe(true)
+  expect(after.offBoxAt.some((at) => at.includes('(after a click on div)'))).toBe(true)
 })
 
 test('the typing record names a composer that lost the caret and cannot take it back', async ({ page }) => {
@@ -266,7 +295,7 @@ test('the typing record tells a box taken away with the focus put elsewhere by c
   expect((await integrity(page)).offBoxAt.at(-1)).toMatch(/^button\[pw-fold\] \(box replaced, focus by .+\)$/)
   await page.getByTestId('pw-fold').click()
   await page.keyboard.type('d', { delay: 0 })
-  expect((await integrity(page)).offBoxAt.at(-1)).toBe('button[pw-fold] (box replaced, after a click)')
+  expect((await integrity(page)).offBoxAt.at(-1)).toBe('button[pw-fold] (box replaced, after a click on button[pw-fold])')
 })
 
 test('the typing record names a handler that eats keys and code that cuts typed text', async ({ page }) => {

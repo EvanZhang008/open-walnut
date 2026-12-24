@@ -213,6 +213,8 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   const preventers = new WeakMap<Event, string>();
   /** The person's last press: a key after it outside the box is their choice, not a loss. */
   let lastPressAt = -Infinity;
+  /** What that press was on: a press that should have left the caret alone is a fault to find. */
+  let pressedOn = '';
   /** The last time a text box lost the caret to nothing, and the code that did it. */
   let lastBlur: { at: number; by: string } | null = null;
   /** The last time the focus went to a control that takes no text soon after typing, and the code that put it there. */
@@ -222,14 +224,14 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     const b = lastBox as HTMLTextAreaElement | null;
     if (!b) return '';
     if (!b.isConnected) {
-      if (lastPressAt >= lastTypedAt) return ' (box replaced, after a click)';
+      if (lastPressAt >= lastTypedAt) return ` (box replaced, after a click on ${pressedOn})`;
       return focusBy && focusBy.at >= lastTypedAt && focusBy.by ? ` (box replaced, focus by ${focusBy.by})` : ' (box replaced)';
     }
     if (b.disabled) return ' (box disabled)';
     if (b.readOnly) return ' (box read-only)';
     if (b.closest?.('[inert]')) return ' (box inert)';
     if (b.getClientRects && b.getClientRects().length === 0) return ' (box hidden)';
-    if (lastPressAt >= lastTypedAt) return ' (after a click)';
+    if (lastPressAt >= lastTypedAt) return ` (after a click on ${pressedOn})`;
     if (lastBlur && lastBlur.at >= lastTypedAt) return ` (blurred by ${lastBlur.by || 'the engine'})`;
     return ' (box kept)';
   };
@@ -345,7 +347,12 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   // A test browser reads the running window (tests/e2e/browser/composer-fast-typing.spec.ts).
   const probe = win as Window & { __walnutTypingIntegrity?: () => IntegrityWindow };
   if ((win.navigator as Navigator | undefined)?.webdriver) probe.__walnutTypingIntegrity = () => { tick(deps.now()); return sumWindows(flushed, w); };
-  const onPress = () => { lastPressAt = deps.now(); };
+  const onPress = (e: Event) => {
+    lastPressAt = deps.now();
+    const at = isElement(e.target) ? e.target : null;
+    const on = at?.closest?.('button, a, [role="button"], [data-testid]') ?? at;
+    pressedOn = `${describe(on)}${testIdOf(on)}`;
+  };
   const onFocusOut = (e: Event) => {
     const f = e as FocusEvent;
     if (f.target !== lastBox || f.relatedTarget) return;
