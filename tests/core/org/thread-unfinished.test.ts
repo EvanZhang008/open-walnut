@@ -57,6 +57,13 @@ describe('which threads are judged', () => {
     expect(read).toContain('The person wrote, in the thread that was merged')
   })
 
+  it('one closed for him by an act of his elsewhere is judged: only a close of his own, or on his word, is left out', () => {
+    const closed = (id: string, over: object) => thread(id, 'Mend the gate', { closed: { how: 'acked', at: iso(30), by: 'human', ...over } } as Partial<OrgThread>)
+    const r = unfinishedCases(NODE, [closed('th-d00001', { reacted: true }), closed('th-d00002', {}), closed('th-d00003', { by: `task:${NODE}`, onHisWord: true })])
+    expect(r.cases.map(({ c }) => [c.id, c.how])).toEqual([['th-d00001', 'closed_by_walnut']])
+    expect(r.closedByHim).toBe(2)
+  })
+
   it('reads what the agent asked in a reply, a thread merged twice, and never the copy a move left behind', () => {
     const [hedge] = threads()
     // Merged on again: its messages carry the later thread's id now.

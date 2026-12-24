@@ -22,6 +22,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
+import { closedBy } from './thread-closed-by.js';
 import { sortedThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
 
 const READS_AT_ONCE = 6;
@@ -109,9 +110,10 @@ export function unfinishedCases(node: string, threads: readonly OrgThread[]): { 
       });
     }
     if (!t.closed || t.mergedInto) continue;
-    if (t.closed.by === 'human' || t.closed.onHisWord) { closedByHim++; continue; }
+    // Only a close of his own: one written for him by an act of his elsewhere (`reacted`) may leave something undone.
+    if (closedBy(t) === 'him') { closedByHim++; continue; }
     cases.push({
-      c: { node, id: t.id, title: t.title, how: t.closed.by === 'agent' || t.closed.settled ? 'closed_by_walnut' : 'closed_by_agent', at: t.closed.at }, t,
+      c: { node, id: t.id, title: t.title, how: t.closed.by === 'agent' || t.closed.settled || t.closed.reacted ? 'closed_by_walnut' : 'closed_by_agent', at: t.closed.at }, t,
       parts: [
         ['Title', t.title], ...inOrder([...opened(t), ...t.messages.flatMap((m) => saidOn(m))]),
         ['What it asked the person last', cut(t.ask ?? undefined, 500)], ['The newest words on its card', cut([t.latest, t.reply].filter(Boolean).join('\n'), 2500)],
