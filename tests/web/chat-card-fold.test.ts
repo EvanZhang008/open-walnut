@@ -84,8 +84,8 @@ describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
     // The state head (its word and dot) is drawn only where the card asks.
     for (const line of src.split('\n').filter((l) => l.includes('<ThreadState'))) expect(line, line.trim()).toMatch(/asks\.head &&/)
     // The box's Acknowledge is read once, through asks; the line's Acknowledge (its seen mark) too.
-    expect(src).toMatch(/const boxAck = asks\.ack \? ack : null;/)
-    expect(src).toMatch(/ack=\{markAck && asks\.ack \?/)
+    expect(src).toMatch(/const boxAck = asks\.ack && !bare \? ack : null;/)
+    expect(src).toMatch(/const markKey = markAck && asks\.ack \?/)
     expect(src).not.toMatch(/\{\(ack \|\|/)
   })
 

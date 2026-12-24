@@ -16,7 +16,8 @@ import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
-import { StayInRow, useKeysBelow } from './keys-below';
+import { useKeysBelow } from './keys-below';
+import { StayInRow } from './message-keys';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and

@@ -19,7 +19,7 @@
  */
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { StayInRow } from './keys-below';
+import { StayInRow } from './message-keys';
 import { useChoiceHeld } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';

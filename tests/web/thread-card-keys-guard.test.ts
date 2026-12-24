@@ -78,10 +78,10 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).
         // On a card greyed in its foot (chat-thread-card-grey.ts) it stays only as the hidden room the label stands over.
         // A card folded under its thread's newer card (chat-card-fold.ts cardAsksOf) asks nothing: `boxAck` is the box's key only where the card asks.
-        if (file.endsWith('chat-thread-card.tsx') && /\{\(boxAck \|\| grey\?\.seat === 'foot'\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
+        if (file.endsWith('chat-thread-card.tsx') && /const boxKey = boxAck \|\| grey\?\.seat === 'foot' \? <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
         // A chat card's own seen mark (chat-thread-card-grey.ts SEEN_BY 'mark', cardAckOf): only on a white card whose
         // standing has no box of its own to read (a quiet line), and it reads no box at all (src/core/org/card-seen.ts).
-        if (file.endsWith('chat-thread-card.tsx') && /ack=\{markAck && asks\.ack \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return
+        if (file.endsWith('chat-thread-card.tsx') && /const markKey = markAck && asks\.ack \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return
         // A boxed card's own key (CardBoxFootAck): it sends its caller's patch, so every mount of it is gated (below).
         if (file.endsWith('thread-card-boxes.tsx') && /data-testid="org-thread-ack" onClick=\{onAck\}>Acknowledge<\/button>/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)

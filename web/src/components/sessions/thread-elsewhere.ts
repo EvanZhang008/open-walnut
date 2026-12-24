@@ -13,6 +13,7 @@ import { useStoreTask } from '@/contexts/TasksContext';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import type { RefAt } from './thread-refs-model';
 import { refsStamp, relookThreadRef, subscribeThreadRefs, threadRefOf, wantThreadRefs } from './thread-refs-store';
+import type { OrgThreadsState } from '@/components/org/org-threads-state';
 
 /** Where a card's thread is: `held` when another task holds it as its own (it never moved from here). */
 export type ThreadPlace = ReplyThread & { held?: true };
@@ -36,8 +37,8 @@ const NONE: readonly string[] = [];
 /** The thread itself in its task's list, never the record a move or a merge left. */
 const listed = (all: readonly OrgThread[], id: string) => all.find((t) => t.id === id && !t.owner && !t.movedTo && !t.mergedInto);
 
-/** The place of a card's thread now, and the thread as its own task lists it (none for one this chat reads itself). */
-export function useThreadElsewhere(chat: string | undefined, at: ReplyThread): { at: ThreadPlace; there: OrgThread | undefined; all: OrgThread[] | null; backing: string | undefined } {
+/** The place of a card's thread now, the thread as its own task lists it (none for one this chat reads itself), that list with its writes, and whether that task is below this chat's (a choice then goes as its leader's: ChatThreadRef.tsx). */
+export function useThreadElsewhere(chat: string | undefined, at: ReplyThread): { at: ThreadPlace; there: OrgThread | undefined; all: OrgThread[] | null; backing: string | undefined; state: OrgThreadsState; below: boolean } {
   const told = useOrgThreads(at.node, !!at.node).threads;
   // The task it moved to was read and does not list it: it moved on from there.
   const asks = !!at.away || (!!at.node && !!told && !listed(told, at.id));
@@ -46,11 +47,12 @@ export function useThreadElsewhere(chat: string | undefined, at: ReplyThread): {
   useEffect(() => (chat && ids.length ? wantThreadRefs(chat, ids) : undefined), [chat, ids]);
   const ref = chat && asks ? threadRefOf(chat, at.id) : undefined;
   const place = useMemo(() => placeOf(at, chat, ref), [at, chat, ref]);
-  const { threads: all } = useOrgThreads(place.node, !!place.node);
+  const state = useOrgThreads(place.node, !!place.node);
+  const all = state.threads;
   const there = place.node && all ? listed(all, place.id) : undefined;
   const backing = backingNode(useStoreTask(place.node) ?? undefined);
   // Its task's list has no such thread: it moved or merged since the lookup.
   const lost = !!ref?.task_id && !!place.node && !!all && !there;
   useEffect(() => { if (lost && chat) relookThreadRef(chat, at.id); }, [lost, chat, at.id]);
-  return { at: place, there, all: place.node ? all : null, backing };
+  return { at: place, there, all: place.node ? all : null, backing, state, below: !!ref?.below };
 }

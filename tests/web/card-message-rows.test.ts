@@ -269,7 +269,7 @@ describe('one row per message: its own status on every box, no empty box, an Ack
   it('the chat card: its one answer keeps its Acknowledge whatever it repeats, and its status is the one rule\'s', () => {
     const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
     expect(src).toMatch(/const boxAck = asks\.ack \? ack : null;/)
-    expect(src).toMatch(/ack=\{markAck && asks\.ack \?/)
+    expect(src).toMatch(/const markKey = markAck && asks\.ack \?/)
     expect(src).toMatch(/boxStatusOf\(conv, answer \? \{ key: answer\.box, text: words, ack: answer\.ack \}/)
     expect(src).toMatch(/<ConversationWord \{\.\.\.said\}/)
   })

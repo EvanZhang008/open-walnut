@@ -58,7 +58,7 @@ const SHOTS = process.env.CHAT_CARD_FOOT_SHOTS ?? 'test-results/chat-card-foot-s
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c', vine: 'th-00000000cf0d', quince: 'th-00000000cff1', moss: 'th-00000000cff2' }
+const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c', vine: 'th-00000000cf0d', quince: 'th-00000000cff1', pear: 'th-00000000cff3', moss: 'th-00000000cff2' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 
 const now = Date.now()
@@ -89,7 +89,9 @@ const FIG = 'CF_FIG The fig is wrapped in fleece for the frost.'
 const QUINCE_TITLE = 'Quince grafts'
 const QUINCE = 'CF_QUINCE The quince is pruned; two grafts took.'
 const MOSS = 'CF_MOSS The moss on the path is brushed off.'
-const AWAY_PARTS: Array<[string, string]> = [[T.bean, BEAN], [T.fig, FIG], [T.quince, QUINCE], [T.moss, MOSS]]
+// Another task's thread that waits on his decision.
+const PEAR = 'CF_PEAR The pear can go in either bed. Once you pick, I dig the hole there.'
+const AWAY_PARTS: Array<[string, string]> = [[T.bean, BEAN], [T.fig, FIG], [T.quince, QUINCE], [T.moss, MOSS], [T.pear, PEAR]]
 const AWAY_AT = new Date(Date.parse(NEWER_AT) + 20_000).toISOString()
 // The raised bed's thread is at work: its part (longer than bare holding words, so a full card) under a
 // working line, its words replaced by a newer summary since.
@@ -162,7 +164,10 @@ test.beforeAll(async ({ request }) => {
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   await send(request, 'patch', `/api/tasks/${made[0]}`, { threads_on: true })
-  writeLeadThreads(walnutHome, made[0], [{ ...base(T.quince, QUINCE_TITLE), messages: old('tm-00000000cff1') }])
+  writeLeadThreads(walnutHome, made[0], [
+    { ...base(T.quince, QUINCE_TITLE), messages: old('tm-00000000cff1'), reply: QUINCE, replyAt: new Date(Date.parse(AWAY_AT) + 1_300).toISOString() },
+    { ...base(T.pear, 'Pear tree'), messages: old('tm-00000000cff3'), state: 'needs', ask: 'Which bed for the pear?', options: [{ id: 'south', label: 'South bed' }, { id: 'east', label: 'East bed' }], needsAt: new Date(Date.parse(AWAY_AT) + 1_300).toISOString(), reply: PEAR, replyAt: new Date(Date.parse(AWAY_AT) + 1_300).toISOString(), user_kind: 'user_own', user_kind_why: 'It is his garden.' },
+  ])
   writeLeadThreads(walnutHome, lead.task, threads)
 })
 
@@ -278,7 +283,7 @@ async function footsFit(hist: Locator): Promise<string[]> {
 
 const HELD_TEST = 'a card of another task\'s own thread says its name and state, and its title opens it here; only an id no task holds is an earlier thread'
 test.beforeEach(async ({ page }, info) => {
-  await pinPageFlags(page, info.title === HELD_TEST ? [...FLAGS, 'thread_id_links', 'threads_ref_cards'] : FLAGS, ['top_thread'])
+  await pinPageFlags(page, info.title === HELD_TEST ? [...FLAGS, 'thread_id_links', 'threads_ref_cards', 'threads_one_card'] : FLAGS, ['top_thread'])
 })
 
 test('every card says where it stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {
@@ -365,7 +370,7 @@ test('a card of a thread merged into one this chat reads stands on that thread; 
   expect(errors).toEqual([])
 })
 
-test(HELD_TEST, async ({ page }) => {
+test(HELD_TEST, async ({ page, request }) => {
   const { hist, errors } = await openChat(page)
   const quince = cardOf(hist, T.quince), moss = cardOf(hist, T.moss)
   await expect(quince).toHaveAttribute('data-foot', 'held', { timeout: 30_000 })
@@ -373,8 +378,21 @@ test(HELD_TEST, async ({ page }) => {
   await expect(quince.getByTestId('org-thread-state')).toHaveText(/\S/)
   await expect(lineOf(quince)).toHaveText(`${HELD_WORDS} \u00b7 ${OPEN_WORDS}`)
   await expect(quince.getByTestId('chat-thread-card-words')).toContainText('CF_QUINCE')
-  // Its keys stay on its own card, which the title opens.
-  await expect(quince.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  // Its key is here too, on the line that says whose it is, and reads it where it is kept; the card stays where it stood.
+  const key = quince.getByTestId('chat-thread-card-ack')
+  await expect(lineOf(quince).locator('xpath=..').getByTestId('chat-thread-card-ack')).toHaveCount(1)
+  const stood = await quince.evaluate((c) => c.getBoundingClientRect().height)
+  await key.click()
+  await expect(quince.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
+  await expect(quince).toHaveAttribute('data-ack-stay-box', '')
+  // Its last answer read closes the thread there (threads-store.ts ackLastIsClose), as the key in its own task does.
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${made[0]}/threads/${T.quince}`)).json()) as { thread: { closed?: { how?: string; by?: string } } }).thread.closed ?? null, { timeout: 15_000 }).toMatchObject({ how: 'acked', by: 'human' })
+  expect(Math.abs(await quince.evaluate((c) => c.getBoundingClientRect().height) - stood)).toBeLessThanOrEqual(1)
+  // One that waits on his decision offers its choices here.
+  const pear = cardOf(hist, T.pear)
+  await expect(pear.getByTestId('org-thread-state')).toHaveText(/decide|Needs you/i)
+  await expect(pear.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
+  await expect(pear.getByTestId('chat-thread-card-ack')).toHaveCount(0)
   await expect(moss).toHaveAttribute('data-foot', 'gone')
   await expect(moss.getByTestId('chat-thread-card-title')).toHaveText(GONE_TITLE)
   await expect(moss.getByTestId('chat-thread-card-title')).toBeDisabled()

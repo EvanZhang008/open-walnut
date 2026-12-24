@@ -158,7 +158,7 @@ describe('every card kind hands its head the words it draws', () => {
   })
   it('the chat card: its words', () => {
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
-    expect(chat).toContain('<CardHeadName t={headOf} drawn={headDrawn} desc={headDesc} line={headLine} />')
+    expect(chat).toContain('<CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />')
     // Its words while drawn (none while its fold is shut, review r1 of 2026-12-19).
     expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });')
   })

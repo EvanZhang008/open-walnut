@@ -40,7 +40,6 @@ function enclosing(src: string, at: number): string {
   }
   return ''
 }
-const classOf = (src: string, testId: string) => new RegExp(`className="([^"]+)" data-testid="${testId}"`).exec(src)?.[1]
 
 /** Files that mount ThreadCardBoxes but are no card of their own: the part of a card they draw, and why it has no Acknowledge. */
 const CARD_PARTS: Record<string, string> = {
@@ -82,7 +81,8 @@ describe('a boxed card keeps its own Acknowledge as the box\'s, in the answer ro
   it('its key is the box\'s own Acknowledge: the same class, no style of its own', () => {
     const boxes = code(`${ORG}/thread-card-boxes.tsx`)
     const fn = boxes.slice(boxes.indexOf('export function CardBoxFootAck'), boxes.indexOf('export function', boxes.indexOf('export function CardBoxFootAck') + 1))
-    expect(classOf(fn, 'org-thread-ack')).toBe(classOf(boxes, 'org-thread-entry-ack'))
+    // The one definition of a message's keys (message-keys.ts), in both.
+    for (const [src, id] of [[fn, 'org-thread-ack'], [boxes, 'org-thread-entry-ack']] as const) expect(src, id).toContain(`className={MESSAGE_KEYS.ack} data-testid="${id}"`)
     expect(fn).toMatch(/<span className="org-thread-foot-ack">/)
     // Only its place in the row is set (thread-card-boxes.css), nothing of its look.
     const css = read('web/src/styles/thread-card-boxes.css')

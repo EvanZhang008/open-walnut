@@ -22,7 +22,7 @@ import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-mode
 import { STAY_LIVE } from '@/utils/stay-live';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, UNDO_WORD } from '@/components/org/stay-words';
-import { MESSAGE_KEYS } from '@/components/org/keys-below';
+import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { REPLY_WORDS } from './chat-card-reply-model';
 
 /** Every chat thread card, as the card marks its frame. */
@@ -99,7 +99,7 @@ export function FootLine({ look, status, state, threadId, onOpen, stay, ack, sea
       {(stay || ack || seat || failure || children) && (
         <span className="org-thread-box-end">
           {failure}
-          {/* Reply first, then its Acknowledge or the label in its place, as a Threads card's message has them (keys-below.ts MESSAGE_KEYS). */}
+          {/* Reply first, then its Acknowledge or the label in its place, as a Threads card's message has them (message-keys.ts MESSAGE_KEYS). */}
           {seat
             ? <span className="chat-thread-card-seat" data-testid="chat-thread-card-seat"><SeatRoom reply={!!children} /><span className="chat-thread-card-seat-keys">{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</span></span>
             : <>{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</>}

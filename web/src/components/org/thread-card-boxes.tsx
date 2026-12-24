@@ -87,7 +87,8 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
-import { MESSAGE_KEYS, useKeysBelow, useKeysFoot } from './keys-below';
+import { useKeysBelow, useKeysFoot } from './keys-below';
+import { MESSAGE_KEYS } from './message-keys';
 import { firstDrawn, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -272,7 +273,7 @@ export function CardBoxFootAck({ onAck, room = false }: { onAck: () => void; roo
       {/* While a reply is written into the card its press would read an answer not stored yet: its room (card-live-words.tsx). */}
       {room
         ? <LiveRoom ack>Acknowledge</LiveRoom>
-        : <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-ack" onClick={onAck}>Acknowledge</button>}
+        : <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-ack" onClick={onAck}>Acknowledge</button>}
     </span>
   );
 }

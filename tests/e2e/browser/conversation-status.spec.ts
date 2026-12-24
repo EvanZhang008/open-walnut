@@ -159,7 +159,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   expect(errors).toEqual([])
 })
 
-test('the chat card: its head the thread\'s status, its conversation its own', async ({ page }) => {
+test('the chat card: its head the thread\'s status, its own said again only where it differs', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -181,7 +181,8 @@ test('the chat card: its head the thread\'s status, its conversation its own', a
   await expect(card.getByTestId('org-thread-state')).toHaveText('Need you to read')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
-  await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
+  // The card is that one message, and its own status is the head's very word: said once.
+  await expect(card.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
   // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')

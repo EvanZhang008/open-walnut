@@ -87,6 +87,8 @@
 .chat-thread-card[data-ack-stay-box] .chat-thread-card-stay > .thread-ack-stay-label { position: static; transform: none; }
 /* The message's own status, first in the row of its keys as a Threads card's message says it. */
 .chat-thread-card-status { margin-right: auto; }
+/* Its room once he pressed (chat-thread-card.tsx saidWas). */
+.chat-thread-card-status[aria-hidden="true"] { visibility: hidden; }
 /* The seat of a quiet line's keys (chat-thread-card-foot.tsx SeatRoom): Reply and the Acknowledge, or the label once
    greyed, stand over a hidden copy of Reply and the widest label ("Acknowledged" with Undo, the stay's own
    metrics: thread-ack-stay.css), so the seat is that wide in both states and a press moves nothing. */
