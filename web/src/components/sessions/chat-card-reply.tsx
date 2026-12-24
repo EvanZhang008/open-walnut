@@ -115,7 +115,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={replying} opened={presses} onClose={onClose} onReopen={onReopen} onSending={onSending} onSettled={onSettled} />
     : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, standing: replyStanding(drawn, going), row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
+  return { key, sent, standing: standingWords(drawn, going), row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
@@ -159,7 +159,7 @@ function SentReplies({ t, replies, going }: { t: OrgThread; replies: readonly Se
  * the card as tall as it was (2026-12-24, QA: a line of its own made it 22 to 24 px taller): sending until the
  * server took them, then waiting, then answered. Null with none, and for one that never got there (SentReplies says it).
  */
-function replyStanding(replies: readonly SentReply[], going: PendingReply | null): ReactNode {
+function standingWords(replies: readonly SentReply[], going: PendingReply | null): ReactNode {
   const last = replies[replies.length - 1];
   if (!going && (!last || last.undelivered)) return null;
   const [testId, words] = going ? (going.id ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-sending', SENDING_WORD])

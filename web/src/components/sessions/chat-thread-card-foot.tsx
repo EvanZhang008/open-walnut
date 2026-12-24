@@ -84,7 +84,7 @@ export function FootLine({ look, status, standing, state, threadId, onOpen, stay
   failure?: ReactNode;
   /** The message's own status, first on the line, where the card's head does not say it. */
   status?: ReactNode;
-  /** How his words sent from the card stand (chat-card-reply.tsx replyStanding), after the line's own words. */
+  /** How his words sent from the card stand (chat-card-reply.tsx standingWords), after the line's own words. */
   standing?: ReactNode;
   /** The card's Reply, before its Acknowledge. */
   children?: ReactNode;
