@@ -72,7 +72,7 @@ const EMPTY: OpenItems = { subtasks: [], moreSubtasks: 0, waitingOn: [], askedOf
 
 /**
  * Part `part` of the changed default instructions restated after a compaction, for the hook that asks
- * for it (one of `of`). Told once every part was served; one longer than all the hooks together is left
+ * for it (one of `of`). Told once every part left the server in time (`delivered`); one longer than all the hooks together is left
  * to the next message, which carries it whole (instruction-hook-parts.ts).
  */
 async function instructionPart(record: SessionRecord, task: Task, sid: string, part: number, of: number, preview = false): Promise<OpenItems> {
@@ -81,8 +81,11 @@ async function instructionPart(record: SessionRecord, task: Task, sid: string, p
   const split = instructionRestatementParts(record, task, HOOK_CONTEXT_MAX);
   const count = split?.parts.length ?? 0;
   if (!split || part > Math.min(count, of)) return { ...EMPTY, instructionPart: { part, of: count } };
-  if (!preview && count <= of && notePartServed(sid, split.key, part, count)) await noteInstructionNoticeStatedByHook(record, task);
-  return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count } };
+  // Only a part that left the server counts (`delivered`): one the route gave up on (api-v1.ts OPEN_ITEMS_MS) goes on here, unread.
+  const delivered = async (): Promise<void> => {
+    if (count <= of && notePartServed(sid, split.key, part, count)) await noteInstructionNoticeStatedByHook(record, task);
+  };
+  return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count }, ...(preview ? {} : { delivered }) };
 }
 
 async function wordsTold(sessionId: string): Promise<void> {
@@ -252,7 +255,11 @@ async function collectOnce(
     if (!task) return EMPTY;
     // One compaction hook of his words' own, or of the instructions': only its part.
     if (opts.wordsPart) return await wordsPartAnswer(caller.record, task, sid, opts.wordsPart, opts.wordsOf ?? WORDS_HOOK_PARTS, !!opts.preview);
-    if (opts.part) return await instructionPart(caller.record, task, sid, opts.part, opts.of ?? INSTRUCTION_HOOK_PARTS, !!opts.preview);
+    // What the hooks restate is what the prompt the model reads from this compaction on lacks: the running
+    // CLI's launch prompt (running-prompt.ts). A read at any other time is measured against the row's.
+    const record = opts.afterCompaction && !opts.full
+      ? await (await import('./running-prompt.js')).onRunningPrompt(caller.record) : caller.record;
+    if (opts.part) return await instructionPart(record, task, sid, opts.part, opts.of ?? INSTRUCTION_HOOK_PARTS, !!opts.preview);
 
     const { subtasks, more: moreSubtasks } = await listOpenSubtasks(task.id);
 
@@ -296,7 +303,7 @@ async function collectOnce(
     // Where the task stands, read back after a compaction (place-notice.ts).
     const { statePlaceAfterCompaction } = await import('./place-notice.js');
     // A compaction's hooks record it once they gave it (`delivered` below).
-    const place = await statePlaceAfterCompaction(caller.record, task, { byHook: !!opts.afterCompaction && !opts.full, preview: !!opts.preview || (!!opts.afterCompaction && !opts.full) });
+    const place = await statePlaceAfterCompaction(record, task, { byHook: !!opts.afterCompaction && !opts.full, preview: !!opts.preview || (!!opts.afterCompaction && !opts.full) });
     if (place) {
       items.place = {
         project: place.project,
@@ -343,10 +350,10 @@ async function collectOnce(
       // The full read (open_items full:true) is everything, uncut, so it keeps it either way.
       const memory = task.phase !== 'COMPLETE' && (opts.full || !ownReadbackHooked(caller.record)) ? agentMemoryAfterCompaction(task, await (await import('../artifacts/node-memory.js')).readNodeMemory(task.id).catch(() => undefined)) : '';
       if (memory) background.push({ background: true, name: 'your MEMORY.md', text: memory });
-      // Every default-instruction line that changed since spawn: the summary may have dropped the notices.
+      // Every default-instruction line the running prompt lacks: the summary may have dropped the notices.
       const { instructionNoticeFor, instructionRestatementParts, noteInstructionNoticeStatedByHook } = await import('./instruction-notice.js');
       await (await import('./prompt-inputs.js')).refreshPromptInputs();
-      const changed = instructionNoticeFor(caller.record, task, { ignoreTold: true });
+      const changed = instructionNoticeFor(record, task, { ignoreTold: true });
       // Only whole and within what the hook may add: a cut notice would leave rules unsaid. Left out,
       // it is not told, so the next message carries it (the compaction made everything due again).
       // Main's or a VP's core instructions lead, always (2026-11-03: a VP spawned before they existed
@@ -396,7 +403,7 @@ async function collectOnce(
       let restated = false;
       if (changed && opts.parts && !opts.full) {
         // The session has hooks of the instructions' own: they carry them, whole, right now.
-        instructions = instructionsInPartsLine(instructionRestatementParts(caller.record, task, HOOK_CONTEXT_MAX)?.parts.length ?? 1, opts.parts);
+        instructions = instructionsInPartsLine(instructionRestatementParts(record, task, HOOK_CONTEXT_MAX)?.parts.length ?? 1, opts.parts);
       } else if (changed && (opts.full || length(sections(changed)) <= HOOK_CONTEXT_MAX)) {
         instructions = changed;
         // A full read reaches the model as a tool result Claude Code may cut too: it tells nothing.
@@ -416,8 +423,8 @@ async function collectOnce(
           // Only what they gave to its last word is told: the rest is due again with the next message.
           const whole = (text: string): boolean => laid.whole.has(text);
           await hints.told(new Set(hints.blocks.filter((h) => whole(h.text)).map((h) => h.kind)));
-          if (place && whole(open)) await statePlaceAfterCompaction(caller.record, task);
-          if (restated && whole(changed!)) await noteInstructionNoticeStatedByHook(caller.record, task);
+          if (place && whole(open)) await statePlaceAfterCompaction(record, task);
+          if (restated && whole(changed!)) await noteInstructionNoticeStatedByHook(record, task);
           if (recentWhole && whole(recent)) await wordsTold(sid);
         };
       }

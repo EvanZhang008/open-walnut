@@ -90,6 +90,13 @@ describe('each field moved alone gives the new answer on the same prompt', () =>
     expect(due({ ...base, taskRoutingNoted: noted, lastCompactUuid: 'c1' })).toEqual([]);
   });
 
+  it('toldOnHash: where the launch prompt stands in for the row\'s, a told record names the row\'s', () => {
+    const noted = told({ promptHash: hash('the prompt of the row') });
+    expect(due({ ...base, taskRoutingNoted: noted })).toEqual([RULE]);
+    expect(due({ ...base, taskRoutingNoted: noted, toldOnHash: hash('the prompt of the row') })).toEqual([]);
+    expect(due({ ...base, taskRoutingNoted: noted })).toEqual([RULE]);
+  });
+
   it('lastCompactAt: a hook statement counts only near the boundary it answered', () => {
     const noted = told({ byHookAt: '2026-12-05T01:00:00.000Z' });
     expect(due({ ...base, taskRoutingNoted: noted })).toEqual([RULE]);

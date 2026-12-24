@@ -411,6 +411,8 @@ export interface MessageHintSettings {
 /** The place a session was last told (place-notice.ts). */
 export interface SessionPlaceNoted {
   promptHash: string; compactUuid?: string; byHookAt?: string; project: string; folderId?: string; folder?: string; leaderId?: string; leader?: string;
+  /** A hook statement measured against the running CLI's launch prompt (sessions/running-prompt.ts, hook-statement.ts LAUNCH_STATEMENT_MS). */
+  onLaunch?: true;
   /** On a hook statement: what was told before it, which still counts when the statement was a fork's (hook-statement.ts). */
   prior?: Omit<SessionPlaceNoted, 'prior'>;
 }
@@ -418,6 +420,8 @@ export interface SessionPlaceNoted {
 /** The changed default instructions a session was told (instruction-notice.ts). */
 export interface SessionInstructionsNoted {
   version: string; promptHash: string; compactUuid?: string; byHookAt?: string; lines?: string[];
+  /** As SessionPlaceNoted.onLaunch. */
+  onLaunch?: true;
   /** The version of each versioned block (the user's profile, core instructions) the session holds, by block id (instruction-diff.ts). */
   blocks?: Record<string, { version: string; words: string[]; form?: string; gone?: true; at?: string; restoredAt?: string }>;
   /** When the last notice reached it: the next waits for NOTICE_GAP_MS (USER_WORDS_GAP_MS for the user's own words, instruction-held.ts noticeGapFor), so changes close together go out as one. */

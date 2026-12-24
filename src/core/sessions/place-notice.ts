@@ -63,6 +63,8 @@ export interface PlaceNoted extends SessionPlace {
   compactUuid?: string;
   /** Set when the post-compaction hook stated it: the boundary it answered may be read later. */
   byHookAt?: string;
+  /** The hook's statement, measured against the running CLI's launch prompt (running-prompt.ts). */
+  onLaunch?: true;
 }
 
 
@@ -215,13 +217,13 @@ export async function notePlaceCompaction(
     // boundary Walnut read answered THIS one. One made before it answered that one.
     const noted = record.placeNoted;
     const hookAt = noted?.byHookAt ? Date.parse(noted.byHookAt) : NaN;
-    const answered = (at: number) => answersBoundary(at, record.lastCompactAt, now);
-    const hookAnswered = answered(hookAt);
+    const answered = (at: number, onLaunch = false) => answersBoundary(at, record.lastCompactAt, now, onLaunch);
+    const hookAnswered = answered(hookAt, noted?.onLaunch);
     const modeHookAt = outputModeHookAtOf(record);
     const modeHookAnswered = answered(modeHookAt ? Date.parse(modeHookAt) : NaN);
     // The changed instructions the hook restated (instruction-notice.ts) answer this boundary too.
     const routing = record.taskRoutingNoted;
-    const routingHookAnswered = !!routing?.byHookAt && answered(Date.parse(routing.byHookAt));
+    const routingHookAnswered = !!routing?.byHookAt && answered(Date.parse(routing.byHookAt), routing.onLaunch);
     // And the message hints it restated (hints/hint-send.ts stateHintsAfterCompaction).
     const { hintStateAtBoundary, writeHintState } = await import('../hints/hint-send.js');
     // The first request after a compaction renders the prompt of the process that compacted, whatever
@@ -249,7 +251,7 @@ export async function notePlaceCompaction(
     if (recorded) {
       await writeHintState(sessionId, (cur) => {
         if (cur.lastCompactUuid !== boundaryUuid) return null;
-        const hintState = hintStateAtBoundary(cur.hintState, boundaryUuid, answered);
+        const hintState = hintStateAtBoundary(cur.hintState, boundaryUuid, (at) => answered(at));
         return hintState ? { hintState } : null;
       });
     }
@@ -266,7 +268,7 @@ export async function notePlaceCompaction(
  * there is nothing to state: no task, an ask, a replica, or the prompt is still
  * right. Never throws.
  */
-export async function statePlaceAfterCompaction(record: SessionRecord, task: Task, opts: { byHook?: boolean; preview?: boolean } = { byHook: true }): Promise<SessionPlace | null> {
+export async function statePlaceAfterCompaction(record: SessionRecord & { toldOnHash?: string }, task: Task, opts: { byHook?: boolean; preview?: boolean } = { byHook: true }): Promise<SessionPlace | null> {
   try {
     const { role } = await import('../server-role.js');
     if (role() !== 'leader' || isAskPlacement(task)) return null;
@@ -275,7 +277,7 @@ export async function statePlaceAfterCompaction(record: SessionRecord, task: Tas
     if (placeChanges(prompt, live).length === 0) return null;
     // Only the post-compaction hook's statement waits for a boundary; a plain open_items read is told now.
     // A preview ("What it reads") says what the hook would state, and records nothing.
-    if (!opts.preview) await recordTold(record.claudeSessionId, { ...notedFor(record, live), ...(opts.byHook ? { byHookAt: new Date().toISOString() } : {}) });
+    if (!opts.preview) await recordTold(record.claudeSessionId, { ...notedFor(record, live), ...(opts.byHook ? { byHookAt: new Date().toISOString(), ...(record.toldOnHash ? { onLaunch: true as const } : {}) } : {}) });
     return live;
   } catch {
     return null;

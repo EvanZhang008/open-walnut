@@ -30,6 +30,15 @@ export const HOOK_BOUNDARY_MS = 5 * 60_000
  */
 export const HOOK_RACE_MS = 30_000
 
+/**
+ * A statement measured against the launch prompt (running-prompt.ts, `onLaunch`) answers a boundary read
+ * at most this long after it: the hooks run at once, 20 s at most each, and the server reads the boundary
+ * seconds later. Nothing in a hook's call tells a fork's compaction from the session's own, and such a
+ * statement names the prompt the row moves to, so within HOOK_BOUNDARY_MS a fork's could stand for real
+ * hooks that failed minutes later. Too old only means told again.
+ */
+export const LAUNCH_STATEMENT_MS = 60_000
+
 /** True when `byHookAt` is a hook statement no compaction boundary of this session came near. */
 export function hookStatementVoid(byHookAt: string | undefined, record: { lastCompactAt?: string }): boolean {
   if (!byHookAt) return false
@@ -66,10 +75,11 @@ export function statementBoundary(current: { lastCompactUuid?: string }): { comp
 
 /**
  * Whether a hook statement made at `atMs` answered a boundary read at `nowMs`: made after the
- * boundary read before it (`prevCompactAt`) and the hooks of that one, and within HOOK_BOUNDARY_MS of now.
+ * boundary read before it (`prevCompactAt`) and the hooks of that one, and within HOOK_BOUNDARY_MS of now
+ * (LAUNCH_STATEMENT_MS for one on the launch prompt).
  */
-export function answersBoundary(atMs: number, prevCompactAt: string | undefined, nowMs: number): boolean {
-  return Number.isFinite(atMs) && nowMs - atMs < HOOK_BOUNDARY_MS && (!prevCompactAt || atMs - Date.parse(prevCompactAt) > HOOK_RACE_MS)
+export function answersBoundary(atMs: number, prevCompactAt: string | undefined, nowMs: number, onLaunch = false): boolean {
+  return Number.isFinite(atMs) && nowMs - atMs < (onLaunch ? LAUNCH_STATEMENT_MS : HOOK_BOUNDARY_MS) && (!prevCompactAt || atMs - Date.parse(prevCompactAt) > HOOK_RACE_MS)
 }
 
 /**

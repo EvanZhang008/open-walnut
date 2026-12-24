@@ -530,12 +530,12 @@ export async function noteInstructionNoticeDelivered(sessionId: string, messages
  * notePlaceCompaction carries a fresh hook statement onto the new boundary).
  * The hook's statement is a new base, so only what it said counts. Never throws.
  */
-export async function noteInstructionNoticeStatedByHook(record: SessionRecord, task: InstructionTask): Promise<void> {
+export async function noteInstructionNoticeStatedByHook(record: SessionRecord & { toldOnHash?: string }, task: InstructionTask): Promise<void> {
   try {
     const fresh = { ...record, taskRoutingNoted: undefined, taskRoutingNotedByLeader: undefined };
     const found = dueFor(fresh, task, true);
     const empty: Found = { due: { plain: [], blocks: [], gone: [] }, views: {}, texts: [] };
-    await recordTold(record.claudeSessionId, { noted: notedOf(fresh, found ?? empty, { byHookAt: new Date().toISOString() }), changed: [] }, { base: true });
+    await recordTold(record.claudeSessionId, { noted: notedOf(fresh, found ?? empty, { byHookAt: new Date().toISOString(), ...(record.toldOnHash ? { onLaunch: true as const } : {}) }), changed: [] }, { base: true });
   } catch { /* told again on the next line */ }
 }
 

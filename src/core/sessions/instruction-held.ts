@@ -10,7 +10,9 @@ import { instructionsToldCopies } from './told-copies.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
 
 export type NoticeRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine' | 'lastCompactUuid' | 'lastCompactAt' | 'taskRoutingNoted'>
-  & Partial<Pick<SessionRecord, 'taskRoutingNotedByLeader' | 'judge'>>;
+  & Partial<Pick<SessionRecord, 'taskRoutingNotedByLeader' | 'judge'>>
+  /** Set where the prompt here is the running CLI's launch prompt, not the row's (running-prompt.ts): the hash of the row's, which its told records name. */
+  & { toldOnHash?: string };
 export type Noted = Omit<SessionInstructionsNoted, 'prior'>;
 
 /**
@@ -60,7 +62,7 @@ export function noticeGapFor(ids: readonly string[]): number {
 
 /** Same prompt and same compaction boundary as when the lines were told; never a fork's hook statement (hook-statement.ts). */
 export function sameBase(noted: Noted | undefined, record: NoticeRecord): noted is Noted {
-  return !!noted && noted.promptHash === hash(record.appliedAppendSystemPrompt ?? '')
+  return !!noted && noted.promptHash === (record.toldOnHash ?? hash(record.appliedAppendSystemPrompt ?? ''))
     && (noted.compactUuid ?? '') === (record.lastCompactUuid ?? '')
     && !hookStatementVoid(noted.byHookAt, record);
 }
@@ -142,10 +144,10 @@ export function _dueComputedForTesting(): number { return dueComputed; }
  * the row; sameBase reads the boundary; hook-statement.ts reads lastCompactAt). The prompt itself is
  * the memo's other key (its parse). tests/core/sessions/instruction-held-key.test.ts moves each one.
  */
-export const HELD_FIELDS = ['taskRoutingNoted', 'taskRoutingNotedByLeader', 'judge', 'lastCompactUuid', 'lastCompactAt'] as const satisfies readonly (keyof NoticeRecord)[];
+export const HELD_FIELDS = ['taskRoutingNoted', 'taskRoutingNotedByLeader', 'judge', 'lastCompactUuid', 'lastCompactAt', 'toldOnHash'] as const satisfies readonly (keyof NoticeRecord)[];
 
 /** Every field of a record the notice reads (what a memo of a plan checks has not been edited in place, current-instructions.ts stampOf). */
-export const NOTICE_RECORD_FIELDS = ['appliedAppendSystemPrompt', 'engine', 'judge', 'taskRoutingNoted', 'taskRoutingNotedByLeader', 'lastCompactUuid', 'lastCompactAt'] as const satisfies readonly (keyof NoticeRecord)[];
+export const NOTICE_RECORD_FIELDS = ['appliedAppendSystemPrompt', 'engine', 'judge', 'taskRoutingNoted', 'taskRoutingNotedByLeader', 'lastCompactUuid', 'lastCompactAt', 'toldOnHash'] as const satisfies readonly (keyof NoticeRecord)[];
 
 export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignoreTold: boolean | undefined, cut: readonly string[] | undefined): HeldAndDue {
   const key = JSON.stringify([...HELD_FIELDS.map((f) => record[f] ?? null), !!ignoreTold, cut ?? null]);

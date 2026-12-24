@@ -245,6 +245,7 @@ import {
   rememberModelWindow, recallModelWindow,
 } from './context-window.js'
 import { hardStopTokens } from '../core/sessions/context-full.js'
+import { setRunnerLaunchReader } from '../core/sessions/running-prompt.js'
 import { deliveryLatency, deliverySeries, outOfPathBetween, REAL_WAITS, resumeMachineShare, type KnownLineFate, type OutOfPathWaits } from './delivery-latency.js'
 import { memoryPressureSeenSince } from '../core/memory-pressure.js'
 import { linkDownIntervals, loadHostLinkLedger } from './host-link-ledger.js'
@@ -14677,6 +14678,8 @@ export class SessionRunner {
 
     // A dead snapshot that beats the exit event: its hand-back waits for the runner's start-death offer.
     setUnreadFirstLineProbe((sid) => this.findSessionByClaudeId(sid)?.hasUnreadFirstLine() ?? false)
+    // The hooks of a compaction measure what they restate against the prompt the process was launched on.
+    setRunnerLaunchReader((sid) => this.findSessionByClaudeId(sid)?.launchPrompt())
 
     // A reply the reply-language check sent back leaves the turn's window of the session's runner too,
     // as it leaves the hooks' (derive/session.ts dropSentBack), so both test the same messages.

@@ -129,14 +129,14 @@ export function leaderToldAtBoundary(before: SessionRecord, next: SessionRecord,
   // Measured from when the host read the boundary: its change may reach the leader much later (a replay).
   const readAt = Date.parse(next.lastCompactAt ?? '') || now
   // Close to that read either side (a hook may run just before or after it), and after the boundary before.
-  const answered = (at: number) => answersBoundary(at, before.lastCompactAt, readAt) && Math.abs(readAt - at) < HOOK_BOUNDARY_MS
+  const answered = (at: number, onLaunch = false) => answersBoundary(at, before.lastCompactAt, readAt, onLaunch) && Math.abs(readAt - at) < HOOK_BOUNDARY_MS
   const modeHookAt = outputModeHookAtOf(before)
   if (!answered(modeHookAt ? Date.parse(modeHookAt) : NaN)) delete (next as Partial<SessionRecord>).output_mode_injected
-  const hintState = hintStateAtBoundary(before.hintState, boundary, answered)
+  const hintState = hintStateAtBoundary(before.hintState, boundary, (at) => answered(at))
   if (hintState) next.hintState = hintState
   for (const field of ['taskRoutingNotedByLeader', 'placeNotedByLeader'] as const) {
     const stated = before[field]
-    if (!stated?.byHookAt || !answered(Date.parse(stated.byHookAt))) continue
+    if (!stated?.byHookAt || !answered(Date.parse(stated.byHookAt), stated.onLaunch)) continue
     const { prior: _prior, ...rest } = stated
     ;(next as unknown as Record<string, unknown>)[field] = { ...rest, compactUuid: boundary }
   }

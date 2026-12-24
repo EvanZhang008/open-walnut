@@ -136,6 +136,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.readTranscriptPage': 'a read of the newest transcript page as the host builds it (the leader\'s own builder on the host\'s own row), asked by whoever answers the leader\'s reads while it is away (companion-host-rows.ts; a listener read)',
   'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts; the Mac away, the companion\'s, a listener row call), not a control of a running session',
   'lifecycle.queuedRowOf': 'a read of where one row is on the host, asked by the leader\'s thread reply sweep for a reply claimed a day ago (org/thread-reply-rows.ts)',
+  'lifecycle.launchPromptOf': 'a read of the prompt a session\'s running CLI was launched on, asked by the leader while the session\'s compaction hooks run (sessions/running-prompt.ts)',
   'lifecycle.heldLinesForLeader': 'the leader\'s read of the held lines a host keeps for sessions it took back (sessions/handed-holds-back.ts), not a control of a running session',
   'lifecycle.dropLinesHandedBack': 'the leader\'s word that it holds those lines now, so the host removes its copies (sessions/handed-holds-back.ts), not a control a person calls',
   'lifecycle.discardQueuedRow': 'a queued row\'s Discard on the host that keeps it (host-queue-rows.ts), as the route `drop` is for the leader\'s rows',

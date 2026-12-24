@@ -135,6 +135,13 @@ export async function queuedRowOf(_sid: string, messageId: string): Promise<{ at
   return (await wentOutAsLine(id)) ? { at: 'went' } : { at: 'none' }
 }
 
+/** The prompt the CLI of a session this host runs was launched on ('' none), or null when it is not known here (running-prompt.ts). A read. */
+export async function launchPromptOf(sid: string): Promise<string | null> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const record = await getSessionByClaudeId(sid)
+  return record ? await (await import('./running-prompt.js')).launchPromptHere(record) ?? null : null
+}
+
 /**
  * A Retry or Send now of a row this host keeps for `sid` (send-now.ts, as on the leader). `unpark`:
  * a person's, which puts a parked row back in line; an agent's leaves it parked.

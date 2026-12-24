@@ -4,14 +4,18 @@
  * its rules after a compaction mid-turn, while the restatement waited for its next message). Only a
  * restatement no hooks could carry still waits for the next message.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-instruction-hook-parts'));
-import { WALNUT_HOME } from '../../../src/constants.js';
-import { addTask } from '../../../src/core/task-manager.js';
+// The argv of a process this server adopted, read through its host's daemon: null, no answer.
+const probeArgs = vi.hoisted(() => vi.fn(async (_host: string, _sid: string): Promise<string[] | null> => null));
+vi.mock('../../../src/providers/daemon-connection.js', async (original) => ({ ...await original<object>(), probeDaemonSessionArgs: probeArgs }));
+import { USER_FILE, WALNUT_HOME } from '../../../src/constants.js';
+import { addTask, getTask } from '../../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js';
 import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 import { WALNUT_PROMPT_MARK, defaultInstructions } from '../../../src/core/sessions/session-context.js';
@@ -22,7 +26,15 @@ import { INSTRUCTION_HOOK_PARTS, _resetPartsServed, notePartServed, splitAtLines
 import { MORE_HOOK_PARTS } from '../../../src/core/sessions/restatement-parts.js';
 import { WORDS_HOOK_PARTS } from '../../../src/core/sessions/user-words-readback.js';
 import { compactOpenItemsHooks } from '../../../src/providers/compact-open-items-hook.js';
-import { renderDue, type Due } from '../../../src/core/sessions/instruction-diff.js';
+import { hash, parseInstructions, renderDue, type Due } from '../../../src/core/sessions/instruction-diff.js';
+import { onRunningPrompt, setRunnerLaunchReader } from '../../../src/core/sessions/running-prompt.js';
+import { instructionRestatementParts } from '../../../src/core/sessions/instruction-notice.js';
+import { launchPromptOf } from '../../../src/core/sessions/host-lifecycle.js';
+import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js';
+import { hostCallAllowed } from '../../../src/core/session-channel/host-calls.js';
+import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller } from '../../../src/providers/remote-judged-session.js';
+import { _resetUserProfileForTesting, refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js';
+import type { Task } from '../../../src/core/types.js';
 import { getOp } from '../../../src/ops/index.js';
 
 beforeEach(async () => {
@@ -30,6 +42,8 @@ beforeEach(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true });
   resetCache();
   _resetPartsServed();
+  setRunnerLaunchReader(null);
+  probeArgs.mockReset().mockResolvedValue(null);
 });
 
 const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
@@ -50,7 +64,12 @@ async function line(sid: string, text: string): Promise<string> {
   await removeProcessed(sid, batch.map((r) => r.id));
   return batch.map((r) => r.message).join('\n\n');
 }
-const part = (sid: string, i: number, of = INSTRUCTION_HOOK_PARTS) => collectOpenItems(sid, Date.now(), { afterCompaction: true, part: i, of });
+/** One part's hook, served as the route serves it: what it gave counts once the answer went out. */
+async function part(sid: string, i: number, of = INSTRUCTION_HOOK_PARTS) {
+  const items = await collectOpenItems(sid, Date.now(), { afterCompaction: true, part: i, of });
+  await items.delivered?.();
+  return items;
+}
 const bodyOf = (text: string) => text.replace(/^<walnut-message[^>]*>\n?/, '').replace(/\n?<\/walnut-message>$/, '').replace(/^Walnut restates[^\n]*\n\n/, '');
 
 describe('splitAtLines', () => {
@@ -270,6 +289,164 @@ describe('a long restatement rides the hooks of its own, right after the compact
     const { sid } = await oldSession();
     const main = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
     expect(main.text).toContain('come in full in front of your next message');
+  });
+});
+
+describe('the restatement is measured against the prompt the running CLI was launched on', () => {
+  afterEach(() => _resetUserProfileForTesting());
+
+  const PLANTS = '- Water the balcony plants on Fridays.';
+  /** A session whose conversation still sends a prompt from long ago, with a profile in the current instructions. */
+  async function profiled() {
+    await fs.mkdir(path.dirname(USER_FILE), { recursive: true });
+    await fs.writeFile(USER_FILE, `---\nname: User Profile\n---\n\n## Standing rules\n${PLANTS}\n`);
+    await refreshUserProfile();
+    const { sid, task } = await oldSession();
+    return { sid, task, current: currentPrompt(task) };
+  }
+  const currentPrompt = (task: Task) => `${WALNUT_PROMPT_MARK}\n${defaultInstructions(task)}`;
+  const without = (prompt: string, gone: (line: string) => boolean) => prompt.split('\n').filter((l) => !gone(l)).join('\n');
+  const allParts = async (sid: string) => (await Promise.all(Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => part(sid, i + 1)))).map((p) => p.text);
+  const main = (sid: string) => collectOpenItems(sid, Date.now(), { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS });
+
+  it('launched on the current instructions: nothing is restated, and the main hook names no parts', async () => {
+    const { sid, current } = await profiled();
+    // The row alone would have it all restated.
+    expect((await allParts(sid)).join('\n')).toContain(PLANTS);
+    setRunnerLaunchReader((s) => (s === sid ? current : undefined));
+    expect(await allParts(sid)).toEqual(['', '', '', '']);
+    expect((await main(sid)).text).not.toContain('restates your changed default instructions');
+    expect(probeArgs).not.toHaveBeenCalled();
+    // The row itself moves only where the boundary is read.
+    expect((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt).not.toBe(current);
+  });
+
+  it('a block changed after the launch is restated whole, and only that', async () => {
+    const { sid, current } = await profiled();
+    const profile = parseInstructions(current).blocks.get('user-profile')!;
+    const launch = without(current, (l) => l === profile.head || profile.words.includes(l));
+    expect(launch).not.toContain(PLANTS);
+    setRunnerLaunchReader(() => launch);
+    const [first, ...rest] = await allParts(sid);
+    expect(first).toContain('part 1 of 1');
+    expect(bodyOf(first).split('\n')).toEqual(expect.arrayContaining([profile.head, ...profile.words]));
+    expect(first).not.toContain(FORWARD);
+    expect(rest).toEqual(['', '', '']);
+    expect((await main(sid)).text).toContain('in 1 part of their own');
+  });
+
+  it('launched with no Walnut prompt: the rules are still restated, against the row', async () => {
+    const { sid } = await profiled();
+    const before = await allParts(sid);
+    for (const launch of ['', 'You are a reviewer. A caller\'s own prompt.']) {
+      setRunnerLaunchReader(() => launch);
+      expect(await allParts(sid)).toEqual(before);
+      expect((await main(sid)).text).toContain('restates your changed default instructions right beside this');
+    }
+    // An adopted process whose argv holds no append prompt reads the same.
+    setRunnerLaunchReader(() => undefined);
+    probeArgs.mockResolvedValue(['claude', '--resume', sid]);
+    expect(await allParts(sid)).toEqual(before);
+    expect(probeArgs).toHaveBeenCalledTimes(1);
+  });
+
+  it('a full read, made at any time, is still measured against the row', async () => {
+    const { sid, current } = await profiled();
+    setRunnerLaunchReader(() => current);
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true, full: true })).text).toContain(FORWARD);
+  });
+
+  it('launch unknown: as before, against the row', async () => {
+    const { sid, current } = await profiled();
+    const before = await allParts(sid);
+    expect(before[0]).toContain('part 1 of');
+    setRunnerLaunchReader(() => undefined);
+    expect(await allParts(sid)).toEqual(before);
+    expect(probeArgs).toHaveBeenCalled();
+  });
+
+  it('a row its host judges: that host is asked, once for all the hooks; one that cannot answer leaves it as before', async () => {
+    const { sid, current } = await profiled();
+    const before = await allParts(sid);
+    const row = { ...(await getSessionByClaudeId(sid))!, judge: 'host' as const, host: 'devbox' };
+    const ask = vi.fn(async (_host: string, _body: unknown, _ms?: number): Promise<unknown> => current);
+    noteHostJudged(sid, 'devbox');
+    setRemoteJudgedCaller(ask);
+    try {
+      // A runner here from before the host took the session over says nothing of the process there.
+      setRunnerLaunchReader(() => 'an older launch');
+      const all = await Promise.all([onRunningPrompt(row), onRunningPrompt(row), onRunningPrompt(row)]);
+      for (const r of all) expect(r).toMatchObject({ appliedAppendSystemPrompt: current, toldOnHash: hash(row.appliedAppendSystemPrompt!) });
+      expect(ask.mock.calls).toEqual([['devbox', { sid, target: 'lifecycle', member: 'launchPromptOf', args: [] }, 3_000]]);
+      expect(probeArgs).not.toHaveBeenCalled();
+      expect(instructionRestatementParts(all[0], (await getTask(row.taskId!))!, HOOK_CONTEXT_MAX)).toBeNull();
+      // An older Walnut there, or no link.
+      setRunnerLaunchReader(() => 'an older launch');
+      ask.mockRejectedValue(new Error('launchPromptOf on devbox: not_allowed'));
+      const kept = await onRunningPrompt(row);
+      expect(kept).toBe(row);
+      expect(instructionRestatementParts(kept, (await getTask(row.taskId!))!, HOOK_CONTEXT_MAX)!.parts).toEqual(before.filter(Boolean));
+    } finally {
+      setRemoteJudgedCaller(null);
+      _resetJudgeOfForTesting();
+      _resetRemoteJudgedSessionsForTesting();
+    }
+  });
+
+  it('the host answers with its runner\'s launch prompt, else with the argv its daemon keeps inline, else nothing', async () => {
+    const { sid, current } = await profiled();
+    expect(hostCallAllowed('lifecycle', 'launchPromptOf')).toBe(true);
+    setRunnerLaunchReader(() => current);
+    expect(await launchPromptOf(sid)).toBe(current);
+    setRunnerLaunchReader(() => undefined);
+    // The registry keeps the text though the process runs `--append-system-prompt-file` (cli-argv-files-core.ts).
+    probeArgs.mockResolvedValue(['claude', '--resume', sid, '--append-system-prompt', current]);
+    expect(await launchPromptOf(sid)).toBe(current);
+    probeArgs.mockResolvedValue(null);
+    expect(await launchPromptOf(sid)).toBeNull();
+    expect(await launchPromptOf('no-such-session')).toBeNull();
+  });
+
+  it('an adopted process: the hooks of one compaction share one argv probe, those of the next ask again', async () => {
+    const { sid, current } = await profiled();
+    setRunnerLaunchReader(() => undefined);
+    probeArgs.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      // A second probe would answer otherwise, and its part would be cut from another text.
+      return probeArgs.mock.calls.length === 1 ? ['claude', '--append-system-prompt', current] : null;
+    });
+    const [head, parts] = await Promise.all([main(sid), allParts(sid)]);
+    expect(parts).toEqual(['', '', '', '']);
+    expect(head.text).not.toContain('restates your changed default instructions');
+    expect(probeArgs).toHaveBeenCalledTimes(1);
+    await notePlaceCompaction(sid, 'c1');
+    await part(sid, 1);
+    expect(probeArgs).toHaveBeenCalledTimes(2);
+  });
+
+  it('a process respawned since is asked again, on the same boundary', async () => {
+    const { sid, current } = await profiled();
+    const row = (await getSessionByClaudeId(sid))!;
+    setRunnerLaunchReader(() => undefined);
+    probeArgs.mockResolvedValueOnce(['claude', '--append-system-prompt', `${current}\n- An older rule.`]).mockResolvedValue(['claude', '--append-system-prompt', current]);
+    expect((await onRunningPrompt({ ...row, pid: 101 })).appliedAppendSystemPrompt).toContain('An older rule');
+    expect((await onRunningPrompt({ ...row, pid: 202 })).appliedAppendSystemPrompt).toBe(current);
+  });
+
+  it('a part told gone that still applies is corrected, though the launch prompt holds it', async () => {
+    const { sid, current } = await profiled();
+    const profile = parseInstructions(current).blocks.get('user-profile')!;
+    const row = (await getSessionByClaudeId(sid))!;
+    await updateSessionRecord(sid, { taskRoutingNoted: {
+      version: 'x', promptHash: hash(row.appliedAppendSystemPrompt!), lines: [],
+      blocks: { 'user-profile': { version: profile.version, words: [], gone: true } }, toldAt: new Date().toISOString(),
+    } });
+    setRunnerLaunchReader(() => current);
+    const [first, ...rest] = await allParts(sid);
+    expect(first).toContain('It was not: it still applies');
+    expect(first).toContain(PLANTS);
+    expect(first).not.toContain(FORWARD);
+    expect(rest).toEqual(['', '', '']);
   });
 });
 

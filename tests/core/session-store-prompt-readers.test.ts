@@ -253,6 +253,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/sessions/own-readback.ts': 'single-row: open-items reads getSessionByClaudeId',
   'src/core/sessions/personal-ai-lane.ts': 'built: the lane profile; single-row: the context checks read getSessionByClaudeId',
   'src/core/sessions/place-notice.ts': 'single-row: open-items and the writer transaction',
+  'src/core/sessions/running-prompt.ts': 'single-row: open-items (resolveCaller) and host-lifecycle read getSessionByClaudeId',
   'src/core/sessions/prompt-refresh-respawn.ts': 'single-row: deps.getSession is getSessionByClaudeId',
   'src/core/sessions/prompt-refresh.ts': 'single-row text; promptOwedOnResume also answers on the stub bytes',
   'src/core/sessions/side-thread-fork.ts': 'built: writes the fork prefix it made',

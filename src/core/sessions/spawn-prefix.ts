@@ -231,7 +231,8 @@ export async function readParentSpawnPrefix(
  * server, for a process this server adopted after a restart (the runner knows its own launches):
  * the prompt a compaction in it renders (cli-prompt-record.ts).
  * The argv joins a persona's prompt in front (claude-code-session.ts): taken off. Undefined when
- * unknown (no answer, a host-judged row, a persona text not held here, a prompt past the cap).
+ * unknown (no answer, a host-judged row, a persona text not held here, a prompt past the cap, one a
+ * host started from a file: host-start-core.ts).
  */
 export async function launchFromLiveArgs(
   record: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'judge' | 'profile'>, readArgs: LiveArgsReader = defaultLiveArgsReader,
@@ -241,7 +242,7 @@ export async function launchFromLiveArgs(
     const args = await readArgs(cliHostOf(record), record.claudeSessionId);
     if (!args?.length) return undefined;
     const joined = parseSpawnPrefixFromArgs(args).appendSystemPrompt;
-    if (joined === null) return flagValue(args, '--append-system-prompt') !== undefined ? undefined : '';
+    if (joined === null) return args.some((a) => a === '--append-system-prompt' || a === '--append-system-prompt-file') ? undefined : '';
     const profile = record.profile;
     if (profile?.systemPromptMode === 'replace' || (!profile?.systemPrompt && !profile?.systemPromptRef)) return joined;
     if (!profile.systemPrompt) return undefined;
