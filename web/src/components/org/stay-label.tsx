@@ -196,7 +196,7 @@ export function CardStayLabel({ threadId }: { threadId: string }) {
 function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: string; gone: OrgThread; place: 'start' | 'end'; wordsOnly?: boolean }) {
   const given = useContext(StayWritersContext);
   const row = useAckStaysFor(threadId).stays.get(threadId)?.row;
-  const clear = useStayClear();
+  const listClear = useStayClear();
   // The task that wrote, by its own name where the list was not given it (the card above a chat knows its own task alone).
   const now = useMinuteNow(true);
   const by = takenBy(gone, now);
@@ -218,7 +218,7 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
     if (node && (here || !openThreadHere(key.to.id, from))) openThread(node, key.to.id, here ? node : undefined);
   };
   // A card's one line is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
-  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now, row)} {...(wordsOnly ? { short: goneShort(gone, now, row) } : {})} went clear={found ? null : clear} {...(key ? { act: { word: key.word, press } } : {})} />;
+  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now, row)} {...(wordsOnly ? { short: goneShort(gone, now, row) } : {})} went clear={found ? null : listClear} {...(key ? { act: { word: key.word, press } } : {})} />;
 }
 
 /** The same on a card with no label of its own for his press: an old card answered by a letter's or a choice's own keys (OrgThreads.tsx). Null for any other stay. */

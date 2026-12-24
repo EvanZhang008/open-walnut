@@ -53,6 +53,7 @@ describe('which cards stay', () => {
     // Never by his own write, nor one he could not see, nor a read that changed nothing on it.
     expect(goneBetween([BEANS], [{ ...works, by: 'human' } as OrgThread], () => true, at)).toEqual([])
     expect(goneBetween([BEANS], [works], () => false, at)).toEqual([])
+    expect(goneBetween([BEANS], [{ ...works, ackedAt: iso(1) } as OrgThread], () => true, at), 'his Acknowledge from elsewhere').toEqual([])
     expect(goneBetween([works], [{ ...works }], () => true, at)).toEqual([])
     // What it says, greyed in its place: where it went and who moved it; one word on a narrow row.
     expect(goneWords(works, W, at, BEANS)).toBe('Moved to Working by Garden lead')

@@ -54,7 +54,8 @@ export function goneBetween(was: readonly OrgThread[] | null, now: readonly OrgT
     if (!t) { if (prev.owner && !prev.left) out.push([prev, prev]); continue; }
     const by = takenBy(t, at);
     if (by !== undefined) { if (by !== 'human') out.push([prev, t]); continue; }
-    if (t !== prev && t.updatedAt !== prev.updatedAt && t.by !== 'human' && leftHim(prev, t)) out.push([prev, t]);
+    // Never his own doing: his reply is his write, and his Acknowledge (here or on another device) stamps the row.
+    if (t !== prev && t.updatedAt !== prev.updatedAt && t.by !== 'human' && t.ackedAt === prev.ackedAt && leftHim(prev, t)) out.push([prev, t]);
   }
   return out;
 }
