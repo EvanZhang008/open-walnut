@@ -364,6 +364,14 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
     for (const f of Array.from(fields)) sized.observe(f);
     return () => { sized.disconnect(); if (frame) cancelAnimationFrame(frame); };
   });
+  // "Chose <option>" on a narrow card stands where its row's hidden status was (thread-keys-below.css), before the row's
+  // time: whether its words end before that time. They do for a short name, and the time stays; else the time gives way.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el?.hasAttribute('data-stay-chose')) return;
+    const time = el.closest('.org-thread-entry-meta')?.querySelector(':scope > .org-thread-entry-by');
+    el.toggleAttribute('data-stay-fits', !!time && el.getBoundingClientRect().right + TIME_GAP <= time.getBoundingClientRect().left);
+  });
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const rootless = on && !!presses && !slot;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
@@ -371,7 +379,7 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
     // The word in its own element: a box's foot too narrow for word and keys draws the check mark alone (thread-ack-stay.css).
     const words = went ? <><span className="thread-ack-stay-word">{word}</span>{short && <span className="thread-ack-stay-short" aria-hidden="true">{short}</span>}</> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
     // `data-stay-ack`: its word is "Acknowledged", which a message's own status beside it may say already (thread-keys-below.css: one word, once).
-    // `data-stay-chose`: its word names the option he picked, which the choices above it mark: a row with no room for it draws the check mark alone.
+    // `data-stay-chose`: its word names the option he picked, as long as that option's name: a narrow row gives it its first line and cuts it at the line's end (thread-keys-below.css).
     const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}), ...(!went && word.startsWith(`${CHOSE_WORD} `) ? { 'data-stay-chose': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
@@ -401,6 +409,9 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
 function takeLabelFocus(key: HTMLButtonElement | null): void {
   if (key && typeof document !== 'undefined' && document.activeElement === key.closest('[data-testid="thread-ack-stay-slot"]')) key.focus({ preventScroll: true });
 }
+
+/** The room between what he chose and the row's time after it (the row's own gap on a narrow card). */
+const TIME_GAP = 6;
 
 /** A label drawn at his press (StayLabel): out of every row's place rules, from the host's top left, over its keys; placeAtPress moves it. */
 const AT_PRESS: { style: CSSProperties; 'data-at-press': '' } = { style: { position: 'absolute', top: 0, left: 0, right: 'auto', bottom: 'auto', transform: 'none', zIndex: 2 }, 'data-at-press': '' };

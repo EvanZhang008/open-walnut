@@ -322,3 +322,79 @@ export const scrollsSeen = async (page: Page): Promise<string> => {
   const seen = await page.evaluate(() => (window as unknown as { __placeWrites?: string[] }).__placeWrites ?? null).catch(() => null)
   return seen === null ? 'writes: not watched (the page loaded again)' : `writes (${seen.length}): ${seen.join(' | ') || 'none'}`
 }
+
+/**
+ * Who moves a list at a press: from now on every scroll of any box of the page is kept, and before it
+ * every call that can cause one (a write of scrollTop, scrollTo, scrollBy, scrollIntoView, a focus,
+ * with or without preventScroll) with where it came from, and every move of the focus. A scroll with
+ * no call before it is the browser's own (the focus followed, an anchor kept). Each call starts the
+ * record again; a load of the page ends it. The page's own code is not changed.
+ */
+export async function watchMoves(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __moves?: string[] }
+    if (w.__moves) throw new Error('watchMoves: once a page')
+    const moves: string[] = (w.__moves = [])
+    const t0 = performance.now()
+    const name = (e: Element | null) => !e ? 'none' : `${e.tagName.toLowerCase()}${(e as HTMLElement).dataset?.testid ? `[${(e as HTMLElement).dataset.testid}]` : `.${String((e as HTMLElement).className ?? '').trim().split(/\s+/).slice(0, 2).join('.')}`}`
+    const from = () => (new Error().stack ?? '').split('\n').slice(3, 9).map((l) => l.trim().replace(/^at /, '').replace(/\(?https?:\/\/[^/]+\//, '').replace(/\?[^:)]*/, '').replace(/\)$/, '').slice(0, 90)).join(' < ')
+    const keep = (what: string) => { if (moves.length < 200 && !/ (\d+) to \1 by /.test(what)) moves.push(`+${Math.round(performance.now() - t0)}ms ${what}`) }
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get: own.get,
+      set(this: Element, v: number) { keep(`scrollTop of ${name(this)} ${Math.round(own.get!.call(this) as number)} to ${Math.round(v)} by ${from()}`); own.set!.call(this, v) },
+    })
+    for (const fn of ['scrollTo', 'scrollBy', 'scrollIntoView'] as const) {
+      const was = Element.prototype[fn] as (...a: unknown[]) => void
+      ;(Element.prototype as unknown as Record<string, unknown>)[fn] = function (this: Element, ...a: unknown[]) { keep(`${fn} on ${name(this)} ${JSON.stringify(a)} by ${from()}`); return was.apply(this, a) }
+    }
+    const focus = HTMLElement.prototype.focus
+    HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) { keep(`focus on ${name(this)} ${JSON.stringify(o ?? null)} by ${from()}`); return focus.call(this, o) }
+    document.addEventListener('scroll', (e) => { const el = e.target instanceof Element ? e.target : document.scrollingElement; keep(`SCROLLED ${name(el)} now ${Math.round(el?.scrollTop ?? 0)} of ${Math.round((el?.scrollHeight ?? 0) - (el?.clientHeight ?? 0))}, focus on ${name(document.activeElement)}`) }, true)
+    document.addEventListener('focusin', (e) => keep(`focusin ${name(e.target as Element)}`), true)
+    document.addEventListener('focusout', (e) => keep(`focusout ${name(e.target as Element)}`), true)
+    // Each box that stands scrolled now, and from here every frame in which one of them changed how far it can scroll (its content's height).
+    const boxes = Array.from(document.querySelectorAll<HTMLElement>('*')).filter((el) => el.scrollTop > 0)
+    const far = (el: HTMLElement) => Math.round(el.scrollHeight - el.clientHeight)
+    const was = boxes.map(far)
+    boxes.forEach((el, i) => keep(`AT REST ${name(el)} at ${Math.round(el.scrollTop)} of ${was[i]}`))
+    let frames = 0
+    // What of a list changed its height in that frame: each card, each group, and the room the box keeps above and below its rows (its padding).
+    const sized = new Map<string, number>()
+    const sizes = () => {
+      const out = new Map<string, number>()
+      document.querySelectorAll<HTMLElement>('[data-testid="org-thread"], [data-testid="org-thread-group-head"]').forEach((el, i) => out.set(`${name(el)} ${el.dataset.threadId ?? i}`, Math.round(el.getBoundingClientRect().height)))
+      boxes.forEach((el) => { const cs = getComputedStyle(el); out.set(`padding of ${name(el)}`, Math.round(parseFloat(cs.paddingTop)) * 100000 + Math.round(parseFloat(cs.paddingBottom))) })
+      return out
+    }
+    sizes().forEach((v, k) => sized.set(k, v))
+    // Which part of a card that changed its height did it: the deepest parts whose height is not the one they had at the start, or that came since.
+    const had = new WeakMap<Element, number>()
+    const tall = (e: Element) => Math.round(e.getBoundingClientRect().height)
+    document.querySelectorAll('[data-testid="org-thread"] *').forEach((e) => had.set(e, tall(e)))
+    let told = 0
+    const partsOf = (id: string): string => {
+      const card = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread"]')).find((c) => c.dataset.threadId === id)
+      if (!card || ++told > 3) return ''
+      const changed = Array.from(card.querySelectorAll('*')).filter((e) => { const h = tall(e); return had.get(e) !== h && (h > 0 || had.has(e)) })
+      const deep = changed.filter((e) => !changed.some((o) => o !== e && e.contains(o)))
+      return `: ${deep.slice(0, 6).map((e) => `${name(e)} "${(e.textContent ?? '').trim().slice(0, 60)}" ${had.get(e) ?? 'new'} to ${tall(e)}`).join('; ')}`
+    }
+    const tick = () => {
+      boxes.forEach((el, i) => { const now = far(el); if (now !== was[i]) { keep(`ROOM of ${name(el)} ${was[i]} to ${now}, at ${Math.round(el.scrollTop)}`); was[i] = now } })
+      sizes().forEach((v, k) => { if (sized.get(k) !== v) { keep(`SIZE of ${k} ${sized.get(k) ?? 'none'} to ${v}${k.startsWith('li[org-thread] ') ? partsOf(k.slice('li[org-thread] '.length)) : ''}`); sized.set(k, v) } })
+      if (++frames < 400) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
+
+/** A mark of the walk's own in the record (where the card stands at a step). */
+export const noteMove = (page: Page, what: string): Promise<void> => page.evaluate((what) => { (window as unknown as { __moves?: string[] }).__moves?.push(`WALK ${what}`) }, what)
+
+/** The moves kept since watchMoves, one a line. */
+export const movesSeen = async (page: Page): Promise<string> => {
+  const seen = await page.evaluate(() => (window as unknown as { __moves?: string[] }).__moves ?? null).catch(() => null)
+  return seen === null ? 'moves: not watched (the page loaded again)' : `moves (${seen.length}):\n${seen.join('\n') || 'none'}`
+}

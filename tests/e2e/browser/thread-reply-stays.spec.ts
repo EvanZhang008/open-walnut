@@ -42,6 +42,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { boxOf, cardSel, preparePage, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { movesSeen, noteMove, watchMoves } from './thread-place-helpers'
 import { blankRun, controlRow, deadControls } from './stay-ink'
 import { STAY_KINDS } from './stay-kinds'
 import { boxesLost, noteBoxes } from './box-kept-helpers'
@@ -91,6 +92,8 @@ const REPLY_GROUPED = 'a7'
 const REPLY_BELOW = 'a9'
 /** The choice clicked with the keys below. */
 const CHOICE_BELOW = 'a8'
+/** The choice clicked with the keys below on a phone's width: filed by its own walk, so the walks above keep their list. */
+const CHOICE_PHONE = 'b8'
 const CHOICE = 'c1'
 /** The one-line reply walked at each window width, under a task with a long name: a card for each, filed by its own test so the walks above keep their list. */
 const WIDTHS = [{ width: 1440, k: 'b4' }, { width: 1100, k: 'b5' }, { width: 800, k: 'b6' }, { width: 390, k: 'b7' }] as const
@@ -394,11 +397,20 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
   })
 }
 
-for (const { how, k } of [{ how: 'typed', k: REPLY_BELOW }, { how: 'choice', k: CHOICE_BELOW }] as const) test(`${STAY_KINDS.reply!.walk} (light, ${KEYS_BELOW}, ${how}): the decision greys alone with the answer above it unread, the card keeps its height, no blank, no dead key`, async ({ page }) => {
+for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_PHONE, width: 390 }] as const) test(`${STAY_KINDS.reply!.walk} (light, ${KEYS_BELOW}, ${how}, ${width} px): the decision greys alone with the answer above it unread, the card keeps its place and its height, no blank, no dead key`, async ({ page, request }) => {
   const id = tid(k)
-  const view: View = { width: 1280, height: 1400, theme: 'light' }
+  if (k === CHOICE_PHONE) {
+    const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
+    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+    await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(true)
+  }
+  // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
+  const view: View = { width: Math.max(width, 800), height: width < 800 ? 844 : 1400, theme: 'light' }
   await preparePage(page, view, PAGE_FLAGS)
   const card = await openCard(page, view, id)
+  if (width < view.width) { await page.setViewportSize({ width, height: view.height }); await resting(page, page.getByTestId('org-rail')) }
+  const names = `light-below-${how}${width === 1280 ? '' : `-${width}`}`
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   const decision = decisionOf(card)
   const first = boxOf(card, mid(k, 1))
@@ -410,7 +422,9 @@ for (const { how, k } of [{ how: 'typed', k: REPLY_BELOW }, { how: 'choice', k: 
   await framesDrawn(page, 4)
   const rowOf = () => decision.locator('.org-thread-entry-meta').first().evaluate((el) => Math.round(el.getBoundingClientRect().height * 10) / 10)
   const rowBefore = await rowOf()
-  const before = (await card.boundingBox())!
+  await watchMoves(page)
+  const topOf = async (step: string) => { const b = (await card.boundingBox())!; await noteMove(page, `${step}: the card's top ${b.y}, its height ${b.height}`); return b }
+  await topOf('before the walk\'s pictures')
   const head = (await card.getByTestId('org-thread-state').first().innerText()).trim()
   // The tallest blank the card has before his press, read with the card at its start: scrolled on, its pinned head leaves its own place empty above the screen.
   const blankAt = async () => { const top = await card.evaluate((el) => { let p: HTMLElement | null = el.parentElement; while (p && !(p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible')) p = p.parentElement; const was = p?.scrollTop ?? 0; el.scrollIntoView({ block: 'start' }); return was }); await framesDrawn(page, 2); const b = await blankRun(card); await card.evaluate((el, was) => { let p: HTMLElement | null = el.parentElement; while (p && !(p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible')) p = p.parentElement; if (p) p.scrollTop = was }, top); await framesDrawn(page, 2); return b }
@@ -418,23 +432,33 @@ for (const { how, k } of [{ how: 'typed', k: REPLY_BELOW }, { how: 'choice', k: 
   const partsOf = () => card.evaluate((el) => { const h = (e: Element) => Math.round(e.getBoundingClientRect().height * 10) / 10; const name = (e: Element) => `${e.tagName.toLowerCase()}.${String((e as HTMLElement).className).trim().split(/\s+/).slice(0, 3).join('.')}`; const out: Record<string, number> = {}; const walk = (e: Element, depth: number, path: string) => { Array.from(e.children).forEach((c, i) => { const k = `${path}/${i}:${name(c)}`; out[k] = h(c); if (depth < 3) walk(c, depth + 1, k) }) }; walk(el, 0, ''); const d = el.querySelector('[data-testid="org-thread-entry"][data-kind="decision"]'); if (d) Array.from(d.children).forEach((c, i) => { out[`decision/${i}:${name(c)}`] = h(c); Array.from(c.children).forEach((x, j) => { out[`decision/${i}/${j}:${name(x)}`] = h(x) }) }); return out })
   const partsBefore = await partsOf()
   const blankBefore = await blankAt()
-  await shot(card, `light-below-${how}-1-before`)
-  if (how === 'typed') await card.getByTestId('org-thread-popped-send').click()
-  else await decision.getByTestId('org-answer-option').first().click()
+  await shot(card, `${names}-1-before`)
+  // Where the card stands at his press: read with the pointer on the key he presses, after every scroll of the walk's own (the
+  // blank's reading, the picture's `scrollIntoView` to the middle, the scroll that brings the key under the pointer). Read before
+  // them, those scrolls were counted as the list moving at his click (2026-12-24: 364 px at a clicked option, the picture's scroll).
+  const key = how === 'typed' ? card.getByTestId('org-thread-popped-send') : decision.getByTestId('org-answer-option').first()
+  await key.hover()
+  await framesDrawn(page, 4)
+  const before = await topOf('at his press')
+  await key.click()
   await expect(decision, 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
   await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
   await expect(first.getByTestId('org-thread-entry-ack'), 'the unread answer above it keeps its Acknowledge').toBeVisible()
   await expect(card.getByTestId('org-thread-state').first(), 'the head keeps a status word').toHaveText(/\S/)
   await framesDrawn(page, 4)
-  const after = (await card.boundingBox())!
+  const after = await topOf('four frames after his press')
   const partsAfter = await partsOf()
   const changed = Object.fromEntries([...new Set([...Object.keys(partsBefore), ...Object.keys(partsAfter)])].filter((k) => partsBefore[k] !== partsAfter[k]).map((k) => [k, `${partsBefore[k] ?? 'none'} -> ${partsAfter[k] ?? 'none'}`]))
   const rowAfter = await rowOf()
-  console.log(`[keys-below ${how}] card ${before.height} -> ${after.height}, its top ${before.y} -> ${after.y}, the decision's last row ${rowBefore} -> ${rowAfter}; parts whose height changed at his press: ${JSON.stringify(changed)}`)
+  console.log(`[keys-below ${how} ${width}] card ${before.height} -> ${after.height}, its top ${before.y} -> ${after.y}, the decision's last row ${rowBefore} -> ${rowAfter}; parts whose height changed at his press: ${JSON.stringify(changed)}`)
   expect(Math.abs(rowAfter - rowBefore), `the decision's last row as tall as at his press (${rowBefore} px, now ${rowAfter} px)`).toBeLessThanOrEqual(1)
-  // Parked for the choice (2026-12-24): at a clicked option the list scrolls and the card's top moves 364 px here, 374 px on
-  // main as it stood that day (its card also grew 24 px there, the row 46 to 70 px): not a fault of the part rule.
-  if (how === 'typed') expect(Math.abs(after.y - before.y), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  // Nothing he looks at moves by itself: the card stands where it stood, at his press and a second after it. Who moved it is said with the failure.
+  await framesDrawn(page, 45)
+  const late = await topOf('a second after his press')
+  const moves = await movesSeen(page)
+  console.log(`[keys-below ${how} ${width}] its top a second on ${late.y}, its height ${late.height}; ${moves}`)
+  expect(Math.abs(after.y - before.y), `the card stands where it stood (${before.y} px, now ${after.y} px); ${moves}`).toBeLessThanOrEqual(1)
+  expect(Math.abs(late.y - before.y), `the card stands where it stood a second on (${before.y} px, now ${late.y} px); ${moves}`).toBeLessThanOrEqual(1)
   expect(Math.abs(after.height - before.height), `the card's height as at his press (${before.height} px, now ${after.height} px)`).toBeLessThanOrEqual(1)
   // What he did is said once on the card: in the decision's own last row, never again in the card's tools row.
   const saidTimes = await card.evaluate((el, word) => Array.from(el.querySelectorAll<HTMLElement>('.thread-ack-stay-label')).filter((e) => !e.parentElement?.closest('.thread-ack-stay-label') && getComputedStyle(e).visibility === 'visible' && e.getBoundingClientRect().width > 2 && (e.innerText ?? '').includes(word)).length, REPLIED_WORD)
@@ -443,13 +467,30 @@ for (const { how, k } of [{ how: 'typed', k: REPLY_BELOW }, { how: 'choice', k: 
   const blankAfter = await blankAt()
   const dead = await deadControls(card)
   const numbersBelow = { heightBefore: Math.round(before.height), afterReply: Math.round(after.height), blankBefore: blankBefore.run, blankAfterReply: blankAfter.run, blankOver: blankAfter.where, headBefore: head, headAfter: (await card.getByTestId('org-thread-state').first().innerText()).trim(), decisionRow: row, saidTimes, dead }
-  console.log(`[keys-below ${how}] ${JSON.stringify(numbersBelow)}`)
-  await shot(card, `light-below-${how}-2-after`)
+  console.log(`[keys-below ${how} ${width}] ${JSON.stringify(numbersBelow)}`)
+  await shot(card, `${names}-2-after`)
+  // What the decision's last row says after his press, by itself.
+  await decision.locator('.org-thread-entry-meta').first().screenshot({ path: `${SHOTS}/${names}-3-row.png` })
   if (how === 'typed') expect(saidTimes, `"${REPLIED_WORD}" is said once on the card`).toBe(1)
+  // After a clicked option he reads what he chose in that row, whole or cut at its end inside its own room: never a check mark alone, never over the row's time.
+  if (how === 'choice') {
+    const said = await decision.locator('.org-thread-entry-meta').first().evaluate((el) => {
+      const words = el.querySelector<HTMLElement>('.thread-ack-stay-label .thread-ack-stay-said')
+      const time = el.querySelector<HTMLElement>(':scope > .org-thread-entry-by')
+      const w = words?.getBoundingClientRect(), t = time?.getBoundingClientRect(), row = el.getBoundingClientRect()
+      const timeSeen = !!time && getComputedStyle(time).visibility === 'visible' && !!t && t.width > 0
+      return { text: (words?.innerText ?? '').trim(), width: Math.round(w?.width ?? 0), inRow: !!w && w.left >= row.left - 0.5 && w.right <= row.right + 0.5, overTime: timeSeen && !!w && !!t && w.left < t.right && t.left < w.right }
+    })
+    console.log(`[keys-below ${how} ${width}] what he chose, in the decision's last row: ${JSON.stringify(said)}`)
+    expect(said.text, 'the row says what he chose').toBe(choseWord(OPTIONS[0]!.label))
+    expect(said.width, 'its words are drawn, not a check mark alone').toBeGreaterThan(30)
+    expect(said.inRow, 'its words stay inside the row').toBe(true)
+    expect(said.overTime, 'its words never stand over the time').toBe(false)
+  }
   expect(blankAfter.run, `his press leaves no blank the card did not have (before ${blankBefore.run} px, at ${blankAfter.at} px over ${blankAfter.where})`).toBeLessThanOrEqual(Math.max(await controlRow(page), blankBefore.run))
   expect(dead, 'no key that looks live and takes no pointer').toEqual([])
   fs.mkdirSync(SHOTS, { recursive: true })
-  fs.writeFileSync(`${SHOTS}/numbers-light-below-${how}.json`, JSON.stringify(numbersBelow, null, 2))
+  fs.writeFileSync(`${SHOTS}/numbers-${names}.json`, JSON.stringify(numbersBelow, null, 2))
 })
 
 test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dead key`, async ({ page }) => {

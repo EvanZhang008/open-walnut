@@ -312,8 +312,14 @@
   .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
   .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
   .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
-  /* The option he picked is marked among the choices above: its name, wider than the status's room, would stand over the time (2026-12-24: 10 px), so the check mark says it, the words read aloud. */
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+  /* He reads what he chose there ("Chose <option>", as on a wide card): the words have the row's first line, cut with an ellipsis at its
+     end when the option's name is longer. The room before the time is the hidden status's: words that end before the time leave it in
+     sight (stay-label.tsx marks them `data-stay-fits`); longer ones stood over it (2026-12-24: 10 px), so the time gives way to them:
+     unseen, its room kept, the row as tall as it was. */
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] { max-width: calc(100% - 22px); }
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] > .thread-ack-stay-label { min-width: 0; }
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] .thread-ack-stay-said { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by { visibility: hidden; }
   /* What took a card stands in that keys' line, as tall as the keys, its words on one line or two (2026-12-23: 4 px less, and every card under it moved). */
   .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { min-height: 28px; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { min-height: 20px; line-height: 20px; }
