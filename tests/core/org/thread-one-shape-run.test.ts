@@ -11,6 +11,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-one-shape'))
 
+/** The thread counted as one with one more to read once it is made (a rule gone wrong). */
+const oneMore = vi.hoisted(() => ({ id: '' }))
+vi.mock('../../../src/core/org/thread-one-shape.js', async (original) => {
+  const is = await original<typeof import('../../../src/core/org/thread-one-shape.js')>()
+  return { ...is, countThread: (kept: Raw, ...rest: [never, number]) => { const n = is.countThread(kept, ...rest); return oneMore.id && kept.id === oneMore.id && !n.working ? { ...n, unread: n.unread + 1 } : n } }
+})
+
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
@@ -25,8 +32,8 @@ type Raw = Record<string, any>
 const NODES = ['bed-a', 'bed-b', 'bed-c', 'bed-d']
 const HOURS = 3_600_000
 const ago = (h: number) => new Date(Date.now() - h * HOURS).toISOString()
-/** One per node, handed back with words marked working and nothing after them: his to read. */
-const handedBack = (node: string): Raw => ({
+/** One per node, whose last words are marked working with nothing of his after them. */
+const lastWords = (node: string): Raw => ({
   id: `th-${node.slice(-1).repeat(12)}`, title: 'The gate', state: 'answered', by: 'human', createdAt: ago(9), updatedAt: ago(7), tno: 900,
   messages: [{ id: `tm-${node.slice(-1).repeat(12)}`, at: ago(9), text: 'Is the pear tree tied?', via: 'chat', n: 1, req: 900, round: 'A', answerFiled: 'x',
     replies: [{ name: 'A1', id: `rp-${node.slice(-1).repeat(11)}1`, n: 2, at: ago(8), filedAt: ago(8), kind: 'working', text: 'Fetching the ladder.', from: 'summary' }, { name: 'A2', id: `rp-${node.slice(-1).repeat(11)}2`, n: 3, at: ago(7), filedAt: ago(7), kind: 'working', text: 'One wire is tied, the ladder waits for your word.', from: 'summary' }] }],
@@ -34,7 +41,7 @@ const handedBack = (node: string): Raw => ({
 const made = (seed: number): Record<string, Raw> => {
   const random = seeded(seed)
   let i = 0
-  return Object.fromEntries(NODES.map((n) => [n, { version: 1, taskId: n, threads: [...Array.from({ length: 12 }, () => JSON.parse(JSON.stringify(madeUpThread(random, ++i, i % 4 === 0))) as Raw), handedBack(n)] }]))
+  return Object.fromEntries(NODES.map((n) => [n, { version: 1, taskId: n, threads: [...Array.from({ length: 12 }, () => JSON.parse(JSON.stringify(madeUpThread(random, ++i, i % 4 === 0))) as Raw), lastWords(n)] }]))
 }
 const file = (n: string) => path.join(WALNUT_HOME, 'org', 'threads', `${n}.json`)
 const copy = (n: string) => path.join(WALNUT_HOME, BEFORE_DIR, n)
@@ -88,11 +95,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const dry = await runOneShape({ dryRun: true })
     expect(await stored()).toEqual(old)
     expect(dry.not_adding_up).toEqual({ count: 0, first: [], more: 0 })
-    expect(dry.handed_back.count).toBeGreaterThanOrEqual(NODES.length)
-    for (const n of NODES) expect(dry.handed_back.first).toContainEqual({ node: n, thread: handedBack(n).id, reply: handedBack(n).messages[0].replies[1].id })
     expect(dry.before.working).toBe(working(old))
-    expect(dry.after).toEqual({ ...dry.before, working: 0, unread: dry.before.unread + dry.handed_back.count, unanswered: dry.after.unanswered, requests_wip: dry.after.requests_wip })
-    expect(dry.before.requests_wip - dry.after.requests_wip).toBeLessThanOrEqual(dry.handed_back.count)
+    expect(dry.after).toEqual({ ...dry.before, working: 0 })
     for (const w of MADE_UP_WORDS) expect(JSON.stringify(dry).toLowerCase()).not.toContain(w)
 
     await expect(runOneShape()).rejects.toMatchObject({ code: 'dry_run_first' })
@@ -100,13 +104,13 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await stored()).toEqual(old)
 
     const wrote = await runOneShape({ dryRunAt: dry.at })
-    expect(wrote).toMatchObject({ dry_run: false, nodes: { all: 4, to_write: 4, written: 4, done_before: 0, refused: 0 }, before: dry.before, after: dry.after, handed_back: dry.handed_back, not_adding_up: { count: 0 } })
+    expect(wrote).toMatchObject({ dry_run: false, nodes: { all: 4, to_write: 4, written: 4, done_before: 0, refused: 0 }, before: dry.before, after: dry.after, not_adding_up: { count: 0 } })
     const now = await stored()
     expect(working(now)).toBe(0)
     for (const n of NODES) expect(JSON.parse(await fsp.readFile(copy(`${n}.json`), 'utf8'))).toEqual(old[n])
 
     const again = await both()
-    expect(again.wrote).toMatchObject({ nodes: { to_write: 0, written: 0, done_before: 4 }, before: dry.after, after: dry.after, handed_back: { count: 0 } })
+    expect(again.wrote).toMatchObject({ nodes: { to_write: 0, written: 0, done_before: 4 }, before: dry.after, after: dry.after })
     expect(await stored()).toEqual(now)
     if (onDb) { await flushThreadsExports(); for (const n of NODES) expect(working(await fsp.readFile(file(n), 'utf8').then(JSON.parse))).toBe(0) }
   })
@@ -136,13 +140,11 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     _atNodeWriteForTesting(async (when, n) => {
       if (when !== 'before' || n !== 'bed-c' || !once) return
       once = false
-      await store.fileThreadMessage(n, { text: 'And the north side?', via: 'chat', at: new Date().toISOString(), threadId: handedBack(n).id })
+      await store.fileThreadMessage(n, { text: 'And the north side?', via: 'chat', at: new Date().toISOString(), threadId: lastWords(n).id })
     })
     const wrote = await runOneShape({ dryRunAt: dry.at })
     expect(wrote).toMatchObject({ nodes: { refused: 0, done_before: 0 }, not_adding_up: { count: 0 } })
-    // He wrote after those words, so they are no news to him any more.
-    expect(wrote.handed_back.first.map((x) => x.node)).not.toContain('bed-c')
-    const t = (await store.readThreads('bed-c')).threads.find((x) => x.id === handedBack('bed-c').id)!
+    const t = (await store.readThreads('bed-c')).threads.find((x) => x.id === lastWords('bed-c').id)!
     expect(t.messages.map((m) => m.text)).toContain('And the north side?')
     expect(working(await stored())).toBe(0)
   })
@@ -164,7 +166,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   it('taken back: what still reads as it was left is what it was, what he did since stays', async () => {
     await lay(made(7))
     const { dry } = await both()
-    const mine = handedBack('bed-a'), other = handedBack('bed-b')
+    const mine = lastWords('bed-a'), other = lastWords('bed-b')
     await store.patchThread('bed-a', mine.id, { ack_replies: [{ req: 900, name: 'A2' }] }, 'human')
     const { message } = await store.fileThreadMessage('bed-b', { text: 'Tie the second one too.', via: 'chat', at: new Date().toISOString(), threadId: other.id })
     const now = await stored()
@@ -176,7 +178,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const did = await takeOneShapeBack('all', { dryRunAt: plan.at })
     expect({ ...did, at: '', ms: 0, dry_run: true }).toEqual({ ...plan, at: '', ms: 0 })
     const replies = async (n: string, id: string) => (await store.readThreads(n)).threads.find((t) => t.id === id)!.messages.flatMap((m) => (m as Raw).replies ?? []).map((r: Raw) => [r.name, !!r.told, r.acted?.how])
-    expect(await replies('bed-a', mine.id)).toEqual([['A1', true, 'told'], ['A2', false, 'ack']])
+    expect(await replies('bed-a', mine.id)).toEqual([['A1', true, 'told'], ['A2', true, 'ack']])
     expect((await replies('bed-b', other.id)).slice(0, 2)).toEqual([['A1', true, 'told'], ['A2', true, 'told']])
     expect((await store.readThreads('bed-b')).threads.find((t) => t.id === other.id)!.messages.map((m) => m.id)).toContain(message.id)
     expect(await undo()).toMatchObject({ nodes: { all: 0 } })
@@ -197,7 +199,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
   it('what a reader leaves out of a thread is written as it was stored', async () => {
     await lay(made(9))
-    const mine = handedBack('bed-a')
+    const mine = lastWords('bed-a')
     const odd = [{ kind: 'answer', text: 'No time on it.' }, { name: 'A9', id: 'rp-aaaaaaaaaaa9', at: ago(8), filedAt: ago(8), kind: 'whisper', from: 'summary', text: 'Psst.' }]
     const spoil = (m: Raw): Raw => ({ ...m, replies: [...m.replies, ...odd] })
     if (onDb) {
@@ -226,6 +228,15 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await expect(runOneShape({ dryRunAt: dry.at })).rejects.toThrow()
     expect((await stored())['bed-b']).toEqual(old['bed-b'])
     expect((await fsp.readdir(copy(''))).filter((x) => x.startsWith('bed-b'))).toEqual(['bed-b.json'])
+  })
+
+  it('a node with one more for him to read after it than before is not written', async () => {
+    await lay(made(13))
+    const old = await stored(), t = lastWords('bed-c')
+    oneMore.id = t.id
+    const { wrote } = await both().finally(() => { oneMore.id = '' })
+    expect(wrote).toMatchObject({ nodes: { written: 3, refused: 1 }, not_adding_up: { count: 1, first: [{ node: 'bed-c', thread: t.id, what: 'unread' }] } })
+    expect((await stored())['bed-c']).toEqual(old['bed-c'])
   })
 
   it('writes only the nodes its dry run counted, and names the others', async () => {

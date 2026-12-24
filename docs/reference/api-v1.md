@@ -1558,9 +1558,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `{ dry_run_at, nodes? }` writes, `dry_run_at` being the `at` of a dry run of the last 30 minutes (`409 dry_run_first`
   without one, `409 counts_moved` when a node nothing wrote on counts otherwise). The report: `nodes` `{ all, to_write,
   written, done_before, refused, skipped }`; `before` and `after`, each `{ threads, messages, characters, unread, decisions, unanswered,
-  requests_wip, working }`; `handed_back` (the newest words of a thread handed back that only told: his to read from now on),
-  `handled_by_a_mark` (the same with a read mark after them: left) and `not_adding_up` (`{ node, thread?, what, before?, after? }`: that
-  node is not written), `no_reader` (threads no reader takes, left as stored) and `skipped` (nodes that dry run did not count, so not
+  requests_wip, working }`; `not_adding_up` (`{ node, thread?, what, before?, after? }`: that
+  node is not written; every number but `working` must be as it was), `no_reader` (threads no reader takes, left as stored) and `skipped` (nodes that dry run did not count, so not
   written), each `{ count, first, more }` with at most 50 ids. Only those messages are put anew: all else is written as it was stored. Each node is copied as it is stored to
   `org/threads-before-wip/` first. `{ restore: "all" | [ids] }`, first with `dry_run`, then with its `at` as `dry_run_at`, takes it back: a message that still reads as the
   change left it is what it was, everything written since stays. `202 { running: true }` past 8 s; `GET` answers `{ running,

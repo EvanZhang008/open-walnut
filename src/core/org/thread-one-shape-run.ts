@@ -8,7 +8,7 @@
  * - Each node is copied first, as it is stored (database rows too), to org/threads-before-wip/, read back and compared.
  *   A copy is never written over. A node changed between its copy and its write begins again.
  * - A node is written whole or not at all, under the lock of every write, and only when every number adds up; then it is
- *   read back from the store and counted again.
+ *   read back from the store and counted again. What he has to read is the same before and after, to the message.
  * - What was done to each node is kept in run.json there: a second run finds it done and changes nothing, a run cut short
  *   goes on where it stopped.
  * - Taken back, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -54,7 +54,6 @@ const readKept = async (): Promise<Kept> => { const k = await readJsonFile<Parti
 const keep = (k: Kept): Promise<void> => writeJsonFile(runFile(), k, { durable: true });
 
 export interface ThreadRef { node: string; thread: string }
-export interface MessageRef extends ThreadRef { reply: string }
 export interface NotAdding extends ShapeFault { node: string; thread?: string }
 interface Listed<T> { count: number; first: T[]; more: number }
 const listed = <T,>(xs: readonly T[]): Listed<T> => ({ count: xs.length, first: xs.slice(0, LISTED), more: Math.max(0, xs.length - LISTED) });
@@ -63,7 +62,7 @@ export interface ShapeReport {
   dry_run: boolean; at: string; ms: number; backup: string; steps: string[];
   nodes: { all: number; to_write: number; written: number; done_before: number; refused: number; skipped: number };
   before: ShapeCounts; after: ShapeCounts;
-  handed_back: Listed<MessageRef>; handled_by_a_mark: Listed<MessageRef>; not_adding_up: Listed<NotAdding>;
+  not_adding_up: Listed<NotAdding>;
   /** Threads no reader takes: they stay as stored. */
   no_reader: Listed<ThreadRef>;
   /** Nodes the dry run did not count: not written. */
@@ -74,7 +73,7 @@ export interface BackReport {
   messages: { back: number; kept_as_now: number }; threads_gone_since: number; before: ShapeCounts; after: ShapeCounts;
 }
 
-interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; back: MessageRef[]; marked: MessageRef[]; unread: ThreadRef[]; faults: NotAdding[]; wrote?: true }
+interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; unread: ThreadRef[]; faults: NotAdding[]; wrote?: true }
 /** Before each node: a server that stops, or hands its home over, writes no more of it; the next run goes on from there. */
 function notStopping(): void { if (homeWritesStopped()) throw new ShapeRefused(503, 'stopping', 'This server is stopping: run it again when it is back. What was written stays, and is not made twice.'); }
 const threadsIn = (stored: unknown): Raw[] => { const t = (stored as { threads?: unknown } | null)?.threads; return Array.isArray(t) ? t as Raw[] : []; };
@@ -96,15 +95,13 @@ async function work(node: string, now: number): Promise<Worked | null> {
   // Why is never told: a parser's own words can hold a piece of the text.
   try { is = await storedThreads(node); } catch { return null; }
   const threads: unknown[] = [], ids = new Set<string>();
-  const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, back: [], marked: [], unread: [], faults: [] };
+  const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, unread: [], faults: [] };
   await sliced(threadsIn(is.stored), (kept) => {
     const t = readBy(is.read, kept), at = { node, thread: idOf(kept) };
     if (!t) out.unread.push(at);
-    const before = countThread(kept, t, now), { made, changes, back, marked } = shaped(kept, t);
+    const before = countThread(kept, t, now), { made, changes } = shaped(kept);
     const after = changes ? countThread(made, readBy(is.read, made), now) : before;
-    if (changes) { ids.add(at.thread); out.faults.push(...faultsOf(kept, made, back, before, after).map((f) => ({ ...at, ...f }))); }
-    if (back) out.back.push({ ...at, reply: back });
-    if (marked) out.marked.push({ ...at, reply: marked });
+    if (changes) { ids.add(at.thread); out.faults.push(...faultsOf(kept, made, before, after).map((f) => ({ ...at, ...f }))); }
     out.before = added(out.before, before); out.after = added(out.after, after);
     threads.push(changes ? made : kept);
   });
@@ -192,8 +189,8 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
       if (w && w.hash === was.hash && COUNTED.some((k) => w.before[k] !== was.before[k])) throw new ShapeRefused(409, 'counts_moved', `The numbers of ${n} moved with nothing written on it: nothing was written. Make a new dry run.`);
     }
   }
-  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: STEPS, nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, handed_back: listed([]), handled_by_a_mark: listed([]), not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped) };
-  const noReader: ThreadRef[] = [], back: MessageRef[] = [], marked: MessageRef[] = [], faults: NotAdding[] = [];
+  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: STEPS, nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped) };
+  const noReader: ThreadRef[] = [], faults: NotAdding[] = [];
   const counted: NonNullable<Kept['dry']>['nodes'] = {};
   for (const n of nodes) {
     notStopping();
@@ -216,7 +213,6 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     faults.push(...w.faults);
     if (w.faults.length && !w.wrote) { out.nodes.refused++; out.after = added(out.after, w.before); continue; }
     out.after = added(out.after, w.after);
-    back.push(...w.back); marked.push(...w.marked);
     if (w.next.ids.size) out.nodes.to_write++;
     if (o.dryRun) continue;
     if (w.next.ids.size) out.nodes.written++;
@@ -224,8 +220,8 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     await keep(kept);
   }
   if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, nodes: counted } }); }
-  out.handed_back = listed(back); out.handled_by_a_mark = listed(marked); out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
-  log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, handedBack: back.length, notAdding: faults.length, ms: out.ms });
+  out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
+  log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, notAdding: faults.length, ms: out.ms });
   return out;
 });
 
@@ -251,7 +247,7 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
       const stored = await readJsonFile<unknown>(path.join(dir(), name), null, { readErrors: 'throw' });
       if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${n} is as it was.`);
       const step = new Map<string, { was: Raw; made: Raw }>();
-      await sliced(threadsIn(stored), (t) => { step.set(idOf(t), { was: t, made: shaped(t, readBy(read, t)).made }); });
+      await sliced(threadsIn(stored), (t) => { step.set(idOf(t), { was: t, made: shaped(t).made }); });
       steps.push(step);
     }
     let moved = { back: 0, kept: 0 }, gone = 0, counts = { before: NO_COUNTS, after: NO_COUNTS };
