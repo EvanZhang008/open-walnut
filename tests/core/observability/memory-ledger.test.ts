@@ -343,6 +343,32 @@ describe('watchMemoryBurst', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it('one climb warns once, whatever points it logs; memory that fell and climbed again warns again', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
+    const lines = (of: typeof warn) => of.mock.calls.filter((c) => c[0] === 'memory burst').length;
+    try {
+      const t = 10_000_000;
+      // One climb, 1 to 6 GB in steps: every step is a line, the first alone a warning.
+      for (const [i, mb] of [1000, 1600, 2200, 3000, 4200, 6000].entries()) await watchMemoryBurst(t + i * 5_000, mb);
+      expect([lines(warn), lines(info)]).toEqual([1, 4]);
+      expect(info.mock.calls.filter((c) => c[0] === 'memory burst').every((c) => (c[1] as { sameClimb?: boolean }).sameClimb)).toBe(true);
+      // It fell back and climbed again: a second climb, a second warning.
+      await watchMemoryBurst(t + 60_000, 2000);
+      expect(await watchMemoryBurst(t + 100_000, 5000)).toBe(true);
+      expect([lines(warn), lines(info)]).toEqual([2, 4]);
+      // The peak came after the line, so the fall is from the peak, not from the line's reading (2026-12-24 17:35Z).
+      await watchMemoryBurst(t + 110_000, 5400);
+      await watchMemoryBurst(t + 140_000, 4900);
+      expect(await watchMemoryBurst(t + 170_000, 5500)).toBe(true);
+      expect([lines(warn), lines(info)]).toEqual([3, 4]);
+      // Level for longer than the window, then up again: a climb of its own.
+      for (let i = 1; i <= 8; i++) await watchMemoryBurst(t + 170_000 + i * 30_000, 5500);
+      expect(await watchMemoryBurst(t + 420_000, 6200)).toBe(true);
+      expect([lines(warn), lines(info)]).toEqual([4, 4]);
+    } finally { warn.mockRestore(); info.mockRestore(); }
+  });
+
   it('logs what was in flight once the footprint rises past BURST_RISE_MB within the window, then holds off', async () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
     const off = registerBurstContext('test-context', () => [{ route: 'GET /api/example', ageMs: 1200 }]);
@@ -357,9 +383,10 @@ describe('watchMemoryBurst', () => {
       expect(await watchMemoryBurst(t + 90_000, 2000 + BURST_RISE_MB * 2)).toBe(false);
       // ...and a new peak BURST_RISE_MB past it is logged, marked as one (2026-11-23: the line at
       // 3.1 GB held off the climb to 12.8 GB, and the peak named nothing).
-      warn.mockClear();
+      const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
       expect(await watchMemoryBurst(t + 120_000, 2000 + BURST_RISE_MB * 3)).toBe(true);
-      expect(warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).toMatchObject({ newPeak: true, lowMb: 2000 });
+      expect(info.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).toMatchObject({ newPeak: true, sameClimb: true, lowMb: 2000 });
+      info.mockRestore();
       expect(await watchMemoryBurst(t + 150_000, 2000 + BURST_RISE_MB * 3.5)).toBe(false);
       // A rise against a low older than the window does not count.
       expect(await watchMemoryBurst(t + 150_000 + BURST_EVERY_MS + BURST_WINDOW_MS, 2000 + BURST_RISE_MB * 3)).toBe(false);
@@ -403,6 +430,7 @@ describe('watchMemoryBurst', () => {
 
   it.runIf(!!process.versions.bun)('a peak past BURST_HEAP_WALK_MB says what the heap holds by type, once an hour', async () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
     try {
       const t = 20_000_000;
       await watchMemoryBurst(t, 2000);
@@ -410,20 +438,21 @@ describe('watchMemoryBurst', () => {
       const heap = (warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as { heap?: { objects: number; topTypes: Array<[string, number]> } }).heap;
       expect(heap?.objects).toBeGreaterThan(0);
       expect(heap?.topTypes.length).toBeGreaterThan(0);
-      warn.mockClear();
+      info.mockClear();
       expect(await watchMemoryBurst(t + 60_000, BURST_HEAP_WALK_MB + BURST_RISE_MB)).toBe(true);
-      expect(warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).not.toHaveProperty('heap');
+      expect(info.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).not.toHaveProperty('heap');
       // Inside the hour, a peak twice the walked one walks again (2026-11-23: 6.7 GB, then 15.7 GB).
-      warn.mockClear();
+      info.mockClear();
       expect(await watchMemoryBurst(t + 90_000, BURST_HEAP_WALK_MB * 2)).toBe(true);
-      expect(warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).toHaveProperty('heap');
-    } finally { warn.mockRestore(); }
+      expect(info.mock.calls.find((c) => c[0] === 'memory burst')?.[1]).toHaveProperty('heap');
+    } finally { warn.mockRestore(); info.mockRestore(); }
   });
 
   it.runIf(!!process.versions.bun)('the heap walk waits while a person waits on the loop, and the next burst walks', async () => {
     // 2026-12-15 14:23:42Z on the Mac: the burst line's walk held the loop 279 ms at 3.4 GB while the person used Walnut.
     const { noteAppRequest } = await import('../../../src/core/background-turns.js');
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
     try {
       const t = Date.now();
       await watchMemoryBurst(t, 2000);
@@ -436,10 +465,10 @@ describe('watchMemoryBurst', () => {
       warn.mockClear();
       // Quiet again: the next burst takes the walk the skipped one did not.
       expect(await watchMemoryBurst(t + 60_000, BURST_HEAP_WALK_MB + BURST_RISE_MB)).toBe(true);
-      const walked = warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
+      const walked = info.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
       expect(walked).toHaveProperty('heap');
       expect(walked).not.toHaveProperty('heapSkipped');
-    } finally { warn.mockRestore(); }
+    } finally { warn.mockRestore(); info.mockRestore(); }
   });
 
   it.runIf(!!process.versions.bun)('the heap walk waits while Walnut is in front of the person, even between two requests, and runs once they are gone', async () => {

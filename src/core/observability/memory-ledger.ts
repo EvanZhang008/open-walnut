@@ -332,6 +332,9 @@ let lastBurstAt = -Infinity;
 let lastBurstRssMb = Infinity;
 /** The lowest reading since the last burst line, that line's own included. */
 let lowSinceBurstMb = Infinity;
+/** The highest reading since the last line, and the furthest a later one fell under it: a fall ends the climb. */
+let peakSinceBurstMb = -Infinity;
+let fellSinceBurstMb = 0;
 let lastBurstHeapWalkAt = -Infinity;
 let lastBurstHeapWalkRssMb = Infinity;
 /** A walk put off for the person, taken in a quiet moment (see BURST_HEAP_WALK_MAX_DEFER_MS). */
@@ -377,15 +380,23 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   const low = recentRss.reduce((m, r) => Math.min(m, r.rssMb), rssMb);
   recentRss.push({ at: now, rssMb });
   lowSinceBurstMb = Math.min(lowSinceBurstMb, rssMb);
+  peakSinceBurstMb = Math.max(peakSinceBurstMb, rssMb);
+  fellSinceBurstMb = Math.max(fellSinceBurstMb, peakSinceBurstMb - rssMb);
   if (rssMb - low < BURST_RISE_MB) return false;
   const soon = now - lastBurstAt < BURST_EVERY_MS;
   const newPeak = soon && rssMb - lastBurstRssMb >= BURST_RISE_MB;
   const highAgain = rssMb >= BURST_ALWAYS_MB && (lastBurstRssMb < BURST_ALWAYS_MB
     || (rssMb - lowSinceBurstMb >= BURST_RISE_MB && now - lastBurstAt >= BURST_ALWAYS_EVERY_MS));
   if (soon && !newPeak && !highAgain) return false;
+  // One climb is one warning. The points above it, soon after and with no fall between (from the peak,
+  // which is mostly between two lines), say more about the same climb, so they are info: the health
+  // alarm on this line counts how often memory climbs, not how many lines one climb takes
+  // (2026-12-24: one climb took up to five, 37 lines in an hour).
+  const sameClimb = now - lastBurstAt < BURST_WINDOW_MS && fellSinceBurstMb < BURST_RISE_MB;
   lastBurstAt = now;
   lastBurstRssMb = rssMb;
-  lowSinceBurstMb = rssMb;
+  lowSinceBurstMb = peakSinceBurstMb = rssMb;
+  fellSinceBurstMb = 0;
   const context: Record<string, unknown> = {};
   for (const [name, read] of burstContexts) {
     try { context[name] = read(); } catch (err) { context[name] = `unreadable: ${err instanceof Error ? err.message : String(err)}`; }
@@ -411,10 +422,10 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   // The one warn line of a burst. Its profile, heap walk and footprint are details of the same
   // event and log at info: the health monitor counts each kind of warn line on its own, so a
   // detail at warn raises a second alarm and a second fix task for one burst (2026-12-24).
-  log.obs.warn('memory burst', {
+  log.obs[sameClimb ? 'info' : 'warn']('memory burst', {
     // lowMb, riseMb and readingMb are the footprint where it can be read (memoryReadingMb).
     ...processMemoryMb(), readingMb: rssMb, lowMb: low, riseMb: rssMb - low, uptimeSec: Math.round(process.uptime()),
-    ...(newPeak ? { newPeak: true } : {}),
+    ...(newPeak ? { newPeak: true } : {}), ...(sameClimb ? { sameClimb: true } : {}),
     holdersMb: Math.round(readMemoryHolders().reduce((n, r) => n + r.bytes, 0) / MB),
     ...(u ? { engineMb: mb(u.current), engineCommitMb: mb(u.currentCommit) } : {}), ...(heap ? { heap } : {}), ...(heapSkipped ? { heapSkipped } : {}), context,
   });
@@ -545,6 +556,8 @@ export function _resetMemoryLedgerForTesting(): void {
   lastBurstAt = -Infinity;
   lastBurstRssMb = Infinity;
   lowSinceBurstMb = Infinity;
+  peakSinceBurstMb = -Infinity;
+  fellSinceBurstMb = 0;
   lastBurstHeapWalkAt = -Infinity;
   lastBurstHeapWalkRssMb = Infinity;
   pendingHeapWalk = null;
