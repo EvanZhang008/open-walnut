@@ -28,7 +28,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { addTask, completeTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, completeTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { getQueue, resetCache, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { mutateStore } from '../../src/core/session-queue-store.js'
 import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -254,46 +254,73 @@ describe('a woken task whose workspace a cleanup removed', () => {
     await vi.waitFor(async () => expect((await getTask(taskId)).workspace?.remade).not.toHaveProperty('pressed'), { timeout: 15_000 })
   }, 150_000)
 
-  it('a failed try still followed keeps what waits; once it failed for good, the waiting words end', async () => {
-    const own = await makeRepo('doomed-repo-waiting')
-    const { taskId, sid, cwd } = await taskInWorkspace('Repo deleted while a message waits', own)
-    await completeAndClean(taskId, cwd)
+  /** The folders `sid` was started in since `before`, and the last line with `text` that reached it. */
+  const reached = (sid: string, before: ReturnType<typeof mark>, text: string) => {
+    const lines = linesTo(sid, before)
+    return { cwds: lines.flatMap((l) => l.cwd ? [l.cwd] : []), said: lines.map((l) => l.message).filter((m) => m.includes(text)).at(-1) ?? '' }
+  }
+
+  /** A finished task in a cleaned workspace whose repository is gone too: it cannot be made again. */
+  async function doomed(title: string, name: string) {
+    const own = await makeRepo(name)
+    const t = await taskInWorkspace(title, own)
+    await completeAndClean(t.taskId, t.cwd)
     await fs.rm(own, { recursive: true, force: true })
+    return { ...t, own, taskDir: path.join(localTaskDirRoot(), t.taskId) }
+  }
+
+  it('a remake that fails: the message goes by itself, in the task directory, told why the code is not there (2026-12-24)', async () => {
+    // On prod an expired sign-in stopped the checkout 27 s after the message came; it waited 2 h 55 min and was given up.
+    const { sid, cwd, own, taskDir } = await doomed('Repo deleted too', 'doomed-repo')
+    const before = mark()
+    await sendMessageToSession(sid, 'Where did the parser go?', { source: 'user' })
+    await vi.waitFor(() => {
+      const { cwds, said } = reached(sid, before, 'Where did the parser go?')
+      expect(cwds).toEqual([taskDir])
+      expect(said).toContain('outcome="folder-moved"')
+      expect(said).toContain('Walnut could not make the workspace again: ')
+      expect(said).toContain(`It was made from ${own}`)
+      expect(said).toContain('The code is not in this directory')
+    }, { timeout: 60_000 })
+    const row = await getSessionByClaudeId(sid)
+    expect(row).toMatchObject({ cwd: taskDir, folderMoved: { from: cwd, to: taskDir, why: 'workspace', told: true } })
+    expect(row?.cwdGone).toBeUndefined()
+    resetCache()
+    expect((await getQueue(sid)).filter((m) => m.status === 'parked')).toEqual([])
+  }, 150_000)
+
+  it('a remake nobody follows any more (a restart) after it failed: the delivery clock sends the message on', async () => {
+    const { taskId, sid, cwd, createdAt, taskDir } = await doomed('Restarted while a message waits', 'doomed-repo-waiting')
     await parkOnGoneFolder(sid, cwd, 'Waits on the remake')
     await mutateStore((s) => { s.queues[sid]![0]!.parkedReason = FOLDER_COMING_REASON })
-    // A first try failed and nothing follows it: no folder comes.
-    await updateTaskRaw(taskId, { workspace: { ...(await getTask(taskId)).workspace!, state: 'failed' } } as never, { source: 'test' })
-    expect(await remakeBringsBack(sid)).toBe(false)
-    // Followed, the same state is a try to be made again (2026-12-24: read as failed for good, it dropped the row's mark).
-    expect(await kickRemake(taskId, sid, cwd, '__local__')).toBe(true)
+    await updateTask(taskId, { phase: 'IN_PROGRESS' }, { source: 'api' })
+    // As a failed remake is left: no folder of its own yet, and the one it is made at again.
+    const { root, ...removed } = (await getTask(taskId)).workspace!
+    await updateTaskRaw(taskId, { workspace: { ...removed, state: 'failed', error: 'sign-in expired', remade: { from: createdAt, root: root!, at: new Date().toISOString(), resume: true } } } as never, { source: 'test' })
     expect(await remakeBringsBack(sid)).toBe(true)
+    const before = mark()
+    const { sweepDeliveryRetries } = await import('../../src/core/sessions/delivery-retry.js')
+    await sweepDeliveryRetries(Date.now() + 10 * 60_000)
+    await vi.waitFor(() => {
+      const { cwds, said } = reached(sid, before, 'Waits on the remake')
+      expect(cwds).toEqual([taskDir])
+      expect(said).toContain('outcome="folder-moved"')
+    }, { timeout: 60_000 })
+  }, 150_000)
+
+  it('a remake that fails with the history gone too: the waiting words end, and Continue is offered', async () => {
+    const { sid, cwd } = await doomed('History deleted too', 'doomed-repo-no-history')
+    await fs.rm(path.join(localClaudeProjectsDir(), encodeProjectPath(cwd), `${sid}.jsonl`), { force: true })
+    await parkOnGoneFolder(sid, cwd, 'Nobody can carry this on')
+    await mutateStore((s) => { s.queues[sid]![0]!.parkedReason = FOLDER_COMING_REASON })
+    expect(await kickRemake((await getSessionByClaudeId(sid))!.taskId!, sid, cwd, '__local__')).toBe(true)
     await vi.waitFor(async () => {
       resetCache()
       expect((await getQueue(sid))[0]).toMatchObject({ status: 'parked', parkedReason: expect.stringContaining('no longer exists') })
+      expect((await getQueue(sid))[0]!.folderWait).toBeUndefined()
+      expect((await getSessionByClaudeId(sid))?.cwdGone).toMatchObject({ cwd, history: 'missing' })
     }, { timeout: 60_000 })
-    expect((await getQueue(sid))[0]!.folderWait).toBeUndefined()
-    await vi.waitFor(async () => expect(await remakeBringsBack(sid)).toBe(false), { timeout: 15_000 })
-  }, 150_000)
-
-  it('a remake that fails leaves the folder-gone way on, and the move says so', async () => {
-    const own = await makeRepo('doomed-repo')
-    const { taskId, sid, cwd } = await taskInWorkspace('Repo deleted too', own)
-    await completeAndClean(taskId, cwd)
-    // Its repository is gone as well: the workspace cannot be made again.
-    await fs.rm(own, { recursive: true, force: true })
-    await sendMessageToSession(sid, 'Where did the parser go?', { source: 'user' })
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId(sid))?.cwdGone).toMatchObject({ cwd, history: 'found' })
-    }, { timeout: 60_000 })
-    const before = mark()
-    const res = await post(`/api/sessions/${sid}/continue-in-new-folder`)
-    expect(res.status).toBe(200)
-    const taskDir = path.join(localTaskDirRoot(), taskId)
-    expect(await res.json()).toMatchObject({ status: 'continued', cwd: taskDir, sent: 1 })
-    await vi.waitFor(() => {
-      const msg = linesTo(sid, before).map((l) => l.message).find((m) => m.includes('Where did the parser go?'))
-      expect(msg).toContain('outcome="folder-moved"')
-    }, { timeout: 30_000 })
+    expect(await remakeBringsBack(sid)).toBe(false)
   }, 150_000)
 
   it('a folder deleted behind Walnut (the workspace still reads ready) is made again too', async () => {

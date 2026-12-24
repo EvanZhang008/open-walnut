@@ -98,6 +98,27 @@ describe('every gone-folder refusal is recorded', () => {
     expect(spawn).toMatch(/export async function parkOnGoneFolder[\s\S]*?noteFolderGoneOnce\(/)
   })
 
+  it('every way a remake ends without the folder sends the session on, and only a folder of the user\'s own keeps the button (2026-12-24)', () => {
+    // A workspace that could not be made again (an expired sign-in) kept its message 2 h 55 min, then gave it up.
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+    const remake = read('src/core/workspaces/remake.ts')
+    const kick = remake.slice(remake.indexOf('export async function kickRemake('), remake.indexOf('export async function gaveUpWorkspace('))
+    // The one end of a followed remake: gone on where it was made again, else moved, and a wait ends only when neither can.
+    expect(kick).toMatch(/outcome === 'present'\) return resumeAfterRemake\([\s\S]*?noteFolderGone\(sid, \{[^}]*remake: false \}\)[\s\S]*?if \(await walnutBringsBack\(sid\)[^\n]*\) continue[\s\S]*?endFolderWaits\(/)
+    // No other way out of it: a new early return would leave its messages waiting.
+    const end = kick.slice(kick.indexOf('const outcome = await'), kick.indexOf('})().catch('))
+    expect(end.match(/\breturn\b/g)).toHaveLength(1)
+    expect(end.match(/\bcontinue\b/g)).toHaveLength(1)
+    const gone = read('src/core/sessions/folder-gone.ts')
+    const note = gone.slice(gone.indexOf('async function noteFolderGoneNow('))
+    // The remake's end (remake: false) reaches the move too, not only a first refusal.
+    expect(note).toMatch(/if \(record\.taskId && opts\.remake !== false\) \{[\s\S]{0,400}kickRemake\([^\n]*\n\s*\}\s*if \(record\.taskId\) \{[\s\S]{0,900}bringBackOwnTaskDir\(/)
+    // The delivery clock asks in the same order after a restart.
+    expect(read('src/core/sessions/folder-wait.ts')).toMatch(/export async function folderIsBackFor[\s\S]*?kickRemake\([\s\S]*?bringBackOwnTaskDir\(/)
+    // Moved by itself: the task's own directory and its workspace, nothing else.
+    expect(read('src/core/sessions/task-dir-bring-back.ts')).toMatch(/if \(\(place !== 'inside' && !lost\) \|\| !\(await movesSessionsHere\(sessionId\)\)\) return 'no'/)
+  })
+
   it('a gone folder that is the task\'s own directory, or in it, is brought back, never offered away (task-dir-place.ts)', () => {
     // 2026-12-07: a completed task reopened a week later refused a message, its task directory gone
     // (the sweep removes it 7 days after completion); another task's session ran in a clone inside its
@@ -106,7 +127,7 @@ describe('every gone-folder refusal is recorded', () => {
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const gone = read('src/core/sessions/folder-gone.ts')
     const bring = read('src/core/sessions/task-dir-bring-back.ts')
-    expect(gone).toMatch(/async function noteFolderGoneNow[\s\S]*?kickRemake\([\s\S]{0,900}bringBackOwnTaskDir\(/)
+    expect(gone).toMatch(/async function noteFolderGoneNow[\s\S]*?kickRemake\([\s\S]{0,1200}bringBackOwnTaskDir\(/)
     const wait = read('src/core/sessions/folder-wait.ts')
     expect(wait).toMatch(/export async function folderIsBackFor[\s\S]*?folderState\([\s\S]*?bringBackOwnTaskDir\(/)
     expect(wait).toMatch(/export async function waitsForFolderNow[\s\S]*?walnutBringsBack\(/)

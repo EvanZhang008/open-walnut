@@ -35,7 +35,9 @@ export function cannotBringBack(sessionId: string, cwd: string): boolean {
  * as the button does, and what waited went out. 'no': elsewhere, not this server's to move (a
  * follower's record is a copy), or not now (a full disk: the delivery clock tries again). 'failed': it
  * cannot come back by itself (the host cannot make the directory, or the conversation's history is
- * gone too): the caller records the folder for the person's button.
+ * gone too): the caller records the folder for the person's button. A folder in the task's workspace that could
+ * not be made again goes on in the directory the same way, told why ('continued'). A folder of the user's own is
+ * never moved from by itself: it may be away for a while (a rename, a disk not mounted), so the button stays.
  */
 export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd: string, host: string | null | undefined, o: { afterRefusal?: boolean } = {}): Promise<BringBack> {
   const failed = (why: string): BringBack => {
@@ -51,13 +53,20 @@ export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd
       if (made === 'never') return failed('the host cannot make task directories')
       return await folderState(cwd, host) === 'present' ? 'restored' : 'no'
     }
-    if (place !== 'inside' || !(await movesSessionsHere(sessionId))) return 'no'
+    // A folder in its task's workspace, which Walnut tried and could not make again (its callers ask the remake
+    // first): the message must not wait on it (2026-12-24: an expired sign-in stopped the checkout, and a
+    // message waited 2 h 55 min and was given up).
+    const lost = place ? null : await (await import('../workspaces/remake.js')).gaveUpWorkspace(taskId, cwd, host)
+    if ((place !== 'inside' && !lost) || !(await movesSessionsHere(sessionId))) return 'no'
+    const how: ContinueOpts = lost
+      ? { by: 'walnut:workspace-lost', why: 'workspace', detail: lost.detail, noRemake: true, ...(lost.pressed.includes(sessionId) ? { pick: 'all' as const } : {}) }
+      : { by: 'walnut:task-dir', why: 'task-dir' }
     // The refusal that brought us here is recorded before its batch is parked (the spawn's error
     // and the queue's settle share one note): the move waits for that batch, so it sends it with
     // its notice instead of leaving it parked behind a folder that is back (2026-12-08, on prod).
     if (o.afterRefusal) await batchSettled(sessionId)
     // Moved only from the folder found in the directory: one it moved to meanwhile is not this one's.
-    const r = await continueInNewFolder(sessionId, { by: 'walnut:task-dir', why: 'task-dir', expectFrom: cwd })
+    const r = await continueInNewFolder(sessionId, { ...how, expectFrom: cwd })
     return r.status === 'continued' ? 'continued' : 'no'
   } catch (err) {
     const code = err instanceof SessionControlError ? err.extra?.code : undefined
@@ -117,7 +126,8 @@ export async function continueFolderHere(sessionId: string, opts?: unknown): Pro
     noFresh: true,
     ...(typeof o.by === 'string' ? { by: o.by.slice(0, 120) } : {}),
     ...(o.pick === 'all' || o.pick === 'waited' ? { pick: o.pick as FolderWaitPick } : {}),
-    ...(o.why === 'task-dir' ? { why: 'task-dir' as const } : {}),
+    ...(o.why === 'task-dir' || o.why === 'workspace' ? { why: o.why } : {}),
+    ...(typeof o.detail === 'string' ? { detail: o.detail.slice(0, 1_500) } : {}),
     ...(typeof o.expectFrom === 'string' ? { expectFrom: o.expectFrom } : {}),
   }
   try {
@@ -171,7 +181,7 @@ export async function continueOnJudgingHost(sessionId: string, opts: ContinueOpt
   // The task's own workspace is the leader's: made again where it was, as continueNow does (it
   // answers 'no' for any other folder without asking the host).
   const remake = await import('../workspaces/remake.js')
-  const remade = await remake.remakeForGoneFolder(taskId, from, record.host, { waitMs: remake.BUTTON_WAIT_MS, resume: true })
+  const remade = opts.noRemake ? 'no' : await remake.remakeForGoneFolder(taskId, from, record.host, { waitMs: remake.BUTTON_WAIT_MS, resume: true })
   if (remade === 'present') {
     const r = await sendIfBack()
     if (r) return r
@@ -223,6 +233,6 @@ export async function continueOnJudgingHost(sessionId: string, opts: ContinueOpt
     return result
   }
   const { afterMoveOnHost } = await import('./folder-gone.js')
-  await afterMoveOnHost(sessionId, taskId, result.from, result.cwd, opts.why, pick, answer.folderMoved?.told === true, record.host)
+  await afterMoveOnHost(sessionId, taskId, result.from, result.cwd, opts.why, pick, answer.folderMoved?.told === true, record.host, opts.detail)
   return result
 }

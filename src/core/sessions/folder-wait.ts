@@ -150,6 +150,13 @@ export async function folderIsBackFor(sessionId: string, now: number, o: { delay
   // to make it, a full disk say, is tried again on this clock).
   let bring = false
   if (state === 'gone' && record.taskId) {
+    // Its task's workspace is asked for first, as a refusal does (a restart left nobody following it); a remake
+    // that fails moves the session itself.
+    const { kickRemake } = await import('../workspaces/remake.js')
+    if (await kickRemake(record.taskId, sessionId, record.cwd, host).catch(() => false)) {
+      folderLooks.set(sessionId, { tries: (look?.tries ?? 0) + 1, at: now, bring: true })
+      return false
+    }
     const back = await bringBackOwnTaskDir(sessionId, record.taskId, record.cwd, host)
     if (back === 'continued') {
       folderLooks.delete(sessionId)
