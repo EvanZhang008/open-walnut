@@ -31,6 +31,7 @@ import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { oneReplyOf } from './one-reply.js';
+import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
@@ -480,7 +481,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
-    out.push({ n: 0, messages: [], opener: o, known: hisOpener(o) || ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
+    out.push({ n: 0, messages: [], opener: o, known: hisOpener(o) || ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || openerAnswered(t) || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
   }
   // Read once per thread, not once per exchange (review round 1 of 2026-12-06, M6): whether any
   // message carries a read time, and from each place on the newest message of his that reads what

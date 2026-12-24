@@ -1,0 +1,129 @@
+/**
+ * A question of the node's that is its thread's first post is read by his answer to it, though he answered within the
+ * time it takes to read it (src/core/org/opener-answered.ts): read anew, the card asks him to read the answer alone.
+ * A real server and the real Threads page, on made-up garden data, with no browser.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+vi.mock('../../src/constants.js', () => createMockConstants('answered-question-read', { IS_EPHEMERAL: true }))
+const page = vi.hoisted(() => ({ flags: {} as Record<string, boolean>, bus: new Map<string, Set<(d: unknown) => void>>() }))
+vi.mock('@/hooks/useWebSocket', async () => {
+  const { useEffect, useRef } = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+  return {
+    useEvent: (name: string, fn: (d: unknown) => void) => {
+      const ref = useRef(fn); ref.current = fn
+      useEffect(() => { const heard = (d: unknown) => ref.current(d); if (!page.bus.has(name)) page.bus.set(name, new Set()); page.bus.get(name)!.add(heard); return () => { page.bus.get(name)!.delete(heard) } }, [name])
+    },
+    useWebSocket: () => ({}),
+  }
+})
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => {
+  const { experimentalEnabled } = await import('../../src/core/experimental')
+  return { ...(await orig<Record<string, unknown>>()), useExperimentalFlags: () => page.flags, useExperimental: (k: string) => experimentalEnabled(page.flags, k as never), experimentOnAt: () => undefined, experimentalOn: (k: string) => experimentalEnabled(page.flags, k as never) }
+})
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+import { WALNUT_HOME } from '../../src/constants.js'
+import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, getTask } from '../../src/core/task-manager.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { executeOp } from '../../src/ops/index.js'
+import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { applyReplyCards } from '../../src/core/org/reply-card.js'
+import { installPanelDom, click, reactProps } from '../web/helpers/panel-dom'
+
+let server: Server, root: string
+let act: typeof import('react').act, mount: (node: string, owner: unknown) => Promise<void>, unmount: () => Promise<void>
+let host: HTMLElement
+const rest = (ms = 60) => new Promise<void>((r) => { setTimeout(r, ms) })
+const OFF = ['threads_time_view', 'threads_cards_tree', 'threads_pop_up', 'threads_organize', 'threads_audit']
+let followUp: (threadId: string, text: string, images?: unknown, box?: { re?: string; at?: string; replies?: string[] }) => Promise<boolean>
+let NODE = ''
+
+beforeAll(async () => {
+  server = await startServer({ port: 0, dev: true })
+  root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  page.flags = Object.fromEntries(EXPERIMENTAL_FEATURES.filter((f) => /^(threads|letters_as|chat)/.test(f.id)).map((f) => [f.id, !OFF.includes(f.id)]))
+  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: page.flags }) })
+  expect(res.status).toBe(200)
+  const real = globalThis.fetch
+  installPanelDom()
+  globalThis.fetch = (async (u: string, o?: RequestInit) => { const url = typeof u === 'string' && u.startsWith('/') ? `${root}${u}` : u; const { signal: _s, ...rest } = o ?? {}; return real(url, rest) }) as typeof fetch
+  const React = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+  act = React.act
+  const h = React.createElement
+  const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+  const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+  const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
+  const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+  const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+  function Pane({ node, owner }: { node: string; owner: unknown }) {
+    const state = useOrgThreads(node, true)
+    return h(ChatBeside.Provider, { value: true }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: ((...a: Parameters<typeof followUp>) => followUp(...a)) as never, place: 'chat-pane' }))
+  }
+  let r: { render(n: unknown): void; unmount(): void } | null = null
+  unmount = async () => { await act(async () => { r?.unmount() }); r = null; host?.remove(); resetOrgThreadsForTest() }
+  mount = async (node, owner) => {
+    NODE = node
+    host = document.createElement('div'); document.body.appendChild(host)
+    r = createRoot(host as never) as never
+    await act(async () => { r!.render(h(MemoryRouter, null, h(Pane, { node, owner }))); await rest(300) })
+    for (let i = 0; i < 40 && /Loading threads/.test(host.textContent ?? ''); i++) await act(async () => { await rest(100) })
+    await act(async () => { await rest(300) })
+  }
+}, 120_000)
+afterAll(async () => { await unmount?.(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
+
+const changed = async () => { await act(async () => { for (const f of [...(page.bus.get('org-threads:changed') ?? [])]) f({ taskId: NODE }); await rest(300) }) }
+const cardOf = (id: string) => host.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+let n = 0
+async function lead() {
+  const task = (await addTask({ title: `Garden ${++n}`, project: `Garden${n}`, source: 'local', org_role: 'lead' } as never)).task
+  const sid = `sess-garden-${n}`
+  await createSessionRecord(sid, task.id, `Garden${n}`)
+  await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+  followUp = async (threadId, text, _i, box) => { await fileThreadMessage(task.id, { text, via: 'thread', threadId, at: new Date().toISOString(), ...(box ? { re: box.re, reAt: box.at, reReplies: box.replies } : {}) } as never); await rest(5); void changed(); return true }
+  const op = async (name: string, args: Record<string, unknown>) => { const out = await executeOp(name, args, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid }); if (!out.ok) throw new Error(out.message); return out.result as Record<string, any> }
+  const his = async (text: string, threadId?: string) => (await fileThreadMessage(task.id, { text, via: threadId ? 'thread' : 'chat', ...(threadId ? { threadId } : {}), at: new Date().toISOString() } as never)).thread.id
+  const ends = async (reply: string) => applyReplyCards({ task: await getTask(task.id), sessionId: sid, reply, endedAt: new Date().toISOString() } as never)
+  return { id: task.id, sid, op, his, ends, open: () => mount(task.id, { ...task, session_id: sid }), thread: async (id: string) => (await readThreads(task.id)).threads.find((t) => t.id === id)! }
+}
+const type = async (el: Element, text: string) => { const ta = el.querySelector('textarea')!; await act(async () => { (ta as any).value = text; (reactProps(ta).onChange as any)({ target: ta, currentTarget: ta }); await rest(50) }) }
+const press = async (el: Element | null | undefined, why: string) => { expect(el, why).toBeTruthy(); await act(async () => { click(el!); await rest(500) }) }
+const unfold = async () => { for (let i = 0; i < 6; i++) { const shut = [...host.querySelectorAll('[aria-expanded="false"]:not([aria-haspopup])')].filter((x) => !x.closest('[data-testid="org-thread-entry"]')); if (!shut.length || i > 3) return; for (const x of shut) await act(async () => { click(x); await rest(80) }) } }
+const again = async (l: { open(): Promise<void> }, id?: string) => { await unmount(); await l.open(); if (id && !cardOf(id)) { await unfold() } }
+
+
+const line = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const WORDS = 'Which grows faster?'
+const ANSWER = 'The first one grows faster.'
+const A = 'Larch', B = 'Oak'
+const QUESTION = 'Which tree for the corner? The larch is in stock and the oak comes in May.'
+
+describe('a question he answered at once', () => {
+  it.each(['press', 'words'] as const)('answered by %s: it never asks him to read it again, the page read anew', async (how) => {
+    const l = await lead()
+    const id = (await l.op('thread_create', { title: 'Pick a tree', text: `${QUESTION} Once you pick, I order it and plant it.`, from: 'node', user_kind: 'user_own', user_kind_why: 'his garden', options: [{ label: A, description: 'In stock now', recommended: true }, { label: B, description: 'It comes in May' }] })).thread.id as string
+    await l.open()
+    if (how === 'press') await press([...cardOf(id)!.querySelectorAll('button')].find((b) => line(b) === B), B)
+    else {
+      const field = [...cardOf(id)!.querySelectorAll('textarea')].map((x) => x.closest('.reply-composer')!).pop()!
+      await type(field, WORDS); await press(field.querySelector('[data-testid*="send"], button[aria-label*="Send"]') ?? field.querySelector('button:last-of-type'), 'send')
+    }
+    await act(async () => { await rest(800) }); await changed()
+    await l.ends(`${ANSWER}\n\n<walnut-card thread="${id}" state="answered" latest="Answered"/>`)
+    await again(l, id)
+    const asks = [...cardOf(id)!.querySelectorAll('[data-testid="org-thread-entry"]')].filter((b) => b.querySelector('[data-testid="org-thread-entry-ack"]')).map(line)
+    expect(asks.length, 'the answer alone asks him to read it').toBe(1)
+    expect(asks[0]).toContain(ANSWER)
+    expect(asks[0]).not.toContain(QUESTION)
+    await unmount()
+  }, 90_000)
+})
