@@ -9,14 +9,16 @@
  *     answer; the node rewrites the update behind the page (its reads held); his press on the update's
  *     Acknowledge is taken (200), the box greys and stays "Acknowledged", the other box is untouched,
  *     and once the reads go the new words are a live box of their own; no failure line anywhere;
- *  2. the node then puts the thread to Needs you while it is on screen: its copy stays in its old
- *     place, greyed, "Moved to <Needs you>", the card above and the copy still; the link takes him to
- *     the live card in Needs you;
+ *  2. the node then asks him on the thread while it is on screen (to read becomes to decide): what he
+ *     reads and what he decides are one group, Needs you (main 0d5251e080), so the card keeps its place
+ *     and its group, live, its word "Need you to decide", the card above still; no greyed copy and no
+ *     "Moved to" line;
  *  3. a whole card's "Acknowledge all" whose entries were both rewritten behind the page (no boxed
  *     card has one: drawn with threads_card_boxes off on the page) is refused for real (409): the
  *     sentence in the card's answer row, the new version after the read, the control ready;
  *  4. a Follow up whose send fails: his words stay in the box, with its "Not sent" line;
- *  5. the stay's end: the greyed box and the copy fade and go;
+ *  5. the stay's end: he has the Clear all key (threads_ack_clear, on with every experiment), so no
+ *     clock lets a greyed box go (main d5ae3ab7a9); at his Clear all what is greyed fades and goes;
  *  6. the card above a chat: his Acknowledge greys it in place, at the stay's end a plain fade;
  *  7. at 800 x 600, walk 1 again and a refused box press: no part of a box's foot overlaps another;
  *  8. a reload during a stay: nothing greyed, no error, the box read on the server.
@@ -34,7 +36,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { NEEDS, NET_ASK, STAMP, call, nodeThread } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import {
-  OUT, PROD, RAIL, boxOf, boxesOf, cardSel, copyOf, endTimer, footClashes, holdReads, inView, openCard, openLead,
+  OUT, PROD, RAIL, boxOf, boxesOf, cardSel, copyOf, endTimer, footClashes, holdReads, openCard, openLead,
   preparePage, press, resetSeen, resting, sampleFade, seen, still, untils, type View,
 } from './thread-leave-stay-helpers'
 
@@ -174,8 +176,12 @@ async function incident(page: Page, request: APIRequestContext, id: string, n: n
   return { card, greyedTop }
 }
 
-/** Walk 2: the node moves the card to Needs you while it is on screen. */
-async function nodeMoves(page: Page, request: APIRequestContext, id: string, video = false): Promise<Locator | null> {
+/**
+ * Walk 2: the node asks him on a card he reads while it is on screen (to read becomes to decide). Both are
+ * the one group Needs you, so nothing moves: the card keeps its place and its group, live, with its new
+ * word; no greyed copy stays behind and no "Moved to" line is drawn. Returns the card.
+ */
+async function nodeMoves(page: Page, request: APIRequestContext, id: string, video = false): Promise<Locator> {
   const card = page.locator(cardSel(id))
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(page, 6)
@@ -184,92 +190,65 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
     return list[list.indexOf(el as HTMLElement) - 1]?.dataset.threadId ?? null
   })
   const aboveCard = above ? page.locator(cardSel(above)) : null
-  // The list's view, and whether it cut the card's top: then the spot he sees is its bottom (the rule of
-  // the news case, thread-list-every-press-stays.spec.ts watchWindow `cut`, decided by the owner
-  // 2026-12-11: holding a cut top put the copy's one line above the view), and a card above it out of
-  // sight is not one he looks at. Any card above holds when the view showed the card's top.
-  // The list's own scroller, the one its scroll keeper holds (useThreadsHold.ts: scrollBoxOf the list's
-  // root), never a box inside the card that scrolls (2026-12-11 r13: a 115 to 312 px inner box read the
-  // copy's line at 384 as out of view).
+  // The list's view, and whether it cut the card's top: then its top is not a spot he sees, and a card
+  // above it out of sight is not one he looks at. The list's own scroller (useThreadsHold.ts: scrollBoxOf
+  // the list's root), never a box inside the card that scrolls.
   const view = await card.evaluate((el) => {
     let box: HTMLElement = el.closest<HTMLElement>('[data-testid="org-threads"]')!.parentElement!
     while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
     const v = box.getBoundingClientRect()
     return { top: v.top, bottom: v.bottom }
   })
-  const box0 = (await card.boundingBox())!
-  const cut = box0.y < view.top
-  const edge = async (l: Locator) => { const b = (await l.boundingBox())!; return Math.round((cut ? b.y + b.height : b.y) * 10) / 10 }
-  const before = { own: await edge(card), above: aboveCard ? await y(aboveCard) : null }
+  const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
+  const group = await groupOf()
+  const cut = (await card.boundingBox())!.y < view.top
+  const before = { own: await y(card), above: aboveCard ? await y(aboveCard) : null }
   const aboveInSight = !!aboveCard && (await aboveCard.boundingBox())!.y + (await aboveCard.boundingBox())!.height > view.top
   await toNeeds(request, id)
-  const copy = copyOf(page, id)
-  const stayed = await copy.waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false)
-  expect.soft(stayed, 'a greyed copy stays in the card\'s old place').toBe(true)
-  if (!stayed) {
-    await framesDrawn(page, 6)
-    await still(page, page.getByTestId('org-rail'), `node-move-no-copy-${page.viewportSize()!.width}`)
-    await pause(page, video)
-    return null
-  }
-  const went = copy.getByTestId('thread-stay-went')
-  const needsLabel = (await page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="needs"] .org-thread-group-label`).first().textContent({ timeout: 15_000 }))!.trim()
-  await expect(went).toHaveText(`Moved to ${needsLabel}`)
-  expect(await copy.evaluate((el) => el.matches('[data-ack-stay][data-ack-until]') || !!el.querySelector('[data-ack-stay][data-ack-until]')), 'the copy is greyed with its stay\'s end').toBe(true)
-  const live = page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
-  await expect(live).toHaveCount(1, { timeout: 15_000 })
+  // The page drew the node's write: the card's own word asks him to decide.
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText('Need you to decide', { timeout: 15_000 })
   await framesDrawn(page, 10)
-  const after = { own: await edge(copy), above: aboveCard ? await y(aboveCard) : null }
-  console.log('leavestay node move tops', JSON.stringify({ above, cut, aboveInSight, before, after }))
-  // Cut by both edges (its bottom below the view too), the edge nearest to where it ended that is in view: the view's bottom.
-  const spot = cut ? Math.min(before.own, Math.round(view.bottom * 10) / 10) : before.own
-  expect.soft(Math.abs(after.own - spot), `the copy stays where the card was (its ${cut ? (spot < before.own ? 'bottom at the view\'s bottom: the view cut both its edges' : 'bottom: the view cut its top') : 'top'})`).toBeLessThanOrEqual(1)
+  // One group for what he reads and what he decides: the card is where it was, live, and nothing says it moved.
+  await expect(card, 'the card is still drawn').toHaveCount(1)
+  expect(await groupOf(), 'in the group it was drawn in').toBe(group)
+  await expect(card, 'live: the node\'s ask greys nothing').not.toHaveAttribute('data-ack-stay', '')
+  await expect(copyOf(page, id), 'no greyed copy: it left no place').toHaveCount(0)
+  await expect(page.locator(`${RAIL} [data-testid="org-thread-move-note"][data-moved-id="${id}"]`), 'no "Moved to" line').toHaveCount(0)
+  await expect(page.locator(`${RAIL} [data-testid="thread-stay-went"]`), 'no line saying where it went').toHaveCount(0)
+  const after = { own: await y(card), above: aboveCard ? await y(aboveCard) : null }
+  console.log('leavestay node ask tops', JSON.stringify({ above, cut, aboveInSight, before, after }))
+  if (!cut) expect.soft(Math.abs(after.own - before.own), 'the card\'s top stays where it was').toBeLessThanOrEqual(1)
   if (before.above !== null && (!cut || aboveInSight)) expect.soft(Math.abs(after.above! - before.above), 'the card above did not move').toBeLessThanOrEqual(1)
-  // Its one line is in the list's view: never a view with the line above it.
-  const line = (await copy.boundingBox())!
-  expect.soft(line.y >= view.top - 1 && line.y + line.height <= view.bottom + 1, `the copy's line in the list's view (${JSON.stringify({ line, view })})`).toBe(true)
   await pause(page, video)
-  const outOfView = !(await inView(live))
-  console.log('leavestay Needs you card out of view before the link', outOfView)
-  await went.getByTestId('thread-stay-went-link').click()
-  await expect.poll(() => inView(live), { timeout: 10_000 }).toBe(true)
-  await pause(page, video)
-  return copy
+  return card
 }
 
-/** Walk 5: the stays run out: what is greyed fades and goes, nothing striped. */
+/**
+ * Walk 5: the stay's end. He has the Clear all key, so no clock lets what is greyed go: the page's clock
+ * moves past every stay's end and it is greyed still. His Clear all lets it go: it fades and goes, nothing striped.
+ */
 async function stayEnds(page: Page): Promise<void> {
   expect((await untils(page)).length).toBeGreaterThan(0)
-  // Each stay at its own end, the earliest first: one moved past by more than ten seconds goes unfaded
-  // (stay-clock.ts LATE_MS). An end a later Acknowledge in its list moved on ends nothing.
-  const fades: Array<{ minOpacity: number }> = []
-  for (let i = 0, last = -1; i < 4; i++) {
-    const first = Math.min(...(await untils(page)))
-    // An end already past (a later Acknowledge in its list moved its stay on) ends nothing more.
-    if (!Number.isFinite(first) || first === last) break
-    last = first
-    const fading = sampleFade(page, 2_000)
-    expect(await endTimer(page, 'first')).toBeGreaterThan(0)
-    const f = await fading
-    console.log('leavestay fade', JSON.stringify(f))
-    if (f.opacityAnimations > 0) fades.push(f)
-  }
-  // What is left (a list's greyed cards, whose shared end the latest Acknowledge set) at the latest end.
-  if ((await untils(page)).length) {
-    const fading = sampleFade(page, 2_000)
-    await endTimer(page)
-    const f = await fading
-    console.log('leavestay fade', JSON.stringify(f))
-    if (f.opacityAnimations > 0) fades.push(f)
-  }
-  expect(fades.length, 'a copy leaves').toBeGreaterThan(0)
-  // Read from the fades themselves (fadedTo), not from how many frames a loaded page drew of them.
-  expect(Math.min(...fades.map((f) => f.fadedTo)), `what leaves fades out: ${JSON.stringify(fades.map((f) => ({ drawn: f.drawn, fades: f.fades })))}`).toBeLessThan(0.6)
+  const greyed = page.locator(`${RAIL} :is([data-ack-stay], [data-ack-stay-box])`)
+  const had = await greyed.count()
+  expect(had, 'something greyed in the list').toBeGreaterThan(0)
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await framesDrawn(page, 10)
+  expect(await greyed.count(), 'no clock lets a greyed box or card go').toBe(had)
+  const fading = sampleFade(page, 2_000)
+  await page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`).first().click()
+  // A card under his pointer keeps its section: the pointer leaves the list.
+  await page.mouse.move(5, 5)
+  const f = await fading
+  console.log('leavestay fade', JSON.stringify(f))
+  expect(f.opacityAnimations, 'what his Clear all lets go fades').toBeGreaterThan(0)
+  // Read from the fade itself (fadedTo), not from how many frames a loaded page drew of it.
+  expect(f.fadedTo, `what leaves fades out: ${JSON.stringify({ drawn: f.drawn, fades: f.fades })}`).toBeLessThan(0.6)
   await expect(page.locator('[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"], [data-ack-stay], [data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
   expect((await seen(page)).fill, 'no striped box').toBe(0)
 }
 
-test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken and stays; the node\'s move stays in place with where it went; then they fade', async ({ browser, request }) => {
+test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken and stays; the node\'s ask on the card moves nothing; then what is greyed fades at his Clear all', async ({ browser, request }) => {
   // Its own context, recorded (a video option in the file would record every test).
   const { baseURL } = test.info().project.use as { baseURL?: string }
   const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, recordVideo: { dir: `${OUT}/video-raw` } })
@@ -282,10 +261,16 @@ test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken a
     await incident(page, request, C.incident, 2, true)
     await still(page, page.locator(cardSel(C.incident)), 'box-acked-beside-live-incident-1440-light')
     // Walk 2 on the incident's card (a box of it greyed), then on a card with nothing greyed.
-    const incidentCopy = await nodeMoves(page, request, C.incident, true)
-    if (!incidentCopy) console.log('leavestay the incident card left with no stay copy; its box stays:', JSON.stringify(await untils(page)))
+    await nodeMoves(page, request, C.incident, true)
+    console.log('leavestay after the node\'s ask on the incident card, the stays on the page:', JSON.stringify(await untils(page)))
     await openCard(page, C.moved)
     await nodeMoves(page, request, C.moved, true)
+    // The node's ask rewrote the incident's update, which is news on the box he greyed there: that grey
+    // is over. Walk 5 ends a stay of his own press: the update's box of the card above, greyed in place.
+    const aboveCard = await openCard(page, C.above)
+    expect(await press(page, boxOf(aboveCard, 'description').getByTestId('org-thread-entry-ack'), C.above), 'his press on the box of the card above').toBe(200)
+    await expect(aboveCard.locator('[data-ack-stay-box]')).toHaveCount(1)
+    await pause(page, true)
     await stayEnds(page)
     await page.waitForTimeout(1_000)
     expect((await seen(page)).fill).toBe(0)
@@ -547,7 +532,7 @@ test('walk 8: a reload during a stay: nothing greyed, no error, the box read on 
 })
 
 for (const [name, v] of VARIANTS) {
-  test(`stills at ${name}: a box acknowledged, a card acknowledged whole, a node's move, a failed Follow up, a refusal`, async ({ page, context, request }) => {
+  test(`stills at ${name}: a box acknowledged, a card acknowledged whole, a node's ask, a failed Follow up, a refusal`, async ({ page, context, request }) => {
     const sends = await failingSends(page)
     await preparePage(page, v)
     await openLead(page, PROJECT, STILL(name, 'boxes'))
@@ -560,9 +545,8 @@ for (const [name, v] of VARIANTS) {
     await expect(card).toHaveAttribute('data-ack-stay', '')
     await stillOf(page, card, `card-acked-whole-${name}`)
     await openCard(page, STILL(name, 'move'))
-    const copy = await nodeMoves(page, request, STILL(name, 'move'))
-    expect(copy, 'the moved card stays as a copy').not.toBeNull()
-    await copy!.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const asked = await nodeMoves(page, request, STILL(name, 'move'))
+    await asked.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await still(page, page.getByTestId('org-rail'), `after-node-move-${name}`)
     sends.fail(true)
     const followed = await followFails(page, STILL(name, 'follow'), 'Can the heap take wood ash?')
