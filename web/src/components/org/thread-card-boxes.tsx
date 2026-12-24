@@ -64,7 +64,7 @@ import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
-import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
+import { CardBoxMenu, menuPlaceOf, type BoxSnooze } from './thread-card-box-menu';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { BoxLine } from './thread-box-line';
 import { showInChat } from './thread-chat-jump';
@@ -102,7 +102,7 @@ import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf } from './reque
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { STATUS_LOOK, boxSnoozeOf, cardBoxStatus, doneBox, greyBox, onMessage, quietBox } from './conversation-status';
+import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox } from './conversation-status';
 import { isPast, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
@@ -196,10 +196,10 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const taken = useBoxReply(live, decided ? { ...b, kind: 'answer' } : b, reply);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
-  const hadMenu = useStayHeld(t.id, !!snooze) && below;
+  const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={!snooze} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null, typed: decided.typed }} />;
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null, typed: decided.typed }} />;
 }
 
 
@@ -249,7 +249,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const below = useKeysBelow();
   // Read by his answer to the card's decision: its Acknowledge goes, and its room stays while he looks at the card.
   const ackRoom = useStayHeld(t.id, !!ack && !live) && below;
-  const hadMenu = useStayHeld(t.id, !!snooze) && below;
+  const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
@@ -285,7 +285,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {stay.label}
           {(ack ? live : ackRoom && !stay.label) && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acksOf({ ack, also: b.also })), ack.id)}>Acknowledge</button>}
-          {!b.history && !b.part && (beside || splits.length > 0 || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} snooze={snooze} off={!beside && !splits.length && !snooze} />}
+          {!b.history && !b.part && (beside || splits.length > 0 || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} snooze={snooze} off={!beside && !splits.length && !snooze ? hadMenu : null} />}
         </span>
       </div>
       {reply.field}
@@ -302,6 +302,8 @@ function inView(el: HTMLElement): boolean {
 }
 
 const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
+/** Its replies have no id yet: the menu's key keeps its place (boxSnoozeSoon). */
+const NOT_YET: BoxSnooze = { waits: false, soon: true, onSelect: () => {} };
 const NO_SHARED: ReadonlySet<string> = new Set();
 
 /**
@@ -488,8 +490,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   };
   // threads_keys_below: what the menu of a message, or of a Request over all its Responses, puts aside or brings back: exactly what makes it say so.
   const snoozeOf = (run: Line[]): BoxSnooze | null => {
-    const s = conv && below ? boxSnoozeOf(conv, boxes, run) : null;
-    return s && { waits: s.waits, onSelect: () => void leave.patch({ snooze_replies: s.items.map(({ id, words: drawn }) => (s.waits ? { id, for: null } : { id, for: REPLY_SNOOZE, words: drawn })) }, s.box) };
+    const at: Line[] = conv && below ? run : [];
+    const s = conv && boxSnoozeOf(conv, boxes, at);
+    if (!s) return conv && boxSnoozeSoon(conv, boxes, at) ? NOT_YET : null;
+    return { waits: s.waits, onSelect: () => void leave.patch({ snooze_replies: s.items.map(({ id, words: drawn }) => (s.waits ? { id, for: null } : { id, for: REPLY_SNOOZE, words: drawn })) }, s.box) };
   };
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');

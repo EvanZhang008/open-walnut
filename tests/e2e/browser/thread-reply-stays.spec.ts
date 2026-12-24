@@ -74,7 +74,7 @@ const GROUPED_SERVER = { every_experiment: true, threads_sqlite: false, threads_
  * state, the Time view. There the field for a decision stands in the card's last row, under the decision's box.
  */
 const KEYS_BELOW = 'keys below'
-const KEYS_BELOW_SERVER = { ...GROUPED_SERVER, threads_keys_below: true, threads_request_response: true, threads_fold_by_state: true, threads_time_view: true }
+const KEYS_BELOW_SERVER = { ...GROUPED_SERVER, threads_keys_below: true, threads_request_response: true, threads_ack_every_card: true, threads_fold_by_state: true, threads_time_view: true }
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''
@@ -494,6 +494,100 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   expect(dead, 'no key that looks live and takes no pointer').toEqual([])
   fs.mkdirSync(SHOTS, { recursive: true })
   fs.writeFileSync(`${SHOTS}/numbers-${names}.json`, JSON.stringify(numbersBelow, null, 2))
+})
+
+/**
+ * His choice on one card and every OTHER card of the list, their task's file written before its messages had numbers
+ * and ids. The write of his choice gives them to every thread of the file, and each box with something to put aside
+ * gets its "..." then: its place is kept from the start, so no card he did not press changes its height, none moves,
+ * and the list writes no scroll. (2026-12-24: each other decision card grew 20 px half a second after his press.)
+ * Each width has a task of its own, so its file has had no write.
+ */
+for (const { width, n } of [{ width: 1440, n: 0 }, { width: 1280, n: 1 }, { width: 390, n: 2 }]) test(`his choice on one card moves no other card, their messages stored before ids (light, ${KEYS_BELOW}, ${width} px)`, async ({ page, request }) => {
+  const owner = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Feed the beds ${width} ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(owner)
+  await send(request, 'patch', `/api/tasks/${owner}`, { threads_on: true })
+  const keys = ['c', 'd', 'e'].map((x) => `${x}${n}7`)
+  const file = `${walnutHomeOfRun}/org/threads/${owner}.json`
+  fs.writeFileSync(file, JSON.stringify({ version: 1, taskId: owner, threads: [...keys.map((k) => decisionCard(k)), resultCard(`f${n}7`, 1)] }))
+  await expect.poll(() => leadLists(request, tid(keys[2]!)), { timeout: 30_000 }).toBe(true)
+  const mine = [...keys, `f${n}7`].map(tid)
+  // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
+  const view: View = { width: Math.max(width, 800), height: width < 800 ? 844 : 1000, theme: 'light' }
+  await preparePage(page, view, PAGE_FLAGS)
+  await openCard(page, view, tid(keys[0]!))
+  if (width < view.width) await page.setViewportSize({ width, height: view.height })
+  const rail = page.getByTestId('org-rail')
+  await resting(page, rail)
+  /** The cards of this width's task, as the list has them. */
+  const inOrder = await rail.evaluate((el, mine) => Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')).map((c) => c.dataset.threadId!).filter((id) => mine.includes(id)), mine)
+  expect([...inOrder].sort(), 'the four cards of the task are in the list').toEqual([...mine].sort())
+  // The last decision of them is pressed: cards that would grow stand over it.
+  const pressedId = [...inOrder].reverse().find((id) => id !== tid(`f${n}7`))!
+  const others = inOrder.filter((id) => id !== pressedId)
+  const pressed = page.locator(cardSel(pressedId))
+  await expect(pressed, 'drawn with its keys below').toHaveClass(/is-keys-below/)
+  /** Every card of the list but the pressed one: its top and height, and the last row of each of its boxes. */
+  const stand = () => rail.evaluate((el, pressedId) => {
+    const px = (v: number) => Math.round(v * 10) / 10
+    return Object.fromEntries(Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')).filter((c) => c.dataset.threadId !== pressedId).map((c) => {
+      const r = c.getBoundingClientRect()
+      return [c.dataset.threadId!, { top: px(r.top), height: px(r.height), rows: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"] > .org-thread-entry-meta')).map((m) => `${m.parentElement!.dataset.kind} ${px(m.getBoundingClientRect().height)}`) }]
+    }))
+  }, pressedId)
+  /** The menu keys of the other cards of this task: those drawn, and the places kept for one. */
+  const menus = (id: string) => { const all = page.locator(cardSel(id)).getByTestId('org-thread-box-more'); return { drawn: all.and(page.locator(':not([data-live-room])')), place: all.and(page.locator('[data-live-room]')) } }
+  const filed = () => (JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Array<{ id: string; nextN?: number }> }).threads.filter((t) => t.nextN).length
+  expect(filed(), 'no message of the task has a number or an id yet').toBe(0)
+
+  // By Tab from the first key of another card to past its decision's Reply: the place is no stop.
+  const near = page.locator(cardSel(others.find((id) => id !== tid(`f${n}7`))!))
+  await near.getByRole('button').first().focus()
+  const stops: string[] = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    const at = await near.evaluate((el) => (el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.testid ?? document.activeElement!.tagName : null))
+    if (at === null) break
+    stops.push(at)
+  }
+  expect(stops.length, 'Tab walked the card').toBeGreaterThan(3)
+  expect(stops, 'the place of a key is no stop of Tab').not.toContain('org-thread-box-more')
+  expect(await near.getByRole('button', { name: /^More for this/ }).count(), 'and no key by name').toBe(0)
+
+  const option = decisionOf(pressed).getByTestId('org-answer-option').first()
+  await option.hover()
+  await framesDrawn(page, 30)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/others-${width}-1-before.png` })
+  await near.screenshot({ path: `${SHOTS}/others-${width}-1-before-card.png` })
+  await option.hover()
+  await framesDrawn(page, 4)
+  const places = await menus(others[0]!).place.count()
+  await watchMoves(page)
+  const before = await stand()
+  await noteMove(page, 'his press')
+  await option.click()
+  await expect(decisionOf(pressed), 'the decision he answered greyed in place').toHaveAttribute('data-ack-stay-box', '')
+  // The ids came: the store wrote them for every thread of the file, and each other card of it drew its keys.
+  await expect.poll(filed, { timeout: 30_000 }).toBe(mine.length)
+  for (const id of others) await expect(menus(id).drawn.first(), `the key of another card came (${id})`).toBeVisible({ timeout: 30_000 })
+  await framesDrawn(page, 70)
+  const after = await stand()
+  const moves = (await movesSeen(page)).split('\n')
+  const sinceHisPress = moves.slice(moves.indexOf('WALK his press') + 1)
+  const scrolls = sinceHisPress.filter((m) => /^\+\d+ms (scrollTop of|scrollTo |scrollBy |scrollIntoView |SCROLLED )/.test(m))
+  await page.screenshot({ path: `${SHOTS}/others-${width}-2-after.png` })
+  await near.screenshot({ path: `${SHOTS}/others-${width}-2-after-card.png` })
+  const table = Object.keys(before).map((id) => ({ id, mine: mine.includes(id), top: [before[id]!.top, after[id]?.top], height: [before[id]!.height, after[id]?.height], rows: [before[id]!.rows, after[id]?.rows] }))
+  console.log(`[others ${width}] places kept on the first other card: ${places}; ${JSON.stringify(table)}\n${sinceHisPress.join('\n')}`)
+  fs.writeFileSync(`${SHOTS}/others-${width}.json`, JSON.stringify({ places, table, sinceHisPress }, null, 2))
+  for (const c of table) {
+    expect.soft(Math.abs((c.height[1] ?? -1e6) - c.height[0]!), `${width} px, a card he did not press keeps its height (${c.id}: ${c.height.join(' to ')} px; its rows ${JSON.stringify(c.rows)})`).toBeLessThanOrEqual(1)
+    expect.soft(Math.abs((c.top[1] ?? -1e6) - c.top[0]!), `${width} px, a card he did not press stands where it stood (${c.id}: ${c.top.join(' to ')} px)`).toBeLessThanOrEqual(1)
+    expect.soft(c.rows[1], `${width} px, each box's last row as tall as it was (${c.id})`).toEqual(c.rows[0])
+  }
+  expect.soft(scrolls, `${width} px, nothing wrote a scroll since his press`).toEqual([])
+  expect(places, 'the place of a key was kept before the ids came').toBeGreaterThan(0)
 })
 
 test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dead key`, async ({ page }) => {

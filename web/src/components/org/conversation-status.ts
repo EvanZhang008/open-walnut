@@ -156,11 +156,24 @@ export interface SnoozeItem { id: string; words: string }
  * put aside come back (`waits`). Each with its words as drawn, which the server holds the press to. `box`: whose line says a refusal, the one its Acknowledge names. Null with neither, or a reply written before ids. Pure.
  */
 export function boxSnoozeOf(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, run: ReadonlyArray<{ b: CardBoxes['open'][number]; earlier: boolean }>): { items: SnoozeItem[]; waits: boolean; box?: string } | null {
-  const said = c.of ? run.flatMap(({ b, earlier }) => { const s = servedBoxStatus(c.of!, c, refOf(boxes, b, { earlier, below: true })); return s?.from?.length ? [{ status: s.status, from: s.from }] : []; }) : [];
+  const said = saidBy(c, boxes, run).flatMap((s) => (s.from?.length ? [{ status: s.status, from: s.from }] : []));
   const asks = said.filter((s) => s.status === 'read' || s.status === 'decide');
   const on = asks.length ? asks : said.filter((s) => s.status === 'wait');
   const box = [...run].reverse().find((x) => !x.earlier && !x.b.live && !!x.b.ack)?.b.ack?.id;
   return on.length ? { items: [...new Map(on.flatMap((s) => s.from).map((x) => [x.id, x])).values()], waits: !asks.length, ...(box ? { box } : {}) } : null;
+}
+
+/** What each box of `run` says, by the served status of its message. */
+const saidBy = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, run: ReadonlyArray<{ b: CardBoxes['open'][number]; earlier: boolean }>) =>
+  (c.of ? run.flatMap(({ b, earlier }) => servedBoxStatus(c.of!, c, refOf(boxes, b, { earlier, below: true })) ?? []) : []);
+
+/**
+ * Whether boxes `run` have nothing to put aside (boxSnoozeOf) only because their replies have no id yet. The node's next
+ * write, his press on another card too, gives every thread of it ids, so their menu's key comes with no press of his on
+ * this card: its place is kept from the start, and the row is as tall before as after. Pure.
+ */
+export function boxSnoozeSoon(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, run: ReadonlyArray<{ b: CardBoxes['open'][number]; earlier: boolean }>): boolean {
+  return !boxSnoozeOf(c, boxes, run) && saidBy(c, boxes, run).some((s) => !!s.soon && (s.status === 'read' || s.status === 'decide' || s.status === 'wait'));
 }
 
 /**
@@ -267,12 +280,12 @@ export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null, l
  * box with an Acknowledge asks him to read it, whatever its words were filed as. A reply written before
  * ids has no served key: the one rule (thread-status5.ts messageStatus) reads it. None only for words no
  * box holds and no reply says (a chat card's part not filed here: `key` empty). `from`: the stored replies that
- * say it, when each has an id (boxSnoozeOf).
+ * say it, when each has an id (boxSnoozeOf); `soon`: one of them has none yet (boxSnoozeSoon).
  */
-function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; from?: SnoozeItem[] } | null {
+function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; from?: SnoozeItem[]; soon?: true } | null {
   const served = t.status5.messages;
   const opener = t.opener as (OrgThread['opener'] & { id?: string; snoozed?: { until: string } }) | undefined;
-  const itemsOf = (xs: ReturnType<typeof read>[]): { from?: SnoozeItem[] } => (xs.every((x) => !!x.id && REPLY_ID_RE.test(x.id)) ? { from: xs.map((x) => ({ id: x.id!, words: (x.r.from === 'opener' ? opener?.text : undefined) ?? x.r.text })) } : {});
+  const itemsOf = (xs: ReturnType<typeof read>[]): { from?: SnoozeItem[]; soon?: true } => (xs.every((x) => !!x.id && REPLY_ID_RE.test(x.id)) ? { from: xs.map((x) => ({ id: x.id!, words: (x.r.from === 'opener' ? opener?.text : undefined) ?? x.r.text })) } : { soon: true });
   const read = (r: ThreadReply, all: readonly ThreadReply[]) => {
     const post = r.from === 'opener' ? opener : undefined;
     const stands = r.kind === 'ask' && standingAsk(all, t) === r;
