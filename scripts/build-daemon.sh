@@ -541,23 +541,19 @@ SOURCES=(
 #
 # Keep in sync with daemon-version-check.ts:computeExpectedDaemonVersion().
 # Both must hash the SAME bytes in the SAME order.
-if command -v sha256sum >/dev/null 2>&1; then
-  HASHER="sha256sum"
-else
-  HASHER="shasum -a 256"
-fi
-HASH=$(
-  for f in "${SOURCES[@]}"; do
-    # Fail loudly if a source file is missing.
-    if [ ! -f "$f" ]; then
-      echo "build-daemon.sh: missing source file: $f" >&2
-      exit 1
-    fi
-    printf '%s\0' "$f"
-    cat "$f"
-    printf '\0'
-  done | $HASHER | cut -c1-12
-)
+#
+# One process reads them all: a `cat` for each of the 470 files took 10 to 70 s on a busy Mac,
+# twice in every deploy (2026-12-24).
+HASH=$(printf '%s\n' "${SOURCES[@]}" | "$BUN" -e '
+  const fs = require("node:fs")
+  const hash = require("node:crypto").createHash("sha256")
+  for (const f of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    // Fail loudly if a source file is missing.
+    if (!fs.existsSync(f)) { console.error(`build-daemon.sh: missing source file: ${f}`); process.exit(1) }
+    hash.update(`${f}\0`).update(fs.readFileSync(f)).update("\0")
+  }
+  console.log(hash.digest("hex").slice(0, 12))
+')
 VERSION="walnut-daemon-${HASH}"
 # WALNUT_DAEMON_SIDECARS_ONLY=1 builds only the JS artifacts below (ACP worker and
 # adapters) into WALNUT_DAEMON_OUTDIR, without the three compiled daemons or

@@ -145,6 +145,16 @@ dq_quiet_left() {
   printf '%s' "$left"
 }
 dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
+# The gap before the restart (dq_hold_gap) reads the input too in its last minute, so a pause that already
+# holds as it ends is not timed again from there: with nobody at it every deploy waited 40 s more after its
+# gap (2026-12-24). Kept only from readings up to 20 s ago: any other wait between them times it afresh.
+dq_quiet_watch() {
+  local r age; r="$(dq_input_age)"; age="${r%% *}"
+  if [[ -z "$age" ]] || (( age >= DQ_QUIET )); then
+    [[ -n "${DQ_QUIET_SINCE-}" ]] && (( SECONDS - ${DQ_QUIET_SEEN:-0} <= 20 )) || DQ_QUIET_SINCE=$SECONDS
+  else DQ_QUIET_SINCE=""; fi
+  DQ_QUIET_SEEN=$SECONDS
+}
 # $1: how long it may wait (default DQ_QUIET_MAX; dq_quiet_left); DQ_QUIET_WAITED adds up every wait of
 # this deploy.
 dq_wait_quiet() {
@@ -160,6 +170,8 @@ dq_wait_quiet_for() {
   local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll fix max="$1"
   unset WALNUT_DEPLOY_URGENT
   DQ_QUIET_HELD=0; DQ_QUIET_PAUSED=0
+  if [[ -n "${DQ_QUIET_SINCE-}" ]] && (( SECONDS - ${DQ_QUIET_SEEN:-0} <= 20 )); then quiet_since=$DQ_QUIET_SINCE; fi
+  DQ_QUIET_SINCE=""
   [[ -z "$urgent" ]] || DQ_QUIET_URGENT="$urgent"
   if [[ -n "$urgent" ]]; then echo "Deploy-Urgent ($urgent): the restart does not wait for a pause in the input." >&2; return 0; fi
   (( DQ_QUIET > 0 )) || return 0

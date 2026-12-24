@@ -197,6 +197,31 @@ describe('Walnut in use holds restarts apart', () => {
       expect(r.secs).toBeGreaterThanOrEqual(3)
     })
 
+    describe('a pause that holds as the gap before the restart ends is not timed again (2026-12-24)', () => {
+      const gapThenWait = 'mkdir -p "$WALNUT_DEPLOY_QUEUE_DIR"; echo $(( $(date +%s) + 7 )) > "$WALNUT_DEPLOY_QUEUE_DIR/stop-at"; dq_hold_gap; echo "gap over at $SECONDS" >&2; dq_wait_quiet; echo "went at $SECONDS" >&2'
+      const env = { WALNUT_DEPLOY_QUIET_SETTLE_SECS: '5', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_QUIET_MAX_SECS: '60' }
+      const waited = (err: string) => Number(/went at (\d+)/.exec(err)?.[1]) - Number(/gap over at (\d+)/.exec(err)?.[1])
+
+      it('nobody there for the settle time before the end: the restart goes as the gap ends', async () => {
+        const r = await waitQuiet(env, reading('idle'), undefined, gapThenWait)
+        expect(r.secs).toBeGreaterThanOrEqual(5)
+        expect(waited(r.err)).toBeLessThanOrEqual(2)
+      })
+
+      it('input just before the end: the whole settle runs from the pause after it', async () => {
+        const f = reading('idle')
+        setTimeout(() => fs.writeFileSync(f, '3 web'), 3000)
+        const r = await waitQuiet(env, f, { ms: 9500, to: 'idle' }, gapThenWait)
+        expect(r.err).toMatch(/Someone is using Walnut/)
+        expect(waited(r.err)).toBeGreaterThanOrEqual(5)
+      })
+
+      it('readings from before another wait count for nothing', async () => {
+        const r = await waitQuiet(env, reading('idle'), undefined, 'dq_quiet_watch; DQ_QUIET_SINCE=0; DQ_QUIET_SEEN=5; SECONDS=60; dq_wait_quiet')
+        expect(r.secs).toBeGreaterThanOrEqual(3.5)
+      })
+    })
+
     it('never longer than the cap: still typing, it restarts anyway and says so', async () => {
       const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0', WALNUT_DEPLOY_QUIET_MAX_SECS: '3' }, reading('0 ios'))
       expect(r.code).toBe(0)

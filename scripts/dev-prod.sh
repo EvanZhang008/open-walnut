@@ -1776,6 +1776,7 @@ fi
 # A build the queue started before its gap ended stops the old server only at the gap's end
 # (dq_hold_gap), so restarts stay a gap apart.
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_gap; fi
+step_took "wait for the gap since the last restart"
 # From here every wait before the stop shares one cap (3 minutes; a task move has its own bound).
 if declare -F dq_stop_clock >/dev/null; then dq_stop_clock; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_moves; fi
@@ -1842,6 +1843,7 @@ if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then
   fi
 fi
 unset WALNUT_DEPLOY_URGENT WALNUT_DEPLOY_TARGET
+step_took "waits for a pause in the input, a move and the load"
 
 # ── The checkout's dist is the new build BEFORE the stop ─────────────────────
 # The `walnut` CLI here runs $SERVE_ROOT/dist and its op registry in process, so
@@ -1884,6 +1886,7 @@ if [[ "$SERVE_ROOT" != "$REPO_ROOT" ]]; then
     echo "Warning: could not publish the serving build to $publish_to; the walnut CLI there keeps its last build." >&2
   fi
 fi
+step_took "publish of the new dist"
 serve_dist_prev_cleanup() {
   if [[ -n "${SERVE_DIST_PREV:-}" ]]; then rm -rf "$SERVE_DIST_PREV" 2>/dev/null || true; fi
 }

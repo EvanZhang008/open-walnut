@@ -59,6 +59,13 @@ describe('one cap over every wait before the stop', () => {
     expect(out).toMatch(/runs a move \(task zz-task .*\n(.*\n)*.*runs a move \(task stt-take-1 .*\n(.*\n)*.*a dictation still runs \(task stt-take-1 /)
   })
 
+  // The gap before the restart banks the quiet it reads (dq_quiet_watch); a dictation just after it is input all the same.
+  it('a dictation that ends just after the gap: the pause is timed from its end, never from before it', () => {
+    const { out } = run('dq_quiet_watch; DQ_QUIET_SINCE=$(( SECONDS - 60 )); { sleep 2; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1"; } & dq_stop_clock; dq_hold_moves; s=$SECONDS; dq_wait_quiet; echo "PAUSE=$(( SECONDS - s ))"',
+      [DICTATION], { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '60', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '5' })
+    expect(Number(/PAUSE=(\d+)/.exec(out)?.[1])).toBeGreaterThanOrEqual(4)
+  })
+
   // 2026-12-23: a restart cut a dictation of over 3 minutes, though typing held it for up to 30 after the last one.
   it('a dictation still running at the cap holds the restart as typing does: until it ends, or the gap since the last restart is over', () => {
     const restarted = 'mkdir -p "$(dq_dir)"; date +%s > "$(dq_dir)/last-restart"'

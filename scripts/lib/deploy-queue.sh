@@ -338,6 +338,7 @@ dq_hold_moves() {
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   moving="$(dq_moving)"
   [[ -n "$moving" ]] || return 0
+  DQ_QUIET_SINCE=""   # a dictation is input: the pause is timed from its end (dq_quiet_watch)
   start="$(date +%s)"; now=$start
   while :; do
     kind=move; by=$(( start + DQ_MOVE_HOLD ))
@@ -390,6 +391,7 @@ dq_hold_gap() {
   while (( now < at && SECONDS - start < DQ_GAP )); do
     sleep $(( at - now < poll ? at - now : poll ))
     now="$(date +%s)"
+    ! declare -F dq_quiet_watch >/dev/null || (( at - now > DQ_QUIET_SETTLE + 15 )) || dq_quiet_watch
     later="$(dq_planned_stop_at "$at" "$now")"
     if (( later != at )); then at=$later; dq_hold_set "for the gap since the last restart to end at $(dq_utc "$at") ($per)"; fi
   done
