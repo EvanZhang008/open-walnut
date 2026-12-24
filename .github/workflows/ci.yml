@@ -33,6 +33,12 @@ concurrency:
 # flake-hunt.yml: a `-latest` label moves to a new OS on GitHub's date (ubuntu
 # to 26.04 from 2026-10-19), which would turn CI red without a commit. Moving to
 # a new image is a deliberate one-line change, tried on a pull request first.
+#
+# A row on macos-26 that is run again takes `xcode-27`, GitHub's other Apple silicon image (macOS 27):
+# GitHub is short of macos-26 machines for hours at a time and cancels a job it could not place, and
+# the starter runs such a leg again (scripts/ci-runner-retry.mjs). Over nine runs of main to 2026-12-24
+# CI OK's six Apple silicon legs asked 80 times and got no machine 51 times, so asking for the same
+# one again left the commit red. Its name keeps saying macos-26: the retry finds a leg by its name.
 env:
   # tests/setup/worker-budget.ts defaults CI jobs to 4 workers. Resource-heavy
   # tiers override that per command where parallelism causes timeout flakes.
@@ -342,7 +348,7 @@ jobs:
   # and no git either.
   onboarding:
     name: Fresh machine (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}
     needs: build
     strategy:
       fail-fast: false
@@ -540,7 +546,7 @@ jobs:
   # includes both.
   rehearsal:
     name: Release rehearsal (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}
     needs: build
     timeout-minutes: 60
     strategy:
@@ -611,7 +617,7 @@ jobs:
   # version after it (scripts/release-rehearsal/field.mjs).
   field:
     name: Release rehearsal, field update (${{ matrix.os }}, ${{ matrix.leg }} of ${{ matrix.legs }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}
     needs: build
     timeout-minutes: 90
     strategy:
@@ -670,7 +676,7 @@ jobs:
   # started process supervises from the start and never serves itself.
   live:
     name: Release rehearsal, live update (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}
     needs: build
     timeout-minutes: 60
     strategy:

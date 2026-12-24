@@ -148,7 +148,8 @@ jobs:
     if: github.event.schedule != '17 8 * * 0'
     # Not macos-26-intel, though GitHub often has no Apple silicon Mac to give: on 2026-12-23 the first
     # alert sheet there took 9 minutes to show (the window tests wait 10 s) and ffmpeg had no bottle.
-    runs-on: macos-26
+    # Run again for want of one: GitHub's other Apple silicon image (ci.yml says why).
+    runs-on: ${{ github.run_attempt > 1 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

@@ -229,7 +229,10 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ${{ matrix.runner }}
+    # An Apple silicon row that got no machine twice (GitHub is short of them, ci.yml says how often)
+    # runs the file on GitHub's other Apple silicon image, macOS 27, and says so below: twice on its
+    # own system first, as that system is what the row is for.
+    runs-on: ${{ matrix.file == 'walnut-darwin-arm64' && github.run_attempt > 2 && 'xcode-27' || matrix.runner }}
     timeout-minutes: 30
     env:
       VERSION: ${{ inputs.version }}
@@ -247,6 +250,12 @@ jobs:
           - { runner: macos-26, file: walnut-darwin-arm64 }
           - { runner: macos-26-intel, file: walnut-darwin-x64 }
     steps:
+      - name: The system this row runs on
+        env:
+          ASKED: ${{ matrix.runner }}
+        run: |
+          got="macos-$(sw_vers -productVersion | cut -d. -f1)"
+          [ "$got" = "${ASKED%-intel}" ] || echo "::warning::GitHub had no $ASKED machine twice: this row ran the file on $got"
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref }}

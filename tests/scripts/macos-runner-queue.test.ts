@@ -29,7 +29,7 @@ const workflow = (name: string) => parseYaml(fs.readFileSync(path.join(REPO, '.g
 /** The runners a job may take: its runs-on, or every value of the matrix key that runs-on names. */
 function runnersOf(job: Job): string[] {
   const label = String(job['runs-on'] ?? '')
-  const key = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(label)?.[1]
+  const key = /^\$\{\{\s*(?:[^|]*\|\|\s*)?matrix\.([\w-]+)\s*\}\}$/.exec(label)?.[1]
   if (!key) return [label]
   const matrix = job.strategy?.matrix ?? {}
   return [...[matrix[key] ?? []].flat(), ...(matrix.include ?? []).map((row) => row[key])].map(String)

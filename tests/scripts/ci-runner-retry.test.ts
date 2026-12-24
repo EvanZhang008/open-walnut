@@ -212,6 +212,39 @@ describe('who runs it', () => {
   })
 })
 
+describe('an Apple silicon leg run again asks GitHub\'s other Apple silicon image', () => {
+  // Nine runs of main to 2026-12-24: CI OK's six Apple silicon legs asked for a machine 80 times and
+  // got none 51 times (CI run 51343568704: five legs, four attempts each, not one machine).
+  type Mac = { needs?: string | string[]; uses?: string; 'runs-on'?: string; strategy?: { matrix?: { os?: string[]; include?: Array<Record<string, string>> } } }
+  const jobsOf = (file: string) => (parseYaml(fs.readFileSync(path.join(ROOT, file), 'utf8')) as { jobs: Record<string, Mac> }).jobs
+  const OS = "${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}"
+  const FILE = "${{ matrix.file == 'walnut-darwin-arm64' && github.run_attempt > 2 && 'xcode-27' || matrix.runner }}"
+  const armMac = (label: unknown) => /^macos-\d+$/.test(String(label))
+
+  it('every leg CI OK needs that has an Apple silicon row does, the called workflow\'s too', () => {
+    const all = jobsOf('.github/workflows/ci.yml')
+    const needed = Object.entries(all).filter(([k]) => (all['ci-ok']!.needs as string[]).includes(k))
+      .flatMap(([k, j]) => (j.uses ? Object.entries(jobsOf(j.uses)).map(([n, x]) => [`${k}/${n}`, x] as const) : [[k, j] as const]))
+    const macs = needed.filter(([, j]) => armMac(j['runs-on']) || (j.strategy?.matrix?.os ?? []).some(armMac)
+      || (j.strategy?.matrix?.include ?? []).some((row) => armMac(row.os) || armMac(row.runner)))
+    expect(Object.fromEntries(macs.map(([k, j]) => [k, j['runs-on']]))).toEqual({
+      onboarding: OS, rehearsal: OS, field: OS, live: OS, 'binary-matrix/macos': FILE,
+    })
+  })
+
+  it('so do the promotion\'s smoke test, the Mac joins and the Mac windows, which are run again the same way', () => {
+    const job = "${{ github.run_attempt > 1 && 'xcode-27' || 'macos-26' }}"
+    expect(jobsOf('.github/workflows/release.yml')['promote-smoke']!['runs-on']).toBe(OS)
+    expect(jobsOf('.github/workflows/fresh-mac-join.yml').join!['runs-on']).toBe(job)
+    const nightly = Object.values(jobsOf('.github/workflows/nightly-extra-tests.yml')) as Array<Mac & { name?: string }>
+    expect(nightly.find((j) => j.name === 'Mac app windows (update, pop-out)')!['runs-on']).toBe(job)
+  })
+
+  it('leaves attempts to spare: the binary matrix asks for its own system twice first', () => {
+    expect(MAX_ATTEMPT).toBeGreaterThan(3)
+  })
+})
+
 describe('gh calls ride out GitHub\'s own errors', () => {
   // 2026-11-11, run 43089327630: `gh: Server Error (HTTP 502)` during an Actions outage ended the job.
   const fail = (text: string) => Object.assign(new Error(`Command failed: gh api\n${text}`), { stderr: text })

@@ -109,7 +109,9 @@ describe('runner images', () => {
           continue
         }
         const matrix = job.strategy?.matrix
-        const key = /^\$\{\{ matrix\.(os|runner) \}\}$/.exec(job['runs-on'])?.[1]
+        // Run again, an Apple silicon row takes xcode-27, the one label with no macOS version in it
+        // (tests/scripts/ci-runner-retry.test.ts pins where and how).
+        const key = /^\$\{\{ (?:matrix\.\w+ == '[\w-]+' && github\.run_attempt > \d && 'xcode-27' \|\| )?matrix\.(os|runner) \}\}$/.exec(job['runs-on'])?.[1]
         // mac-app.yml's rows are the Mac apps a release still needs (scripts/mac-app-legs.mjs).
         const include = String(matrix?.include) === '${{ fromJSON(needs.legs.outputs.legs) }}' ? LEGS as Array<Record<string, string>> : matrix?.include
         const labels = key ? (matrix![key] ?? include!.map((x) => x[key]!)) : [job['runs-on']]

@@ -90,7 +90,8 @@ jobs:
     name: ${{ matrix.mac }} Mac${{ matrix.copy > 1 && format(' {0}', matrix.copy) || '' }}
     needs: connector
     # Not macos-26-intel: its Terminal step ended red after 10 minutes there (2026-12-23, run 51429211919).
-    runs-on: macos-26
+    # Run again for want of a macos-26 machine: GitHub's other Apple silicon image (ci.yml says why).
+    runs-on: ${{ github.run_attempt > 1 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
