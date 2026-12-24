@@ -235,6 +235,7 @@ describe('the two sides agree', () => {
     const pack = read('desktop/electron/package-mac.mjs')
     expect(launcher).toMatch(/if says\("WalnutServerModes"\) \{\n {4}run/)
     expect(launcher).toContain('says("WalnutTestCopy") ? CommandLine.argc : 1')
+    expect(launcher).toContain('says("WalnutTestCopy") ? ProcessInfo.processInfo.environment["WALNUT_TEST_SWITCHES"] ?? "" : ""')
     expect(pack).toContain('WalnutServerModes: replacesInstalledApp || !!testId')
     expect(pack).toContain('WalnutTestCopy: !!testId')
     expect(pack).toContain('...(testId ? { LSUIElement: true } : {})')

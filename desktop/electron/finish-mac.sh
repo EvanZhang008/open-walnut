@@ -16,15 +16,19 @@ APP="$1"
 ARCH="$(lipo -archs "$APP/Contents/Frameworks/Electron Framework.framework/Electron Framework" | awk '{print $1}')"
 bash "$HERE/native/build-native.sh" "$APP" "$ARCH"
 # Reads the unsent drafts of the installed app out of its store (src/move/move-in.ts).
-bash "$HERE/native/build-old-app-store.sh" "$APP/Contents/Resources/old-app-store" "$ARCH"
+# A test copy's reads the store of its own id: never the one of the app a person uses.
+TEST_COPY="$(plutil -extract WalnutTestCopy raw -o - "$APP/Contents/Info.plist")"
+STORE_OF=com.local.walnut-desktop; [ "$TEST_COPY" != true ] || STORE_OF="$(plutil -extract CFBundleIdentifier raw -o - "$APP/Contents/Info.plist")"
+bash "$HERE/native/build-old-app-store.sh" "$APP/Contents/Resources/old-app-store" "$ARCH" "$STORE_OF"
 
 INSTALLED="$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=(Developer ID Application|Apple Development):' | head -1 | sed 's/^Authority=//' || true)"
 # Only when this Mac holds its key: a downloaded Walnut.app names a certificate that is not here.
 if [ -n "$INSTALLED" ] && ! security find-identity -v -p codesigning | grep -F -- "\"$INSTALLED\"" > /dev/null; then INSTALLED=""; fi
 ID="${WALNUT_SIGN_IDENTITY:-${INSTALLED:--}}"
 OPTIONS=(--force --sign "$ID")
-# Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework.
-if [ "$ID" != "-" ]; then
+# Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework. Nor has a
+# certificate a test made for itself: WALNUT_SIGN_NO_TEAM=1.
+if [ "$ID" != "-" ] && [ "${WALNUT_SIGN_NO_TEAM:-}" != 1 ]; then
     if [ "${WALNUT_SIGN_TIMESTAMP:-}" = 1 ]; then OPTIONS+=(--options runtime --timestamp); else OPTIONS+=(--options runtime --timestamp=none); fi
     [ -z "${WALNUT_SIGN_KEYCHAIN:-}" ] || OPTIONS+=(--keychain "$WALNUT_SIGN_KEYCHAIN")
 fi
@@ -34,7 +38,7 @@ if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = tr
     WALNUT_SIGN_IDENTITY="$ID" bash "$HERE/native/build-intents-extension.sh" "$APP"
     # A test copy goes again, and macOS then drops its extension: an open Safari shows a dialog for it, and
     # opens no new page until someone closes that. So only a test of the extension itself asks for one.
-    if [ "$(plutil -extract WalnutTestCopy raw -o - "$APP/Contents/Info.plist")" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then
+    if [ "$TEST_COPY" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then
         WALNUT_SIGN_IDENTITY="$ID" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SAFARI_EXTENSION_DIR="$HERE/desktop/safari-pages" \
             bash "$HERE/desktop/build-safari-extension.sh" "$APP"
     fi

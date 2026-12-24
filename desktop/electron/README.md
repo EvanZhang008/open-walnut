@@ -242,4 +242,8 @@ every other window, never focused, silent, no system-wide key; `WALNUT_DESKTOP_P
 is `desktop.log` in that folder, with the memory of all its processes every ten minutes. With the
 background knob the helper takes no key, opens no microphone, asks for nothing and changes no choice.
 `WALNUT_DESKTOP_INSTALLED_ID` watches another app in place of the installed one.
-`WALNUT_APP_BUNDLE_ID` at packaging gives a test copy an id of its own.
+`WALNUT_APP_BUNDLE_ID` at packaging gives a test copy an id of its own. Only such a copy takes switches
+for Chromium: on its command line or in `WALNUT_TEST_SWITCHES`.
+
+`scripts/test-desktop-electron.sh` (a CI Mac only, in the nightly extra tests) updates the Swift app to
+this one with drafts in it, updates to a version that does not start, and measures the memory of both.

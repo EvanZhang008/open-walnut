@@ -7,7 +7,7 @@
  * opens and serves the console again (desktop/AppUpdater.swift).
  *
  *   bun scripts/desktop-update-e2e.mjs --old <Walnut.app> --new <Walnut.app> [--source <dir>] [--work <dir>] [--keep]
- *                                      [--read-only-folder] [--auto] [--video <out.mp4>]
+ *                                      [--read-only-folder] [--auto] [--video <out.mp4>] [--seed] [--back]
  *
  * Both apps must be signed with the same real identity (desktop/build.sh picks
  * one; WALNUT_APP_VERSION sets each one's version), since that is what the
@@ -22,6 +22,12 @@
  * clicks: `updates.auto` on, no hook; the page downloads by itself, and restarts
  * into it once the server's idle gate says nobody used it for a while
  * (WALNUT_UPDATE_IDLE_MS, short here) and nothing is unsaved.
+ *
+ * `--seed`: made-up drafts typed into the old app must be in the new one, letter for letter (the
+ * app on Chromium takes over the Swift one's). `--back`: the new app does not start, and the old one
+ * must come back and serve the console. Both need the app on Chromium to be a test copy
+ * (WALNUT_APP_BUNDLE_ID, desktop/electron/package-mac.mjs): it takes the switches below, from the
+ * environment, since apply-update.sh knows the running app by a command line with no words after it.
  *
  * The app always opens behind every window and never takes focus
  * (WALNUT_DESKTOP_E2E_BACKGROUND), so it runs beside a person using the Mac.
@@ -44,8 +50,25 @@ import { startAppWindowVideo, writesOwnSnapshots } from './lib/app-window-video.
 
 const MAKE_DMG = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'desktop', 'make-dmg.sh')
 
+/** For a test copy of the app on Chromium: no keychain item of its own, and its page can be asked. */
+const CDP = 9391
+const TEST_SWITCHES = `--use-mock-keychain --remote-debugging-port=${CDP}`
+// The console sends a draft of up to 64 KB to the server, which both apps ask: only the long one shows the move itself.
+const DRAFTS = { 'draft:session:made-up-1': 'made-up words \u4f60\u597d one', 'draft:session:made-up-2': 'made-up words \u4f60\u597d \ud83c\udf30 "two"\n'.repeat(12_000) }
+async function pageValue(expression) {
+  const t = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((x) => x.type === 'page' && x.url.startsWith('http://localhost'))
+  if (!t) return null
+  return await new Promise((resolve, reject) => {
+    const ws = new WebSocket(t.webSocketDebuggerUrl)
+    const late = setTimeout(() => { ws.close(); reject(new Error('the page did not answer')) }, 8000)
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+    ws.onmessage = (m) => { clearTimeout(late); ws.close(); resolve(JSON.parse(m.data).result?.result?.value) }
+    ws.onerror = () => reject(new Error('the page could not be asked'))
+  })
+}
+
 function parseArgs(argv) {
-  const out = { old: null, next: null, source: null, work: null, keep: false, readOnly: false, auto: false, video: null }
+  const out = { old: null, next: null, source: null, work: null, keep: false, readOnly: false, auto: false, video: null, seed: false, back: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--old') out.old = path.resolve(argv[++i])
@@ -55,6 +78,8 @@ function parseArgs(argv) {
     else if (a === '--keep') out.keep = true
     else if (a === '--read-only-folder') out.readOnly = true
     else if (a === '--auto') out.auto = true
+    else if (a === '--seed') out.seed = true
+    else if (a === '--back') out.back = true
     else if (a === '--video') out.video = path.resolve(argv[++i])
     else throw new Error(`unknown argument ${a}`)
   }
@@ -74,7 +99,9 @@ async function until(what, ms, probe) {
     await sleep(500)
   }
 }
-const plistVersion = (app) => execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim()
+const plistValue = (app, key) => execFileSync('/usr/bin/plutil', ['-extract', key, 'raw', path.join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim()
+const plistVersion = (app) => plistValue(app, 'CFBundleShortVersionString')
+const REAL_ID = 'com.local.walnut-desktop'
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const answers = async (port) => (await fetch(`http://127.0.0.1:${port}/api/config`, { signal: AbortSignal.timeout(3000) })).ok
 
@@ -123,7 +150,7 @@ function serveFeed({ version, arch, dmg, breakFirstDownload }) {
  * (a standard user's /Applications): the install must say so and leave the old
  * app running and serving, never quit into nothing.
  */
-export async function runUpdateE2E({ old, next, source, work: made, keep = false, readOnly = false, auto = false, video = null }) {
+export async function runUpdateE2E({ old, next, source, work: made, keep = false, readOnly = false, auto = false, video = null, seed = false, back = false }) {
   fs.mkdirSync(made, { recursive: true })
   const work = fs.realpathSync(made)
   const arch = machineArch()
@@ -151,6 +178,17 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
   fs.mkdirSync(path.join(home, '.open-walnut'), { recursive: true })
   // With no source the first launch sets itself up from what the app carries, as a person's does.
   if (source) fs.writeFileSync(path.join(support, 'config.json'), JSON.stringify({ walnutHome: path.join(home, '.open-walnut'), walnutSourceDir: source }))
+  // The new app looks for the old one's store under the real app's id; in this home that is the test copy's.
+  const oldId = plistValue(old, 'CFBundleIdentifier')
+  if (oldId !== REAL_ID) {
+    fs.mkdirSync(path.join(home, 'Library', 'WebKit'), { recursive: true })
+    fs.symlinkSync(oldId, path.join(home, 'Library', 'WebKit', REAL_ID))
+  }
+  // A checkout runs on bun, which is in the person's own home; this home hides that one.
+  if (source) {
+    fs.mkdirSync(path.join(home, '.bun', 'bin'), { recursive: true })
+    fs.symlinkSync(process.execPath, path.join(home, '.bun', 'bin', 'bun'))
+  }
   // Clicked runs: a page that updates by itself (0.6.25 and later) must not act beside the clicks.
   if (!auto) fs.writeFileSync(path.join(home, '.open-walnut', 'config.yaml'), 'updates:\n  auto: false\n')
   const carriedNew = source ? null : carriedFor(next)?.version ?? null
@@ -175,6 +213,7 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
     WALNUT_APPLY_UPDATE_OPEN: opener,
     // Opens behind every window and never takes focus from the person at this Mac.
     WALNUT_DESKTOP_E2E_BACKGROUND: '1',
+    WALNUT_TEST_SWITCHES: TEST_SWITCHES,
   }
   if (auto) env.WALNUT_UPDATE_IDLE_MS = '20000'
   else env.WALNUT_DESKTOP_E2E_UPDATE_CLICKS = '1'
@@ -196,6 +235,7 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
   const pillScript = path.join(work, 'pill-watch.js')
   fs.writeFileSync(pillScript, `(() => {
     let last = null;
+    if (${seed}) { const s = ${JSON.stringify(DRAFTS)}; for (const k in s) localStorage.setItem(k, s[k]); console.log('[app-update-e2e] seeded'); }
     setInterval(() => {
       const el = document.querySelector('.stale-build-pill');
       const text = el ? (el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
@@ -231,7 +271,7 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
     console.log(`  video: none (${err?.message ?? err})`)
   }
   const appLog = fs.openSync(path.join(work, 'app-1.log'), 'a')
-  const app = spawn(path.join(target, 'Contents', 'MacOS', 'Walnut'), [], { env, stdio: ['ignore', appLog, appLog] })
+  const app = spawn(exe, [], { env, stdio: ['ignore', appLog, appLog] })
   let exited = false
   app.on('exit', () => { exited = true })
   try {
@@ -286,15 +326,43 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
       await until('the old app to quit', 30_000, async () => exited)
       return events('app_update_stopping_server').length ? 'server stopped first' : ''
     })
+    const applyLog = path.join(home, 'Library', 'Caches', 'Walnut', 'Updates', 'apply-update.log')
+    const applied = (words) => fs.existsSync(applyLog) && fs.readFileSync(applyLog, 'utf8').includes(words)
+    if (back) {
+      await step(`Walnut ${to} does not start: ${from} comes back, serves the console and does not offer ${to} again`, async () => {
+        await until('the old app to be back', 5 * 60_000, async () => applied('the old app is back'))
+        if (plistVersion(target) !== from) throw new Error(`the app is ${plistVersion(target)}, not ${from}`)
+        await until('the app that did not start to be deleted', 30_000, async () => fs.readdirSync(apps).join() === 'Walnut.app')
+        await until('the console', 3 * 60_000, () => answers(port))
+        await until('the old version to look for updates again', 60_000, async () => events('app_update_configured').length > 1)
+        await sleep(10_000)
+        const offers = events('app_update_available').length
+        if (offers !== 1) throw new Error(`${to} was offered again (${offers})`)
+        return fs.readFileSync(applyLog, 'utf8').trim().split('\n').slice(-3).join(' / ')
+      })
+      return results
+    }
     await step(`the swap puts Walnut ${to} in place and opens it`, async () => {
-      const applyLog = path.join(home, 'Library', 'Caches', 'Walnut', 'Updates', 'apply-update.log')
-      await until('apply-update.log to say updated', 60_000, async () => fs.existsSync(applyLog) && fs.readFileSync(applyLog, 'utf8').includes('updated'))
+      // It says so once the new app started, and a slow Mac checks a new app first (did_start there).
+      await until('apply-update.log to say updated', 5 * 60_000, async () => applied('updated'))
       const now = plistVersion(target)
       if (now !== to) throw new Error(`the app is ${now}, not ${to}`)
       const leftovers = fs.readdirSync(apps).filter((n) => n !== 'Walnut.app')
       if (leftovers.length) throw new Error(`left behind: ${leftovers.join(', ')}`)
       return fs.readFileSync(applyLog, 'utf8').trim().split('\n').at(-1)
     })
+    if (seed) {
+      await step('the drafts of the old app are in the new one, letter for letter', async () => {
+        await until('drafts_moved', 60_000, async () => events('drafts_moved').length > 0)
+        const moved = JSON.parse(events('drafts_moved')[0])
+        if (moved.left !== 0 || moved.problems.length) throw new Error(`not all moved: ${JSON.stringify(moved)}`)
+        for (const k in DRAFTS) {
+          const v = await until(k, 20_000, () => pageValue(`localStorage.getItem(${JSON.stringify(k)})`))
+          if (v !== DRAFTS[k]) throw new Error(`${k} came over changed (${String(v).length} characters)`)
+        }
+        return JSON.stringify(moved)
+      })
+    }
     await step(`Walnut ${to} serves the console again, with nothing more to offer`, async () => {
       await until(`app_update_configured from ${to}`, 60_000, async () => events('app_update_configured').some((l) => l.includes(`"version":"${to}"`)))
       await until('the console', 3 * 60_000, () => answers(port))
@@ -348,7 +416,7 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = parseArgs(process.argv.slice(2))
   const work = args.work ?? fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-update-e2e-'))
-  runUpdateE2E({ old: args.old, next: args.next, source: args.source, work, keep: args.keep, readOnly: args.readOnly, auto: args.auto, video: args.video })
+  runUpdateE2E({ old: args.old, next: args.next, source: args.source, work, keep: args.keep, readOnly: args.readOnly, auto: args.auto, video: args.video, seed: args.seed, back: args.back })
     .then(() => { console.log('PASS'); process.exit(0) })
     .catch((err) => { console.error(`FAIL: ${err?.message ?? err}\nwork dir kept: ${work}`); process.exit(1) })
 }

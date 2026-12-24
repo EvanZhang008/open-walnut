@@ -17,7 +17,8 @@
  * What another program says at the start does not reach Chromium: `--remote-debugging-port` would
  * hand it the console's page, `--gpu-launcher` would run its file, and ELECTRON_RUN_AS_NODE its
  * script, each with what the person granted to Walnut. A test copy (its own bundle id, named so in
- * its signed Info.plist by package-mac.mjs) takes them.
+ * its signed Info.plist by package-mac.mjs) takes them, and those in WALNUT_TEST_SWITCHES: an update's
+ * script knows the running app by a command line with no words after the program (apply-update.sh).
  */
 import Darwin
 import Foundation
@@ -50,5 +51,6 @@ guard let handle = dlopen(framework, RTLD_NOW | RTLD_GLOBAL) else { refuse(Strin
 guard let entry = dlsym(handle, "ElectronMain") else { refuse("Electron has no ElectronMain") }
 private typealias ElectronMain = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
 private let argc: Int32 = says("WalnutTestCopy") ? CommandLine.argc : 1
-if argc == 1 { CommandLine.unsafeArgv[1] = nil }
-exit(unsafeBitCast(entry, to: ElectronMain.self)(argc, CommandLine.unsafeArgv))
+private let more = says("WalnutTestCopy") ? ProcessInfo.processInfo.environment["WALNUT_TEST_SWITCHES"] ?? "" : ""
+private var words = (0..<Int(argc)).map { CommandLine.unsafeArgv[$0] } + more.split(separator: " ").map { strdup(String($0)) } + [nil]
+exit(words.withUnsafeMutableBufferPointer { unsafeBitCast(entry, to: ElectronMain.self)(Int32($0.count - 1), $0.baseAddress!) })
