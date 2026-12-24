@@ -24,13 +24,15 @@ enum OrgAckStay {
     struct Greyed: Equatable {
         var acked = 0
         var handled = 0
-        var total: Int { acked + handled }
+        /// Kept in its place (he wrote in it) while its thread is in another group now.
+        var moved = 0
+        var total: Int { acked + handled + moved }
     }
 
     /// What a head says of them: "2 acknowledged", "1 handled", "2 acknowledged, 1 handled" (web
     /// stayedWords, without its middle dot). Pure.
     static func stayedWords(_ g: Greyed) -> String {
-        [g.acked > 0 ? "\(g.acked) acknowledged" : "", g.handled > 0 ? "\(g.handled) handled" : ""]
+        [g.acked > 0 ? "\(g.acked) acknowledged" : "", g.handled > 0 ? "\(g.handled) handled" : "", g.moved > 0 ? "\(g.moved) moved" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 

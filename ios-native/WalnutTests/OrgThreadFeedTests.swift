@@ -452,6 +452,7 @@ final class OrgThreadFeedTests: XCTestCase {
         let at = "2026-12-04T09:00:00.000Z", clock = WalnutTask.parseISO("2026-12-04T10:00:00.000Z")!
         func list(_ state: String) throws -> OrgThreadModel.Sections { OrgThreadModel.sections([try thread("th-aaaaa1", updated: at, changed: at, state: state)], now: clock) }
         let before = try list("needs"), now = try list("answered")
+        XCTAssertNotEqual(OrgThreadModel.head(of: "th-aaaaa1", in: before, now: clock), OrgThreadModel.head(of: "th-aaaaa1", in: now, now: clock), "kept, it would still be counted under Needs you")
         XCTAssertFalse(now.oneForHim)
         XCTAssertEqual(OrgThreadModel.openCards(.read, in: now, now: clock).count, 1, "the server has it under Done")
         var held = OrgThreadFeed.keep(["th-aaaaa1"], in: now, as: before, now: clock)
@@ -471,7 +472,7 @@ final class OrgThreadFeedTests: XCTestCase {
         func feed(_ wrote: Bool) -> OrgThreadFeedHold {
             let feed = OrgThreadFeedHold()
             XCTAssertEqual(feed.keep(before, now: now).open.count, 1)
-            if wrote { feed.writes(in: "th-aaaaa1") }
+            if wrote { feed.writes(in: "th-aaaaa1", row: OrgThreadFeedHold.fieldKey("a")) }
             XCTAssertEqual(feed.keep(after, now: now).open.count, wrote ? 1 : 0)
             XCTAssertEqual(feed.keep(after, now: now).open.count, wrote ? 1 : 0, "the next read moved it")
             return feed

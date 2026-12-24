@@ -551,7 +551,13 @@ struct OrgThreadBoxRow: View {
                     .foregroundStyle(Theme.secondaryOnCard)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("org.thread.box.time")
-                    ForEach(box.messages) { m in OrgHisWords(message: m) }
+                    ForEach(box.messages) { m in
+                        if let to = OrgKeysBelow.repliesTo(m, in: thread) {
+                            Text("Reply to: \(to)").font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
+                                .accessibilityIdentifier("org.thread.box.replyTo")
+                        }
+                        OrgHisWords(message: m)
+                    }
                 }
             } else {
                 headLine

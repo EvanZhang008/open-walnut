@@ -45,6 +45,8 @@ struct LetterReplyField: UIViewRepresentable {
     /// The words and the caret (UTF-16) after each edit or caret move, for the box's `@` and
     /// `/` lists (`ComposerSuggestController`). Not called while a composition is marked.
     var onCaretChange: ((String, Int) -> Void)?
+    /// The height of what stands under the field and is read with it (`KeyboardRevealing.roomBelow`).
+    var roomBelow: CGFloat = 0
 
     func makeUIView(context: Context) -> UITextView {
         let view = PictureTextView()
@@ -74,6 +76,7 @@ struct LetterReplyField: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        (view as? PictureTextView)?.roomBelow = roomBelow
         controller.attach(view, coordinator: context.coordinator)
         // Never write into a live composition: replacing the text under marked
         // text is the very write the input session undoes. Programmatic changes
@@ -178,6 +181,13 @@ final class PictureTextView: UITextView, KeyboardRevealing {
         (delegate as? LetterReplyField.Coordinator)?.parent.onPasteImages
     }
     private var laidOutHeight: CGFloat = 0
+    /// What stands under it came or grew while he types: it comes into sight with the field.
+    var roomBelow: CGFloat = 0 {
+        didSet {
+            guard roomBelow > oldValue, isFirstResponder else { return }
+            DispatchQueue.main.async { [weak self] in if let self { KeyboardReveal.reveal(self) } }
+        }
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()

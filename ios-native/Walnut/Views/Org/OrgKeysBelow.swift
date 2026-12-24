@@ -190,9 +190,22 @@ enum OrgKeysBelow {
         return (line.components(separatedBy: "\n").dropLast() + [choice ? "Sent with your choice" : "Sent"]).joined(separator: "\n")
     }
 
+    /// What his message `m` replies to, quoted over it: he typed it under one conversation of `t`, and it
+    /// stands last on the card, maybe after others. Nil when he named none, or that one is right before it. Pure.
+    static func repliesTo(_ m: OrgThreadMessage, in t: OrgThread) -> String? {
+        guard let re = m.re, let i = t.messages.firstIndex(where: { $0.id == m.id }) else { return nil }
+        let to = t.messages.firstIndex { $0.id == re || $0.replies?.list.contains { $0.id == re } == true }
+        if let to { return to == i - 1 ? nil : firstWords(t.messages[to].text.isEmpty ? "A picture" : t.messages[to].text) }
+        // The node's own words: its first post, and its update while it is still the one he replied to.
+        if re == "opener" { return i == 0 ? nil : t.opener.map { firstWords($0.text) } }
+        guard re == "description", let words = t.reply, let at = t.replyAt, at <= m.at else { return nil }
+        return firstWords(words)
+    }
+
     /// The first words of a message or a question, for a line that names it. Never a code or a password (CredentialText).
     static func firstWords(_ text: String, _ n: Int = 6) -> String {
-        let words = CredentialText.credentialFreeHead(text).split(whereSeparator: \.isWhitespace)
-        return words.prefix(n).joined(separator: " ") + (words.count > n ? "\u{2026}" : "")
+        let words = CredentialText.credentialFreeHead(text).split(whereSeparator: \.isWhitespace), first = words.prefix(n).joined(separator: " ")
+        // Text with no spaces (Chinese) is one word: cut by length.
+        return first.count > n * 8 ? "\(first.prefix(n * 7))\u{2026}" : first + (words.count > n ? "\u{2026}" : "")
     }
 }

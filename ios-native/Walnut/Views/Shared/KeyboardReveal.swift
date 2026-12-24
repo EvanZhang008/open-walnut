@@ -60,7 +60,7 @@ enum KeyboardReveal {
         // What the scroller shows ends at its own bottom inset too (a tab bar, the keyboard's safe area).
         let shownEnd = scroller.convert(scroller.bounds, to: window).maxY - scroller.adjustedContentInset.bottom
         let coverTop = min(cover.minY, shownEnd)
-        let bottom = view.convert(view.bounds, to: window).maxY
+        let bottom = view.convert(view.bounds, to: window).maxY + ((view as? KeyboardRevealing)?.roomBelow ?? 0)
         let end = scroller.contentSize.height + scroller.adjustedContentInset.bottom - scroller.bounds.height
         let distance = lift(bottom: bottom, coverTop: coverTop, margin: margin, room: end - scroller.contentOffset.y)
         guard distance > 0 else { return }
@@ -94,4 +94,7 @@ enum KeyboardReveal {
 
 /// A text view that keeps itself above the keyboard when the keyboard comes up or moves (`KeyboardReveal`).
 @MainActor
-protocol KeyboardRevealing: UIView {}
+protocol KeyboardRevealing: UIView {
+    /// The height under it that belongs to it (the line saying where its words go), kept in sight too.
+    var roomBelow: CGFloat { get }
+}

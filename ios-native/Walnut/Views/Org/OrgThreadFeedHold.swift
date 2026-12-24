@@ -73,12 +73,12 @@ final class OrgThreadFeedHold {
     }
     private var typing: Bool { field?.isFirstResponder == true || !dictating.isEmpty }
     func dictates(_ box: AnyObject, _ on: Bool) {
-        if on { dictating.insert(ObjectIdentifier(box)) } else if dictating.remove(ObjectIdentifier(box)) != nil { freed.send() }
+        if on { dictating.insert(ObjectIdentifier(box)); pickAnchor() } else if dictating.remove(ObjectIdentifier(box)) != nil { freed.send() }
     }
     /// The cards he wrote or spoke in this visit: each stands where it stood then, whatever the server says
     /// of its thread, till he puts it away (Clear all, Snooze), comes back to the app, or opens the page anew.
     /// Words a card kept from another visit are none of this: he is not in its field.
-    private var wrote: Set<String> = []
+    private(set) var wrote: Set<String> = []
     /// The last of them.
     private var wroteLast: String?
     /// The sections as last drawn.
@@ -86,7 +86,12 @@ final class OrgThreadFeedHold {
     /// The card he is in now.
     private var writingIn: String? { typing ? wroteLast : nil }
     /// The keyboard, or his voice, is in card `id`.
-    func writes(in id: String) { wrote.insert(id); wroteLast = id }
+    /// `row`: the field's own row (`fieldKey`), which holds the screen meanwhile.
+    func writes(in id: String, row: String) { wrote.insert(id); wroteLast = id; fieldRow = row; pickAnchor() }
+    /// The row of the field he last wrote in.
+    private var fieldRow: String?
+    /// A field's key among the rows: no card's, so only his typing in it makes it hold the screen.
+    static func fieldKey(_ id: String) -> String { "field|\(id)" }
     /// Card `id` stands where it is as well: he goes on with it there (his Reopen).
     func stands(_ id: String) { wrote.insert(id) }
     /// `s` with the cards he wrote in where they stood (`OrgThreadFeed.keep`); one that is gone from `s`
@@ -427,12 +432,15 @@ final class OrgThreadFeedHold {
     }
 
     /// The row the screen is held by: the first he sees whole from its top, else the one the top
-    /// edge cuts (web pickAnchor with `still`).
-    private func pickAnchor() {
+    /// edge cuts (web pickAnchor with `still`). While he types or speaks in a field in sight, that field
+    /// by its top: held by a row under it, a field that grew a line slid up under the bar (2026-12-23), and
+    /// one that a growing answer stands over would slide down.
+    fileprivate func pickAnchor() {
         guard let view else { anchor = nil; return }
+        if typing, let key = fieldRow, inView(key), let r = rows[key] { anchor = (key, r.by, r.frame.minY); return }
         var whole: (key: String, by: UUID, y: CGFloat)?
         var cut: (key: String, by: UUID, y: CGFloat)?
-        for (key, r) in rows {
+        for (key, r) in rows where !key.hasPrefix(Self.fieldKey("")) {
             let f = r.frame
             guard f.height > 0, f.maxY > view.lowerBound + 1, f.minY < view.upperBound - 1 else { continue }
             if f.minY >= view.lowerBound - 1 {
@@ -471,6 +479,7 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
         @objc private func began(_ note: Notification) {
             guard let field = note.object as? UIView, let scroll = hold?.scroll, field.isDescendant(of: scroll) else { return }
             hold?.field = field
+            hold?.pickAnchor()
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -538,7 +547,7 @@ extension View {
 
 /// One row's frame for the feed, reported under `key` by this view alone: a frame a newer view
 /// reported under the same key is never dropped when this one goes.
-private struct OrgThreadFeedRowMark: ViewModifier {
+struct OrgThreadFeedRowMark: ViewModifier {
     let hold: OrgThreadFeedHold
     let key: String
     @State private var by = UUID()

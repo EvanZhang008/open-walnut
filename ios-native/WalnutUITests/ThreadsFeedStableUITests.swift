@@ -376,6 +376,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         serverMovesHisCard()
         XCTAssertEqual(try XCTUnwrap(settledTop(Self.first), "his card is gone"), held, accuracy: 1, "his card moved while he typed")
         XCTAssertTrue(app.keyboards.element.exists, "the keyboard went away while he typed")
+        // It stands there, but nothing of it needs him: the group's count leaves it out.
+        XCTAssertTrue(try moment().label("org.threads.group.needs").contains("1 moved"), "the head does not say one is only kept there")
         // Typed to the app, never to the field: a tap of the test's own would hide a lost cursor.
         app.typeText("tonight")
         XCTAssertTrue(poll { input.value as? String == "Oil it tonight" }, "his words read \(input.value ?? "nothing")")

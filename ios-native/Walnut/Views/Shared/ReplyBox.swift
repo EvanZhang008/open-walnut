@@ -61,6 +61,8 @@ struct ReplyBox: View {
     var answers: AnswerFields? = nil
     /// Words this box sent, while they still stand where he typed them (a card his answer greyed).
     var sent: String? = nil
+    /// The height of the owner's line right under the box, kept over the keyboard with it.
+    var roomBelow: CGFloat = 0
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -70,6 +72,7 @@ struct ReplyBox: View {
     @State private var gate = DictationSendGate()
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgCardID) private var card
+    @State private var fieldRow = OrgThreadFeedHold.fieldKey(UUID().uuidString)
     @State private var focused = false
     @State private var sending = false
     @State private var failed = false
@@ -144,6 +147,8 @@ struct ReplyBox: View {
                     )
                 }
             }
+            // The Threads list holds the screen by this row while he types in it.
+            .modifier(OrgFieldRow(list: list, key: fieldRow))
             // The open list floats over what is above the field (drawn after it, so on top) and
             // takes no height: the field and its caret stay put, and the rows around never jump.
             .overlay(alignment: .top) {
@@ -189,7 +194,7 @@ struct ReplyBox: View {
         .onDisappear { answers?.remove(draftKey, owner: gate); list?.dictates(gate, false) }
         // Its card stays where it stands (`OrgThreadFeedHold.wrote`).
         .onChange(of: focused || gate.isDictating || gate.isWaiting, initial: true) { _, on in
-            if on, let card { list?.writes(in: card) }
+            if on, let card { list?.writes(in: card, row: fieldRow) }
         }
         // Speaking into it is typing in it: a Threads list keeps still around it.
         .onChange(of: gate.isDictating) { _, on in
@@ -234,7 +239,8 @@ struct ReplyBox: View {
             text: text, isFocused: $focused, controller: field, maxLines: 4,
             identifier: "\(idPrefix).input", accessibilityLabel: fieldLabel ?? placeholder,
             onPasteImages: acceptsPictures ? { (images: [UIImage]) in paste(images) } : nil,
-            onCaretChange: { text, caret in suggest.update(text: text, caret: caret) }
+            onCaretChange: { text, caret in suggest.update(text: text, caret: caret) },
+            roomBelow: roomBelow
         )
         .frame(maxWidth: .infinity)
         .overlay(alignment: .topLeading) {
@@ -341,5 +347,15 @@ private struct ReplyBoxKeyShown: ViewModifier {
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
+    }
+}
+
+/// A field's row in the Threads list that keeps the screen still (`OrgThreadFeedHold`); nothing elsewhere.
+private struct OrgFieldRow: ViewModifier {
+    let list: OrgThreadFeedHold?
+    let key: String
+
+    func body(content: Content) -> some View {
+        if let list { content.modifier(OrgThreadFeedRowMark(hold: list, key: key)) } else { content }
     }
 }

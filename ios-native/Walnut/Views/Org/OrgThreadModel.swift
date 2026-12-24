@@ -456,6 +456,13 @@ enum OrgThreadModel {
         return openGroups.contains(g) ? open.filter { openGroup($0, in: s, now: now) == g } : []
     }
 
+    /// The group whose head thread `id` stands under: Needs you and Done share a section, Snoozed is under Waiting. Pure.
+    static func head(of id: String, in s: Sections, now: Date) -> String? {
+        if let t = s.open.first(where: { $0.id == id }) { return s.oneForHim ? Group.needs.rawValue : openGroup(t, in: s, now: now).rawValue }
+        let place = OrgAckStay.place(id, in: s)
+        return place == "snoozed" ? "waiting" : place
+    }
+
     /// The one of the two open groups `t` is drawn under.
     static func openGroup(_ t: OrgThread, in s: Sections, now: Date) -> Group {
         s.stands[t.id] ?? (group(t, inView: true, now: now) == .needs ? .needs : .read)

@@ -1114,7 +1114,7 @@ struct OrgThreadsView: View {
         let drawn = leaveDrawn(sections, now: now)["triage"] ?? []
         let open = foldBinding(OrgThreadGroupFolds.triage)
         if !drawn.isEmpty || !unfiled.isEmpty {
-            let acked = greyedIn(sections.triage)
+            let acked = greyedIn(sections.triage, of: sections)
             groupFoldHead(OrgThreadGroupFolds.triage, label: OrgThreadTriage.label, count: sections.triage.count - acked.total + unfiled.count,
                           acked: acked, dot: hasNews(sections.triage, shared), open: open, proxy: proxy, identifier: "org.threads.group.triage")
             if open.wrappedValue {
@@ -1137,7 +1137,7 @@ struct OrgThreadsView: View {
         let drawn = leaveDrawn(sections, now: now)[g.rawValue] ?? []
         let open = foldBinding(g.rawValue)
         if !drawn.isEmpty {
-            let acked = greyedIn(list)
+            let acked = greyedIn(list, of: sections)
             groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count - acked.total + feedWaiting(g.rawValue), acked: acked, dot: hasNews(list, shared),
                           open: open, proxy: proxy, identifier: "org.threads.group.\(g.rawValue)")
             if open.wrappedValue {
@@ -1161,12 +1161,20 @@ struct OrgThreadsView: View {
     }
 
     /// How many cards of a group (as drawn) stand greyed: its head counts them out and says so.
-    private func greyedIn(_ list: [OrgThread]) -> OrgAckStay.Greyed {
-        guard ackStaysOn, !ackStays.isEmpty else { return .init() }
-        let greyed = ackStays.greyedIDs, handled = ackStays.handledIDs
+    private func greyedIn(_ list: [OrgThread], of sections: OrgThreadModel.Sections? = nil) -> OrgAckStay.Greyed {
+        let greyed = ackStaysOn ? ackStays.greyedIDs : [], handled = ackStaysOn ? ackStays.handledIDs : []
         let ids = list.map(\.id).filter { greyed.contains($0) }
         let byChoice = ids.filter { handled.contains($0) }.count
-        return .init(acked: ids.count - byChoice, handled: byChoice)
+        return .init(acked: ids.count - byChoice, handled: byChoice, moved: sections.map { movedIn(list, of: $0, but: greyed) } ?? 0)
+    }
+    /// The cards of `list` that only stand there for this visit: he wrote or followed up in them, and the
+    /// server has them in another group.
+    private func movedIn(_ list: [OrgThread], of sections: OrgThreadModel.Sections, but greyed: Set<String>) -> Int {
+        let held = (feedOn ? feed.wrote : []).union(ackStaysOn ? ackStays.releasedIDs : []).subtracting(greyed)
+        let here = list.map(\.id).filter { held.contains($0) }
+        guard !here.isEmpty else { return 0 }
+        let now = Date(), live = OrgThreadModel.sections(store.threads ?? [], now: now, doneKinds: doneKinds)
+        return here.filter { OrgThreadModel.head(of: $0, in: live, now: now) != OrgThreadModel.head(of: $0, in: sections, now: now) }.count
     }
 
     /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
@@ -1333,7 +1341,7 @@ struct OrgThreadsView: View {
         let gone = leavingIDs(sections, now: now)
         let list = f.threads(in: sections).filter { !gone.contains($0.id) }
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
-        let acked = greyedIn(list)
+        let acked = greyedIn(list, of: sections)
         let count = f == .archived ? archivedTotal(sections) : list.count - acked.total + feedWaiting(f.rawValue)
         let open = foldBinding(f)
         fold(f, count: count, acked: acked, dot: hasNews(list, shared), open: open, proxy: proxy)
@@ -1624,6 +1632,8 @@ struct OrgThreadCard: View {
     /// holds the card greyed, so his press changes no height.
     @State private var sentWords: String?
     @State private var sentLine: String?
+    /// The height of the line under the field, kept over the keyboard with it.
+    @State private var lineHeight: CGFloat = 0
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
     /// The keys at the bottom (`OrgKeysBelow`): the conversation the card's own field files his words
@@ -2011,6 +2021,7 @@ struct OrgThreadCard: View {
                 // It may quote the agent: its question, or the first words of its reply.
                 Text(MarkdownParser.inline(line)).font(.caption).foregroundStyle(.secondary)
                     .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
             }
         }
         let row = Group { if keysBelow { lastRow } else { tools } }
@@ -2719,7 +2730,8 @@ struct OrgThreadCard: View {
             // Pressed Reply and left with no word: nothing is held for that conversation.
             onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },
             answers: answerFields,
-            sent: held ? sentWords : nil
+            sent: held ? sentWords : nil,
+            roomBelow: fieldLine == nil ? 0 : lineHeight + 8
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }

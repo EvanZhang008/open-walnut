@@ -309,6 +309,19 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertNil(OrgKeysBelow.sentLine(nil, choice: true), "a line appears and the card grows")
     }
 
+    /// The same walk: his Reply to the first conversation stood last on the card and named none.
+    func testHisReplySaysWhichConversationItIsTo() throws {
+        func message(_ id: String, _ text: String, re: String? = nil) throws -> OrgThreadMessage {
+            let r = re.map { #","re":"\#($0)","inBox":true"# } ?? ""
+            return try JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"\#(id)","at":"2026-12-23T09:00:00.000Z","text":"\#(text)"\#(r)}"#.utf8))
+        }
+        var t = try thread("")
+        t.messages = [try message("tm-aaaa01", "How much light does a fern need?"), try message("tm-aaaa02", "And water?"),
+                      try message("tm-aaaa03", "In the hall too?", re: "tm-aaaa01"), try message("tm-aaaa04", "Which pot?", re: "tm-aaaa03"), try message("tm-aaaa05", "Thanks")]
+        XCTAssertEqual(t.messages.map { OrgKeysBelow.repliesTo($0, in: t) },
+                       [nil, nil, "How much light does a fern\u{2026}", nil, nil], "one right after the other needs no name")
+    }
+
     /// The same walk: both its conversations said "Followed up" and "WIP", its head still "Need you to read".
     func testTheHeadSaysWIPOnceHisFollowUpAnsweredTheLastThatAsked() {
         func head(_ served: String, followed: Bool) -> OrgKeysBelow.Status? {

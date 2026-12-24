@@ -70,6 +70,11 @@ final class ThreadKeysBelowUITests: XCTestCase {
             Self.message("tm-f10303", "q3", "Is it rated for hot water?"),
         ]
         for i in hose.indices where state.allAcked.contains(hose[i]["id"] as? String ?? "") { hose[i]["readAt"] = Self.iso(0) }
+        // What he sent under one of its conversations stands last, naming that one (`re`), as the server keeps it.
+        for (i, s) in state.allSends.enumerated() where s["threadId"] as? String == Self.hose {
+            guard let re = s["threadRe"] as? String else { continue }
+            hose.append(["id": "tm-f109\(10 + i)", "at": Self.iso(0), "text": s["text"] as? String ?? "", "via": "follow-up", "readsNothing": true, "re": re, "inBox": true])
+        }
         let ask = "Which colour for the fence?"
         let fence = [
             Self.message("tm-f20101", "q1", "Paint the fence?", answer: ("a1", ask)),
@@ -272,7 +277,32 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(sent["threadRe"] as? String, "tm-f10101")
         XCTAssertNil(sent["threadReAt"], "greyed already: nothing left there to read")
         XCTAssertTrue(poll { !self.element(app, "org.thread.boxReply.\(Self.hose).tm-f10101.input").exists }, "the field stays open after the send")
+        // It stands after two other conversations: it says which one it replies to.
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.replyTo") == ["Reply to: How long a hose for the\u{2026}"] },
+                      "his reply names \(labels(app, Self.hose, "org.thread.box.replyTo"))")
         shot(app, "3-sent")
+    }
+
+    /// Walk of 2026-12-23: typed near the top of the list, his second line pushed the first up under the bar.
+    func testAFieldNearTheTopGrowsDownward() throws {
+        long = true
+        let app = try launch(at: Self.hose)
+        let first = reply(app, Self.hose, to: "How long a hose")
+        XCTAssertTrue(bringIntoSight(app, first), "the first conversation's Reply is not in sight")
+        let bar = app.navigationBars.firstMatch.frame.maxY
+        let from = first.coordinate(withNormalizedOffset: CGVector(dx: -1.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: bar + 12 - first.frame.minY)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertLessThan(first.frame.minY, bar + 60, "its Reply did not come to the top")
+        first.tap()
+        let input = element(app, "org.thread.boxReply.\(Self.hose).tm-f10101.input")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        input.typeText("And for")
+        let was = input.frame
+        XCTAssertGreaterThan(was.minY, bar - 1, "it opened under the bar")
+        input.typeText(" the front bed, which gets the sun all afternoon and dries out first?")
+        XCTAssertTrue(poll { input.frame.height > was.height + 15 }, "it did not grow")
+        XCTAssertEqual(input.frame.minY, was.minY, accuracy: 2, "its first line slid away as it grew")
+        shot(app, "1-grown-near-the-top")
     }
 
     func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {
@@ -314,6 +344,10 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
         input.typeText("but only the front side")
         XCTAssertTrue(waitForValue(input, "but only the front side"), "his words are not in the field")
+        // He is told before he presses, over the keyboard and the chat's box on it, not under them.
+        let line = element(app, "org.thread.fieldLine"), chat = element(app, "chat.composer")
+        let end = min(app.keyboards.element.frame.minY, chat.exists ? chat.frame.minY : .infinity)
+        XCTAssertTrue(poll { line.exists && line.frame.maxY <= end }, "the line is at \(line.frame), what he sees ends at \(end)")
         shot(app, "1-words-typed")
         let option = element(app, "org.thread.option.o2")
         XCTAssertTrue(bringIntoSight(app, option, avoiding: input), "the option is not in sight above the keyboard")
