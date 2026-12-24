@@ -101,6 +101,22 @@ async function open(page: Page, walk: string, width: number): Promise<{ rail: Lo
   return { rail, w }
 }
 
+/**
+ * The card stands still: `reads` reads in a row, 300 ms apart, find it and the cards below where they were, with
+ * `ready` true of what it draws (the change the step waits for is on the page).
+ */
+async function still(page: Page, id: string, reads: number, ready: (seen: NonNullable<Awaited<ReturnType<typeof look>>>) => boolean = () => true) {
+  let last = ''
+  let same = 0
+  await expect.poll(async () => {
+    const seen = await look(page, id)
+    const now = seen && ready(seen) ? JSON.stringify([seen.group, seen.at, seen.top, seen.height, seen.below, seen.greyed]) : ''
+    same = now && now === last ? same + 1 : 0
+    last = now
+    return same >= reads - 1
+  }, { message: 'the card stands still', timeout: 20_000, intervals: [300] }).toBe(true)
+}
+
 /** What he reads of the card and its group now. */
 async function look(page: Page, id: string) {
   return page.evaluate((id) => {
@@ -182,7 +198,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     const gate = await GATES.make(walk)
     await typeAndSend(card, `${sayDirective(ANSWER, gate)} Wait, does the big pot fit on the sill, and how heavy is it with soil?`, typed)
     await expect.poll(async () => !!(await threadOf(request, w.lead, w.pot))?.askAfterAnswer, { timeout: 30_000 }).toBe(true)
-    await page.waitForTimeout(700)
+    await still(page, w.pot, 2, (seen) => seen.sillN > 0)
     const asked = await say('2 asked')
     await shot(page, `${kind}-${WIDTH}-2-asked`)
     expect.soft(moved('2 asked', asked).below.every((y) => y === 0), 'the cards below at his question').toBe(true)
@@ -211,7 +227,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
         return 0
       }, { timeout: 60_000, intervals: [1_500] }).toBe(200)
       await expect(here.getByTestId('org-thread-entry-ack')).toHaveCount(0, { timeout: 30_000 })
-      await page.waitForTimeout(1_500)
+      await still(page, w.pot, 5)
       const read = await say('3b read')
       expect.soft(sameGroup(read.group, first.group), `group once read: ${read.group}`).toBe(true)
       expect.soft(read.top - first.top, 'top once read').toBe(0)
@@ -235,7 +251,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
       await typeAndSend(here, words, typed)
     }
     await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ text: string }> | undefined)?.some((m) => m.text.includes('drain well')) ?? false, { timeout: 30_000 }).toBe(true)
-    await page.waitForTimeout(700)
+    await still(page, w.pot, 2, (seen) => seen.drainN > 0)
     const after = await say('4 sent')
     const went = moved('4 sent', after)
     // His words from a box's own field are a new box at the card's end (the card grows below); from the card's field nothing moves.
@@ -250,7 +266,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     // 5. The node's next answer.
     await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ answer?: { text: string } }> | undefined)?.some((m) => m.answer?.text.includes('three holes')) ?? false, { timeout: 90_000 }).toBe(true)
     await expect(here.getByText('three holes').first()).toBeVisible({ timeout: 30_000 })
-    await page.waitForTimeout(1_500)
+    await still(page, w.pot, 5)
     const next = await say('5 answered again')
     await shot(page, `${kind}-${WIDTH}-5-answered-again`)
     expect.soft(sameGroup(next.group, before.group), `group after the next answer: ${next.group}`).toBe(true)
