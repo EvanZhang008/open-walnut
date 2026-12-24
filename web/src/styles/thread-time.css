@@ -3,24 +3,19 @@
    card draws inside its grey ground is that box here, so the ground and the inner edge go. */
 
 /* The switch of the two ways: the bar row's last line. */
-/* A row with it has a column between what is said and the keys: the switch's where one line holds all three, else empty. */
-.thread-list-bar.has-line { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto); }
-.thread-list-bar.has-line > .thread-list-bar-keys:first-child { grid-column: 3; }
 .thread-list-bar-line { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
-@container thread-list-bar (min-width: 304px) {
-  .thread-list-bar.has-line > .thread-sweep + .thread-list-bar-keys { grid-column: 3; }
-}
 /* Under a decisions line the count's line has room for it at its right (thread-list-bar.css says from and to which width). */
 @container thread-list-bar (min-width: 304px) and (max-width: 427.98px) {
-  .thread-sweep.has-decisions ~ .thread-list-bar-line { grid-column: 2 / -1; grid-row: 1; align-self: end; }
+  .thread-sweep.has-decisions ~ .thread-list-bar-line { grid-column: 2; grid-row: 1; align-self: end; }
   .thread-list-bar.has-line .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1; }
 }
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
-/* A wide row has room for both switches in one line. */
-@container thread-list-bar (min-width: 640px) {
-  .thread-list-bar-line { grid-column: 2; grid-row: 1; min-height: 28px; margin-left: 8px; align-items: center; }
+/* A wide row has room for both switches in one line: at the end of the count's own column, which holds the decisions key, the
+   count and its longest note (524 px) before it from this width on. */
+@container thread-list-bar (min-width: 960px) {
+  .thread-list-bar-line { grid-column: 1; grid-row: 1; justify-self: end; min-height: 28px; align-items: center; }
 }
 /* On a phone each line of the row is a finger tall, and the count stands in its middle: so does the switch beside it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
@@ -75,7 +70,7 @@
 }
 /* A thread of a task below is one card, on the same white ground: grey is what he has read. */
 .thread-time-list > .org-thread:not([data-ack-stay]) { --thread-ground: var(--bg); background: var(--bg); }
-.thread-time-list > .org-thread:not([data-ack-stay], .is-focused) { box-shadow: inset 0 0 0 1px var(--border); }
+.thread-time-list > .org-thread:not([data-ack-stay], .is-focused) { box-shadow: 0 0 0 1px var(--border); }
 
 .thread-time-item .org-thread-boxes-ground, .thread-time-item .org-thread-boxes { margin: 0; padding: 0; border: 0; background: none; }
 .thread-time-item .org-thread-box { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
