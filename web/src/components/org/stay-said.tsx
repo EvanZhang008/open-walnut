@@ -20,6 +20,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
+import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { useChoiceHeld } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
@@ -84,6 +85,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
 export function HeldField({ threadId, field, live = false }: { threadId: string; field: ReactNode; live?: boolean }) {
   const inRow = useContext(StayInRow);
+  const hint = useContext(AnswerPlaceholder);
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
   const held = useChoiceHeld(threadId) && !(live && sent?.pick);
@@ -106,6 +108,8 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className="thread-stay-over wn-input is-line" data-testid="thread-stay-box">
         <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
+          {/* He picked: the field stays the field, greyed, its own word in it, never an empty frame (2026-12-23, QA). */}
+          {!words && inRow && <span className="thread-stay-said-pictures" aria-hidden="true">{hint}</span>}
           {words?.text && <span data-testid="thread-stay-said-words">{words.text}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>

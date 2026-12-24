@@ -377,7 +377,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
   const markUndo = !!grey?.byMark && !!mark && !press && now - Date.parse(mark.at) < SEEN_UNDO_MS;
   const undo = grey?.replied ? null : pressUndo ? onUndo : markUndo ? onUnmark : null;
-  const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
+  // After his choice the decision's own row says it: no second word ("Replied", "Read") at the card's foot (2026-12-23, QA: it flashed there and the card grew and shrank).
+  const stay = chose !== undefined ? null : <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
   // A thread the chat does not read here (moved, another task's, held by none): whose it is, as a quiet line too.

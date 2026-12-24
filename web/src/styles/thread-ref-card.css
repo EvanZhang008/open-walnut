@@ -9,3 +9,12 @@
 .thread-peek-spot { position: fixed; pointer-events: none; }
 /* Its decision alone, under a chat card that has the frame (org/ThreadDecisionOnly.tsx): none of its own. */
 .org-thread.thread-decision-only { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+/* Its last row under a chat card, as a Threads card's (thread-keys-below.css): the time is one word, and in a narrow card what he
+   did has a line of its own from the start, so his press adds none (2026-12-23, QA at 390: the time stood one letter a line,
+   "Chose ..." was cut to its tick, and the card grew). */
+.thread-decision-only .org-thread-entry-meta > .org-thread-entry-by { flex: none; white-space: nowrap; }
+.chat-thread-card .thread-decision-only { container: chat-decision / inline-size; }
+@container chat-decision (max-width: 420px) {
+  .chat-thread-card .thread-decision-only .org-thread-entry-meta { flex-wrap: wrap; }
+  .chat-thread-card .thread-decision-only .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; min-height: 28px; justify-content: flex-end; flex-wrap: wrap; }
+}
