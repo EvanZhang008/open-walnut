@@ -52,7 +52,8 @@ function said(id: string, label: string, answers: readonly LetterAnswer[], { tol
  * How it was answered. His own words are his whoever else wrote there. An answer a task gave in his
  * place is told as that task's, with the words of his it quotes and what it never decides, as the
  * letter's own sender reads it (letter-ops.ts buildLetterDeliveryText). `again`: he answered it himself
- * after this task was told such an answer.
+ * after this task was told such an answer; only an option he picked replaces the task's, words he wrote
+ * there stand beside it.
  */
 function answeredNote(id: string, l: LetterRecord, t: Telling, again: boolean): Note {
   const from = 'Walnut: your decision was answered';
@@ -70,6 +71,16 @@ function answeredNote(id: string, l: LetterRecord, t: Telling, again: boolean): 
         said(id, 'Its answer', theirs, t),
         ...(quote ? [`His words, as it quotes them: "${quoted(quote, 400)}"`] : []),
         `If it decides yours, act on it, except ${ONLY_USER_STEP}, which still needs his own answer: ask him that as a new decision.`,
+      ].join('\n'),
+    };
+  }
+  if (again && (!l.answered || l.answered.by)) {
+    return {
+      from, note: 'he wrote on the letter you pointed at too',
+      body: [
+        `A task answered the ${place}, which you said asks your decision, in his place, as you were told. He has since written there too. Where the two differ, his own words count.`,
+        said(id, 'What he wrote', his, t),
+        'If it decides yours, act on it and do not ask him again. If you still need him, ask it as a new decision.',
       ].join('\n'),
     };
   }
@@ -126,21 +137,16 @@ export async function tellLetterEnded(taskId: string): Promise<boolean> {
   const { getTask, taskStoreSnapshot } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   const ref = task?.status_report?.decision_owner;
-  if (!task || !ref?.letter || ref.told_at || finished(task)) return false;
+  if (!task || !ref?.letter || ref.told_at || finished(task) || task.plugin_only) return false;
   const read = await endedLetter(ref);
   if (!read) return false;
   const { l, end } = read;
   const all = await taskStoreSnapshot();
-  const to = task.plugin_only ? null : await sessionToTell(task, all);
-  const { markCardAnswerTold, markLetterUnheard } = await import('./report-set.js');
-  if (!to) {
-    // Nobody tries the step again, so a sign-in ask held for that (letter-pointer.ts letterPointed) is his now.
-    if (ref.machine && end.how !== 'answered' && !ref.unheard) await markLetterUnheard(taskId, ref.letter);
-    return false;
-  }
+  const to = await sessionToTell(task, all);
   // With no words of his to bring, a turn that runs is left to end: it may write a report without this pointer.
-  if (end.how !== 'answered' && to.inTurn) return false;
+  if (!to || (end.how !== 'answered' && to.inTurn)) return false;
   const telling = await tellingOf(task, l, all);
+  const { markCardAnswerTold } = await import('./report-set.js');
   const toldAt = new Date().toISOString();
   // Marked first: two passes never send two notes.
   if (!(await markCardAnswerTold(taskId, ref.letter, toldAt))) return false;
@@ -235,8 +241,5 @@ export async function letterEndLine(task: Task, ref: DecisionPointer, all: reado
   if (!read || read.end.how === 'answered') return '';
   const { l, end } = read;
   const plain = !!l && !letterOutsideSource(l) && await mayPointAt(task, l, all);
-  const where = `You had left this decision to the ${named(ref.letter!, l, plain)}. That letter ${letterEndWords(l, end, plain)}`;
-  // A sign-in ask is not before him: what it reports now decides (letter-pointer.ts letterPointed).
-  if (ref.machine && !ref.unheard) return `${where}. If your step still fails and you need him, ask it as a new decision, and do not point at that letter.`;
-  return `${where}, so your own ask is before him again: keep it only if you still need it, and do not point at that letter.`;
+  return `You had left this decision to the ${named(ref.letter!, l, plain)}. That letter ${letterEndWords(l, end, plain)}, so your own ask is before him again: keep it only if you still need it, and do not point at that letter.`;
 }

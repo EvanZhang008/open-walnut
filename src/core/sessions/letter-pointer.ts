@@ -86,11 +86,7 @@ export function letterTitle(l: LetterRecord): string {
  * Where a pointer to a letter stands: held while the letter asks him, answered once he answered it,
  * else nothing, and the task's own ask is on him again. One already told of an end never holds again,
  * though the letter is opened again: nothing would tell it the next end. An answer a task gave in his
- * place that he changed since is still an answer (letter-answered.ts tellHisAnswers brings his).
- *
- * A sign-in letter that ended without an answer (`ended`) mostly ended because he signed in, so the ask
- * stays off him until the task, told to try its step again, reports: 2026-12-24 review, he had just
- * signed in and read "please sign in" again. Only with no session to tell (`unheard`) is it his at once. Pure.
+ * place that he changed since is still an answer (letter-answered.ts tellHisAnswers brings his). Pure.
  */
 export function letterPointed(ref: DecisionPointer, lettersOf: LettersOf | undefined): PointedAsk | undefined {
   const l = lettersOf?.(ref.letter!);
@@ -101,7 +97,6 @@ export function letterPointed(ref: DecisionPointer, lettersOf: LettersOf | undef
     const changed = told !== undefined && end.at > told;
     return changed && !l!.thread.some((t) => t.from === 'human' && t.by && t.at <= told) ? undefined : { ...held, answered: true };
   }
-  if (ref.machine && (end || told !== undefined)) return ref.unheard ? undefined : { ...held, ended: true };
   return end || told !== undefined ? undefined : held;
 }
 

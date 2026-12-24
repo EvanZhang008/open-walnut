@@ -222,16 +222,6 @@ export async function markCardAnswerTold(taskId: string, place: string, toldAt: 
   return marked.changed;
 }
 
-/** The sign-in ask the report left to `letter` ended with no session to tell: the task's own ask is his to see now. */
-export async function markLetterUnheard(taskId: string, letter: string): Promise<void> {
-  const { updateTaskRaw } = await import('../task-manager.js');
-  await updateTaskRaw(taskId, (cur) => {
-    const r = cur.status_report;
-    const held = r?.decision_owner;
-    return r && held?.letter === letter && !held.unheard ? { status_report: { ...r, decision_owner: { ...held, unheard: true as const } } } : null;
-  }, { push: false, emitEvent: true, source: 'card-answered' });
-}
-
 /** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */
 export function reportIsDoorCard(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
   return !!r && r.state === 'needs' && !!r.ask?.trim() && (r.ask_by_self === true || (!!r.by && r.by !== 'human'));

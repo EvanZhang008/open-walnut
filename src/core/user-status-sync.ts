@@ -1661,7 +1661,7 @@ async function derivePass(
       if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
-      if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered || next.sameAsk?.ended)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
+      if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
