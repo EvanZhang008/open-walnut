@@ -116,8 +116,12 @@
 .usage-ec-verdict { margin: 10px 0 6px; font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
 .usage-ec-scroll { overflow-x: auto; }
 .usage-ec-table { table-layout: auto; min-width: 420px; }
-.usage-ec-table th.num { white-space: nowrap; }
-.usage-ec-table td:first-child { color: var(--fg-muted); }
+/* An engine's head may stand on two lines, never narrower than 96 px: four engines then fit the
+   card beside row names of one line, and more of them scroll sideways. */
+.usage-ec-table th.num { min-width: 96px; vertical-align: bottom; }
+/* A row's name stays on one line: beside engine heads kept to one line each it was left a 68 px
+   column and stood on three and four lines. */
+.usage-ec-table td:first-child { color: var(--fg-muted); white-space: nowrap; }
 /* Bold alone barely shows in the dark theme: a faint accent ground marks the best value in both. */
 .usage-ec-table td[data-best] { font-weight: 700; color: var(--fg); background: var(--accent-subtle); border-radius: var(--radius-xs); }
 .usage-ec-val { white-space: nowrap; }
