@@ -62,4 +62,5 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-24', wording: ['eeb2b616b3c5', '300c38ba9916'] },
   { on: '2026-12-24', meaning: 'ed12fb2ae59f', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
   { on: '2026-12-24', wording: ['8d65799c6cf6', '57c7878db790'] },
+  { on: '2026-12-25', meaning: '4f6d78ce4039', why: 'a pressed "I do it" was read as the user doing it, and the agent waited six days' },
 ];
