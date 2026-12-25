@@ -87,18 +87,18 @@ describe('leak-audit.yml', () => {
   describe('a watched run that started no job', () => {
     const fetch = audit.jobs['run-logs']!.steps!.find((s) => (s.run ?? '').includes('/logs"'))! as Step & { id?: string }
     const scan = audit.jobs['run-logs']!.steps!.find((s) => (s.run ?? '').includes('leak-scan.mjs'))!
-    const runFetch = (jobs: number, extra: Record<string, string> = {}) => {
+    const runFetch = (jobs: number, extra: Record<string, string> = {}, ended = 'action_required') => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'leak-fetch-'))
       const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
       const calls = path.join(tmp, 'calls')
       // gh answers the job count and lists no artifact; curl records its URL and writes the file
-      fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "gh $*" >> "${calls}"\ncase "$*" in *"/jobs?"*) echo ${jobs} ;; esac\n`, { mode: 0o755 })
+      fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "gh $*" >> "${calls}"\ncase "$*" in *"/jobs?"*) echo ${jobs} ;; *.conclusion) echo ${ended} ;; esac\n`, { mode: 0o755 })
       fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "curl $*" >> "${calls}"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done\n`, { mode: 0o755 })
       fs.writeFileSync(path.join(bin, 'ls'), '#!/bin/sh\n', { mode: 0o755 })
       const out = path.join(tmp, 'output'); fs.writeFileSync(out, '')
       const r = spawnSync('bash', ['-e', '-c', fetch.run!], {
         cwd: REPO, encoding: 'utf8',
-        env: { PATH: guardedPath([bin], '/usr/bin:/bin'), RUNNER_TEMP: tmp, GITHUB_OUTPUT: out, REPO: 'o/r', RUN_ID: '42', GH_TOKEN: 't', GH_RETRY_TRIES: '1', ...extra },
+        env: { PATH: guardedPath([bin], '/usr/bin:/bin'), RUNNER_TEMP: tmp, GITHUB_OUTPUT: out, REPO: 'o/r', RUN_ID: '42', GH_TOKEN: 't', GH_RETRY_TRIES: '1', JOBS_WAIT_S: '0', ...extra },
       })
       const res = { status: r.status, stderr: r.stderr, output: fs.readFileSync(out, 'utf8'), calls: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '' }
       fs.rmSync(tmp, { recursive: true, force: true })
@@ -109,9 +109,22 @@ describe('leak-audit.yml', () => {
       const r = runFetch(0)
       expect(r.status, r.stderr).toBe(0)
       expect(r.calls).not.toContain('curl')
-      expect(r.output).toContain('ran=0')
+      expect(r.output).toContain('nothing=true')
       expect(fetch.id).toBe('fetch')
-      expect(scan.if).toBe("steps.fetch.outputs.ran != '0'")
+      expect(scan.if).toBe("steps.fetch.outputs.nothing != 'true'")
+    })
+
+    it('any other run with no job listed is asked for again, and only one cancelled may have had none', () => {
+      // The last is what gh prints for a 500 followed by the retry's answer.
+      for (const ended of ['success', 'failure', 'null', '\'{"message":"x"}success\'']) {
+        const r = runFetch(0, {}, ended)
+        expect(r.status, ended).toBe(1)
+        expect(r.output, ended).not.toContain('nothing')
+        expect(r.calls.match(/\/jobs\?/g), ended).toHaveLength(6)
+      }
+      const cancelled = runFetch(0, {}, 'cancelled')
+      expect(cancelled.output).toContain('nothing=true')
+      expect(cancelled.calls.match(/\/jobs\?/g)).toHaveLength(6)
     })
 
     it('a run with jobs still downloads its logs and is scanned', () => {
@@ -119,7 +132,7 @@ describe('leak-audit.yml', () => {
       expect(r.status, r.stderr).toBe(0)
       expect(r.calls).toContain('/actions/runs/42/jobs?filter=all&per_page=1')
       expect(r.calls).toContain('/actions/runs/42/logs')
-      expect(r.output).not.toContain('ran=0')
+      expect(r.output).not.toContain('nothing')
     })
 
     // scripts/ci-start.mjs dispatches the audit of one attempt of a run it started, and may run a

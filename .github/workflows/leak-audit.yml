@@ -87,12 +87,24 @@ jobs:
           # the run again). A workflow_run event reads the run as it ended, as before.
           at=""; q="filter=all&per_page=1"
           if [ -n "${RUN_ATTEMPT:-}" ]; then at="/attempts/$RUN_ATTEMPT"; q="per_page=1"; fi
-          # A run that started no job (a fork's pull request nobody approved) has no logs:
-          # GitHub answers 404 for them, so there is nothing of it to scan.
-          jobs=$(gh_retry gh api "repos/$REPO/actions/runs/$RUN_ID$at/jobs?$q" --jq .total_count)
+          # A run that started no job (a fork's pull request nobody approved, a run cancelled in line)
+          # has no logs: GitHub answers 404 for them, so there is nothing of it to scan. Only a run
+          # whose end allows no job is taken so: "no job" for any other is GitHub's list running late
+          # (2026-12-25, run 51776337229), so it is asked again, and then the audit fails.
+          for try in 1 2 3 4 5 6; do
+            jobs=$(gh_retry gh api "repos/$REPO/actions/runs/$RUN_ID$at/jobs?$q" --jq .total_count)
+            [ "$jobs" = 0 ] || break
+            ended=$(gh_retry gh api "repos/$REPO/actions/runs/$RUN_ID$at" --jq .conclusion)
+            case "$ended" in action_required|startup_failure|skipped) break ;; esac
+            sleep "${JOBS_WAIT_S:-60}"
+          done
           if [ "$jobs" = 0 ]; then
+            case "$ended" in
+              action_required|startup_failure|skipped|cancelled) ;;
+              *) echo "::error::run $RUN_ID has ended, but GitHub lists no job of it: not scanned"; exit 1 ;;
+            esac
             echo "::notice::run $RUN_ID started no job, so it has no logs or artifacts to scan"
-            echo "ran=0" >> "$GITHUB_OUTPUT"
+            echo "nothing=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -H "Authorization: Bearer $GH_TOKEN" -o "$d/logs.zip" "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID$at/logs"
@@ -103,11 +115,14 @@ jobs:
           done
           ls -la "$d" "$d/artifacts"
       - name: Scan them (a count only)
-        if: steps.fetch.outputs.ran != '0'
+        # Scans unless the step above said there is nothing. Never compared with a number: an output not
+        # set is 0 to GitHub, so `ran != '0'` was false for every run (2026-11-12 to 2026-12-25: none scanned).
+        if: steps.fetch.outputs.nothing != 'true'
         env:
           LEAK_SCAN_RULES: ${{ secrets.LEAK_SCAN_RULES }}
+        # --skip-deps as in release-assets: an archive's artifact carries other people's packages
         # an artifact .dmg opens here only if the runner has 7-Zip (--skip-ok); the release-assets job installs it and opens the released one
-        run: bun scripts/leak-scan/leak-scan.mjs --rules-env LEAK_SCAN_RULES --count-only --skip-ok "$RUNNER_TEMP/run"
+        run: bun scripts/leak-scan/leak-scan.mjs --rules-env LEAK_SCAN_RULES --count-only --skip-ok --skip-deps "$RUNNER_TEMP/run"
 
   release-assets:
     name: The assets of releases that changed in the last day

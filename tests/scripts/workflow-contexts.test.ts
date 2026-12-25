@@ -133,3 +133,28 @@ jobs:
     ])
   })
 })
+
+// An output, input or variable nobody set is null, and GitHub compares null with a string as
+// numbers: null is 0 and so is '0', so `x != '0'` is false for an unset x. The leak audit's scan
+// step was skipped on every run for it, and the audit was green (2026-11-12 to 2026-12-25).
+export function zeroComparedUnset(file: string, text: string): string[] {
+  const out: string[] = []
+  text.split('\n').forEach((line, i) => {
+    if (/^\s*#/.test(line)) return
+    const refs = [...line.matchAll(/([A-Za-z_][\w-]*(?:\.[\w-]+)+)\s*[!=]=\s*'?0+(?:\.0*)?(?![\w.])/g), ...line.matchAll(/(?<![\w.])0+(?:\.0*)?'?\s*[!=]=\s*([A-Za-z_][\w-]*(?:\.[\w-]+)+)/g)].map((m) => m[1]!)
+    for (const ref of refs) if (!line.replace(/\s+/g, ' ').includes(`${ref} != ''`)) out.push(`${file}:${i + 1}: ${ref} compared with '0' without ${ref} != '' beside it`)
+  })
+  return out
+}
+
+describe('a value nobody set is never compared with 0 alone', () => {
+  it('in every workflow', () => {
+    const files = fs.readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f))
+    expect(files.flatMap((f) => zeroComparedUnset(f, fs.readFileSync(path.join(WORKFLOWS, f), 'utf8')))).toEqual([])
+  })
+
+  it('finds the comparison both ways round, and takes one with its check', () => {
+    expect(zeroComparedUnset('t.yml', "if: steps.fetch.outputs.ran != '0'\nif: '0' == inputs.n\nif: steps.fetch.outputs.ran != 0")).toHaveLength(3)
+    expect(zeroComparedUnset('t.yml', "if: steps.a.outputs.count != '' && steps.a.outputs.count != '0'\n# x.y != '0'")).toEqual([])
+  })
+})
