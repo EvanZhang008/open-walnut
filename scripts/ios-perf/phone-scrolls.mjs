@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * How the Threads list scrolled on a phone, by build: reads the line of numbers the app logs for each
  * scroll (`OrgScrollRecord.swift`). Run it on the box the phone talks to, where its logs are.
  *
- *   node scripts/ios-perf/phone-scrolls.mjs [--each] [<log file or folder> ...]
+ *   bun scripts/ios-perf/phone-scrolls.mjs [--each] [<log file or folder> ...]
  *
  * `--each` prints every scroll too. Reads files alone and sends nothing.
  */
