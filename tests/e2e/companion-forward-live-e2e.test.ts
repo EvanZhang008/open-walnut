@@ -37,6 +37,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import net from 'node:net'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import zlib from 'node:zlib'
@@ -176,10 +177,33 @@ async function startCompanion(): Promise<void> {
   }))
 }
 
+/** The Mac reaches the companion through this wire, so a test can cut it as a network does. */
+const wire = { port: 0, down: false, sockets: new Set<net.Socket>(), server: null as net.Server | null }
+async function layWire(): Promise<void> {
+  wire.server = net.createServer((near) => {
+    if (wire.down) { near.destroy(); return }
+    const far = net.connect(companion.port, '127.0.0.1')
+    for (const [a, b] of [[near, far], [far, near]] as const) {
+      wire.sockets.add(a)
+      a.on('error', () => {})
+      a.on('close', () => { wire.sockets.delete(a); b.destroy() })
+      a.pipe(b)
+    }
+  })
+  await new Promise<void>((r) => wire.server!.listen(0, '127.0.0.1', r))
+  wire.port = (wire.server.address() as net.AddressInfo).port
+}
+function cutWire(ms: number): void {
+  wire.down = true
+  for (const x of wire.sockets) x.destroy()
+  setTimeout(() => { wire.down = false }, ms)
+}
+
 async function startPrimary(): Promise<void> {
+  await layWire()
   await prepareServer(primary, base, 'primary')
   execFileSync('git', ['init', '-q', primary.data], { env: gitEnv() })
-  execFileSync('git', ['-C', primary.data, 'remote', 'add', 'cloud', `http://mac:${tokens.phone}@127.0.0.1:${companion.port}/git/data.git`], { env: gitEnv() })
+  execFileSync('git', ['-C', primary.data, 'remote', 'add', 'cloud', `http://mac:${tokens.phone}@127.0.0.1:${wire.port}/git/data.git`], { env: gitEnv() })
   await fsp.mkdir(path.join(primary.data, 'sync'), { recursive: true })
   await fsp.writeFile(path.join(primary.data, 'sync', 'bridge-tokens.json'), JSON.stringify({ 'bridge-local': tokens.local }), { mode: 0o600 })
   await fsp.writeFile(path.join(primary.data, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\ndefaults:\n  priority: none\n  platform: local\nprovider:\n  type: claude-code\n')
@@ -253,7 +277,7 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
         else await fsp.writeFile(claudeLogOf(s), rest.join('\n') + '\n')
       }
     }
-    try { await finishLive(procs, base, [primary, companion]) } finally { unhookTerm?.() }
+    try { await finishLive(procs, base, [primary, companion]) } finally { unhookTerm?.(); cutWire(0); wire.server?.close() }
   }, 400_000)
 
   it('the companion hears the Mac, and the Mac lets it stand in', async () => {
@@ -303,6 +327,19 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     const small = '# Mac note\n- written from the phone'
     expect((await phone(NOTE, { method: 'PUT', body: JSON.stringify({ content: small }) })).status).toBe(200)
     expect(readNote(companion)).toBe(COMPANION_NOTE)
+  }, 120_000)
+
+  // 2026-12-25: his Acknowledge on the phone was refused five times in the 9 s after one such drop.
+  it('the wire to the Mac drops for a second: a press on a thread still goes to the Mac, each time', async () => {
+    const press = () => phone('/api/v1/tasks/t-none/threads/th-abcdef123456', { method: 'PATCH', body: JSON.stringify({ ack_answers: [] }) })
+    for (let round = 0; round < 3; round++) {
+      expect((await press()).by, `round ${round}, the wire up`).toBe('primary')
+      cutWire(1_000)
+      await waitFor(async () => (await phone('/api/v1/usage/overview')).by !== 'primary', 5_000, 'the companion to see the drop')
+      const [a, b, list] = await Promise.all([press(), press(), phone('/api/v1/tasks/t-none/threads?open=1')])
+      expect([a.by, b.by, list.by], `round ${round}, after the drop`).toEqual(['primary', 'primary', 'primary'])
+      expect((await press()).by).toBe('primary')
+    }
   }, 120_000)
 
   // WP13: the companion's task writes go to the Mac while it answers (one writer); its

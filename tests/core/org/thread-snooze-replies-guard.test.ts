@@ -18,7 +18,7 @@ const first = (s: string, needle: string) => { const i = s.indexOf(needle); expe
 describe('snooze_replies on the thread PATCH', () => {
   it('refuses a follower, a call that cannot hold it and the messages it names before any write', () => {
     const writes = Math.min(first(patch, 'writeItemStamps('), first(patch, 'patchThread('))
-    expect(first(patch, 'if (isFollower())')).toBeLessThan(writes)
+    expect(patch.split('\n')[0]).toContain("'/tasks/:id/threads/:thread', leaderOnly, route(")
     expect(first(patch, 'itemsDoor!.itemsWritable()')).toBeLessThan(writes)
     expect(first(patch, 'itemsDoor!.refuseItems((await readThreads(there?.node ?? task.id)).threads, snoozes)')).toBeLessThan(writes)
     expect(patch.slice(0, first(patch, 'if (there) {')), 'no answer before the holder is known').not.toMatch(/res\.json\(/)

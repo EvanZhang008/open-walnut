@@ -303,6 +303,15 @@ export function parseForwardUrl(url: unknown): { rel: string; pathname: string; 
 }
 
 /**
+ * A call no replica can answer: a task's Threads are kept on the leader alone, with no copy
+ * (org-threads-v1.ts). The forward waits out a short drop of the bridge for these (proxy.ts).
+ */
+export function onlyLeaderAnswers(url: string): boolean {
+  const u = parseForwardUrl(url)
+  return !!u && /^\/tasks\/[^/]+\/threads(\/|$)/.test(ruleKey(u.rel))
+}
+
+/**
  * The web console's task-store writes (web/src/api/tasks.ts, focus.ts) that the companion
  * forwards while the Mac answers, so the Mac is their one writer (replica plan WP13):
  * create, update, delete, complete or reopen, phase, reorder, and the focus moves. Exact

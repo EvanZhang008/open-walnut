@@ -103,6 +103,6 @@ describe('the opt-in', () => {
   it('is installed by the threads list route alone, before the handler reads anything', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')
     expect(src.match(/answerUnchangedWhenKnown\(req, res\)/g)).toHaveLength(1)
-    expect(src).toMatch(/orgThreadsV1Router\.get\('\/tasks\/:id\/threads', route\(async \(req, res\) => \{\n(?:\s*\/\/.*\n)*\s*answerUnchangedWhenKnown\(req, res\)\n/)
+    expect(src).toMatch(/orgThreadsV1Router\.get\('\/tasks\/:id\/threads', (?:leaderOnly, )?route\(async \(req, res\) => \{\n(?:\s*\/\/.*\n)*\s*answerUnchangedWhenKnown\(req, res\)\n/)
   })
 })

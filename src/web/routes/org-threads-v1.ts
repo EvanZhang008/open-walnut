@@ -70,7 +70,7 @@
  * The session that wrote a summary or a first post is the caller's own, read from its session
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
-import { Router, type Request, type Response } from 'express'
+import { Router, type NextFunction, type Request, type Response } from 'express'
 import { withReadScope } from '../../core/read-scope.js'
 import { headOutOfMarkup } from '../../core/text-cut.js'
 import type { Task } from '../../core/types.js'
@@ -350,11 +350,19 @@ function ids(b: Record<string, unknown>, k: string): string[] | undefined {
 
 /**
  * Every replica, the companion and a host replica alike, keeps no Threads (core/server-role.ts
- * isFollower): it says which server could not reach the Mac, never an empty list (the phone shows
- * the sentence and tries again: OrgThreadsStore.readError).
+ * isFollower), so none of a task's Threads routes answers there. Asked for a list, an empty one read as
+ * "no open threads" on the phone while its header counted four (2026-11-06); asked to write, it judged
+ * the thread by its own task copy and refused his Acknowledge with a 409, as if a retry could not help
+ * (2026-12-25). It says which server could not reach the Mac, before anything else is looked at, and the
+ * phone tries again (OrgThreadsStore.readError). With Threads off as a whole the list read says that itself.
  */
-function primaryOnly(what: 'get the threads from' | 'reach'): RouteError {
-  return new RouteError(503, 'primary_only', `${followerName()} could not ${what} your Mac just now.`)
+export function leaderOnly(req: Request, res: Response, next: NextFunction): void {
+  if (!threadsOnNow() && req.method === 'GET' && !req.params.thread && callerSidOrOutside(req) === undefined) return next()
+  if (isFollower()) {
+    sendError(res, 503, 'primary_only', `${followerName()} could not ${req.method === 'GET' ? 'get the threads from' : 'reach'} your Mac just now.`)
+    return
+  }
+  next()
 }
 
 /**
@@ -430,7 +438,7 @@ orgThreadsV1Router.get('/threads-kept', route(async (_req, res) => {
   res.json({ on, kept })
 }))
 
-orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
+orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) => {
   // `?known=`: the same bytes as the answer the client holds come back as `{ unchanged, digest }` (threads-known-digest.ts).
   answerUnchangedWhenKnown(req, res)
   // `rows`: one page, cut below over the finished list; null for the web, the phone and any read that names none.
@@ -444,10 +452,6 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     return
   }
   const { task, askOnly } = await nodeOrAskTask(req)
-  // Only the primary keeps Threads. A replica asked for them (the Mac out of reach, or its answer
-  // too large to carry back) has none to give, and an empty list read as "no open threads" on the
-  // phone while its header counted four (2026-11-06): it says it cannot answer instead.
-  if (isFollower()) throw primaryOnly('get the threads from')
   // A task that keeps no Threads of its own: only the threads opened for its questions (org/ask-threads.ts).
   // A list read changes nothing of his replies on their way: it shows a line of each (ownerSees).
   await settledFirst([task.id])
@@ -676,9 +680,8 @@ function replyOfFor(t: OrgThread): string | undefined {
 const replyOfField = (t: OrgThread): { reply_of?: string } => { const id = replyOfFor(t); return id ? { reply_of: id } : {} }
 
 /** One thread whole: what a phone opens a thread's Conversation with after a cut list read. */
-orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
+orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (req, res) => {
   const asked = await resolveTask(param(req.params.id))
-  if (isFollower()) throw primaryOnly('get the threads from')
   const raw = param(req.params.thread)
   // A task that keeps no Threads of its own is served a thread opened for its question, and one another task holds.
   const askOnly = holdsAskThreadsOnly(asked, await askThreadsOn()) && (await readThreads(asked.id)).threads.some((t) => t.id === raw && isAskThread(t))
@@ -730,7 +733,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
 }))
 
-orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
+orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res) => {
   const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
   const text = str(b, 'text') ?? ''
@@ -810,8 +813,7 @@ async function savedPicturePaths(b: Record<string, unknown>): Promise<string[]> 
  * thread (core/org/thread-follow-up-intent.ts). The companion forwards this to the Mac; its own
  * relay of the words cannot carry the thread.
  */
-orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', route(async (req, res) => {
-  if (isFollower()) throw primaryOnly('reach')
+orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)
   // `owner`: the task whose card he typed in (namedPlace); kept with the announce, so the capture files his words on that record.
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req))
@@ -829,7 +831,7 @@ orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', route
   res.json({ task_id: task.id, thread_id: id, message_id: messageId })
 }))
 
-orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
+orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req, res) => {
   const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
   if (askOnly) { await openAskOnly(req, res, task, b); return }
@@ -1012,7 +1014,7 @@ async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> 
   return inItsTree(taskId, (await withKnownAwaits([read ?? thread]))[0] ?? thread)
 }
 
-orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
+orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (req, res) => {
   const task = await threadTask(req)
   const b = body(req)
   const { by, source } = await callerOf(req)
@@ -1097,7 +1099,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   if (snoozes) {
     // Checked before anything of this call is written, as the items door checks them (POST /org/thread-items).
-    if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
     const alone = mergeInto ? 'merge_into (this thread is gone after the merge)' : joinFor ? 'a branch_of that joins this thread to another' : patch.unack !== undefined ? 'unack (an Undo goes alone)' : null
     if (alone) throw new ThreadError('bad_input', 400, `snooze_replies does not go with ${alone}: send it in a call of its own.`)
     await itemsDoor!.itemsWritable()
@@ -1192,7 +1193,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), merged ? undefined : waitNote(thread, patch, by)), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
-orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {
+orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
@@ -1231,7 +1232,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   })
 }))
 
-orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res) => {
+orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
@@ -1247,7 +1248,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res
   res.json({ task_id: task.id, thread: await inItsTree(out.to.task, out.thread), moved_to: out.to })
 }))
 
-orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', route(async (req, res) => {
+orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)
   const b = body(req)
   // The thread as the card names it, never followed through a merge: a merged thread's own record has an Undo too.

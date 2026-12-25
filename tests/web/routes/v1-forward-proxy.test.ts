@@ -34,7 +34,7 @@ const reply = (status: number, value: unknown, headers: Record<string, string> =
   return { ok: true, result: { status, headers, size: buf.byteLength, data: buf.toString('base64') } }
 }
 
-function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string } = {}) {
+function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string; bridgeBack?: (ms: number) => Promise<boolean> } = {}) {
   let now = NOW
   const calls: Array<{ params: Record<string, unknown>; timeoutMs: number }> = []
   const fwd = createV1Forward({
@@ -47,6 +47,7 @@ function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Reco
       calls.push({ params, timeoutMs })
       return opts.call ? opts.call(params, timeoutMs) : reply(200, { from: 'mac' })
     },
+    ...(opts.bridgeBack ? { bridgeBack: opts.bridgeBack } : {}),
   })
   const app = express()
   app.use(express.json())
@@ -73,6 +74,10 @@ describe('macAnswers', () => {
   it('a suspect Mac is asked again once it is heard after the failure', () => {
     expect(macAnswers(fresh({ lastSeenAt: NOW - 3_000 }), NOW, NOW - 2_000, 0)).toBe('primary-suspect')
     expect(macAnswers(fresh({ lastSeenAt: NOW - 1_000 }), NOW, NOW - 2_000, 0)).toBeNull()
+    // Dialing a new bridge is being heard: no wait for the next heartbeat.
+    expect(macAnswers(fresh({ lastSeenAt: NOW - 3_000, bridgeSince: NOW - 1_000 }), NOW, NOW - 2_000, 0)).toBeNull()
+    // One that replaced the old bridge while the call was out counts too: the call failed only after it.
+    expect(macAnswers(fresh({ lastSeenAt: NOW - 3_000, bridgeSince: NOW - 2_000 }), NOW, NOW - 2_000, 0, NOW - 2_500)).toBeNull()
   })
 
   it('away, for a route with a copy: no bridge, silent, suspect, or the companion leads; not when unknown', async () => {
@@ -725,5 +730,99 @@ describe('the leader\'s platform rides its answer, never the companion\'s own', 
     } finally {
       setFollowerLeaderPlatform(null)
     }
+  })
+})
+
+// 2026-12-25: the Mac's bridge dropped for 1.3 s while he pressed Acknowledge on the phone; the
+// companion answered his next five presses itself, with a refusal, until the Mac's next heartbeat.
+describe('a call only the Mac can answer, across a short drop of the bridge', () => {
+  const PRESS = '/api/v1/tasks/t1/threads/th-1'
+  const cut: CallOutcome = { ok: false, failure: { kind: 'bridge_offline', message: 'the bridge closed', notSent: false } }
+
+  it('waits for a bridge that just dropped, then goes to the Mac; every other call is answered here at once', async () => {
+    let snap = fresh({ bridge: false, bridgeLostAt: NOW - 500 })
+    let waits = 0
+    const h = harness({ primary: () => snap, bridgeBack: async () => { waits++; snap = fresh({ bridgeSince: NOW }); return true } })
+    expect((await request(h.app).get('/api/v1/usage/overview')).body).toMatchObject({ from: 'companion' })
+    expect(waits).toBe(0)
+    expect((await request(h.app).patch(PRESS).send({ ack_answers: [] })).body).toEqual({ from: 'mac' })
+    expect(waits).toBe(1)
+    expect(h.calls.map((c) => c.params.method)).toEqual(['PATCH'])
+  })
+
+  it('does not wait for a Mac gone longer, and answers here when the bridge stays down', async () => {
+    let waits = 0
+    const gone = harness({ primary: () => fresh({ bridge: false, bridgeLostAt: NOW - 60_000 }), bridgeBack: async () => { waits++; return false } })
+    expect((await request(gone.app).patch(PRESS).send({})).body).toMatchObject({ from: 'companion' })
+    expect(waits).toBe(0)
+    const down = harness({ primary: () => fresh({ bridge: false, bridgeLostAt: NOW }), bridgeBack: async () => { waits++; return false } })
+    expect((await request(down.app).patch(PRESS).send({})).body).toMatchObject({ from: 'companion' })
+    expect(waits).toBe(1)
+    expect(down.calls).toHaveLength(0)
+  })
+
+  it('a read cut by the drop is asked once more on the new bridge, and a press right after goes there', async () => {
+    let snap = fresh({ lastSeenAt: NOW - 5_000, bridgeSince: NOW - 60_000 })
+    let n = 0
+    const h = harness({
+      primary: () => snap,
+      call: async () => (++n === 1 ? cut : reply(200, { from: 'mac' })),
+      bridgeBack: async () => { snap = fresh({ lastSeenAt: NOW - 5_000, bridgeSince: NOW + 1_300 }); return true },
+    })
+    expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toEqual({ from: 'mac' })
+    expect((await request(h.app).patch(PRESS).send({})).body).toEqual({ from: 'mac' })
+    expect(h.calls).toHaveLength(3)
+    expect(h.fwd.status().answeredHere).toEqual({})
+  })
+
+  // The Mac's server restarts for a deploy in 4 to 15 s, and the phone gives up on a call after 30 s.
+  it('waits long enough for a restart, and all the waits of one call stay under what the phone waits', async () => {
+    let snap = fresh({ bridge: false, bridgeLostAt: NOW })
+    let spent = 0
+    const spend = (ms: number) => { spent += ms; h.advance(ms) }
+    const waits: number[] = []
+    const limits: number[] = []
+    const h: ReturnType<typeof harness> = harness({
+      primary: () => snap,
+      bridgeBack: async (ms) => { waits.push(ms); spend(ms); snap = fresh({ lastSeenAt: NOW + spent, bridgeSince: NOW + spent }); return true },
+      call: async (_p, t) => { limits.push(t); spend(t); snap = fresh({ lastSeenAt: NOW + spent, bridge: false, bridgeLostAt: NOW + spent }); return cut },
+    })
+    expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toMatchObject({ from: 'companion' })
+    expect(waits[0]).toBe(12_000)
+    expect(limits, 'no time is left to ask a second time').toEqual([8_000])
+    expect(spent).toBeLessThan(30_000)
+    spent = 0
+    snap = fresh({ bridge: false, bridgeLostAt: NOW + 28_000 })
+    expect((await request(h.app).patch(PRESS).send({})).status).toBe(504)
+    expect(spent).toBeLessThan(30_000)
+  })
+
+  it('a read that ran out on a bridge still up is not asked twice, nor is a write that was cut', async () => {
+    const h = harness({ primary: () => fresh({ bridgeSince: NOW - 60_000 }), call: async () => cut, bridgeBack: async () => true })
+    expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toMatchObject({ from: 'companion' })
+    expect(h.calls).toHaveLength(1)
+    // Suspect now, yet the press is still asked of the Mac: nothing here can answer it.
+    const r = await request(h.app).patch(PRESS).send({})
+    expect(r.status).toBe(504)
+    expect(r.body.error).toMatchObject({ code: 'primary_timeout', sent: true })
+    expect(h.calls).toHaveLength(2)
+  })
+
+  it('a list the Mac is slow with, read again and again, keeps no other call off it', async () => {
+    let lastSeenAt = NOW - 5_000
+    const h = harness({
+      primary: () => fresh({ lastSeenAt, bridgeSince: NOW - 60_000 }),
+      call: async (p) => (String(p.url).includes('/threads') ? cut : reply(200, { from: 'mac' })),
+      bridgeBack: async () => true,
+    })
+    await request(h.app).get('/api/v1/tasks/t1/threads?open=1')
+    h.advance(1_000)
+    lastSeenAt = NOW + 500
+    expect((await request(h.app).get('/api/v1/usage/overview')).body).toEqual({ from: 'mac' })
+    await request(h.app).get('/api/v1/tasks/t1/threads?open=1')
+    h.advance(1_000)
+    await request(h.app).get('/api/v1/tasks/t1/threads?open=1')
+    lastSeenAt = NOW + 1_500
+    expect((await request(h.app).get('/api/v1/usage/overview')).body, 'the second read made no newer mark').toEqual({ from: 'mac' })
   })
 })

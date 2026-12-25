@@ -30,7 +30,7 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
@@ -46,6 +46,10 @@ export interface PrimarySnapshot {
   leading: number
   backupAllowed: boolean | null
   takeoverMs: number
+  /** When the bridge now up connected; absent with none. */
+  bridgeSince?: number | null
+  /** When the bridge was lost; absent while one is up. */
+  bridgeLostAt?: number | null
 }
 
 export type CallOutcome =
@@ -85,6 +89,8 @@ export interface ForwardDeps {
    * ask. Absent or false: forwarded as before.
    */
   servesLedAsk?: (id: string) => boolean | Promise<boolean>
+  /** Resolves true once the Mac's bridge is up (at once when it is), false after `timeoutMs`. */
+  bridgeBack?: (timeoutMs: number) => Promise<boolean>
 }
 
 
@@ -94,6 +100,17 @@ export const FORWARD_READ_TIMEOUT_MS = 8_000
 export const FORWARD_WRITE_TIMEOUT_MS = 25_000
 /** A Mac that does not know `server.http` is asked again after this. */
 const UNSUPPORTED_REST_MS = 10 * 60_000
+/**
+ * A bridge that dropped is soon back: in 1 to 1.5 s when the line broke, in 4 to 15 s (half within 5.3)
+ * when the Mac's server restarted for a deploy (104 drops of 2026-12-25). A call only the Mac can answer
+ * (policy.ts onlyLeaderAnswers) waits this long for it when the drop is this fresh, rather than be refused
+ * by a box that holds nothing to answer it from. A Mac gone longer is not waited for.
+ * That day his Acknowledge on the phone was refused five times in the 9 s after one drop.
+ */
+const BRIDGE_BACK_MS = 12_000
+const FRESH_DROP_MS = 15_000
+/** The phone gives up on a call after 30 s: every wait of one call together stays under this. */
+const CALL_MS = 28_000
 /** At most this many reads are in flight to the Mac; more are answered here. */
 const MAX_INFLIGHT_READS = 16
 
@@ -103,14 +120,16 @@ type Why =
 
 /**
  * Whether the Mac answers, from the snapshot. `suspectAt`: a forward went out
- * and got no answer then; until the Mac is heard again after it, it is not asked.
+ * and got no answer then; until the Mac is heard again after it, by a heartbeat or by
+ * dialing a new bridge, it is not asked. `suspectAsked`: when that forward was sent, so a bridge that
+ * replaced the one it went out on counts although the call failed only after.
  */
-export function macAnswers(s: PrimarySnapshot | null, now: number, suspectAt: number, unsupportedUntil: number): Why | null {
+export function macAnswers(s: PrimarySnapshot | null, now: number, suspectAt: number, unsupportedUntil: number, suspectAsked = suspectAt): Why | null {
   if (!s) return 'no-leader'
   if (!s.bridge) return 'no-bridge'
   if (!s.heard) return 'primary-unheard'
   if (now - s.lastSeenAt > Math.min(3 * LEADER_HEARTBEAT_MS, s.takeoverMs)) return 'primary-silent'
-  if (suspectAt > 0 && s.lastSeenAt <= suspectAt) return 'primary-suspect'
+  if (suspectAt > 0 && s.lastSeenAt <= suspectAt && (s.bridgeSince ?? 0) <= suspectAsked) return 'primary-suspect'
   if (s.leading > 0) return 'companion-leads'
   if (s.backupAllowed !== true) return 'not-allowed'
   if (unsupportedUntil > now) return 'primary-too-old'
@@ -138,6 +157,9 @@ export interface ForwardStatus {
   lastAnsweredHere: { why: string; at: number } | null
 }
 
+/** What a call that went out and got no answer does: the mark against the Mac, and what a read then answers. */
+interface Unanswered { mark: () => void; read: () => Promise<void> }
+
 function hasBody(req: Request): boolean {
   return Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined
 }
@@ -153,6 +175,7 @@ function bodyOf(req: Request): Buffer | null | 'unsupported' {
 export function createV1Forward(deps: ForwardDeps) {
   const status: ForwardStatus = { forwarded: 0, streamed: 0, streamRefused: 0, answeredHere: {}, unanswered: 0, callerGone: 0, lastForwardAt: null, lastAnsweredHere: null }
   let suspectAt = 0
+  let suspectAsked = 0
   let unsupportedUntil = 0
   let inflightReads = 0
   let lastLoggedWhy: string | null = null
@@ -212,7 +235,8 @@ export function createV1Forward(deps: ForwardDeps) {
     const kept = companionAnswers(method, req.path)
     // A kept read of a copy turned off for this box (policy.ts phoneCopyReadOf): the Mac's while it answers.
     if (kept && !(await keptReadOff(method, req.path))) return answerHere(kept, req, res, next)
-    const call: HeldCall | null = isTaskCopyWrite(method, req.path) ? { family: 'task-writes' } : heldCallOf(method, req.path)
+    // A thread write waits for no held task write: this box holds nothing it could overtake.
+    const call: HeldCall | null = isTaskCopyWrite(method, req.path) && !onlyLeaderAnswers(req.originalUrl) ? { family: 'task-writes' } : heldCallOf(method, req.path)
     noteVoiceCutHere(method, req)
     return toMac(req, res, next, method, call)
   }
@@ -257,13 +281,37 @@ export function createV1Forward(deps: ForwardDeps) {
   }
 
   /**
+   * A read only the Mac can answer was cut by its bridge dropping: it is asked once more on the
+   * bridge that replaced it. A Mac that let the read run out on a bridge still up is not.
+   */
+  async function askAgain(req: Request, came: number, askedAt: number): Promise<boolean> {
+    const left = CALL_MS - FORWARD_READ_TIMEOUT_MS - (deps.now() - came)
+    if (left <= 0 || !onlyLeaderAnswers(req.originalUrl) || !(await deps.bridgeBack?.(Math.min(left, BRIDGE_BACK_MS)))) return false
+    return ((await deps.primary())?.bridgeSince ?? 0) > askedAt
+  }
+
+  /**
    * The one ladder both mounts take once the call is the Mac's to answer. `held`: the call's
    * held family (a task write, an inbox call, a session patch), which stays here while this box
    * holds changes of that family for the Mac.
    */
-  async function toMac(req: Request, res: Response, next: NextFunction, method: string, held: HeldCall | null): Promise<void> {
+  async function toMac(req: Request, res: Response, next: NextFunction, method: string, held: HeldCall | null, again = false): Promise<void> {
+    const came = deps.now()
+    const onlyMac = onlyLeaderAnswers(req.originalUrl)
+    let snap = await deps.primary()
+    // A read asked again had its wait (askAgain).
+    const lostAt = snap?.bridgeLostAt
+    let waited = 0
+    if (onlyMac && !again && snap && !snap.bridge && typeof lostAt === 'number' && came - lostAt <= FRESH_DROP_MS && deps.bridgeBack) {
+      if (await deps.bridgeBack(BRIDGE_BACK_MS)) snap = await deps.primary()
+      waited = deps.now() - came
+    }
     const now = deps.now()
-    const why = macAnswers(await deps.primary(), now, suspectAt, unsupportedUntil)
+    let why = macAnswers(snap, now, suspectAt, unsupportedUntil, suspectAsked)
+    // A suspect Mac is still asked what only it can answer: nothing here can (primary-answers.ts).
+    // Such a call left unanswered makes no new mark, or a slow list read again and again would keep every other call here.
+    const despite = onlyMac && why === 'primary-suspect'
+    if (despite) why = macAnswers(snap, now, 0, unsupportedUntil)
     if (why) return answerHere(why, req, res, next)
     // Order: a call never reads past or overtakes what this box holds for the Mac (it drains first).
     const heldWhy = await heldHere(held)
@@ -278,14 +326,25 @@ export function createV1Forward(deps: ForwardDeps) {
     const isRead = method === 'GET' || method === 'HEAD'
     if (isRead && inflightReads >= MAX_INFLIGHT_READS) return answerHere('busy', req, res, next)
 
-    const timeoutMs = isRead ? FORWARD_READ_TIMEOUT_MS : FORWARD_WRITE_TIMEOUT_MS
-    if (onStream && deps.stream) return viaStream(req, res, next, method, body, isRead, timeoutMs, deps.stream.open)
-    return viaCall(req, res, next, method, body, isRead, timeoutMs)
+    // The wait above comes off a write's own time: the phone gives up on it after 30 s.
+    const timeoutMs = isRead ? FORWARD_READ_TIMEOUT_MS : FORWARD_WRITE_TIMEOUT_MS - waited
+    const unanswered: Unanswered = {
+      mark: () => { if (!despite) { suspectAt = deps.now(); suspectAsked = now } },
+      read: async () => {
+        // It went out: the Mac ran it, as far as anyone knows, and counted it.
+        markCountedOnMac(res)
+        if (!again && !res.closed && await askAgain(req, came, now)) return toMac(req, res, next, method, held, true)
+        return answerHere('unanswered', req, res, next)
+      },
+    }
+    if (onStream && deps.stream) return viaStream(req, res, next, method, body, isRead, timeoutMs, deps.stream.open, unanswered)
+    return viaCall(req, res, next, method, body, isRead, timeoutMs, unanswered)
   }
 
   /** The call as one server.http frame over the bridge (the forward before bridge-stream-v1). */
   async function viaCall(
     req: Request, res: Response, next: NextFunction, method: string, body: Buffer | null, isRead: boolean, timeoutMs: number,
+    unanswered: Unanswered,
   ): Promise<void> {
     const params: Record<string, unknown> = {
       method,
@@ -337,10 +396,10 @@ export function createV1Forward(deps: ForwardDeps) {
     // Never reached the Mac: answer here, whatever the method.
     if (f.kind === 'bridge_offline' && f.notSent) return answerHere('not-sent', req, res, next)
     // It went out and no answer came: the Mac is not asked again until it is heard.
-    suspectAt = deps.now()
+    unanswered.mark()
+    if (isRead) return unanswered.read()
     // It went out: the Mac ran it, as far as anyone knows, and counted it.
     markCountedOnMac(res)
-    if (isRead) return answerHere('unanswered', req, res, next)
     unansweredWrite(req, res, method, f.kind, f.message)
   }
 
@@ -365,7 +424,7 @@ export function createV1Forward(deps: ForwardDeps) {
   /** The same ladder as the server.http answer below, for a call carried on a stream. */
   async function viaStream(
     req: Request, res: Response, next: NextFunction, method: string, body: Buffer | null,
-    isRead: boolean, timeoutMs: number, open: () => Promise<Duplex>,
+    isRead: boolean, timeoutMs: number, open: () => Promise<Duplex>, unanswered: Unanswered,
   ): Promise<void> {
     if (isRead) inflightReads++
     let o: Awaited<ReturnType<typeof forwardOnStream>>
@@ -397,15 +456,15 @@ export function createV1Forward(deps: ForwardDeps) {
         status.streamRefused++
         log.web.info('v1 forward: no stream to the Mac, the call goes as one frame', { method, path: req.path, message: o.message })
         if (body && body.byteLength > MAX_FORWARD_REQUEST_BYTES) return answerHere('body-size', req, res, next)
-        return viaCall(req, res, next, method, body, isRead, timeoutMs)
+        return viaCall(req, res, next, method, body, isRead, timeoutMs, unanswered)
       }
-      suspectAt = deps.now()
+      unanswered.mark()
       log.web.info('v1 forward: the Mac did not take a stream in time', { method, path: req.path, message: o.message })
       return answerHere('unanswered', req, res, next)
     }
-    suspectAt = deps.now()
+    unanswered.mark()
+    if (isRead) return unanswered.read()
     markCountedOnMac(res)
-    if (isRead) return answerHere('unanswered', req, res, next)
     unansweredWrite(req, res, method, 'stream', o.message)
   }
 
@@ -430,12 +489,12 @@ export function createV1Forward(deps: ForwardDeps) {
      * Unknown (never heard, no leader) is not away: such a route asks as before.
      */
     primaryAway: async (): Promise<boolean> => {
-      const why = macAnswers(await deps.primary(), deps.now(), suspectAt, unsupportedUntil)
+      const why = macAnswers(await deps.primary(), deps.now(), suspectAt, unsupportedUntil, suspectAsked)
       return why !== null && AWAY.has(why)
     },
     /** The same view as an answer for server-role.ts: whether the Mac is there, and why not. */
     presence: async (): Promise<{ answers: boolean; why: string }> => {
-      const why = macAnswers(await deps.primary(), deps.now(), suspectAt, unsupportedUntil)
+      const why = macAnswers(await deps.primary(), deps.now(), suspectAt, unsupportedUntil, suspectAsked)
       return { answers: why === null || !AWAY.has(why), why: why ?? 'answers' }
     },
     status: (): ForwardStatus & { suspectAt: number | null; unsupportedUntil: number | null } => ({
@@ -462,15 +521,18 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
       return typeof auth === 'string' && auth.startsWith('Bearer ') && isSelfCallToken(auth.slice(7))
     },
     primary: async () => {
-      const [{ bridgeForHost }, { getBackupLeader }] = await Promise.all([
+      const [{ bridgeHosts, lastBridgeLossAt }, { getBackupLeader }] = await Promise.all([
         import('../ws/bridge-registry.js'),
         import('../../core/leader/backup-leader.js'),
       ])
       const leader = await getBackupLeader()
       if (!leader) return null
       const s = leader.status()
+      const bridge = bridgeHosts().find((b) => b.hostAlias === '__local__')
       return {
-        bridge: bridgeForHost('__local__').connected,
+        bridge: !!bridge,
+        bridgeSince: bridge?.since ?? null,
+        bridgeLostAt: bridge ? null : lastBridgeLossAt('__local__'),
         heard: s.primaryHeard,
         lastSeenAt: s.primaryLastSeenAt,
         leading: s.leading.length,
@@ -483,6 +545,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
       return callPrimaryControl('server.http', '__server__', params, timeoutMs)
     },
     heldFor: companionHeldFor,
+    bridgeBack: async (timeoutMs) => (await import('../ws/bridge-registry.js')).waitForBridge('__local__', timeoutMs),
     servesLedAsk: async (id) => (await import('../../core/approvals/led-asks.js')).servesLedAsk(id),
     stream: {
       capable: async () => {
