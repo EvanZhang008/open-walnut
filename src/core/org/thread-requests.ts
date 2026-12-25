@@ -120,6 +120,8 @@ export interface ThreadReply extends ReplyItemFields {
    * (2026-12-24: an answer to one question went off his page because the next one was written in the same slot).
    */
   corrects?: true;
+  /** A decision that ended because another card asks it now: that card's id. Nothing else on this card changed with it. */
+  replacedBy?: string;
   /**
    * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
    * the rule's guess (answerSays): a later write that only guesses never changes it between holding
@@ -333,6 +335,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
+  if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }

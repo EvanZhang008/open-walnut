@@ -5,10 +5,9 @@
  *
  * A task that puts a thread before him (opens it in needs, or moves it there) while it still asks
  * him something else (another of its threads waiting on him, a decision letter of its own he has
- * not answered) says which: `supersedes` names the asks this one replaces, and they leave his Needs
- * you now (a thread still waiting on him goes pending with a line naming where it is asked now, one
- * whose answer is his to read keeps it; a letter, or the letter a thread holds, is settled with that
- * line); `separate_reason` says why the others are other decisions. Neither: 409
+ * not answered) says which: `supersedes` names the asks this one replaces, and their questions end now,
+ * marked with the card that asks instead (askElsewhere: nothing else on such a card changes; a letter, or the
+ * letter a thread holds, is settled with a line naming that card); `separate_reason` says why the others are other decisions. Neither: 409
  * other_open_asks, naming them. Only for an ask of the SAME decision: the same question and choices, on the same thing
  * (sameDecision; 2026-12-23: a decision on one change was refused as the one another card held on another change).
  * One asked in other words is the session's to see: thread_create's answer lists its open threads. Shared words alone never refuse it here. Only a task's
@@ -20,7 +19,7 @@
  * had named its lead's card as replaced, the id was no ask of its own, so it was ignored and the write
  * still answered that `supersedes` changed). A thread named beyond the writer's own asks is found on
  * the Threads around it (namedElsewhere): one that waits on him and is the writer's to take off
- * closes there with the line naming where it is asked now (setAsideNamed); one that asks him nothing
+ * ends its question there the same way (setAsideNamed); one that asks him nothing
  * now is left; anything else, a card with something of his on it included, is a 409 naming it. After
  * a write that named an ask, that ask does not wait on him. `supersedes` goes only with a thread
  * that waits on him: on any other write it is refused, never ignored.
@@ -28,8 +27,11 @@
 import { pointsElsewhere, type DecisionWords } from '../ask-decision.js';
 import { sameDecisionExactly, threadWords } from './ask-alike.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-import { movedAway, setReply, ThreadError } from './threads-model.js';
-import { answerUnread, heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
+import { movedAway, ThreadError } from './threads-model.js';
+import { heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { askStands, validReplies, type RequestThread } from './thread-requests.js';
+import { wasAsked } from './thread-requests-replies.js';
 import { answerFirstWords, endedUnanswered } from './thread-return.js';
 import { oneDecision } from '../ask-decision.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
@@ -37,6 +39,7 @@ import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
 export { namedVerdict, writerTask, type NamedRefusedWhy, type NamedVerdict } from './thread-named-verdict.js';
 import { clause } from '../../utils/format.js';
+import { log } from '../../logging/index.js';
 
 export const SEPARATE_REASON_MIN = 10;
 
@@ -268,27 +271,43 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
 }
 
 /**
- * The file with a card another node's card replaced taken off his Needs you, its summary the line
- * naming where it is asked now, its buttons and a pointer at the writer gone: closed ('closed': one
- * decision shows once, as closeReplaced does on the writer's own Threads), or, while he watches or
- * snoozed it or an answer on it is still his to read, stepped aside ('aside': pending, kept open, still
- * in his Watching). Judged inside
- * the lock: something of his on it by now ('held', with what) leaves it untouched, and 'gone' is a
- * card that no longer waits on him. Pure.
+ * `t`, whose question the card `now` asks from here on: that question ends as any that is asked again (wasAsked),
+ * marked with that card's id, and no word on `t` is written, moved or marked read (2026-12-25: Walnut wrote
+ * "Asked now in ..." over the card's summary and closed it, an answer he had not read with it). Closed when
+ * nothing on it is his any more (`stays`: something the caller knows of is); else open, and where it stands is
+ * the one status rule's to say (thread-status5.ts). Pure.
  */
-export function setAsideNamed(file: ThreadsFile, id: string, line: string, by: ThreadWriter, at: string): { file: ThreadsFile; out: 'closed' | 'aside' | 'gone' | 'held'; why?: HeldWhy; changed?: { kind: 'updated'; threadId: string } } {
+function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, stays: boolean): OrgThread {
+  const ended = <T extends { replies?: unknown }>(head: T): T => {
+    const replies = validReplies(head.replies);
+    const stands = (r: (typeof replies)[number]) => askStands(r, t as unknown as RequestThread);
+    return replies.some(stands) ? { ...head, replies: replies.map((r) => (stands(r) ? { ...wasAsked(r, at), replacedBy: now } : r)) } : head;
+  };
+  const { options: _o, askOwner: _owner, ...rest } = t;
+  const open: OrgThread = { ...rest, state: 'answered', updatedAt: at, messages: t.messages.map(ended), ...(t.opener ? { opener: ended(t.opener) } : {}) };
+  if (stays || holdsForHim(open as unknown as Status5Thread, Date.parse(at))) return open;
+  const { snoozed: _s, ...over } = open;
+  return { ...over, closed: { how: 'dropped', at, by, told: true } };
+}
+
+/** What became of a card named in `supersedes`: closed, open with what is still his on it, or not one that waits on him. */
+type Replaced = { file: ThreadsFile; out: 'closed' | 'aside' | 'gone'; changed?: { kind: 'updated'; threadId: string } };
+function replaced(file: ThreadsFile, next: OrgThread): Replaced {
+  return { file: { ...file, threads: file.threads.map((x) => (x.id === next.id ? next : x)) }, out: next.closed ? 'closed' : 'aside', changed: { kind: 'updated', threadId: next.id } };
+}
+
+/**
+ * The file with a card another node's card (`now`) replaced asking him nothing any more (askElsewhere). One he
+ * watches or snoozed stays open. Judged inside the lock: something of his on it by now ('held', with what)
+ * leaves it untouched, and 'gone' is a card that no longer waits on him. Pure.
+ */
+export function setAsideNamed(file: ThreadsFile, id: string, now: string, by: ThreadWriter, at: string): Replaced | { file: ThreadsFile; out: 'held'; why: HeldWhy; changed?: undefined } {
   const t = file.threads.find((x) => x.id === id);
   if (!t || t.closed || t.movedTo) return { file, out: 'gone' };
   const why = namedHeldWhy(t, writerTask(by) ?? '', Date.parse(at));
   if (why) return { file, out: 'held', why };
   if (t.state !== 'needs') return { file, out: 'gone' };
-  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, askOwner: _owner, ...rest } = t;
-  const base: OrgThread = { ...rest, replyAt: at, updatedAt: at };
-  // The store's one writer of `reply`: it drops what was kept beside the words it replaces.
-  setReply(base, line, by, undefined);
-  const aside = answerUnread(t) || heldWhy(t, Date.parse(at)) === 'watch';
-  const next: OrgThread = aside ? { ...base, state: 'pending' } : { ...base, closed: { how: 'dropped', at, by, told: true } };
-  return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? next : x)) }, out: aside ? 'aside' : 'closed', changed: { kind: 'updated', threadId: id } };
+  return replaced(file, askElsewhere(t, now, by, at, heldWhy(t, Date.parse(at)) === 'watch'));
 }
 
 /**
@@ -297,17 +316,16 @@ export function setAsideNamed(file: ThreadsFile, id: string, line: string, by: T
  */
 export async function applyElsewhere(asks: readonly ElsewhereAsk[], now: { id: string; title: string }, by: ThreadWriter): Promise<void> {
   if (!asks.length) return;
-  const line = replacedLine(now);
   const { writeThreadsFor } = await import('./threads-store.js');
   for (const a of asks) {
     let why = '';
     try {
       const r = await writeThreadsFor(a.node, (cur) => {
-        const res = setAsideNamed(cur, a.id, line, by, new Date().toISOString());
+        const res = setAsideNamed(cur, a.id, now.id, by, new Date().toISOString());
         return { file: res.file, out: res, ...(res.changed ? { changed: res.changed } : {}) };
       });
       if (r.out !== 'held') continue;
-      why = HELD_WORDS[r.why!];
+      why = HELD_WORDS[r.why];
     } catch (err) {
       why = err instanceof Error ? err.message : String(err);
     }
@@ -317,17 +335,14 @@ export async function applyElsewhere(asks: readonly ElsewhereAsk[], now: { id: s
 }
 
 /**
- * Take the replaced asks off his Needs you: a thread closes with a line naming where it is asked now
- * (its letter, if it holds one, settled the same way), or goes pending with that line while something
- * on it is still his (thread-ended.ts holdsHim: a word of his unanswered, his pin, a reply on its way);
- * a letter is settled with that line. Closed, one decision shows once (the threads inspection, item 9:
- * a replaced card left pending was later written as a pointer and came back into Done).
+ * Take the replaced asks off his Needs you: a thread's question ends, marked with the card that asks it now
+ * (closeReplaced), after the letter it holds, if any, is settled; a letter is settled with a line naming that card.
  */
 export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk[], now: { id: string; title: string }, by: ThreadWriter): Promise<void> {
   if (!asks.length) return;
   // In the language the cards are written in (the new card's title).
   const line = replacedLine(now);
-  const { patchThread, readThreads, writeThreadsFor } = await import('./threads-store.js');
+  const { readThreads, writeThreadsFor } = await import('./threads-store.js');
   const { settleLetter } = await import('../human-inbox/store.js');
   const taskId = writerTask(by) ?? undefined;
   const settle = (id: string) => settleLetter(id, { reason: line, by: { sessionId: 'walnut', ...(taskId ? { taskId } : {}) } }).catch(() => null);
@@ -341,25 +356,22 @@ export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk
     if (t?.state !== 'needs') continue;
     // Judged again inside the lock: a reply of his may have come while the letter was settled (review 2026-11-24).
     const ownLetter = !!t.letter && t.letter.task === taskId;
-    const done = await writeThreadsFor(nodeTaskId, (cur) => closeReplaced(cur, a.id, line, by, new Date().toISOString(), ownLetter)).catch(() => 'held' as const);
-    if (done === 'held') await patchThread(nodeTaskId, a.id, { state: 'pending', reply: line }, by).catch(() => null);
+    await writeThreadsFor(nodeTaskId, (cur) => {
+      const r = closeReplaced(cur, a.id, now.id, by, new Date().toISOString(), ownLetter);
+      return { file: r.file, out: r.out, ...(r.changed ? { changed: r.changed } : {}) };
+    })
+      .catch((err) => log.task.warn('org threads: a replaced card still asks', { taskId: nodeTaskId, threadId: a.id, by: now.id, error: String(err) }));
   }
 }
 
 /**
- * The file with a replaced decision card closed, its summary the line naming where it is asked now:
- * 'closed'. Not while something of his is on it (holdsHim: a word of his unanswered, his pin, a reply
- * on its way; or an answer he has not read): 'held', and the caller only steps it aside. Nor once it
- * waits on him no more (he answered, it closed or moved meanwhile): 'gone', left as it is. `letterSettled`: its letter was the writer's, settled just
- * before. The node named it replaced, so no word of his is asked for, and it is not told again that
- * it closed. Pure.
+ * The file with the node's own card `id` asking him nothing any more (askElsewhere), or 'gone' and left as it is
+ * once it waits on him no more (he answered, it closed or moved meanwhile). It stays open with something of his
+ * on it (holdsHim: a word of his unanswered, his pin, a reply on its way). `letterSettled`: its letter was the
+ * writer's, settled just before. Pure.
  */
-export function closeReplaced(file: ThreadsFile, id: string, line: string, by: ThreadWriter, at: string, letterSettled = false): { file: ThreadsFile; out: 'closed' | 'held' | 'gone'; changed?: { kind: 'updated'; threadId: string } } {
+export function closeReplaced(file: ThreadsFile, id: string, now: string, by: ThreadWriter, at: string, letterSettled = false): Replaced {
   const t = file.threads.find((x) => x.id === id);
   if (!t || t.closed || t.movedTo || t.state !== 'needs') return { file, out: 'gone' };
-  if (holdsHim(t, Date.parse(at), letterSettled ? 'letter' : undefined) || answerUnread(t)) return { file, out: 'held' };
-  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, ...rest } = t;
-  const next: OrgThread = { ...rest, replyAt: at, updatedAt: at, closed: { how: 'dropped', at, by, told: true } };
-  setReply(next, line, by, undefined);
-  return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? next : x)) }, out: 'closed', changed: { kind: 'updated', threadId: id } };
+  return replaced(file, askElsewhere(t, now, by, at, holdsHim(t, Date.parse(at), letterSettled ? 'letter' : undefined)));
 }

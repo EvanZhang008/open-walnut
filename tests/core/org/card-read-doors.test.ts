@@ -85,7 +85,6 @@ describe('every door that hands him a card reads it', () => {
       'core/sessions/owed-waits.ts': { author: 0, own: 1, why: 'a wait set aside (pending)' },
       'core/org/thread-handoff-run.ts': { author: 0, own: 3, why: 'a task listed on a thread (a hand-off, and the thread his quoted words are on: threads_hand_quoted)' },
       'core/org/reply-card.ts': { author: 0, own: 1, why: 'a line\'s under="..." (threads_layers): branch_of alone, a row under a parent, no card handed to him' },
-      'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
       'core/org/thread-snooze-wake.ts': { author: 0, own: 1, why: 'Walnut\'s own fixed line on a card whose snooze ended with no session to go on (answered): no ask, no agent words' },
       'core/org/thread-back-to-him.ts': { author: 0, own: 2, why: 'a reply marked unread again, or his own message the node\'s to answer, when his snooze is over: no ask, no agent words' },
       'core/org/reply-card-until.ts': { author: 0, own: 1, why: 'the time a snoozed line waits until, set alone on its thread: it hands him nothing' },

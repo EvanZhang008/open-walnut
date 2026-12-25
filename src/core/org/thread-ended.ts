@@ -7,7 +7,7 @@
  * Walnut's six-hourly sweep (thread-answers.ts) closes a thread that is new, working or pending (the
  * node's "nothing new for him"; new and working only under node_done), not watched, snoozed or in
  * Acknowledged while the AI places it, holds nothing (HOLDS: a decision letter, a Board choice, a task's ask), has no reply of his on its way and no word of his
- * the node has not answered (a status line's summary is no answer: review 2026-11-24), when
+ * the node has not answered (a status line's summary is no answer: review 2026-11-24), and no message still his (holdsForHim), when
  *   work   every task it names is complete, the last for ENDED_MS, and none still shows him a
  *          thread of its own (a decision or a result there); or
  *   quiet  it names no task, the node did not open it (a thread it keeps for him to follow), and
@@ -16,18 +16,17 @@
  *          and every other task it names is as work says: no session is left to write on it, so a
  *          new or working card (or a pending one the node opened that names no task) would stay for
  *          ever (2026-12-02: five working cards, summaries five to eight days old, on four completed nodes).
- *   replaced  (answered or pending) its summary only points at another card, and an open decision
- *          card of the same node names one of its tasks or is named by it: the decision is asked
- *          there, so this one holds nothing (the threads inspection, item 9: Main's old card said
- *          "replaced by the new card, pick there" in Done beside the new card asking it).
  * Closed, it is in his Done for its week like any other, and a word of his on the subject opens a
- * new one. Needs threads are never closed here, nor an answered one but a pointer, nor a new or
+ * new one. Needs and answered threads are never closed here, nor a new or
  * working one while the node's own task runs: they hold something for him or are the node's move.
  * Pure, but for closeEndedThreads.
  */
 import type { Task } from '../types.js';
 import { actMarked, isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { changedForHimAt, hasUnseenAnswer, seenFrom, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
+import { changedForHimAt, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { validReplies } from './thread-requests.js';
+import { wasQuestion } from './thread-requests-replies.js';
 import { inAcknowledged } from './thread-known.js';
 import { ownResult } from './thread-words-over.js';
 import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
@@ -39,7 +38,7 @@ export const ENDED_MS = 3 * 24 * 3600_000;
 /** A thread naming no task counts as ended after this long with nothing written on it. */
 export const QUIET_MS = 14 * 24 * 3600_000;
 
-export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
+export type EndedWhy = 'work' | 'quiet' | 'node_done';
 
 /**
  * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
@@ -137,78 +136,42 @@ function namedEnded(ids: readonly string[], tasks: ReadonlyMap<string, EndedTask
   return ids.every((id) => endedFor(tasks.get(id), now) && !threadsOf?.(id)?.some((x) => !x.movedTo && shownToHim(x, undefined, now)));
 }
 
-/**
- * `node_done`: the node's own task ended, every other task `t` names ended too, and no answer on `t`
- * is still his to read, by its read mark or by what his view counts as seen (review 2026-12-02: a
- * working card whose answer he has not read is shown to him an hour on, long before ENDED_MS). A
- * card his view shows only for a bare thanks nobody answered holds nothing, so it closes.
- */
-function nodeDoneCloses(t: OrgThread, node: string, ids: readonly string[], tasks: ReadonlyMap<string, EndedTask>, now: number, threadsOf?: ThreadsOf): boolean {
-  return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) && !answerUnread(t) && !hasUnseenAnswer(t);
-}
-
 /** Why `t` on node `node` closes now, or null. Pure. */
 export function endedWhy(t: OrgThread, node: string, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
   if (t.closed || t.movedTo || !OUT_OF_SIGHT.has(t.state)) return null;
-  if (holdsHim(t, now)) return null;
+  if (holdsHim(t, now) || holdsForHim(t as unknown as Status5Thread, now)) return null;
   const ids = (t.tasks ?? []).filter((id) => id !== node);
   // A new or working thread is the node's move, unless its own task completed: nobody is left to move it.
-  if (t.state !== 'pending') return nodeDoneCloses(t, node, ids, tasks, now, threadsOf) ? 'node_done' : null;
+  if (t.state !== 'pending') return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
   if (ids.length) {
     if (namedEnded(ids, tasks, now, threadsOf)) return 'work';
     return null;
   }
-  if (t.opener) return nodeDoneCloses(t, node, ids, tasks, now, threadsOf) ? 'node_done' : null;
+  if (t.opener) return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
   const last = Date.parse([t.updatedAt, changedForHimAt(t)].sort().pop()!);
   return Number.isFinite(last) && now - last >= QUIET_MS ? 'quiet' : null;
 }
 
-/** An answer on `t` he has not read yet (its message's readAt before it): still his to read there. Pure. */
-export function answerUnread(t: Pick<OrgThread, 'messages'>): boolean {
-  return t.messages.some((m) => !!m.answer && !(m.readAt && m.readAt >= seenFrom(m.answer)));
-}
-
-/**
- * The open decision card of the same node that replaced `t`, or null (review 2026-11-24: never a
- * result card beside an unrelated decision on the same task). `t` is answered or pending, holds
- * nothing of his (holdsHim, and no answer he has not read), its summary is the line a replaced card is
- * given (replacedLine, REPLACED_LINE_RE), and a needs thread other than it is named by that summary (its id or
- * title), or, when `t` itself once waited on him (a decision card), names one of its tasks (the
- * node aside). Pure.
- */
-export function replacedBy(t: OrgThread, file: ThreadsFile, now: number = Date.now()): string | null {
-  if (t.closed || t.movedTo || (t.state !== 'answered' && t.state !== 'pending')) return null;
-  if (!t.reply || !REPLACED_LINE_RE.test(t.reply.trim()) || holdsHim(t, now) || answerUnread(t)) return null;
-  const reply = t.reply;
-  const own = new Set((t.tasks ?? []).filter((id) => id !== file.taskId));
-  const decided = !!t.needsAt;
-  const named = (n: OrgThread) => reply.includes(n.id) || (n.title.trim().length >= TITLE_NAMED_MIN && reply.includes(n.title.trim()));
-  const by = file.threads.find((n) => n.id !== t.id && !n.closed && !n.movedTo && n.state === 'needs'
-    && (named(n) || (decided && (n.tasks ?? []).some((id) => own.has(id)))));
-  return by?.id ?? null;
-}
-
-/** The line a replaced card says, in the language the cards are written in (the new card's title). Pure. */
+/** Where a decision is asked now, in the language the cards are written in (the new card's title): the reason a replaced letter is settled with. Pure. */
 export function replacedLine(now: { id: string; title: string }): string {
   return /[\u4e00-\u9fff]/.test(now.title) ? `\u73b0\u5728\u6539\u5728\u201c${now.title}\u201d\u91cc\u95ee\uff08${now.id}\uff09\u3002` : `Asked now in "${now.title}" (${now.id}).`;
 }
-/** replacedLine's words, in either language. */
-const REPLACED_LINE_RE = /^(?:\u73b0\u5728\u6539\u5728\u201c[\s\S]*\u201d\u91cc\u95ee\uff08th-[\w-]+\uff09\u3002|Asked now in "[\s\S]*" \(th-[\w-]+\)\.)$/;
+/** A card replaced before 2026-12-25 says that line as its summary; its one group is the new card's id. */
+const REPLACED_LINE_RE = /^(?:\u73b0\u5728\u6539\u5728\u201c[\s\S]*\u201d\u91cc\u95ee\uff08|Asked now in "[\s\S]*" \()(th-[\w-]+)(?:\uff09\u3002|\)\.)$/;
 
-/** A title this long, found in a summary, names that card (a short one could be any words). */
-const TITLE_NAMED_MIN = 8;
-
-/** Why `t` closes now (replaced first, then ended), or null. Pure. */
-export function closeWhy(t: OrgThread, file: ThreadsFile, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
-  return replacedBy(t, file, now) ? 'replaced' : endedWhy(t, file.taskId, tasks, now, threadsOf);
+/** The card that asks now what `t` asked last (its question ended as replaced: ThreadReply.replacedBy), or undefined. A mark on an older question says nothing of one asked since. Pure. */
+export function askedNowOn(t: OrgThread): string | undefined {
+  const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
+  const last = heads.flatMap((h) => validReplies(h?.replies)).filter(wasQuestion).sort((a, b) => a.filedAt.localeCompare(b.filedAt)).pop();
+  return last?.replacedBy ?? REPLACED_LINE_RE.exec(t.reply?.trim() ?? '')?.[1];
 }
 
-/** The file with every ended or replaced thread closed by Walnut, and what closed. Pure. */
+/** The file with every ended thread closed by Walnut, and what closed. Pure. */
 export function closeEnded(file: ThreadsFile, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): { file: ThreadsFile; closed: Array<{ id: string; why: EndedWhy }> } {
   const at = new Date(now).toISOString();
   const closed: Array<{ id: string; why: EndedWhy }> = [];
   const threads = file.threads.map((t) => {
-    const why = closeWhy(t, file, tasks, now, threadsOf);
+    const why = endedWhy(t, file.taskId, tasks, now, threadsOf);
     if (!why) return t;
     closed.push({ id: t.id, why });
     const { snoozed: _s, options: _o, ...rest } = t;
@@ -217,7 +180,7 @@ export function closeEnded(file: ThreadsFile, tasks: ReadonlyMap<string, EndedTa
   return closed.length ? { file: { ...file, threads }, closed } : { file, closed };
 }
 
-/** The sweep: every node's ended and replaced threads closed (thread-answers.ts sweepAll). Returns how many. */
+/** The sweep: every node's ended threads closed (thread-answers.ts sweepAll). Returns how many. */
 export async function closeEndedThreads(now: number = Date.now()): Promise<number> {
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
@@ -230,7 +193,7 @@ export async function closeEndedThreads(now: number = Date.now()): Promise<numbe
   for (const node of await store.threadTaskIds()) {
     const file = await store.readThreads(node).catch(() => null);
     if (!file) continue;
-    const candidates = file.threads.filter((t) => closeWhy(t, file, tasks, now));
+    const candidates = file.threads.filter((t) => endedWhy(t, node, tasks, now));
     if (!candidates.length) continue;
     for (const id of new Set(candidates.flatMap((t) => t.tasks ?? []))) {
       if (!own.has(id)) own.set(id, (await store.readThreads(id).catch(() => null))?.threads ?? []);

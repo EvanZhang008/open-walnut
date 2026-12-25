@@ -164,7 +164,7 @@ beforeAll(async () => {
   await updateTaskRaw(leadId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   await createSessionRecord(LEAD_SID, leadId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(LEAD_SID, { process_status: 'idle' } as never)
-  await setSwitches({ ask_threads: true, threads_pop_up: true, threads_reply_tag: true, threads_one_card: true, threads_one_matter: true })
+  await setSwitches({ ask_threads: true, threads_pop_up: true, threads_reply_tag: true, threads_one_card: true, threads_one_matter: true, threads_requests: true })
   await vi.waitFor(() => expect(askThreadsNow() && replyTagNow()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
@@ -266,7 +266,7 @@ describe('a card the task replaced, and presses that are not his', () => {
     expect(open.status, message(open)).toBe(201)
     const next = open.body.thread.id as string
     const old = await stored(id, card)
-    expect(!!old?.closed || old?.state === 'pending', JSON.stringify(old)).toBe(true)
+    expect(old?.closed, JSON.stringify(old)).toMatchObject({ how: 'dropped', told: true })
     await expectNotAskedAgain(id, 'replaced')
     expect(await waiting(id)).toEqual([next])
     // When the new card leaves needs without his answer, the old decision is asked again: two words at worst, never none.

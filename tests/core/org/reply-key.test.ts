@@ -8,7 +8,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { asideStale, descriptionOf, earlierNoteOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { closeReplaced, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -73,37 +72,5 @@ describe('the digest ties the whole to its reply', () => {
     const { f, id } = longPart()
     const next = updateThread(f, id, { state: 'working' }, BY, at(3)).thread
     expect(descriptionOf(next)).toBe(LONG)
-  })
-})
-
-describe('the supersede writers go through the store\'s writer', () => {
-  /** A decision that waits on him, its description a long part kept whole. */
-  function waiting(): { f: ThreadsFile; id: string } {
-    replyIsCard(true)
-    const { f, id, t } = longPart()
-    // Nothing of his on it (no message of his, no answer he has not read): the writers may take it off.
-    const needs: OrgThread = { ...t, state: 'needs', ask: 'Which wire for the fence?', messages: [] }
-    return { f: { ...f, threads: f.threads.map((x) => (x.id === id ? needs : x)) }, id }
-  }
-
-  it('closeReplaced: the line it writes is the description, the old whole is gone', () => {
-    const { f, id } = waiting()
-    const r = closeReplaced(f, id, 'Replaced by the wire question on the gate thread.', BY, at(600))
-    expect(r.out).toBe('closed')
-    const t = r.file.threads.find((x) => x.id === id)!
-    expect(descriptionOf(t)).toBe('Replaced by the wire question on the gate thread.')
-    expect(t.replyWhole).toBeUndefined()
-    expect(t.replyIs).toBeUndefined()
-    expect(t.reply_by).toBe(BY)
-  })
-
-  it('setAsideNamed: the same', () => {
-    const { f, id } = waiting()
-    const r = setAsideNamed(f, id, 'Asked again on the gate thread.', BY, at(600))
-    expect(['closed', 'aside']).toContain(r.out)
-    const t = r.file.threads.find((x) => x.id === id)!
-    expect(descriptionOf(t)).toBe('Asked again on the gate thread.')
-    expect(t.replyWhole).toBeUndefined()
-    expect(t.reply_by).toBe(BY)
   })
 })

@@ -164,9 +164,9 @@ describe('a decision line after his words on its thread', () => {
     const cards = await waitingOnHim()
     expect(cards.map((t) => t.title)).toEqual(['Basil soil'])
     expect(cards[0]).toMatchObject({ ask: SOIL })
-    // Replaced the store's way (thread-supersede.ts closeReplaced): closed, or pending while something of his is on it.
+    // Replaced the store's way (thread-supersede.ts closeReplaced): closed, or open while something of his is on it.
     const old = of(await threads(), spot.id)!
-    expect(!!old.closed || old.state === 'pending', JSON.stringify(old)).toBe(true)
+    expect(!!old.closed || old.state === 'answered', JSON.stringify(old)).toBe(true)
   }, 60_000)
 
   it('a decision line that cannot be read at the turn\'s end is named by the next status question, with why', async () => {

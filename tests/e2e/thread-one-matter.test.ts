@@ -27,6 +27,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
+import { askedNowOn } from '../../src/core/org/thread-ended.js'
 import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js'
 import { otherOpenAsks } from '../../src/core/org/thread-supersede.js'
 import { getLetter } from '../../src/core/human-inbox/store.js'
@@ -75,7 +76,7 @@ beforeAll(async () => {
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Triage', preassignedSessionId: randomUUID() })).claudeSessionId
   await untilSessionSettled(sid)
-  expect((await api('PUT', '/api/config', { experimental: { letters_as_threads: true, task_threads: true } })).status).toBe(200)
+  expect((await api('PUT', '/api/config', { experimental: { letters_as_threads: true, task_threads: true, threads_requests: true } })).status).toBe(200)
   await vi.waitFor(() => expect(lettersAsThreadsNow()).toBe(true), { timeout: 5000 })
 }, 150_000)
 
@@ -182,7 +183,7 @@ describe('his request in needs, then a card of the node\'s own for the same task
     expect((unnamed as { message: string }).message).toContain(his)
   })
 
-  it('named, his old card closes with where it is asked now, and one card asks it', async () => {
+  it('named, his old card closes, marked with the card that asks now, and one card asks it', async () => {
     const made = await op('thread_create', {
       title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND, ...OTHER, supersedes: [his],
       text: 'Order larch posts for the orchard fence (a third cheaper, lasts as long as oak)? I recommend it.',
@@ -193,7 +194,8 @@ describe('his request in needs, then a card of the node\'s own for the same task
     const fresh = (made as { result: { thread: { id: string } } }).result.thread.id
     const old = await thread(his)
     expect(old.closed).toMatchObject({ how: 'dropped', told: true })
-    expect(old.reply).toMatch(/Asked now in "Orchard fence: larch or oak posts\?" \(th-/)
+    expect(askedNowOn(old)).toBe(fresh)
+    expect(old.reply ?? '').not.toMatch(/Asked now in/)
     expect(old.options).toBeUndefined()
     const open = (await readThreads(taskId)).threads.filter((t) => !t.closed && t.state === 'needs' && t.tasks?.includes(fence))
     expect(open.map((t) => t.id)).toEqual([fresh])
@@ -234,14 +236,15 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     expect((await onLead(leads)).state).toBe('needs')
   })
 
-  it('named, the lead\'s card closes on the lead\'s Threads with where it is asked now, and one card asks the decision', async () => {
+  it('named, the lead\'s card closes on the lead\'s Threads, marked with the card that asks now, and one card asks the decision', async () => {
     const made = await op('thread_create', { ...HEDGE, from: 'task', text: 'Trim the hedge now or after the frost? I recommend after.', ...APART, supersedes: [leads] })
     expect(made.ok, JSON.stringify(made)).toBe(true)
     mine = (made as { result: { thread: { id: string } } }).result.thread.id
     const old = await onLead(leads)
     expect(old.closed).toMatchObject({ how: 'dropped', told: true })
     expect(old.options).toBeUndefined()
-    expect(old.reply).toBe(`Asked now in "${HEDGE.title}" (${mine}).`)
+    expect(askedNowOn(old)).toBe(mine)
+    expect(old.reply ?? '').not.toMatch(/Asked now in/)
     // The lead's other card is untouched, and across both nodes one card asks about the hedge.
     expect((await onLead(others)).state).toBe('needs')
     const asking = [...(await readThreads(vpId)).threads, ...(await readThreads(taskId)).threads].filter((t) => !t.closed && t.state === 'needs' && /hedge/i.test(t.title))

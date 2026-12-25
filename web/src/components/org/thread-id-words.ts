@@ -1,8 +1,8 @@
 /**
  * A thread card's face never shows an internal thread id as text (QA round 2 of 2026-12-20; the user's
  * rule: he never reads an internal id). The words a node or Walnut wrote name other threads by id:
- * Walnut's own line on a replaced card ("Asked now in "X" (th-...)", core/org/thread-ended.ts
- * replacedLine), a node's "the hedge part waits on th-...". Those words are stored as written (the
+ * Walnut's own line on a card replaced before 2026-12-25 ("Asked now in "X" (th-...)", core/org/thread-ended.ts
+ * askedNowOn), a node's "the hedge part waits on th-...". Those words are stored as written (the
  * server reads them back: thread-ended.ts REPLACED_LINE_RE, ask-taken.ts); only what the card draws
  * changes, so every comparison of words (the head's line against the body, sameWords) still reads
  * the stored text. Under the one-card switch only (card-id-words.tsx); his own messages never.

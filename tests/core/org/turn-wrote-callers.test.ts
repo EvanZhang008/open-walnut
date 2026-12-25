@@ -91,7 +91,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-ack.ts writeThreadsFor': [1, 'quiet: his Acknowledge, a person\'s write'],
   'src/web/routes/org-threads-sweep-v1.ts writeThreadsFor': [3, 'quiet: the sweep\'s "Acknowledge all before", one reply left on his word (keep-one) and their Undo, read marks only, his own act or one made for him; no words of a turn'],
   'src/core/org/thread-supersede.ts writeThreadsFor': [2, SETTLE],
-  'src/core/org/thread-supersede.ts patchThread': [1, PENDING],
   'src/core/org/ask-thread-open.ts placeTaskAsk': [1, 'inside: reached from the ask-only branch of POST /threads/open, which runs it inside writtenByTurn'],
   'src/core/org/thread-merged-ids.ts keepMergedIdsOn': [1, BOOK],
   'src/core/org/thread-parents.ts writeThreadsFor': [2, PLACE],

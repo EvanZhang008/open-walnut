@@ -110,7 +110,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-answers.ts > rowsFromFor': 'how far back the chat is read: only for messages with no answer, as resolveOnce reads them; a holding part is never replaced by the whole reply',
   'src/core/org/thread-answers.ts > messagesReadFrom': 'which messages are matched to rows: one with any answer only holds its own row there, holding words included',
   'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
-  'src/core/org/thread-ended.ts > answerUnread': 'an answer he has not read keeps a card open: unread holding words keep it too (the conservative side)',
   'src/core/org/thread-one-matter.ts > earlierResultOf': 'an earlier result is not kept twice when an answer already shows its words',
   'src/core/org/thread-describe.ts > describeInput': 'what was said on the thread, handed to the model that writes its description: holding words are part of it',
   'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',

@@ -26,7 +26,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { takenAskHeld, type TakenHeld } from '../../../src/core/org/ask-taken.js'
 import { askTakenOf, takenOff, withTakenAskBack, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
-import { replacedLine } from '../../../src/core/org/thread-ended.js'
+import { closeReplaced } from '../../../src/core/org/thread-supersede.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -54,7 +54,21 @@ const future = '2099-01-01T00:00:00.000Z'
 /** The task's own new card that replaced the card (supersedes), and the old card as the supersede left it. */
 const NEW_CARD = { id: 'th-c0ffee03', title: 'Leek bed or cold frame' }
 const newCard = (over: Partial<OrgThread> = {}) => card({ ...NEW_CARD, askId: 'ask-c01dfr4m', askIdByWords: undefined, reply: 'Shall the leeks wait in the cold frame for a fortnight first?', options: [{ id: 'o3', label: 'Yes' }, { id: 'o4', label: 'No' }], ...over })
-const replacedCard = () => card({ closed: { how: 'dropped', at: LATER, by: `task:${TASK}`, told: true } as never, reply: replacedLine(NEW_CARD) })
+/** The old card as the supersede leaves it, written by the store's own rule: closed, or open with an answer he has not read. */
+const replacedCard = (unread = false) => {
+  const at = { at: AT, filedAt: AT }
+  const old = card({ opener: { text: ASK, at: AT, from: 'node', by: `task:${TASK}`, req: 1, round: 'A', replies: [
+    ...(unread ? [{ name: 'A1', text: 'The leeks are ready to go out.', kind: 'answer', from: 'answer', ...at }] : []),
+    { name: 'A2', text: `${ASK} I recommend the south bed.`, kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1eek5', ...at }] } as never })
+  return closeReplaced({ version: 1, taskId: TASK, threads: [old] }, old.id, NEW_CARD.id, `task:${TASK}`, LATER).file.threads[0]!
+}
+
+/** `t`, asked something else after it was replaced; that question ended without his answer. */
+const askedSince = (t: OrgThread): OrgThread => {
+  const o = t.opener as unknown as { replies: object[] }
+  const at = '2026-12-15T10:20:00.000Z'
+  return { ...t, opener: { ...o, replies: [...o.replies, { name: 'A3', text: ASK, kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1eek5', at, filedAt: at, acted: { at, how: 'legacy' } }] } } as never
+}
 
 /** Each way a card is out of needs, from the source, with the threads that show it and its case (null: asked again). */
 const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null }> = {
@@ -81,7 +95,9 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'snoozed.by:agent': { threads: () => [card({ snoozed: { until: future, at: LATER, by: `task:${TASK}` } })], held: null },
   // Replaced by the task's own new card (supersedes): that card asks him in its place.
   'replaced by its new card': { threads: () => [replacedCard(), newCard()], held: 'replaced' },
-  'replaced, stepped aside pending': { threads: () => [card({ state: 'pending', reply: replacedLine(NEW_CARD) }), newCard()], held: 'replaced' },
+  'replaced, stepped aside open': { threads: () => [replacedCard(true), newCard()], held: 'replaced' },
+  // Replaced for an earlier question, open since with an answer he had not read: this one it took and let go, unanswered.
+  'replaced once, then asked this and let it go': { threads: () => [askedSince(replacedCard(true)), newCard()], held: null },
   'replaced, the new card closed by him': { threads: () => [replacedCard(), newCard({ closed: { how: 'dropped', at: LATER, by: 'human' } as never })], held: 'replaced' },
   'replaced, the new card set aside by an agent': { threads: () => [replacedCard(), newCard({ state: 'pending' })], held: null },
   'askOwner': { threads: () => [card({ askOwner: { task: 'task-other', at: LATER } as never })], held: 'carried' },
@@ -136,7 +152,7 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-settle.ts': ['closed.settled:chat'],
   // Its snooze ended, no session can go on with it and it is not in his sight: it comes back as an update that says so.
   'src/core/org/thread-snooze-wake.ts': ['state:answered'],
-  'src/core/org/thread-supersede.ts': ['state:pending', 'closed.how:dropped', 'replaced by its new card', 'replaced, stepped aside pending'],
+  'src/core/org/thread-supersede.ts': ['state:answered', 'closed.how:dropped', 'replaced by its new card', 'replaced, stepped aside open'],
   'src/core/org/thread-task-ask.ts': ['state:pending'],
   // A merge split back with no record of the merged thread left: the thread made again from its messages, as a new one.
   'src/core/org/thread-unmerge.ts': ['state:new'],

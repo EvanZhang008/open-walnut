@@ -17,11 +17,11 @@ const DAY = 24 * 3600_000
 const LEAD = 'lead-1'
 const tasks = (over: Partial<EndedTask> = {}) => new Map<string, EndedTask>([['t-fence', { id: 't-fence', phase: 'COMPLETE', completed_at: ago(4 * DAY), ...over }]])
 
-/** His request, answered in the chat, handed to the fence task, set aside while it ran. */
+/** His request, answered in the chat, handed to the fence task, set aside while it ran; he acknowledged it. */
 const card = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-fence01', title: 'Orchard fence', titled: true, state: 'pending', tasks: ['t-fence'],
   messages: [{ id: 'tm-fence0101', at: ago(10 * DAY), text: 'how tall should the orchard fence be?', via: 'chat', answer: { text: 'Two metres; the fence task builds it.', at: ago(10 * DAY - 60_000) } }],
-  reply: 'The fence task builds it.', replyAt: ago(9 * DAY), createdAt: ago(10 * DAY), updatedAt: ago(9 * DAY), by: `task:${LEAD}`, ...over,
+  reply: 'The fence task builds it.', replyAt: ago(9 * DAY), createdAt: ago(10 * DAY), updatedAt: ago(9 * DAY), by: `task:${LEAD}`, known: { through: 'tm-fence0101', at: ago(9 * DAY - 60_000), by: 'human' }, ...over,
 }) as OrgThread
 
 describe('a thread whose work ended', () => {
@@ -54,8 +54,9 @@ describe('a thread whose work ended', () => {
     const asked = card({ messages: [...card().messages, { id: 'tm-fence0104', at: ago(5 * DAY), text: 'and the gate too?', via: 'chat' }] as never,
       reply: 'Done: the fence is up.', replyAt: ago(4 * DAY), lineReplyAt: ago(4 * DAY) } as never)
     expect(endedWhy(asked, LEAD, tasks(), NOW)).toBeNull()
-    // The node's own summary after it answers him.
-    expect(endedWhy({ ...asked, lineReplyAt: undefined } as never, LEAD, tasks(), NOW)).toBe('work')
+    // The node's own summary after it answers him: his to read first.
+    expect(endedWhy({ ...asked, lineReplyAt: undefined } as never, LEAD, tasks(), NOW)).toBeNull()
+    expect(endedWhy({ ...asked, lineReplyAt: undefined, known: { through: 'tm-fence0104', at: ago(3.5 * DAY), by: 'human' } } as never, LEAD, tasks(), NOW)).toBe('work')
     // Acknowledged and placed long ago: like any other thread (review S3).
     expect(endedWhy(card({ ackedAt: ago(20 * DAY), ackPlaced: { to: 'waiting', by: 'walnut', at: ago(20 * DAY) } } as never), LEAD, tasks(), NOW)).toBe('work')
     // A task whose own thread still shows him a decision or a result there.
@@ -74,6 +75,20 @@ describe('a thread whose work ended', () => {
     expect(endedWhy(quiet, LEAD, tasks(), NOW)).toBe('quiet')
     // One the node opened is one it keeps for him to follow: never closed for being quiet (review S2).
     expect(endedWhy({ ...quiet, opener: { text: 'You asked to hear when the permit comes.', at: ago(QUIET_MS + 3 * DAY), from: 'node', by: `task:${LEAD}` } } as never, LEAD, tasks(), NOW)).toBeNull()
+  })
+
+  it('a numbered reply he has not acted on keeps it open, by its task or by time; one that only tells, and one he read, do not', () => {
+    const last = { name: 'A2', text: 'The fence stands; the bill is 40 less than planned.', at: ago(20 * DAY), filedAt: ago(20 * DAY), kind: 'answer', from: 'answer' }
+    const numbered = (reply: object | null, over: Partial<OrgThread>) => card({
+      messages: [{ ...card().messages[0], at: ago(21 * DAY), answer: { text: 'Two metres.', at: ago(21 * DAY) }, readAt: ago(19 * DAY), req: 1, round: 'A',
+        replies: [{ ...last, name: 'A1', text: 'Two metres.', at: ago(21 * DAY), acted: { at: ago(19 * DAY), how: 'ack' } }, ...(reply ? [reply] : [])] }] as never,
+      reply: undefined, replyAt: undefined, known: undefined, createdAt: ago(21 * DAY), updatedAt: ago(20 * DAY), ...over })
+    for (const [why, over] of [['work', {}], ['quiet', { tasks: [] }]] as const) {
+      expect(endedWhy(numbered(last, over as never), LEAD, tasks(), NOW), `${why}: unread`).toBeNull()
+      expect(endedWhy(numbered({ ...last, kind: 'update', told: true, acted: { at: last.at, how: 'told' } }, over as never), LEAD, tasks(), NOW), `${why}: told`).toBe(why)
+      expect(endedWhy(numbered({ ...last, acted: { at: ago(18 * DAY), how: 'ack' } }, over as never), LEAD, tasks(), NOW), `${why}: read`).toBe(why)
+      expect(endedWhy(numbered(null, over as never), LEAD, tasks(), NOW), `${why}: none`).toBe(why)
+    }
   })
 
   it('every kind of item a thread holds for him keeps it open (thread-holds.ts HELD_BY_THREAD)', () => {

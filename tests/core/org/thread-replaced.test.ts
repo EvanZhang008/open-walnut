@@ -1,13 +1,10 @@
 /**
- * One decision shows once: a card replaced by another stays neither in Needs you nor in Done (2026-11-24,
- * the threads inspection, item 9: on Main a request of his the node had put in needs, and a card of
- * the node's own asking the same task's pick, both showed; the old one later said only "replaced by
- * the new card, pick there", in Done). src/core/org/thread-supersede.ts ownNeedsThreads, closeReplaced;
- * src/core/org/thread-ended.ts replacedBy, closeWhy.
- *
- * Every door a second card for one decision opens is here: the node's own card beside its own (the
- * old rule), beside his request it put in needs for the same task (new), a replaced card left behind
- * (closed when named; the sweep for one left from before). The last test classifies every state.
+ * One decision shows once (2026-11-24, the threads inspection, item 9: on Main a request of his the node
+ * had put in needs, and a card of the node's own asking the same task's pick, both showed). A card named in
+ * `supersedes` asks him nothing any more: its question ends, marked with the card that asks it now, and not a
+ * word on it is written over. It closes when nothing on it is his, and stays open with what is
+ * (2026-12-25: it closed over a numbered answer he had never read). src/core/org/thread-supersede.ts
+ * ownNeedsThreads, closeReplaced, setAsideNamed; src/core/org/thread-ended.ts askedNowOn.
  *
  * And a card named as replaced that is no ask of the writer's own (2026-11-25: a task's card named
  * its lead's card, the id was dropped without a word, and both asked him): namedVerdict classifies
@@ -16,7 +13,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { closeReplaced, namedRefusal, namedVerdict, otherAsksRefusal, otherAsksWords, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
-import { answerUnread, closeWhy, heldWhy, holdsHim, HOLDS, replacedBy, replacedLine } from '../../../src/core/org/thread-ended.js'
+import { askedNowOn, heldWhy, holdsHim, HOLDS, replacedLine } from '../../../src/core/org/thread-ended.js'
+import { threadStatus, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { THREAD_STATES, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const NOW = Date.parse('2026-11-24T12:00:00Z')
@@ -25,11 +23,25 @@ const LEAD = 'lead-1'
 const BY = `task:${LEAD}` as const
 const FENCE = 't-fence'
 
-/** His request, which the node put in needs for the fence task's pick. */
+const ANSWER = 'Larch or oak: I will ask you. Larch is a third cheaper.'
+const QUESTION = 'Order larch or oak posts? I recommend larch.'
+/** The node's answer to his request, as a numbered reply: he read it, unless `over` says else; null, no answer. */
+const answer = (over: Record<string, unknown> | null = {}) => (over ? [{ name: 'A1', text: ANSWER, at: ago(69), filedAt: ago(69), kind: 'answer', from: 'answer', acted: { at: ago(65), how: 'ack' }, ...over }] : [])
+const ASKED = { name: 'A2', text: QUESTION, at: ago(60), filedAt: ago(60), kind: 'ask', from: 'ask', ask: 'Larch or oak posts?', options: ['Larch', 'Oak'] }
+const request = (over: Record<string, unknown> | null = {}) => ({ id: 'tm-his0001', at: ago(70), text: 'which posts should we order?', via: 'chat', req: 1, round: 'A',
+  ...(over ? { answer: { text: ANSWER, at: ago(69) } } : {}), replies: [...answer(over), ASKED] })
+/** What a reply of the node's on a card can be to him: the reply, and whether it keeps a replaced card open. */
+const REPLIES: Array<[string, Record<string, unknown> | null, boolean]> = [
+  ['unread', { acted: undefined }, true],
+  ['snoozed until later', { acted: undefined, snoozed: { until: ago(-60), at: ago(30), by: 'human' } }, true],
+  ['one that only tells how the work goes', { kind: 'update', told: true, acted: { at: ago(69), how: 'told' } }, false],
+  ['read', {}, false],
+]
+/** His request, which the node put in needs for the fence task's pick; its answer before that, read. */
 const his = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-his00001', title: 'Fence posts', titled: true, state: 'needs', tasks: [FENCE], needsAt: ago(60),
-  messages: [{ id: 'tm-his0001', at: ago(70), text: 'which posts should we order?', via: 'chat', answer: { text: 'Larch or oak: I will ask you.', at: ago(69) }, readAt: ago(65) }],
-  reply: 'Order larch or oak posts? I recommend larch.', replyAt: ago(60), createdAt: ago(70), updatedAt: ago(60), by: BY,
+  messages: [request()],
+  reply: QUESTION, replyAt: ago(60), createdAt: ago(70), updatedAt: ago(60), by: BY,
   options: [{ label: 'Larch (recommended)', recommended: true }, { label: 'Oak' }], ...over,
 }) as OrgThread
 /** The node's own card asking the same pick. */
@@ -39,8 +51,13 @@ const own = (over: Partial<OrgThread> = {}): OrgThread => ({
   reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak.', replyAt: ago(50), createdAt: ago(50), updatedAt: ago(50), by: BY, ...over,
 }) as OrgThread
 const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: LEAD, threads } as ThreadsFile)
-/** The line Walnut writes on a card another one replaced. */
-const POINTER = replacedLine({ id: 'th-own00001', title: 'Orchard fence: larch or oak posts?' })
+/** The question on `t`, ended as replaced by `now`, nothing else of it changed. */
+const endedOn = (t: OrgThread, now: string) => {
+  expect(askedNowOn(t)).toBe(now)
+  expect((t.messages[0] as unknown as { replies: object[] }).replies.at(-1)).toEqual({ ...ASKED, acted: { at: ago(0), how: 'legacy' }, replacedBy: now })
+  expect(t).toMatchObject({ reply: QUESTION, replyAt: ago(60) })
+  expect(t.options).toBeUndefined()
+}
 
 describe('a second card for one task\'s decision', () => {
   it('his request the node put in needs for that task counts as its open ask', () => {
@@ -63,79 +80,74 @@ describe('a second card for one task\'s decision', () => {
     expect(ownNeedsThreads(file(his({ tasks: [LEAD] })), LEAD, undefined, undefined, undefined, [LEAD])).toEqual([])
   })
 
-  it('named as replaced, it closes with where it is asked now: no buttons, nothing asked of him, the line its own', () => {
-    const line = replacedLine({ id: 'th-own00001', title: 'Orchard fence: larch or oak posts?' })
-    const r = closeReplaced(file(his({ reply_sid: 'old-sid', reply_host: 'old-host' } as never), own()), 'th-his00001', line, BY, ago(0))
+  it('named as replaced, it closes: its question marked with the card that asks now, no buttons, its words as they were', () => {
+    const before = his({ reply_sid: 'old-sid', reply_host: 'old-host' } as never)
+    const r = closeReplaced(file(before, own()), 'th-his00001', 'th-own00001', BY, ago(0))
     expect(r.out).toBe('closed')
-    const t = r.file.threads[0]
+    const t = r.file.threads[0]!
     expect(t.closed).toMatchObject({ how: 'dropped', by: BY, told: true })
-    expect(t.reply).toBe('Asked now in "Orchard fence: larch or oak posts?" (th-own00001).')
-    expect(t.options).toBeUndefined()
-    expect(t).not.toHaveProperty('reply_sid')
-    expect(t).not.toHaveProperty('reply_host')
+    endedOn(t, 'th-own00001')
+    expect(t).toMatchObject({ reply_sid: 'old-sid', reply_host: 'old-host' })
     expect(r.changed).toEqual({ kind: 'updated', threadId: 'th-his00001' })
-    expect(closeReplaced(r.file, 'th-his00001', 'again', BY, ago(0))).toMatchObject({ out: 'gone' })
-    // He answered it meanwhile (it waits on him no more): left as it is, never stepped aside to pending.
+    expect(closeReplaced(r.file, 'th-his00001', 'th-own00001', BY, ago(0))).toMatchObject({ out: 'gone' })
+    // He answered it meanwhile (it waits on him no more): left as it is.
     expect(closeReplaced(file(his({ state: 'working' }), own()), 'th-his00001', 'x', BY, ago(0)).out).toBe('gone')
   })
 
-  it('judged on the file inside the lock: something of his on it keeps it, to step aside only', () => {
-    const word = his({ messages: [...his().messages, { id: 'tm-his0002', at: ago(10), text: 'and the gate?', via: 'chat' }] as never })
-    const coming = his({ messages: [...his().messages, { id: 'tm-his0003', at: ago(1), text: 'oak after all', via: 'chat', delivery: { state: 'pending', at: ago(1) } }] as never })
-    const unread = his({ messages: [{ ...his().messages[0], readAt: undefined }] as never })
-    for (const [name, t] of [['his word unanswered', word], ['his reply on its way', coming], ['an answer he has not read', unread]] as const) {
-      expect(holdsHim(t, NOW) || answerUnread(t), name).toBe(true)
-      const r = closeReplaced(file(t, own()), 'th-his00001', 'x', BY, ago(0))
-      expect(r.out, name).toBe('held')
-      expect(r.file.threads[0].closed, name).toBeUndefined()
+  it.each(REPLIES)('an answer on it that is %s', (_what, over, stays) => {
+    const r = closeReplaced(file(his({ messages: [request(over)] as never }), own()), 'th-his00001', 'th-own00001', BY, ago(0))
+    const t = r.file.threads[0]!
+    expect(r.out).toBe(stays ? 'aside' : 'closed')
+    expect(!!t.closed).toBe(!stays)
+    endedOn(t, 'th-own00001')
+    expect((t.messages[0] as unknown as { replies: object[] }).replies[0]).toEqual(answer(over)[0])
+    // The one status rule says where it goes on: his to read, or later.
+    if (stays) expect(threadStatus(t as unknown as Status5Thread, NOW)).toBe(over?.snoozed ? 'wait' : 'read')
+  })
+
+  it('words that came with the question stay his to read once it ends', () => {
+    const said = { ...ASKED, from: 'answer' }
+    const r = closeReplaced(file(his({ messages: [{ ...request(), replies: [...answer(), said] }] as never }), own()), 'th-his00001', 'th-own00001', BY, ago(0))
+    expect(r.out).toBe('aside')
+    expect(askedNowOn(r.file.threads[0]!)).toBe('th-own00001')
+    expect(threadStatus(r.file.threads[0]! as unknown as Status5Thread, NOW)).toBe('read')
+  })
+
+  it('judged on the file inside the lock: something of his on it keeps it open, its question ended', () => {
+    const word = his({ messages: [request(), { id: 'tm-his0002', at: ago(10), text: 'and the gate?', via: 'chat' }] as never })
+    const coming = his({ messages: [request(), { id: 'tm-his0003', at: ago(1), text: 'oak after all', via: 'chat', delivery: { state: 'pending', at: ago(1) } }] as never })
+    for (const [name, t] of [['his word unanswered', word], ['his reply on its way', coming]] as const) {
+      const r = closeReplaced(file(t, own()), 'th-his00001', 'th-own00001', BY, ago(0))
+      expect(r.out, name).toBe('aside')
+      endedOn(r.file.threads[0]!, 'th-own00001')
+      expect(threadStatus(r.file.threads[0]! as unknown as Status5Thread, NOW), `${name}: still owed`).toBe('wip')
     }
-    expect(holdsHim(his(), NOW) || answerUnread(his())).toBe(false)
     // Its own letter, settled just before, holds it no more.
     const lettered = his({ letter: { id: 'lt-1', task: LEAD } } as never)
-    expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0)).out).toBe('held')
+    expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0)).out).toBe('aside')
     expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0), true).out).toBe('closed')
   })
-})
 
-describe('a replaced card left behind (the sweep)', () => {
-  const left = (over: Partial<OrgThread> = {}) => his({ state: 'answered', reply: POINTER, options: undefined, ...over })
-
-  it('a card in Done with the replaced line closes, beside the open card it names', () => {
-    expect(replacedBy(left(), file(left(), own()), NOW)).toBe('th-own00001')
-    expect(closeWhy(left(), file(left(), own()), new Map(), NOW)).toBe('replaced')
+  it('a card replaced once that asks another question since: the old mark says nothing of the new one, ended or not', () => {
+    const t = closeReplaced(file(his({ messages: [request({ acted: undefined })] as never }), own()), 'th-his00001', 'th-own00001', BY, ago(30)).file.threads[0]!
+    expect(askedNowOn(t)).toBe('th-own00001')
+    const since = (over: object) => {
+      const m = t.messages[0] as unknown as { replies: object[] }
+      const asked = { name: 'A3', text: 'And the gate: hinges or a slide?', at: ago(20), filedAt: ago(20), kind: 'ask', from: 'answer', ask: 'Hinges or a slide?', options: ['Hinges', 'A slide'], ...over }
+      return { ...t, messages: [{ ...m, replies: [...m.replies, asked] }] } as unknown as OrgThread
+    }
+    expect(askedNowOn(since({}))).toBeUndefined()
+    // One that came with words is an answer once it ended.
+    expect(askedNowOn(since({ kind: 'answer' }))).toBeUndefined()
+    expect(askedNowOn(since({ replacedBy: 'th-gate0001' }))).toBe('th-gate0001')
   })
 
-  it('a card stepped aside with the replaced line closes once nothing of his holds it', () => {
-    const t = left({ state: 'pending', reply: replacedLine({ id: 'th-own00001', title: 'Orchard fence: larch or oak posts?' }) })
-    expect(replacedBy(t, file(t, own({ tasks: [] })), NOW)).toBe('th-own00001')
-    const zh = left({ state: 'pending', reply: replacedLine({ id: 'th-own00001', title: '\u56f4\u680f\u6728\u6869' }) })
-    expect(replacedBy(zh, file(zh, own({ tasks: [] })), NOW)).toBe('th-own00001')
-  })
-
-  it('never a result card beside an unrelated decision on the same task (review 2026-11-24)', () => {
-    // Never a decision card itself, its result in the answer under his message, not read yet.
-    const result = left({ needsAt: undefined, reply: 'Answered in the chat.', messages: [{ ...his().messages[0], answer: { text: 'Shipped: https://example.com/fence', at: ago(30) }, readAt: undefined }] as never })
-    expect(replacedBy(result, file(result, own({ title: 'Fence colour?' })), NOW)).toBeNull()
-    // Read, still never a decision card and not naming the other: it stays too.
-    const read = left({ needsAt: undefined, reply: 'Answered in the chat.' })
-    expect(replacedBy(read, file(read, own({ title: 'Fence colour?' })), NOW)).toBeNull()
-  })
-
-  it('stays when it says something itself, the other card is no decision, or something of his is on it', () => {
-    expect(replacedBy(left({ reply: 'Larch posts are ordered; delivery is on Friday, 140 of them.' }), file(left(), own()), NOW)).toBeNull()
-    expect(replacedBy(left(), file(left(), own({ state: 'answered' })), NOW)).toBeNull()
-    expect(replacedBy(left(), file(left(), own({ closed: { how: 'acked', at: ago(5), by: 'human' } })), NOW)).toBeNull()
-    expect(replacedBy(left({ watched: { at: ago(5), by: 'human' } } as never), file(left(), own()), NOW)).toBeNull()
-  })
-
-  it('a node\'s own words that point at the new card are no replaced line: the card stays', () => {
-    const t = left({ reply: 'Please pick on the new card (th-own00001).' })
-    expect(replacedBy(t, file(t, own()), NOW)).toBeNull()
-  })
-
-  it('every state is classified: only answered and pending close as replaced', () => {
-    const closes = THREAD_STATES.filter((state) => replacedBy(left({ state }), file(left({ state }), own()), NOW))
-    expect(closes.sort()).toEqual(['answered', 'pending'])
+  it('a card replaced before 2026-12-25 says it in its summary, in either language; words of a node that point at a card do not', () => {
+    const left = (reply: string) => his({ state: 'answered', options: undefined, reply })
+    expect(askedNowOn(left(replacedLine({ id: 'th-own00001', title: 'Orchard fence: larch or oak posts?' })))).toBe('th-own00001')
+    expect(askedNowOn(left(replacedLine({ id: 'th-own00001', title: '\u56f4\u680f\u6728\u6869' })))).toBe('th-own00001')
+    expect(askedNowOn(left('Please pick on the new card (th-own00001).'))).toBeUndefined()
+    expect(askedNowOn(his())).toBeUndefined()
   })
 })
 
@@ -204,9 +216,9 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
     expect(namedVerdict(leads(WATCHED), TASK, NOW)).toEqual({ verdict: 'replace' })
     const r = setAsideNamed(file(leads(WATCHED)), 'th-lead0001', 'x', WRITER, ago(0))
     expect(r.out).toBe('aside')
-    expect(r.file.threads[0]).toMatchObject({ state: 'pending', reply: 'x', ...WATCHED })
+    expect(r.file.threads[0]).toMatchObject({ state: 'answered', ...WATCHED })
     expect(r.file.threads[0]!.closed).toBeUndefined()
-    expect(r.file.threads[0]!.options).toBeUndefined()
+    endedOn(r.file.threads[0]!, 'x')
     const both = leads({ ...WATCHED, ...HELD.word })
     expect(namedVerdict(both, TASK, NOW)).toEqual({ verdict: 'refuse', why: 'word' })
     expect(setAsideNamed(file(both), 'th-lead0001', 'x', WRITER, ago(0))).toMatchObject({ out: 'held', why: 'word' })
@@ -218,26 +230,26 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
     }
   })
 
-  it('taken off, it closes with where it is asked now: no buttons, no pointer left, its conversation kept', () => {
-    const line = replacedLine({ id: 'th-task0001', title: 'Orchard fence: larch or oak posts?' })
-    const r = setAsideNamed(file(leads({ askOwner: { task: TASK, at: ago(9), by: BY } } as never)), 'th-lead0001', line, WRITER, ago(0))
+  it('taken off, it closes: its question marked with the card that asks now, no pointer left, its conversation kept', () => {
+    const r = setAsideNamed(file(leads({ askOwner: { task: TASK, at: ago(9), by: BY } } as never)), 'th-lead0001', 'th-task0001', WRITER, ago(0))
     expect(r.out).toBe('closed')
     expect(r.changed).toEqual({ kind: 'updated', threadId: 'th-lead0001' })
     const t = r.file.threads[0]!
-    expect(t).toMatchObject({ reply: line, reply_by: WRITER, closed: { how: 'dropped', by: WRITER, told: true } })
-    expect(t.options).toBeUndefined()
+    expect(t).toMatchObject({ closed: { how: 'dropped', by: WRITER, told: true } })
+    endedOn(t, 'th-task0001')
     expect(t.askOwner).toBeUndefined()
     expect(t.messages).toHaveLength(1)
     expect(holdsHim(t, NOW)).toBe(false)
   })
 
-  it('while an answer on it is still his to read, it steps aside open instead', () => {
-    const unread = leads({ messages: [{ id: 'tm-his0001', at: ago(70), text: 'which posts should we order?', via: 'chat', answer: { text: 'Larch or oak: I will ask you.', at: ago(69) } }] } as never)
-    expect(answerUnread(unread)).toBe(true)
-    const r = setAsideNamed(file(unread), 'th-lead0001', 'x', WRITER, ago(0))
-    expect(r.out).toBe('aside')
-    expect(r.file.threads[0]).toMatchObject({ state: 'pending', reply: 'x' })
-    expect(r.file.threads[0]!.closed).toBeUndefined()
+  it.each([...REPLIES, ['none', null, false] as (typeof REPLIES)[number]])('taken off with an answer on it that is %s', (what, over, stays) => {
+    // No answer at all: a card the node opened itself, so no word of his is left without one.
+    const t = what === 'none' ? leads({ messages: [], opener: { by: BY, from: 'node', at: ago(60), text: QUESTION, req: 1, round: 'A', replies: [ASKED] } } as never) : leads({ messages: [request(over)] as never })
+    const r = setAsideNamed(file(t), 'th-lead0001', 'th-task0001', WRITER, ago(0))
+    expect(r.out).toBe(stays ? 'aside' : 'closed')
+    expect(!!r.file.threads[0]!.closed).toBe(!stays)
+    expect(askedNowOn(r.file.threads[0]!)).toBe('th-task0001')
+    expect(r.file.threads[0]!.reply).toBe(QUESTION)
   })
 
   it('a card that no longer waits on him is left as it is', () => {

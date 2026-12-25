@@ -327,6 +327,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
   'src/core/org/thread-snooze-wake.ts': [1, 'patchThread with Walnut\'s fixed words when a snooze ended with no session to wake: updateThread checks it'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
+  'src/core/org/thread-supersede.ts': [1, 'a replaced card, still open with something of his on it (askElsewhere): its question ended, its words and answers as they were'],
   'src/core/org/thread-take-back.ts': [2, 'his words taken back unread: the state the thread had before them, its answer as it was'],
   'src/core/org/threads-model.ts': [12, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (an open is in the state it gives), mergeThreads, which raises a card only with the joined words carried in, and boxActOn, whose state is ackOwedState\'s (working or pending, never answered)'],
   'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks\' model read; a status answer\'s new subject, opened answered and moved to its own state in the same write, answered only with something to read (writeOwnThreads checks answeredEmpty, else working), and the refused record of that answered write (nothing_to_read, never written)'],

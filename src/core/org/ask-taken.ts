@@ -18,8 +18,8 @@
  *   - an open card of the task still carries the decision in needs (needsThreadOf: by its id or the
  *     one task's words rule; a card he snoozed carries it, one an agent snoozed does not), the card a
  *     merge kept included, or the card now points to another task's ask (askOwner);
- *   - the card was replaced by the task's own new card (`supersedes`, thread-supersede.ts: its summary
- *     is the line naming that card, thread-ended.ts replacedLine) and that card asks him, or he closed it:
+ *   - the card was replaced by the task's own new card (`supersedes`, thread-supersede.ts: its question
+ *     is marked with that card, thread-ended.ts askedNowOn) and that card asks him, or he closed it:
  *     the task said the new card asks what the old one did, so the old words never stand beside it;
  *   - the card went with its work to another node and waits on him there for it;
  *   - he closed the card himself or on his word (closedOnHisWord);
@@ -53,7 +53,7 @@ import { wroteSinceNeeds } from './thread-return.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
-import { replacedLine } from './thread-ended.js';
+import { askedNowOn } from './thread-ended.js';
 import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
 import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
@@ -68,16 +68,10 @@ export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'mo
 
 type TakenTask = Pick<Task, 'id' | 'phase' | 'status'> & Partial<Pick<Task, 'status_report'>>;
 
-/**
- * The card of the same file that replaced `card` (thread-supersede.ts applySupersedes: the task opened
- * it naming `card` in `supersedes`, and `card` closed or went pending with the line naming it,
- * thread-ended.ts replacedLine), or undefined. A card retitled since is not found: then the old ask
- * comes back, two places at worst, never none. Pure.
- */
+/** The card of the same file that asks now what `card` asked (`supersedes`, thread-ended.ts askedNowOn), or undefined. Pure. */
 export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThread[]): OrgThread | undefined {
-  const line = card?.reply?.trim();
-  if (!card || !line) return undefined;
-  return threads.find((t) => t.id !== card.id && line === replacedLine({ id: t.id, title: t.title }));
+  const id = card && askedNowOn(card);
+  return id ? threads.find((t) => t.id === id && t.id !== card.id) : undefined;
 }
 
 /** The card points the decision at another task's ask, which asks it (thread-task-ask.ts). */

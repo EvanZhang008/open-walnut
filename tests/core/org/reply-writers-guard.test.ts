@@ -2,7 +2,7 @@
  * Guard, the class (threads_reply_is_card, review round 1 M3): a thread's `reply` is written only by
  * the store's one writer (threads-model.ts setReply), which drops what was kept beside the words it
  * replaces (the reply's part whole, its earlier note, their digest, the latest line). Two writers went
- * round it (thread-supersede.ts setAsideNamed and closeReplaced, a spread with `reply:`), and the old
+ * round it (both in thread-supersede.ts, a spread with `reply:`; neither writes a reply any more), and the old
  * long part still read after them. Thread-reply-view.ts replyKeyOf ties the whole to its `reply`, so
  * such a write can no longer show stale words; this keeps new ones from appearing.
  *
@@ -53,11 +53,5 @@ describe('a thread\'s reply is written only by the store\'s writer', () => {
       for (const m of c.matchAll(SPREAD)) found.add(`${f}: ...${m[1]}`)
     }
     expect([...found].sort(), 'a new direct write of reply: write a thread\'s words through threads-model.ts setReply (or the store\'s patch), or list what it is').toEqual(Object.keys(LISTED).sort())
-  })
-
-  it('the two supersede writers go through setReply', () => {
-    const c = code('src/core/org/thread-supersede.ts')
-    expect(c.match(/setReply\((?:base|next), line, by, undefined\)/g)?.length).toBe(2)
-    expect(c).not.toMatch(/\{\s*\.\.\.rest,[^}]*\breply:/)
   })
 })

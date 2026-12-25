@@ -102,6 +102,20 @@ describe('a card named in supersedes', () => {
     expect(await inView()).toContain(old.id)
   })
 
+  it('asking him, with an answer he has not read on it: its question ends, the answer stays unread there', async () => {
+    const old = await answered()
+    const reply = unread(old)[0]!.id
+    await later((await one(old.id)).updatedAt)
+    await store.patchThread(NODE, old.id, { state: 'needs', ask: POT, reply: 'Both pots were priced this week. Once you pick, I order it today.', options: POTS, ...KIND } as never, BY())
+    expect((await one(old.id)).state).toBe('needs')
+    const fresh = await replace(old.id)
+    const after = await one(old.id)
+    expect(after.closed, 'closed with an answer he never read').toBeUndefined()
+    expect(after.state).not.toBe('needs')
+    expect(unread(after).map((r) => r.id)).toContain(reply)
+    expect(await inView()).toEqual([old.id, fresh.id].sort())
+  })
+
   it('asking him, with nothing else on it: only the new card is left before him', async () => {
     const old = await askHim({ title: 'Basil pots', text: POT, ask: POT, reply: 'Both pots were priced this week. Once you pick, I order it today.', options: POTS })
     const fresh = await replace(old.id)

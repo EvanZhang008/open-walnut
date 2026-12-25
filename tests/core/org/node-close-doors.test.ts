@@ -61,7 +61,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/thread-layers.ts': { n: 1, what: 'a parent that only groups: made closed (no word of anyone on it)' },
   'src/core/org/thread-merged-record.ts': { n: 2, what: 'the record a merge leaves (the subject lives on in the kept thread)' },
   'src/core/org/thread-settle.ts': { n: 1, what: 'Walnut closes a thread with nothing left for him (threads_close_settled)' },
-  'src/core/org/thread-supersede.ts': { n: 2, what: 'an ask a new ask replaces steps aside (its decision lives on in the new one)' },
+  'src/core/org/thread-supersede.ts': { n: 1, what: 'an ask a new ask replaces, nothing on its card still his (its decision lives on in the new one)' },
   'src/core/org/thread-complete-close.ts': { n: 1, what: 'Walnut closes a completed task\'s answered thread into Done with its reason (threads_complete_task_closes)' },
   'src/core/org/organize/close.action.ts': { n: 1, what: 'the Organize key closes a thread whose every reply he has seen and that waits on no one, at his press (threads_organize): closeFile asks closeStay first, and the three rules are checked on the result (organize/guards.ts)' },
   'src/core/topics/topic-post.ts': { n: 1, what: 'a topic post, not a thread' },

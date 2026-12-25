@@ -353,6 +353,13 @@ export function threadStatus(t: Status5Thread, now: number, children: readonly T
   return withAll(t, nodeStands(t, work), keptReading(t, OWN_ITEMS).map((x) => messageStatus(x, now)), now, children);
 }
 
+/**
+ * A message on `t` is still his: a decision that stands, words he has not acted on, or one snoozed until later.
+ * Every door that closes a card without an act of his asks this first, so none counts unread by a rule of its
+ * own (2026-12-25: they read the old answer field alone, and a card closed over numbered replies he never saw). Pure.
+ */
+export const holdsForHim = (t: Status5Thread, now: number): boolean => !isPointer(t) && keptReading(t, OWN_ITEMS).some((x) => messageStatus(x, now) !== 'acknowledged');
+
 // What his view lists is what needs him by this rule (thread-view.ts shownToHim): one answer for the list, the group and the word.
 setHisByActs((t, now) => {
   if (!statusReads()) return undefined;

@@ -20,10 +20,14 @@ const store = (node: Partial<EndedTask> | null = {}, other: Partial<EndedTask> |
   return m
 }
 
-/** A card the node opened from a status line, no message of his, its summary a week old. */
+/** The node's words as stored, acted on by him or not. */
+const said = (name: string, text: string, days: number, over: Record<string, unknown> = { acted: { at: ago(6.5 * DAY), how: 'ack' } }) => ({
+  name, text, at: ago(days * DAY), filedAt: ago(days * DAY), kind: 'update', from: name === 'A1' ? 'opener' : 'summary', ...over,
+})
+/** A card the node opened from a status line, no message of his, its summary a week old; he acknowledged both. */
 const card = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-bread01', title: 'Proof the dough', titled: true, state: 'working', messages: [],
-  opener: { text: 'Proofing the dough overnight.', at: ago(8 * DAY), from: 'node', by: `task:${NODE}` },
+  opener: { text: 'Proofing the dough overnight.', at: ago(8 * DAY), from: 'node', by: `task:${NODE}`, req: 1, round: 'A', replies: [said('A1', 'Proofing the dough overnight.', 8), said('A2', 'Proofing now.', 7)] } as never,
   reply: 'Proofing now.', replyAt: ago(7 * DAY), createdAt: ago(8 * DAY), updatedAt: ago(7 * DAY), by: `task:${NODE}`, ...over,
 }) as OrgThread
 
@@ -87,6 +91,14 @@ describe('a card on a node whose own task is complete', () => {
     // Read before the answer was given is not read.
     const stale = { ...unread, readAt: ago(7 * DAY) }
     expect(endedWhy(card({ messages: [stale] as never }), NODE, store(), NOW)).toBeNull()
+  })
+
+  it('keeps a card with a numbered reply still his; one that only tells how the work goes, or one he acted on, holds nothing', () => {
+    const words = (over: Record<string, unknown>) => card({ opener: { ...card().opener, replies: [said('A1', 'Proofing the dough overnight.', 8), said('A2', 'Proofing now.', 7, over)] } as never })
+    expect(endedWhy(words({}), NODE, store(), NOW), 'unread').toBeNull()
+    expect(endedWhy(words({ snoozed: { until: ago(-DAY), at: ago(DAY), by: 'human' } }), NODE, store(), NOW), 'snoozed until tomorrow').toBeNull()
+    expect(endedWhy(words({ told: true, acted: { at: ago(7 * DAY), how: 'told' } }), NODE, store(), NOW), 'told').toBe('node_done')
+    expect(endedWhy(words({ acted: { at: ago(6 * DAY), how: 'ack' } }), NODE, store(), NOW), 'read').toBe('node_done')
   })
 
   it('also needs every other task it names to be complete for ENDED_MS and showing him nothing', () => {
