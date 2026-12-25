@@ -216,6 +216,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/topics/topic-delivery.ts': { kind: 'event', why: "a member's topic wake: always a new row under the member's key, which holds the next wake back while it waits" },
   'src/core/usage-watch/runtime.ts': { kind: 'resend', why: 'qm-usage-<note row id>: one batched note (or one watch verdict) to one task, once; a retry of that row is the same note' },
   'src/core/router/service.ts': { kind: 'resend', why: 'qm-route-<hash of area, item and task>: one external item to one task, once' },
+  'src/core/org/thread-recheck.ts': { kind: 'resend', why: "the id of an ended snooze's note (thread-snooze-wake.ts snoozeWakeId: its threads and the times they waited for) with onceById: one end is one wake, and a retry is the same note" },
   'src/core/org/direction-notice.ts': { kind: 'resend', why: 'qm-dir-<hash of the delivered message id and the leader>: one notice per message, once; a drain replaying that delivery is the same notice' },
   'src/web/routes/messages-v1.ts': { kind: 'forward', why: "task_send's own messageId, for its retry" },
   'src/core/subagents/registry.ts': { kind: 'resend', why: 'one id per turn of a run; told again only after a restart' },
