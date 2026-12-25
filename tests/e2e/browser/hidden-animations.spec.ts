@@ -356,7 +356,8 @@ const CHAT = `.session-panel[data-session-id="${WORKING_COLUMNS[0]}"] .session-h
 interface Frames { frames: number; stopped: string[]; late: string[]; beats: number }
 /**
  * From now on every frame is read as it is about to be drawn, after its callbacks and its layout, and
- * after what the page does in its own observers of size (the deepest box of all is told of last): of the dots in view in the chat, those held
+ * after what the page does in its own observers of size (boxes deeper than any of the page's are told
+ * of last, the second of them after all that the page is told with the first): of the dots in view in the chat, those held
  * (`stopped`), those whose clock did not move since the frame before (`late`), and how many different
  * beats they had at most (`beats`: they all began together, so one).
  */
@@ -369,8 +370,8 @@ const watchFrames = (page: Page) => page.evaluate(({ HELD, OUT, sel }) => {
   const probe = document.createElement('div')
   probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none'
   document.body.append(probe)
-  let deepest = probe
-  for (let i = 0; i < 80; i++) { const inner = document.createElement('div'); inner.style.cssText = 'width:1px;height:1px'; deepest.append(inner); deepest = inner }
+  const under = (box: HTMLElement) => { for (let i = 0; i < 80; i++) { const inner = document.createElement('div'); inner.style.cssText = 'width:1px;height:1px'; box.append(inner); box = inner } return box }
+  const deep = under(probe), deepest = under(deep)
   const last = new ResizeObserver(() => {
     last.disconnect()
     f.frames++
@@ -387,7 +388,8 @@ const watchFrames = (page: Page) => page.evaluate(({ HELD, OUT, sel }) => {
     f.beats = Math.max(f.beats, beats.size)
     was = clocks; then = now
   })
-  new ResizeObserver(() => last.observe(deepest)).observe(probe)
+  const next = new ResizeObserver(() => { next.disconnect(); last.observe(deepest) })
+  new ResizeObserver(() => next.observe(deep)).observe(probe)
   const turn = () => { probe.style.width = probe.style.width === '1px' ? '2px' : '1px'; requestAnimationFrame(turn) }
   requestAnimationFrame(turn)
 }, { HELD, OUT, sel: CHAT })
@@ -568,13 +570,13 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
       new ResizeObserver(() => { chat.scrollTop += chat.querySelectorAll('[data-pw-dot]')[block.offsetHeight > 0 ? 6 : 24]!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100 }).observe(block)
     }, CHAT)
     await settled('the block open')
-    for (const height of ['0px', '2500px']) {
+    for (const height of ['0px', '2500px', '0px', '2500px', '0px', '2500px']) {
       await page.evaluate((height) => { document.getElementById('pw-block')!.style.height = height }, height)
       await settled(`the block ${height} high`)
     }
   } },
   { how: 'a jump made inside a frame\'s callback after his key', bring: async (page, settled) => {
-    for (const n of [24, 6]) {
+    for (const n of [24, 6, 24, 6, 24, 6]) {
       await page.keyboard.press('Shift')
       await page.evaluate(({ sel, n }) => new Promise<void>((done) => requestAnimationFrame(() => {
         const chat = document.querySelector<HTMLElement>(sel)!
