@@ -309,12 +309,14 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     setSettled((n) => n + 1);
     setState(own.current);
   }, []);
-  // What the chat's own open brought, for the rows the last commit drew.
-  const take = useLeanCallback(() => {
+  // What the chat's own open brought, for the rows the last commit drew: those the reader itself would read
+  // (the window's and its margin), or `all` of them.
+  const take = useLeanCallback((all: boolean) => {
     const list = entry ? writtenAnswersOf(entry.sid).list : [];
     if (!entry || list.length === 0) return;
     const marks = marksOf(rows, turnEnds ? String(turnEnds) : '');
     const last = lastIdOf(rows);
+    const mine = all ? marks : new Set(rows.slice(readFrom(rows, fromId ?? null)).map((m) => m.msgId));
     // An answer speaks for a row only when it was asked after what is held of it: neither the marks nor
     // the row show the lines beside it (a turn's closing lines), which a later read may have brought.
     const said = new Map(read.current.entry === entry ? read.current.said : entry.seed?.said);
@@ -326,7 +328,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const floor = whole.asked > 0 ? whole.rows.find((m) => m.msgId && marks.has(m.msgId))?.msgId : undefined;
     for (const answer of [...list].reverse()) {
       const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows), answer.asked < endAt.current ? last : undefined)
-        .filter((id) => answer.asked > (said.get(id) ?? -1)));
+        .filter((id) => mine.has(id) && answer.asked > (said.get(id) ?? -1)));
       if (fresh.size === 0) continue;
       const part = rowsRead(answer.rows.filter((m) => m.msgId && fresh.has(m.msgId)));
       for (const [id, text] of part.written) got.written.set(id, text);
@@ -348,14 +350,16 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     if (writtenAnswersOf(sessionId).list.length === 0) return;
     const mine = {};
     w.taking = mine;
-    const go = () => {
+    // The rows the window draws, then those above it: their text shows nothing yet, and would hold up the draw that does.
+    const go = (all: boolean) => {
       // Another session's work now, or newer rows count.
       if (work.current !== w || w.taking !== mine) return;
+      take(all);
+      if (!all) { afterPaintOrSoon(() => go(true)); return; }
       w.taking = undefined;
-      take();
       ask(sessionId);
     };
-    afterPaintOrSoon(() => afterPaintOrSoon(() => { if (rowsToCome(sessionId, drawn.current.rows)) setTimeout(go, WHOLE_SOON_MS); else go(); }));
+    afterPaintOrSoon(() => afterPaintOrSoon(() => { if (rowsToCome(sessionId, drawn.current.rows)) setTimeout(() => go(false), WHOLE_SOON_MS); else go(false); }));
   }, []);
   // A wait that began before these rows ends as they are committed: over between the commit and the effect below,
   // it took their text in the frame that first drew them (seen in recorded opens, 2026-12-24).

@@ -324,6 +324,24 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(tailRead).not.toHaveBeenCalled()
   })
 
+  it('the rows the window draws take their text first, and those above them after its frame: no more rows in a draw than a read of the reader held', async () => {
+    const rows = chat(0, 400)
+    const from = windowFromId(rows, rows.length - 40)
+    await draw('s-garden', rows, from)
+    await act(async () => { writtenReadSent('s-garden')(brought(rows), 'current') })
+    // A frame at a time: what one asks for is drawn before the next.
+    const frame = () => act(async () => { await vi.advanceTimersByTimeAsync(17) })
+    await frame(); await frame()
+    expect(out!.byId.has('msg_399')).toBe(true)
+    expect(out!.read.size, 'the window and its margin').toBeLessThanOrEqual((40 + WRITTEN_MARGIN_ROWS) / 2 + 1)
+    expect(unread.current, 'every row it draws is read').toBe(false)
+    await frame(); await frame()
+    expect(out!.byId.size).toBe(400)
+    await advance(3000)
+    expect(tailRead).not.toHaveBeenCalled()
+    expect(pageRead).not.toHaveBeenCalled()
+  })
+
   it('a host that is still sending answers the whole read with "still loading" a few times: nothing more is asked meanwhile, nor after', async () => {
     const rows = chat(0, 20)
     let whole = writtenReadSent('s-garden')
