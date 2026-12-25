@@ -23,6 +23,9 @@ const TITLE_MAX = 120;
 const OPTIONS_MAX = 8;
 const LABEL_MAX = 200;
 
+/** What a Board choice asks, as its thread says it. */
+export const choiceAsks = (title: string | undefined): string => clip(title?.trim() || 'Answer the choice on its Board.', TITLE_MAX);
+
 /** The one thread id of a Board choice's thread. */
 export function choiceThreadId(board: string, choiceId: string): string {
   return heldThreadId('choice', `${board}/${choiceId}`);
@@ -83,13 +86,13 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
 /** How the choice ended, as its thread says it (held-thread-model.ts HeldOutcome). */
 export type ChoiceOutcome = HeldOutcome;
 
-/** The Board's answer record, in the words its thread says it with. Pure. */
-export function choiceOutcome(answer: { option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }): ChoiceOutcome {
+/** The Board's answer record, in the words its thread says it with. `asks`: what the Board asks there now (choiceAsks). Pure. */
+export function choiceOutcome(answer: { option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: string): ChoiceOutcome {
   const said = [answer.option ? (answer.label || answer.option) : '', answer.text?.trim() ? `“${clip(answer.text, 300)}”` : ''].filter(Boolean).join(' ');
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
   if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}` };
-  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}) };
+  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...(asks ? { asks } : {}) };
 }
 
 /** The user's own words as the whole answer of a choice (no option picked), or undefined: his message on its thread (held-his-words.ts). Pure. */

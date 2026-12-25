@@ -13,7 +13,7 @@ import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
-import { itemPicked, itemPickMoved, pickIn } from './thread-picked.js';
+import { itemPicked, itemPickMoved } from './thread-picked.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -50,8 +50,8 @@ export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fr
 
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
-  /** He answered it himself: nothing new for him, so the thread closes as known. `pick`: the choice he pressed; none when he wrote back. */
-  | { kind: 'his'; words: string; pick?: Picked }
+  /** He answered it himself: nothing new for him, so the thread closes as known. `pick`: the choice he pressed; none when he wrote back. `asks`: what its own page asks now, where that can be reworded (a Board). */
+  | { kind: 'his'; words: string; pick?: Picked; asks?: string }
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
   | { kind: 'for_him'; words: string }
   /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped. */
@@ -77,13 +77,13 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   const cur = file.threads.find((t) => t.id === threadId);
   const swap = (thread: OrgThread) => ({ file: { ...file, threads: file.threads.map((t) => (t.id === threadId ? thread : t)) }, thread });
   // Answered again on its own page: the question keeps the choice of his that stands now (none once another task answered over it), and nothing else of an ended item moves.
-  if (cur && markOf(cur, kind)?.done && itemPickMoved(cur, kind, outcome)) return swap(itemPicked(cur, kind, pickIn(outcome), at));
+  if (cur && markOf(cur, kind)?.done && itemPickMoved(cur, kind, outcome)) return swap(itemPicked(cur, kind, outcome, at));
   if (!cur || !liveHeld(cur, kind)) return null;
   const mark = markOf(cur, kind)!;
   if (!holdsHeld(cur, kind)) {
     if (outcome.kind === 'off') return null;
     const ended = { ...cur, [kind]: { ...mark, done: true } } as OrgThread;
-    return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome.pick, at) : ended);
+    return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at) : ended);
   }
   let next: OrgThread;
   // He watches it: an item nobody needs any more leaves it open as answered, on his Watching list, for
@@ -108,6 +108,6 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     delete next.reply_host;
   }
   // Found on the thread as it asked: ended, it asks nothing.
-  if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome.pick, at); next = { ...next, ...(opener ? { opener } : {}), messages }; }
+  if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome, at); next = { ...next, ...(opener ? { opener } : {}), messages }; }
   return swap(next);
 }

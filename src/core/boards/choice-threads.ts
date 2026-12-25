@@ -27,7 +27,7 @@ import { IMAGES_DIR } from '../../constants.js';
 import { settleHeldInWords, type HisHeldWords } from '../org/held-his-words.js';
 import type { BoardChoice, BoardFile } from './board-store.js';
 import { itemPickMoved } from '../org/thread-picked.js';
-import { choiceHisWords, choiceOutcome, choiceThreadId, choiceWordsKey, holdsChoice, openChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
+import { choiceAsks, choiceHisWords, choiceOutcome, choiceThreadId, choiceWordsKey, holdsChoice, openChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
 import { heldAside, liveHeld } from '../org/held-thread-model.js';
 import { briefOffOn, briefOffFlag } from '../org/brief-off.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, oneAtATime, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
@@ -118,7 +118,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     if (answer || !keeps) {
       if (!holder) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
-      const outcome: ChoiceOutcome = answer ? choiceOutcome(answer) : { kind: 'off' };
+      const outcome: ChoiceOutcome = answer ? choiceOutcome(answer, choiceAsks(spec.title)) : { kind: 'off' };
       // Answered before, and another option picked on the Board since: its question keeps the one that stands.
       if (!liveHeld(holder.thread, 'choice') && !itemPickMoved(holder.thread, 'choice', outcome)) continue;
       // On another task's card now, the Board's own session answers him, not that card's: it only ends there.
@@ -133,7 +133,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     const about = ref ? resolveChoiceRef(ref, allIds) : undefined;
     const input = {
       choice: {
-        board: owner, id, title: spec.title?.trim() || 'Answer the choice on its Board.', options: spec.options,
+        board: owner, id, title: choiceAsks(spec.title), options: spec.options,
         ...(about ? { task: about } : {}), ...(spec.recommended ? { recommended: spec.recommended } : {}),
       },
       by: `task:${owner}` as const, at,

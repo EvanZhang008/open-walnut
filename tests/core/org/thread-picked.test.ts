@@ -145,6 +145,48 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     }
   })
 
+  it('a Board choice that asks something else under its id since: what he picks there is no pick on the question he answered', async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database, brief_off: true } })
+    const sync = () => syncBoardChoiceThreads(NODE, [{ id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', threads_on: true }] as never)
+    const board = (title: string, options: string) => setBoardHtml(NODE, `<html><body><walnut-choice id="beans" title="${title}" options="${options}"></walnut-choice></body></html>`, { by: by() })
+    await board(ASK, 'now:Sow now,wait:Wait')
+    await sync()
+    await setBoardChoice(NODE, 'beans', { option: 'wait' })
+    await sync()
+    const id = choiceThreadId(NODE, 'beans'), was = await acted(id)
+    expect(was.map((a) => a?.pick)).toEqual([{ id: 'wait', label: 'Wait' }])
+    for (const [options, option] of [['net:Net,fleece:Fleece', 'net'], ['now:Net,wait:Fleece', 'now']] as const) {
+      await board('Net or fleece over the beds?', options)
+      await setBoardChoice(NODE, 'beans', { option })
+      await sync()
+      expect(await acted(id), options).toEqual(was)
+    }
+  })
+
+  it('a Board choice whose options were reworded, or added to, under the same question keeps the one he picks there now', async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database, brief_off: true } })
+    const sync = () => syncBoardChoiceThreads(NODE, [{ id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', threads_on: true }] as never)
+    const board = (options: string) => setBoardHtml(NODE, `<html><body>${['beans', 'peas'].map((c) => `<walnut-choice id="${c}" title="${ASK}" options="${options}"></walnut-choice>`).join('')}</body></html>`, { by: by() })
+    const picks = async (choice: string) => (await acted(choiceThreadId(NODE, choice))).map((a) => [a?.how, a?.pick])
+    await board('now:Sow now,wait:Wait')
+    await sync()
+    await setBoardChoice(NODE, 'beans', { option: 'now' })
+    await sync()
+    expect(await picks('beans')).toEqual([['choice', { id: 'now', label: 'Sow now' }]])
+    await board('now:Sow this week,wait:Wait a month,never:Leave the bed empty')
+    await sync()
+    expect(await picks('beans'), 'new words alone change no pick').toEqual([['choice', { id: 'now', label: 'Sow now' }]])
+    for (const [option, label] of [['wait', 'Wait a month'], ['never', 'Leave the bed empty']] as const) {
+      await setBoardChoice(NODE, 'beans', { option })
+      await sync()
+      expect(await picks('beans')).toEqual([['choice', { id: option, label }]])
+    }
+    // The other still waited on him when its options were reworded.
+    await setBoardChoice(NODE, 'peas', { option: 'wait' })
+    await sync()
+    expect(await picks('peas')).toEqual([['choice', { id: 'wait', label: 'Wait a month' }]])
+  })
+
   it('a split, a merge and a move carry it', async () => {
     const id = await asked()
     await pick(id, 'Wait')
