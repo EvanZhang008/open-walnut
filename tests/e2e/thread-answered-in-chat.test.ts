@@ -2,8 +2,9 @@
  * He answers a decision card in the chat, not by its button, and the session's reply carries a state
  * line for that thread (2026-12-22, real use: the line was swallowed since the thread waited on him,
  * so the card kept asking and stayed under "Waiting on him"). The line moves it: the thread leaves
- * needs, its options are gone, the task's thread list no longer has it waiting on him, and his chat
- * answer is on it once the session files it with thread_file. For a working and a waiting line,
+ * needs, its options are gone, the task's thread list no longer has it waiting on him (its question, the
+ * thread's first post, is answered, so there is nothing of it left to read), and his chat
+ * answer is on it once the session files it with thread_file. For a wip and a snoozed line,
  * written by the thread's own session and by another task's.
  *
  * What's real: server, routes, stores, the ops, the send path, the turn end. Mocked: constants, the
@@ -11,6 +12,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-answered-in-chat', { IS_EPHEMERAL: true }))
@@ -42,7 +44,7 @@ const waitingOnHim = async (): Promise<string> => {
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Hang the garden gate', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, LIVE_THREADS_FLAGS)
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Hanging the gate.'
   otherId = (await addTask({ title: 'Pond care', project: 'Pond' })).task.id
@@ -56,39 +58,44 @@ afterAll(async () => {
 })
 
 describe('a decision he answers in the chat', () => {
-  for (const [writer, state] of [['its own', 'working'], ['its own', 'waiting'], ['another task\'s', 'working'], ['another task\'s', 'waiting']] as const) {
+  // A decision of its own each: one asked again before the one he ended has its answer is refused (threads_answer_before_ask).
+  for (const { writer, state, title, ask, picks, answer } of [
+    { writer: 'its own', state: 'wip', title: 'Garden gate', ask: 'Should the garden gate swing inward or outward?', picks: ['Inward', 'Outward'], answer: 'Inward please, for the garden gate.' },
+    { writer: 'its own', state: 'snoozed', title: 'Pond pump', ask: 'Which pump goes in the pond, solar or mains?', picks: ['Solar', 'Mains'], answer: 'Solar please, for the pond pump.' },
+    { writer: 'another task\'s', state: 'wip', title: 'Shed roof', ask: 'Felt or shingles on the shed roof?', picks: ['Felt', 'Shingles'], answer: 'Felt please, for the shed roof.' },
+    { writer: 'another task\'s', state: 'snoozed', title: 'Bean seeds', ask: 'Are the beans sown in April or in May?', picks: ['April', 'May'], answer: 'April please, for the bean seeds.' },
+  ]) {
     it(`a ${state} line by ${writer} session ends the asking: no needs, no options, not listed as waiting on him, his answer on it`, async () => {
-      const name = `Gate ${writer === 'its own' ? 'one' : 'two'} ${state}`
+      const latest = `${picks[0]} it is, started today`
       // The turn that asks him ends before he answers: a card the line's own turn opened keeps what the op said (reply-card-op.ts).
-      await say(`Look at ${name}.`)
+      await say(`Look at the ${title.toLowerCase()}.`)
       const asking = await cliTakesAndAnswers()
       const made = await op('thread_create', {
-        title: `${name}: which way should it swing?`, from: 'task', text: 'Should the garden gate swing inward or outward? I recommend inward: the path stays clear.',
-        reply: 'Should the garden gate swing inward or outward? I recommend inward, as the path outside stays clear. Once you pick, I hang it that way today.',
-        options: [{ label: 'Inward', recommended: true }, { label: 'Outward' }], user_kind: 'user_own', user_kind_why: 'He asked to pick the way his own gate swings.',
+        title, from: 'task', text: `${ask} I recommend ${picks[0]}: it costs less.`,
+        reply: `${ask} I recommend ${picks[0]}, as it costs less. Once you pick, I start on it today.`,
+        options: [{ label: picks[0], recommended: true }, { label: picks[1] }], user_kind: 'user_own', user_kind_why: 'He asked to pick this himself for his own garden.',
       })
       expect(made.ok, JSON.stringify(made)).toBe(true)
       const id = (made as { result: { thread: { id: string } } }).result.thread.id
-      expect(await thread(id)).toMatchObject({ state: 'needs', options: [{ label: 'Inward' }, { label: 'Outward' }] })
+      expect(await thread(id)).toMatchObject({ state: 'needs', options: picks.map((label) => ({ label })) })
       await questionAfter(await turnEnds(asking, 'The card holds the choice.'))
       expect((await thread(id)).state).toBe('needs')
       expect(await waitingOnHim()).toContain(id)
 
       // He answers in the chat, with no tap on the card.
-      const answer = `Inward please, for ${name}.`
       await say(answer)
       const rows = await cliTakesAndAnswers()
-      const line = `<walnut-card open="${id}"/>\nHanging it to swing inward.\n<walnut-card thread="${id}" state="${state}" latest="Being hung to swing inward"/>`
+      const line = `<walnut-card open="${id}"/>\nStarting on it.\n<walnut-card thread="${id}" state="${state}" latest="${latest}"/>`
       if (writer === 'its own') await questionAfter(await turnEnds(rows, line))
       else {
-        await questionAfter(await turnEnds(rows, 'The pond task hangs it.'))
+        await questionAfter(await turnEnds(rows, 'The pond task does it.'))
         const out = await applyReplyCards({ task: await getTask(otherId) as Task, sessionId: OTHER_SID, reply: line })
         expect(out.refused).toEqual([])
       }
 
       // The line is written. Which state it rests in is not this path's: his own chat message, joining the
       // card at the turn's end, wakes one just set waiting (thread-question.ts mergedState).
-      await vi.waitFor(async () => expect((await thread(id)).latest).toBe('Being hung to swing inward'), { timeout: 20_000, interval: 100 })
+      await vi.waitFor(async () => expect((await thread(id)).latest).toBe(latest), { timeout: 20_000, interval: 100 })
       const t = await thread(id)
       expect(t.state).not.toBe('needs')
       expect(t.options, 'its buttons are gone').toBeUndefined()

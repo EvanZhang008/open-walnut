@@ -12,13 +12,16 @@
  *   called in readSwitches with that switch's own experiment id, so a NEW switch read there fails
  *   here until it is read with the others;
  * - the reported case: with the switch on in the config and nothing but a prompt build having run,
- *   the Threads rules carry the wording of the switch, and the switch sync changes nothing.
+ *   the switch is read and the switch sync changes nothing. The rules for card lines, the ones a task
+ *   gets, name both kinds of done in one wording since 2026-12-24 (thread-rules.ts LINE_FACTS), so
+ *   turning this switch changes no word of them either.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { createMockConstants } from '../../helpers/mock-constants.js';
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-prompt-switches-guard'));
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask } from '../../../src/core/task-manager.js';
@@ -27,7 +30,7 @@ import { parseInstructions } from '../../../src/core/sessions/instruction-diff.j
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
 import { noteSettleSwitch } from '../../../src/core/org/thread-settle-run.js';
 import { setSettle, settleNow } from '../../../src/core/org/thread-settle.js';
-import { DONE_KINDS_CLAUSE } from '../../../src/core/org/thread-done-kind.js';
+import { LINE_FACTS } from '../../../src/core/org/thread-rules.js';
 import type { Config } from '../../../src/core/types.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
@@ -102,7 +105,7 @@ describe('every switch the prompt builder reads is read before a prompt is built
   });
 });
 
-describe('the wording of answered and done follows the config from the first prompt built', () => {
+describe('the Threads rules are the same from the first prompt built, whatever the close switch says', () => {
   beforeEach(async () => {
     await fs.rm(WALNUT_HOME, { recursive: true, force: true });
     await fs.mkdir(WALNUT_HOME, { recursive: true });
@@ -112,12 +115,12 @@ describe('the wording of answered and done follows the config from the first pro
 
   const threadsRules = async (taskId: string) => parseInstructions((await buildSessionContext(taskId)).systemPrompt).blocks.get('task-threads')!;
 
-  it('carries the two kinds with the switch on, before any switch sync ran, and the sync changes nothing', async () => {
-    await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_close_settled: true } } as Partial<Config>);
+  it('with the switch on, before any switch sync ran, the switch is read and the sync changes nothing', async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: true } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
     const cold = await threadsRules(task.id);
     expect(settleNow()).toBe(true);
-    expect(cold.words.join(' ')).toContain(DONE_KINDS_CLAUSE.answered);
+    expect(cold.words.join(' ')).toContain(LINE_FACTS.trim());
     // The status sync reads the switch later: the same words, the same version, nothing to tell a session.
     noteSettleSwitch(true);
     const warm = await threadsRules(task.id);
@@ -125,13 +128,17 @@ describe('the wording of answered and done follows the config from the first pro
     expect(warm.words).toEqual(cold.words);
   });
 
-  it('keeps the plain wording with the switch off, whatever was read before', async () => {
-    await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_close_settled: false } } as Partial<Config>);
+  it('with the switch off, it is read again whatever was read before, and the rules are the same words', async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: true } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
+    const on = await threadsRules(task.id);
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: false } } as Partial<Config>);
     // A value left from before (another process's sync, an earlier config).
     setSettle(true);
-    const rules = await threadsRules(task.id);
+    const off = await threadsRules(task.id);
     expect(settleNow()).toBe(false);
-    expect(rules.words.join(' ')).not.toContain(DONE_KINDS_CLAUSE.answered);
+    // A card line says both kinds of done itself (state= with needs=), so turning the switch tells no session anything.
+    expect(off.version).toBe(on.version);
+    expect(off.words).toEqual(on.words);
   });
 });
