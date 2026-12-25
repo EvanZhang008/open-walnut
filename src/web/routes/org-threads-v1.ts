@@ -983,6 +983,13 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
+/** The node's own session asked with this write: the reply of the same turn he has not read beside it (core/org/ask-beside-reply.ts). */
+async function askedBeside(req: Request, task: Task, by: ThreadWriter, patch: ThreadPatch, after: OrgThread): Promise<string | undefined> {
+  if (patch.state !== 'needs' && !patch.ask && !(Array.isArray(patch.options) && patch.options.length)) return undefined
+  const turn = await callerTurn(req, task, by)
+  return turn && (await import('../../core/org/ask-beside-reply.js')).besideAskNote(after, turn.after, Date.now())
+}
+
 /** The `card_note` of a write's answer: what it has to say, or none. Pure. */
 const cardNote = (...said: Array<string | undefined>): { card_note?: string } => {
   const words = said.filter(Boolean).join(' ')
@@ -1191,7 +1198,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), merged ? undefined : waitNote(thread, patch, by)), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(async (req, res) => {
