@@ -83,11 +83,10 @@ const plainMark = (mark: string): string => mark.split('|').map((one) => one.spl
 
 /**
  * The rows of a chat (`marks`) an answer of its own open holds as they stand (`answer`: that answer's
- * marks): read by it, with no read of their own. A row whose words or hidden lines differ is not.
- * `last` is left out: the chat's last row, when a turn ended since the answer was asked. Pure.
+ * marks): read by it, with no read of their own. A row whose words or hidden lines differ is not. Pure.
  */
-export function heldByAnswer(marks: ReadonlyMap<string, string>, answer: ReadonlyMap<string, string>, last?: string): string[] {
-  return [...marks].filter(([id, mark]) => id !== last && answer.get(id) === plainMark(mark)).map(([id]) => id);
+export function heldByAnswer(marks: ReadonlyMap<string, string>, answer: ReadonlyMap<string, string>): string[] {
+  return [...marks].filter(([id, mark]) => answer.get(id) === plainMark(mark)).map(([id]) => id);
 }
 
 /** A row cut in two keeps its own id on its first part only (tagged-reply-split.ts `~n`, `~an`): the row the chat holds. */

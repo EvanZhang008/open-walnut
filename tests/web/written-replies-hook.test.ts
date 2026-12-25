@@ -409,6 +409,25 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
   const DURATION = { who: 'engine', kind: 'system:turn_duration', text: '136 s', after: true }
   const closed = (rows: Row[]) => served(rows).map((m, i) => (i === rows.length - 1 ? { ...m, asides: [DURATION] } : m)) as unknown as Answered
 
+  it('an answer asked before a turn ended still says what its last row was written as: only the lines after it are read again', async () => {
+    const rows = chat(0, 5)
+    await draw('s-garden', rows.slice(0, -2), null, false)
+    // The first screen asked again as the turn ends has the new reply; the whole read asked next goes out before the late lines are looked for.
+    const screen = writtenReadSent('s-garden')
+    await draw('s-garden', rows, null, true)
+    const whole = writtenReadSent('s-garden')
+    await act(async () => { screen(brought(rows), 'screen') })
+    await advance(250)
+    expect(out!.byId.get('msg_4'), 'its text, with the whole read still out').toBe('Bed 4 is weeded.')
+    expect(unread.current, 'the lines after it are still to be read').toBe(true)
+    tailRead.mockImplementation(async (_sid: string, o: { tail: number }) => ({ messages: closed(rows).slice(-o.tail) }))
+    await advance(3000)
+    await act(async () => { whole(brought(rows), 'current') })
+    await advance(1000)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+    expect(unread.current).toBe(false)
+  })
+
   it('a chat says whether it reads them, before its own reads go out: one that draws cards does, one drawn plain does not, one whose task is not known yet leaves it open', async () => {
     on.hidden = false; on.cards = undefined
     await draw('s-unknown', chat(0, 2))

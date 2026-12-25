@@ -206,7 +206,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // Moves when a turn ends, and once more a moment later: the last row's mark carries it.
   const [turnEnds, setTurnEnds] = useState(0);
   const wasQuiet = useRef(quiet);
-  /** When the last row was last said to be read again (askOrder): an answer asked before that lacks the lines after it. */
+  /** When the last row was last said to be read again (askOrder): an answer asked before that has the row, not the lines after it. */
   const endAt = useRef(0);
   useEffect(() => {
     const ended = quiet && !wasQuiet.current;
@@ -322,20 +322,24 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const said = new Map(read.current.entry === entry ? read.current.said : entry.seed?.said);
     const now = new Map<string, number>();
     const got = { written: new Map<string, string>(), asides: new Map<string, readonly HistoryAside[] | null>() };
+    // The rows as they stand once these answers are taken: the last one without the turn's stamp when its answer was
+    // asked before the turn ended. What it was written as shows at once; the lines after it are still to be read.
+    const asTaken = new Map(marks);
     // The whole answer reaches at least as far as a tail read of the reader's own: the rows above it (a copy of
     // before, from the browser) are for an older page at once.
     const whole = list[list.length - 1]!;
     const floor = whole.asked > 0 ? whole.rows.find((m) => m.msgId && marks.has(m.msgId))?.msgId : undefined;
     for (const answer of [...list].reverse()) {
-      const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows), answer.asked < endAt.current ? last : undefined)
+      const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows))
         .filter((id) => mine.has(id) && answer.asked > (said.get(id) ?? -1)));
       if (fresh.size === 0) continue;
       const part = rowsRead(answer.rows.filter((m) => m.msgId && fresh.has(m.msgId)));
       for (const [id, text] of part.written) got.written.set(id, text);
       for (const [id, lines] of part.asides) got.asides.set(id, lines);
       for (const id of fresh) { said.set(id, answer.asked); now.set(id, answer.asked); }
+      if (last && fresh.has(last) && answer.asked < endAt.current) asTaken.set(last, marksOf(rows).get(last)!);
     }
-    if (now.size) settle(entry.sid, { marks }, [...now.keys()], got, (id) => now.get(id)!, floor);
+    if (now.size) settle(entry.sid, { marks: asTaken }, [...now.keys()], got, (id) => now.get(id)!, floor);
   }, []);
   // The rows an open brings are drawn first, and what their replies hold as written after that paint. Taken
   // as the answer came in, it drew the rows of before once more, with every card, ahead of the new ones
