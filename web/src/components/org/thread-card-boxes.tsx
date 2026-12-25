@@ -270,9 +270,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
       {/* Its other stored answers (request-more-answers.ts), on a message that heads no Request. */}
-      <MoreWords list={before} t={t} now={now} words={otherWords} />
+      {before.length > 0 && <MoreWords list={before} t={t} now={now} words={otherWords} />}
       {b.text || live ? <RowWords t={t} text={own.text ?? ''} source={sourceOfBox(own, t)} live={live} decided={own.decided} his={b.kind === 'opener' && hisOpener(t.opener)} whole={keepsTitle({ ...own, ack }, t.title)} /> : null}
-      <MoreWords list={after} t={t} now={now} words={otherWords} />
+      {after.length > 0 && <MoreWords list={after} t={t} now={now} words={otherWords} />}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
