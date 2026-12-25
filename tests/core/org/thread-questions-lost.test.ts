@@ -214,12 +214,15 @@ it('two questions with the same labels: the choices of one are never given to th
   expect(repliesOf((await stored())[0]!)[1]!.choices).toMatchObject([{ label: 'Yes', detail: 'Paint it green.' }, { label: 'No' }])
 })
 
-it('a Board choice that asks something else under its id since: what he picked there is no pick on the older question', async () => {
+it('a Board choice that asks something else under its id since: what he picked there is no pick on the older question; one whose options were only reworded is', async () => {
   await setBoardHtml('bed-a', '<html><body><walnut-choice id="posts" title="Brass or steel?" options="a:Brass,b:Steel"></walnut-choice></body></html>', { by: 'task:bed-a' }); await setBoardChoice('bed-a', 'posts', { option: 'b' })
   const older = question({ options: undefined, askId: undefined, acted: undefined, choices: [{ label: 'Oak', id: 'a' }, { label: 'Ash', id: 'b' }] })
   await put('bed-a', [thread({ title: 'Oak or ash?', choice: { board: 'bed-a', id: 'posts', done: true, options: [{ value: 'a', label: 'Oak' }, { value: 'b', label: 'Ash' }] }, messages: [his({ replies: [older] })] })])
   const { first } = await both()
   expect([first.questions_lost!.picks_unsaid, await picksOn()]).toEqual([{ all: 1, found: { took: 0, item: 0 }, own_words: 1, no_record: 0 }, [undefined]])
+  await setBoardHtml('bed-a', `<html><body><walnut-choice id="posts" title="${String(older.ask)}" options="a:Oak posts,b:Ash posts"></walnut-choice></body></html>`, { by: 'task:bed-a' }); await setBoardChoice('bed-a', 'posts', { option: 'a' })
+  await both()
+  expect(repliesOf((await stored())[0]!).find((r) => r.kind === 'ask')!.acted!.pick).toEqual({ id: 'a', label: 'Oak posts' })
 })
 
 it('what changed between the dry run and the write is left as it is now: a question that came back by itself, one he answered anew', async () => {

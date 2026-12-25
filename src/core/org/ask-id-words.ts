@@ -179,6 +179,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-questions-lost.ts#asksIt': { how: 'own', why: 'whether the thread his answer is on asks that decision still' },
   'src/core/org/thread-questions-lost.ts#saidOn': { how: 'other', why: 'his own message that names that very decision of the thread' },
   'src/core/org/thread-questions-lost.ts#askedIn': { how: 'other', why: 'the decision his own answer names, found in an older version of the node by that very id' },
+  'src/core/org/thread-questions-back.ts#asking': { how: 'other', why: 'whether the question his answer names came back onto the thread by itself since it was looked for, by that very id' },
   'src/core/org/thread-questions-lost.ts#questionsLost': { how: 'other', why: 'which decisions his answers name have a message, or are asked still: the same id, counted' },
   'src/core/org/thread-requests-replies.ts#wasQuestion': { how: 'own', why: 'a reply that carries an id was a question; matched with nothing' },
   'web/src/components/org/ack-stay.ts#withAskTimeOf': { how: 'own', why: 'the same card before and after his answer: still the decision he answered' },
