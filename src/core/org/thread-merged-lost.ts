@@ -196,7 +196,7 @@ export async function mergedLost(o: LostInput): Promise<{ report: LostReport; lo
       const v = await found(m, record);
       if (isStr(v)) {
         if (opened === 'him') { out.merges.opened_by_him++; continue; }
-        const none = out.merges.no_source, day = m.at.slice(0, 10) || 'no time';
+        const none = out.merges.no_source, day = m.at.slice(0, 10) || 'undated';
         none.count++; none.why[v] = (none.why[v] ?? 0) + 1; none.by_day[day] = (none.by_day[day] ?? 0) + 1; if (opened === 'node') none.node_opened++;
         if (none.first.length < LISTED) none.first.push({ node, thread: String(m.into.id), merged: m.id, merged_at: m.at });
         continue;

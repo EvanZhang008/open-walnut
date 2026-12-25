@@ -241,6 +241,7 @@ const NOT_DECIDING: Record<string, string> = {
 /** Readers of the Acknowledged gate that rightly do not ask it, each with why. */
 const NOT_GATE: Record<string, string> = {
   'src/core/org/thread-known.ts > isKnown': 'the Acknowledged fact itself',
+  'src/core/org/thread-wait-time.ts > itsWait': 'whether a wait of the session gets a time, not what a card draws: words he has not read keep it his, asked of threadStatus by its reader (waitsUntimed)',
   'src/core/org/thread-requests.ts > openThreadStatus': 'a request status by where the thread stands: his Acknowledge read it (Done) unless the node placed it in Waiting or Working; no card is drawn from it',
   'src/core/org/thread-known.ts > inAcknowledged': 'the Acknowledged fact itself: not placed yet',
   'src/core/org/thread-known.ts > knownStep': 'the step his Acknowledge moves a card along: the writer',
