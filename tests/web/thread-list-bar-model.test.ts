@@ -60,7 +60,8 @@ describe('barStays: the lines there is no room for scroll away, and the keys of 
   it.each([
     // the row, its older cards' line, its By thread / By conversation line, the view, what scrolls away
     ['a phone, the count and the keys alone: all of it stays', 52, 0, 0, 676, 0, 0],
-    ['a phone, the older cards\' line in the List: still room for it', 114, 62, 0, 676, 0, 0],
+    ['a phone, the older cards\' line in the List: it goes, the count and the keys stay', 114, 62, 0, 676, 1, 62],
+    ['a tall phone: that line goes there too', 114, 62, 0, 860, 1, 62],
     ['a phone, Time with both switches: all of it stays', 98, 0, 46, 676, 0, 0],
     ['a phone, Time with the older cards\' line: that line goes, both switches stay', 160, 62, 46, 676, 1, 62],
     ['a shorter phone: the ways of Time go too, the keys of the views stay', 160, 62, 46, 532, 2, 108],
@@ -77,7 +78,7 @@ describe('barStays: the lines there is no room for scroll away, and the keys of 
   })
 
   it.each([
-    ['all of it stood: a line that comes within the band stays', 0, 115, 62, { level: 0, tucks: 0 }],
+    ['all of it stood: the older cards\' line comes, and scrolls away with the cards', 0, 115, 62, { level: 1, tucks: 62 }],
     ['all of it stood: past the band that line goes, the keys stand still', 0, 130, 78, { level: 1, tucks: 78 }],
     ['the line had gone: it is back only well under the share', 1, 114, 62, { level: 1, tucks: 62 }],
     ['the line had gone, and the row is short again: whole', 1, 44, 0, { level: 0, tucks: 0 }],

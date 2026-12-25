@@ -107,13 +107,16 @@ export function deadControls(el: Locator): Promise<string[]> {
     }
     // A key outside the viewport, or under a row pinned over the list it scrolls in, is hit by no pointer where it
     // stands and is no dead key: he scrolls to it. So it is judged where he would press it, brought to the middle of
-    // its scrollers, and every scroller is put back as it was before the next read. A key that takes no pointer
+    // its scrollers, or a little beside it, and every scroller is put back as it was before the next read. A key that takes no pointer
     // there either (covered, or with no pointer events) is dead.
     const takesPointerInView = (e: HTMLElement): boolean => {
       const was: Array<[Element, number, number]> = []
       for (let x: Element | null = e.parentElement; x; x = x.parentElement) was.push([x, x.scrollTop, x.scrollLeft])
       e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
-      const takes = takesPointer(e)
+      let takes = takesPointer(e)
+      // The middle of a phone's short list is under the pinned names once a name takes three lines (2026-12-25): he scrolls on a little.
+      const list = was.map(([x]) => x).find((x) => x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY))
+      for (const dy of [-40, -80, 160, 40]) { if (takes || !list) break; list.scrollTop += dy; takes = takesPointer(e) }
       for (const [x, top, left] of was) { if (x.scrollTop !== top) x.scrollTop = top; if (x.scrollLeft !== left) x.scrollLeft = left }
       return takes
     }

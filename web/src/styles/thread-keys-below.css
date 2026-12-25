@@ -356,12 +356,12 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line { order: 1; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line > :is(.org-thread-goes-to, .org-thread-field-target) { margin-block: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Narrower still, a side panel: the status and the name no longer fit side by side, so on every card the name goes under it, on its own line. */
+/* Narrower still, a side panel: beside the status the name has half the card's width. Its first line ends before the status, and the lines
+   under it have the whole width (a line of its own for the status kept 28 px more of the view: 2026-12-25). The room is as wide as the longest status. */
 @container thread-cards (max-width: 350px) {
   .org-thread.is-keys-below > .org-thread-head { grid-template-columns: minmax(0, 1fr); }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; justify-self: end; margin: 2px 4px 6px 0; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-title { grid-row: 2; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-row: 3; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; justify-self: end; align-self: start; margin: 2px 4px 0 0; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-title::before { content: ''; float: right; width: 124px; height: 1lh; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { padding-top: 42px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 0; }
 }

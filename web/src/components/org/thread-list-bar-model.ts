@@ -73,10 +73,13 @@ export interface BarStay { level: 0 | 1 | 2 | 3; tucks: number }
  * whole row is the list's first row. A key he had to scroll up to lost him his place: the view he left was read at the
  * list's top, never at the card he was typing in (2026-12-24, 390 px wide, the older cards' line in the
  * row: 6,300 px away after List and back to Time). `was`: the level now, when only the row changed
- * size (barKeptAtTop); `asKept`: decided afresh as if kept. Pure.
+ * size (barKeptAtTop); `asKept`: a narrow list, decided afresh as if kept. There the older cards' line never
+ * stays, however tall the view: with the thread's name and the Request's under it the words had 60 % of a 844 px
+ * window (2026-12-25). Pure.
  */
 export function barStays(rowPx: number, older: number, way: number, viewPx: number, was: BarStay['level'] | undefined, asKept: boolean, most = BAR_KEPT_SHARE): BarStay {
   for (const [level, tucks] of [[0, 0], [1, older], [2, older + way]] as const) {
+    if (asKept && older > 0 && level === 0) continue;
     const share = tucks === older + way ? Math.max(most, BAR_KEYS_SHARE) : most;
     if (barKeptAtTop(rowPx - tucks, viewPx, was === undefined ? asKept || undefined : was <= level, share)) return { level, tucks };
   }
