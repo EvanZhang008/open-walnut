@@ -284,6 +284,37 @@ describe('the fork\'s first message, queued before the CLI writes the copy', () 
     expect(joined(source, own)).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'i1', 'u9'], boundary: 5 })
   })
 
+  it('the lines the CLI adds as the fork starts are the fork\'s, though stamped before its first send was queued', () => {
+    // 2026-12-25, two real forks: starting on a turn that was cut, the CLI adds a line of its own
+    // and a reply it makes up, stamped a moment before the fork's first send is queued. By the
+    // clock alone they were the copy's, and "No response requested." stood above the divider.
+    const madeUp: ForkRow = { ...row('n2', 104.9, { said: 'No response requested.' }), model: '<synthetic>' }
+    const itsLine = row('u8', 104.9, { said: 'Continue from where you left off.', injected: true })
+    const first = row('queue-9', 105, { said: 'now try it my way' })
+    const turn = [row('u9', 106, { said: 'now try it my way' }), row('a9', 111)]
+    expect(joined(source, [first, ...source, itsLine, madeUp, ...turn])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'u8', 'n2', 'u9', 'a9'], boundary: 4 })
+    // The made-up reply with no line of the CLI's before it.
+    expect(joined(source, [first, ...source, madeUp, ...turn])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'n2', 'u9', 'a9'], boundary: 4 })
+    // A line of the copy its source does not show is still the copy's: only the CLI's start lines end it.
+    const copyLine = row('i1', 5, { role: 'user', said: 'stopped' })
+    expect(joined(source, [first, ...source, copyLine, itsLine, madeUp, ...turn])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'i1', 'u8', 'n2', 'u9', 'a9'], boundary: 5 })
+    // A line of the CLI's own with no made-up reply after it says nothing: the clock decides, as before.
+    expect(joined(source, [first, ...source, itsLine, ...turn])).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'u8', 'u9', 'a9'], boundary: 5 })
+  })
+
+  it('a reply the CLI made up in the source is a row of the copy like any other', () => {
+    const failed: ForkRow = { ...row('n1', 4.5, { said: 'the request failed' }), model: '<synthetic>' }
+    const shown = [...source, failed]
+    const own = [row('queue-9', 105, { said: 'now try it my way' }), ...shown, row('u9', 106, { said: 'now try it my way' })]
+    expect(joined(shown, own)).toEqual({ ids: ['u1', 'a1', 'u2', 'a2', 'n1', 'u9'], boundary: 5 })
+  })
+
+  it('nor is one the fork\'s start on an older page whose copy goes on past it', () => {
+    const inCopy: ForkRow = { ...row('n1', 2.5, { said: 'the request failed' }), model: '<synthetic>' }
+    const page = [row('queue-9', 105, { said: 'now try it my way' }), row('u1', 1), row('a1', 2), inCopy]
+    expect(joined(source, page, { page: true, next: 'u2', nextTime: at(3) })).toEqual({ ids: ['queue-9', 'u1', 'a1', 'n1'], boundary: undefined })
+  })
+
   it('with nothing queued, a line older than the newest row copied is still the copy', () => {
     // The copy opens with the compaction's line and ends with a row it kept that the source does not show.
     const shown = [row('u1', 1), row('a1', 2), row('c1', 5, { role: 'system' })]

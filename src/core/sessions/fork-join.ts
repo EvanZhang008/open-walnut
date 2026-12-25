@@ -37,7 +37,9 @@
  *        send is drained at or after it is queued);
  *      - a line the fork queued above its copy opens the fork's own part, or goes when the first
  *        messages there are those lines, delivered (each as it was sent, or several drained into
- *        one line).
+ *        one line);
+ *      - the lines the CLI adds by itself as the fork starts (startLine) are the fork's own,
+ *        though it stamps them a moment before the fork's first send is queued.
  * No message is there under two ids, and no row a source shows up to the fork's last copied row
  * is left out.
  *
@@ -91,6 +93,8 @@ export interface ForkRow {
   lineUuid?: string
   /** A user line nobody sent (the CLI's own). */
   injected?: boolean
+  /** Who wrote a reply: the model's name, `<synthetic>` for one the CLI made up itself. */
+  model?: string
 }
 
 export interface ForkJoinOptions<T> {
@@ -143,6 +147,15 @@ const queueLine = (m: ForkRow): boolean => m.role === 'user' && !!m.msgId?.start
  */
 const sendLine = (m: ForkRow): boolean => m.role === 'user' && !m.injected
 const timeOf = (m: ForkRow | undefined): number => (m?.timestamp ? Date.parse(m.timestamp) : NaN)
+/** A reply the CLI made up itself, no model's: its line names `<synthetic>` as the model. */
+const madeUp = (m: ForkRow | undefined): boolean => m?.role === 'assistant' && m.model === '<synthetic>'
+/**
+ * A line the CLI adds by itself when it starts on a conversation whose last turn was cut: the
+ * reply it makes up ("No response requested."), and the line of its own that reply answers. It
+ * writes them after the copy, as the fork starts.
+ */
+const startLine = (own: readonly ForkRow[], i: number): boolean =>
+  madeUp(own[i]) || (own[i]?.role === 'user' && own[i]!.injected === true && madeUp(own[i + 1]))
 const wordsOf = (m: ForkRow): string | undefined => (m.role === 'user' && m.text ? m.text.trim() : undefined)
 
 /**
@@ -320,6 +333,11 @@ export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o
   const copyUntil = queued.length > 0 ? queuedAt : newest
   let ownStart = nextAt >= 0 ? own.length : last + 1
   while (ownStart < own.length && timeOf(own[ownStart]) < copyUntil) ownStart++
+  // The lines the CLI adds as the fork starts end what the clock took for the copy: it stamps them
+  // a moment before the fork's first send is queued, and they are the fork's (2026-12-25: two real
+  // forks showed "No response requested." above their divider). Not where the copy goes on past
+  // the page: a row there is in the middle of it.
+  if (nextAt < 0) while (ownStart > last + 1 && startLine(own, ownStart - 1)) ownStart--
 
   // The fork's queued lines open its own part, unless that part begins with them, delivered: as
   // many of its first messages as it queued. An older page may end before the copy does, so
