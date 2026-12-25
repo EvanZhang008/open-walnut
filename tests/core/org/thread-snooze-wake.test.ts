@@ -97,9 +97,9 @@ describe('a snooze that ends', () => {
     expect(sends[0]).toMatchObject({ sid: 's-garden', afterTurn: true })
     expect(sends[0].text).toContain(id)
     expect(sends[0].text).toContain('you put it aside 29 minutes ago, until now')
-    expect((await thread('garden', id)).snoozed?.ended).toEqual({ at: new Date(T0 + 30 * MIN).toISOString() })
-    expect(nextSnoozeEnd()).toBeNull()
-    for (const min of [31, 60, 600]) expect(await run(min)).toEqual([])
+    expect((await thread('garden', id)).snoozed).toMatchObject({ at: new Date(T0 + 30 * MIN).toISOString(), byDefault: 1 })
+    for (const min of [31, 60, 269]) expect(await run(min)).toEqual([])
+    expect(nextSnoozeEnd()).toBe(T0 + 270 * MIN)
     expect(sends).toHaveLength(1)
   })
 
@@ -323,6 +323,30 @@ describe('a snooze that ends', () => {
     for (let h = 67; h <= 100; h++) expect(await run(h * 60)).toEqual([])
   })
 
+  it('a time it chose, whose wake brought no word: the thread waits on with the first time nobody chose; his snooze leaves none', async () => {
+    const own = await working('garden', 'roses'), his = await working('beds', 'tulips')
+    await snooze('garden', own, 120)
+    await snooze('beds', his, 120, 'human')
+    expect((await run(120)).sort()).toEqual(['beds', 'garden'])
+    expect((await thread('garden', own)).snoozed).toEqual({ until: new Date(T0 + 360 * MIN).toISOString(), at: new Date(T0 + 120 * MIN).toISOString(), by: 'task:garden', byDefault: 1 })
+    expect((await thread('beds', his)).snoozed).toMatchObject({ by: 'human', ended: { at: new Date(T0 + 120 * MIN).toISOString() } })
+    expect(await run(359)).toEqual([])
+    expect(await run(360)).toEqual(['garden'])
+  })
+
+  it('a parked task whose clock passed and whose session is not back: its thread is written once, not at every step', async () => {
+    const id = (await fileThreadMessage('garden', { text: 'please water the roses', via: 'chat', at: new Date().toISOString() })).thread.id
+    Object.assign(tasks.get('garden')!, { phase: 'WAITING', wait_until: new Date(T0 + 60 * MIN).toISOString() })
+    await patchThread('garden', id, { state: 'pending' }, 'task:garden', undefined, { author: true })
+    await run(1)
+    expect((await thread('garden', id)).snoozed).toMatchObject({ clock: true, until: new Date(T0 + 60 * MIN).toISOString() })
+    const seen = new Set<string>()
+    for (let i = 0; i < 10; i++) { expect(await run(60 + i / 60)).toEqual([]); seen.add(JSON.stringify((await thread('garden', id)).snoozed)) }
+    expect(seen.size).toBe(1)
+    expect(nextSnoozeEnd()).toBeGreaterThan(T0 + 61 * MIN)
+    expect(sends).toHaveLength(0)
+  })
+
   it.each([['nosession', () => {}, 'Its task has no session'], ['beds', () => { failed.set('beds', { errorKind: 'terminal' }) }, 'Its session failed']] as const)(
     'a time nobody chose on a thread of %s, whose session is gone: the card says so', async (task, setup, says) => {
       setup()
@@ -367,7 +391,8 @@ describe('a snooze that ends', () => {
     await run(30 + SNOOZE_RETRY_MS / MIN)
     expect(sends.filter((s) => s.text.includes(first))).toHaveLength(1)
     expect(sends.filter((s) => s.text.includes(second))).toHaveLength(1)
-    expect((await thread('garden', first)).snoozed?.ended).toEqual({ at: expect.any(String) })
+    expect((await thread('garden', first)).snoozed).toMatchObject({ byDefault: 1 })
+    expect((await thread('garden', first)).snoozed?.ended).toBeUndefined()
   })
 
   it('a node that cannot be read at the start is read again, never forgotten', async () => {

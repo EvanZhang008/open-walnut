@@ -116,7 +116,7 @@ it('its wait hides nothing he has not read: the card stands until he does, and t
 
 describe('a time nobody chose is longer each time nothing came of it', () => {
   /** The wake at its end, as thread-snooze-wake.ts leaves the thread. */
-  const woken = async (id: string) => putDefaultWaits(NODE, (t) => (t.id === id ? nextWait(t, Date.now()) : undefined))
+  const woken = async (id: string) => putDefaultWaits(NODE, (t) => (t.id === id ? nextWait(t, ME, Date.now()) : undefined))
   const hours = async (id: string) => { const s = (await thread(id)).snoozed!; return (Date.parse(s.until) - Date.parse(s.at)) / HOUR }
   const waited = async () => {
     const id = await asked()
@@ -179,6 +179,7 @@ describe('the defaults of one session, looked at together', () => {
     ['a parked task: the clock it comes back by', [w('a', 4), w('b', 5)], iso(48), 0, { a: [48, true], b: [48, true] }],
     ['parked with a trigger and no clock: a due one waits on', [w('a', 4)], null, 4, { a: [28, false] }],
     ['back from the park early: its own length, from now', [w('a', 48, { clock: true })], undefined, 6, { a: [10, false] }],
+    ['a park whose clock has passed is none: nothing is put back on it', [w('a', 60)], iso(48), 50, {}],
     ['the clock has come: over, and left as it is', [w('a', 48, { clock: true })], undefined, 48, {}],
     ['nothing to change', [w('a', 5), w('b', 5)], undefined, 1, {}],
   ] as const)('%s', (_name, waits, park, h, want) => {

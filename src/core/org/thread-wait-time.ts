@@ -8,7 +8,7 @@
  * THE one place that says which times are a default (ThreadSnoozed.byDefault) and what one is worth. A time
  * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
  *  - it goes on until something changes (his message, words for him, work on it, a time that was chosen): each
- *    wake leaves the next one on the thread, a longer one (WAIT_STEPS), so a session with nothing new writes
+ *    wake, a chosen time's too, leaves the next one on the thread, a longer one (WAIT_STEPS), so a session with nothing new writes
  *    nothing, and a thread it left without a word is not forgotten;
  *  - the defaults of one session end together, at the earliest of them: one wake, not one each, and none waits past
  *    its time (at the latest of them, new ones coming all day held the old ones for ever);
@@ -49,12 +49,16 @@ export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | 
   return s?.byDefault && !s.ended && (!by || s.by === by) && snoozeDueAt(t) !== null ? s : undefined;
 }
 
-/** The default after the one on `t`, whose session is woken at `nowMs`: a longer one. None once it is closed or something came. Pure. */
-export function nextWait(t: OrgThread, nowMs: number): ThreadSnoozed | undefined {
+/**
+ * What waiting `t` goes on with when its time came and the session `by` is woken at `nowMs`: a longer default after a
+ * default, the first one after a time a session chose, so a wake left without a word is not the last. None after a
+ * snooze of his, which puts the card back where he had it, nor once it is closed, no longer waits, or something came. Pure.
+ */
+export function nextWait(t: OrgThread, by: ThreadWriter, nowMs: number): ThreadSnoozed | undefined {
   const s = t.snoozed;
-  if (!s?.byDefault || t.closed || newsSince(t, s.at)) return undefined;
-  const n = Math.min(s.byDefault + 1, WAIT_STEPS.length);
-  return { until: new Date(nowMs + defaultWaitMs(n)).toISOString(), at: new Date(nowMs).toISOString(), by: s.by, byDefault: n };
+  if (!s || s.by === 'human' || t.state !== 'pending' || t.closed || newsSince(t, s.at)) return undefined;
+  const n = Math.min((s.byDefault ?? 0) + 1, WAIT_STEPS.length);
+  return { until: new Date(nowMs + defaultWaitMs(n)).toISOString(), at: new Date(nowMs).toISOString(), by, byDefault: n };
 }
 
 /** What the store knows of a write beside its result: the thread before it, and whether it has words for him. */

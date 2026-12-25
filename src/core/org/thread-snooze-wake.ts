@@ -210,7 +210,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
     let later = false;
     try {
       const file = await store.readThreads(node);
-      const done: OrgThread[] = [], onward: OrgThread[] = [];
+      const done: OrgThread[] = [], onward = new Map<string, OrgThread[]>();
       const shared = sharedAnswers(file.threads);
       for (const t of file.threads) {
         const dueAt = snoozeDueAt(t);
@@ -218,7 +218,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         if (Date.parse(t.snoozed!.until) < tooOld) { done.push(t); continue; }
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);
         // Its task's own clock wakes the session at this time: this one goes on after it, with no wake of its own.
-        if (t.snoozed!.clock && !('why' in found)) onward.push(t);
+        if (t.snoozed!.clock && !('why' in found)) onward.set(taskId, [...(onward.get(taskId) ?? []), t]);
         else if ('later' in found) later = true;
         else if ('target' in found) {
           // A note that may have gone already is sent again as it was, never joined by what came due since.
@@ -235,7 +235,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         }
       }
       if (done.length) await store.noteSnoozesEnded(node, done.map((t) => ({ id: t.id, until: t.snoozed!.until })), { at });
-      if (onward.length) await goOn(node, onward, nowMs);
+      for (const [taskId, its] of onward) await goOn(node, its, taskId, nowMs);
       noteSnoozes(node, await store.readThreads(node));
       if (later) putOffSnooze(node, nowMs);
     } catch (err) {
@@ -257,12 +257,11 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
   return woken;
 }
 
-/** The times nobody chose among `threads`, whose session is woken now: each has its next one (thread-wait-time.ts nextWait). */
-async function goOn(node: string, threads: readonly OrgThread[], nowMs: number): Promise<void> {
-  const was = new Map(threads.filter((t) => t.snoozed!.byDefault).map((t) => [t.id, t.snoozed!.until]));
-  if (!was.size) return;
+/** `threads`, whose session `taskId` is woken now: each that waits has its next time (thread-wait-time.ts nextWait). */
+async function goOn(node: string, threads: readonly OrgThread[], taskId: string, nowMs: number): Promise<void> {
+  const was = new Map(threads.map((t) => [t.id, t.snoozed!.until]));
   const { putDefaultWaits } = await import('./threads-store.js');
-  await putDefaultWaits(node, (t) => (was.has(t.id) && t.snoozed?.until === was.get(t.id) ? nextWait(t, nowMs) : undefined));
+  await putDefaultWaits(node, (t) => (was.has(t.id) && t.snoozed?.until === was.get(t.id) ? nextWait(t, `task:${taskId}`, nowMs) : undefined));
 }
 
 /** Send one session its note, or put its threads off: it is in a turn, or the send failed. Never throws. */
@@ -284,8 +283,8 @@ async function sendWake({ taskId, target, due, note, endsWait }: Wake, nowMs: nu
     // Recorded first as on its way, so a failed send is tried again later, not on every pass.
     await mark({ at, pending: true, note: id });
     await sendThreadNote(sid, snoozeWakeMessage(due, taskId, nowMs), taskId, { afterTurn: true, messageId: id, ...(endsWait ? { endsWait } : {}) });
-    for (const node of new Set(due.map((d) => d.node))) await goOn(node, due.filter((d) => d.node === node).map((d) => d.thread), nowMs);
-    // The chosen ones: a time that moved on is not matched.
+    for (const node of new Set(due.map((d) => d.node))) await goOn(node, due.filter((d) => d.node === node).map((d) => d.thread), taskId, nowMs);
+    // Those that wait no more (answered, at work): a time that moved on is not matched.
     await mark({ at });
     log.task.info('org threads: a snooze ended, session woken', { taskId, sessionId: sid, threads: due.map((d) => d.thread.id) });
     return 'sent';

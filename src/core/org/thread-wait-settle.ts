@@ -31,7 +31,8 @@ export function settledWaits(waits: ReadonlyArray<{ id: string; s: ThreadSnoozed
     const { clock: _c, ...s } = w.s;
     out.set(w.id, { ...s, until, ...(clock ? { clock: true as const } : {}) });
   };
-  if (park) { for (const w of waits) put(w, park, true); return out; }
+  // A clock that has passed is none to take: its task is woken by it, or waits for its host to be (task-wait-until.ts).
+  if (park && Date.parse(park) > nowMs) { for (const w of waits) put(w, park, true); return out; }
   // The clock it had taken wakes its session now: the step gives it its next one (thread-snooze-wake.ts goOn).
   const live = waits.filter((w) => !(w.s.clock && Date.parse(w.s.until) <= nowMs));
   if (!live.length) return out;
