@@ -107,7 +107,7 @@ import { readEntries } from '../../core/org/thread-entry-read.js'
 import type { ThreadEntered } from '../../core/org/thread-entered.js'
 import { feedStableOn } from '../../core/org/thread-feed-switch.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
-import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
+import { doneForNothing, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
@@ -518,7 +518,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
       // its count and its list agree. The web draws it in its own group from the thread itself.
-      shown: shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)),
+      shown: shownToHim(t, shared, now) && !doneForNothing(t),
       counted: forHim.has(t),
       ...fieldsOf(t),
       ...(cardsRead ? { cards_read: cardsRead } : {}),

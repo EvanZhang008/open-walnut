@@ -4,7 +4,7 @@
  * "15 to acknowledge" on one screen; after ten cards were read, 10, 20 and 5).
  *
  * The number is made in one place: the sweep's count (src/core/org/thread-sweep.ts sweepCount, its
- * `needs`: each card that waits on his decision or holds words he has not acknowledged, once). A
+ * `needs`: each card whose head says "Needs you", once). A
  * card greyed after his press is not among them (thread-sweep-page-model.ts pageSweep). Its readers:
  *
  *   the bar          the number, in words: "16 need you" (ThreadSweepBar.tsx)

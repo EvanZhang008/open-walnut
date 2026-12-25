@@ -21,6 +21,7 @@
  */
 import type { ViewThread } from './thread-view.js';
 import { heldOpen } from './thread-answer-facts.js';
+import { statusReads } from './reads-nothing.js';
 
 /** How long a done thread waits for him after its newest answer before it closes by itself. */
 export const DONE_DAY_MS = 24 * 3600_000;
@@ -44,6 +45,13 @@ export function doneKind(t: DoneShape): boolean {
   // A question of his on holding words is still owed (threads_reply_is_card, heldOpen): never finished.
   return !t.messages.some((m) => m.at > at || heldOpen(t, m)) && !(t.replyAt && t.replyAt > at);
 }
+
+/**
+ * A done thread that counts for nothing, so no list shows it to him by the old marks. With his acts as the
+ * record (threads_conversation_status) its status alone says it (thread-view.ts shownToHim): one with an update he
+ * has not acknowledged says "Needs you" at its head and is drawn there, so it is shown and counted there too. Pure but for the switches.
+ */
+export const doneForNothing = (t: DoneShape): boolean => doneKindCounts() && !statusReads() && doneKind(t);
 
 /**
  * The card still owes him an answer: a question of his there holds only holding words

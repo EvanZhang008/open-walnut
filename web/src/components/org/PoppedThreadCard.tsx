@@ -82,7 +82,8 @@ import { requestBoxes } from './request-one-answer';
 import { poppedCardAck } from './thread-card-ack';
 import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
-import { cardView, decidesHere, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
+import { cardView, decidesHere, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
+import { replyUnreadOn } from './thread-group-folds';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 import { useCompactFailure } from './useThreadCompact';
@@ -348,7 +349,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   useCardOpen(t.id, fold.seen);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: replyUnreadOn(t, now), byDefault: fold.byDefault } : {})} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <AnswerFieldsContext.Provider value={answers}>

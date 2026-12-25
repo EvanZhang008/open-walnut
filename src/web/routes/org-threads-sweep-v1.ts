@@ -46,12 +46,12 @@ import { log } from '../../logging/index.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { isFollower } from '../../core/server-role.js'
-import { doneKind, doneKindCounts } from '../../core/org/thread-groups.js'
+import { doneForNothing } from '../../core/org/thread-groups.js'
 import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
 import { keepOneIn, parseKeepOne, HIS_WORD_MS, KEEP_ONE_MAX, type HisWord } from '../../core/org/thread-keep-one.js'
-import { SWEEP_DECIDE, olderAcks } from '../../core/org/thread-sweep.js'
+import { olderAcks } from '../../core/org/thread-sweep.js'
 import { status5Adder } from '../../core/org/thread-status5-served.js'
 import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
 import { findSweepBatch, keepSweepBatch, leaveSweepBatch, oneSweepUndo } from '../../core/org/thread-sweep-batch-store.js'
@@ -99,8 +99,8 @@ const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${
  * each shown to him by the list's rule (shownToHim over the answers they share, never a done one);
  * and the threads of tasks below listed on it (`popped`, with the results it carries: carriedRows,
  * only with threads_pop_up, `popUp`), which the list always shows. Older: every unseen word on it is
- * from before `since` (olderAcks). A card that waits on his decision is a decision open, never an older
- * one (sweepCount), so the press reads as many cards as the page counted. Lets the server answer something else every THREADS_PER_YIELD threads.
+ * from before `since` (olderAcks), and its status asks him to read it: one that waits on his decision is a decision open,
+ * and one that asks nothing of him is in no count (sweepCount), so the press reads as many cards as the page counted. Lets the server answer something else every THREADS_PER_YIELD threads.
  */
 async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number): Promise<SweepTarget[]> {
   // The one shared view every reader of a node's Threads reads (core/org/node-view.ts).
@@ -110,15 +110,16 @@ async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: b
   const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped
   const out: SweepTarget[] = []
   const five = status5Adder(now)
-  const decides = (t: object) => five?.(t).status5?.thread === SWEEP_DECIDE
+  // No status (threads_conversation_status off): the marks alone say, as on the page.
+  const toRead = (t: object) => { const s = five?.(t).status5?.thread; return s === undefined || s === 'read' }
   let judged = 0
   for (const t of threads) {
     if (++judged % THREADS_PER_YIELD === 0) await tick()
-    if (shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)) && olderAcks(t, since, now, shared).length > 0 && !decides(t)) out.push({ task: node, thread: t.id, own: true })
+    if (shownToHim(t, shared, now) && !doneForNothing(t) && olderAcks(t, since, now, shared).length > 0 && toRead(t)) out.push({ task: node, thread: t.id, own: true })
   }
   for (const t of below) {
     if (++judged % THREADS_PER_YIELD === 0) await tick()
-    if (olderAcks(t, since, now, NONE).length > 0 && !decides(t)) out.push({ task: t.owner.task_id, thread: t.id, own: false })
+    if (olderAcks(t, since, now, NONE).length > 0 && toRead(t)) out.push({ task: t.owner.task_id, thread: t.id, own: false })
   }
   return out
 }

@@ -21,6 +21,8 @@
  *    one press of the card's keys leaves nothing unseen that has no key, and every card the sweep
  *    counts has a key (2026-12-21: the page took the key off his own first post and off a first post
  *    that repeats the title, the sweep still counted both, and one Enter left a box no key could read);
+ *  - with each thread's status served, the count is exactly the cards whose head says "Needs you", drawn anew
+ *    and right after each press of his (2026-12-25: after his pick the head asked, the count did not).
  * Walked four times: with his choice reading its decision's box or not (threads_choice_reads_box, the
  * two branches of thread-sweep.ts decisionOwn) and with holding words acknowledged or not
  * (threads_holding_ack), each a configuration people run. Invented garden data.
@@ -36,6 +38,12 @@ import { olderAcks, sweepCount, sweepUnseen, type SweepThread } from '../../src/
 import { readOlder } from '../../src/core/org/thread-sweep-batch'
 import type { OrgThread } from '../../src/core/org/threads-model'
 import { boxesOfCard, boxesWithDecision, readByCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { statusAfter } from '../../web/src/components/org/stay-head-part'
+import { cardHeadStatus, heldHeadStatus } from '../../web/src/components/org/conversation-status'
+import { leftOnPress } from '../../web/src/components/org/thread-pressed'
+import { needsHim5, status5Of, type Status5Thread, type ThreadStatus5 } from '../../src/core/org/thread-status5'
+import { drawnGroups, groupThreads, setStatusReads } from '../../src/core/org/thread-groups'
+import { pageSweep, type SweepHeld } from '../../web/src/components/org/thread-sweep-page-model'
 import { ackOffer, cardAckDrawn, cardAckPatch, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
 import { messageRowsOf, saysToHim } from '../../web/src/components/org/thread-message-rows'
 import { EARLIER_LABEL } from '../../src/core/org/thread-reply-view'
@@ -285,6 +293,59 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     expect(withUnseen).toBeGreaterThan(150)
     expect(counted).toBeGreaterThan(150)
     expect(loose).toEqual([])
+  })
+
+  describe('with each thread\'s status served (threads_conversation_status), the count is the cards whose head says "Needs you"', () => {
+    beforeAll(() => setStatusReads(() => true))
+    afterAll(() => setStatusReads(() => false))
+    const served = (t: T) => ({ ...t, status5: status5Of(t as unknown as Status5Thread, NOW) })
+    /** The list drawn with this one card, his presses on it `held`: whether the count holds it, and whether the next key stops there. */
+    const counts = (t: ReturnType<typeof served>, held: SweepHeld | null = null): boolean => {
+      const listed = listedForHim([t], NOW).length > 0
+      const s = pageSweep({ groups: drawnGroups(groupThreads([t as never], NOW)) as never, rows: [t as never], held: () => held, shown: (x) => serverShows(x, listed), shared: NO_SHARED }, undefined, NOW)
+      expect(s.count.needs.length, 'each counted card is in one of the parts').toBe(s.count.recent.length + s.count.older.length + s.count.decisions.length)
+      return s.count.needs.length === 1
+    }
+
+    it('drawn anew, for every thread', () => {
+      const loose: string[] = []
+      const said = new Set<string>()
+      const bare: string[] = []
+      for (const { name, t } of [...all, ...openers()]) {
+        const x = served(t)
+        said.add(x.status5.thread)
+        const needs = needsHim5(cardHeadStatus({ status: x.status5.thread }, { closed: false }))
+        if (counts(x) !== needs) loose.push(`${name}: head ${x.status5.thread}, counted ${!needs}`)
+        if (x.status5.thread === 'read' && !own(t).offer) bare.push(name)
+      }
+      expect([...said]).toEqual(expect.arrayContaining(['decide', 'read', 'wip', 'done']))
+      expect(loose).toEqual([])
+      // Known: with holding words not acknowledged (threads_holding_ack off) a long "on it" says "Needs you" and no box has a key
+      // for it. The count follows the head, so it is his by both; no other card is without something to press.
+      expect(bare.filter((n) => holding || !/^[a-z]+\/(?:long|longNoPart|handedLong|handOffLong|oldLong)\/unread\//.test(n))).toEqual([])
+    })
+
+    it('from his press on, before the server answers: each box he can acknowledge, and his answer to the decision', () => {
+      const loose: string[] = []
+      const after = new Set<string>()
+      let walked = 0
+      for (const { name, t } of [...all, ...openers()]) {
+        const x = served(t), was = x.status5.thread
+        const { boxes } = own(t)
+        const acks = [boxes.decision?.ack, ...boxes.open.map((b) => b.ack)].filter((a) => !!a)
+        for (const press of [...acks.map((a) => ({ id: a!.id, at: a!.at })), ...(was === 'decide' ? [{ id: 'decision' }] : [])]) {
+          walked++
+          const left = leftOnPress(x as never, [press], NOW).status
+          const head = heldHeadStatus(was, cardHeadStatus({ status: was }, { closed: false, left }), left) as ThreadStatus5
+          after.add(`${was} ${head}`)
+          expect(statusAfter(x as never, [press], NOW), name).toBeDefined()
+          if (counts(x, [press]) !== needsHim5(head)) loose.push(`${name} press ${press.id}: head ${was} then ${head}, counted ${!needsHim5(head)}`)
+        }
+      }
+      expect(walked).toBeGreaterThan(150)
+      expect([...after]).toEqual(expect.arrayContaining(['decide read', 'decide wip', 'read read']))
+      expect(loose).toEqual([])
+    })
   })
 
   it('a first post that only says the decision again is no unseen word and no box of the card (a Board choice opens with its title)', () => {

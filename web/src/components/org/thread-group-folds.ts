@@ -12,9 +12,11 @@
  * unchanged (core/org/thread-groups.ts). Pure but for the hook at the end.
  */
 import { useMemo } from 'react';
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, doneKind, doneKindCounts, headOf, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, doneForNothing, headOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import { hasUnreadReply } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import { needsHim5 } from '../../../../src/core/org/thread-status5';
+import type { ServedStatus5 } from './conversation-status';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 
@@ -61,17 +63,23 @@ export const foldShown = (memory: Pick<FoldMemory, 'opened' | 'shut'>, name: str
  */
 export function serverShows(t: Pick<OrgThread, 'owner' | 'state' | 'messages' | 'replyAt' | 'doneAt' | 'closed'>, listed: boolean): boolean {
   if (t.owner) return true;
-  return listed && !(doneKindCounts() && doneKind(t));
+  return listed && !doneForNothing(t);
 }
+
+/** Something on the card is for him, as its head says it (the served status); with none served, a reply to his words he has not read. Pure but for the reply-card switch. */
+export const newsOnCard = (t: OrgThread & ServedStatus5, now: number): boolean => (t.status5 ? needsHim5(t.status5.thread) : hasUnreadReply(t, {}, now));
+
+/** A folded row says "a reply you have not read" (its dot red): only while its status asks him, so a row that says Snoozed or WIP never says it beside that word. Pure but for the same switch. */
+export const replyUnreadOn = (t: OrgThread & ServedStatus5, now: number): boolean => hasUnreadReply(t, {}, now) && (!t.status5 || needsHim5(t.status5.thread));
 
 /**
  * Something in a folded group is for him, so its head carries the dot: a card the server shows him
  * (`shown`, serverShows) that is in Needs you (what the tab's dot counts), or anywhere
- * else holds a reply to his words he has not read. A card not shown to him never counts, an unread
+ * else says it needs him (newsOnCard). A card not shown to him never counts, an unread
  * answer on it included, so a folded Done, Acknowledged or Closed head normally has none (the phone
  * reads the same). Pure but for the reply-card switch hasUnreadReply reads.
  */
-export function groupHasNews(name: FoldName, threads: readonly OrgThread[], now: number, shown: (t: OrgThread) => boolean, unread: (t: OrgThread, now: number) => boolean = (t, at) => hasUnreadReply(t, {}, at)): boolean {
+export function groupHasNews(name: FoldName, threads: readonly OrgThread[], now: number, shown: (t: OrgThread) => boolean, unread: (t: OrgThread, now: number) => boolean = newsOnCard): boolean {
   return threads.some((t) => shown(t) && (forHim(name) || unread(t, now)));
 }
 

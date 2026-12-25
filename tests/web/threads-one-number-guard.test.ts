@@ -67,7 +67,7 @@ function everyCard(): OrgThread[] {
 }
 
 /** What the list hands the count for `rows`, with `stays` the cards his presses hold. */
-function drawnOf(rows: readonly OrgThread[], stays: ReadonlyMap<string, { whole?: boolean }> = new Map()) {
+function drawnOf(rows: readonly OrgThread[], stays: Parameters<typeof heldBy>[0] = new Map()) {
   const { listedIds, triageIds } = threadLists(rows, NOW, new Set())
   const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), NOW))
   return { groups, rows, held: heldBy(stays), shown: (t: OrgThread) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }
@@ -105,8 +105,8 @@ describe('one number of the cards that still need him', () => {
     const toRead = before.filter((id) => !decisions.has(id))
     const whole = toRead.slice(0, 10), part = toRead.slice(10, 13), decided = [...decisions].slice(0, 2)
     expect(whole.length).toBe(10)
-    const stays = new Map<string, { whole?: boolean }>([...whole, ...decided].map((id) => [id, { whole: true }] as const))
-    for (const id of part) stays.set(id, {})
+    const stays = new Map([...whole, ...decided].map((id) => [id, { whole: true, boxes: new Set<string>() }] as const))
+    for (const id of part) stays.set(id, { whole: false, boxes: new Set() } as never)
     const d = drawnOf(rows, stays)
     const after = needsHim(d, NOW)
     for (const id of whole) expect(after).not.toContain(id)

@@ -46,6 +46,9 @@ export type ThreadStatus5 = typeof THREAD_STATUSES5[number];
 
 export { STATUS5_WORDS } from './status-words.js';
 
+/** The two statuses whose word is "Needs you": THE test every count, dot and list of what needs him asks. Pure. */
+export const needsHim5 = (s: string | null | undefined): boolean => s === 'decide' || s === 'read';
+
 /** The key a thread's own decision (one stored on the thread, with no reply of its own) is served under: the card's decision box. */
 export const DECISION_KEY = 'decision';
 
@@ -350,7 +353,7 @@ export function threadStatus(t: Status5Thread, now: number, children: readonly T
 setHisByActs((t, now) => {
   if (!statusReads()) return undefined;
   const own = t as unknown as Status5Thread;
-  return !isPointer(own) && keptReading(own, OWN_ITEMS).some((x) => { const m = messageStatus(x, now); return m === 'decide' || m === 'read'; });
+  return !isPointer(own) && keptReading(own, OWN_ITEMS).some((x) => needsHim5(messageStatus(x, now)));
 });
 
 /** A thread's two statuses: its own, which every list, group and count reads, and the most urgent of itself and everything below it, said only where what is below is in sight. */

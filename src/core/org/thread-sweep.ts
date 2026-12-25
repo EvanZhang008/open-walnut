@@ -21,6 +21,7 @@ import { choiceReadsRead } from './reads-nothing.js';
 import { decisionRepeats } from './thread-card-boxes.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
 import { flat, type Described } from './thread-reply-view.js';
+import { needsHim5, type ThreadStatus5 } from './thread-status5.js';
 import type { ThreadGroup } from './thread-groups.js';
 
 /** The experiment's id (experimental.ts), and the key of its moment in config.yaml `experimental_on`. */
@@ -132,8 +133,11 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
 /** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5). */
 export const SWEEP_DECIDE = 'decide';
 
-/** One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as sweepUnseen. */
-export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string> }
+/**
+ * One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as
+ * sweepUnseen. `status`: what the card's head says where his press on the page is ahead of the served status; else the served one is read.
+ */
+export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string>; status?: ThreadStatus5 }
 
 /**
  * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
@@ -150,7 +154,12 @@ export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean;
 export interface SweepCount { recent: string[]; older: string[]; decisions: string[]; needs: string[] }
 
 /**
- * `cards` in drawn order. A card counts when the server shows it (`shown`), it is not closed, and it is
+ * `cards` in drawn order. A card counts when the server shows it (`shown`), it is not closed, and its status is
+ * "Needs you" (needsHim5): the word at its head, the page's own after a press (`status`), else the served one. The old
+ * read marks are not asked: they called a card whose pick is a message of his with no answer yet "owed", and the count
+ * lost it while its update still said "Needs you" (2026-12-25). They only say which counted card is older.
+ *
+ * With no status at all (an older server, or threads_conversation_status off) the marks decide: it is
  * in the results group (`read`) or `unseenAt` is not null. `since` undefined (no moment recorded yet):
  * everything counted is recent. A counted card whose unseen words are all from before `since` is older;
  * one in the results group with no unseen words of its own (only its card's own Acknowledge) is recent,
@@ -166,8 +175,8 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * Acknowledge there (the result it carries), so it stays counted. A thread given twice (its Watching
  * copy) counts once.
  *
- * A decision is counted as one and as nothing else, whatever is unseen on the card: a shown, open card whose served
- * status is to decide (`status5.thread`, SWEEP_DECIDE). A row with no served status (an older server)
+ * A decision is counted as one and as nothing else, whatever is unseen on the card: a shown, open card whose
+ * status is to decide (SWEEP_DECIDE). A row with no served status (an older server)
  * counts as before it was served: a card in Needs you that is not among the unseen.
  */
 export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number): SweepCount {
@@ -177,11 +186,12 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
     for (const c of cards) {
       if (!c.shown || c.t.closed || met.has(c.t.id)) continue;
       met.add(c.t.id);
+      const says = c.status ?? c.t.status5?.thread;
+      if (says !== undefined && !needsHim5(says)) continue;
       const card = sweepRead(c.t, now, c.shared ?? NONE);
       const at = newestAt(card.unseen);
-      const counted = at !== null || (c.group === 'read' && !((card.holding || card.owes) && !c.t.owner));
-      const served = c.t.status5?.thread;
-      const decides = served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE;
+      const counted = says !== undefined || at !== null || (c.group === 'read' && !((card.holding || card.owes) && !c.t.owner));
+      const decides = says === undefined ? !counted && c.group === 'needs' : says === SWEEP_DECIDE;
       if (!decides && !counted) continue;
       out.needs.push(c.t.id);
       if (decides) out.decisions.push(c.t.id);

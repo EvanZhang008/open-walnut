@@ -6,7 +6,8 @@
  *
  * A card his press holds in place (threads_ack_stays, ack-stay.ts) is drawn as it stood at the
  * press, so the count never reads the drawn row: it reads the node's own row, as the server has it
- * with his press on it. A card greyed whole has nothing left for him here.
+ * with his press on it, and says of it what its head says after his presses (stay-head-part.ts statusAfter), before
+ * the server answers too. A card greyed whole has nothing left for him here.
  *
  * Pure: no React, no DOM.
  */
@@ -15,16 +16,19 @@ import type { OrgThread } from '@/api/org-threads';
 import { dayDate } from '@/utils/time';
 import { inOneRead } from '@open-walnut/thread-view';
 import { sweepCount, type SweepCard, type SweepCount } from '../../../../src/core/org/thread-sweep';
+import { greyedOn, type Stay } from './ack-stay';
+import { statusAfter } from './stay-head-part';
+import type { Press } from './thread-pressed';
 
 /** The groups top to bottom, as both layouts of the grouped list draw them (Watching and Pending triage hold no card of the count). */
 export const SWEEP_GROUP_ORDER: readonly ThreadGroup[] = [...FOR_HIM_GROUPS, ...FOLDED_GROUPS];
 
-/** How his press holds a card in place: greyed whole, or only some of its boxes. */
-export type SweepHeld = 'whole' | 'part';
+/** How his press holds a card in place: greyed whole, or only these boxes of it (none: its place alone). */
+export type SweepHeld = 'whole' | readonly Press[];
 
 /**
- * The group a held card counts in once its press took it out of the group for him: any other one
- * (the count reads only `needs` and `read` by name).
+ * The group a held card with no served status counts in once its press took it out of the group for him: any other
+ * one (the count reads only `needs` and `read` by name).
  */
 const PRESSED_GROUP: ThreadGroup = 'known';
 
@@ -44,7 +48,7 @@ export interface SweepDrawn {
 }
 
 /** The cards of the count in drawn order, and the ones greyed whole among them. Pure. */
-export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set<string> } {
+export function drawnSweepCards(d: SweepDrawn, now: number): { cards: SweepCard[]; whole: Set<string> } {
   const rows = new Map(d.rows.map((t) => [t.id, t]));
   const cards: SweepCard[] = [];
   const whole = new Set<string>();
@@ -62,7 +66,8 @@ export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set
       // Needs you holds both his decisions and what he has to read (headOf); the count tells them apart by the row's own state.
       // His press took a card out of the group for him unless it still waits on his decision.
       const group: ThreadGroup = headOf(g) !== 'needs' ? g : t.state === 'needs' ? 'needs' : held ? PRESSED_GROUP : 'read';
-      cards.push({ t, group, shown: d.shown(drawn), ...(t.owner ? {} : { shared: d.shared }) });
+      const status = held && held !== 'whole' ? statusAfter(t, held, now) : undefined;
+      cards.push({ t, group, shown: d.shown(drawn), ...(t.owner ? {} : { shared: d.shared }), ...(status ? { status } : {}) });
     }
   }
   return { cards, whole };
@@ -74,7 +79,7 @@ export interface PageSweep { count: SweepCount; order: string[] }
 export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [], needs: [] }, order: [] };
 
 /** How his press holds each card, as the count reads it (`stays`: useAckStay's `greyed.stays`). Pure. */
-export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : 'part') : null; };
+export const heldBy = (stays: ReadonlyMap<string, Pick<Stay, 'whole' | 'boxes' | 'said' | 'seen'>>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : greyedOn(s)) : null; };
 
 /**
  * The count of one list. A card greyed whole is never among the unseen, nor among the open decisions, so not among the ones that still need him:
@@ -82,7 +87,7 @@ export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: 
  * till the server filed his words). A decision he pressed without choosing counts again once the card is no longer greyed.
  */
 export function pageSweep(d: SweepDrawn, since: string | undefined, now: number): PageSweep {
-  const { cards, whole } = drawnSweepCards(d);
+  const { cards, whole } = drawnSweepCards(d, now);
   // One read: what a thread's view works out once (its exchanges, what is unread on it) is shared.
   return inOneRead(() => {
     const all = sweepCount(cards, since, now);

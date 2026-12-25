@@ -31,7 +31,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
   experimentalOn: () => false,
 }))
 
-const { FOLD_ORDER, foldChoice, foldShown, groupHasNews, namesUnder, serverShows, startsOpen, withName, withNames } = await import('../../web/src/components/org/thread-group-folds')
+const { FOLD_ORDER, foldChoice, foldShown, groupHasNews, namesUnder, replyUnreadOn, serverShows, startsOpen, withName, withNames } = await import('../../web/src/components/org/thread-group-folds')
 const { useThreadListFolds } = await import('../../web/src/components/org/useThreadListFolds')
 const { OrgThreadsByState } = await import('../../web/src/components/org/OrgThreadsByState')
 const { ThreadTriageGroup } = await import('../../web/src/components/org/ThreadTriageGroup')
@@ -76,6 +76,42 @@ describe('the order and the defaults', () => {
     expect(foldShown({ opened: new Set(['triage']) }, 'triage')).toBe(true)
     expect(withName(['a'], 'b', true)).toEqual(['a', 'b'])
     expect(withName(['a', 'b'], 'a', false)).toEqual(['b'])
+  })
+
+  // 2026-12-25: the count, the head and the dot each read their own marks; the status the server serves is the one word.
+  it('with the status served, the dot and a folded row\'s unread mark follow the word at the card\'s head', async () => {
+    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
+    const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+    setReplyIsCard(true); setReadsNothingRead(() => true)
+    try {
+      const at = '2026-12-14T09:05:00.000Z'
+      const answered = (thread?: string) => ({ id: 'th-0a0000000001', title: 'Bean poles', state: 'working', messages: [{ id: 'tm-0a0000000001', at: '2026-12-14T09:00:00.000Z', text: 'Are they up?', via: 'follow-up', answer: { text: 'Up, and tied.', at, part: true } }], ...(thread ? { status5: { thread, messages: {}, boxes: {} } } : {}) }) as never
+      const bare = (thread: string) => ({ id: 'th-0a0000000002', title: 'Pea nets', state: 'working', messages: [], status5: { thread, messages: {}, boxes: {} } }) as never
+      const now = Date.parse('2026-12-14T12:00:00.000Z'), shown = () => true
+      // None served: the reply he has not read says it, as before.
+      expect([groupHasNews('watching', [answered()], now, shown), replyUnreadOn(answered(), now)]).toEqual([true, true])
+      for (const s of ['decide', 'read']) {
+        expect(groupHasNews('watching', [answered(s)], now, shown), s).toBe(true)
+        expect(groupHasNews('watching', [bare(s)], now, shown), `${s}, with no reply of his unread`).toBe(true)
+        expect(replyUnreadOn(answered(s), now), s).toBe(true)
+        expect(replyUnreadOn(bare(s), now), `${s}: no reply to name`).toBe(false)
+      }
+      for (const s of ['wip', 'wait', 'done']) {
+        expect(groupHasNews('watching', [answered(s)], now, shown), s).toBe(false)
+        expect(replyUnreadOn(answered(s), now), s).toBe(false)
+      }
+    } finally { setReplyIsCard(false); setReadsNothingRead(() => false) }
+  })
+  it('a finished thread counts for nothing by the old marks alone: with his acts as the record its status says whether it is his', async () => {
+    const { setDoneKindRead, setStatusReads } = await import('../../src/core/org/thread-groups')
+    const t = { id: 'th-0a0000000003', state: 'answered', doneAt: '2026-12-14T09:05:00.000Z', messages: [] } as never
+    setDoneKindRead(() => ({ counts: true, group: true }))
+    try {
+      expect(serverShows(t, true)).toBe(false)
+      setStatusReads(() => true)
+      expect(serverShows(t, true), 'listed: its status asks him').toBe(true)
+      expect(serverShows(t, false)).toBe(false)
+    } finally { setStatusReads(() => false); setDoneKindRead(() => ({ counts: false, group: false })) }
   })
 
   it('a folded group has news when it holds a card the server shows him: any in the two for him, an unread reply elsewhere', () => {

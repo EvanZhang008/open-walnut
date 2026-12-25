@@ -23,7 +23,7 @@ import type { ThreadEntered } from './thread-entered.js';
 export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js';
 export { ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, resultOver, type AckPlaced, type AckWaits } from './thread-known.js';
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
-export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
+export { DONE_DAY_MS, doneForNothing, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
 export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type HandedWorkOf, type WorkingTasks } from './thread-at-work.js';
 // A thread's group is its status's group (experiment threads_conversation_status, thread-status5.ts).

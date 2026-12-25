@@ -58,7 +58,7 @@ describe('the cards in drawn order', () => {
     expect([...SWEEP_GROUP_ORDER]).toEqual(['needs', 'read', ...THREAD_GROUPS.filter((g) => g !== 'needs' && g !== 'read')])
     expect(new Set(SWEEP_GROUP_ORDER)).toEqual(new Set(THREAD_GROUPS))
     const d = drawn({ working: [fresh('w1'), fresh('w2')], needs: [asking('n1')], done: [fresh('d1')], read: [fresh('r1')] })
-    expect(drawnSweepCards(d).cards.map((c) => c.t.id)).toEqual(['n1', 'r1', 'w1', 'w2', 'd1'])
+    expect(drawnSweepCards(d, NOW).cards.map((c) => c.t.id)).toEqual(['n1', 'r1', 'w1', 'w2', 'd1'])
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['n1', 'r1', 'w1', 'w2', 'd1'])
     expect(pageSweep(d, SINCE, NOW).order).toEqual(['n1', 'r1', 'w1', 'w2', 'd1'])
   })
@@ -66,7 +66,7 @@ describe('the cards in drawn order', () => {
   it('a thread drawn twice counts once, and a card in Pending triage never', () => {
     const twice = fresh('w1')
     const d = drawn({ working: [twice, fresh('w2')], waiting: [twice] }, { triage: new Set(['w2']) })
-    expect(drawnSweepCards(d).cards.map((c) => c.t.id)).toEqual(['w1'])
+    expect(drawnSweepCards(d, NOW).cards.map((c) => c.t.id)).toEqual(['w1'])
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['w1'])
   })
 
@@ -78,7 +78,7 @@ describe('the cards in drawn order', () => {
   it('a node\'s own card reads the shared answers, a card of a task below none', () => {
     const below = { ...fresh('b1'), owner: { task_id: 'task-pump', title: 'The pump' } } as unknown as OrgThread
     const shared = new Set(['tm-x'])
-    const { cards } = drawnSweepCards(drawn({ working: [fresh('w1'), below] }, { shared }))
+    const { cards } = drawnSweepCards(drawn({ working: [fresh('w1'), below] }, { shared }), NOW)
     expect(cards.map((c) => c.shared)).toEqual([shared, undefined])
   })
 
@@ -104,7 +104,7 @@ describe('decisions and results under one head (drawnGroups)', () => {
   })
 
   it('a result he pressed there is no result to acknowledge any more; a decision he pressed is not open while it is greyed', () => {
-    const d = drawn({ needs: [fresh('r1'), read('r2'), decision('n1')] }, { rows: [read('r1'), read('r2'), decision('n1')], held: heldAs({ r1: 'part', n1: 'whole' }) })
+    const d = drawn({ needs: [fresh('r1'), read('r2'), decision('n1')] }, { rows: [read('r1'), read('r2'), decision('n1')], held: heldAs({ r1: [], n1: 'whole' }) })
     expect(pageSweep(d, SINCE, NOW).count).toMatchObject({ recent: ['r2'], decisions: [] })
   })
 })
@@ -113,7 +113,7 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
   it('reads the row as the server has it, not the card drawn as it stood', () => {
     // Drawn as at his press (still unread); the node's row has his Acknowledge on it.
     const stood = fresh('w1')
-    const d = drawn({ working: [stood] }, { rows: [read('w1')], held: heldAs({ w1: 'part' }) })
+    const d = drawn({ working: [stood] }, { rows: [read('w1')], held: heldAs({ w1: [] }) })
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual([])
   })
 
@@ -123,7 +123,7 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
   })
 
   it('in the results group with every word read, it is no result to acknowledge any more', () => {
-    const d = drawn({ read: [fresh('r1'), read('r2')] }, { rows: [read('r1'), read('r2')], held: heldAs({ r1: 'part' }) })
+    const d = drawn({ read: [fresh('r1'), read('r2')] }, { rows: [read('r1'), read('r2')], held: heldAs({ r1: [] }) })
     // r2 is a result with only its card's own Acknowledge: counted; r1 he pressed: not.
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['r2'])
   })
@@ -133,7 +133,7 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
       ask('tm-a', NEW_Q, 'Did the seeds arrive?', { text: 'Yes, three packets of beans.', at: NEW_A }, { readAt: NEW_A }),
       ask('tm-b', NEW_Q, 'And the chard?', { text: 'On Thursday.', at: LATER_A }),
     ])
-    const d = drawn({ read: [fresh('r1')] }, { rows: [two], held: heldAs({ r1: 'part' }) })
+    const d = drawn({ read: [fresh('r1')] }, { rows: [two], held: heldAs({ r1: [] }) })
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['r1'])
   })
 

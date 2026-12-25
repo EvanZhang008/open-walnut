@@ -280,7 +280,7 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
 }
 
 /** What his presses greyed on the stay `s`, each box with the time it showed, his choice on the decision among them. Pure. */
-export const greyedOn = (s: Stay | undefined): Press[] =>
+export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen'> | undefined): Press[] =>
   s ? [...new Set([...s.boxes, ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}) }; }) : [];
 
 /**
