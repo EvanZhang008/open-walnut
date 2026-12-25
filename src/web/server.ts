@@ -713,6 +713,7 @@ let changesPrewarmer: import('../core/session-changes-prewarm.js').SessionChange
 let stopMemoryBurstProbe: (() => void) | null = null
 let historyReadyRefresher: import('../core/history-ready-refresh.js').HistoryReadyRefresher | null = null
 let stopSessionGitStatus: (() => void) | null = null
+let heldBeforeClick: import('../core/sessions/history-held-before-click.js').HeldBeforeClick | null = null
 let stopMissingWalnutTool: (() => void) | null = null
 let unsubscribeMemoryPressure: (() => void) | null = null
 let stopHistoryCacheIdleSweep: (() => void) | null = null
@@ -5897,6 +5898,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Refresher acceptance can opt in on its isolated server explicitly.
     if (!IS_EPHEMERAL || process.env.WALNUT_HISTORY_READY_REFRESH === '1') {
       historyReadyRefresher = await (await import('../core/history-ready-refresh.js')).startHistoryReadyRefresher()
+      // -- The pages of the chats opened last, on other machines, here before the click (sessions/history-held-before-click.ts) --
+      heldBeforeClick = await (await import('../core/sessions/history-held-before-click.js')).startHeldBeforeClick()
     }
 
     // -- Session git glance: watched sessions re-read their repos as they work --
@@ -9099,6 +9102,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // The palette's host scans, the remote tail windows, the over-ceiling dead sets, the session
   // costs, the kept host answers and a host's delta bases asked to be written and not yet (at most
   // 10 s, 30 s, 10 s, 10 s, an hour and 30 s of them): written now, so the next boot reads them back.
+  // The list of held chats says which file each kept answer was read from: written with the answers below.
+  await shutdownStep('held chats', async () => { await heldBeforeClick?.stop(); heldBeforeClick = null }, { budgetMs: 500 })
   await shutdownStep('kept caches flush', async () => {
     const [palette, windows, deadSets, costs, answers, bases] = await Promise.all([
       import('./routes/slash-commands-disk.js'), import('../core/history-tail-window-disk.js'), import('../core/history-dead-set-memo.js'),

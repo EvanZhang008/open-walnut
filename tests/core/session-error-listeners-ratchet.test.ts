@@ -54,6 +54,7 @@ const STANCES: Record<string, Entry> = {
   'src/core/sessions/ack-on-person.ts': { stance: 'turn end', why: 'ends the wait for the turn' },
   'src/core/sessions/context-full-recovery.ts': { stance: 'turn end', why: 'a turn that ended: no recovery owed (it acts only on a too-long prompt)' },
   'src/core/sessions/host-history-inflight.ts': { stance: 'turn end', why: 'the turn is no longer in flight (CHANGE_EVENTS)' },
+  'src/core/sessions/history-held-before-click.ts': { stance: 'turn end', why: 'the page held for a click no longer stands and is read again' },
   'src/core/sessions/idle-compaction.ts': { stance: 'turn end', why: 'the turn ended: the idle clock starts' },
   'src/core/sessions/lane-turn-gate.ts': { stance: 'turn end', why: 'opens the lane gate for the next turn' },
   'src/core/sessions/lane-turn.ts': { stance: 'turn end', why: 'ends the lane turn as died; the lane says "The main AI stopped before it answered this turn" (lane-turn-late.ts), the line a process that went away with no error gives too' },
@@ -125,6 +126,7 @@ const COMPUTED: Record<string, { covers: boolean; why: string }> = {
   'src/core/plugins/server-api.ts [SERVICE_CHANGED_EVENT]': { covers: false, why: 'plugin:service-changed (service-registry.ts)' },
   'src/core/plugins/server-api.ts names': { covers: true, why: 'a plugin\'s events.on prefixes: any event, session:error included' },
   'src/core/routines/wake-events.ts interest': { covers: true, why: 'the events routines wake on: a routine may name session:error' },
+  'src/core/sessions/history-held-before-click.ts HISTORY_CHANGE_EVENTS': { covers: true, why: 'what changes a chat\'s history (host-history-inflight.ts), a failed turn included' },
   'src/core/triage/collect.ts interest': { covers: false, why: 'plugin:slack:messages-received (triage/types.ts TRIAGE_WAKE_EVENTS)' },
 }
 

@@ -102,6 +102,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   usage: 'merge',
   agent: 'merge',
   private_tasks: 'merge',
+  history: 'merge',
   calendar: 'merge',
   favorites: 'merge',
   ordering: 'merge',

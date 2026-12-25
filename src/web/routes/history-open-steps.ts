@@ -27,6 +27,10 @@
  *               of the read is that read's, and `readStartMs` is when it began (negative: before this
  *               request)
  *   asks...     asks, joins and answers as an older page counts them (hosts/read-progress.ts)
+ *   held        an open of a host's chat: `used` when it was answered from what this side held, with no ask
+ *               of the host, else why not (sessions/history-held-proof.ts): `none` nothing held, `running` a
+ *               turn of it runs, `changed` it changed since, `unchecked` its file was not looked at lately,
+ *               `asides` held without the hidden parts now asked for, `no-copy` its rows were let go
  *   host...     what the host said it spent reading and encoding; absent when it said nothing. The rest
  *               of askMs is the link, the host's wait before it read, and this side's check of a delta;
  *               only on a line with no `joins`: a read joined under way may have begun long before, and
@@ -64,6 +68,8 @@ export interface OpenSteps {
   mark(step: string): void
   /** Waits for the request's read; `own` is the one it started itself, if it did. */
   read<T extends object>(run: () => Promise<T>, own: () => CountedRead | undefined): Promise<T>
+  /** Whether the read was answered from what this side held of a host's chat. */
+  fromHeld(): boolean
 }
 
 /** The steps of this request, when it is a page's whole read of a chat. Before anything else wraps `res.json`. */
@@ -105,6 +111,7 @@ export function openStepsOf(req: Request, res: Response, sessionId: string): Ope
       ...(tally?.readMarks ? { readMarks: tally.readMarks() } : {}),
       ...(tally?.asks ? { asks: tally.asks, askMs: tally.askMs, answers: tally.answers } : {}),
       ...(tally?.joins ? { joins: tally.joins, joinMs: tally.joinMs } : {}),
+      ...(tally?.held ? { held: tally.held } : {}),
       ...(tally?.hostReadMs !== undefined ? { hostReadMs: tally.hostReadMs, hostEncodeMs: tally.hostEncodeMs } : {}),
       upS: Math.round(process.uptime()),
     })
@@ -113,6 +120,7 @@ export function openStepsOf(req: Request, res: Response, sessionId: string): Ope
   res.once('close', () => line(true))
   return {
     mark: (step) => marks.mark(step),
+    fromHeld: () => counted?.tally.held === 'used',
     read: async (run, own) => {
       let from: CountedRead | undefined
       try {

@@ -931,6 +931,8 @@ import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
+import { runAsHeldOpen } from '../../core/sessions/history-held-proof.js'
+import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
 import { openReadBounds, readOpenHistory } from '../../core/sessions/open-history-read.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
@@ -2061,9 +2063,16 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // A host still connecting answers at once from the caches below, or
       // degraded: this request never waits out a dial (remote-read-bound.ts).
       let ownRead: CountedRead | undefined
+      // A page's open of a host's chat (`heldOk`): it may be answered from what this side fetched before
+      // the click (history-held-before-click.ts), and the page asks for what is new once it drew it.
+      const heldOk = !!steps && !!record && isRemoteHost(record.host) && req.query.heldOk === '1'
+      if (steps && record && isRemoteHost(record.host)) noteHeldOpened(record)
       const readHistory = () => countedRead(
         // The older turns of a windowed answer come with a whole read only (`turns` 0 for a delta).
-        () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 }),
+        () => {
+          const read = () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 })
+          return heldOk ? runAsHeldOpen(sessionId, read) : read()
+        },
         (c) => { ownRead = c })
       // A full read is shared: one still arriving when this request had to
       // answer ("Still loading") goes on, and the client's next request joins
@@ -2071,7 +2080,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // Only a read begun after the session last changed (a turn's end, its host's link back) is joined:
       // the count of its last change is part of the key (sessions/host-history-inflight.ts).
       const changeSeq = isRemoteHost(record?.host) ? historyChangeSeq(sessionId, record!.host!) : 0
-      const readKey = `history\u0000${sessionId}\u0000${tail && tail > 0 ? 'tail' : 'all'}\u0000${turnCount}\u0000${changeSeq}`
+      const readKey = `history\u0000${sessionId}\u0000${tail && tail > 0 ? 'tail' : 'all'}\u0000${turnCount}\u0000${changeSeq}${heldOk ? '\u0000held' : ''}`
       // A session of this machine kept only in remote storage downloads first: say so while it does.
       fromRemote = req.query.since === undefined && !isRemoteHost(record?.host)
         ? await import('../../core/history-remote/loading.js').then(async (L) => ({ L, remote: await L.remoteOnlyHere(sessionId, record?.cwd) }))
@@ -2588,6 +2597,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // silently hiding the button (the full fetch it triggers bypasses the
       // windowed cache and does the real read).
       ...(historyWindowed ? { windowed: true } : {}),
+      // Answered with no ask of its host: the page asks for what is new once it has drawn it.
+      ...(steps?.fromHeld() ? { held: true } : {}),
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),

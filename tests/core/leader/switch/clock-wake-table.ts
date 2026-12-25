@@ -47,6 +47,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/event-loop-monitor.ts': [['light', 'the 5 s window and the 1 s probe: in-memory metrics and a log line; the probe is what notices the sleep']],
   'src/core/health-monitor/index.ts': [UNREAD],
   'src/core/history-cache-idle.ts': [UNREAD],
+  'src/core/sessions/history-held-before-click.ts': [['light', 'one small message a connected host, naming the files of the chats opened last; the fetches of changed ones wait HELD_FETCH_AFTER_START_MS after a wake, then go one at a time']],
   'src/core/host-replica-sync.ts': [UNREAD],
   'src/core/host-server/manager.ts': [UNREAD],
   'src/core/hosts/cloud-box-probe.ts': [UNREAD],
