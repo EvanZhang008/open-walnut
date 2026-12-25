@@ -8,10 +8,9 @@
  *  2. on: the card whose two questions share one holding reply, the card whose reply handed the
  *     question to a task with words of its own, and the follow-up with a long reply: each in the
  *     results group, its box with an Acknowledge, saying Need you to read and its time alone (the hand-off:
- *     its "Waiting for the result from" line too); a short holding line and a run of four hand-offs with
- *     words (short ones too): each box its own Acknowledge, none reads "No answer yet" (one rule: a box
- *     with words of the node has its Acknowledge, 2026-12-08); his press on the short line greys it and
- *     after the stay the card is in Working; the overdue card (his message, no reply): drawn in Working
+ *     its "Waiting for the result from" line too), and so each of a run of four hand-offs; words that
+ *     only tell how the work goes (a short holding line, a short hand-off) ask nothing of him: no Acknowledge,
+ *     and a card with nothing else is in Working, his message one folded line (since 2026-12-24); none reads "No answer yet"; the overdue card (his message, no reply): drawn in Working
  *     where the work stands, never the results group, "No answer yet" and no Acknowledge;
  *  3. his Acknowledge of its only box: the card greys "Acknowledged" in place, and when the stay ends it is in
  *     Working, not closed, saying WIP, its box Acknowledged with no Acknowledge key;
@@ -29,8 +28,8 @@
  *     group right in every frame (no fold, no box without its Acknowledge);
  *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
  *     view, no Show to click; his own fold of one is kept over a reload;
- *  6. beside a task's chat (its own Threads pane, 1440 and 800): the follow-up's card, a short holding
- *     line and a hand-off with words, each box with its Acknowledge; his press there greys it, the card
+ *  6. beside a task's chat (its own Threads pane, 1440 and 800): the follow-up's card with its Acknowledge,
+ *     a short holding line and a short hand-off with none, in Working; his press there greys it, the card
  *     stays open.
  * The stay is ended the way a page shown again after a sleep does (thread-ack-stays.spec.ts endTimer).
  * Seeds write each card's summary with its answer, at the same time (the summary is that answer).
@@ -53,14 +52,16 @@ const STILLS = process.env.HOLDACK_STILLS ?? 'test-results/holdack-stills'
 /** Production's switches (all on), and this one. */
 const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const ON = [...PROD, 'threads_holding_ack']
+/** The page draws his messages as Requests, their keys below: the one that gives a key by the server's word of a message. `every_experiment` leaves both off. */
+const HIS = ['threads_request_response', 'threads_keys_below']
 const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a', pair: 'th-00000000c80b', canes: 'th-00000000c80c' }
 const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1', y1: 'tm-00000000c8d5', y2: 'tm-00000000c8d6', c1: 'tm-00000000c8e1', c2: 'tm-00000000c8e2' }
 /** Four questions of his, each handed to the pump task with words of the node (two short, two long). */
 const RUN = [
-  { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task.' },
-  { id: 'tm-00000000c8g2', text: 'Which impeller does it take?', words: 'The pump task is checking the model plate for the impeller size and will order the matching one.' },
-  { id: 'tm-00000000c8g3', text: 'Can the pump run on a timer?', words: 'Asked the pump task.' },
-  { id: 'tm-00000000c8g4', text: 'Does the pond need a second pump?', words: 'The pump task is measuring the flow at the outlet; one pump moves the whole pond twice an hour, which is enough.' },
+  { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task: it takes the filter out tonight, rinses it in the barrel, and says whether the foam has to be cut to a new size.' },
+  { id: 'tm-00000000c8g2', text: 'Which impeller does it take?', words: 'The pump task is checking the model plate for the impeller size and will order the matching one; the old one had six blades and a brass sleeve.' },
+  { id: 'tm-00000000c8g3', text: 'Can the pump run on a timer?', words: 'Asked the pump task: the timer in the shed switches up to ten amps, the pump draws two, so the one question left is whether its plug is dry.' },
+  { id: 'tm-00000000c8g4', text: 'Does the pond need a second pump?', words: 'The pump task is measuring the flow at the outlet; one pump moves the whole pond twice an hour, which is enough for a pond of this size.' },
 ]
 const LONG = 'The north bed gets the tomatoes and the beans: the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is worn.'
@@ -175,23 +176,22 @@ const footOf = (box: Locator) => box.locator('.org-thread-entry-meta .org-thread
  * Where a box with holding words stands: its status word, and its foot the time alone. Since 2026-12-24 (7a752d20ff,
  * boxFootOf `word`) "Still working" is no longer beside the word: "Need you to read" next to it said two things.
  */
-async function boxSays(box: Locator, word: 'Needs you' | 'Acknowledged' | null): Promise<void> {
+async function boxSays(box: Locator, word: 'Needs you' | 'Acknowledged'): Promise<void> {
   const said = box.getByTestId('org-conversation-status')
-  if (word) await expect(said).toHaveText(word, { timeout: 15_000 })
-  else await expect(said, 'one message never says WIP').toHaveCount(0)
+  await expect(said).toHaveText(word, { timeout: 15_000 })
   await expect(footOf(box)).toHaveText(/^[^\u00b7]*\d:\d{2} [AP]M$/)
 }
 type Look = { width: number; theme: 'light' | 'dark' }
 const LOOKS: Look[] = [{ width: 1440, theme: 'light' }, { width: 1440, theme: 'dark' }, { width: 800, theme: 'light' }]
 
-/** The lead's Threads on the Org page, the flags pinned (`off`: pinned off). */
-async function openOrg(page: Page, look: Look, off: string[] = []): Promise<Locator> {
+/** The lead's Threads on the Org page, the flags pinned (`off`: pinned off; `more`: beside ON). */
+async function openOrg(page: Page, look: Look, off: string[] = [], more: string[] = []): Promise<Locator> {
   // Tall enough that the run of four boxes is drawn whole in its still.
   await page.setViewportSize({ width: look.width, height: 1400 })
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: look.theme })
   await page.addInitScript((theme) => { try { localStorage.setItem('open-walnut-theme', theme) } catch { /* storage blocked */ } }, look.theme)
-  await pinPageFlags(page, ON, off)
+  await pinPageFlags(page, [...ON, ...more], off)
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -302,12 +302,7 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await expect(boxOf(follow, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
     await boxSays(boxOf(follow, M.f1), 'Needs you')
     await still(follow, `after-follow-${tag}`)
-    // A short holding line: words of the node, his to read like any other.
-    const bare = await openByDefault(cardIn(read, T.bare))
-    await expect(boxOf(bare, M.b1).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await boxSays(boxOf(bare, M.b1), 'Needs you')
-    await still(bare, `after-short-${tag}`)
-    // The run of four hand-offs: each box its own Acknowledge, none "No answer yet".
+    // The run of four hand-offs: each its own Acknowledge.
     const run = await openByDefault(cardIn(read, T.run))
     for (const r of RUN) {
       await expect(boxOf(run, r.id).getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -316,6 +311,8 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await still(run, `after-run-${tag}`)
     // The overdue card: listed where the work stands (Working), never in the results group.
     await expect(cardIn(read, T.overdue)).toHaveCount(0)
+    // A short holding line asks nothing of him: listed there too (its card, below: "words that only tell").
+    await expect(cardIn(read, T.bare)).toHaveCount(0)
     await openGroup(rail, 'working')
     const overdue = await whole(cardIn(groupIn(rail, 'working'), T.overdue))
     await expect(overdue.getByTestId('org-thread-entry-ack')).toHaveCount(0)
@@ -328,19 +325,45 @@ test('on: each shape with words in the results group with its Acknowledge, never
   }
 })
 
+/** A card whose words only tell how the work goes (core/org/reply-said.ts): in `group`, his message one folded line (handled), the words behind it, and nothing in the card asks him anything. */
+async function asksNothing(root: Locator, id: string, words: string, group: 'working' | 'waiting', name: string): Promise<void> {
+  await openGroup(root, group)
+  const c = await whole(cardIn(groupIn(root, group), id))
+  const line = c.getByTestId('org-thread-box-line')
+  await expect(line).toHaveCount(1)
+  await expect(line).toHaveAttribute('aria-expanded', 'false')
+  await line.click()
+  await expect(c.getByTestId('org-thread-boxes')).toContainText(words)
+  await expect(c.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(c.getByTestId('org-thread-state').first()).toHaveText(group === 'working' ? 'WIP' : 'Snoozed')
+  await expect(c.getByTestId('org-conversation-status').filter({ hasText: 'Needs you' })).toHaveCount(0)
+  await still(c, name)
+}
+
+test('words that only tell how the work goes: a short holding line is in Working, asking nothing of him', async ({ context }) => {
+  for (const look of LOOKS) {
+    const page = await context.newPage()
+    const rail = await openOrg(page, look, [], HIS)
+    await expect(cardIn(groupIn(rail, 'needs'), T.follow)).toBeVisible({ timeout: 30_000 })
+    await expect(cardIn(groupIn(rail, 'needs'), T.bare)).toHaveCount(0)
+    await asksNothing(rail, T.bare, BARE, 'working', `after-short-${look.width}-${look.theme}`)
+    await page.close()
+  }
+})
+
 test('a cold load knows the kept moment: with the config held back two seconds, no results card is folded and no holding box lacks its Acknowledge in any frame', async ({ context }) => {
   const page = await context.newPage()
   // A person's window (the tab's test-run label turned off, web/src/api/test-run.ts): a test-run window
   // keeps nothing in localStorage, so it never has a last visit. This fixture server is no one's own.
   await page.addInitScript(() => { try { sessionStorage.setItem('walnut-test-run', '0') } catch { /* storage blocked */ } })
   const rail = await openOrg(page, LOOKS[0]!)
-  await openByDefault(cardIn(groupIn(rail, 'needs'), T.bare))
+  await openByDefault(cardIn(groupIn(rail, 'needs'), T.follow))
   // The visit kept the moment with the switches (web/src/hooks/useExperimental.ts, one entry).
   const entry = await page.evaluate(() => JSON.parse(localStorage.getItem('walnut:experimental-flags') ?? '{}') as { threads_holding_ack?: boolean; experimental_on?: Record<string, string> })
   expect(entry.experimental_on?.threads_holding_ack).toBeTruthy()
   // Every frame of the next load is checked: each watched card, once drawn, is in the results group,
   // not folded, and its open boxes carry an Acknowledge.
-  const watched = [T.bare, T.follow, T.shared, T.handed, T.run]
+  const watched = [T.follow, T.shared, T.handed, T.run]
   await page.addInitScript((ids) => {
     const w = window as unknown as { __r6: { frames: number; drawn: number; bad: string[] } }
     w.__r6 = { frames: 0, drawn: 0, bad: [] }
@@ -374,9 +397,9 @@ test('a cold load knows the kept moment: with the config held back two seconds, 
   const r = page.locator(RAIL)
   let shownAt = 0
   try {
-    await expect(cardIn(r, T.bare)).toBeVisible({ timeout: 30_000 })
+    await expect(cardIn(r, T.follow)).toBeVisible({ timeout: 30_000 })
     shownAt = Date.now()
-    await expect(cardIn(r, T.bare).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await expect(cardIn(r, T.follow).getByTestId('org-thread-entry-ack')).toBeVisible()
   } finally { held = false }
   // The list was drawn while the config was still held back: the kept moment drew it.
   expect(answeredAt === 0 || shownAt < answeredAt).toBe(true)
@@ -387,7 +410,7 @@ test('a cold load knows the kept moment: with the config held back two seconds, 
   test.info().annotations.push({ type: 'frames', description: `${seen.frames} frames, ${seen.drawn} card draws checked, the list drawn ${answeredAt - shownAt} ms before the config answered` })
   expect(seen.drawn).toBeGreaterThan(0)
   expect([...new Set(seen.bad)]).toEqual([])
-  await still(await openByDefault(cardIn(groupIn(r, 'needs'), T.bare)), 'cold-load-held-config-1440-light')
+  await still(await openByDefault(cardIn(groupIn(r, 'needs'), T.follow)), 'cold-load-held-config-1440-light')
   await page.close()
 })
 
@@ -409,26 +432,6 @@ test('his own fold of a card in the results group is kept over a reload; Show op
   await kept.getByTestId('org-thread-show').click()
   await openByDefault(cardIn(groupIn(r, 'needs'), T.follow))
   await again.close()
-})
-
-test('his Acknowledge of a short holding line greys it; after the stay the card is in Working, not closed', async ({ page, request }) => {
-  const rail = await openOrg(page, LOOKS[0]!)
-  const card = await whole(cardIn(groupIn(rail, 'needs'), T.bare))
-  const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.bare), { timeout: 30_000 })
-  await boxOf(card, M.b1).getByTestId('org-thread-entry-ack').click()
-  expect((await written).status()).toBe(200)
-  await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText('Acknowledged')
-  const s = await stored(request, T.bare)
-  expect(s.closed).toBeFalsy()
-  expect(s.state).toBe('working')
-  expect(s.messages[0]!.readAt).toBeTruthy()
-  await endStay(page)
-  await expect(cardIn(groupIn(rail, 'needs'), T.bare)).toHaveCount(0, { timeout: 15_000 })
-  await openGroup(rail, 'working')
-  const working = await whole(cardIn(groupIn(rail, 'working'), T.bare))
-  await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await boxSays(boxOf(working, M.b1), null)
-  await still(working, 'short-after-ack-1440-light')
 })
 
 test('a reply that ended "still working" with real words keeps its Acknowledge past the reading time and his later message; his press greys it and it leaves', async ({ page, request }) => {
@@ -556,9 +559,9 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   // Opened the way he does at the window's width: at 800 the tool row has no room for Threads,
   // which waits in its "..." menu (useSessionHeaderFit.ts: Threads leaves after Terminal and
   // Board, before Files, and Minimize stays on the row since 2026-12-16); at 1440 it is on the row.
-  const openPane = async (p: Page): Promise<Locator> => {
+  const openPane = async (p: Page, more: string[] = []): Promise<Locator> => {
     await isolateUiPrefs(p)
-    await pinPageFlags(p, ON)
+    await pinPageFlags(p, [...ON, ...more])
     await seedColumns(p, [sid])
     await loadHome(p)
     const panel = p.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
@@ -574,20 +577,22 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   const narrow = await page.context().newPage()
   await narrow.setViewportSize({ width: 800, height: 900 })
   const small = await openPane(narrow)
-  for (const [tid, mid, name] of [[id, 'tm-00000000c8e1', 'follow'], [shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
-    const c = await openByDefault(cardIn(small, tid))
-    await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await boxSays(boxOf(c, mid), 'Needs you')
-    await still(c, `pane-${name}-800-light`)
-  }
+  const followed = await openByDefault(cardIn(small, id))
+  await expect(boxOf(followed, 'tm-00000000c8e1').getByTestId('org-thread-entry-ack')).toBeVisible()
+  await boxSays(boxOf(followed, 'tm-00000000c8e1'), 'Needs you')
+  await still(followed, 'pane-follow-800-light')
   await narrow.close()
   await page.setViewportSize({ width: 1440, height: 900 })
   const pane = await openPane(page)
   await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('session-threads-chip')).toBeVisible()
-  for (const [tid, mid, name] of [[shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
-    const c = await openByDefault(cardIn(pane, tid))
-    await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await still(c, `pane-${name}-1440-light`)
+  // The two whose words only tell how the work goes: with the node, and with the task it handed his question to.
+  for (const width of [800, 1440]) {
+    const p = await page.context().newPage()
+    await p.setViewportSize({ width, height: 900 })
+    const his = await openPane(p, HIS)
+    await asksNothing(his, shortId, BARE, 'working', `pane-short-${width}-light`)
+    await asksNothing(his, handId, 'Handed to the pump task.', 'waiting', `pane-handed-${width}-light`)
+    await p.close()
   }
   const card = await openByDefault(cardIn(pane, id))
   const box = boxOf(card, 'tm-00000000c8e1')

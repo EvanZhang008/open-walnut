@@ -91,12 +91,15 @@ test.beforeAll(async ({ request }) => {
     id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(min + 10), updatedAt: at(min), reply: words, replyAt: at(min),
     opener: { text: words, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], ...extra,
   })
+  /** His Acknowledge of all the words of a thread `posted` this many minutes ago: its first post's and its summary's. */
+  const readAt = (min: number) => ({ entriesRead: { opener: at(min + 10), description: at(min) } })
   const own = [
     posted(T.needs, 'Mulch the roses now or after the frost', 'needs', 'The bark mulch came today. Mulching now keeps the roots warm, after the frost keeps slugs off. Which one?', 20, { user_kind: 'user_own', user_kind_why: 'It is his own garden.' }),
     asked(T.read1, 'Seed potatoes', 'Did the seed potatoes come?', 'They came this morning: two bags of first earlies, now chitting on the shed shelf.', 30),
     asked(T.read2, 'Shed key', 'Where is the shed key?', 'Under the blue pot by the gate, as before.', 35),
-    posted(T.working, 'Mend the fence by the compost', 'working', 'Cutting the new posts now.', 40),
-    posted(T.waiting, 'Manure delivery', 'pending', 'The farm delivers on Friday.', 45),
+    // He has read both: words he has not read would put them under Needs you, whatever their state.
+    posted(T.working, 'Mend the fence by the compost', 'working', 'Cutting the new posts now.', 40, readAt(40)),
+    posted(T.waiting, 'Manure delivery', 'pending', 'The farm delivers on Friday.', 45, readAt(45)),
     posted(T.snoozed, 'Prune the apple tree', 'answered', 'Best done in late winter.', 50, { snoozed: { until: new Date(now + 3 * 86_400_000).toISOString(), at: at(5) } }),
     posted(T.closed, 'Cut the hedge', 'answered', 'The hedge is cut.', 55, { closed: { how: 'acked', at: at(5), by: 'human' } }),
     {

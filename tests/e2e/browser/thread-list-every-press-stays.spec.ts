@@ -55,6 +55,8 @@ const keysAt = (width: number): readonly boolean[] => (width === 1440 ? [true, f
 const seedOf = (how: How, key: boolean) => (key ? how : `${how}${NO_KEY}`)
 /** His Clear all, pressed on the greyed card `card` (the key every greyed card of a list offers). */
 const clearAll = (card: Locator) => card.getByTestId('thread-ack-stay-clear').first().click()
+/** How often `words` can be read on `card`. */
+const timesIn = (card: Locator, words: string) => card.evaluate((el, x) => (el as HTMLElement).innerText.split(x).length - 1, words)
 /** Every frame for `ms`: the frames that drew nothing at `sel` (0: what it names stood there the whole time). */
 const framesWithout = (page: Page, sel: string, ms = 1_500): Promise<number> => page.evaluate(([sel, ms]) => new Promise<number>((done) => {
   let without = 0
@@ -777,7 +779,7 @@ for (const width of WIDTHS) {
   // shrank 20 px for four frames).
   // `keys`: the same with every message's keys at its foot (threads_keys_below), where a message he acknowledged is one line.
   // At 1440 only: in a narrower list that look pins no field (70482891cf), and the field he typed in holds its place instead of the card.
-  for (const [how, more] of [['box-follow', ''], ['box-follow-long', ', words of three lines or more'], ...(width === 1440 ? [['box-follow-keys', ', its keys at the bottom'] as const] : [])] as const) test(`${width} px: his Follow up from the card's field greys the box it files under and is a new box at the card's end at once, the focus kept, nothing above that box moving${more}`, async ({ page }) => {
+  for (const [how, more] of [['box-follow', ''], ['box-follow-long', ', words of three lines or more'], ...(width === 1440 ? [['box-follow-keys', ', its keys at the bottom'] as const] : [])] as const) test(`${width} px: his Follow up from the card's field greys the box it files under and stands under the field at once, the focus kept, nothing moving${more}`, async ({ page }) => {
     // Each its own card (`box-follow-long`): the short case's words stay on its card as a new box waiting for
     // an answer, so a second press there joined that question (2026-12-13, round z: red in the whole file only).
     const { ids: [, pressed, next] } = await open(page, width, how)
@@ -816,14 +818,14 @@ for (const width of WIDTHS) {
     const typed = await field.elementHandle()
     await own.getByTestId('org-thread-follow-send').click()
     await expect(filed.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Replied' }).first(), 'the box it filed under says so').toBeVisible({ timeout: 5_000 })
-    // His words a new box at the card's end, at once, the focus kept in the card's one field, the same element, after it.
-    const mine = card.locator('[data-testid="org-thread-entry"]').last()
-    await expect(mine.getByTestId('org-thread-bubble').last(), 'his words a new box at the card\'s end at once').toHaveText(words, { timeout: 5_000 })
+    // His words at once in the line under the card's one field, their one place while the list holds his press
+    // (351bc05e0c, sent-in-place.ts): no box of the card repeats them, the focus kept in the field, the same element.
+    await expect(own.getByTestId('org-thread-sending'), 'his words under the field at once').toContainText(words, { timeout: 5_000 })
     await expect(field, 'the focus kept in the card\'s field').toBeFocused()
     expect(await field.evaluate((el, was) => el === was, typed), 'the same field, never drawn anew').toBe(true)
-    await expect(mine.locator('textarea'), 'no field in the new box').toHaveCount(0)
-    await expect(card.getByTestId('org-thread-entry').filter({ hasText: words }), 'his words drawn once').toHaveCount(1)
+    expect(await timesIn(card, words), 'his words drawn once').toBe(1)
     await page.waitForTimeout(4_200)
+    expect(await timesIn(card, words), 'his words drawn once, filed too').toBe(1)
     const drift = await driftOf(page)
     expect({ card: drift.card, gone: drift.gone, view: drift.view }, 'the card\'s top, in the list and in the window (px, every frame for 4 s)').toEqual({ card: 0, gone: 0, view: 0 })
     expect(drift.next, 'the card below moves only by the card\'s growth').toBeLessThanOrEqual(drift.height)
@@ -834,11 +836,11 @@ for (const width of WIDTHS) {
     await still(page, `${width}-${how}-2-after`)
   })
 
-  // His words from the card's one field, then more while that question of his still waits (main's rule merges them
-  // there, no new box): the focus stays in the card's field, so he goes on typing there (the task owner's decision
+  // His words from the card's one field, then more while that question of his still waits: each line stands under the
+  // field, once, with no new box (b3099a93ac), and the focus stays in the card's field, so he goes on typing there (the task owner's decision
   // 2026-12-13, round zz; 2026-12-20, one field per card, filed under its newest box). By a click on Send and by Enter.
-  test(`${width} px: his words from the card's field that join his question still waiting keep the focus in that field, by a click and by Enter`, async ({ page }) => {
-    const { ids: [, pressed] } = await open(page, width, 'box-follow-join')
+  test(`${width} px: his words from the card's field that join his question still waiting keep the focus in that field, by a click and by Enter`, async ({ page, request }) => {
+    const { ids: [, pressed], lead } = await open(page, width, 'box-follow-join')
     const card = await openCard(page, pressed)
     const own = card.locator('.org-thread-follow.is-card-field')
     const field = own.getByTestId('org-thread-follow-input')
@@ -852,22 +854,18 @@ for (const width of WIDTHS) {
       else await own.getByTestId('org-thread-follow-send').click()
       if (answered) await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Replied' }).first()).toBeVisible({ timeout: 5_000 })
     }
-    // His first words: a new box at the card's end, waiting for an answer, the focus kept in the card's field (main's rule).
-    const first = `Seal the pear cuts too ${STAMP}`
-    await sendFrom(first, 'enter', true)
-    const waiting = card.locator('[data-testid="org-thread-entry"]').filter({ hasText: first })
-    await expect(waiting, 'his first words a box of their own').toHaveCount(1, { timeout: 5_000 })
-    await expect(field).toBeFocused()
-    // The server's record of it in place of the drawn box: a question of his, filed, still waiting.
-    await expect(waiting).not.toHaveAttribute('data-entry', /^local-/, { timeout: 20_000 })
-    for (const [words, by] of [[`And the cherry cuts ${STAMP}`, 'click'], [`And the young plum ${STAMP}`, 'enter']] as const) {
-      const boxes = await card.getByTestId('org-thread-entry').count()
-      await sendFrom(words, by)
-      await expect(waiting.getByTestId('org-thread-bubble').filter({ hasText: words }), `by ${by}: his words joined the waiting question's box`).toHaveCount(1, { timeout: 5_000 })
-      await expect(card.getByTestId('org-thread-entry'), `by ${by}: no new box`).toHaveCount(boxes)
+    const filed = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads/${pressed}`)).json()) as { thread: { messages: Array<{ text: string }> } }).thread.messages.map((m) => m.text)
+    const boxes = await card.getByTestId('org-thread-entry').count()
+    const lines: string[] = []
+    for (const [words, by] of [[`Seal the pear cuts too ${STAMP}`, 'enter'], [`And the cherry cuts ${STAMP}`, 'click'], [`And the young plum ${STAMP}`, 'enter']] as const) {
+      await sendFrom(words, by, !lines.length)
+      lines.push(words)
+      await expect(own.getByTestId('org-thread-sending'), `by ${by}: his words under the field at once`).toContainText(words, { timeout: 5_000 })
       await expect(field, `by ${by}: the focus kept in the card's field`).toBeFocused()
-      // Still there once the server's record of his words takes the drawn one's place.
-      await expect(waiting.locator('[data-testid="org-thread-bubble"][data-message-id^="local-"]')).toHaveCount(0, { timeout: 20_000 })
+      // The server has them: each line still stands once, in its place, and no box repeats one.
+      await expect.poll(filed, { timeout: 20_000 }).toContain(words)
+      for (const line of lines) await expect.poll(() => timesIn(card, line), { message: `"${line}" is drawn once` }).toBe(1)
+      await expect(card.getByTestId('org-thread-entry'), `by ${by}: no new box`).toHaveCount(boxes)
       await expect(field, `by ${by}: the focus there after the record`).toBeFocused()
     }
     await still(page, `${width}-box-follow-join`)

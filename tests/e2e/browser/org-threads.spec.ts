@@ -656,8 +656,8 @@ test('his view shows only threads with something for him; his reply sends one ou
   await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-summary-stale')).toHaveCount(0)
   await patch('th-0000000000a1', { reply: 'Built; it is live' }, asNode)
   await expect(open.locator('[data-thread-id="th-0000000000a1"]')).toBeVisible()
-  // An open answered thread waits for his look: Done, its result on the card (a closed one reads Closed).
-  await expect(card(page, 'th-0000000000a1').getByTestId('org-thread-state')).toHaveText('Done')
+  // Words he has not read wait for his look: Needs you, as a decision says, its result on the card (a closed one reads Closed).
+  await expect(card(page, 'th-0000000000a1').getByTestId('org-thread-state')).toHaveText('Needs you')
   await patch('th-0000000000a6', { state: 'needs', reply: 'Mail page: keep the old list or the new one?' })
   await expect(open.locator('[data-thread-id="th-0000000000a6"]')).toBeVisible()
   // A quiet update (a state named) keeps one out of sight.
