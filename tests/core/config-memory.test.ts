@@ -55,7 +55,7 @@ const poll = async (issuedAt = now) => noteConfigPoll(await statFileId(CONFIG_FI
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(path.dirname(CONFIG_FILE), { recursive: true })
-  await write('user:\n  name: Ada\nexperimental:\n  threads_reply_tag: true\n')
+  await write('user:\n  name: Ada\nexperimental:\n  threads_auto_merge: true\n')
   _resetWriteLockForTest?.()
   opens = 0
   holdOpen = null
@@ -141,8 +141,8 @@ describe('who takes the kept text', () => {
 
   it('a switch made `kept` takes the kept text; any other switch reads the file', async () => {
     watchMode()
-    const keptSwitch = experimentCache('threads_reply_tag', { kept: true })
-    const plainSwitch = experimentCache('threads_reply_tag')
+    const keptSwitch = experimentCache('threads_auto_merge', { kept: true })
+    const plainSwitch = experimentCache('threads_auto_merge')
     expect(await keptSwitch.on()).toBe(true)
     opens = 0
     expect(await keptSwitch.on()).toBe(true)
@@ -213,7 +213,7 @@ describe('who takes the kept text', () => {
       expect(await fileName()).toBe('Ada')
       expect(opens).toBe(1)
       expect(await keptName()).toBe('Ada')
-      expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(true)
+      expect(await experimentCache('threads_auto_merge', { kept: true }).on()).toBe(true)
       expect(opens).toBe(1)
     })
   })
@@ -244,7 +244,7 @@ describe('the request-tag switch, which decides what leaves this machine, is set
     // The last read of the file said off; the kept text still says on.
     noteRequestTagConfig({ session: { tag_requests: false } } as never)
     expect(await keptName()).toBe('Ada')
-    expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(false)
+    expect(await experimentCache('threads_auto_merge', { kept: true }).on()).toBe(false)
     expect(requestTagOn()).toBe(false)
     noteRequestTagConfig({} as never)
   })
@@ -259,7 +259,7 @@ describe('the request-tag switch, which decides what leaves this machine, is set
       await fileName()
       expect(requestTagOn()).toBe(false)
       await keptName()
-      await experimentCache('threads_reply_tag', { kept: true }).on()
+      await experimentCache('threads_auto_merge', { kept: true }).on()
     })
     expect(requestTagOn()).toBe(false)
     noteRequestTagConfig({} as never)
@@ -351,7 +351,7 @@ describe('a read still running when another read or a poll saw a newer file neve
     older.release()
     expect(await older.read).toBe('Ada')
     expect(await keptName()).toBe('Grace')
-    expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(false)
+    expect(await experimentCache('threads_auto_merge', { kept: true }).on()).toBe(false)
   })
 
   it('a poll saw the new file: the older read that finishes after it keeps nothing', async () => {
