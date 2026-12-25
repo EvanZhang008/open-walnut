@@ -54,7 +54,6 @@
         "ThreadCardBoxes": 2,
         "ThreadDescriptionRow": 2,
         "ThreadIdMark": 2,
-        "ThreadLayerMenu": 2,
         "ThreadOutdated": 2,
         "ThreadParentLine": 2,
         "ThreadReplyDescription": 2,
@@ -63,7 +62,9 @@
         "ThreadTitle": 2,
         "ThreadTools": 2,
         "TopicThreadBadge": 2,
-        "Words": 2
+        "Words": 2,
+        "ThreadCardMenu": 2,
+        "ThreadUndoLine": 2
       },
       "others": {},
       "otherCards": 0,
@@ -146,7 +147,6 @@
         "ThreadCardBoxes": 2,
         "ThreadDescriptionRow": 2,
         "ThreadIdMark": 2,
-        "ThreadLayerMenu": 2,
         "ThreadOutdated": 2,
         "ThreadParentLine": 2,
         "ThreadReplyDescription": 2,
@@ -155,7 +155,9 @@
         "ThreadTitle": 2,
         "ThreadTools": 2,
         "TopicThreadBadge": 2,
-        "Words": 2
+        "Words": 2,
+        "ThreadCardMenu": 2,
+        "ThreadUndoLine": 2
       },
       "others": {
         "AckStayLabel": 5,
@@ -250,14 +252,15 @@
         "ThreadCardBoxes": 1,
         "ThreadDescriptionRow": 1,
         "ThreadIdMark": 1,
-        "ThreadLayerMenu": 1,
         "ThreadOutdated": 1,
         "ThreadParentLine": 1,
         "ThreadState": 1,
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
         "ThreadTools": 1,
-        "TopicThreadBadge": 1
+        "TopicThreadBadge": 1,
+        "ThreadCardMenu": 1,
+        "ThreadUndoLine": 1
       },
       "others": {},
       "otherCards": 0,
