@@ -1427,12 +1427,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `503 not_recorded`. Only `stale` sends anything to an agent.
   `GET /api/v1/org/organize/merges?node=` answers `{ proposals, merged }`: the proposals still valid
   now (one whose thread closed since is left out), and `merged: [{ from, into, title, intoTitle,
-  at }]`, the merges applied on this node that a split back still undoes, newest first, at most 20
-  (`from` and `into` are the ids `merges/split-back` takes, `title` the moved thread's).
+  at }]`, the merges on this node an Undo still takes back, whoever made them, newest first, at most 20
+  (`from` and `into` are the ids `merges/split-back` takes, `title` the moved thread's; the page undoes one
+  by `POST /api/v1/tasks/:id/threads/:from/undo { kind: "merge", at, thread: from }`).
   `POST /api/v1/org/organize/merges/apply { node, from, into }` merges one pair (`{ merged, thread }`):
   any pair of the node's threads, a stored proposal or not, held to the same check and the three
-  rules; `.../merges/skip` keeps it apart (`{ skipped }`), `.../merges/split-back` undoes an applied
-  merge in one write (`{ thread, messages }`: `thread` is the merged thread, back under its own
+  rules; `.../merges/skip` keeps it apart (`{ skipped }`), `.../merges/split-back` undoes a
+  merge whole or not at all (`{ thread, messages }`: `thread` is the merged thread, back under its own
   id `from`; `409 not_merged` when there is none).
   `POST /api/v1/org/organize/reopen { node, thread, at }` takes back a close of the close action
   (`{ thread }`, open again): `at` is the `at` of its `closed` row. The check and the reopen are

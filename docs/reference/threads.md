@@ -1956,9 +1956,52 @@ sibling threads), or no thread here, takes him to the first OTHER card under tha
 each click; with none drawn the button is disabled and says "No other thread under this parent here"
 (`ParentLine.held`, `ParentLine.siblings`, `thread-layers-view.ts` `parentLines`;
 `web/src/components/org/ThreadParentLine.tsx`; one focus path, `askThreadFocus`; spec
-`tests/e2e/browser/thread-parent-line.spec.ts`). One Walnut placed by itself
-adds "grouped by Walnut" and a one-click Ungroup on that line. The parent's own card says nothing of
+`tests/e2e/browser/thread-parent-line.spec.ts`). The same line
+says who put it there, with one Undo ("grouped by Walnut · Undo"). The parent's own card says nothing of
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
+
+### Only the AI merges, splits and moves threads
+
+No control in the web app merges, splits, moves or groups threads (2026-12-24, the user, paraphrased:
+merging and moving is done by the AI only, and can be undone; guard, by the write a control calls:
+`tests/web/thread-organise-by-ai-guard.test.ts`). Every route and op that does stays, for sessions.
+
+What an agent or Walnut did is on the card, one quiet line with who did it and one Undo
+(`web/src/components/org/ThreadUndoLine.tsx`): "Fence" merged in, split out of "Fence", 2 messages
+moved here from "Fence", moved here from another node, taken out from under a parent. The parent line
+carries its own Undo, and a merged thread's closed row carries the merge's. The line names the newest
+change; a move or merge of his own from before reads the same, by "you".
+
+- What can be taken back is one function on the server (`src/core/org/thread-undoable.ts`), served on
+  each row of the thread list as `undoable`; `POST .../threads/:thread/undo {kind, at, thread?}` asks it
+  again (`thread-change-undo.ts`), both on the threads as stored. `409 undo_gone` says in a sentence for
+  him why one cannot go now (it was undone already, the other thread is closed or waits on his decision,
+  the task it came from takes no thread any more).
+- What can be undone, and for how long:
+
+| What the AI did | Undo | How long |
+| --- | --- | --- |
+| Merged a thread into another, on one node or from another node's Threads | the thread is back as it was, on the node it came from; the note of what the merge left open goes with the merge. Also when he closed the kept thread since | while the merge's record is kept (a week) |
+| Split a thread, or moved messages of one straight into another | the messages are back, with the marks of the merges that brought them there, so those keep their own Undo | a week |
+| Moved a thread here by hand (`thread_move`) | it is back on the node it came from | a week |
+| Put a thread under a parent, or took it out | the parent it had before, else none | no end for a parent; a week for one taken out |
+| Moved a thread because its work moved (a task handed on, a topic's new host) | none: the thread goes where its task goes | |
+| Placed his chat message on a card as its turn ended | none on the card, for it is a filing; the message's own closed row has one | a week |
+| Merged into a thread that was merged on, or moved to another node, since; or that holds nothing else | none until that is undone | |
+
+- Each change keeps what its Undo needs: every merge one record, on the node of the kept thread
+  (`mergeKept`; with `home`, the node a thread of another node came from), a split the thread it came from
+  (`splitFrom`), messages moved straight into a thread that same record there (`tookIn`), a parent the one
+  before it (`branchBefore`, read off every write).
+- A merge is taken back in one place (`thread-merge-back.ts`), all or nothing: with another node in it, that
+  node is asked first, its copy goes in, and the merge is taken back in the write that lets the thread go.
+- What was written since the change stays. What he did since is not asked again: a decision the two threads
+  asked as one and he answered is asked by neither, and a question answered since comes back answered
+  (`thread-unmerge.ts` `settledSince`); no phone notice goes out for a thread that is back.
+- Each Undo is told once, with the next message: to the node whose session made the change, to the node that
+  loses the thread and to the one it is back on.
+- His unsent words on a card the AI merged away follow to the kept card's field, after any words there
+  (`web/src/components/org/thread-box-draft.ts` `wordsFollowMerge`).
 
 A closed parent is kept while anything hangs under it, and for a week after the last one left
 (`parentsKept`; a question of the task that no reader sees while `ask_threads` is off counts too). **After
@@ -2582,8 +2625,7 @@ every reply is its own box, as before, a stored record is ignored and the routes
 `409 compact_off`. An Undo may name the record it means (`at`): when the stored one is another by
 now, `409 stale` and nothing changes.
 
-On the page a reply inside the combined box has no menu of its own (no Show in chat, no Split out):
-to split one out, Undo compact first (the thread's own menu), then use that reply's box menu.
+On the page a reply inside the combined box has no menu of its own (no Show in chat).
 
 Tests: `tests/core/org/thread-compact.test.ts` (the rules), `tests/core/org/thread-compact-words.test.ts`
 (each write path of an answer that changes its words; the undone memory),
@@ -2606,7 +2648,7 @@ Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`),
 |---|---|---|
 | `compact`, Compact replies | `compactNode` from two replies he has not seen, with the prompt in force. With Compact not in force it answers `{ off: 'threads_compact' }` | each, by the Compact undo |
 | `close`, Close threads you have seen | Closes the threads that are open, not watched, not snoozed, hold nothing he has not seen, wait on no one (`waitsOnHim`, with what the node's view adds), owe him no answer and stand answered. A reachable model reads them (20 cards a read, at most 3 reads), each card with its title, its ask and the node's latest words on it with their day (`closeCardText`: the description in force, the start and the end of long words, never the text of his messages beyond the title an untitled thread takes from his first one, as its card shows it; a reply shared with another thread is not read as this card's), told today's day, and may keep some open with a one-line reason; it can never close more than the rule allows, and only a card it read and called CLOSE closes: the rest are left for the next press (`left`, and `unreadable` among them, counted on the file as the press wrote it: never a thread that closed or changed while the model read, so of two presses at once the one that closes nothing says nothing is left). An answer with no CLOSE or KEEP line for any card of its read is no reading: the read is asked once more, and still unreadable its cards are counted (`unreadable`); with no reading at all nothing closes (what the model said may have been "keep them") and the page says the model's answer could not be read. Only when no answer came back at all (no model reachable, every call failed) does the rule alone close them, and the result says so (`model: false`, `unreadable: 0`). The page says "Nothing to close" only when no thread was closed, kept or left (2026-12-17: a CLI that answered with other words was counted as a model that read the cards, so three eligible threads were left at every press under "Nothing to close"; guards `tests/core/org/organize-close-read-guard.test.ts`, `tests/core/org/organize-store-runs.test.ts`). The write sets only the close, as a close by rule (`by: 'agent'`, `settled: 'organize'`, `why`; who pressed the key in `pressedBy`) | each, by `POST /api/v1/org/organize/reopen { node, thread, at }` with the `at` the close row carries: the check and the reopen are one write under the node's lock (`reopen.ts`), so it reopens only while that close still stands. A thread he closed himself since, one a later run closed, one open, merged or moved by now is refused (`409 not_organize_close`, with a sentence and `now`) and nothing is written (an Outdated flag the close took off stays off: `outdatedDropped`) |
-| `merge`, Merge threads on one subject | Proposes pairs of the node's own threads that tell one subject twice (the thread check's finders and direction), each with how sure the read was, why, and what he keeps. Nothing merges until his Apply; a pair he skipped is not proposed again while both cards read the same | each, by split-back |
+| `merge`, Merge threads on one subject | Merges pairs of the node's own threads that tell one subject twice (the thread check's finders and direction), only the ones every one of three reads is SURE of (`thread-audit-call.ts` `unanimousRead`, the rule Walnut's own grouping goes by), as Walnut. A pair it is not sure of stays apart, stored with why for a session to judge (`GET merges`, `merges/apply`, `merges/skip`); the page lists none of those | each, its Undo, the card's own (`.../threads/:thread/undo`; a session: `merges/split-back`) |
 | `stale`, Bring stale cards up to date | One request to each agent that owns cards nothing moved on for 3 days (`thread-tidy-stale.ts` `staleAnswered`, with no floor of three and no cap of eight; never a card already flagged Outdated): bring the words up to date, or flag the card Outdated. Never a close. The preview names who a send would reach and whose cards it would leave out (`who`, at most 5 names of each kind, each a title on one line of at most 60 characters, from the read its counts come from), and the confirm says them before he sends: "Agents with stale cards now: …" with each agent's cards (as the menu read them: the send goes to whoever is stale when it runs), "Not asked: …" with why (no session, or a session a person stopped). Such a task gets no Retry: nothing here starts a session or wakes one he stopped, and the Retry of a press asks again only the agents a hand-over failed for; the result names them with why (never a task whose cards were all asked within the hour) and says to start or resume their sessions and run the step again | none |
 
 **The three rules are code, not prompt** (`guards.ts`, called inside each action's own locked write;
@@ -2636,12 +2678,12 @@ way a message hint keeps its override. An empty save, or one equal to the defaul
 default; at most 4,000 characters. What the server adds after the prompt (the cards are data, the
 shape of the answer) is not his to change, so an edited prompt cannot break the read.
 
-**Merge** proposals are kept in the pair store (`thread-audit-store.ts`, the node's
-`organize` record). Apply runs the store's merge with the moving card's summary carried, after the
+**Merge**: the run applies each sure pair, and the pairs it was not sure of are kept in the pair store
+(`thread-audit-store.ts`, the node's `organize` record). Apply (the run's, or a session's) runs the store's merge with the moving card's summary carried, after the
 pair is checked again and the merge is run dry under the node's lock. Apply takes any pair of the
 node's threads the same check and the three rules allow, a stored proposal or not (a session may
 ask for a merge by itself). A proposal one of whose threads closed since is left out of the list and
-refused in words by Apply. The merges he applied are kept beside the proposals (`applied`), so the
+refused in words by Apply. The merges applied are kept beside the proposals (`applied`), so the
 list answers `merged`, what a split back still undoes, after a reload too. Split back is one write
 under the node's lock, held to rule 1 on the file as it is then; a failure in the middle writes
 nothing. It puts the merged thread back under its own id (`thread-unmerge.ts`; until 2026-12-23 the
