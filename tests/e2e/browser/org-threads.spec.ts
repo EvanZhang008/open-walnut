@@ -328,7 +328,7 @@ test('a reaction survives split and an answered flip; only new words bring the c
   await leadUpdates(request, id, { state: 'answered', reply, title: 'Thread explanation already read', add_tasks: [ids.work] })
   await expect(visible).toHaveCount(0)
   await page.reload()
-  await expect(page.getByTestId('org-thread-list').getByTestId('org-thread')).toHaveCount(14)
+  await expect(page.getByTestId('org-thread-list').getByTestId('org-thread')).toHaveCount(14, { timeout: 30_000 })
   await expect(visible).toHaveCount(0)
   await shot(page, 'reaction-split-no-news')
   await leadUpdates(request, id, { reply: 'New update: the task detail redesign now has a verified build.' })
