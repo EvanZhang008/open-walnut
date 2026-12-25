@@ -62,10 +62,12 @@ export function noteChatReadsWritten(sessionId: string, reads: boolean): void {
  * Thread cards are a chat's own choice (chat-cards-mode.ts), known once the session's record has named
  * its task: on a page's first open of it the whole read may go out before that. Then it brings them:
  * a chat that turns out plain has a larger answer once, a chat that draws cards would have waited for
- * two more reads (2026-12-24: the slow opens were all such first opens).
+ * two more reads (2026-12-24: the slow opens were all such first opens). Found plain while such a read is
+ * out, it goes on asking as it began: the chat asks its whole read anew at that moment, and asked without
+ * them it would be another request, the one on its way thrown away.
  */
 export function chatReadsWritten(sessionId: string): boolean {
-  return experimentalOn('chat_hidden_parts') || (experimentalOn('threads_chat_cards') && !plainChats.has(sessionId));
+  return experimentalOn('chat_hidden_parts') || (experimentalOn('threads_chat_cards') && (!plainChats.has(sessionId) || writtenReadOut(sessionId) > 0));
 }
 
 /**

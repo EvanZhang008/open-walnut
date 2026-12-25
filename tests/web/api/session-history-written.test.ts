@@ -71,6 +71,29 @@ describe('which reads ask for the replies as written', () => {
   })
 })
 
+describe('a chat found to be drawn plain while its whole read is out', () => {
+  it('asks for it again as it was asked: one request, and the next open brings none', async () => {
+    mocks.on.add('threads_chat_cards')
+    let done!: (v: unknown) => void
+    mocks.apiGet.mockImplementation(() => new Promise((ok) => { done = ok }))
+    const first = new AbortController()
+    const whole = (signal?: AbortSignal) => fetchSessionHistory(SID, { tail: 400, joinLoading: false, signal })
+    const left = whole(first.signal)
+    noteChatReadsWritten(SID, false)
+    // The chat's effect runs again: it leaves its read and asks anew in the same moment.
+    first.abort()
+    const again = whole()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toHaveLength(1)
+    done({ messages: structuredClone(ROWS), cursor: 2 })
+    expect((await again).messages).toEqual(PLAIN)
+    await left
+    mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(PLAIN), cursor: 2 }))
+    await whole()
+    expect(sent()[1]).toBe('tail=400&turns=10&loadingOk=1')
+  })
+})
+
 describe('what such an answer hands on', () => {
   beforeEach(() => { mocks.on.add('chat_hidden_parts') })
   const whole = () => fetchSessionHistory(SID, { tail: 400, joinLoading: false })
