@@ -45,7 +45,7 @@ export function withRepliesPressed<T extends { messages: readonly object[]; open
   type Holds = { req?: number; replies?: ThreadReply[] };
   const mark = <M extends Holds>(m: M): M => {
     const mine = (m.replies ?? []).some((r) => !actedOn(r) && replies.some((x) => x.req === m.req && x.name === r.name));
-    return mine ? { ...m, replies: m.replies!.map((r) => (!actedOn(r) && replies.some((x) => x.req === m.req && x.name === r.name) ? { ...r, acted: { at, how: 'ack' as const } } : r)) } : m;
+    return mine ? { ...m, replies: m.replies!.map((r) => (!actedOn(r) && replies.some((x) => x.req === m.req && x.name === r.name) ? { ...r, acted: { at, how: 'ack' as const, by: 'human' as const } } : r)) } : m;
   };
   return { ...t, messages: t.messages.map((m) => mark(m as Holds)), ...(t.opener ? { opener: mark(t.opener as Holds) } : {}) };
 }

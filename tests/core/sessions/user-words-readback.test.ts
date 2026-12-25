@@ -95,7 +95,7 @@ describe('his words after a compaction', () => {
     const text = wordsReadbackText(f, { upTo: T0 + 60_000 })
     expect(text).toContain('before it')
     expect(text).not.toContain('after it')
-    expect(wordsReadback(emptyUserAsks('t1'))).toEqual({ parts: [], count: 0, left: 0 })
+    expect(wordsReadback(emptyUserAsks('t1'))).toMatchObject({ parts: [], count: 0, left: 0 })
   })
 
   it('a message with a long frame still fits its hook', () => {

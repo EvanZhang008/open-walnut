@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
-import type { Task } from '../types.js';
+import type { SessionRecord, Task } from '../types.js';
 import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
 import { chatFirstInForce } from '../org/thread-one-matter.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
@@ -24,7 +24,11 @@ import { filedCount,
   owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, staleOwed, type UserAsk, type UserAsksFile,
 } from './user-asks-model.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { promptRollback } from './prompt-blocks.js';
 import { threadWordsFor } from './user-asks-threads.js';
+import { lastStatedAt } from './hook-statement.js';
+import { USER_WORDS_HINT } from '../hints/hint-origin.js';
+import type { WordsRule } from './user-words-readback.js';
 
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const dir = () => path.join(WALNUT_HOME, 'user-asks');
@@ -222,7 +226,7 @@ export async function dropRewoundWords(taskId: string | undefined, sessionId: st
 /**
  * A copy of a conversation (a fork, a rewind) lives in a new task: his words in it come along, or the
  * copy's first compaction has nothing of them to read back. Closed: the task they were asked in owes
- * them. `rewoundTo`: a rewind to this row, which with all after it is no part of the copy. `session`: only
+ * them; by nothing, since the copy goes on with what that task may have completed. `rewoundTo`: a rewind to this row, which with all after it is no part of the copy. `session`: only
  * what that conversation holds, not what he wrote to another session of the task since it began. Never throws.
  */
 export async function carryUserWords(fromTaskId: string | undefined, toTaskId: string | undefined, opts: { rewoundTo?: RowOfHis; session?: { id: string; startedAt?: string } } = {}): Promise<void> {
@@ -233,7 +237,7 @@ export async function carryUserWords(fromTaskId: string | undefined, toTaskId: s
     // One that names no session is its own only until another session of the task was written to.
     const others = own?.startedAt ? all.filter((a) => a.sid && a.sid !== own.id && a.at >= own.startedAt!).map((a) => a.at).sort()[0] : undefined;
     const from = all.filter((a) => !own || a.sid === own.id || (!!own.startedAt && a.at < own.startedAt) || (!a.sid && (!others || a.at < others)));
-    const kept = (opts.rewoundTo ? keptByRewind(from, opts.rewoundTo) : from).map((a): UserAsk => ({ ...a, state: 'closed', closedAt: a.closedAt ?? a.at }));
+    const kept = (opts.rewoundTo ? keptByRewind(from, opts.rewoundTo) : from).map(({ closedBy: _there, ...a }): UserAsk => ({ ...a, state: 'closed', closedAt: a.closedAt ?? a.at }));
     if (!kept.length) return;
     await mutate(toTaskId, (cur) => {
       const have = new Set(cur.asks.map((a) => a.id));
@@ -315,12 +319,14 @@ export async function closeUserAsks(taskId: string): Promise<void> {
 
 /**
  * The readback after a compaction (open-items.ts). '' when nothing is owed. `short`: his words come
- * whole beside it (user-words-readback.ts), so this only names the owed ones. Never throws.
+ * whole beside it (user-words-readback.ts), so this only names the owed ones; `whole`: the ids that do,
+ * named here by id alone. Never throws.
  */
-export async function owedReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>, nowMs = Date.now(), short = false): Promise<string> {
+export async function owedReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>, nowMs = Date.now(), short = false, whole?: ReadonlySet<string>): Promise<string> {
   if (!filesUserAsks(task) || task.phase === 'COMPLETE') return '';
   try {
-    return owedReadback(openAsks(await readUserAsks(task.id)), nowMs, ...(short ? [2_000, 200] as const : []));
+    const open = openAsks(await readUserAsks(task.id));
+    return short ? owedReadback(open, nowMs, 2_000, 200, whole) : owedReadback(open, nowMs);
   } catch {
     return '';
   }
@@ -335,6 +341,27 @@ export async function wordsRecordFor(task: Pick<Task, 'id' | 'plugin_only'>): Pr
   if (task.plugin_only) return null;
   const file = await readUserAsks(task.id);
   return file.asks.length ? file : null;
+}
+
+/** How far apart the clocks of a boundary and of his record may be: a message given whole twice costs less than one given short too early. */
+export const WORDS_CLOCK_MARGIN_MS = 10 * 60_000;
+
+/**
+ * Which of his messages this session's readback gives as one line (user-words-readback.ts WordsRule):
+ * those settled, and written before his words were last read back to this conversation. None when they
+ * never were, or with the prompt rollback on. Never throws.
+ */
+export async function wordsRuleFor(
+  task: Pick<Task, 'id' | 'phase'>, file: UserAsksFile, record: Pick<SessionRecord, 'hintState' | 'lastCompactAt'> | null | undefined, nowMs = Date.now(),
+): Promise<WordsRule | undefined> {
+  if (promptRollback()) return undefined;
+  const at = lastStatedAt(record?.hintState?.told[USER_WORDS_HINT], record ?? {}, nowMs);
+  if (at === undefined) return undefined;
+  // Read back with a later message, they were due since the boundary before it: count from that one.
+  const boundary = Date.parse(record?.lastCompactAt ?? '');
+  const since = (Number.isFinite(boundary) ? Math.min(at, boundary) : at) - WORDS_CLOCK_MARGIN_MS;
+  const { settledAsksFor } = await import('./settled-asks.js');
+  return { settled: await settledAsksFor(task, file.asks), since };
 }
 
 /** Stale owed asks of these tasks, for a lead's team note. Never throws. */

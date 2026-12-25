@@ -255,17 +255,20 @@ export function readOwedLine(answer: string): Set<string> | null {
   return /^\W*none\b/i.test(m[1]) ? new Set() : null;
 }
 
-/** The readback after a compaction: his words, whole, oldest first. '' when none. */
-export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_000, each = 1_200): string {
+/** The readback after a compaction: his words, whole, oldest first; one of `whole` stands whole in the same readback, so it is named by id alone. '' when none. */
+export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_000, each = 1_200, whole?: ReadonlySet<string>): string {
   if (!asks.length) return '';
   const head = 'The user\'s messages in this task that you have not answered yet, in his own words (Walnut\'s record, '
     + 'not your summary; it closes each one when your turn-end status says it is answered). Answer each one in your chat, '
-    + 'or, when the work it asks for still runs, carry on and give him the result:';
+    + 'or, when the work it asks for still runs, carry on and give him the result'
+    + (asks.some((a) => whole?.has(a.id)) ? '. One named by its id alone stands whole under "What the user said in this task", read back with this '
+      + '(not there: walnut tools call open_items \'{"words":"<its id>"}\'):' : ':');
   const out: string[] = [head];
   let used = head.length;
   let left = 0;
   for (const a of [...asks].sort((x, y) => x.at.localeCompare(y.at))) {
-    const line = `- ${ago(a.at, nowMs)} (${a.at.slice(0, 16).replace('T', ' ')} UTC)${a.via === 'letter' ? `, answering your letter${a.about ? ` "${flat(a.about)}"` : ''}` : ''}: "${preview(a, each)}"`;
+    const line = `- ${ago(a.at, nowMs)} (${a.at.slice(0, 16).replace('T', ' ')} UTC)${a.via === 'letter' ? `, answering your letter${a.about ? ` "${flat(a.about)}"` : ''}` : ''}: ${
+      whole?.has(a.id) ? a.id : `"${preview(a, each)}"`}`;
     if (used + line.length + 1 > max) { left++; continue; }
     out.push(line);
     used += line.length + 1;

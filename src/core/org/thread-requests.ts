@@ -73,8 +73,11 @@ export interface ThreadReply extends ReplyItemFields {
   /**
    * `word`: not his press. An agent read it for him because he asked in the message quoted here (thread-keep-one.ts);
    * `how` stays `ack`, so a release that does not know the field still reads it as read and keeps it.
+   * `by`: he pressed Acknowledge on it himself. Absent: a session read it (thread_update `ack_answer`), he read
+   * many cards at once, or a release from before 2026-12-25 wrote it, and nobody can tell which any more
+   * (sessions/settled-asks.ts takes only a marked one for his). An older release keeps the field unread.
    */
-  acted?: { at: string; how: ReplyAct; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
+  acted?: { at: string; how: ReplyAct; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
   /**
    * A decision that stands while its thread waits on nothing (askStands): his words on another request
    * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by

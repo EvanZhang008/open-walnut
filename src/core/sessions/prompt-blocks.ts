@@ -29,7 +29,8 @@
  *
  * WALNUT_PROMPT_CAPS=0 is the rollback switch (promptRollback): every session prompt as it was
  * before this registry (no cut, the persona's own copy of the charter and routing rules, the
- * XML skills index, the MCP instructions without the on-demand line).
+ * XML skills index, the MCP instructions without the on-demand line). It also gives every message of
+ * his whole after a compaction, as before one could come as a line (user-words-readback.ts).
  *
  * The guard (tests/core/sessions/prompt-blocks-guard.test.ts) fails when a block outgrows its
  * cap, a composed prompt outgrows its role's budget, a named rule ends up in a memory folder

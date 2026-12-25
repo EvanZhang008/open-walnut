@@ -1296,7 +1296,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
  */
 function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
   const human = by === 'human';
-  const agent = human ? {} : { agent: true as const };
+  const agent = human ? { pressed: true as const } : { agent: true as const };
   // Replies acknowledged by name on the retired request view: those alone, beside anything else the
   // patch named itself (`namedSeen`: never the old entries of the named replies, which would read more of their requests);
   // his Acknowledge that was the card's last read, its close: every request on it.
@@ -1305,7 +1305,7 @@ function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: Th
   const known = rest.known !== undefined ? { known: true as const } : {};
   if (seen?.length) return { acts: { thread: id, seen, ...known, ...agent } };
   // A drop is no read of what it held; his Acknowledge of the card is.
-  if (rest.close === 'acked' && human) return { acts: { thread: id, seen: 'all' } };
+  if (rest.close === 'acked' && human) return { acts: { thread: id, seen: 'all', ...agent } };
   return rest.known !== undefined ? { acts: { thread: id, seen: [], ...known, ...agent } } : {};
 }
 

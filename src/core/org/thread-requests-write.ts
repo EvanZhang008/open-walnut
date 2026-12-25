@@ -66,6 +66,8 @@ export interface RequestActs {
   known?: true;
   /** A session's press on his word: it marks no holding words he must read himself (heldReply), as the old rules let it read none. */
   agent?: true;
+  /** His own press of Acknowledge on this card (threads-store.ts pressActs): each reply it reads says so (ThreadReply.acted `by`). */
+  pressed?: true;
 }
 
 export interface WithRequestsOpts {
@@ -190,9 +192,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
-      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
+      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at, !!o.acts.pressed);
       if (e && acting(e) && o.acts.known) actOnKnown(e, !!o.acts.agent, shared);
-      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared, !!o.acts.pressed);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
@@ -644,9 +646,9 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  * and its close reads as an Acknowledge. The ONE rule for a press the store names (`acts.seen`,
  * withRequests) and for one a write of Walnut's own makes on his word (pressActsOn).
  */
-function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>): void {
+function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>, pressed = false): void {
   if (!pressWritten(before, e.t)) return;
-  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) : undefined);
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) : undefined, pressed);
 }
 
 /**
@@ -694,12 +696,12 @@ export function numbersDue(t: OrgThread): boolean {
  * A message's box reads the words it shows, not all its request holds (saidIn; 2026-12-24, the user's card: his reply
  * to one answer marked the update beside it, which then said Acknowledged with no press of his).
  */
-function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean): void {
-  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only); return; }
+function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean, pressed = false): void {
+  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only, pressed); return; }
   for (const s of seen) {
     const upTo = s.at || undefined;
     const said = saidIn(e.t, s.id, shared);
-    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, (r) => said(r) && (!only || only(r)));
+    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, (r) => said(r) && (!only || only(r)), pressed);
   }
 }
 
@@ -741,7 +743,7 @@ function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (
  * request and name. A decision is never read by an Acknowledge; a name no request holds, or one read
  * already, changes nothing.
  */
-function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
+function actOnNamed(e: Edit, named: readonly NamedReply[], at: string, pressed: boolean): void {
   const byKey = new Map<string, { names: Set<string>; asks: Set<string> }>();
   for (const n of named) {
     const k = requestKey(n.req, n.node);
@@ -749,13 +751,13 @@ function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
     g.names.add(n.name);
     if (n.ask) g.asks.add(n.name);
   }
-  for (const [key, g] of byKey) actOnNamedKey(e, key, g.names, at, 'ack', g.asks);
+  for (const [key, g] of byKey) actOnNamedKey(e, key, g.names, at, 'ack', g.asks, pressed);
 }
 
 const NO_ASKS: ReadonlySet<string> = new Set();
 
 /** Mark the replies of request `key` named `names` acted on (`how`), each one not acted on yet; never a decision but a question in words named in `asks`. */
-function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply', asks: ReadonlySet<string> = NO_ASKS): void {
+function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply', asks: ReadonlySet<string> = NO_ASKS, pressed = false): void {
   const head = e.head(key);
   const replies = head?.replies();
   if (!head || !replies?.length) return;
@@ -763,7 +765,7 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
   const next = replies.map((r) => {
     if (!names.has(r.name) || actedOn(r) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)))) return r;
     changed = true;
-    return { ...r, acted: { at, how } };
+    return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
   });
   if (changed) head.set({ replies: next });
 }
@@ -794,7 +796,7 @@ function heldReply(r: ThreadReply): boolean {
  * decision is read only by an act that answers it (a choice, a close): an Acknowledge, a reaction or a
  * box reply leaves it waiting on him (review 2026-12-08, finding 2).
  */
-function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean): void {
+function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean, pressed = false): void {
   const k = key.lastIndexOf('#');
   const node = key.slice(0, k);
   const no = Number(key.slice(k + 1));
@@ -809,7 +811,7 @@ function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string
       if (actedOn(r) || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
       if (r.kind === 'ask' && !actSettlesDecision(how)) return r;
       changed = true;
-      return { ...r, acted: { at, how } };
+      return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
     });
     if (changed) head.set({ replies: next });
   }

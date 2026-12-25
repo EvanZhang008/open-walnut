@@ -18,7 +18,7 @@
  * next message tells those lines again. (2026-12-23: a boundary up to 5 minutes before counted too,
  * so a fork that compacted two minutes after its session vouched for what the session's hooks lost.)
  */
-import type { SessionHintState } from '../types.js'
+import type { SessionHintState, SessionHintTold } from '../types.js'
 
 /** A hook statement and the boundary it answers are read this close together. */
 export const HOOK_BOUNDARY_MS = 5 * 60_000
@@ -62,6 +62,21 @@ export function heldStatement<T extends { byHookAt?: string; prior?: Omit<T, 'pr
   if (hookStatementVoid(noted.byHookAt, record)) return noted.prior
   const { prior: _prior, ...rest } = noted
   return rest
+}
+
+/**
+ * When this conversation was last told `noted` before the compaction going on now (ms), or undefined when
+ * it never was, as far as the record says. The hooks of one compaction run side by side, and the last of
+ * them records the statement: one made within HOOK_BOUNDARY_MS is taken for this compaction's own, so what
+ * stood before it counts.
+ */
+export function lastStatedAt(noted: SessionHintTold | undefined, record: { lastCompactAt?: string }, nowMs: number): number | undefined {
+  const fresh = (t: { byHookAt?: string }): boolean => !!t.byHookAt && nowMs - Date.parse(t.byHookAt) < HOOK_BOUNDARY_MS
+  let held = heldStatement(noted, record)
+  if (held && fresh(held)) held = held === noted?.prior ? undefined : noted?.prior
+  if (!held || fresh(held)) return undefined
+  const at = Date.parse(held.at)
+  return Number.isFinite(at) ? at : undefined
 }
 
 /**

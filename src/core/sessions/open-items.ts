@@ -21,11 +21,12 @@ import type { SessionRequest } from '../session-requests.js';
 import { createOpenItemsText, type OpenAsk, type OpenItemsInput, type OpenSubtask } from './open-items-text.js';
 import type { SessionRecord, Task } from '../types.js';
 import { INSTRUCTION_HOOK_PARTS, instructionsInPartsLine, notePartServed } from './instruction-hook-parts.js';
-import { cutWords, noteWordsPartServed, readWords, WORDS_HOOK_PARTS, wordsForMainHook, wordsInPartsLine, wordsReadback, wordsReadbackText } from './user-words-readback.js';
+import { cutWords, noteWordsPartServed, readWords, WORDS_HOOK_PARTS, wordsAtOnce, wordsForMainHook, wordsInPartsLine, wordsReadback, type WordsReadback } from './user-words-readback.js';
 import { log } from '../../logging/index.js';
 import { layOutRestatement, type RestatedSection } from './restatement-parts.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from '../hints/hint-origin.js';
 import { withoutCredentials } from '../credential-text.js';
+import { promptRollback } from './prompt-blocks.js';
 
 export type { OpenAsk, OpenBoard, OpenSubtask, OpenWait } from './open-items-text.js';
 
@@ -46,6 +47,8 @@ const WORDS_MAIN_MIN = 2_000;
 const WORDS_MAIN_WITH_OWED = 6_500;
 /** The most of one owed message in the plain answer's rows. */
 const OWED_ROW_MAX = 2_000;
+/** An owed message's row in an answer whose `text` already holds its words. */
+const OWED_IN_TEXT = 'whole in `text`, under "What the user said in this task"';
 /** How a session reads the whole restatement when the hook's copy was cut. */
 export const READ_ALL_AFTER_COMPACTION = `walnut tools call open_items '{"full":true}'`;
 const INSTRUCTIONS_LATER = 'Walnut changed some of your default instructions since this session started. They are too long to '
@@ -93,15 +96,47 @@ async function wordsTold(sessionId: string): Promise<void> {
   await noteHintStatedByHook(sessionId, USER_WORDS_HINT);
 }
 
+/** His words as the hooks of one compaction give them, and what names them: the messages and which of them are one line. */
+interface WordsRound { read: WordsReadback; snapshot: string }
+const wordsRounds = new Map<string, { at: number; of: number; asked: Set<number>; composed: Promise<WordsRound | null> }>();
+
+/**
+ * The hooks of one compaction ask side by side, and what settles a message (his thread, the boundary the
+ * server reads meanwhile) may move between two of them: they read one composition, so no message falls
+ * between parts. `part`: a hook of the words' own asks; without it the main hook does. null: he wrote nothing.
+ */
+async function wordsRound(record: SessionRecord, task: Task, of: number, opts: { part?: number; preview?: boolean }): Promise<WordsRound | null> {
+  const compose = async (): Promise<WordsRound | null> => {
+    const { wordsRecordFor, wordsRuleFor } = await import('./user-asks.js');
+    const file = await wordsRecordFor(task);
+    if (!file) return null;
+    const rule = await wordsRuleFor(task, file, record);
+    const read = wordsReadback(file, { maxParts: of, ...(rule ? { rule } : {}) });
+    return { read, snapshot: `${file.asks.length}:${file.asks[file.asks.length - 1]?.id ?? ''}:${read.short.join()}` };
+  };
+  if (opts.preview) return compose();
+  const now = Date.now();
+  const key = record.claudeSessionId;
+  for (const [k, r] of wordsRounds) if (now - r.at > ROUND_MS) wordsRounds.delete(k);
+  let round = wordsRounds.get(key);
+  if (!round || round.of !== of || (opts.part !== undefined && round.asked.has(opts.part))) {
+    const next = { at: now, of, asked: new Set<number>(), composed: compose() };
+    // One that failed is not kept: the next hook reads for itself.
+    next.composed.catch(() => { if (wordsRounds.get(key) === next) wordsRounds.delete(key); });
+    wordsRounds.set(key, next);
+    round = next;
+  }
+  if (opts.part !== undefined) round.asked.add(opts.part);
+  return round.composed;
+}
+
 /** One compaction hook of his words' own: its part (user-words-readback.ts). Told only once every part left the server in time (`delivered`). */
 async function wordsPartAnswer(record: SessionRecord, task: Task, sid: string, part: number, of: number, preview = false): Promise<OpenItems> {
-  const { wordsRecordFor } = await import('./user-asks.js');
-  const file = await wordsRecordFor(task);
-  const parts = file ? wordsReadback(file, { maxParts: of }).parts : [];
-  if (part > parts.length) return { ...EMPTY, wordsPart: { part, of: parts.length } };
-  const snapshot = `${file!.asks.length}:${file!.asks[file!.asks.length - 1]?.id ?? ''}`;
+  const round = await wordsRound(record, task, of, { part, preview });
+  const parts = round?.read.parts ?? [];
+  if (!round || part > parts.length) return { ...EMPTY, wordsPart: { part, of: parts.length } };
   const delivered = async (): Promise<void> => {
-    if (noteWordsPartServed(sid, part, parts.length, Date.now(), snapshot)) await wordsTold(record.claudeSessionId);
+    if (noteWordsPartServed(sid, part, parts.length, Date.now(), round.snapshot)) await wordsTold(record.claudeSessionId);
   };
   return { ...EMPTY, text: parts[part - 1], wordsPart: { part, of: parts.length }, ...(preview ? {} : { delivered }) };
 }
@@ -314,12 +349,22 @@ async function collectOnce(
     }
     items.text = formatOpenItems(items, now);
     // The user's unanswered messages lead, always: they are what a summary dropped before (user-asks-model.ts).
-    const { owedReadbackFor, readUserAsks } = await import('./user-asks.js');
+    const { owedReadbackFor, readUserAsks, wordsRecordFor, wordsRuleFor } = await import('./user-asks.js');
     // Every message whole beside it (his words' own hooks, or the full read): then this one only names the owed.
-    const owed = await owedReadbackFor(task, now, !!opts.wordsParts || !!opts.full);
+    const beside = await (async (): Promise<WordsReadback | null> => {
+      if (!opts.afterCompaction || !(opts.full || opts.wordsParts)) return null;
+      if (!opts.full) return (await wordsRound(caller.record, task, opts.wordsParts!, { preview: opts.preview }))?.read ?? null;
+      const file = await wordsRecordFor(task);
+      return file && wordsAtOnce(file, { rule: await wordsRuleFor(task, file, caller.record) });
+    })().catch(() => null);
+    // The ids whose words stand there: this block names them, and never says them twice.
+    const whole = promptRollback() ? undefined : beside?.whole;
+    const owed = await owedReadbackFor(task, now, !!opts.wordsParts || !!opts.full, whole);
     if (owed) {
       const { openAsks } = await import('./user-asks-model.js');
-      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({ id: a.id, at: a.at, text: cutWords(withoutCredentials(a.text), OWED_ROW_MAX, a.id) }));
+      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({
+        id: a.id, at: a.at, text: whole?.has(a.id) ? OWED_IN_TEXT : cutWords(withoutCredentials(a.text), OWED_ROW_MAX, a.id),
+      }));
       // Outside a compaction's restatement it leads here; that one puts it ahead of everything (head below).
       if (!opts.afterCompaction) items.text = [owed, items.text].filter(Boolean).join('\n\n');
     }
@@ -363,13 +408,12 @@ async function collectOnce(
       // His words, answered ones too: the summary of a summary keeps less of them each time
       // (user-words-readback.ts). Whole in hooks of their own; a session spawned before those gets the
       // newest here, and what did not fit whole comes with its next message (the `user-words` hint).
-      const words = await (await import('./user-asks.js')).wordsRecordFor(task).catch(() => null);
+      const words = beside || opts.full || opts.wordsParts ? null : await wordsRecordFor(task).catch(() => null);
       let recent = '';
       let recentWhole = false;
-      if (words && opts.full) recent = wordsReadbackText(words);
-      else if (words && opts.wordsParts) recent = wordsInPartsLine(wordsReadback(words, { maxParts: opts.wordsParts }).parts.length);
+      if (beside) recent = opts.full ? beside.parts[0] ?? '' : wordsInPartsLine(beside.parts.length);
       else if (words) {
-        const main = wordsForMainHook(words, Math.max(WORDS_MAIN_MIN, Math.min(WORDS_MAIN_MAX, WORDS_MAIN_WITH_OWED - owed.length)));
+        const main = wordsForMainHook(words, Math.max(WORDS_MAIN_MIN, Math.min(WORDS_MAIN_MAX, WORDS_MAIN_WITH_OWED - owed.length)), await wordsRuleFor(task, words, caller.record));
         recent = main.text;
         recentWhole = main.whole && !opts.preview;
       }

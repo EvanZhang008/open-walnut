@@ -32,6 +32,7 @@ export const NODE_VIEW_READERS = [
   'settle', // thread-settle-run.ts
   'held', // threads-held.ts
   'note-count', // thread-note-count.ts
+  'words-readback', // sessions/settled-asks.ts: which of his messages a compaction gives back as a line
   'unlabeled', // a call that names no reader (tests)
 ] as const;
 export type NodeViewReader = typeof NODE_VIEW_READERS[number];

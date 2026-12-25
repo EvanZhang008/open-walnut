@@ -34,8 +34,13 @@ const BUILDERS: Record<string, () => string> = {
   wordsBlock: () => words.wordsBlock(ask),
   wordsReadback: () => words.wordsReadback(file).parts.join('\n'),
   wordsReadbackText: () => words.wordsReadbackText(file),
+  wordsAtOnce: () => words.wordsAtOnce(file).parts.join('\n'),
   wordsForMainHook: () => words.wordsForMainHook(file, 4_500).text,
   readWords: () => words.readWords(file, 'all'),
+}
+/** Builders of a settled message's one line: a cut of its own kind, said by the line's length and its read call. */
+const LINES: Record<string, () => string> = {
+  wordsIndexLine: () => words.wordsIndexLine(ask),
 }
 /** Texts no session acts on as his message. */
 const NOT_READ_AS_HIS_WORDS: Record<string, string> = {
@@ -52,7 +57,7 @@ describe('his words are never cut silently', () => {
   it('every builder of a text about his messages is listed here', () => {
     const found = ['src/core/sessions/user-asks-model.ts', 'src/core/sessions/user-words-readback.ts'].flatMap((f) => textBuildersIn(read(f)))
     expect(found.length).toBeGreaterThan(7)
-    expect(found.filter((n) => !BUILDERS[n] && !NOT_READ_AS_HIS_WORDS[n])).toEqual([])
+    expect(found.filter((n) => !BUILDERS[n] && !LINES[n] && !NOT_READ_AS_HIS_WORDS[n])).toEqual([])
   })
 
   it.each(Object.entries(BUILDERS))('%s says what it left out and how to read it', (_name, build) => {
@@ -60,6 +65,38 @@ describe('his words are never cut silently', () => {
     expect(text).toContain('start of the plan.')
     expect(text).toMatch(/Walnut cut \d+ characters here: read the message whole/)
     expect(text).toContain(words.readWholeCall(ask.id))
+  })
+
+  /** A line stands for a message only while it says how long the message is and ends with a call that gives it whole. */
+  const lineFault = (line: string, a: UserAsk, f: UserAsksFile): string | null => {
+    if (!line.includes(`${a.text.length} characters`)) return 'no length'
+    const call = /open_items (\{.*\})$/.exec(line)?.[1]
+    if (!call) return 'no read call'
+    return words.readWords(f, String((JSON.parse(call) as { words?: unknown }).words)).includes(a.text) ? null : 'its call does not give the message'
+  }
+
+  it.each(Object.entries(LINES))('%s says how much it leaves out, and its call gives the message whole', (_name, build) => {
+    expect(build()).toContain('start of the plan.')
+    expect(lineFault(build(), ask, file)).toBeNull()
+    // The check itself: a line with no call, or one that reads nothing, is a fault.
+    expect(lineFault(build().replace(/ open_items .*$/, ''), ask, file)).toBe('no read call')
+    expect(lineFault(build().replace(ask.id, 'ua-9999'), ask, file)).toBe('its call does not give the message')
+  })
+
+  it('every short line a readback gives is such a line, whichever text it stands in', () => {
+    const over = Array.from({ length: words.WORDS_WHOLE_NEWEST + 4 }, (_, i): UserAsk => ({
+      ...ask, id: `ua-1${String(i).padStart(3, '0')}`, at: new Date(NOW - 9_000_000 + i * 60_000).toISOString(), text: `Bed ${i}. ${LONG.slice(0, 400)}`, state: 'closed', closedBy: 'complete',
+    }))
+    const f: UserAsksFile = { version: 1, taskId: 't1', asks: over }
+    const rule: words.WordsRule = { settled: new Map(over.map((a) => [a.id, { by: 'complete' as const }])), since: NOW }
+    for (const text of [words.wordsReadback(f, { rule }).parts.join('\n'), words.wordsReadbackText(f, { rule }), words.wordsForMainHook(f, 12_000, rule).text]) {
+      const lines = text.split('\n').filter((l) => l.startsWith('- '))
+      expect(lines).toHaveLength(4)
+      lines.forEach((l, i) => expect(lineFault(l, over[i], f)).toBeNull())
+      for (const a of over.slice(4)) expect(text).toContain(a.text)
+    }
+    // The pages that read his words back never answer with a line.
+    expect(words.readWords(f, 'all')).toContain(over[0].text)
   })
 
   it('the files that hold his recorded messages never shorten one on their own', () => {
