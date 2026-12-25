@@ -84,9 +84,10 @@ describe('a Tab trap moves the focus through the one walk', () => {
     .map((file) => ({ file: relative(ROOT, file), found: readTabFocus(readFileSync(file, 'utf8')) }))
     .filter((r): r is { file: string; found: { walks: boolean; picked: string[]; listEnds: number } } => r.found !== null)
 
-  it('reads the traps: the dialogs hook, the plugin dialog and the hand-written ones', () => {
+  it('reads the traps: the dialogs walk, the plugin dialog and the hand-written ones', () => {
     expect(read.filter((r) => r.found.walks).map((r) => r.file)).toEqual(expect.arrayContaining([
-      'web/src/hooks/useDialogFocus.ts',
+      // The two dialog hooks' one walk (useDialogFocus and useModalOverlay call it).
+      'web/src/utils/dialog-tab.ts',
       'web/src/plugins/PluginDialogHost.tsx',
       'web/src/components/org/OrgChartSheet.tsx',
       'web/src/components/layout/AppShell.tsx',

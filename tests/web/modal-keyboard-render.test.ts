@@ -1,7 +1,7 @@
 /**
  * The shared modal hook and the keyboard, mounted in a page (linkedom): a dialog takes the keyboard
- * a turn after it opens and gives it back when it closes. The two decisions alone, and the scans of
- * web/src, are in modal-keyboard-guard.test.ts.
+ * a turn after it opens, gives it back when it closes, and keeps Tab inside while it is open. The
+ * two decisions alone, and the scans of web/src, are in modal-keyboard-guard.test.ts.
  *
  * 2026-12-25, the UI audit's review: a letter opened from the notification panel never got the
  * keyboard, because the panel under it held it. A dialog opened over a dialog is walked here.
@@ -14,18 +14,28 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 vi.mock('@/hooks/useOverlayLayer', () => ({ registerModalOrder: () => () => {} }))
 
 import { useModalOverlay } from '../../web/src/hooks/useModalOverlay'
+import { useDialogFocus } from '../../web/src/hooks/useDialogFocus'
 
 let host: HTMLElement
 let root: ReturnType<typeof createRoot>
 let show: (names: string[]) => void
 
-/** A dialog as the app draws one: its panel marked, a key in it, and a field when `field` is set. */
-function Dialog({ name, mark = true, field = false }: { name: string; mark?: boolean; field?: boolean }) {
+/** A dialog as the app draws one: its panel marked, a key at each end, and a field when `field` is set; `bare`: nothing to focus in it. */
+function Dialog({ name, mark = true, field = false, bare = false }: { name: string; mark?: boolean; field?: boolean; bare?: boolean }) {
   useModalOverlay(() => {})
   // Its own field takes the keyboard as it mounts, as the add task form's does.
   useLayoutEffect(() => { if (field) document.querySelector<HTMLElement>(`[data-field="${name}"]`)?.focus() }, [])
   return createElement('div', { 'data-dialog': name, ...(mark ? { role: 'dialog', 'aria-modal': 'true' } : {}) },
-    createElement('button', { 'data-key': name }), field ? createElement('input', { 'data-field': name }) : null)
+    ...(bare ? [createElement('p', null, 'words')] : [
+      createElement('button', { 'data-key': name }), field ? createElement('input', { 'data-field': name }) : null,
+      createElement('button', { 'data-end': name })]))
+}
+
+/** A panel on the older hook alone (useDialogFocus), as the notification panel is. */
+function FocusPanel() {
+  const [node, setNode] = useState<HTMLDivElement | null>(null)
+  useDialogFocus(node, 'Panel')
+  return createElement('div', { ref: setNode, 'data-dialog': 'panel' }, createElement('button', { 'data-key': 'panel' }))
 }
 
 /** The page: one key that opens, and the dialogs named in `show`, each beside the other as portals are. */
@@ -33,7 +43,7 @@ function Page(): ReactNode {
   const [names, setNames] = useState<string[]>([])
   show = setNames
   return createElement('div', null, createElement('button', { 'data-opener': '' }),
-    ...names.map((n) => createElement(Dialog, { key: n, name: n.replace(/[!+]$/, ''), mark: !n.endsWith('!'), field: n.endsWith('+') })))
+    ...names.map((n) => n === 'panel' ? createElement(FocusPanel, { key: n }) : createElement(Dialog, { key: n, name: n.replace(/[!+-]$/, ''), mark: !n.endsWith('!'), field: n.endsWith('+'), bare: n.endsWith('-') })))
 }
 
 const el = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -42,16 +52,42 @@ const open = async (names: string[]) => {
   await act(async () => { vi.runAllTimers() })
 }
 
+/** Puts `html` into the open dialog `name`, between its two keys (plain nodes, as an editor or a player draws its own). */
+const put = (name: string, html: string) => {
+  const box = document.createElement('div'); box.innerHTML = html
+  const end = el(`[data-end="${name}"]`)
+  for (const node of Array.from(box.children)) end.parentNode!.insertBefore(node, end)
+}
+
+/** A Tab press on `from`, as a browser sends it; `prevented`: whether the dialog took it. */
+const tab = async (from: HTMLElement, shiftKey = false) => {
+  const e = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(e, { key: 'Tab', shiftKey })
+  await act(async () => { from.dispatchEvent(e) })
+  return e.defaultPrevented
+}
+
 beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
-  Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true })
+  const proto = dom.window.HTMLElement.prototype
   // Linkedom keeps no focus: the last element focused is the active one, as in a browser.
-  dom.window.HTMLElement.prototype.focus = function () { Object.defineProperty(dom.document, 'activeElement', { configurable: true, value: this }) }
+  proto.focus = function () { Object.defineProperty(dom.document, 'activeElement', { configurable: true, value: this }) }
+  // Nor a layout or a Tab order: every element has a box, and keys and fields are in the order.
+  proto.getClientRects = function () { return [{}] as unknown as DOMRectList }
+  Object.defineProperty(proto, 'tabIndex', { configurable: true, get(this: HTMLElement) {
+    const own = this.getAttribute('tabindex')
+    return own !== null ? Number(own) : /^(?:BUTTON|INPUT)$/.test(this.tagName) ? 0 : -1
+  } })
+  // A field's name and type read from its attributes.
+  for (const prop of ['name', 'type']) {
+    Object.defineProperty(proto, prop, { configurable: true, get(this: HTMLElement) { return this.getAttribute(prop) ?? '' }, set(this: HTMLElement, v: string) { this.setAttribute(prop, v) } })
+  }
 })
 beforeEach(async () => {
   vi.useFakeTimers()
   document.body.focus()
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+  // The app's own root: what stands in it is the page behind a dialog.
+  host = document.createElement('div'); host.id = 'root'; document.body.append(host); root = createRoot(host)
   await act(async () => { root.render(createElement(Page)) })
 })
 afterEach(async () => {
@@ -116,5 +152,125 @@ describe('a dialog and the keyboard, mounted', () => {
     await act(async () => { elsewhere.focus(); show([]) })
     expect(document.activeElement).toBe(elsewhere)
     elsewhere.remove()
+  })
+})
+
+describe('Tab stays in the dialog', () => {
+  it('goes to the next stop and round the ends, and the key is taken', async () => {
+    await open(['a+'])
+    expect(document.activeElement).toBe(el('[data-field="a"]'))
+    expect(await tab(el('[data-field="a"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+    expect(await tab(el('[data-end="a"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="a"]'))
+    expect(await tab(el('[data-key="a"]'), true)).toBe(true)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+  })
+
+  it('from the dialog itself, from nothing, from the page and from a dialog under it: into the dialog', async () => {
+    el('[data-opener]').focus()
+    await open(['a'])
+    expect(document.activeElement).toBe(el('[data-dialog="a"]'))
+    expect(await tab(el('[data-dialog="a"]'), true)).toBe(true)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+    document.body.focus()
+    expect(await tab(document.body)).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="a"]'))
+    // A focus that ended on the page (a menu closed and gave it to its key there).
+    el('[data-opener]').focus()
+    expect(await tab(el('[data-opener]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="a"]'))
+    // Under a newer dialog the older one is the page: its Tab goes into the newer one.
+    await open(['a', 'b'])
+    el('[data-end="a"]').focus()
+    expect(await tab(el('[data-end="a"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="b"]'))
+  })
+
+  it('leaves alone a Tab in another layer and a Tab its own field took', async () => {
+    await open(['a'])
+    // A menu in a portal of its own, beside the app's root.
+    const layer = document.createElement('input'); document.body.append(layer); layer.focus()
+    expect(await tab(layer)).toBe(false)
+    expect(document.activeElement).toBe(layer)
+    layer.remove()
+    // An editor in the dialog that uses Tab itself: it prevented the key before it reached the page.
+    const end = el('[data-end="a"]'); end.focus()
+    const own = (e: Event) => e.preventDefault()
+    end.addEventListener('keydown', own)
+    await tab(end)
+    expect(document.activeElement).toBe(end)
+    end.removeEventListener('keydown', own)
+  })
+
+  it('a dialog with nothing to focus in it keeps Tab on itself', async () => {
+    el('[data-opener]').focus()
+    await open(['a-'])
+    expect(document.activeElement).toBe(el('[data-dialog="a"]'))
+    el('[data-opener]').focus()
+    expect(await tab(el('[data-opener]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-dialog="a"]'))
+  })
+
+  it('an editor with no tabindex of its own is a stop, and a group of radios is one stop', async () => {
+    await open(['a'])
+    put('a', '<div contenteditable="true" data-editor="a"></div><input type="radio" name="kind" data-radio="one"><input type="radio" name="kind" data-radio="two">')
+    ;(el('[data-radio="two"]') as HTMLInputElement).checked = true
+    el('[data-key="a"]').focus()
+    expect(await tab(el('[data-key="a"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-editor="a"]'))
+    expect(await tab(el('[data-editor="a"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-radio="two"]'))
+    expect(await tab(el('[data-radio="two"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+  })
+
+  it('a date field keeps the browser\'s Tab between its parts, and a step that left the dialog goes on to the next stop', async () => {
+    await open(['a'])
+    put('a', '<input type="date" data-date="a">')
+    const date = el('[data-date="a"]'); date.focus()
+    expect(await tab(date)).toBe(false)
+    await act(async () => { vi.runAllTimers() })
+    expect(document.activeElement).toBe(date)
+    expect(await tab(date)).toBe(false)
+    el('[data-opener]').focus()
+    await act(async () => { vi.runAllTimers() })
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+  })
+
+  it('a scrolling body with nothing to focus in it becomes a stop, and nothing is written into an editor', async () => {
+    await open(['a'])
+    put('a', '<div data-scroller="a">made-up lines</div><div contenteditable="true" data-editor="a"><pre data-pre="a">a long line</pre></div>')
+    for (const sel of ['[data-scroller="a"]', '[data-pre="a"]']) {
+      Object.defineProperty(el(sel), 'scrollHeight', { configurable: true, value: 500 })
+      Object.defineProperty(el(sel), 'clientHeight', { configurable: true, value: 40 })
+    }
+    Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'auto', overflowX: 'visible' }) })
+    try {
+      el('[data-key="a"]').focus()
+      expect(await tab(el('[data-key="a"]'))).toBe(true)
+      expect(el('[data-scroller="a"]').getAttribute('tabindex')).toBe('0')
+      expect(document.activeElement).toBe(el('[data-scroller="a"]'))
+      expect(el('[data-pre="a"]').hasAttribute('tabindex')).toBe(false)
+    } finally { delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle }
+  })
+
+  it('a dialog over a panel of the older hook owns Tab, also from nothing', async () => {
+    await open(['panel'])
+    expect(document.activeElement).toBe(el('[data-dialog="panel"]'))
+    expect(await tab(el('[data-dialog="panel"]'))).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="panel"]'))
+    await open(['panel', 'b'])
+    expect(document.activeElement).toBe(el('[data-dialog="b"]'))
+    document.body.focus()
+    expect(await tab(document.body)).toBe(true)
+    expect(document.activeElement).toBe(el('[data-key="b"]'))
+  })
+
+  it('a dialog that marks no panel leaves Tab to the browser', async () => {
+    el('[data-opener]').focus()
+    await open(['a!'])
+    expect(await tab(el('[data-opener]'))).toBe(false)
+    expect(document.activeElement).toBe(el('[data-opener]'))
   })
 })

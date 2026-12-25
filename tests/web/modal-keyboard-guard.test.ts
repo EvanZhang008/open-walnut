@@ -5,8 +5,8 @@
  * opened with the keyboard still on the key behind it; a picture opened large left it on the page,
  * where ten Tabs walked the chat under the picture; and three dialogs of three closed with the
  * keyboard on nothing. Fifty dialogs share `useModalOverlay` (Escape and the scroll lock), so the
- * keyboard is part of that hook now: into the dialog that opened, back to what had it on close. A
- * dialog that also keeps Tab inside uses `useDialogFocus`.
+ * keyboard is part of that hook now: into the dialog that opened, back to what had it on close, and
+ * Tab kept inside while it is open (the walk of utils/dialog-tab.ts, which `useDialogFocus` calls too).
  *
  * What this reads:
  * 1. The two decisions of the hook, on plain objects (no DOM): where the keyboard goes on open
@@ -127,7 +127,8 @@ export function modalsWithOwnKeys(files: [string, string][]): string[] {
 
 /**
  * Callers of `useModalOverlay` whose panel carries no `aria-modal`: the hook finds no panel there,
- * so the keyboard stays where it was when they open (as before 2026-12-25). `file` and what it draws.
+ * so the keyboard stays where it was when they open and Tab can leave them (as before 2026-12-25).
+ * `file` and what it draws.
  */
 const NO_PANEL_MARK: Record<string, string> = {
   'components/common/FileViewer.tsx': 'the file viewer',

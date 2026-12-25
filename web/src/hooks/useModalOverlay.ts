@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useCallback, useRef } from 'react
 import { afterPhoneOverlayBacks } from './usePhoneOverlayHistory';
 import { registerModalOrder } from './useOverlayLayer';
 import { afterPaint } from '@/utils/after-paint';
+import { isTabKey, keepTabInside, MODAL_PANEL } from '@/utils/dialog-tab';
 
 /**
  * Ref-counted body scroll lock — multiple overlapping modals
@@ -63,9 +64,6 @@ export function unlockScroll() {
   }
 }
 
-/** A dialog's panel, as every dialog marks it. */
-const MODAL_PANEL = '[aria-modal="true"]';
-
 /**
  * Where the keyboard goes when a dialog opens: into the dialog that opened, the newest one on screen
  * that was not there before (`panels`: every visible `[aria-modal="true"]`, in document order;
@@ -77,8 +75,19 @@ const MODAL_PANEL = '[aria-modal="true"]';
  * and a picture opened large left it on the page, where Tab walked the chat under the picture.
  */
 export function modalFocusTarget<T extends { contains(other: Element | null): boolean }>(active: Element | null, panels: readonly T[], before: ReadonlySet<unknown>): T | null {
-  const opened = panels.filter((p) => !before.has(p)).at(-1) ?? null;
+  const opened = openedPanel(panels, before);
   return opened && !(active && opened.contains(active)) ? opened : null;
+}
+
+/** The dialog that opened: the newest panel on screen that was not in the page before it. */
+export function openedPanel<T>(panels: readonly T[], before: ReadonlySet<unknown>): T | null {
+  return panels.filter((p) => !before.has(p)).at(-1) ?? null;
+}
+
+/** Every dialog panel on screen, in document order (a page without layout, as the tests' has, hides none). */
+function panelsOnScreen(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(MODAL_PANEL))
+    .filter((p) => typeof p.getClientRects !== 'function' || p.getClientRects().length > 0);
 }
 
 /**
@@ -95,7 +104,10 @@ export function modalFocusBack<T extends { isConnected: boolean }>(active: { isC
 /**
  * Shared modal overlay behavior: Escape-to-close + ref-counted body scroll lock, and the keyboard:
  * it goes into the dialog when the dialog opens and back to what had it when the dialog closes
- * (modalFocusTarget, modalFocusBack). A dialog that also keeps Tab inside uses useDialogFocus.
+ * (modalFocusTarget, modalFocusBack), and Tab stays in the dialog (keepTabInside in utils/dialog-tab.ts,
+ * the walk useDialogFocus has): every Tab goes to the dialog's next stop, round its ends. All of it only for
+ * a dialog that marks its panel `aria-modal="true"`: a caller that marks none keeps Escape and the
+ * scroll lock alone (tests/web/modal-keyboard-guard.test.ts lists them).
  *
  * An overlay MUST stop propagation on Escape. That is what makes nested modals
  * close one at a time, and it is the only thing that keeps the outer Escape
@@ -114,18 +126,6 @@ export function useModalOverlay(onClose: () => void) {
   const closeRef = useRef<ModalCloser>({ current: onClose, parent }).current;
   closeRef.current = onClose;
   closeRef.parent = parent;
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    // A child picker may already own this key. Only the newest modal handles the rest.
-    if (e.defaultPrevented || orderedModalClosers().at(-1) !== closeRef) return;
-    // An Escape that cancels an input method's composition is the IME's, not a close.
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeRef.current();
-    }
-  }, []);
-
   // Read while rendering, before this dialog is in the page: what had the keyboard, and the dialogs
   // already open (the one that opens is none of them).
   const atOpen = useRef<{ opener: HTMLElement | null; before: Set<Element> } | null>(null);
@@ -138,6 +138,37 @@ export function useModalOverlay(onClose: () => void) {
     };
   }
 
+  /** The dialog this hook opened: found a turn after it mounts, and again when that node is gone. */
+  const ownPanel = useRef<HTMLElement | null>(null);
+
+  const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    // A child picker may already own this key. Only the newest modal handles the rest.
+    if (e.defaultPrevented || orderedModalClosers().at(-1) !== closeRef) return;
+    // An Escape that cancels an input method's composition is the IME's, not a close.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+      return;
+    }
+    if (!isTabKey(e)) return;
+    // Tab stays in the dialog. 2026-12-25, measured: Tab left the add task form for the page under
+    // it at the 12th press (Chromium) and the 6th (WebKit), the routine form at the 22nd and 15th.
+    if (!ownPanel.current?.isConnected) ownPanel.current = openedPanel(panelsOnScreen(), atOpen.current?.before ?? new Set());
+    const panel = ownPanel.current;
+    if (!panel) return;
+    // The page and the dialogs under this one: a focus that ended there comes back with the next
+    // Tab. A menu or a picker in a portal of its own is neither, and keeps its Tab; so does a
+    // dialog that opened after this one without the hook (a drawer with its own keys).
+    const before = atOpen.current?.before ?? new Set<Element>();
+    const behind = (el: Element): boolean => {
+      if (panelsOnScreen().some((other) => other !== panel && !before.has(other) && other.contains(el))) return false;
+      return !!document.getElementById('root')?.contains(el) || [...before].some((under) => under.contains(el));
+    };
+    keepTabInside(panel, e, { behind, scrollers: true });
+  }, []);
+
   useEffect(() => {
     // Once the dialog's first frame is drawn (its portal and its own autofocus are in the page by
     // then): which panel is on screen is read after that frame, where the read lays nothing out
@@ -146,9 +177,8 @@ export function useModalOverlay(onClose: () => void) {
     let closed = false;
     void afterPaint().then(() => {
       if (closed || typeof document === 'undefined') return;
-      // Only a dialog on screen (a page without layout, as the tests' has, hides none).
-      const panels = Array.from(document.querySelectorAll<HTMLElement>(MODAL_PANEL))
-        .filter((p) => typeof p.getClientRects !== 'function' || p.getClientRects().length > 0);
+      const panels = panelsOnScreen();
+      ownPanel.current = openedPanel(panels, atOpen.current?.before ?? new Set());
       const panel = modalFocusTarget(document.activeElement, panels, atOpen.current?.before ?? new Set());
       if (!panel) return;
       if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');

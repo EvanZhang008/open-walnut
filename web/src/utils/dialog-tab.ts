@@ -1,0 +1,152 @@
+/**
+ * One Tab in a dialog: the stops of a panel, the stop a Tab goes to, and the step itself
+ * (keepTabInside). The two dialog hooks call it: useDialogFocus (a panel that marks itself a
+ * dialog) and useModalOverlay (every dialog that closes on Escape). Here and not in either hook, so
+ * a test that stands in for one hook leaves the other its walk.
+ */
+import { focusStopFrom } from '@/utils/focus-walk';
+
+/** A dialog's panel, as every dialog marks it. */
+export const MODAL_PANEL = '[aria-modal="true"]';
+
+/**
+ * Every control the browser puts in the Tab order. The trap moves focus on every Tab (below), so a
+ * kind left out here can never be reached by keyboard inside a dialog: a fold's native `<summary>`
+ * was (2026-12-11 design review: What it reads and Memory & instructions could not open a layer).
+ * A summary is a stop only as its details' first summary, as the browser has it.
+ */
+const FOCUSABLE = [
+  'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])',
+  'textarea:not([disabled])', 'iframe', 'audio[controls]', 'video[controls]', '[contenteditable]:not([contenteditable="false"])',
+  'details > summary:first-of-type', '[tabindex]',
+].join(', ');
+
+/**
+ * Inside a closed fold, past its summary: not reachable. Chromium hides a closed details' body with
+ * content-visibility, which still gives it boxes (getClientRects), and a focus() there does nothing,
+ * so the trap stood still on the fold's summary (2026-12-11: Tab never left the first fold).
+ */
+function inClosedFold(el: HTMLElement): boolean {
+  for (let d = el.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])') ?? null) {
+    const summary = d.querySelector(':scope > summary');
+    if (!summary || !summary.contains(el)) return true;
+  }
+  return false;
+}
+
+/**
+ * In the browser's Tab order with no tabindex of its own, though its `tabIndex` reads -1: an editor
+ * (contenteditable) and a player with controls. Left out, Tab could not reach a dialog's editor
+ * (2026-12-25 review: the Scratchpad's raw view, the player of a voice recording).
+ */
+const ORDERED_WITHOUT_TABINDEX = '[contenteditable]:not([contenteditable="false"]), audio[controls], video[controls]';
+
+function inTabOrder(el: HTMLElement): boolean {
+  return el.tabIndex >= 0 || (!el.hasAttribute('tabindex') && el.matches(ORDERED_WITHOUT_TABINDEX));
+}
+
+/** A group of radios is one stop, as the browser has it: the checked one, or the first when none is. */
+function radioGroupStop(el: HTMLElement, all: readonly HTMLElement[]): boolean {
+  const radio = el as HTMLInputElement;
+  if (el.tagName !== 'INPUT' || radio.type !== 'radio' || !radio.name) return true;
+  const group = all.filter((o) => o.tagName === 'INPUT' && (o as HTMLInputElement).type === 'radio'
+    && (o as HTMLInputElement).name === radio.name && (o as HTMLInputElement).form === radio.form) as HTMLInputElement[];
+  return el === (group.find((o) => o.checked) ?? group[0]);
+}
+
+/** The panel's Tab stops in DOM order, visible ones only (`selector`: what counts as one). */
+export function tabStops(root: ParentNode, selector = FOCUSABLE): HTMLElement[] {
+  const stops = Array.from(root.querySelectorAll<HTMLElement>(selector))
+    .filter((el) => inTabOrder(el) && !el.closest('fieldset:disabled') && !inClosedFold(el)
+      && el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
+  return stops.filter((el) => radioGroupStop(el, stops));
+}
+
+/**
+ * Where a Tab from `current` goes: the next (or previous) stop, wrapping at
+ * the ends. The trap moves focus on EVERY Tab, not only at the ends: WebKit
+ * (the Mac app) skips buttons in its own Tab order unless they carry an
+ * explicit tabindex, so leaving the middle to the browser jumped over the
+ * rail (C25) without adding tabIndex to every button.
+ */
+export function nextTabStop(stops: readonly HTMLElement[], current: Element | null, back: boolean): HTMLElement | null {
+  if (!stops.length) return null;
+  const i = stops.indexOf(current as HTMLElement);
+  if (i < 0) {
+    // Focus on something that is not a stop (the panel itself): the first stop after it in DOM order.
+    const after = current ? stops.find((s) => current.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined;
+    if (!back) return after ?? stops[0];
+    const idx = after ? stops.indexOf(after) : stops.length;
+    return stops[(idx - 1 + stops.length) % stops.length];
+  }
+  return stops[(i + (back ? -1 : 1) + stops.length) % stops.length];
+}
+
+/** A Tab press that moves the focus (Ctrl+Tab and Cmd+Tab are the window's). */
+export function isTabKey(e: KeyboardEvent): boolean {
+  return e.key === 'Tab' && !e.ctrlKey && !e.metaKey;
+}
+
+/**
+ * A scrolling body with nothing to focus in it gets a stop of its own (tabindex 0), so the keyboard
+ * can reach it and scroll it. Chromium makes such a scroller a stop by itself; a walk that lists
+ * its stops would pass it by (2026-12-25 review: a command's output under its Close key).
+ */
+function markScrollStops(panel: HTMLElement): void {
+  if (typeof getComputedStyle !== 'function') return;
+  const stops = tabStops(panel);
+  for (const el of Array.from(panel.querySelectorAll<HTMLElement>('*'))) {
+    // Not in an editor: an attribute written into its content is an edit to it.
+    if (el.hasAttribute('tabindex') || el.closest('[contenteditable]:not([contenteditable="false"])')) continue;
+    const tall = el.scrollHeight > el.clientHeight + 1;
+    const wide = el.scrollWidth > el.clientWidth + 1;
+    if (!tall && !wide) continue;
+    const style = getComputedStyle(el);
+    const scrolls = (tall && /^(?:auto|scroll)$/.test(style.overflowY)) || (wide && /^(?:auto|scroll)$/.test(style.overflowX));
+    if (scrolls && !stops.some((stop) => el.contains(stop))) el.setAttribute('tabindex', '0');
+  }
+}
+
+/** A field whose parts Tab steps through (hour, minute, day): the step inside it is the browser's. */
+const FIELD_WITH_PARTS = /^(?:date|time|datetime-local|month|week)$/;
+
+/**
+ * One Tab in a dialog: the focus goes to the panel's next stop (the one before with Shift), round
+ * its ends, and the key is taken; a panel with no stop takes the focus itself. Left alone: a Tab
+ * something already took (an editor that uses Tab itself), and a Tab while the focus is in another
+ * layer over the panel (a menu's portal, a reader). In a date or time field the step is the
+ * browser's, which moves between the field's parts; when that step leaves the panel, the focus is
+ * put on the stop after the field a turn later.
+ * `behind`: whether an element outside the panel is the page or a dialog under this one; the focus
+ * is brought back from there. Without it only a lost focus (on <body>) is.
+ * `scrollers`: a scrolling body with nothing to focus in it is made a stop first (markScrollStops).
+ * `covered`: whether a newer dialog stands over this panel; its Tab is that dialog's then.
+ */
+export function keepTabInside(panel: HTMLElement, e: KeyboardEvent, opts: { behind?: (el: Element) => boolean; scrollers?: boolean; covered?: () => boolean } = {}): void {
+  if (!isTabKey(e) || e.defaultPrevented || opts.covered?.()) return;
+  const active = document.activeElement;
+  const inside = !!active && panel.contains(active);
+  const ours = (el: Element | null): boolean => !el || el === document.body || !!opts.behind?.(el);
+  // Focus in another layer (a reader over the panel): not ours to move.
+  if (!inside && !ours(active)) return;
+  const back = e.shiftKey;
+  if (opts.scrollers) markScrollStops(panel);
+  const stops = tabStops(panel);
+  const target = nextTabStop(stops, inside ? active : null, back);
+  // From that stop on, the one walk: a stop that cannot take the focus is passed over.
+  const step = (): void => {
+    if (target) focusStopFrom(stops, stops.indexOf(target), back);
+    else panel.focus({ preventScroll: true });
+  };
+  if (inside && active.tagName === 'INPUT' && FIELD_WITH_PARTS.test((active as HTMLInputElement).type)) {
+    // The stops were read with the key: the timer only moves the focus, and reads no layout.
+    setTimeout(() => {
+      if (typeof document === 'undefined' || !panel.isConnected) return;
+      const now = document.activeElement;
+      if (!(now && panel.contains(now)) && ours(now)) step();
+    }, 0);
+    return;
+  }
+  e.preventDefault();
+  step();
+}
