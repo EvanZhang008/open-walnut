@@ -42,7 +42,8 @@ const thread = async (id: string) => of((await readThreads(flow.taskId)).threads
 /** The status answer's line for the listed thread whose title `question` starts with. */
 const lineFor = (prompt: string, question: string, line: string, summary: string): string => {
   const i = listed(prompt).findIndex((t) => question.startsWith(t.slice(0, 20)))
-  return i < 0 ? '' : `\nFOR_USER_THREAD: t${i + 1} | ${line} | ${summary}`
+  // A bare done asks him to read, as answered does; the finished kind says that nothing in it is for him.
+  return i < 0 ? '' : `\nFOR_USER_THREAD: t${i + 1} | ${line === 'done' ? 'done, nothing for him' : line} | ${summary}`
 }
 
 /** He asks; the turn ends with `reply`; the status answer gives his thread `line` (done or answered), and `also` for other threads. */

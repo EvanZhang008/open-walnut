@@ -112,7 +112,7 @@ describe('one matter, one card', () => {
     const words = JSON.stringify(refused)
     expect(words).toContain('same_subject')
     expect(words).toContain(card)
-    expect(words).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"answered\\"`)
+    expect(words).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"done\\"`)
     expect(words).toContain('separate_reason')
     expect(await open(lead)).toHaveLength(1)
     // The model read the card being made against the open one, never his messages.
@@ -186,7 +186,7 @@ describe('one matter, one card', () => {
     const { ask: question, ...rest } = ask
     const refused = await op(lead, 'thread_create', { title: 'Spare vent motor', text: question, from: 'node', state: 'needs', ...rest })
     expect(refused.ok).toBe(false)
-    expect(JSON.stringify(refused)).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"needs\\"`)
+    expect(JSON.stringify(refused)).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"needs\\":\\"you\\"`)
     const asked = await op(lead, 'thread_update', { id: card, state: 'needs', ...ask })
     expect(asked.ok, JSON.stringify(asked)).toBe(true)
     const [t] = await open(lead)
@@ -244,7 +244,7 @@ describe('one matter, one card', () => {
     // A result about that matter is still read against the card and written there.
     const result = await op(lead, 'thread_create', RESULT)
     expect(result.ok).toBe(false)
-    expect(JSON.stringify(result)).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"answered\\"`)
+    expect(JSON.stringify(result)).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"done\\"`)
   })
 
   it('a card that names the open card as the thread it branches from is made under it, never sent back to it', async () => {

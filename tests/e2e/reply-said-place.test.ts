@@ -63,7 +63,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     await questionAfter(await turnEnds(second, `${DEPTH}\n\n<walnut-card thread="${id}" state="answered" continues="#1"/>`))
     await vi.waitFor(async () => { expect((await shape(id))[0]!.replies).toContain('A2 answer') }, { timeout: 10_000, interval: 200 })
     expect(await shape(id)).toEqual([
-      { no: 1, status: 'fyi', replies: ['A1 working', 'A2 answer'] },
+      { no: 1, status: 'fyi', replies: ['A1 update', 'A2 answer'] },
       { no: 2, status: 'working', replies: [] },
     ])
     expect(ridingKeys(SID).filter((k) => k.includes(':said'))).toEqual([])

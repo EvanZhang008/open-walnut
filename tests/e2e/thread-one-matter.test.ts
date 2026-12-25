@@ -289,6 +289,6 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     const by = `task:${vpId}` as const
     await statusOf()
     const { patchThread } = await import('../../src/core/org/threads-store.js')
-    await expect(patchThread(vpId, others, { ask_owner: taskId }, by)).rejects.toThrow(/asks the user on a thread of its own.*state pending/)
+    await expect(patchThread(vpId, others, { ask_owner: taskId }, by)).rejects.toThrow(/asks the user on a thread of its own.*state snoozed/)
   })
 })

@@ -143,7 +143,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it.each([['the state first', true], ['the reply first', false]] as const)('a done line, %s: its two doors are one reply, acknowledged', async (_n, stateFirst) => {
       const q = await asked()
-      const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="done"/>`, { said: true }).cards)
+      const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="done" needs="nothing"/>`, { said: true }).cards)
       const doors = [
         () => store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: SENT, line_done: true } }], opens: [] }), by(), undefined, undefined, undefined, said),
         () => store.setThreadAnswers(NODE, new Map([[q.message.id, { text: SENT, at: ago(1), part: true }]]), { said }),
@@ -212,7 +212,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
 
     it('two messages of one turn, a result then done: the card is his to read', () => {
-      const line = (state: string) => readCardTags(`${state === 'done' ? 'The drain is cleared.' : 'Bed 3 has rust: the cause is the drain.'}\n<walnut-card thread="th-aaaaaaaaaaaa" state="${state}"/>`, { said: true, reply: true })
+      const line = (state: string) => readCardTags(`${state === 'done' ? 'The drain is cleared.' : 'Bed 3 has rust: the cause is the drain.'}\n<walnut-card thread="th-aaaaaaaaaaaa" state="${state}"${state === 'done' ? ' needs="nothing"' : ''}/>`, { said: true, reply: true })
       const [first, last] = [line('answered'), line('done')]
       const states = (...msgs: Array<typeof last>) => cardsWithWords({ threads: [] } as unknown as ThreadsFile, msgs.at(-1)!.cards, linesByMessage(msgs.map((m) => m.cards))).cards.map((c) => c.state)
       expect(states(first, last)).toEqual(['answered'])

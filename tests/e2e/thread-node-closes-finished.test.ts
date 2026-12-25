@@ -182,7 +182,7 @@ describe('a node closes its own finished thread', () => {
     expect(refused.status).toBe(409)
     const words = JSON.stringify(refused.json)
     expect(words).toContain('tm-0e2e0c000005')
-    expect(words).toContain('state\\":\\"answered')
+    expect(words).toContain('state\\":\\"done')
     expect((await stored(owed)).closed).toBeUndefined()
     // The call it names: a summary after his question answers it; then the close goes through.
     expect((await close(owed, { reply: 'Water every other day until they flower.', state: 'answered' })).status).toBe(200)
