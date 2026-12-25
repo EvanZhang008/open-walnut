@@ -399,6 +399,21 @@ describe('his Acknowledge means he knows', () => {
     await noBuzz(id)
   })
 
+  it('the same news on one he then put aside himself: the pass leaves his snooze, and it stays out of his sight until his time', async () => {
+    const racks = await newTask('Oil the cooling racks')
+    const id = await runningThread('Oil the racks before Tuesday', [racks])
+    await ack(id)
+    pendingRiding(sid)?.markTold()
+    expect((await nodePatch(id, { state: 'pending', reply: 'All six racks are oiled and back on the wall.' })).status).toBe(200)
+    expect((await api('PATCH', `/tasks/${lead}/threads/${id}`, { snooze: '2d' })).status).toBe(200)
+    const his = (await threadOf(id)).snoozed
+    expect(his).toMatchObject({ by: 'human' })
+    await updateTaskRaw(racks, { phase: 'COMPLETE' } as never, { emitEvent: true })
+    await runThreadFollowPass({ now: pastDeadline() })
+    expect(await threadOf(id)).toMatchObject({ state: 'answered', snoozed: his })
+    expect((await readOne(id)).shown).toBe(false)
+  })
+
   it('he writes in one he acknowledged: it is working again; his second Acknowledge closes it at once', async () => {
     const id = await runningThread('Clean the oven door', [oven])
     await ack(id)

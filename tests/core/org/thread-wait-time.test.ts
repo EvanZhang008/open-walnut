@@ -14,7 +14,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { defaultWaitHours, defaultWaitWords, nextWait, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
+import { defaultWaitHours, defaultWaitWords, nextWait, withWaitTime, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
 import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
 import { mergeThreads, type OrgThread, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
 
@@ -168,6 +168,18 @@ describe('a thread that waits with no time', () => {
     // One rule for who has such a time: what no step gives one gets none after a wake either.
     if (!want && !more.snoozed) expect(nextWait({ ...t, snoozed: over }, ME, T0 + HOUR)).toBeUndefined()
   })
+})
+
+it('the session\'s own wait ends when it says the work goes on, by its state or by where it puts one he acknowledged', () => {
+  const was = { id: 'th-shed00001', title: 'Shed', titled: true, state: 'pending', by: ME, ackedAt: iso(0), createdAt: iso(-1), updatedAt: iso(0), messages: [],
+    snoozed: { until: iso(4), at: iso(0), by: ME, byDefault: 1 } } as unknown as OrgThread
+  const placed = (to: string) => ({ ...was, ackPlaced: { to, by: 'node', at: iso(1) } }) as OrgThread
+  expect(withWaitTime({ ...was, state: 'working' }, ME, iso(1), { was }).snoozed).toBeUndefined()
+  expect(withWaitTime(placed('working'), ME, iso(1), { was }).snoozed).toBeUndefined()
+  expect(withWaitTime(placed('waiting'), ME, iso(1), { was }).snoozed).toEqual(was.snoozed)
+  // His own stays his.
+  const his = { ...was, snoozed: { until: iso(4), at: iso(0), by: 'human' } } as OrgThread
+  expect(withWaitTime({ ...placed('working'), snoozed: his.snoozed }, ME, iso(1), { was: his }).snoozed).toEqual(his.snoozed)
 })
 
 describe('a snooze he set is his', () => {

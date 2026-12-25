@@ -19,7 +19,7 @@
 import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { experimentalEnabled } from '../experimental.js';
-import { ThreadError, updateThread, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { hisSnoozeRuns, ThreadError, updateThread, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { deliverableLine } from '../task-deliverable.js';
 import { ackOutcome, ackWhy, type AckOutcome, type AckReading, type AckTask } from './thread-ack-outcome.js';
 import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, saidMoreSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
@@ -370,7 +370,12 @@ const CLOSED_WHY = 'its work ended and nothing new came';
 function settled(t: OrgThread, s: Settle, at: string): OrgThread {
   if (s.step === 'tell') return { ...t, ackDone: at };
   if (s.step === 'rewait') { const { ackDone: _d, ...rest } = t; return rest; }
-  if (s.step === 'show') return { ...t, state: 'answered', updatedAt: at, by: 'agent' };
+  if (s.step === 'show') {
+    const shown = { ...t, state: 'answered' as const, updatedAt: at, by: 'agent' as const };
+    // News for him: no wait of the session's keeps it out of his sight. One he put aside himself stays so until his time.
+    if (!hisSnoozeRuns(t, at)) delete shown.snoozed;
+    return shown;
+  }
   // An owed card goes to work for real: out of Acknowledged, its state the node's, on the reply clock.
   if (s.step === 'place') return s.owed ? { ...ackPlace(t, s.to, 'walnut', s.why, at), state: 'working' } : ackPlace(t, s.to, 'walnut', s.why, at);
   return ackPlace(t, 'closed', 'walnut', CLOSED_WHY, at);

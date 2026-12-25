@@ -46,9 +46,12 @@ export function waitRuns(t: OrgThread, nowMs: number): string | null {
   return due !== null && !t.snoozed!.ended && due > nowMs ? t.snoozed!.until : null;
 }
 
+/** The node says work goes on on `t`: its state, or its place for one he acknowledged. Pure. */
+const workGoesOn = (t: OrgThread): boolean => t.state === 'working' || (isKnown(t) && placedSinceAck(t)?.to === 'working');
+
 /** `t` waits, and the wait is its session's: not one where another task asks him, folded under a new decision, or whose work the node says goes on. Pure. */
 const itsWait = (t: OrgThread): boolean =>
-  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !t.foldedUnder && !(isKnown(t) && placedSinceAck(t)?.to === 'working');
+  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !t.foldedUnder && !workGoesOn(t);
 
 /** `t` reads as waiting, on his page and by its node's word, with no time to come: none was set, or it ended. What he has not read keeps it his, so it is not yet waiting. Pure. */
 export function waitsUntimed(t: OrgThread): boolean {
@@ -86,7 +89,7 @@ export interface WaitWrite { was?: OrgThread | undefined; fresh?: boolean }
  */
 export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, fresh = false }: WaitWrite = {}): OrgThread {
   if (!by.startsWith('task:') || t.closed || t.movedTo || t.mergedInto) return t;
-  if (was?.state === 'pending' && t.state === 'working' && t.snoozed?.by === by && t.snoozed.at === was.snoozed?.at) {
+  if (was?.state === 'pending' && workGoesOn(t) && t.snoozed?.by === by && t.snoozed.at === was.snoozed?.at) {
     const { snoozed: _over, ...atWork } = t;
     return atWork;
   }
