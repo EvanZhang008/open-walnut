@@ -402,7 +402,19 @@ const INPUTS = ['pointerdown', 'click', 'keydown'] as const;
 let inputUntil = 0;
 let inputFrame = 0;
 
-function onInput(): void {
+/** Whether what he types goes into `target`: a field or an editor. */
+function takesTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return /^(textarea|input)$/i.test(el?.tagName ?? '') || el?.isContentEditable === true;
+}
+
+/**
+ * A key that types asks for no jump, and he types more than he does anything else: it costs no frame
+ * a look. What typing moves is told of without one: a field that grows and a message that comes in
+ * change sizes (onSizes), and the scroll to that message is made before the frame (onScroll).
+ */
+function onInput(e: Event): void {
+  if (e.type === 'keydown' && takesTyping(e.target)) return;
   inputUntil = performance.now() + INPUT_MS;
   if (outOfView.size > 0) inputFrame ||= requestAnimationFrame(afterInput);
 }

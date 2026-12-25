@@ -575,6 +575,19 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
       await settled(`the block ${height} high`)
     }
   } },
+  { how: 'a message he sends while he reads far up takes the chat to its end', bring: async (page, settled) => {
+    const field = page.locator(`.session-panel[data-session-id="${WORKING_COLUMNS[0]}"] textarea.chat-input-textarea`)
+    for (const n of [12, 8, 4]) {
+      await dotAt(page, n, 100)
+      await settled(`far up at dot ${n}`)
+      await field.focus()
+      await page.keyboard.type('One more thing')
+      // Typed, no frame is looked at for it: the message and its scroll tell of themselves.
+      await page.keyboard.press('Enter')
+      await expect.poll(() => page.evaluate((sel) => { const c = document.querySelector(sel)!; return c.scrollHeight - c.clientHeight - c.scrollTop }, CHAT), { message: 'px from the end of the chat' }).toBeLessThan(5)
+      await settled('the message sent')
+    }
+  } },
   { how: 'a jump made inside a frame\'s callback after his key', bring: async (page, settled) => {
     for (const n of [24, 6, 24, 6, 24, 6]) {
       await page.keyboard.press('Shift')

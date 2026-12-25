@@ -55,7 +55,7 @@ const fakeDocument = {
   addEventListener: (type: string, fn: (e: Event) => void) => { (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn); },
   removeEventListener: (type: string, fn: (e: Event) => void) => { listeners.get(type)?.delete(fn); },
 };
-const send = (type: string, target: FakeElement) => { for (const fn of listeners.get(type) ?? []) fn({ target } as unknown as Event); };
+const send = (type: string, target: FakeElement) => { for (const fn of listeners.get(type) ?? []) fn({ type, target } as unknown as Event); };
 
 class FakeElement {
   nodeType = 1;
@@ -576,6 +576,28 @@ describe('endless motion out of view is held', () => {
     now += 1_000;
     frame();
     expect([frameEnd(), frames]).toEqual([[body], []]);
+  });
+
+  it('a key that types into a field or an editor has no frame looked at, and every other key and press has', () => {
+    const { chat, dot } = page();
+    fakeDocument.body = new FakeElement();
+    let now = 5_000;
+    vi.stubGlobal('performance', { now: () => now });
+    const io = watching();
+    dot.start();
+    frame();
+    io.say(false, dot);
+    const field = (props: object) => Object.assign(chat.add(new FakeElement()), props);
+    const fields = [field({ tagName: 'TEXTAREA' }), field({ tagName: 'INPUT' }), field({ tagName: 'DIV', isContentEditable: true })];
+    for (const f of fields) {
+      send('keydown', f);
+      expect(frames, `a key in ${(f as unknown as Element).tagName}`).toEqual([]);
+    }
+    for (const [type, el] of [['keydown', field({ tagName: 'DIV', isContentEditable: false })], ['keydown', field({ tagName: 'BUTTON' })], ['pointerdown', fields[0]!], ['click', fields[0]!]] as const) {
+      send(type, el);
+      expect(frames, `${type} on ${(el as unknown as Element).tagName}`).toHaveLength(1);
+      while (frames.length > 0) { now += 1_000; frame(); frameEnd(); }
+    }
   });
 
   it('one in view that content pushed out with no scroll is asked about again soon', () => {
