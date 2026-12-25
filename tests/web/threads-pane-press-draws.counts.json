@@ -57,7 +57,6 @@
         "ThreadDescriptionRow": 4,
         "ThreadIdMark": 4,
         "ThreadItem": 2,
-        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 4,
@@ -66,13 +65,14 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4
+        "Words": 4,
+        "ThreadCardMenu": 4,
+        "ThreadUndoLine": 4
       },
       "others": {
         "AckStayLabel": 59,
         "FoldStayHead": 59,
-        "StayLabel": 59,
-        "ThreadCardMenu": 177
+        "StayLabel": 59
       },
       "otherCards": 59,
       "page": {
@@ -157,7 +157,6 @@
         "ThreadDescriptionRow": 4,
         "ThreadIdMark": 4,
         "ThreadItem": 2,
-        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 4,
@@ -166,7 +165,9 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4
+        "Words": 4,
+        "ThreadCardMenu": 4,
+        "ThreadUndoLine": 4
       },
       "others": {
         "AckStayLabel": 64,
@@ -195,7 +196,6 @@
         "StayLabel": 65,
         "StayWord": 1,
         "ThreadApprovals": 5,
-        "ThreadCardMenu": 177,
         "ThreadReplyDescription": 5,
         "ThreadState": 5,
         "Words": 5
@@ -282,7 +282,6 @@
         "ThreadDescriptionRow": 5,
         "ThreadIdMark": 4,
         "ThreadItem": 3,
-        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 15,
@@ -291,13 +290,14 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 15
+        "Words": 15,
+        "ThreadCardMenu": 4,
+        "ThreadUndoLine": 4
       },
       "others": {
         "AckStayLabel": 59,
         "FoldStayHead": 59,
-        "StayLabel": 59,
-        "ThreadCardMenu": 236
+        "StayLabel": 59
       },
       "otherCards": 59,
       "page": {
@@ -404,7 +404,6 @@
         "ThreadDescriptionRow": 1,
         "ThreadIdMark": 1,
         "ThreadItem": 1,
-        "ThreadCardMenu": 1,
         "ThreadOutdated": 1,
         "ThreadParentLine": 1,
         "ThreadReplyDescription": 1,
@@ -413,12 +412,12 @@
         "ThreadTitle": 1,
         "ThreadTools": 1,
         "TopicThreadBadge": 1,
-        "Words": 1
+        "Words": 1,
+        "ThreadCardMenu": 1,
+        "ThreadUndoLine": 1
       },
-      "others": {
-        "ThreadCardMenu": 59
-      },
-      "otherCards": 59,
+      "others": {},
+      "otherCards": 0,
       "page": {
         "CardsSoon": 1,
         "CopyableId": 1,
@@ -946,7 +945,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box > card > ThreadCardMenu",
+      "at": "acknowledge a card's last box > card > ThreadLayerMenu",
       "from": 4,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -1252,7 +1251,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > ThreadCardMenu",
+      "at": "acknowledge a card's last box, five cards greyed > card > ThreadLayerMenu",
       "from": 4,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -1636,7 +1635,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge all of a card > card > ThreadCardMenu",
+      "at": "acknowledge all of a card > card > ThreadLayerMenu",
       "from": 1,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -1988,6 +1987,54 @@
       "from": 0,
       "to": 1,
       "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
+    },
+    {
+      "at": "acknowledge a card's last box > card > ThreadUndoLine",
+      "from": 0,
+      "to": 4,
+      "why": "the card says who merged, split or moved the thread, with its Undo: one small part per card, nothing drawn when there is nothing to take back"
+    },
+    {
+      "at": "acknowledge a card's last box > card > ThreadCardMenu",
+      "from": 0,
+      "to": 4,
+      "why": "the card menu under its new name (it was ThreadLayerMenu, 5 on this step): no thread list in it any more, so no other card draws it"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > ThreadUndoLine",
+      "from": 0,
+      "to": 4,
+      "why": "the card says who merged, split or moved the thread, with its Undo: one small part per card, nothing drawn when there is nothing to take back"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > ThreadCardMenu",
+      "from": 0,
+      "to": 4,
+      "why": "the card menu under its new name (it was ThreadLayerMenu, 5 on this step): no thread list in it any more, so no other card draws it"
+    },
+    {
+      "at": "acknowledge all of a card > card > ThreadUndoLine",
+      "from": 0,
+      "to": 4,
+      "why": "the card says who merged, split or moved the thread, with its Undo: one small part per card, nothing drawn when there is nothing to take back"
+    },
+    {
+      "at": "acknowledge all of a card > card > ThreadCardMenu",
+      "from": 0,
+      "to": 4,
+      "why": "the card menu under its new name (it was ThreadLayerMenu, 5 on this step): no thread list in it any more, so no other card draws it"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > ThreadUndoLine",
+      "from": 0,
+      "to": 1,
+      "why": "the card says who merged, split or moved the thread, with its Undo: one small part per card, nothing drawn when there is nothing to take back"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > ThreadCardMenu",
+      "from": 0,
+      "to": 1,
+      "why": "the card menu under its new name (it was ThreadLayerMenu, 5 on this step): no thread list in it any more, so no other card draws it"
     }
   ]
 }

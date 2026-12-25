@@ -33,6 +33,11 @@ describe('the threads a write of his names (threadsNamed)', () => {
     expect(threadsNamed(`/api/v1/tasks/t-1/threads/${A}`, { snooze: '' })).toEqual([A])
     expect(threadsNamed(`/api/v1/tasks/t-1/threads/${A}/split`, { message: 'tm-1' })).toEqual([A])
   })
+  it('an Undo of an agent\'s merge names the card he pressed alone: the thread that comes back waits, so it never pushes that card away', () => {
+    const undo = `/api/v1/tasks/t-1/threads/${A}/undo`
+    expect(threadsNamed(undo, { kind: 'merge', at: '2026-12-06T08:00:00.000Z', thread: B })).toEqual([A])
+    expect(isListWrite(undo)).toBe(false)
+  })
   it('in what it sends: a reply, a choice, a merge, a reopen by the organizer', () => {
     expect(threadsNamed('/api/v1/tasks/t-1/threads', { text: 'Net it now', thread: A })).toEqual([A])
     expect(threadsNamed(`/api/v1/tasks/t-1/threads/${A}`, { merge_into: B }).sort()).toEqual([A, B])

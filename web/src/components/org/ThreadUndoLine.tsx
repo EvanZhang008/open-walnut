@@ -2,7 +2,7 @@
  * What an agent or Walnut did to a thread, on its card, with who did it and one Undo (2026-12-24, the
  * user, paraphrased: merging and moving is done by the AI only, and can be undone). One quiet line
  * under the title in the parent line's look: "Fence" merged in by Garden VP · Undo. The newest change
- * alone is named; taken back, the next one shows when the card is drawn anew. What there is to take
+ * alone is named; taken back, the next one follows on the same line with its own Undo. What there is to take
  * back is the server's word (`undoable`, core/org/thread-undoable.ts), and the press is the one write a
  * person has on where threads and their messages are (useOrgThreads.ts takeBack;
  * tests/web/thread-organise-by-ai-guard.test.ts).
@@ -52,7 +52,7 @@ export function changeWords(c: UndoableChange): { did: string; undone: string } 
 export function useTakeBack(t: Pick<OrgThread, 'id' | 'owner'>, state: OrgThreadsState | undefined) {
   const [held, setHeld] = useState<{ c: UndoableChange; done: boolean } | null>(null);
   const press = useLeanCallback(async (c: UndoableChange) => {
-    if (!state || held) return;
+    if (!state || (held && !held.done)) return;
     setHeld({ c, done: false });
     const ok = await state.takeBack(t.id, c, t.owner?.task_id);
     setHeld(ok ? { c, done: true } : null);
@@ -83,12 +83,16 @@ export function ChangeBy({ by }: { by: string }) {
 
 export function ThreadUndoLine({ t, state, parent = false }: { t: OrgThread; state: OrgThreadsState | undefined; /** The card has a parent line (ThreadParentLine.tsx). */ parent?: boolean }) {
   const { held, press } = useTakeBack(t, state);
-  const c = held?.c ?? (t.closed ? undefined : changeOnLine(t, parent));
-  if (!c || !state) return null;
-  const words = changeWords(c);
+  const undone = held?.done ? held.c : undefined;
+  // The one he took back is on the list still until its read is in: never offered twice.
+  const left = undone ? { ...t, undoable: t.undoable?.filter((x) => x.kind !== undone.kind || x.at !== undone.at || x.thread !== undone.thread) } : t;
+  const c = held && !held.done ? held.c : t.closed ? undefined : changeOnLine(left, parent);
+  if (!state || (!c && !undone)) return null;
   return (
-    <p className="org-thread-parent-line org-thread-undo-line" data-testid="org-thread-undo-line" data-kind={c.kind} {...(held?.done ? { 'data-undone': '' } : {})}>
-      {held?.done ? words.undone : <>{words.did} by <ChangeBy by={c.by} /><UndoKey t={t} c={c} state={state} busy={!!held} onPress={(x) => void press(x)} /></>}
+    <p className="org-thread-parent-line org-thread-undo-line" data-testid="org-thread-undo-line" data-kind={(c ?? undone)!.kind} {...(undone ? { 'data-undone': '' } : {})}>
+      {undone && changeWords(undone).undone}
+      {undone && c && ' \u00b7 '}
+      {c && <>{changeWords(c).did} by <ChangeBy by={c.by} /><UndoKey t={t} c={c} state={state} busy={!!held && !held.done} onPress={(x) => void press(x)} /></>}
     </p>
   );
 }

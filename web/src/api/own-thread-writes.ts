@@ -13,6 +13,9 @@
  *    (answerNames);
  *  - a write to a letter frees the card that holds that letter (letterName, read by the feed from
  *    the thread's `letter`).
+ *  - an Undo of what an agent did to a thread (`/threads/:thread/undo`) frees the card he pressed alone:
+ *    the thread that comes back is another card, and drawn at once above the pressed one it pushed that
+ *    card out from under his pointer. It waits behind the dot, and the pressed line says it is back.
  * Never every card for a time (2026-12-23: any write the page itself made to a list or a letter, a
  * letter marked read as he scrolled, the sweep's start, freed EVERY card for 8 seconds, so a new
  * card another task sent then was taken for his own move and drawn among the cards he saw, with no
@@ -26,6 +29,8 @@ const NAMED = /\bth-[a-f0-9]{6,32}\b/g;
 const LIST_WRITE = /\/threads(?:[-/?]|$)|\/human-inbox\//;
 /** The letter a write is addressed to. */
 const LETTER = /\/human-inbox\/([^/?#]+)/;
+/** An Undo of an agent's merge, move or split: the card it was pressed on. */
+const CHANGE_UNDO = /\/threads\/(th-[a-f0-9]{6,32})\/undo(?:[?#]|$)/;
 
 /** How long after a write's answer its cards still land at once: the read that shows the move comes within it. */
 export const OWN_MOVE_MS = 8_000;
@@ -38,6 +43,8 @@ export const letterName = (id: string): string => `letter:${id}`;
 
 /** The threads a write names when it is sent, and the letter it is addressed to; empty when it names none. Pure. */
 export function threadsNamed(path: string, body?: unknown): string[] {
+  const pressed = CHANGE_UNDO.exec(path)?.[1];
+  if (pressed) return [pressed];
   let sent = '';
   if (typeof body === 'string') sent = body;
   else if (body && typeof body === 'object') { try { sent = JSON.stringify(body) ?? ''; } catch { sent = ''; } }
@@ -48,7 +55,7 @@ export function threadsNamed(path: string, body?: unknown): string[] {
 }
 
 /** A write whose answer may name the cards it moved: one to a Threads list or to a letter. Pure. */
-export const isListWrite = (path: string): boolean => LIST_WRITE.test(path);
+export const isListWrite = (path: string): boolean => LIST_WRITE.test(path) && !CHANGE_UNDO.test(path);
 
 /** The thread id `v` is, or carries as its `id` or `thread`; null for anything else. */
 function idOf(v: unknown): string | null {

@@ -159,7 +159,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const bubbles = run.map(({ b }) => b.messages);
   const h = headOfBox(heads, run[0]!.b)!;
-  // The agent says which of his messages ask one thing. Its Undo, where it was wrong: the later one is a Request of its own again; and the way back from that press.
+  // The agent says which of his messages ask one thing; where it was wrong he takes the later one out here, and puts it back.
   const keysWith = (m: OrgThreadMessage) => run.filter(({ b }) => b.messages.some((x) => x.id === m.id || (reqOf(m) !== undefined && reqOf(x) === reqOf(m)))).map(({ b }) => b.key);
   const regroups = t.closed ? [] : run.flatMap(({ b }) => b.messages.flatMap((m) => {
     if (m.sameAs) return [{ key: m.id, label: `Make a separate request: "${opening(hisWords(m, t))}"`, onSelect: () => void state.regroup(t.id, m.id, 'apart', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k))) }];

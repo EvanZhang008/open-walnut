@@ -2,7 +2,9 @@
  * Only the AI merges, splits and moves threads, and each has one Undo on the card that says who did it
  * (web/src/components/org/ThreadUndoLine.tsx, ThreadParentLine.tsx). A lead's session merges one
  * garden card into another, splits a message out and puts a card under a parent, each through its own
- * write; he presses Undo on each, at 1440 and at 390 px wide. The card's ⋯ menu holds no row that
+ * write; he presses Undo on each, at 1440 and at 390 px wide: of two merges into one card the other's
+ * Undo is there at once, and his unsent words on a card merged away are in the kept card's field. The
+ * card's ⋯ menu holds no row that
  * merges, splits or moves. THREAD_UNDO_SHOTS=<dir> is where the pictures go.
  */
 import fs from 'node:fs'
@@ -29,6 +31,7 @@ const WIDTHS = [{ width: 1440, height: 900, key: 'a', no: 1 }, { width: 390, hei
 const tid = (w: 'a' | 'b', k: string) => `th-0e5${w}${k}`.padEnd(15, '0')
 const made: string[] = []
 let lead = ''
+let leadSid = ''
 const splitOut: Record<string, string> = {}
 let releaseServer: RestoreServerFlags | undefined
 
@@ -58,14 +61,17 @@ test.beforeAll(async ({ request }) => {
     thread(tid(w, '3'), `Pond ${no}`, [q(260, 'What is left at the pond?', 'The liner and the pump.')]),
     thread(tid(w, '4'), `Pond pump ${no}`, [q(250, 'Does the pump run?', 'It runs, a little loud.'), q(240, 'And at night?', 'It is off from ten to six.')]),
     thread(tid(w, '5'), `Seed order ${no}`, [q(230, 'Are the beans ordered?', 'The beans are ordered.'), q(220, 'Who has the shed key?', 'The key hangs by the door.')]),
+    thread(tid(w, '6'), `Fence paint ${no}`, [q(210, 'Which green?', 'Moss green, two tins.')]),
+    thread(tid(w, '7'), `Gate latch ${no}`, [q(200, 'Does the latch hold?', 'It holds since Monday.')]),
   ])
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: seed }))
   await expect.poll(async () => (await rows(request)).length, { timeout: 60_000 }).toBe(seed.length)
-  const sid = await startNode(request, lead)
+  const sid = leadSid = await startNode(request, lead)
   const url = (id: string) => `/api/v1/tasks/${lead}/threads/${id}`
   for (const { key: w } of WIDTHS) {
     await call(request, 'patch', url(tid(w, '2')), { merge_into: tid(w, '1'), left_open: 'none' }, sid)
+    await call(request, 'patch', url(tid(w, '6')), { merge_into: tid(w, '1'), left_open: 'none' }, sid)
     await call(request, 'patch', url(tid(w, '4')), { branch_of: tid(w, '3') }, sid)
     const second = (await row(request, tid(w, '5')))!.messages[1]!.id
     splitOut[w] = (await call<{ thread: { id: string } }>(request, 'post', `${url(tid(w, '5'))}/split`, { message: second }, sid)).thread.id
@@ -125,7 +131,7 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
     expect(at.links.every(Boolean), 'each link takes the press on its own words').toBe(true)
   }
   /** Presses the line's Undo: it says what the thread is now, on the same spot, and the server says so too. */
-  const undo = async (card: Locator, line: Locator, name: string, said: string) => {
+  const undo = async (card: Locator, line: Locator, name: string, said: string | RegExp) => {
     await expect(line).toBeVisible({ timeout: 30_000 })
     await atTop(card)
     const c = (await card.boundingBox())!
@@ -150,9 +156,10 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
 
   const into = await openCard(page, tid(w.key, '1'))
   const merged = into.getByTestId('org-thread-undo-line')
-  await expect(merged).toContainText(`\u201cFence posts ${w.no}\u201d merged in by `)
-  await undo(into, merged, 'merge', `\u201cFence posts ${w.no}\u201d is its own thread again`)
-  expect((await row(request, tid(w.key, '2')))?.closed).toBeUndefined()
+  await expect(merged).toContainText(`\u201cFence paint ${w.no}\u201d merged in by `)
+  await undo(into, merged, 'merge', new RegExp(`^\u201cFence paint ${w.no}\u201d is its own thread again \u00b7 \u201cFence posts ${w.no}\u201d merged in by .+ \u00b7 Undo$`))
+  await undo(into, merged, 'merge-two', `\u201cFence posts ${w.no}\u201d is its own thread again`)
+  for (const k of ['2', '6']) expect((await row(request, tid(w.key, k)))?.closed).toBeUndefined()
   expect((await row(request, tid(w.key, '1')))?.messages).toHaveLength(1)
 
   const child = await openCard(page, tid(w.key, '4'))
@@ -186,4 +193,15 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   await atTop(home)
   await shot(home, 'split-undone')
   expect((await row(request, tid(w.key, '5')))?.messages).toHaveLength(2)
+
+  // Words he has not sent when the session merges that card away: in the kept card's field, his to send.
+  const latch = await openCard(page, tid(w.key, '7'))
+  await latch.getByTestId('org-thread-box-reply').click()
+  const typed = latch.getByTestId('org-thread-box-reply-field').locator('textarea')
+  await typed.fill('Does the hinge need oil?')
+  await typed.blur()
+  await call(request, 'patch', `/api/v1/tasks/${lead}/threads/${tid(w.key, '7')}`, { merge_into: tid(w.key, '3'), left_open: 'none' }, leadSid)
+  const pond = await openCard(page, tid(w.key, '3'))
+  await expect(pond.getByTestId('org-thread-box-reply-field').locator('textarea')).toHaveValue('Does the hinge need oil?', { timeout: 30_000 })
+  await shot(pond, 'words-follow')
 })
