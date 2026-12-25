@@ -51,7 +51,7 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean; swept:
   const sid = `0ff1ce00-0001-400a-800a-${hex}`
   const now = Date.now()
   const id = (await addTask({ title: `Order ${n}`, project: 'Garden' } as never)).task.id
-  await updateTaskRaw(id, { phase: 'IN_PROGRESS', ...(o.program ? { tags: ['walnut:plugin-run'] } : {}) }, { pluginRunMarker: true, fieldTimes: { at: new Date(now - 120 * MIN).toISOString() } })
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', ...(o.program ? { tags: ['walnut:plugin-run'] } : {}) }, { pluginRunMarker: true, byPerson: true, fieldTimes: { at: new Date(now - 120 * MIN).toISOString() } })
   await updateTaskRaw(id, { phase_changed_at: new Date(now - 120 * MIN).toISOString() } as never)
   await createSessionRecord(sid, id, 'Garden', '/work', { host: 'devbox', title: `Order ${n}` })
   if (o.stopped) await updateSessionRecord(sid, { process_status: 'stopped' })

@@ -140,7 +140,7 @@ export async function applyInboxReply(ctx: V2Context, record: V2Record): Promise
     // The store keeps the note bounded: compare it the way it was kept.
     if (answered && !answered.by && answered.actionId === actionId && (answered.freeText ?? '') === boundThreadText(note)
       && answered.at >= since - ANSWER_CLOCK_SLACK_MS) {
-      const finished = await deliverPendingAnswer(letterId as string, delivered);
+      const finished = await deliverPendingAnswer(letterId as string, delivered, since);
       log.notif.info('offline handover: an answer from the companion is on its letter already', {
         host: ctx.hostKey, seq: record.seq, opId: record.opId, letterId, ...(finished ? { delivered: finished.status } : {}),
       });

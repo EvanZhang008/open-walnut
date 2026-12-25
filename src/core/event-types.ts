@@ -238,6 +238,8 @@ export interface SessionSendEvent {
    *  subtask's completion or error): its turn ends the wait for good instead of
    *  giving it back (core/task-wait-resume.ts). */
   endsWait?: boolean;
+  /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentLate). */
+  sentAt?: number;
 }
 
 /** Bare turn-stop (composer stop button): interrupt the running turn WITHOUT

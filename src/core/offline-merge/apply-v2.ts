@@ -257,11 +257,12 @@ async function applyTaskFields(ctx: V2Context, record: V2Record): Promise<void> 
     // Its close, made before the person's message that drained first (or into a run that is theirs since):
     // the session hears that the task stays open, as for a close its host held (held-close.ts).
     if (rules.sessionSid) {
-      const { closeStands, saidToLeader } = await import('../sessions/person-delivery.js');
+      const { closeStands, whyCloseFell } = await import('../sessions/person-delivery.js');
       const task = await (await import('../task-manager.js')).getTask(taskId).catch(() => null);
       const at = closeTimeOf(fields as Record<string, FieldWrite>, (w) => (typeof w.at === 'number' && Number.isFinite(w.at) ? w.at + ctx.offset : ctx.at));
-      if (task && at !== null && !closeStands(task, at, false, await saidToLeader(task))) {
-        throw new RefusedWrite('The user wrote to this task while the Walnut server was away, so it stays open for them; close it again once their message is answered. Nothing of this write was applied.');
+      if (task && at !== null && !closeStands(task, at, false)) {
+        const why = whyCloseFell(task, at);
+        throw new RefusedWrite(`${why[0].toUpperCase()}${why.slice(1)}. Nothing of this write was applied.`);
       }
     }
     const { admitSessionClose } = await import('../sessions/owed-to-user.js');

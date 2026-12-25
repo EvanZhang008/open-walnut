@@ -103,6 +103,7 @@ import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
+import { askedFieldTimes, phaseTimeOf } from './task-field-times.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
 import {
   consumeInterruptedWait, dropInterruptedWait, hasInterruptedWait, interruptedWaitLeftAt, markInterruptedByMessage,
@@ -566,9 +567,20 @@ interface ApplySessionPhaseOpts {
   /** For 'session:result': a death whose result may have been lost (the health monitor's remote dead
    *  recovery), no clean turn end: a program's run is not filed read for it (readMarkerForPhase). */
   resultLost?: boolean
-  /** For a replay: when the edge happened (ms, this server's clock). The phase is stamped with it
+  /** For a replay, or a message delivered long after it was sent (sentLate): when the edge happened (ms, this server's clock). The phase is stamped with it
    *  (task-field-times.ts), so what a person did after it and drains later still wins. */
   at?: number
+}
+
+/**
+ * The input edge of a message that waited for this server (a letter answered or a line sent on the companion
+ * while it was away): it counts from when he sent it, so a close he made after it stands, whichever is
+ * applied first. The words are delivered either way. {} for a message sent now.
+ */
+export function sentLate(sentAt: number | undefined): Pick<ApplySessionPhaseOpts, 'at' | 'shouldApply'> {
+  if (sentAt === undefined) return {}
+  const at = Math.min(sentAt, Date.now())
+  return { at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || phaseTimeOf(cur) <= at }
 }
 
 /** The edges of a turn a quiet turn never moves a phase on. */
@@ -626,9 +638,18 @@ export async function applySessionPhase(
   trigger: PhaseTransitionTrigger,
   source: string,
   opts?: ApplySessionPhaseOpts,
-): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase }> {
+): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase; failed?: true }> {
   let seen = undefined as Task | undefined
   const result = await movePhase(taskId, trigger, source, opts, (task) => { seen = task })
+  // A message that would reopen a complete task, into one at work: no phase moves, so its time is kept
+  // apart (task-field-times.ts phaseAskedAt), or a close made before it that drains later would stand.
+  if (trigger === 'session:input' && opts?.reopenTerminal && !result.changed && seen?.phase === 'IN_PROGRESS') {
+    const { updateTaskRaw } = await import('./task-manager.js')
+    await updateTaskRaw(taskId, (cur) => {
+      const field_at = cur.phase === 'IN_PROGRESS' ? askedFieldTimes(cur, opts.at ?? Date.now()) : null
+      return field_at && { field_at }
+    }, { source }).catch((err: unknown) => log.session.warn('a message into a task at work: its time was not kept', { taskId, source, error: err instanceof Error ? err.message : String(err) }))
+  }
   // A message into a session decides whose task it is (adoptOnInput), whatever the phase did. A quiet
   // turn's edge (movePhase read nothing) is no message of anyone's.
   if (trigger === 'session:input' && seen) await adoptOnInput(taskId, opts?.sendSource ?? source, source, seen)
@@ -688,7 +709,7 @@ async function movePhase(
   opts: ApplySessionPhaseOpts | undefined,
   /** The task as read, before any write. */
   onRead: (task: Task) => void,
-): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase }> {
+): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase; failed?: true }> {
   // A quiet turn (sessions/quiet-turn.ts: Walnut's idle compaction) is no work of the task's: its
   // edges move no phase. A prompt for the human still does.
   if (QUIET_TURN_TRIGGERS.has(trigger) && isQuietTurn(opts?.sessionId, trigger === 'session:result' ? opts?.turnGen : undefined)) {
@@ -976,7 +997,7 @@ async function movePhase(
         sessionId: opts?.sessionId,
         error: err instanceof Error ? err.message : String(err),
       })
-      return { changed: false, oldPhase }
+      return { changed: false, oldPhase, failed: true }
     }
   }
   return { changed: false, oldPhase } // unreachable but TS needs it

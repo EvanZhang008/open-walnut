@@ -262,7 +262,7 @@ describe('a drained phase write derives what applyPhase derives online', () => {
   it('COMPLETE clears the unread dot and the session slots and stores completed_at at the record time, as updateTask does', async () => {
     const online = (await addTask({ title: 'Online done', project: 'Acme' } as never)).task.id
     const away = (await addTask({ title: 'Away done', project: 'Acme' } as never)).task.id
-    for (const id of [online, away]) await updateTaskRaw(id, { unread: true, session_id: SID, session_ids: [SID], phase: 'NEED_ACTION', status: 'in_progress' } as never)
+    for (const id of [online, away]) await updateTaskRaw(id, { unread: true, session_id: SID, session_ids: [SID], phase: 'NEED_ACTION', status: 'in_progress' } as never, { fieldTimes: { at: new Date(Date.now() - 7_200_000).toISOString() } })
     await updateTask(online, { phase: 'COMPLETE' })
     const at = Date.now() - 3_600_000
     const from = Date.now()

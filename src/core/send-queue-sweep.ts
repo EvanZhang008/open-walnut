@@ -269,6 +269,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...boxWire(boxOfWire(op)) } : {}), ...(op.person === true ? { person: true } : {}),
         // And the app it was sent from (core/sessions/sent-from.ts); an older leader ignores it.
         ...(op.person === true && typeof op.sentFrom === 'string' ? { sentFrom: op.sentFrom } : {}),
+        // And when he sent it: what he did after it stands (core/phase.ts sentLate).
+        ...(op.person === true && rowAcceptedAt(op) ? { sentAt: rowAcceptedAt(op) } : {}),
       }, RELAY_RPC_TIMEOUT_MS);
     } catch (err) {
       heldHosts.add(op.host);

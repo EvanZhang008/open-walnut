@@ -17,8 +17,7 @@
  *   - the companion's `inbox-reply-direct` (a letter)  offline-merge/apply-inbox-reply.ts
  * A new carrier fails tests/core/org/thread-follow-up-paths-guard.test.ts until it names its own.
  */
-import { phaseTimeOf } from '../task-field-times.js'
-import { personInputAtOf } from '../same-ask-tree.js'
+import { phaseAskedAt, phaseTimeOf } from '../task-field-times.js'
 import { isProgramRunTask, type Task } from '../types.js'
 
 /** The source such a delivery is the task's input with: the one the leader's route gives a person (routeIsPerson). */
@@ -41,20 +40,27 @@ export function personRecord(r: { person?: unknown; words?: unknown }): boolean 
  *   - one he made after it does;
  *   - another writer's after it does too, except of a program's run his message took over: whatever
  *     closed it before the leader heard of that message (`took`) did not know he had written.
- * `said`: when he last wrote to it with the leader there (saidToLeader), which undoes an earlier close
- * the same way. A message into a task at work moves no phase, so only this says he wrote.
+ * What the leader heard itself undoes an earlier close too: a phase somebody picked since, his message or
+ * another task's (task-field-times.ts phaseAskedAt).
  */
-export function closeStands(task: Pick<Task, 'person_wrote'>, closeAt: number, byPerson: boolean, said: number): boolean {
-  if (closeAt <= said) return false
+export function closeStands(task: Pick<Task, 'person_wrote' | 'field_at'>, closeAt: number, byPerson: boolean): boolean {
+  if (closeAt <= phaseAskedAt(task)) return false
   const wrote = task.person_wrote
   if (!wrote) return true
   if (closeAt <= (Date.parse(wrote.at) || 0)) return false
   return byPerson || !(closeAt < (Date.parse(wrote.took ?? '') || 0))
 }
 
-/** When the person last wrote to a session of the task through the leader (ms), 0 when never: for closeStands. */
-export async function saidToLeader(task: Task): Promise<number> {
-  return Date.parse(await personInputAtOf(task) ?? '') || 0
+/** What a session hears of its close that does not stand (closeStands). */
+export function whyCloseFell(task: Pick<Task, 'person_wrote' | 'field_at'>, closeAt: number): string {
+  return closeStands({ person_wrote: task.person_wrote }, closeAt, false)
+    ? 'somebody asked for this task again after that close (a message or a new phase), so it stays open; close it again once that is answered'
+    : 'the user wrote to this task while the Walnut server was away, so it stays open for them; close it again once their message is answered'
+}
+
+/** Throws when a write of his message's side failed (a skip by a rule is no failure): its record is retried. */
+function landed(write: { failed?: boolean }): void {
+  if (write.failed) throw new Error('the message the person sent while no leader answered could not be made its task\'s input')
 }
 
 /**
@@ -87,9 +93,10 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
   const { adoptOnInput, applySessionPhase } = await import('../phase.js')
   const { latestEnd } = await import('./turn-ends.js')
-  const programs = isProgramRunTask(task)
+  // His by this very message on a try before this one, which a store error stopped half way: its answer is still to be marked.
+  const programs = isProgramRunTask(task) || (!!task.person_wrote?.took && task.person_wrote.at === new Date(at).toISOString())
   // First: a close that drains from here on is judged against it, whatever stops this one half way.
-  const took = programs ? new Date().toISOString() : task.person_wrote?.took
+  const took = task.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
   const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
   if (newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
     await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) } }, { source: via })
@@ -102,22 +109,20 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
   const complete = task.phase === 'COMPLETE'
   const hisClose = task.completed_by_person ? Date.parse(task.person_closed_at ?? '') || phaseAt : 0
-  const reopens = complete && !closeStands(wrote, phaseAt, false, 0) && !(hisClose && closeStands(wrote, hisClose, true, 0))
+  const reopens = complete && !closeStands(wrote, phaseAt, false) && !(hisClose && closeStands(wrote, hisClose, true))
   // A try before this one that stopped between the two phase writes left it at work at `at`.
   const halfDone = ended && task.phase === 'IN_PROGRESS' && phaseAt === at
   if (reopens || halfDone || (!complete && ended && !movedSince)) {
-    await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at })
+    landed(await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at }))
     // No session is named: a retry of another turn of it holds nothing back here.
-    if (ended || heardEnd) await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at })
+    if (ended || heardEnd) landed(await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at }))
   } else {
     await adoptOnInput(taskId, source, via, task)
   }
-  // The phase writes and the adoption log a store error and go on, so the row says what landed.
   const now = await read()
   if (!now) return
-  if (isProgramRunTask(now) || (reopens && now.phase === 'COMPLETE') || (ended && now.phase === 'IN_PROGRESS' && phaseTimeOf(now) === at)) {
-    throw new Error('the message the person sent while no leader answered could not be made its task\'s input')
-  }
+  // The adoption logs a store error and goes on: a run his message did not take over says so itself.
+  landed({ failed: isProgramRunTask(now) })
   // Answered before this record drained: a program's run was handed back read (phase.ts
   // readMarkerForPhase), and what it told him is his to read.
   if (programs && movedSince && now.phase === 'NEED_ACTION' && !now.unread) await updateTaskRaw(taskId, { unread: true }, { source: via })

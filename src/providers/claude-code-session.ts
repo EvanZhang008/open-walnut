@@ -14751,7 +14751,7 @@ export class SessionRunner {
           // Null (the switch off for its host, or no ACP row): as before.
           const acpResumeHost = acpResumeHostOf(sendData.sessionId)
           if (acpResumeHost && await this.acpResumesOnHost(sendData.sessionId, acpResumeHost, sendSource)) {
-            void keepStoreWork(this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait))
+            void keepStoreWork(this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait, sendData.sentAt))
             break
           }
           let acpSession = this.findAcpSession(sendData.sessionId)
@@ -14778,10 +14778,10 @@ export class SessionRunner {
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
-            void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait))
+            void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
             // Route to SDK if this session is tracked as an SDK session
-            await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait)
+            await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait, sendData.sentAt)
           } else {
             await this.handleSend({ ...sendData, source: sendSource, takenIn })
           }
@@ -17592,7 +17592,7 @@ export class SessionRunner {
   /**
    * Send a follow-up message to an SDK session.
    */
-  private async handleSendSdk(sessionId: string, message: string, mode?: SessionMode, interrupt?: boolean, source?: string, endsWait?: boolean): Promise<void> {
+  private async handleSendSdk(sessionId: string, message: string, mode?: SessionMode, interrupt?: boolean, source?: string, endsWait?: boolean, sentAt?: number): Promise<void> {
     if (!this.sdkClient) throw new Error('SDK client not configured')
 
     // Unconditional phase transition: session input → IN_PROGRESS
@@ -17607,10 +17607,10 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSendSdk: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource, sentLate } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSendSdk', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
-          sendSource: source, sendEndsWait: endsWait,
+          sendSource: source, sendEndsWait: endsWait, ...sentLate(sentAt),
         })
         if (isPersonSendSource(source)) {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()
@@ -17710,6 +17710,8 @@ export class SessionRunner {
     source?: string
     /** SessionSendEvent.endsWait — see syncPhaseAfterSend. */
     endsWait?: boolean
+    /** SessionSendEvent.sentAt. */
+    sentAt?: number
     /** The runner's lifecycle epoch when the send reached it (stoppedSince). */
     takenIn?: number
   }): Promise<void> {
@@ -17775,7 +17777,7 @@ export class SessionRunner {
     // Walnut's own try again of a row already sent (core/sessions/delivery-retry.ts) is no new
     // input: the task's phase and its error line were set by the send itself, and a try every
     // hour must not flip them back and forth.
-    if (source !== 'delivery-retry') void keepStoreWork(this.syncPhaseAfterSend(sessionId, source, data.endsWait === true))
+    if (source !== 'delivery-retry') void keepStoreWork(this.syncPhaseAfterSend(sessionId, source, data.endsWait === true, data.sentAt))
   }
 
   /** Fire-and-forget phase/status bookkeeping after a send. Never blocks delivery.
@@ -17786,7 +17788,7 @@ export class SessionRunner {
    *  transition this runs at SEND time, before delivery is confirmed — a send that
    *  is later parked or fails leaves the task IN_PROGRESS, and the error path or
    *  the reconciler hands it back (red row) the same way it does for any task. */
-  private async syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean): Promise<void> {
+  private async syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean, sentAt?: number): Promise<void> {
     // A quiet turn (sessions/quiet-turn.ts: Walnut's upkeep, or held notes to a task held for the
     // user, which may resume a stopped session) is no one resuming the task: its phase, its place in
     // Recent, its triage and its error stay as they are (applySessionPhase skips the quiet edge by
@@ -17810,10 +17812,10 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSend: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource, sentLate } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSend', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
-          sendSource: source, sendEndsWait: endsWait,
+          sendSource: source, sendEndsWait: endsWait, ...sentLate(sentAt),
         })
         if (isPersonSendSource(source)) {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()

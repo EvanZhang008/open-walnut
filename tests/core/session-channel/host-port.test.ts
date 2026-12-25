@@ -47,7 +47,7 @@ function fakeBase() {
         getTask: async (id: string) => { if (id === copyTask.id) return copyTask; throw new Error(`Task not found: ${id}`) },
         getProjectMetadata: async (p: string) => (p === 'Marina' ? { default_cwd: '/home/marina/copy' } : null),
       }),
-      loadPhase: async () => ({ isChatSendSource: () => false, isPersonSendSource: () => true, sendSourceReopensTerminal: () => false, applySessionPhase: async () => ({ changed: true }) }),
+      loadPhase: async () => ({ isChatSendSource: () => false, isPersonSendSource: () => true, sendSourceReopensTerminal: () => false, sentLate: () => ({}), applySessionPhase: async () => ({ changed: true }) }),
     },
     config: { loadConfigManager: async () => ({ getConfig: async () => ({}) }) },
     launch: {

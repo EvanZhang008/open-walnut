@@ -511,7 +511,7 @@ describe('a send clearing the stale error of the session it resumes', () => {
         ...leaderSessionPort.tasks,
         loadPhase: async () => ({
           applySessionPhase: async () => { await meanwhile() },
-          sendSourceReopensTerminal: () => false, isPersonSendSource: () => false, isChatSendSource: () => false,
+          sendSourceReopensTerminal: () => false, sentLate: () => ({}), isPersonSendSource: () => false, isChatSendSource: () => false,
         }) as never,
         loadTaskManager: async () => ({ touchLastSessionUpdate: async () => {} }) as never,
       },

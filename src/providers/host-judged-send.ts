@@ -62,18 +62,20 @@ interface Waiting {
   kick?: Kick
 }
 
-interface Kick { source: string; endsWait: boolean; at: number }
+/** `sentAt`: SessionSendEvent.sentAt, kept only while every send of the kick waited for this server: the latest. */
+interface Kick { source: string; endsWait: boolean; at: number; sentAt?: number }
 
 /**
  * The kick a wait keeps for its task's input edge, `o`'s merged into the one waiting: a person's or a
  * peer's send stays the source (it reopens a COMPLETE task) when an automated one comes after it (a
  * hold handed on, a redelivery), and the wait ends with the earliest send's time.
  */
-function keepKick(sid: string, o: Pick<DeliverOpts, 'source' | 'endsWait'>): void {
+function keepKick(sid: string, o: Pick<DeliverOpts, 'source' | 'endsWait' | 'sentAt'>): void {
   const w = stateOf(sid)
   const prev = w.kick
   const source = prev && sendSourceReopensTerminal(prev.source) && !sendSourceReopensTerminal(o.source) ? prev.source : o.source
-  w.kick = { source, endsWait: o.endsWait || prev?.endsWait === true, at: prev?.at ?? Date.now() }
+  const sentAt = prev ? (prev.sentAt !== undefined && o.sentAt !== undefined ? Math.max(prev.sentAt, o.sentAt) : undefined) : o.sentAt
+  w.kick = { source, endsWait: o.endsWait || prev?.endsWait === true, at: prev?.at ?? Date.now(), ...(sentAt !== undefined ? { sentAt } : {}) }
 }
 
 /** Sessions whose lines (or kick) did not reach their host yet. */
@@ -145,7 +147,7 @@ async function kickEdge(sid: string, kick: Kick): Promise<void> {
     const task = await getTask(row.taskId).catch(() => null)
     if (!task || (task.phase === 'COMPLETE' && Date.parse(task.completed_at ?? '') > kick.at)) return
     const { noteHostSessionSend } = await import('../core/session-channel/leader-tasks.js')
-    await noteHostSessionSend(sid, kick.source, kick.endsWait)
+    await noteHostSessionSend(sid, kick.source, kick.endsWait, kick.sentAt)
   } catch (err) {
     log.session.warn('host-run session: the input edge of a send that never reached its host failed', { sessionId: sid, error: errText(err) })
   }
@@ -171,12 +173,12 @@ function scheduleRedeliver(sid: string): void {
  * each task worked on while it read COMPLETE and its asker's request was settled as completed with
  * no answer. A send kept from an earlier try (`kick` on its wait) counts as this one.
  */
-async function inputEdgeBeforePark(sid: string, o: Pick<DeliverOpts, 'kick' | 'source' | 'endsWait'>): Promise<void> {
+async function inputEdgeBeforePark(sid: string, o: Pick<DeliverOpts, 'kick' | 'source' | 'endsWait' | 'sentAt'>): Promise<void> {
   if (o.kick) keepKick(sid, o)
   const kept = waiting.get(sid)?.kick
   if (!kept) return
   const { noteHostSessionSend } = await import('../core/session-channel/leader-tasks.js')
-  await noteHostSessionSend(sid, kept.source, kept.endsWait)
+  await noteHostSessionSend(sid, kept.source, kept.endsWait, kept.sentAt)
 }
 
 interface DeliverOpts {
@@ -186,6 +188,7 @@ interface DeliverOpts {
   kick: boolean
   source: string
   endsWait: boolean
+  sentAt?: number
 }
 
 /**
@@ -323,7 +326,7 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   // The task is the leader's: its side of the send is done once the host took it (leader-tasks.ts).
   if (kick && told && !quietRow) {
     const { noteHostSessionSend } = await import('../core/session-channel/leader-tasks.js')
-    void track(noteHostSessionSend(sid, told.source, told.endsWait))
+    void track(noteHostSessionSend(sid, told.source, told.endsWait, told.sentAt))
   }
   // A quiet line moves nothing on the task: carried quiet, or declined (it waits there for the next message).
   if (quietRow) noteHostQuietAnswer(sid, quietRow, a)
@@ -429,8 +432,8 @@ export function forgetWaitingLines(sid: string): Promise<void> {
  * them. Not taken: they wait here and go again (redeliver), logged there: the send itself is
  * handled, so this never rejects (the runner's subscriber has nothing left to do with it).
  */
-export function forwardSend(sid: string, host: string, body: Record<string, unknown>, source: string, endsWait: boolean): Promise<void> {
-  return inOrder(sid, () => deliver(sid, host, { body, kick: true, source, endsWait })).catch(() => { /* logged; it goes again */ })
+export function forwardSend(sid: string, host: string, body: Record<string, unknown>, source: string, endsWait: boolean, sentAt?: number): Promise<void> {
+  return inOrder(sid, () => deliver(sid, host, { body, kick: true, source, endsWait, ...(sentAt !== undefined ? { sentAt } : {}) })).catch(() => { /* logged; it goes again */ })
 }
 
 /**
@@ -449,7 +452,7 @@ function redeliver(sid: string): void {
   if (!host) { void settle(sid); return }
   const w = waiting.get(sid)
   const kick = w?.kick
-  inOrder(sid, () => deliver(sid, host, { kick: !!kick, source: kick?.source ?? 'queue-redeliver', endsWait: kick?.endsWait ?? false })).catch(() => { /* logged; it goes again */ })
+  inOrder(sid, () => deliver(sid, host, { kick: !!kick, source: kick?.source ?? 'queue-redeliver', endsWait: kick?.endsWait ?? false, ...(kick?.sentAt !== undefined ? { sentAt: kick.sentAt } : {}) })).catch(() => { /* logged; it goes again */ })
 }
 
 /**

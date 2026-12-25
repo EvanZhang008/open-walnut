@@ -61,7 +61,7 @@ export function sameTaskFieldValue(f: string, a: unknown, b: unknown): boolean {
  * The field_at `after` should store: `before`'s times, with every timed field that
  * differs stamped now (or at `stamp`, a replay's time). Returns null when nothing changed.
  * `project` and `group_id` are one compound field (section 7): both move together.
- * `unasked`: nobody asked for a phase it moves (phaseAskedAt).
+ * `unasked`: nobody asked for a phase it moves (phaseAskedAt); a close never asks for the task open.
  */
 export function stampedFieldTimes(before: Partial<Task> | undefined, after: Partial<Task>, stamp?: FieldStamp, unasked = false): Record<string, string> | null {
   if (!before) return null;
@@ -78,9 +78,11 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
     next[f] = timeOf(f);
     if (f === 'phase') {
       delete next.phase_asked;
-      delete next.phase_unasked;
-      const asked = unasked ? phaseAskedAt(before as TimedRow) : 0;
-      if (asked) { next.phase_asked = new Date(asked).toISOString(); next.phase_unasked = next.phase; }
+      delete next.phase_asked_with;
+      const moved = Date.parse(next.phase ?? '');
+      // No later than the move itself: a row can read as made after what happened to it elsewhere.
+      const asked = unasked || a.phase === 'COMPLETE' ? phaseAskedAt(before as TimedRow) || Math.min(fieldTimeOf(before as TimedRow, 'phase'), moved) : moved;
+      if (asked) { next.phase_asked = new Date(asked).toISOString(); next.phase_asked_with = next.phase; }
     }
     if (f === 'project' || f === 'group_id') { next.project = timeOf('project'); next.group_id = timeOf('group_id'); }
   }
@@ -125,16 +127,24 @@ export function phaseTimeOf(task: TimedRow): number {
 }
 
 /**
- * When somebody last ASKED for the phase the task is in (ms): when it took it, less every move since
- * that nobody asked for. Such a move (a session's turn that starts, ends or fails, its report, a wait's
- * clock, a tracker's pull) never takes a task out of COMPLETE online, so one stamped later than a close
- * that drains after it does not beat that close (offline-merge/apply-fields.ts). `field_at` keeps both:
- * `phase_asked`, and `phase_unasked`, the phase time it was kept beside. A phase time that is not that
- * one was written by something that knows no such mark, and counts as asked for.
+ * When somebody last ASKED for the task to be open (ms), 0 when no time of it is kept: an open phase they
+ * picked, or a message that would reopen a complete task (a person's, another task's), also one into a
+ * task at work, which moves no phase. What moves the phase since without anybody asking (a session's turn
+ * that starts, ends or fails, its report, a wait's clock) never takes a task out of COMPLETE online, so it
+ * beats no close that drains after it (sessions/person-delivery.ts closeStands).
+ * `field_at` keeps it: `phase_asked`, and `phase_asked_with`, the phase's own time it was kept beside. Beside
+ * another phase time it is void: something that keeps no such clock wrote the phase since.
  */
-export function phaseAskedAt(task: TimedRow): number {
+export function phaseAskedAt(task: Pick<TimedRow, 'field_at'>): number {
   const t = task.field_at;
-  return (t?.phase_unasked && t.phase_unasked === t.phase && Date.parse(t.phase_asked ?? '')) || fieldTimeOf(task, 'phase');
+  return t?.phase_asked_with && t.phase_asked_with === t.phase ? Date.parse(t.phase_asked ?? '') || 0 : 0;
+}
+
+/** `field_at` with an ask at `at` (ms) kept beside the phase the task is in, or null when a later one is. */
+export function askedFieldTimes(task: TimedRow, at: number): Record<string, string> | null {
+  if (at <= phaseAskedAt(task)) return null;
+  const phase = task.field_at?.phase ?? new Date(fieldTimeOf(task, 'phase')).toISOString();
+  return { ...(task.field_at ?? {}), phase, phase_asked: new Date(at).toISOString(), phase_asked_with: phase };
 }
 
 /** When the Mac last changed field `f` of `task` (ms), falling back to phaseFallback (the phase), updated_at, then created_at. */

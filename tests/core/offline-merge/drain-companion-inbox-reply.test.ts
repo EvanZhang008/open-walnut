@@ -40,12 +40,12 @@ vi.mock('../../../src/integrations/cloud-bridge-config.js', async (orig) => ({
   getBridgeConfigForHost: async () => bridgeCfg,
 }))
 /** Every delivery to a session: the letter's origin is told the human's words here. */
-const delivered = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; text: string; source?: string }>, delayMs: 0 }))
+const delivered = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; text: string; source?: string; sentAt?: number }>, delayMs: 0 }))
 vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/session-message-queue.js')>()),
-  sendMessageToSession: vi.fn(async (sid: string, text: string, opts: { source?: string } = {}) => {
+  sendMessageToSession: vi.fn(async (sid: string, text: string, opts: { source?: string; sentAt?: number } = {}) => {
     if (delivered.delayMs) await new Promise((r) => setTimeout(r, delivered.delayMs))
-    delivered.sends.push({ sid, text, source: opts.source })
+    delivered.sends.push({ sid, text, source: opts.source, ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}) })
     return { id: `msg-${delivered.sends.length}` }
   }),
 }))
@@ -184,7 +184,9 @@ describe('a reply taken on the companion while the Mac was away', () => {
     expect(turns[0]).toMatchObject({ text: 'Layout A, keep the map', clientId: 'ios-r1', delivery: { status: 'queued' } })
     expect(turns[0].by).toBeUndefined()
     expect(delivered.sends).toHaveLength(1)
+    // It counts from when he answered, not from this drain: a close he made since stands (core/phase.ts sentLate).
     expect(delivered.sends[0]).toMatchObject({ sid: SID, source: 'human-inbox' })
+    expect(Math.abs(delivered.sends[0].sentAt! - madeAt)).toBeLessThan(5_000)
     expect(delivered.sends[0].text).toContain('Layout A, keep the map')
     expect((await letterOf(id)).read).toBe(true)
   })
@@ -271,6 +273,7 @@ describe('nothing is acked before the words are in the session\'s queue', () => 
     const acked = await drainHanded([rec], 0)
     expect(acked).toEqual([1])
     expect(delivered.sends).toHaveLength(1)
+    expect(delivered.sends[0]).toMatchObject({ sentAt: madeAt })
     expect((await humanTurns(id))).toHaveLength(1)
     expect((await humanTurns(id))[0].delivery?.status).toBe('queued')
     expect(refusedEntries('ia-pending-answer')).toEqual([])

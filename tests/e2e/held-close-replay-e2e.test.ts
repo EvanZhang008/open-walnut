@@ -57,7 +57,7 @@ vi.mock('../../src/core/session-tracker.js', async (importOriginal) => {
 })
 
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, getTask, linkSession, updateTask } from '../../src/core/task-manager.js'
+import { addTask, getTask, linkSession, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { createSessionRequest } from '../../src/core/session-requests.js'
 import { shipsOf } from '../../src/core/usage-watch/ships.js'
@@ -85,7 +85,8 @@ const lostTranscripts = new Set<string>()
 /** A task with a session of it that its record says runs on host devbox. */
 async function withSession(title: string): Promise<{ taskId: string; sid: string }> {
   const taskId = (await addTask({ title: `${title} ${++n}`, project: 'Acme' })).task.id
-  await updateTask(taskId, { phase: 'IN_PROGRESS' })
+  // At work since before any close below was made.
+  await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' }, { byPerson: true, fieldTimes: { at: new Date(Date.now() - 4 * 3_600_000).toISOString() } })
   const sid = `cafebabe-${String(n).padStart(4, '0')}-4999-8999-99999999999${n % 10}`
   await createSessionRecord(sid, taskId, 'Acme', cwd, { host: HOST, title, initialProcessStatus: 'idle' })
   await linkSession(taskId, sid)

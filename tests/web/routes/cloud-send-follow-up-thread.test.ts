@@ -165,6 +165,9 @@ describe('a held Follow up keeps its thread until the sweep relays it', () => {
     bridgeRequestMock.mockClear()
     await flushSendQueue()
     expect(frames()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000010', threadId: THREAD, person: true })])
+    // It waited, so it says when he sent it: a close he made since stands (core/phase.ts sentLate).
+    expect(frames()[0].sentAt).toBe((row as { acceptedAt?: number }).acceptedAt)
+    expect(frames()[0].sentAt).toEqual(expect.any(Number))
     expect((await readSendOutcome(SID, 'qm-mobile-fut000000010'))?.state).toBe('relayed')
     expect(await listBankedSends()).toEqual([])
   })

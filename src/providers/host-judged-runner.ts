@@ -118,7 +118,8 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
           if (a.ok !== true) throw new Error(`the host ${host} refused the interrupt: ${a.error ?? 'no reason given'}`)
         })
       }
-      return forwardSend(sid, host, body, event.source, (event.data as { endsWait?: unknown }).endsWait === true)
+      const { endsWait, sentAt } = event.data as { endsWait?: unknown; sentAt?: number }
+      return forwardSend(sid, host, body, event.source, endsWait === true, sentAt)
     }
     // The host settles the turn, drains the queue and releases what waited on a prompt (its own
     // runner, on its own bus); what it did comes back as facts.

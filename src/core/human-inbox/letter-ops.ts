@@ -482,8 +482,9 @@ export function buildLetterDeliveryText(
 export async function deliverLetterToOrigin(
   letter: LetterRecord,
   human: { choice?: string; text?: string; by?: LetterAnsweredBy; replaces?: LetterAnsweredBy; images?: string[] },
-  /** `relayed`: the companion's relay of his words answered it; the row is that relay's (sessions/relayed-row.ts). */
-  options: { messageId?: string; relayed?: RelayedAs } = {},
+  /** `relayed`: the companion's relay of his words answered it; the row is that relay's (sessions/relayed-row.ts).
+   *  `sentAt`: when he answered, for an answer that waited for this server (phase.ts sentLate). */
+  options: { messageId?: string; relayed?: RelayedAs; sentAt?: number } = {},
 ): Promise<LetterDelivery> {
   const sid = letter.sender.sessionId;
   const rowId = options.messageId ?? options.relayed?.messageId;
@@ -532,6 +533,7 @@ export async function deliverLetterToOrigin(
       source: human.by ? 'peer' : 'human-inbox',
       // The answer its letter waits on: never held for a cold session's next wake (sessions/cold-hold.ts).
       wakeReason: 'an answer to the session\'s letter to the user',
+      ...(options.sentAt !== undefined ? { sentAt: options.sentAt } : {}),
       ...(rowId ? { messageId: rowId } : {}),
       ...relayedRowOpts(options.relayed, sid),
       ...(record.taskId ? { taskId: record.taskId } : {}),
@@ -779,7 +781,7 @@ export async function answerLetterAndDeliver(
     ...(input.by ? { by: input.by } : {}),
     ...(replaces ? { replaces } : {}),
     ...(record.thread[turn]?.images ? { images: record.thread[turn].images } : {}),
-  }, input.delivered);
+  }, input.delivered, undefined, input.flagsAt);
   trackInFlight(`${id}#${turn}`, attempt);
   return answerWhenDue(record, turn, attempt, wait);
 }
@@ -843,7 +845,7 @@ export async function humanReplyAndDeliver(
       text: entry?.text ?? input.text,
       ...(entry?.by ? { by: entry.by } : {}),
       ...(entry?.images ? { images: entry.images } : {}),
-    }, input.delivered, input.relayed);
+    }, input.delivered, input.relayed, input.flagsAt);
     trackInFlight(key, attempt);
   }
   return answerWhenDue(record, turn, attempt, wait);
@@ -860,6 +862,7 @@ export async function deliverPendingAnswer(
   id: string,
   /** A replica already handed it to the session: record this outcome, deliver nothing. */
   delivered?: LetterDelivery,
+  sentAt?: number,
 ): Promise<LetterDelivery | null> {
   const record = await getLetter(id, { deferBodies: true });
   const answered = record?.answered;
@@ -876,7 +879,7 @@ export async function deliverPendingAnswer(
       ...(replaces ? { replaces } : {}),
       ...(answered.freeText ? { text: answered.freeText } : {}),
       ...(record.thread[turn].images ? { images: record.thread[turn].images } : {}),
-    }, delivered);
+    }, delivered, undefined, sentAt);
     trackInFlight(key, attempt);
   }
   return attempt;
@@ -932,8 +935,9 @@ async function deliverAndRecord(
   /** The outcome a replica's own delivery had: recorded as it is, nothing delivered here. */
   delivered?: LetterDelivery,
   relayed?: RelayedAs,
+  sentAt?: number,
 ): Promise<LetterDelivery> {
-  const delivery = delivered ?? await deliverLetterToOrigin(record, human, relayed ? { relayed } : {});
+  const delivery = delivered ?? await deliverLetterToOrigin(record, human, { ...(relayed ? { relayed } : {}), ...(sentAt !== undefined ? { sentAt } : {}) });
   const entry = record.thread[turn];
   if (entry) {
     try {

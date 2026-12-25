@@ -95,14 +95,14 @@ export async function noteHostSessionRenamed(from: string, to: string): Promise<
 }
 
 /** A message the leader sent to a host-judged session: the task's input edge and its last update. */
-export async function noteHostSessionSend(sid: string, source: string, endsWait: boolean): Promise<void> {
+export async function noteHostSessionSend(sid: string, source: string, endsWait: boolean, sentAt?: number): Promise<void> {
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
     const record = await getSessionByClaudeId(sid)
     if (!record?.taskId) return
-    const { applySessionPhase, sendSourceReopensTerminal } = await import('../phase.js')
+    const { applySessionPhase, sendSourceReopensTerminal, sentLate } = await import('../phase.js')
     await applySessionPhase(record.taskId, 'session:input', 'host-judged:send', {
-      sessionId: sid, reopenTerminal: sendSourceReopensTerminal(source), sendSource: source, sendEndsWait: endsWait,
+      sessionId: sid, reopenTerminal: sendSourceReopensTerminal(source), sendSource: source, sendEndsWait: endsWait, ...sentLate(sentAt),
     })
     const { touchLastSessionUpdate } = await import('../task-manager.js')
     await touchLastSessionUpdate(record.taskId)

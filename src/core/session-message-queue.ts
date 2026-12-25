@@ -387,6 +387,8 @@ export async function sendMessageToSession(
     closesPrompt?: boolean;
     /** What a waiting task waited for (SessionSendEvent.endsWait). */
     endsWait?: boolean;
+    /** When it was sent, for one that waited for this server (SessionSendEvent.sentAt). */
+    sentAt?: number;
     /** The text already went through the hint pipeline (hints/hint-send.ts prepareHintedSend): enqueued as it is. */
     hinted?: boolean;
     /** The send's step clock (lib/step-clock.ts): its slow line names which part of the enqueue held it. */
@@ -706,6 +708,7 @@ export async function sendMessageToSession(
     mode: opts?.mode,
     interrupt: opts?.interrupt || undefined,
     ...(opts?.endsWait || released?.endsWait ? { endsWait: true } : {}),
+    ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
   }, ['session-runner'], { source });
     // A session its host runs and judges keeps its holds there: the held row goes to the host now,
     // whose own queue-after-turn and cold hold release it (sessions/handed-holds.ts). After the emit:

@@ -25,7 +25,7 @@ import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields
 import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes, phaseAskedAt } from '../task-field-times.js';
-import { closeStands, saidToLeader } from '../sessions/person-delivery.js';
+import { closeStands } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
 import { COMPANION_HOST_KEY } from './companion-op.js';
@@ -244,7 +244,7 @@ async function applyFieldsOnce(
   // its writer (companion-op.ts) is too: his park applies (user-ask-park.ts), his close is kept as his.
   const byPerson = record.actor?.kind === 'device' || record.person === true;
   const closeAt = closeTimeOf(fields, fieldAt);
-  const close = closeAt === null ? null : { at: closeAt, said: await saidToLeader(pre) };
+  const close = closeAt === null ? null : { at: closeAt };
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
@@ -259,8 +259,8 @@ async function applyFieldsOnce(
     await tm.updateTaskRaw(taskId, (cur) => {
       if (opKey && cur.applied_ops?.includes(opKey)) { st.outcome = 'skipped'; return null; }
       // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
-      const closing = close && closeStands(cur, close.at, byPerson, close.said) ? close : null;
-      const taken = close && !closing ? withoutPhase(fields) : closing && phaseAskedAt(cur as Task) < closing.at ? closeOver(fields, cur as Task) : fields;
+      const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
+      const taken = close && !closing ? withoutPhase(fields) : closing && cur.phase !== 'COMPLETE' && phaseAskedAt(cur) ? closeOver(fields, cur as Task) : fields;
       st.undone = !!close && !closing;
       const res = resolveTaskFields({ mac: cur as never, fields: taken, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
       // A Mac edit since the read moved a text this write merges: never a diff in the lock.
@@ -398,7 +398,7 @@ export function closeTimeOf(fields: Record<string, FieldWrite>, timeOf: (w: Fiel
 }
 
 /**
- * A close made after anybody last asked for the task's phase: whatever moved it since (the end of the
+ * A close that stands, made after anybody last asked for the task (task-field-times.ts phaseAskedAt): whatever moved it since (the end of the
  * turn he closed it in, heard first when the leader is back) leaves a complete task alone online, so
  * the close is written as the only change of the phase it finds. 2026-12-25: every such close lost to
  * the drain's own "newer wins", and what he had closed by phone was back on him.

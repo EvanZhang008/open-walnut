@@ -121,6 +121,22 @@ describe('handleMessageRequest', () => {
     for (const id of ['qm-mobile-from-2', 'qm-mobile-from-3', 'qm-mobile-from-4']) expect(sentFromOfText(of(id))).toBeUndefined()
   })
 
+  it('a message of his that waited on the companion keeps when he sent it; a program\'s does not', async () => {
+    getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null, output_mode: 'markdown', output_mode_injected: 'markdown' })
+    const { conn } = makeConn()
+    const { bus, EventNames } = await import('../../src/core/event-bus.js')
+    const sends: Array<{ message: string; sentAt?: number }> = []
+    bus.subscribe('relay-sent-at', (e) => { if (e.name === EventNames.SESSION_SEND) sends.push(e.data as never) }, { global: true })
+    try {
+      const sentAt = Date.now() - 30 * 60_000
+      await fire(conn, { ev: 'message-request', relayId: 21, sessionId: SID, message: 'waited', messageId: 'qm-mobile-late-1', person: true, sentAt })
+      await fire(conn, { ev: 'message-request', relayId: 22, sessionId: SID, message: 'sent now', messageId: 'qm-mobile-late-2', person: true })
+      await fire(conn, { ev: 'message-request', relayId: 23, sessionId: SID, message: 'not his', messageId: 'qm-mobile-late-3', sentAt })
+      expect(sends).toHaveLength(3)
+      expect(sends.map((e) => [e.message.split('\n')[0], e.sentAt])).toEqual([['waited', sentAt], ['sent now', undefined], ['not his', undefined]])
+    } finally { bus.unsubscribe('relay-sent-at') }
+  })
+
   it('a replay AFTER delivery+drain is acked WITHOUT re-enqueueing (ledger)', async () => {
     getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null })
     const { conn, sent } = makeConn()

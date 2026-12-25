@@ -14,7 +14,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-close-over-turn-end'))
 
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../../src/core/task-manager.js'
-import { applySessionPhase } from '../../../src/core/phase.js'
+import { applySessionPhase, sentLate } from '../../../src/core/phase.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { closeDb, getDb } from '../../../src/core/task-db.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
@@ -23,12 +23,15 @@ const MIN = 60_000
 /** Replayed: made that many minutes ago. The rest reach the leader as they happen, wherever the order puts them. */
 const AWAY = { wrote: 60, hisClose: 45, agentClose: 40, wroteAgain: 30 } as const
 type Away = keyof typeof AWAY
-type Event = Away | 'turnEnd' | 'report' | 'clock' | 'said' | 'pick'
+type Event = Away | 'turnEnd' | 'report' | 'clock' | 'said' | 'asked' | 'pick' | 'late50' | 'late30'
 
 const MIXES: Event[][] = [
   ['hisClose', 'turnEnd'], ['agentClose', 'turnEnd'], ['wrote', 'hisClose', 'turnEnd'], ['wrote', 'agentClose', 'turnEnd'],
   ['hisClose', 'wroteAgain', 'turnEnd'], ['hisClose', 'turnEnd', 'report'], ['hisClose', 'turnEnd', 'clock'],
   ['hisClose', 'said'], ['hisClose', 'turnEnd', 'said'], ['agentClose', 'said'], ['hisClose', 'turnEnd', 'pick'],
+  ['hisClose', 'asked'], ['hisClose', 'turnEnd', 'asked'],
+  // A message that waited for the leader, delivered by it only now: sent 50 or 30 minutes ago.
+  ['late50', 'hisClose'], ['late50', 'hisClose', 'turnEnd'], ['hisClose', 'late30'], ['hisClose', 'late30', 'turnEnd'],
 ]
 
 function orders<T>(xs: T[]): T[][] {
@@ -71,10 +74,10 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
     else if (e === 'report') await updateTaskRaw(t.id, { phase: 'IN_PROGRESS' }, { source: 'status-report', leaveHeld: true })
     else if (e === 'clock') await updateTaskRaw(t.id, { phase: 'NEED_ACTION' }, { source: 'wait-until', leaveHeld: true })
     else if (e === 'pick') await updateTask(t.id, { phase: 'TODO' }, { source: 'api', byPerson: true })
-    else if (e === 'said') {
-      // As the send does (claude-code-session.ts handleSend).
-      await applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: 'mobile', reopenTerminal: true })
-      await updateSessionRecord(t.sid, { humanInputAt: new Date().toISOString() })
+    else if (e === 'said' || e === 'asked' || e === 'late50' || e === 'late30') {
+      // As the send does (claude-code-session.ts syncPhaseAfterSend): his, another task's, or his that waited.
+      const sentAt = e === 'late50' ? now - 50 * MIN : e === 'late30' ? now - 30 * MIN : undefined
+      await applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: e === 'asked' ? 'peer' : 'mobile', reopenTerminal: true, ...sentLate(sentAt) })
     } else {
       const at = now - AWAY[e] * MIN
       await drainOne(e === 'wrote' || e === 'wroteAgain' ? message(t, e, at, o.stopped)
@@ -85,7 +88,7 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
 }
 
 function expected(mix: Event[], program: boolean): boolean {
-  if (mix.includes('said') || mix.includes('pick')) return false
+  if (mix.some((e) => e === 'said' || e === 'asked' || e === 'pick' || e === 'late30')) return false
   const last = mix.includes('wroteAgain') ? -AWAY.wroteAgain : mix.includes('wrote') ? -AWAY.wrote : -Infinity
   return (mix.includes('hisClose') && -AWAY.hisClose > last)
     || (mix.includes('agentClose') && -AWAY.agentClose > last && !(program && mix.includes('wrote')))
@@ -113,25 +116,54 @@ describe('a store error while his message is made its task\'s input', () => {
   const breakRow = (id: string) => getDb()!.exec(`CREATE TRIGGER t_break BEFORE UPDATE ON tasks WHEN NEW.id = '${id}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
   const mend = () => getDb()!.exec('DROP TRIGGER IF EXISTS t_break')
 
+  /** A host that keeps the record until it is acked. */
+  const keeping = (record: Record<string, unknown>) => {
+    let taken = false
+    const drain = () => runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
+      if (cmd === 'offline.ack') { taken = true; return { ok: true } }
+      return cmd === 'offline.drain' ? { ok: true, records: taken ? [] : [record], remaining: 0, now: Date.now() } : { ok: true }
+    }) as never } as never)
+    return { drain, acked: () => taken }
+  }
+
   it('the record is not taken, and its retry makes the run his', async () => {
     _setHandoverBackoffForTesting([100, 100, 100])
     for (const stopped of [true, false]) {
       const t = await start({ program: true, stopped })
       const record = message(t, 'wrote', Date.now() - 60 * MIN, stopped)
-      // The host keeps the record until it is acked.
-      let acked = false
-      const drain = () => runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
-        if (cmd === 'offline.ack') { acked = true; return { ok: true } }
-        return cmd === 'offline.drain' ? { ok: true, records: acked ? [] : [record], remaining: 0, now: Date.now() } : { ok: true }
-      }) as never } as never)
+      const { drain, acked } = keeping(record)
       breakRow(t.id)
       try { await drain() } finally { mend() }
-      expect(acked, 'taken with the store broken').toBe(false)
+      expect(acked(), 'taken with the store broken').toBe(false)
       expect((await getTask(t.id)).tags).toEqual(['walnut:plugin-run'])
-      await vi.waitFor(async () => { await drain(); expect(acked, 'taken once it works').toBe(true) }, { timeout: 20_000, interval: 50 })
+      await vi.waitFor(async () => { await drain(); expect(acked(), 'taken once it works').toBe(true) }, { timeout: 20_000, interval: 50 })
       const now = await getTask(t.id)
       expect(now.phase, `stopped ${stopped}`).toBe(stopped ? 'NEED_ACTION' : 'IN_PROGRESS')
       expect(now.tags ?? []).toEqual([])
     }
   }, 60_000)
+
+  it('its unread mark lost to the error comes with the retry', async () => {
+    _setHandoverBackoffForTesting([100, 100, 100])
+    const t = await start({ program: true, stopped: false })
+    // The program's own hand-back, filed read, before the leader hears of his message.
+    await applySessionPhase(t.id, 'session:result', 'test', { sessionId: t.sid })
+    expect(await getTask(t.id)).toMatchObject({ phase: 'NEED_ACTION', unread: false })
+    const { drain, acked } = keeping(message(t, 'wrote', Date.now() - 60 * MIN, false))
+    getDb()!.exec(`CREATE TRIGGER t_break BEFORE UPDATE ON tasks WHEN NEW.id = '${t.id}' AND json_extract(NEW.payload, '$.unread') = 1 BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    try { await drain() } finally { mend() }
+    expect(acked()).toBe(false)
+    expect((await getTask(t.id)).tags ?? [], 'his already').toEqual([])
+    await vi.waitFor(async () => { await drain(); expect(acked()).toBe(true) }, { timeout: 20_000, interval: 50 })
+    expect(await getTask(t.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+  }, 60_000)
+
+  it('a step a rule skips is no error: his message to the main agent is taken at once', async () => {
+    const t = await start({ program: false, stopped: true })
+    await updateTaskRaw(t.id, { org_role: 'main', phase: 'NEED_ACTION' } as never, { byPerson: true, fieldTimes: { at: new Date(Date.now() - 90 * MIN).toISOString() } })
+    const { drain, acked } = keeping(message(t, 'wrote', Date.now() - 60 * MIN, true))
+    await drain()
+    expect(acked()).toBe(true)
+    expect((await getTask(t.id)).phase).toBe('IN_PROGRESS')
+  })
 })
