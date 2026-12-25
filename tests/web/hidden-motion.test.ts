@@ -261,7 +261,7 @@ class FakeViewObserver {
   disconnect(): void { this.watching.clear(); }
   say(isIntersecting: boolean, ...els: FakeElement[]): void { this.tell(els.filter((el) => this.watching.has(el)).map((el) => this.look(el, isIntersecting))); }
   /** What one look at `el` finds, told whenever the test tells it. */
-  look(el: FakeElement, isIntersecting: boolean) { return { target: el, isIntersecting, boundingClientRect: { top: el.at[0], left: 0 } }; }
+  look(el: FakeElement, isIntersecting: boolean) { return { target: el, isIntersecting, boundingClientRect: { top: el.at[0], left: 0 }, time: performance.now() }; }
   sayLate(...looks: Array<ReturnType<FakeViewObserver['look']>>): void { this.tell(looks); }
   /** Two looks at one element told together, the older first. */
   sayBoth(el: FakeElement, older: boolean, newer: boolean): void { this.tell([older, newer].map((isIntersecting) => this.look(el, isIntersecting))); }
@@ -497,6 +497,9 @@ describe('endless motion out of view is held', () => {
     const before = io.asked.length;
     io.sayLate(old);
     expect(pulse.playState, 'in sight').toBe('running');
+    // One more of that time was still on its way.
+    io.sayLate(old);
+    expect(pulse.playState, 'in sight, told twice').toBe('running');
     vi.runAllTimers();
     expect(io.asked.slice(before)).toEqual([dot]);
     // Told at once, but the scroller may still go back past where it was looked at, and as far again.
@@ -511,6 +514,26 @@ describe('endless motion out of view is held', () => {
     dot.at = [-700, -690];
     io.say(false, dot);
     expect(pulse.playState, 'back where it was looked at').toBe('paused');
+  });
+
+  it('one whose place the engine gives wrong is held at the second answer, once it stands still', () => {
+    const { chat, dot } = page();
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    chat.at = [0, 800];
+    dot.at = [3_000, 3_010];
+    const wrong = () => { const look = io.look(dot, false); look.boundingClientRect.left = -400; return look; };
+    io.sayLate(wrong());
+    expect(pulse.playState).toBe('running');
+    vi.runAllTimers();
+    // It moves between the two: not yet.
+    dot.at = [2_600, 2_610];
+    io.sayLate(wrong());
+    expect(pulse.playState).toBe('running');
+    vi.runAllTimers();
+    io.sayLate(wrong());
+    expect(pulse.playState).toBe('paused');
   });
 
   it('a jump reads every place before it takes any mark off', () => {

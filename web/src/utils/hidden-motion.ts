@@ -505,21 +505,31 @@ function startsLater(el: Element): boolean {
   return (endlessOf.get(el) ?? []).some((a) => a.startTime === null && a.playState === 'running');
 }
 
+/** Where each one whose answer was too old stood as it came, and when that was. */
+const askedAt = new WeakMap<Element, { place: DOMRectReadOnly; time: number }>();
+
 /**
- * Whether the answer that `el` is out of view, given when it stood at `then`, is too old to hold it by:
- * told late, what was far out may be in sight by now. It has to be out by what its scrollers may still
- * go before they are looked at again, back past where they were looked at too.
+ * Whether the answer that `el` is out of view is too old to hold it by: told late, what was far out may
+ * be in sight by now. It has to be out by what its scrollers may still go before they are looked at
+ * again, back past where they were looked at too.
+ * An answer given since the last one that was too old is measured from where `el` stood here then: WebKit
+ * gives for a line inside an SVG the place of the SVG's corner, and measured from that a line at rest
+ * could look moved for good.
  */
-function answerIsOld(el: Element, then: DOMRectReadOnly, boxes: Element[]): boolean {
-  const now = el.getBoundingClientRect();
-  const moved = Math.max(Math.abs(now.top - then.top), Math.abs(now.left - then.left));
-  return moved + Math.max(0, ...boxes.map((box) => looked.get(box)?.off ?? 0)) >= LOOK_AGAIN_PX;
+function answerIsOld(el: Element, { boundingClientRect, time }: IntersectionObserverEntry, boxes: Element[]): boolean {
+  const now = el.getBoundingClientRect(), asked = askedAt.get(el);
+  const from = asked && time >= asked.time ? asked.place : boundingClientRect;
+  const moved = Math.max(Math.abs(now.top - from.top), Math.abs(now.left - from.left));
+  const old = moved + Math.max(0, ...boxes.map((box) => looked.get(box)?.off ?? 0)) >= LOOK_AGAIN_PX;
+  if (old) askedAt.set(el, { place: now, time: performance.now() }); else askedAt.delete(el);
+  return old;
 }
 
 function onView(entries: IntersectionObserverEntry[]): void {
   const told = new Set<Element>();
   const cache: ClipFactsCache = new Map();
-  for (const { target: el, isIntersecting, boundingClientRect } of entries) {
+  for (const entry of entries) {
+    const { target: el, isIntersecting } = entry;
     if (!watched.has(el)) continue;
     if (!el.isConnected) { drop(el); continue; }
     // In a hidden box, out of view says nothing of the element's own place: asked again when the box shows (release).
@@ -528,7 +538,7 @@ function onView(entries: IntersectionObserverEntry[]): void {
       view?.unobserve(el);
     } else if (!outOfView.has(el)) {
       const boxes = boxesAround(el, cache);
-      if (startsLater(el) || answerIsOld(el, boundingClientRect, boxes)) {
+      if (startsLater(el) || answerIsOld(el, entry, boxes)) {
         view?.unobserve(el);
         askRunningSoon();
       } else goOut(el, boxes);

@@ -625,43 +625,35 @@ const observerThatCanBeLate = (page: Page) => page.addInitScript(() => {
   const w = window as unknown as { __observerLate?: number }
   window.IntersectionObserver = class extends IntersectionObserver {
     constructor(fn: IntersectionObserverCallback, init?: IntersectionObserverInit) {
-      const view = !!init && 'scrollMargin' in init
-      super((entries, io) => { if (view && w.__observerLate) setTimeout(() => fn(entries, io), w.__observerLate); else fn(entries, io) }, init)
+      // Told in the order they were given, late or not.
+      const waiting: Array<() => void> = []
+      super((entries, io) => {
+        const tell = () => fn(entries, io), late = init && 'scrollMargin' in init ? w.__observerLate : 0
+        waiting.push(tell)
+        const told = () => { for (const each of waiting.splice(0, waiting.indexOf(tell) + 1)) each() }
+        if (late) setTimeout(told, late); else told()
+      }, init)
     }
   }
 })
 
-/** Ways of scrolling by many small steps: each goes far, and no step of it does. */
-const BY_STEPS: Array<{ how: string; scroll: (page: Page, down: boolean) => Promise<void> }> = [
-  { how: 'an arrow key held down', scroll: (page, down) => heldDown(page, down ? 'ArrowDown' : 'ArrowUp', 140) },
-  { how: 'PageDown and PageUp held down', scroll: (page, down) => heldDown(page, down ? 'PageDown' : 'PageUp', 15) },
-  // No scrollbar is drawn here: the pointer is dragged, and each of its moves scrolls the chat by what a scrollbar would.
-  { how: 'a scrollbar dragged', scroll: async (page, down) => {
-    const box = (await page.locator(CHAT).boundingBox())!
-    const x = box.x + box.width - 4, y = box.y + box.height / 2
-    await page.evaluate((sel) => {
-      const chat = document.querySelector<HTMLElement>(sel)!
-      let at = 0
-      const move = (e: PointerEvent) => { chat.scrollTop += (e.clientY - at) * 120; at = e.clientY }
-      window.addEventListener('pointerdown', (e) => {
-        at = e.clientY
-        window.addEventListener('pointermove', move)
-        window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
-      }, { once: true, capture: true })
-      // Nor is a word selected by it, to be dragged away the next time.
-      window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true, capture: true })
-    }, CHAT)
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    for (let i = 1; i <= 60; i++) { await page.mouse.move(x, y + (down ? i : -i)); await page.waitForTimeout(30) }
-    await page.mouse.up()
-  } },
-]
-/** A key held down repeats, about 30 times a second. */
-async function heldDown(page: Page, key: string, times: number): Promise<void> {
-  for (let i = 0; i < times; i++) { await page.keyboard.down(key); await page.waitForTimeout(30) }
+/** A key held down, which repeats about 30 times a second, until the chat went `far` px. */
+async function heldDown(page: Page, key: string, far: number): Promise<void> {
+  const top = () => page.evaluate((sel) => document.querySelector(sel)!.scrollTop, CHAT)
+  const from = await top()
+  for (let i = 0; i < 600 && (i % 10 > 0 || Math.abs(await top() - from) < far); i++) { await page.keyboard.down(key); await page.waitForTimeout(30) }
   await page.keyboard.up(key)
 }
+/** Ways of scrolling by many small steps: each goes far, and no step of it does. */
+const BY_STEPS: Array<{ how: string; scroll: (page: Page, down: boolean) => Promise<void> }> = [
+  { how: 'an arrow key held down', scroll: (page, down) => heldDown(page, down ? 'ArrowDown' : 'ArrowUp', 5_000) },
+  { how: 'PageDown and PageUp held down', scroll: (page, down) => heldDown(page, down ? 'PageDown' : 'PageUp', 7_000) },
+  // By script, as no scrollbar is drawn here to be dragged: a step at a time between the frames, with no key and no press.
+  { how: 'steps as a dragged scrollbar makes them', scroll: (page, down) => page.evaluate(async ({ sel, by }) => {
+    const chat = document.querySelector(sel)!
+    for (let i = 0; i < 60; i++) { chat.scrollTop += by; await new Promise((r) => setTimeout(r, 30)) }
+  }, { sel: CHAT, by: down ? 120 : -120 }) },
+]
 for (const { how, scroll } of BY_STEPS) {
   test(`none he can see stands still in a long scroll by small steps while the observer tells late: ${how}`, async ({ page }) => {
     await observerThatCanBeLate(page)
@@ -680,7 +672,7 @@ for (const { how, scroll } of BY_STEPS) {
       const from = await top()
       await scroll(page, down)
       const went = (await top()) - from
-      expect(down ? went : -went, `px scrolled ${down ? 'down' : 'up'}`).toBeGreaterThan(2_500)
+      expect(down ? went : -went, `px scrolled ${down ? 'down' : 'up'}`).toBeGreaterThan(4_000)
     }
     await observerLate(page, 0)
     await chat.settled('the observer in time again')
