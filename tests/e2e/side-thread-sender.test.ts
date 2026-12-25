@@ -146,13 +146,13 @@ describe.each(Object.entries(CALLERS))('%s', (_who, { headers, names }) => {
   })
 })
 
-async function call(method: string, payload: unknown, headers: Record<string, string>): Promise<{ ok: boolean }> {
+async function call(method: string, payload: unknown, headers: Record<string, string>, testRun?: string): Promise<{ ok: boolean }> {
   const ws = new WebSocket(`ws://${base}/ws`, { headers })
   await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
   try {
     return await new Promise((resolve) => {
       ws.on('message', (d) => { const f = JSON.parse(String(d)) as { type: string; id?: string; ok: boolean }; if (f.type === 'res' && f.id === 'follow-up') resolve(f) })
-      ws.send(JSON.stringify({ type: 'req', id: 'follow-up', method, payload }))
+      ws.send(JSON.stringify({ type: 'req', id: 'follow-up', method, payload, ...(testRun ? { testRun } : {}) }))
     })
   } finally { ws.close() }
 }
@@ -165,7 +165,7 @@ describe('a follow-up over the socket', () => {
     ['a local process with a label', { 'user-agent': 'Python/3.13 websockets' }, LABEL, LABEL],
   ] as const)('%s', async (_who, headers, testRun, names) => {
     const thread = await ask(await parent(), 'Which bed is dry?', HIS)
-    expect((await call('session:send', { sessionId: thread, message: 'And the third one?', ...(testRun ? { testRun } : {}) }, headers)).ok).toBe(true)
+    expect((await call('session:send', { sessionId: thread, message: 'And the third one?' }, headers, testRun)).ok).toBe(true)
     const row = (await getQueue(thread)).at(-1)!
     expect(row.sentBy).toBe(names === null ? 'person' : 'agent')
     expectSender(row.message, 'And the third one?', names)
@@ -185,9 +185,9 @@ describe('a queued message of his, changed over the socket', () => {
 
   it('a test run neither rewrites nor removes it', async () => {
     const q = await queued()
-    await call('session:edit-queued', { sessionId: q.thread, messageId: q.id, text: 'Dig it up', testRun: LABEL }, HIS)
+    await call('session:edit-queued', { sessionId: q.thread, messageId: q.id, text: 'Dig it up' }, HIS, LABEL)
     expect(await rowOf(q)).toMatchObject({ sentBy: 'person', message: expect.stringContaining('Water the third one') })
-    await call('session:delete-queued', { sessionId: q.thread, messageId: q.id, testRun: LABEL }, HIS)
+    await call('session:delete-queued', { sessionId: q.thread, messageId: q.id }, HIS, LABEL)
     expect(await rowOf(q)).toMatchObject({ sentBy: 'person' })
   })
 

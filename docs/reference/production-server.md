@@ -135,7 +135,9 @@ there, as `tests/e2e/test-run-objects.test.ts` does.
 the one question both this and a browser under automation answer; 2026-12-25: a check's script asked 27
 side-thread questions that went into their sessions as the user's own typing). On the user's own
 install its words are an agent's, framed with the run's label, and its writes are not kept as his;
-the reach forms and the words forms are in `src/web/routes/person-caller.ts`. A message recorded under
+the reach forms and the words forms are in `src/web/routes/person-caller.ts`. One place where the two
+meet: a task's record names a test run as an agent, so when it settles an open item or sets a task's
+report it meets an agent's checks (it may be asked to say why, `src/web/routes/task-v1.ts`). A message recorded under
 his name by mistake is put right with `POST /api/delivery/mark-test {ids, run}` (`{ids, undo: true}`
 takes a wrong mark back), which adds a line to the delivery ledger and edits none (`src/core/sessions/delivery-ledger-mark.ts`).
 

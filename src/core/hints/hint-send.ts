@@ -534,6 +534,11 @@ export interface HintSendOptions {
    * voice-reply ask, or the block composed upstream) always reads as `voice`.
    */
   sentFrom?: SentFrom | null;
+  /**
+   * The caller frames the result in an envelope before it is sent, so the CLI never reads these words as
+   * a command: a text that starts with `/` gets its hints and its escape like any other.
+   */
+  framedAfter?: boolean;
   /** Typed into the chat itself; default: sentBy is a person. False for a letter's answer. */
   inChat?: boolean;
   /**
@@ -661,7 +666,7 @@ async function hintedSendInScope(
   // A browser under automation or a test run is never the person, whatever route it came through
   // (stand-in-client.ts): no Thread and no ask is kept for its words either (`usersWords` below).
   if (opts.sentBy === 'person' && ambientStandIn()) opts = { ...opts, sentBy: 'agent' };
-  if (message.startsWith('/') || record?.profile?.areaId) return escapedOnly(message);
+  if ((message.startsWith('/') && !opts.framedAfter) || record?.profile?.areaId) return escapedOnly(message);
   try {
     // The hints' settings (session.hints): a send's wording, kept between reads (config-kept.ts).
     const config = opts.config !== undefined ? opts.config : await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);

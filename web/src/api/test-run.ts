@@ -83,12 +83,6 @@ export function forThisWindow<T extends { plugin_only?: string }>(task: T, label
   return rest as T;
 }
 
-/** Every socket call of a test-run window carries its label (api/ws.ts sendRpc), as its HTTP requests do; the server reads it in one place (src/web/ws/handler.ts callTestRun). */
-export function withCallTestRun(payload: unknown, label: string | null = testRunLabel()): unknown {
-  if (!label || typeof payload !== 'object' || payload === null) return payload;
-  return { ...(payload as Record<string, unknown>), testRun: label };
-}
-
 /** The header and socket parameter that say a browser under automation sent it (src/core/sessions/automated-client.ts). */
 export const AUTOMATED_HEADER = 'x-walnut-automated';
 export const AUTOMATED_PARAM = 'automated';

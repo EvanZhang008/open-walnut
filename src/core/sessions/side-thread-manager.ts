@@ -361,14 +361,15 @@ class SideThreadManager {
         // pipeline runs against the mode the new record is about to get and an
         // empty hint state, the literal truth for a process nobody has spoken to,
         // so the first turn carries the full rich instruction and the reply
-        // language. A slash command is left byte-exact by the pipeline itself.
+        // language. A person's slash command is left byte-exact by the pipeline itself; an agent's
+        // question is framed, so one that starts with `/` is words, and takes its hints.
         const [{ prepareHintedSend }, tracker] = await Promise.all([
           import('../hints/hint-send.js'),
           import('../session-tracker.js'),
         ]);
         const parent = await tracker.getSessionByClaudeId(parentSid).catch(() => null);
         const mode = outputMode ?? parent?.output_mode;
-        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, asked, { sentBy, threads: false, clock });
+        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, asked, { sentBy, framedAfter: sentBy === 'agent', threads: false, clock });
         clock.mark('hints');
         const forked = await forkSideThreadSession(parentSid, threadId, {
           message: await framed(prepared.enqueueText),
@@ -411,7 +412,7 @@ class SideThreadManager {
           if (desiredMode) await updateSessionRecord(threadSessionId, { output_mode: desiredMode });
           const record = await getSessionByClaudeId(threadSessionId).catch(() => null);
           const { prepareHintedSend } = await import('../hints/hint-send.js');
-          const prepared = await prepareHintedSend(threadSessionId, record, asked, { sentBy, threads: false, clock });
+          const prepared = await prepareHintedSend(threadSessionId, record, asked, { sentBy, framedAfter: sentBy === 'agent', threads: false, clock });
           clock.mark('hints');
           // The standby's first message: held for the drawer as one a fork starts with is
           // (launch-prompts.ts), since nothing of it is in the history until its CLI writes it.

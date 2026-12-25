@@ -151,7 +151,7 @@ describe('every surface that holds a session id stays on the task\'s current con
     const found = files.filter((f) => /\bsendSessionMessage\(/.test(fs.readFileSync(f, 'utf8'))).map(rel)
       .filter((f) => f !== 'web/src/api/session-send.ts').sort();
     expect(found).toEqual([...ONE_SHOT_SENDERS, 'web/src/hooks/useSessionSend.ts'].sort());
-    // That one call site also adds a test-run window's label to every send (ws.ts, the transport, no longer does).
+    // The body goes out as built: a test-run window's label rides on the frame (web/src/api/ws.ts).
     expect(read('web/src/api/session-send.ts')).toContain("wsClient.sendRpc<T>('session:send', body)");
   });
 

@@ -327,11 +327,14 @@ function sendResponse(ws: WebSocket, id: string, ok: boolean, payload?: unknown,
 }
 
 /**
- * The test run a call says it belongs to (web/src/api/ws.ts puts the window's label on every call, as
- * its HTTP requests carry the header). Read only where test runs are marked (core/test-run.ts).
+ * The test run a call says it belongs to: web/src/api/ws.ts puts the window's label on every request
+ * frame, as its HTTP requests carry the header. A page loaded before 2026-12-25 and still open puts it
+ * inside a send's payload, so that is read when the frame names none.
  */
-function callTestRun(payload: unknown): string | undefined {
-  return typeof payload === 'object' && payload !== null ? parseTestRunLabel((payload as Record<string, unknown>).testRun) : undefined
+function callTestRun(frame: WsFrame & { type: 'req' }): string | undefined {
+  const { payload } = frame
+  return parseTestRunLabel(frame.testRun)
+    ?? (typeof payload === 'object' && payload !== null ? parseTestRunLabel((payload as Record<string, unknown>).testRun) : undefined)
 }
 
 /** Handle an incoming message from a client. */
@@ -350,9 +353,9 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   // while it is open, as an HTTP request's: whether its socket is the person's (rpc-caller.ts), for a
   // handler that frames words as his; which app it is, for a person's send (core/sessions/sent-from.ts);
   // and whether it says itself that it is not him (core/sessions/stand-in-client.ts), a browser under
-  // automation by its socket, a test run by its payload. No handler reads that label itself.
+  // automation by its socket, a test run by its frame. No handler reads that label itself.
   const automated = client.automated && await automatedClientIsAgent() ? client.automated : undefined
-  const said = callTestRun(frame.payload)
+  const said = callTestRun(frame)
   const testRun = said && await testRunMarkingEnabled() ? said : undefined
   let open = true
   const live = (): boolean => open

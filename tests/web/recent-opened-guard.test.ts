@@ -24,7 +24,7 @@ describe('Recent human touches', () => {
     expect(read('src/core/recent-task-touch.ts')).toContain('|| ambientTestRun()) return Promise.resolve()')
     expect(read('src/core/recent-task-touch.ts')).toContain('if (ambientTestRun()) return;')
     // Every web send goes through the one acceptance rule (api/session-send.ts), which labels it.
-    expect(read('web/src/api/ws.ts')).toContain('const payload = withCallTestRun(body);')
+    expect(read('web/src/api/ws.ts')).toContain('...(testRun ? { testRun } : {}) };')
     expect(read('src/web/ws/handler.ts')).toContain('withTestRun(testRun, fn, live)')
     expect(read('src/web/routes/ui-prefs.ts')).toContain('delete patch[RECENT_OPENED_KEY]')
   })

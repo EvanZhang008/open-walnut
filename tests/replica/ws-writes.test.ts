@@ -94,7 +94,7 @@ function connect(): Promise<WebSocket> {
 }
 
 /** One RPC as the console's ws client sends it (web/src/api/ws.ts): its own frame id, the action's op id. */
-function rpc(ws: WebSocket, method: string, payload: unknown, opId?: string): Promise<WsFrame & { type: 'res' }> {
+function rpc(ws: WebSocket, method: string, payload: unknown, opId?: string, testRun?: string): Promise<WsFrame & { type: 'res' }> {
   const id = `req-${Math.random().toString(36).slice(2)}`
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no answer to ${method}`)), 5_000)
@@ -103,7 +103,7 @@ function rpc(ws: WebSocket, method: string, payload: unknown, opId?: string): Pr
       if (f.type === 'res' && f.id === id) { clearTimeout(timer); ws.off('message', onMessage); resolve(f) }
     }
     ws.on('message', onMessage)
-    ws.send(JSON.stringify({ type: 'req', id, method, payload, ...(opId ? { opId } : {}) }))
+    ws.send(JSON.stringify({ type: 'req', id, method, payload, ...(opId ? { opId } : {}), ...(testRun ? { testRun } : {}) }))
   })
 }
 
@@ -134,7 +134,7 @@ describe('a /ws session:send while the Mac is away', () => {
     try {
       const r = rig()
       const ws = await connect()
-      expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Check the drill', testRun: 'garden-check' }, 'op-ws-send-test01')).toMatchObject({ ok: true })
+      expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Check the drill' }, 'op-ws-send-test01', 'garden-check')).toMatchObject({ ok: true })
       expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'My own words' }, 'op-ws-send-test02')).toMatchObject({ ok: true })
       expect(r.calls.map((c) => [c.params.text, c.params.person])).toEqual([['Check the drill', undefined], ['My own words', true]])
     } finally { delete process.env.WALNUT_TEST_RUN_MARK }

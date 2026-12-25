@@ -11,7 +11,7 @@ import { getUnpairedState, noteAuthRefusal, subscribeUnpaired } from './unpaired
 import { wsProtocolsFor } from '../../../src/lib/ws-bearer-protocol';
 import { LEAN_SIGNATURE, LeanFrameCache } from './ws-lean';
 import { mintOpId } from './op-id';
-import { AUTOMATED_PARAM, automatedWindow, withCallTestRun } from './test-run';
+import { AUTOMATED_PARAM, automatedWindow, testRunLabel } from './test-run';
 import { SEND_CLIENT_PARAM, sendClientName } from './send-client';
 import { runningBundleId } from '../utils/running-bundle';
 import { leaderErrorMessage, WS_LEADER_AWAY, WS_LEADER_BACK } from './leader-presence';
@@ -33,6 +33,8 @@ export interface WsReqFrame {
   payload: unknown;
   /** One per user action (api/op-id.ts): a host replica keeps it on forward and journal. */
   opId?: string;
+  /** A test window's label (./test-run.ts), beside the payload so a payload of any shape arrives as sent. */
+  testRun?: string;
 }
 
 export interface WsResFrame {
@@ -393,9 +395,7 @@ class WsClient {
     this.connectionListeners.delete(cb);
   }
 
-  sendRpc<T = unknown>(method: string, body: unknown): Promise<T> {
-    // A test window's label, on every call: nothing it sends or changes is the person's (./test-run.ts).
-    const payload = withCallTestRun(body);
+  sendRpc<T = unknown>(method: string, payload: unknown): Promise<T> {
     return new Promise((resolve, reject) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN || isDemoOrigin() && this._state !== 'connected') {
         // Not open yet. Rather than fail (the cold-load race), buffer and flush
@@ -444,7 +444,9 @@ class WsClient {
   /** Send an RPC over the live OPEN socket. Caller guarantees readyState===OPEN. */
   private dispatchRpc(method: string, payload: unknown, resolve: (v: unknown) => void, reject: (e: Error) => void): void {
     const id = nextReqId();
-    const frame: WsReqFrame = { type: 'req', id, method, payload, opId: mintOpId() };
+    // A test window's label, on every call: nothing it sends or changes is the person's (./test-run.ts).
+    const testRun = testRunLabel();
+    const frame: WsReqFrame = { type: 'req', id, method, payload, opId: mintOpId(), ...(testRun ? { testRun } : {}) };
     const body = JSON.stringify(frame);
     // Oversized frame guard — see MAX_RPC_FRAME_BYTES. The limit is in encoded
     // bytes, not string length: non-ASCII text (e.g. Chinese) is up to 3 bytes/char.

@@ -550,25 +550,25 @@ describe('who asked', () => {
   })
 
   /** One ask delivered in one shape: the text that left this server, and who it is attributed to. */
-  const SHAPES: Record<string, (input: Omit<AskInput, 'question'>) => Promise<{ text: string; person: boolean; named: string | undefined }>> = {
-    'a fresh fork': async (input) => {
-      await askThread(PARENT, { question: Q, ...input })
+  const SHAPES: Record<string, (input: Omit<AskInput, 'question'>, question?: string) => Promise<{ text: string; person: boolean; named: string | undefined }>> = {
+    'a fresh fork': async (input, question = Q) => {
+      await askThread(PARENT, { question, ...input })
       const ev = started.at(-1)!
       return { text: ev.message, person: ev.attributed === true, named: ev.attributionSource }
     },
-    'a fresh fork on another host': async (input) => {
-      await askThread(HOSTED, { question: Q, ...input })
+    'a fresh fork on another host': async (input, question = Q) => {
+      await askThread(HOSTED, { question, ...input })
       const ev = started.at(-1)!
       expect(ev.host).toBe('devbox')
       return { text: ev.message, person: ev.attributed === true, named: ev.attributionSource }
     },
-    'the standby': async (input) => askStandby(PARENT, input),
-    'the standby on another host': async (input) => askStandby(HOSTED, input),
+    'the standby': async (input, question) => askStandby(PARENT, input, question),
+    'the standby on another host': async (input, question) => askStandby(HOSTED, input, question),
   }
-  async function askStandby(parent: string, input: Omit<AskInput, 'question'>) {
+  async function askStandby(parent: string, input: Omit<AskInput, 'question'>, question = Q) {
     const standby = await sideThreadManager.ensureStandby(parent)
     if (parent === HOSTED) await updateSessionRecord(standby!, { judge: 'host' })
-    const thread = await askThread(parent, { question: Q, ...input })
+    const thread = await askThread(parent, { question, ...input })
     expect(thread.threadSessionId).toBe(standby)
     const [, text, opts] = mocks.sendMessageToSession.mock.calls.at(-1)! as unknown as [string, string, { source: string }]
     // What the drawer shows before the CLI writes it names the same sender.
@@ -591,6 +591,17 @@ describe('who asked', () => {
       // One envelope around the question and its hints: the queue's own net has nothing left to frame.
       expect(frameForSource(got.text, 'api-agent')).toBe(got.text)
       expect(got.text.trimEnd().endsWith('</walnut-message>')).toBe(true)
+    })
+
+    it(`${shape}: an agent's question that starts with a slash is words: framed, with its hints`, async () => {
+      const got = await ask({ source: 'api-agent' }, '/tmp is full, may I clear it?')
+      expect(readsAsPerson(got.text)).toBe(false)
+      expect(got.text).toContain('/tmp is full, may I clear it?')
+      expect(got.text).toContain('Walnut (rich-output')
+    })
+
+    it(`${shape}: the person's slash command stays byte for byte`, async () => {
+      expect((await ask({ source: 'side-thread' }, '/context')).text).toBe('/context')
     })
 
     it(`${shape}: a session's question reads as its task's note`, async () => {
