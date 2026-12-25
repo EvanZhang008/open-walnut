@@ -100,10 +100,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const back = await store.patchThread(NODE, q1.thread.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')
     expect(back.ackUndo).toBeUndefined()
     const now = await read(q1.thread.id)
-    // A2 only tells how the work goes: acknowledged at its own time (told), before the press as after its Undo.
-    const [a1, a2] = requestsOf(now)[0]!.replies
-    expect([a1!.name, a1!.acted ?? null]).toEqual(['A1', null])
-    expect([a2!.name, a2!.told, a2!.acted]).toEqual(['A2', true, { at: a2!.at, how: 'told' }])
+    expect(requestsOf(now)[0]!.replies.map((r) => [r.name, r.acted ?? null])).toEqual([['A1', null], ['A2', null]])
     expect(now.messages[0]!.readAt).toBeUndefined()
   })
 
@@ -158,7 +155,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   describe('his press on a box its message\'s mark says he read, with a reply under it he never acted on (threads_request_response)', () => {
-    /** #1 read by his press; then the node told how the work goes under it (A2, `told`: no act of his), which the message's one read mark does not tell apart. */
+    /** #1 read by his press; then the node said A2 under it, which the message's one read mark does not tell apart. */
     async function readThenMore() {
       const q1 = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
       await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
@@ -166,7 +163,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, closed: undefined, state: 'working' as const, reply: NEWS, replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
       const t = await read(q1.thread.id)
       const under = requestsOf(t)[0]!
-      expect(under.replies.map((r) => [r.name, r.acted?.how ?? null])).toEqual([['A1', 'ack'], ['A2', 'told']])
+      expect(under.replies.map((r) => [r.name, r.acted?.how ?? null])).toEqual([['A1', 'ack'], ['A2', null]])
       return { id: t.id, box: { id: q1.message.id, at: under.replies[1]!.at } }
     }
 
@@ -177,21 +174,21 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', 'ack'])
       const rec = pressed.ackUndo!.at(-1)!
       await store.patchThread(NODE, id, { unack: { at: rec.at, boxes: rec.boxes } }, 'human')
-      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', 'told'])
+      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
 
     it('a session\'s press names no reply for him', async () => {
       await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: true } })
       const { id, box } = await readThenMore()
       await store.patchThread(NODE, id, { ack_answers: [box] }, 'agent').catch(() => undefined)
-      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', 'told'])
+      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
 
     it('with the switch off, nothing is read by it', async () => {
       await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: false } })
       const { id, box } = await readThenMore()
       await store.patchThread(NODE, id, { ack_answers: [box] }, 'human').catch(() => undefined)
-      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', 'told'])
+      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
   })
 

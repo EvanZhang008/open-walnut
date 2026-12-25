@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-card', { IS_EPHEMERAL: true }))
 const push = vi.hoisted(() => ({ entered: [] as string[] }))
 vi.mock('../../src/core/push/thread-push.js', async (orig) => ({
@@ -36,8 +37,7 @@ const config = (on = true) => saveConfig({ experimental: { letters_as_threads: o
   hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
 let main = ''
 beforeEach(async () => {
-  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await wipeInbox(WALNUT_HOME)
   await config()
   // His threads are kept as requests: the card's post has replies of its own.
   setThreadsRequests(true)
