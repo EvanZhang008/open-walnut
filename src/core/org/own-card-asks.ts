@@ -26,7 +26,6 @@ import { readDeclared } from '../ask-decision.js';
 import { threadWords } from './ask-alike.js';
 import { asideNotByHim, askedOnThreads, asksOwn, needsThreadOf, reportWords } from './card-decision.js';
 import { replyTagOn } from './reply-card-switch.js';
-import { markerRe } from '../sessions/status-marker.js';
 import { log } from '../../logging/index.js';
 
 export interface OwnCard { id: string; title: string; ask: string }
@@ -86,7 +85,7 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
   try {
     const { cards } = await besideNow(o.taskId, o.report);
     if (!cards.length || o.turnRunning?.()) return keep;
-    const { repeatAskRetry } = await import('../ask-repeat.js');
+    const { repeatAskRetry, sameWordAlone } = await import('../ask-repeat.js');
     const line = `Cards of your own threads already wait on his decision: ${named(cards)}. ${ONCE} `
       + 'If one of them asks this decision, however it is worded, write that card\'s id in FOR_USER_ASK_SAME, whatever you wrote there before: it stays on that card alone. '
       + 'If it is another decision than every one of these, FOR_USER_ASK_SAME is "different".';
@@ -96,7 +95,7 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
       taskId: o.taskId, sessionId: o.sessionId, cards: cards.map((c) => c.id), said: !read ? 'nothing' : read.same_as ? 'the same' : asksOwn(read) ? 'another' : 'no ask',
     });
     // Its word on these cards counts though its answer left the question out or cut it short: that is then the one it asked first.
-    const word = read?.ask ? '' : markerRe('FOR_USER_ASK_SAME', 'm').exec(heard)?.[1]?.toLowerCase() ?? '';
+    const word = sameWordAlone(heard, read);
     const same = cards.find((c) => word.includes(c.id));
     if (same) return { report: { ...o.report, same_as: same.id } };
     if (/^different\b/.test(word)) tell(o.taskId, cards);

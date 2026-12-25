@@ -190,6 +190,11 @@ describe('a decision waiting on him now in another team', () => {
     // Its own ask said more clearly is still its ask (one task's ask over time), and a time that cannot be read is not first.
     expect(askedFirst(['Water the tomato beds tonight, or wait for the forecast rain to do the watering for us?'], [mine(ago(5))], theirs)).toBe(true)
     expect(askedFirst([ASK], [mine('not a time')], theirs)).toBe(false)
+    // Its own status ask in words of its own, still under the decision id it holds; another id is another decision.
+    const status = { ...mine(ago(5), 'Is the bed dry enough to leave?'), statusId: 'ask-0a0b0c0d' }
+    expect(askedFirst([ASK], [status], theirs, ['ask-0a0b0c0d'])).toBe(true)
+    expect(askedFirst([ASK], [status], theirs, ['ask-0a0b0c0e'])).toBe(false)
+    expect(askedFirst([ASK], [{ ...status, at: ago(1) }], theirs, ['ask-0a0b0c0d'])).toBe(false)
   })
 
   it('the line: where it is asked, since when, what it asks, and to leave it to that place', () => {

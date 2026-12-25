@@ -743,7 +743,7 @@ export interface TreeAsk {
   title: string;
   ask: string;
   /** Where it lives: the task's status (its own question, a Board choice), an open decision letter,
-   *  or a card of an Org node's Threads waiting on him (read by the meaning check only, same-ask-meaning.ts). */
+   *  or a card waiting on him on the Threads of a task around it (read by the meaning check only, same-ask-meaning.ts). */
   where: 'status' | 'letter' | 'thread';
   letterId?: string;
   /** where 'letter': an open sign-in letter, which any task may point its status at (sessions/letter-pointer.ts). */

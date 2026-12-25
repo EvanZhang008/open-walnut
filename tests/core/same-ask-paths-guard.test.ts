@@ -138,7 +138,10 @@ describe('one decision in other words (experiment asks_same_by_meaning)', () => 
     expect(tree).toMatch(/async function sameDecisionByMeaning[\s\S]*?treeAsksOf\(taskId, everything, letters, false\)[\s\S]*?treeThreadAsksOf\([\s\S]*?sameAskByMeaning\(/)
     // The turn-end status question lists the same cards, so the session judges them too (no model call there).
     expect(tree).toMatch(/export async function sameAskQuestionFor[\s\S]*?treeThreadAsksOf\(/)
-    expect(filesWith(/\btreeThreadAsksOf\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/same-ask-tree.ts'])
+    // The turn end cannot refuse, so its own check (ask-repeat.ts askAgainIfRepeat) reads those cards too: left to the
+    // session's word alone, a plain parent's card and its subtask's ask both stood before him (2026-12-25).
+    expect(filesWith(/\btreeThreadAsksOf\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/ask-repeat.ts', 'src/core/same-ask-tree.ts'])
+    expect(code('src/core/ask-repeat.ts')).toMatch(/export async function askAgainIfRepeat[\s\S]*?repeatOf\([\s\S]*?tree: !r\.same_as/)
   })
 
   it('the roll-up stays deterministic: no model call reads or folds the shown status', () => {

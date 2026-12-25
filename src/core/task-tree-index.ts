@@ -66,6 +66,12 @@ export function teamKeysOf(task: Task, byId: TasksById, leads: readonly Task[], 
   return keys;
 }
 
+/** The open leads and VPs over a task's teams (teamKeysOf): the ones it is under, and those that lead its project. Pure. */
+export function leadsOver(task: Task, everything: readonly Task[], byId: TasksById): Task[] {
+  const leads = everything.filter((t) => t.org_role === 'lead' && taskIsOpen(t));
+  return teamKeysOf(task, byId, leads).flatMap((k) => (k.startsWith('lead:') ? byId.get(k.slice(5)) ?? [] : []));
+}
+
 /**
  * The leads of each project key, in the order `leads` lists them, built once per `leads` array:
  * teamKeysOf runs for every task of the board, so a scan of every lead's projects per task made one

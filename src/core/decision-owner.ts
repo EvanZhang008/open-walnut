@@ -9,7 +9,7 @@
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
 import { askKey, FOLDABLE_SOURCES } from './same-ask.js';
-import { tasksByIdOf, teamKeysOf, treeAround } from './same-ask-tree.js';
+import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
 import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
@@ -82,8 +82,7 @@ const threadAsk = (owner: Task, d: ThreadDecision): PointedAsk => ({ id: owner.i
  */
 function reachOf(task: Task, all: readonly Task[]): Set<string> {
   const ids = new Set(treeAround(task.id, all, { allOpen: true }).map((row) => row.task.id));
-  const leads = all.filter((t) => t.org_role === 'lead' && !finished(t));
-  for (const k of teamKeysOf(task, tasksByIdOf(all), leads)) if (k.startsWith('lead:')) ids.add(k.slice(5));
+  for (const lead of leadsOver(task, all, tasksByIdOf(all))) ids.add(lead.id);
   ids.delete(task.id);
   return ids;
 }

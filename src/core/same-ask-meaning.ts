@@ -8,8 +8,8 @@
  * `asks_same_by_meaning` is on, the fast model is asked ONCE whether the new ask is the same decision
  * as one of the asks already in front of him from the writer's tree: the tree's open asks
  * (same-ask-tree.ts treeAsksOf, every relation: by meaning the one that asked first keeps it, since
- * the roll-up's fold reads words only) and the cards waiting on him on the Threads of the Org nodes
- * above it (treeThreadAsksOf). The newest MEANING_LIST_MAX of them, each cut, numbered; the answer is
+ * the roll-up's fold reads words only) and the cards waiting on him on the Threads of the tasks
+ * above it, a plain task's too (treeThreadAsksOf). The newest MEANING_LIST_MAX of them, each cut, numbered; the answer is
  * one line, `SAME: <n>` or `NONE`, read strictly. SAME is a 409 `same_ask` naming that ask, with the
  * refusal's usual ways out; anything else, a timeout, no model, a test run or background AI off lets
  * the write through as before (it never blocks a write on the model). One call per write, within
@@ -45,7 +45,7 @@ export const MEANING_CAP_MS = 6_000;
 /** How long a verdict is kept for a retry of the same write, and how many are kept. */
 export const MEANING_CACHE_MS = 15 * 60_000;
 const CACHE_MAX = 200;
-/** How many Org nodes' Threads a write reads, the nearest first. */
+/** How many tasks' Threads a write reads, the nearest first. */
 const THREAD_NODES_MAX = 4;
 
 /** What one decision is and is not, and that the texts are data: the same for open and answered requests. */
@@ -215,9 +215,12 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
 }
 
 /**
- * The cards waiting on him on the Threads of the Org nodes over `taskId`: its leader chain's nodes
- * (Main, a VP, a lead), the nearest first, and the leads of its project, never its own (thread-supersede.ts
- * reads a writer's own asks), at most THREAD_NODES_MAX nodes, all in its area (treeAround). A card that
+ * The cards waiting on him on the Threads over `taskId`: those of every task above it that keeps Threads
+ * (keepsThreads: Main, a VP, a lead, and a plain task with Threads on; 2026-12-25: a plain parent's card had
+ * asked him for 40 minutes when its subtask asked the same, and was read by nobody), the nearest first, then
+ * the leads of its project and the other Org nodes around it; never its own (thread-supersede.ts
+ * reads a writer's own asks), at most THREAD_NODES_MAX of them, each with a Threads file, all in its area
+ * (treeAround). In that order, so the nearest task's cards come first. A card that
  * points at a task's ask (askOwner) or holds a task's report ask (reportAsk) is that task's ask, already
  * listed by its status. The sign-in card is left out where its letters are named beside this list
  * (same-ask-tree.ts, both callers). Read only while the experiment is on; empty when anything cannot be read.
@@ -225,26 +228,26 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
 export async function treeThreadAsksOf(taskId: string, everything: readonly Task[]): Promise<TreeAsk[]> {
   try {
     if (!(await meaningCheckOn())) return [];
-    const { treeAround, teamKeysOf, tasksByIdOf } = await import('./same-ask-tree.js');
+    const { treeAround, leadsOver, tasksByIdOf } = await import('./same-ask-tree.js');
     const { sameTaskArea } = await import('./router/same-area.js');
     const self = everything.find((t) => t.id === taskId);
     if (!self) return [];
+    const { keepsThreads } = await import('./org/keeps-threads.js');
+    const { readThreads, threadTaskIds } = await import('./org/threads-store.js');
+    const holders = new Set(await threadTaskIds());
     const nodes: Array<{ task: Task; relation: TreeAsk['relation'] }> = [];
     const seen = new Set([taskId]);
-    const add = (t: Task | undefined, relation: TreeAsk['relation']) => {
-      if (!t || seen.has(t.id) || !t.org_role || t.phase === 'COMPLETE' || t.status === 'done' || !sameTaskArea(self, t)) return;
+    const add = (t: Task, relation: TreeAsk['relation']) => {
+      if (seen.has(t.id) || !holders.has(t.id) || !keepsThreads(t) || t.phase === 'COMPLETE' || t.status === 'done' || !sameTaskArea(self, t)) return;
       seen.add(t.id);
       nodes.push({ task: t, relation });
     };
     const around = treeAround(taskId, everything);
     for (const r of around) if (r.relation === 'ancestor') add(r.task, 'ancestor');
     if (!self.org_role) {
-      const leads = everything.filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE' && t.status !== 'done');
-      const byId = tasksByIdOf(everything);
-      for (const k of teamKeysOf(self, byId, leads)) if (k.startsWith('lead:')) add(byId.get(k.slice(5)), 'ancestor');
+      for (const lead of leadsOver(self, everything, tasksByIdOf(everything))) add(lead, 'ancestor');
     }
-    for (const r of around) if (r.relation !== 'ancestor') add(r.task, r.relation);
-    const { readThreads } = await import('./org/threads-store.js');
+    for (const r of around) if (r.relation !== 'ancestor' && r.task.org_role) add(r.task, r.relation);
     const { threadAskText } = await import('./org/thread-task-ask.js');
     const { snoozedNow } = await import('./org/thread-view.js');
     const { cardStillAsks } = await import('./org/card-pointer.js');

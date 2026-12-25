@@ -77,12 +77,13 @@ export function openWordsCount(text: string, a: Pick<HisAnswer, 'byTitle'>): boo
 /**
  * Whether the writer asked first: one of its own open asks (`own`: its cards in needs, its status
  * question), no later than `a`, says one of `texts` in the same words or reworded (same-ask.ts
- * sameAskReworded, the test for one task's ask over time: a first asker may say its ask more clearly).
+ * sameAskReworded, the test for one task's ask over time: a first asker may say its ask more clearly),
+ * or in any words under the decision id its status holds (`ids`: the ones the new ask carries).
  * A time that cannot be read is not first. Pure.
  */
-export function askedFirst(texts: readonly string[], own: readonly HisAnswer[], a: Pick<HisAnswer, 'at'>): boolean {
+export function askedFirst(texts: readonly string[], own: readonly HisAnswer[], a: Pick<HisAnswer, 'at'>, ids: readonly string[] = []): boolean {
   const at = Date.parse(a.at);
-  return own.some((o) => Date.parse(o.at) <= at && texts.some((x) => askKey(x) === askKey(o.ask) || sameAskText(x, o.ask) || sameAskReworded(x, o.ask)));
+  return own.some((o) => Date.parse(o.at) <= at && ((!!o.statusId && ids.includes(o.statusId)) || texts.some((x) => askKey(x) === askKey(o.ask) || sameAskText(x, o.ask) || sameAskReworded(x, o.ask))));
 }
 
 /** The once-only key part of an open ask: the place's question, so another question there later is read anew. */
