@@ -316,20 +316,21 @@
   /* Always two lines, its status and time over its keys, the first as tall with its time alone: wrapped by what the row held, it lost a
      line as a greyed card's keys and status went, and the cards under it moved (2026-12-23, QA: up to 36 px at 390). */
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; justify-content: flex-end; }
-  /* A decision greyed alone on a card that stays live (another part of it is unread): its row keeps its height to the pixel. The
+  /* A decision he answered, greyed alone (another part of its card is unread) or with its whole card: its row keeps its height to the pixel. The
      keys' line is there only while it holds a key, so what he did, in the flow, made a line the row did not have (46 to 70 px at his
-     press, with a menu key 66 to 70). It stands out of the flow on the row's first line, in the room its hidden status keeps. */
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
+     press, with a menu key 66 to 70). It stands out of the flow on the row's first line, in the room its hidden status keeps. Only the one
+     greyed alone had this: with the card whole, a check mark was all that said what he chose (2026-12-25). */
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
   /* He reads what he chose there ("Chose <option>", as on a wide card): the words have the row's first line, cut with an ellipsis at its
      end when the option's name is longer. The room before the time is the hidden status's: words that end before the time leave it in
      sight (stay-label.tsx marks them `data-stay-fits`); longer ones stood over it (2026-12-24: 10 px), so the time gives way to them:
      unseen, its room kept, the row as tall as it was. */
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] { max-width: calc(100% - 22px); }
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] > .thread-ack-stay-label { min-width: 0; }
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] .thread-ack-stay-said { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by { visibility: hidden; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] { max-width: calc(100% - 22px); }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] > .thread-ack-stay-label { min-width: 0; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] .thread-ack-stay-said { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by { visibility: hidden; }
   /* What took a card stands in that keys' line, as tall as the keys, its words on one line or two (2026-12-23: 4 px less, and every card under it moved). */
   .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { min-height: 28px; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { min-height: 20px; line-height: 20px; }

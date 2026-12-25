@@ -182,6 +182,17 @@
   font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted);
 }
 .ask-card-answer .org-answer-options .btn.btn-primary[data-detail]::before { color: inherit; opacity: 0.82; }
+/* A narrow row: its label with the mark at its end, and the why under both, the row's full width. Beside them it had what
+   was left, three lines of two words between the label and "Recommended" (2026-12-25, a phone). Each row measures itself,
+   so it holds wherever options are drawn: a card, a letter, a chat card, a side rail. */
+.hib-actions .btn.hib-action-btn,
+.org-decided-options .org-answer-options .btn[data-detail],
+.ask-card-answer .org-answer-options .btn[data-detail] { container: option-row / inline-size; }
+@container option-row (max-width: 420px) {
+  .org-decided-options .org-answer-options .btn[data-detail]::before,
+  .ask-card-answer .org-answer-options .btn[data-detail]::before { order: 3; flex-basis: 100%; }
+  .hib-actions .hib-action-desc { flex-basis: 100%; }
+}
 /* An off option row keeps the row's own fill and hairline, blue or not; its why reads in full grey. */
 .ask-card-answer .org-answer-options .btn.btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); }
 .ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before,
@@ -206,7 +217,8 @@
 /* A narrow card: the words keep the row's width and the mark goes under them at the right, never
    squeezing the words into a column beside it (2026-11-26, the Home rail: four lines of a short label). */
 .ask-card-answer .org-answer-options .btn[data-recommended],
-.org-decided-options .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }
+.org-decided-options .org-answer-options .btn[data-recommended],
+.org-decided-options .org-answer-options .btn[data-chosen][data-recommended] { flex-wrap: wrap; }
 /* Its word in the row's own text colour, never faded: white on the blue row reads at 4.5:1 only at
    full strength (--btn-primary-fill; 0.82 read about 4.0:1, review of 2026-12-09). */
 .ask-card-answer .org-answer-options .btn[data-recommended]::after,

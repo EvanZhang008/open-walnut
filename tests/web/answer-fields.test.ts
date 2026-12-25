@@ -55,9 +55,9 @@ describe('an option and his words', () => {
 describe('every place an ask is answered', () => {
   const dir = join(__dirname, '../../web/src/components')
   const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'))
-  it('takes his words with the option (or says it is no answer)', () => {
+  it('takes his words with the option (or says it is no answer, or is one he made, off for good)', () => {
     const uses = files.flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/<AskOptions\b[\s\S]*?\/>\n/g)].map((m) => ({ f, tag: m[0] })))
     expect(uses.length).toBeGreaterThanOrEqual(4)
-    expect(uses.filter(({ tag }) => !/\bwords\b/.test(tag) && !/\balone\b/.test(tag) && !/onPick=\{pick\}/.test(tag)).map(({ f, tag }) => `${f}: ${tag.slice(0, 80)}`)).toEqual([])
+    expect(uses.filter(({ tag }) => !/\bwords\b/.test(tag) && !/\balone\b/.test(tag) && !/onPick=\{(pick|NO_PICK)\}/.test(tag)).map(({ f, tag }) => `${f}: ${tag.slice(0, 80)}`)).toEqual([])
   })
 })

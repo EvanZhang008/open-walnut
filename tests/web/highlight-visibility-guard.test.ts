@@ -161,7 +161,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The status a greyed card or message had (ConversationStatus.tsx ConversationWord: a dot and a word of Walnut's own), its room kept.
   'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *))': CONTROL,
   // The time of a decision he answered on a narrow card, which gives way to what he chose where the two meet, its room kept.
-  'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by': 'the time of an answer, never words a painter marks',
+  'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by': 'the time of an answer, never words a painter marks',
   // The same on a card in the chat, in the row of its keys.
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-status[aria-hidden="true"]': CONTROL,
   // The status in the head of a card greyed whole, the same.
