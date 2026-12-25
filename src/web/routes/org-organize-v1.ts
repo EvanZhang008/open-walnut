@@ -37,7 +37,8 @@
  * for a merge by itself. What holds it is the same check a proposal passes and the three rules
  * below, on the file as it is under the node's lock, never the list of proposals. `merged` lists
  * the node's merges an Undo still takes back (core/org/thread-undoable.ts, the card's own rule), newest
- * first; each is also taken back by the card's door (POST /tasks/:id/threads/:thread/undo).
+ * first; the page takes one back by the card's door (POST /tasks/:id/threads/:thread/undo). A run merges
+ * the pairs it is sure of; `proposals` holds the ones it was not sure of, for a session to judge.
  *
  * A refusal's `message` is a sentence for a person: it names a thread by its title, never by id.
  * The id is in the error body's `thread` (and `rule`, which rule refused).

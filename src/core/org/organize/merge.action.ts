@@ -1,13 +1,14 @@
 /**
- * Organize, "Merge threads on one subject": it only PROPOSES. Two open threads of the node that tell
- * one subject twice become one proposal: which card would move into which, how sure the read was,
- * why they are one subject and what he keeps. Nothing merges until he applies it.
+ * Organize, "Merge threads on one subject": two open threads of the node that tell one subject twice
+ * become one card, each merge with its own Undo (2026-12-24, the user: merging is done by the AI
+ * only, and can be undone; before, every merge waited for his Apply). The run merges the pairs its
+ * read is SURE of, as Walnut; a pair it is not sure of stays two threads.
  *
  *   pairs     the thread check's own finders (thread-audit-rules.ts repeatCandidates: telling words
  *             shared, one card naming the other, one linked task; and thread-audit-meaning.ts
  *             proposeByMeaning when a model is reachable), the direction thread-audit-rules.ts
  *             repeatFinding picks, on the node's OWN threads only (below);
- *   filter    mergeRefusal, the one check of a proposal and of Apply: neither side waits on his
+ *   filter    mergeRefusal, the one check before the read and of each merge: neither side waits on his
  *             decision (rule 3, guards.ts decisionHold), the thread check's own refusals
  *             (thread-audit-merge.ts pairRefusal, sightRefusal; never two threads of one layer), and
  *             the merge loses nothing of his (losesNothing); never a pair he kept apart while both
@@ -15,12 +16,15 @@
  *   the read  the model, with the prompt in force, answers per pair SURE, UNSURE or DIFFERENT, why
  *             they are one subject and what he keeps. A pair is sure only when every one of the
  *             unanimous reads says so, the rule Walnut's own grouping goes by
- *             (thread-audit-call.ts unanimousRead). DIFFERENT is not proposed. With no answer (a test
- *             run, background AI off, a failed call) each pair is proposed as not sure, with what the
- *             finder saw;
- *   stored    in the thread check's store, for the node (merge-record.ts).
+ *             (thread-audit-call.ts unanimousRead). With no answer (a test run, background AI off,
+ *             a failed call) nothing is sure, so nothing merges;
+ *   merged    the SURE pairs, one at a time through applyMerge, each held to the checks on the file
+ *             as it is then. One merge per thread and run (a thread that took one in may take another):
+ *             what the read said of a card holds only while the card is the one it read;
+ *   stored    the pairs not sure, as proposals a session may read and apply (GET merges), in the
+ *             thread check's store (merge-record.ts). The page lists none of them.
  *
- * applyMerge merges one pair (POST merges/apply), by the store's
+ * applyMerge merges one pair (the run's, or one a session asks for: POST merges/apply), by the store's
  * own merge with the moving card's summary carried, under the node's lock: the file as it is THEN is
  * held to mergeRefusal again, and the merge is run dry and held to the three rules (guards.ts
  * guardWrite) before it is made, so replies of the moving card he has not seen arrive on the kept card
@@ -191,7 +195,8 @@ export function proposalsOf(node: string, pairs: readonly MergePair[], reads: re
   return out;
 }
 
-export interface MergeResult { proposals: MergeProposal[]; read: number }
+/** `merged`: the pairs this run merged, each undone by a split back. `proposals`: the ones it was not sure of, left as two threads. `kept`: a pair it was sure of that a rule kept apart, and why. */
+export interface MergeResult { merged: MergedPair[]; proposals: MergeProposal[]; kept: Array<{ title: string; intoTitle: string; why: string }>; read: number }
 
 /** How long a run waits for the read by meaning (it carries no cap of its own): past it, the last stored proposal stands. */
 const MEANING_WAIT_MS = 15_000;
@@ -334,12 +339,33 @@ export async function skipMerge(node: string, fromRaw: string, intoRaw: string, 
   return true;
 }
 
+/** The pairs a run was sure of, merged as Walnut one at a time; one a rule refuses on the file as it is then is left as it was, with why. */
+async function mergeSure(node: string, pairs: readonly MergeProposal[], now: number): Promise<Pick<MergeResult, 'merged' | 'kept'>> {
+  const merged: MergedPair[] = [];
+  const kept: MergeResult['kept'] = [];
+  const [went, took] = [new Set<string>(), new Set<string>()];
+  for (const { from, into } of pairs) {
+    // One of the two is no longer the card the read saw: the next run reads it anew.
+    if (went.has(from.id) || went.has(into.id) || took.has(from.id)) continue;
+    try {
+      const card = await applyMerge(node, from.id, into.id, 'agent', now);
+      went.add(from.id);
+      took.add(into.id);
+      merged.push({ from: from.id, into: into.id, title: from.title, intoTitle: into.title, at: card.wasBy?.[from.id]?.at ?? new Date(now).toISOString() });
+    } catch (err) {
+      if (!(err instanceof ThreadError) && !(err instanceof OrganizeGuardError)) throw err;
+      kept.push({ title: from.title, intoTitle: into.title, why: err.message });
+    }
+  }
+  return { merged, kept };
+}
+
 export const mergeAction: OrganizeAction = {
   id: 'merge',
   name: 'Merge threads on one subject',
-  line: 'Propose one card for two threads that tell one subject twice. Nothing merges until you apply.',
+  line: 'Make one card of two threads that tell one subject twice. Each merge has its own Undo.',
   promptDefault: MERGE_PROMPT_DEFAULT,
-  never: [...NEVER_ALWAYS, 'Only proposes: nothing merges until you apply.', 'Does not merge what you put aside, a question you still wait on, a letter or a Board choice.'],
+  never: [...NEVER_ALWAYS, 'Merges only two threads it is sure are one subject; the rest stay apart.', 'Does not merge what you put aside, a question you still wait on, a letter or a Board choice.'],
   undo: 'each',
   counts: ['pairs'],
   async preview(node, shared) {
@@ -362,12 +388,13 @@ export const mergeAction: OrganizeAction = {
       reads = r.agreed ?? [];
     }
     const at = new Date(now).toISOString();
-    const stored = proposalsOf(node, pairs, reads, at);
-    // A leader switch's stop began: nothing more is written into its final batch; the proposals are still answered.
-    if (!homeWritesStopped()) {
-      await updateMerges(node, (m) => withProposals(m, stored, at), (n) => (meaning.proposal ? { ...n, proposal: meaning.proposal } : n));
-    }
-    log.task.info('organize: merges proposed', { taskId: node, by: input.by, read: pairs.length, proposed: stored.length });
-    return { proposals: stored.map(shownProposal), read: pairs.length };
+    const found = proposalsOf(node, pairs, reads, at);
+    const stored = found.filter((p) => !p.sure);
+    // A leader switch's stop began: nothing more is written into its final batch.
+    if (homeWritesStopped()) return { merged: [], proposals: stored.map(shownProposal), kept: [], read: pairs.length };
+    await updateMerges(node, (m) => withProposals(m, stored, at), (n) => (meaning.proposal ? { ...n, proposal: meaning.proposal } : n));
+    const { merged, kept } = await mergeSure(node, found.filter((p) => p.sure), now);
+    log.task.info('organize: merges made', { taskId: node, by: input.by, read: pairs.length, merged: merged.length, kept: kept.length, notSure: stored.length });
+    return { merged, proposals: stored.map(shownProposal), kept, read: pairs.length };
   },
 };

@@ -2,15 +2,16 @@
  * What the Organize key's merge action keeps for a node (merge.action.ts), in the thread check's own
  * store (thread-audit-store.ts NodeAudit.organize; no store file of its own):
  *
- *   proposals  the pairs of the last run he has neither applied nor skipped: which card would move
- *              into which, how sure the read was, why they are one subject, what he keeps;
+ *   proposals  the pairs the last run was not sure of, so it left them apart: a session may read and
+ *              apply or skip them, the page lists none. Which card would move into which, why they
+ *              are one subject, what he keeps;
  *   skipped    the pairs he kept apart, by what both cards read as then (thread-audit-rules.ts
  *              pairSigEitherHash): such a pair is not proposed again while both cards are unchanged;
  *   stale      what the stale action sent (stale-record.ts): kept here so one store holds all of it.
  *
  * The merges made are not kept here: each is on its own thread's record, with its Undo (thread-undoable.ts);
  * a list of them an earlier release wrote (`applied`) is left out at the next write.
- * Nothing here merges: a proposal becomes a merge only on an Apply. Pure, no node-only import.
+ * Nothing here merges (merge.action.ts does). Pure, no node-only import.
  */
 import { validStale, type StaleRecord } from './stale-record.js';
 

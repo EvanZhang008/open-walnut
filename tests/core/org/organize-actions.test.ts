@@ -104,7 +104,7 @@ describe('the registry and the switch', () => {
 
   it.each([
     ['compact', 'Compact replies', 'Turn 2 or more replies you have not seen under one question into one card. It stays yours to acknowledge.'],
-    ['merge', 'Merge threads on one subject', 'Propose one card for two threads that tell one subject twice. Nothing merges until you apply.'],
+    ['merge', 'Merge threads on one subject', 'Make one card of two threads that tell one subject twice. Each merge has its own Undo.'],
     ['close', 'Close threads you have seen', 'Close threads whose every reply you have seen and that wait on no one.'],
     ['stale', 'Bring stale cards up to date', 'Ask each agent to update the words of cards that have not moved in 3 days, or flag them Outdated.'],
   ])('%s reads "%s" with its one line', (id, name, line) => {

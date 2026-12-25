@@ -7,7 +7,8 @@
  *   - compact through the action, then its undo gives the stored thread back;
  *   - close: threads he has seen close with their reason, a thread with one unseen reply survives a
  *     model that says CLOSE, a model's KEEP keeps one open, and reopen opens a closed one again;
- *   - merge: it proposes and merges nothing; a decision thread is refused at the proposal AND at
+ *   - merge: a run merges the pairs its read is sure of, as Walnut, and each has an Undo; a pair it is
+ *     not sure of is kept for a session; a decision thread is refused at the read AND at
  *     Apply (made a decision between the two calls); Apply merges and the moved card's unseen reply
  *     is unseen on the kept card with the same marks; a skip is remembered; split-back gives the
  *     merged thread back under its own id, with its summary, and leaves no closed record of it;
@@ -353,19 +354,20 @@ describe('with the switch on', () => {
     }
   })
 
-  it('merge proposes and merges nothing; a decision thread is refused at the proposal and at Apply; Apply keeps the unseen reply unseen; skip is remembered; split-back gives the merged thread back under its own id', async () => {
+  it('merge, not sure: merges nothing and keeps the pairs for a session; a decision thread is refused at the read and at Apply; Apply keeps the unseen reply unseen; skip is remembered; split-back gives the merged thread back under its own id', async () => {
     // Reopen the compost pair the close above took, so both pairs stand open.
     for (const tid of [S_ONE, S_TWO, SEEN_B]) if ((await stored(tid)).closed) expect((await api('PATCH', `/api/v1/tasks/${lead}/threads/${tid}`, { reopen: true })).status).toBe(200)
     let asked = ''
-    setAuditReadOverride('organize-merge', async (input) => { asked = input; return numbered(input, () => 'SURE: one subject told twice | both summaries and every message') })
+    setAuditReadOverride('organize-merge', async (input) => { asked = input; return numbered(input, () => 'UNSURE: one subject told twice | both summaries and every message') })
     const before = await store.readThreads(lead)
     const r = await run('merge')
     expect(r.status).toBe(200)
     const proposals = r.json.result.proposals as Array<{ from: Json; into: Json; sure: boolean; why: string; keeps: string }>
     const heater = proposals.find((p) => [p.from.id, p.into.id].sort().join() === [M_FROM, M_INTO].sort().join())!
-    expect(heater).toMatchObject({ from: { id: M_FROM, title: 'Greenhouse heater trips again', task: lead }, into: { id: M_INTO, task: lead }, sure: true, why: 'one subject told twice', keeps: 'both summaries and every message' })
+    expect(heater).toMatchObject({ from: { id: M_FROM, title: 'Greenhouse heater trips again', task: lead }, into: { id: M_INTO, task: lead }, sure: false, why: 'one subject told twice', keeps: 'both summaries and every message' })
     expect(proposals.some((p) => [p.from.id, p.into.id].sort().join() === [S_ONE, S_TWO].sort().join())).toBe(true)
     expect(r.json.result.read).toBe(proposals.length)
+    expect(r.json.result.merged).toEqual([])
     // Nothing merged by the run, and the decision is on no side of a proposal (the model was never shown it).
     expect(await store.readThreads(lead)).toEqual(before)
     expect(asked).not.toContain('Shed roof decision')
@@ -471,6 +473,30 @@ describe('with the switch on', () => {
     expect(direct.json.merged).toBe(S_TWO)
     expect(((await api('GET', `/api/v1/org/organize/merges?node=${lead}`)).json.merged as Json[]).map((m) => [m.from, m.into])).toEqual([[S_TWO, S_ONE]])
     setAuditReadOverride('organize-merge', null)
+  })
+
+  it('merge, sure: the run merges the pair as Walnut; the row says so, and its Undo is refused once taken back', async () => {
+    expect((await api('POST', '/api/v1/org/organize/merges/split-back', { node: lead, from: S_TWO, into: S_ONE })).status).toBe(200)
+    // The pair just taken apart is never joined again: the other pair is what a run may merge.
+    setAuditReadOverride('organize-merge', async (input) => numbered(input, () => 'SURE: one subject told twice | both summaries and every message'))
+    const r = await run('merge')
+    setAuditReadOverride('organize-merge', null)
+    expect(r.status).toBe(200)
+    const merged = r.json.result.merged as Array<{ from: string; into: string }>
+    expect(merged.some((m) => [m.from, m.into].includes(S_ONE) || [m.from, m.into].includes(S_TWO))).toBe(false)
+    for (const m of merged) {
+      expect((await stored(m.from)).mergedInto).toMatchObject({ id: m.into, by: 'agent' })
+      const row = ((await api('GET', `/api/v1/tasks/${lead}/threads`)).json.threads as Json[]).find((t) => t.id === m.into)!
+      const change = (row.undoable as Json[]).find((c) => c.kind === 'merge' && c.thread === m.from)!
+      expect(change).toMatchObject({ by: 'agent' })
+      const back = await api('POST', `/api/v1/tasks/${lead}/threads/${m.into}/undo`, { kind: 'merge', at: change.at, thread: m.from })
+      expect(back.status).toBe(200)
+      expect(back.json.thread.id).toBe(m.from)
+      expect((await stored(m.from)).closed).toBeUndefined()
+      const twice = await api('POST', `/api/v1/tasks/${lead}/threads/${m.into}/undo`, { kind: 'merge', at: change.at, thread: m.from })
+      expect(twice.status).toBe(409)
+      expect(twice.json.error.code ?? twice.json.code).toBe('undo_gone')
+    }
   })
 
   it('stale: the send delivers one request per agent session, the same run id sends once, and his own prompt is used until he resets it', async () => {

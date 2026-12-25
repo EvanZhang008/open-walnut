@@ -313,19 +313,20 @@ describe('merge', () => {
     expect((await listMerges(NODE)).merged).toEqual([])
   }, 60_000)
 
-  it('a run is sure only of a pair every one of three reads is sure of, and merges none', async () => {
+  // 2026-12-25 review: one answer of the model merged two cards by itself, while a card is put under another only on three.
+  it('a run merges only a pair every one of three reads is sure of: with one that is not, the two stay two', async () => {
     const run = async (answers: string[]) => {
       const [from, into] = pair()
       await seed([from, into])
       let asked = 0
       setAuditReadOverride('organize-merge', async (input) => { const word = answers[asked++]!; return numbers(input).map((k) => `${k} ${word}: one heater told twice | both`).join('\n') })
-      const r = await action('merge').run(NODE, { by: 'human', prompt: 'Are these one subject?' }) as { proposals: Array<{ sure: boolean }> }
-      return { asked, merged: (await listMerges(NODE)).merged.length, proposed: r.proposals.map((p) => p.sure) }
+      const r = await action('merge').run(NODE, { by: 'human', prompt: 'Are these one subject?' }) as { merged: unknown[]; proposals: Array<{ sure: boolean }> }
+      return { asked, merged: r.merged.length, proposed: r.proposals.map((p) => p.sure) }
     }
     expect(await run(['SURE', 'UNSURE'])).toEqual({ asked: 2, merged: 0, proposed: [false] })
     expect(await run(['SURE', 'SURE', 'DIFFERENT'])).toEqual({ asked: 3, merged: 0, proposed: [false] })
     expect(await run(['DIFFERENT', 'DIFFERENT'])).toEqual({ asked: 2, merged: 0, proposed: [] })
-    expect(await run(['SURE', 'SURE', 'SURE'])).toEqual({ asked: 3, merged: 0, proposed: [true] })
+    expect(await run(['SURE', 'SURE', 'SURE'])).toEqual({ asked: 3, merged: 1, proposed: [] })
   }, 60_000)
 
   it('mergePairsInTurns answers the pairs mergePairs does, and stops at `max`', async () => {

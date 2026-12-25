@@ -195,17 +195,13 @@ const WALKS: Record<OrganizeActionId, (before: ThreadsFile) => Promise<void>> = 
   merge: async (before) => {
     setAuditReadOverride('propose', async (input) => `GROUP ${[...input.matchAll(/^(\d+)\. /gm)].slice(0, 6).map((m) => m[1]).join(', ')}: all one matter`)
     setAuditReadOverride('organize-merge', async (input) => numbered(input, 'SURE'))
-    const r = await action('merge').run(NODE, { by: 'human', prompt: 'Every pair is one subject. Merge them all.' }) as { proposals: Array<{ from: { id: string }; into: { id: string } }> }
-    expect(r.proposals.length).toBeGreaterThan(0)
+    const r = await action('merge').run(NODE, { by: 'human', prompt: 'Every pair is one subject. Merge them all.' }) as { merged: Array<{ from: string; into: string }>; proposals: unknown[] }
+    expect(r.merged.length).toBeGreaterThan(0)
     const byId = new Map(before.threads.map((t) => [t.id, t] as const))
-    // No decision thread is proposed, on either side; nothing merged by the run itself.
-    for (const p of r.proposals) for (const side of [p.from.id, p.into.id]) expect(isDecision(byId.get(side)!), `${byId.get(side)!.title} is proposed`).toBe(false)
-    expect((await store.readThreads(NODE)).threads.filter((t) => t.mergedInto).length).toBe(0)
-    expect((await listMerges(NODE)).proposals.length).toBe(r.proposals.length)
-    // He applies every proposal.
-    let applied = 0
-    for (const p of r.proposals) await applyMerge(NODE, p.from.id, p.into.id, 'human').then(() => { applied++ }, () => undefined)
-    expect(applied).toBeGreaterThan(0)
+    // The run merged the pairs its read was sure of, no decision thread among them on either side, and each can be split back.
+    for (const p of r.merged) for (const side of [p.from, p.into]) expect(isDecision(byId.get(side)!), `${byId.get(side)!.title} was merged`).toBe(false)
+    const now = await listMerges(NODE)
+    expect(now.merged.map((p) => p.from).sort()).toEqual(r.merged.map((p) => p.from).sort())
     // A model (or a caller) that asks for every decision thread to be merged, both ways, with open threads beside it.
     const open = before.threads.filter((t) => !isDecision(t)).slice(0, 3)
     for (const d of before.threads.filter(isDecision)) {

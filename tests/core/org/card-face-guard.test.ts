@@ -73,6 +73,8 @@ const CANNOT_EXPLAIN = new Set([
   't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.snoozed', 't.ackedAt',
   // A merged record is drawn as one quiet line, never as a card (and never read: a read needs it open).
   't.mergedInto',
+  // Where a thread hangs is said by its parent line (line.title); what can be undone is a fixed label with who did it and a thread by its title.
+  't.branchOf', 't.undoable',
   // Only its length is read (the Split out button and the count line), never its words.
   't.messages',
   // A thread of a task below (PoppedThreadCard, thread-fold): its ids and flags (`carries` is read by
@@ -89,7 +91,7 @@ const CANNOT_EXPLAIN = new Set([
   'row.id',
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
   'e.kind', 'e.at', 'e.key', 'e.described', 'e.exchange',
-  'h.n', 'line.id', 'line.walnut',
+  'h.n', 'line.id',
   // The Follow up box compares the card's holder with the node it is on (an id): its line names that task by its title.
   'cardOwner.task_id',
 ])

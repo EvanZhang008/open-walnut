@@ -1428,7 +1428,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `GET /api/v1/org/organize/merges?node=` answers `{ proposals, merged }`: the proposals still valid
   now (one whose thread closed since is left out), and `merged: [{ from, into, title, intoTitle,
   at }]`, the merges on this node an Undo still takes back, whoever made them, newest first, at most 20
-  (`from` and `into` are the ids `merges/split-back` takes, `title` the moved thread's; one is undone
+  (`from` and `into` are the ids `merges/split-back` takes, `title` the moved thread's; the page undoes one
   by `POST /api/v1/tasks/:id/threads/:from/undo { kind: "merge", at, thread: from }`).
   `POST /api/v1/org/organize/merges/apply { node, from, into }` merges one pair (`{ merged, thread }`):
   any pair of the node's threads, a stored proposal or not, held to the same check and the three
