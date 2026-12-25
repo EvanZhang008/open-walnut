@@ -64,6 +64,61 @@ final class OrgScrollRecordTests: XCTestCase {
         XCTAssertLessThan(Int(lines[0]["frames"]!)!, 4 * 30 + 4 * 9)
     }
 
+    /// The time between two scrolls belongs to neither.
+    func testALongRestBetweenTwoScrollsIsNoFreeze() {
+        scroll(60)
+        rest(1.2)
+        now += 20
+        scroll(60)
+        rest(1.2)
+        XCTAssertEqual(lines.count, 2)
+        for l in lines { XCTAssertEqual(l["late"], "0", "worst \(l["worstMs"] ?? "?") ms") }
+    }
+
+    func testAFreezeBeforeTheFirstFrameIsPartOfTheScroll() {
+        scroll(1, gap: 1.4)
+        scroll(60)
+        rest(1.2)
+        XCTAssertEqual(lines.first?["worstMs"], "1400")
+    }
+
+    func testAShortFlingThatFrozeIsWritten() {
+        scroll(8)
+        scroll(2, gap: 0.4)
+        rest(1.2)
+        XCTAssertEqual(lines.first?["over250"], "2")
+    }
+
+    func testAScreenThatChangesItsRateIsNotLate() {
+        scroll(20)
+        for _ in 0..<40 {
+            y += 10
+            record.moved(to: y, at: now)
+            now += 1.0 / 120
+            record.frame(at: now, expected: 1.0 / 120)
+        }
+        for _ in 0..<20 {
+            y += 10
+            record.moved(to: y, at: now)
+            now += sixtieth
+            record.frame(at: now, expected: sixtieth)
+        }
+        rest(1.2)
+        XCTAssertEqual(lines.first?["late"], "0")
+    }
+
+    /// The page goes to a card, or its keeper makes room: no finger, no scroll of his.
+    func testAMoveWithNoFingerIsNoScrollOfHis() {
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        for i in 1...40 {
+            scroll.contentOffset.y = CGFloat(i) * 50
+            record.moved(scroll)
+        }
+        record.end()
+        XCTAssertEqual(record.frames, OrgScrollFrames())
+        XCTAssertEqual(lines.count, 0)
+    }
+
     func testAnEmptySpaceIsTimedAsLongAsItStands() {
         scroll(30)
         record.showsEmpty = { true }
@@ -107,9 +162,10 @@ final class OrgScrollRecordTests: XCTestCase {
             let view = OrgCardWindow.Visit(), key = "th-\(i)"
             views.append(view)
             let slot = cards.slot(key, thread: key, shows: i, view: view)
-            cards.laidOut(slot, by: view, frame: CGRect(x: 0, y: CGFloat(i) * 300, width: 400, height: 300), shows: i)
+            cards.laidOut(slot, by: view, frame: CGRect(x: 0, y: CGFloat(i) * 800, width: 400, height: 800), shows: i)
         }
         XCTAssertEqual(cards.record.list().cards, 700)
+        XCTAssertFalse(cards.showsHole, "one in sight would end the look early")
         let passes = PerfGate.passes(5) { _ in PerfGate.ms { for _ in 0..<100 { _ = cards.showsHole } } }
         print("[evidence] the scroll record, 100 frames on 700 places: \(PerfGate.summary(passes))")
         XCTAssertLessThan(PerfGate.median(passes), 80)

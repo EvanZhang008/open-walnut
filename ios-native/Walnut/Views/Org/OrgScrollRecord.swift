@@ -45,14 +45,15 @@ struct OrgScrollFrames: Equatable {
 /// numbers alone, never a word of a thread or its id, and goes where the app's log goes: the Walnut server
 /// the phone is paired with. Read with `scripts/ios-perf/phone-scrolls.mjs`.
 ///
-/// It sees the main thread's frames; one the graphics chip alone was late with is not in it.
+/// It sees the main thread's frames, at most 60 a second on an iPhone (the app asks for no more): one the
+/// graphics chip alone was late with, or a single one of 120 a second, is not in it.
 @MainActor
 final class OrgScrollRecord: NSObject {
     /// Scrolls less than this apart are one, so quick flings are one line.
     nonisolated static let restAfter: TimeInterval = 1
     /// A frame counts while the list moved this short a time before it: what comes at rest delays no scroll.
     nonisolated static let movingFor: TimeInterval = 0.12
-    /// A scroll of fewer frames says nothing.
+    /// A scroll of fewer frames says nothing, unless one of them was long: a freeze leaves few.
     nonisolated static let least = 30
 
     /// The list as it is: its cards, its height in screens, and whether an empty space shows.
@@ -71,11 +72,12 @@ final class OrgScrollRecord: NSObject {
     private var y: CGFloat?
     private var points: CGFloat = 0
     private var height: CGFloat = 1
-    private var expected = 1.0 / 60
+    private var expected: TimeInterval?
 
-    /// The list moved. Only a finger's scroll is recorded, its glide with it: never the page going to a card.
+    /// The list moved. Only a finger's scroll is recorded, its glide with it: never the page going to a
+    /// card, nor its keeper making room.
     func moved(_ scroll: UIScrollView) {
-        guard link != nil || scroll.isTracking || OrgThreadsPerf.movesAsHis else { return }
+        guard scroll.isTracking || scroll.isDecelerating || OrgThreadsPerf.movesAsHis else { return }
         height = max(1, scroll.bounds.height)
         moved(to: scroll.contentOffset.y, at: CACurrentMediaTime())
         guard link == nil else { return }
@@ -87,6 +89,8 @@ final class OrgScrollRecord: NSObject {
     }
 
     func moved(to y: CGFloat, at now: CFTimeInterval) {
+        // Timed from its first move: what freezes it before its first frame is part of it.
+        if last == nil { last = now }
         points += self.y.map { abs(y - $0) } ?? 0
         self.y = y
         movedAt = now
@@ -99,14 +103,15 @@ final class OrgScrollRecord: NSObject {
 
     /// The screen's frame of the time `now`.
     func frame(at now: CFTimeInterval, expected: TimeInterval) {
-        defer { last = now }
-        guard let last else { return }
+        guard let last, now > last else { return }
         if last - movedAt < Self.movingFor {
-            self.expected = expected
-            frames.add(gap: now - last, expected: expected, empty: showsEmpty())
+            // The screen may change its rate: a frame begun at the slower one is not late at the faster.
+            frames.add(gap: now - last, expected: max(expected, self.expected ?? 0), empty: showsEmpty())
         } else if now - movedAt > Self.restAfter {
-            end()
+            return end()
         }
+        self.expected = expected
+        self.last = now
     }
 
     /// The scroll is over: its line, and nothing runs until the next.
@@ -114,12 +119,12 @@ final class OrgScrollRecord: NSObject {
         link?.invalidate()
         link = nil
         NotificationCenter.default.removeObserver(self)
-        if frames.frames >= Self.least {
+        if frames.frames >= Self.least || frames.over100 > 0 {
             let f = frames, l = list()
             wrote = f
             let whole = { (v: Double) in String(Int(v.rounded())) }
             write([
-                "frames": "\(f.frames)", "hz": whole(1 / expected), "late": "\(f.late)", "lateMs": whole(f.lateMs),
+                "frames": "\(f.frames)", "hz": whole(1 / (expected ?? 1)), "late": "\(f.late)", "lateMs": whole(f.lateMs),
                 "worstMs": whole(f.worstMs), "over50": "\(f.over50)", "over100": "\(f.over100)", "over250": "\(f.over250)",
                 "empty": "\(f.empty)", "worstEmptyMs": whole(f.worstEmptyMs), "screens": whole(Double(points / height)),
                 "cards": "\(l.cards)", "listScreens": whole(l.screens),
@@ -128,6 +133,7 @@ final class OrgScrollRecord: NSObject {
         }
         frames = OrgScrollFrames()
         last = nil
+        expected = nil
         y = nil
         points = 0
     }
