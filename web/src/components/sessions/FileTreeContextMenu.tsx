@@ -127,14 +127,14 @@ export function FileTreeContextMenu({
   const openGroup: ReactNode[] = [];
   if (isFile) {
     openGroup.push(...[
-      onOpen && <button key="open" role="menuitem" onClick={run(() => onOpen(target.path))}>Open</button>,
+      onOpen && <button key="open" role="menuitem" className="wn-menu-row" onClick={run(() => onOpen(target.path))}>Open</button>,
       target.notePath && onOpenInNotes && (
-        <button key="notes" role="menuitem" onClick={run(() => onOpenInNotes(target.notePath!))}>
+        <button key="notes" role="menuitem" className="wn-menu-row" onClick={run(() => onOpenInNotes(target.notePath!))}>
           Open in Notes
         </button>
       ),
       onOpenInNewTab && (
-        <button key="newtab" role="menuitem" onClick={run(() => onOpenInNewTab(target.path))}>
+        <button key="newtab" role="menuitem" className="wn-menu-row" onClick={run(() => onOpenInNewTab(target.path))}>
           Open in new tab
         </button>
       ),
@@ -143,13 +143,13 @@ export function FileTreeContextMenu({
 
   if (canReveal && onReveal) {
     openGroup.push(
-      <button key="finder" role="menuitem" onClick={run(() => onReveal(target.path, 'finder'))}>
+      <button key="finder" role="menuitem" className="wn-menu-row" onClick={run(() => onReveal(target.path, 'finder'))}>
         Reveal in Finder
       </button>,
     );
     if (isFile) {
       openGroup.push(
-        <button key="defaultapp" role="menuitem" onClick={run(() => onReveal(target.path, 'app'))}>
+        <button key="defaultapp" role="menuitem" className="wn-menu-row" onClick={run(() => onReveal(target.path, 'app'))}>
           Open in default app
         </button>,
       );
@@ -159,12 +159,12 @@ export function FileTreeContextMenu({
   const createGroup: ReactNode[] = [];
   if (onNewFile) {
     createGroup.push(
-      <button key="newfile" role="menuitem" onClick={run(() => onNewFile(createDir))}>New file…</button>,
+      <button key="newfile" role="menuitem" className="wn-menu-row" onClick={run(() => onNewFile(createDir))}>New file…</button>,
     );
   }
   if (onNewFolder) {
     createGroup.push(
-      <button key="newfolder" role="menuitem" onClick={run(() => onNewFolder(createDir))}>New folder…</button>,
+      <button key="newfolder" role="menuitem" className="wn-menu-row" onClick={run(() => onNewFolder(createDir))}>New folder…</button>,
     );
   }
 
@@ -172,17 +172,17 @@ export function FileTreeContextMenu({
   if (canMutate) {
     if (onRename) {
       createGroup.push(
-        <button key="rename" role="menuitem" onClick={run(() => onRename(target.path))}>Rename…</button>,
+        <button key="rename" role="menuitem" className="wn-menu-row" onClick={run(() => onRename(target.path))}>Rename…</button>,
       );
     }
     if (onDuplicate) {
       createGroup.push(
-        <button key="duplicate" role="menuitem" onClick={run(() => onDuplicate(target.path))}>Duplicate</button>,
+        <button key="duplicate" role="menuitem" className="wn-menu-row" onClick={run(() => onDuplicate(target.path))}>Duplicate</button>,
       );
     }
     if (onDelete) {
       deleteGroup.push(
-        <button key="delete" role="menuitem" className="danger" onClick={run(() => onDelete(target.path, target.type))}>
+        <button key="delete" role="menuitem" className="wn-menu-row danger" onClick={run(() => onDelete(target.path, target.type))}>
           Delete
         </button>,
       );
@@ -194,16 +194,16 @@ export function FileTreeContextMenu({
   else groups.push(createGroup, openGroup);
 
   groups.push([
-    <button key="copypath" role="menuitem" onClick={() => copy(target.path, 'path')}>
+    <button key="copypath" role="menuitem" className="wn-menu-row" onClick={() => copy(target.path, 'path')}>
       {copied === 'path' ? 'Copied' : 'Copy path'}
     </button>,
     showRelPath && (
-      <button key="copyrel" role="menuitem" onClick={() => copy(relativeTo(relRoot!, target.path), 'rel')}>
+      <button key="copyrel" role="menuitem" className="wn-menu-row" onClick={() => copy(relativeTo(relRoot!, target.path), 'rel')}>
         {copied === 'rel' ? 'Copied' : 'Copy relative path'}
       </button>
     ),
     isFile && onDownload && (
-      <button key="download" role="menuitem" onClick={run(() => onDownload(target.path))}>Download</button>
+      <button key="download" role="menuitem" className="wn-menu-row" onClick={run(() => onDownload(target.path))}>Download</button>
     ),
   ].filter(Boolean) as ReactNode[]);
 

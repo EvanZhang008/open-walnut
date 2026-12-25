@@ -18707,27 +18707,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   min-width: 140px;
 }
 
-.notes-context-menu button {
-  display: block;
-  width: 100%;
-  padding: 6px 12px;
-  border: none;
-  background: none;
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  text-align: left;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background 0.1s;
-}
-
-.notes-context-menu button:hover {
-  background: var(--bg-hover);
-}
-
-.notes-context-menu button.danger {
-  color: var(--error);
-}
+/* Its rows are the family's plain row (.wn-menu-row, overlay-family.css). */
 
 .notes-context-menu-divider {
   height: 1px;
@@ -24872,26 +24852,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   overscroll-behavior: contain;
 }
 
-.cal-ctx-menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
-.cal-ctx-menu button:hover {
-  background: var(--bg-hover);
-}
-
-.cal-ctx-menu .cal-ctx-danger {
-  color: var(--error);
-}
+/* Its rows are the family's plain row (.wn-menu-row, overlay-family.css). */
 
 /* A menu is as wide as its rows, not as its longest note: the note wraps under them
    (a recurring event's warning had stretched the menu to 577px, off its click). */
@@ -24911,9 +24872,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    outside press reaches the backdrop there. */
 .code-ctx-menu { min-width: 220px; max-width: 340px; overflow-y: auto; }
 .code-ctx-backdrop { z-index: var(--z-menu); } /* the menu's layer, as .wn-context-backdrop */
-.code-ctx-menu button {
-  display: flex;
-  align-items: center;
+.code-ctx-menu .wn-menu-row {
   gap: 12px;
   justify-content: space-between;
 }

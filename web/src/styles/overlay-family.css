@@ -155,7 +155,7 @@ html .wn-menu :is(
   .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row, .draft-v6-wm-row,
   .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row,
   .cal-cal-option, .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option,
-  .dm-view, .machine-pick-row
+  .dm-view, .machine-pick-row, .wn-menu-row
 ),
 html .wn-menu [role^='menuitem'],
 html .wn-menu [role='option'],
@@ -178,9 +178,8 @@ html :is(.wn-menu, .wn-overlay) :is(
   .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row, .draft-v6-wm-row,
   .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row,
   .cal-cal-option, .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option,
-  .dm-view, .machine-pick-row
-),
-html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button {
+  .dm-view, .machine-pick-row, .wn-menu-row
+) {
   min-height: var(--overlay-row-height);
   height: auto;
   font-size: var(--overlay-row-font);
@@ -206,7 +205,7 @@ html :is(
   .tag-autocomplete-item, .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row,
   .draft-v6-wm-row, .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row, .cal-cal-option,
   .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option, .dm-view,
-  .machine-pick-row, .session-control-option, .adopt-worker-row
+  .machine-pick-row, .wn-menu-row, .session-control-option, .adopt-worker-row
 ):focus-visible {
   background: var(--bg-hover);
   outline: 2px solid var(--accent);
@@ -219,9 +218,7 @@ html :is(
    12 % red, the notes and file tree menus in 10 %, the command card's menu in a literal 8 % red,
    and the agent card's, the send, the board lane's, the thread and the calendar's menus in the
    plain grey. Every danger row of a menu is named here (tests/web/menu-row-family.test.ts). */
-html .wn-menu :is(.wn-context-menu-item.danger, .task-kebab-item-danger, .cmd-menu-danger, .agent-menu-danger, .chat-send-menu-item.danger, .kanban-menu-row.is-danger, .thread-menu-item--danger, .cal-ctx-danger):is(:hover, :focus-visible, .focused):not(:disabled, [aria-disabled='true']),
-html .wn-menu.notes-context-menu > button.danger:hover,
-html .wn-menu.notes-context-menu > button.danger:focus-visible {
+html .wn-menu :is(.wn-context-menu-item.danger, .task-kebab-item-danger, .cmd-menu-danger, .agent-menu-danger, .chat-send-menu-item.danger, .kanban-menu-row.is-danger, .thread-menu-item--danger, .wn-menu-row.danger):is(:hover, :focus-visible, .focused):not(:disabled, [aria-disabled='true']) {
   background: var(--error-subtle);
 }
 
@@ -231,12 +228,31 @@ html .wn-menu.notes-context-menu > button.danger:focus-visible {
 html :is(.wn-menu, .wn-overlay) :is(
   .task-kebab-item, .wn-context-menu-item, .chat-plus-menu-item, .chat-send-menu-item,
   .agent-menu-item, .cmd-menu-item, .pw-menu-item, .mic-history-menu-item, .notes-chat-switcher-item,
-  .kanban-menu-row
-),
-html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button {
+  .kanban-menu-row, .wn-menu-row
+) {
   padding-left: var(--overlay-row-pad-x);
   padding-right: var(--overlay-row-pad-x);
 }
+
+/* The family's own plain row, for a menu built by hand (the right-click menus of the notes tree,
+   the file tree, a code view and the calendar): a line of words, `danger` on the one that deletes.
+   Its height, corner, side padding, keyboard ring and red tint come from the lists here, like every
+   row. 2026-12-25, the UI audit: those four menus drew their rows by styling every `button` in the
+   box, in two skins, out of sight of the class lists, and kept the browser's ring under the keyboard. */
+.wn-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.wn-menu-row:hover { background: var(--bg-hover); }
+.wn-menu-row.danger { color: var(--error); }
 
 /* On a phone every menu's row is finger-sized, the same in each menu (2026-11-26, the UI audit at
    390 wide: the ⋮ menus drew 44 px rows, the Display, tab bar, + and mode menus 30 px). The words

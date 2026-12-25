@@ -149,14 +149,14 @@ const DANGER_LAST_BY_SOURCE: Record<string, (src: string) => string[]> = {
     const out: string[] = [];
     const pushes = [...src.matchAll(/\bgroups\.push\(([^)\n]*)/g)].map((m) => m[1].trim());
     if (pushes.at(-1) !== 'deleteGroup') out.push(`the last group pushed is "${pushes.at(-1)}", not deleteGroup`);
-    for (const m of src.matchAll(/(\w+)\.push\(\s*<button[^>]*className="danger"/g)) if (m[1] !== 'deleteGroup') out.push(`a danger row in ${m[1]}`);
+    for (const m of src.matchAll(/(\w+)\.push\(\s*<button[^>]*className="wn-menu-row danger"/g)) if (m[1] !== 'deleteGroup') out.push(`a danger row in ${m[1]}`);
     return out;
   },
   // The notes tree: one JSX list; after its first danger button only danger buttons follow.
   'components/notes/NotesTreePanel.tsx': (src) => {
     const start = src.indexOf('notes-context-menu wn-overlay wn-menu');
     const body = src.slice(start, src.indexOf('Inline SVG Icons', start));
-    const buttons = [...body.matchAll(/<button\b[^>]*>/g)].map((m) => /className="danger"/.test(m[0]));
+    const buttons = [...body.matchAll(/<button\b[^>]*>/g)].map((m) => /className="wn-menu-row danger"/.test(m[0]));
     const first = buttons.indexOf(true);
     if (first < 0) return ['no danger row found'];
     return buttons.slice(first).some((d) => !d) ? ['a row after the danger section'] : [];

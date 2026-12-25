@@ -121,7 +121,7 @@ export function CodeContextMenu({ target, onClose, onCopy, onAsk, onFindReferenc
         {...stopMouse}
       >
         {items.map((it) => (
-          <button key={it.key} role="menuitem" onClick={run(it.action)}>
+          <button key={it.key} role="menuitem" className="wn-menu-row" onClick={run(it.action)}>
             <span className="code-ctx-label">{it.label}</span>
             {it.hint && <span className="code-ctx-hint wn-keyboard-only">{it.hint}</span>}
           </button>

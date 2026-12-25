@@ -62,23 +62,23 @@ export function CalendarContextMenuClassic({
       >
         {isTask && (
           <>
-            <button role="menuitem" onClick={run(() => openTaskHere(item.task.id, navigate))}>
+            <button role="menuitem" className="wn-menu-row" onClick={run(() => openTaskHere(item.task.id, navigate))}>
               Open task
             </button>
             {onCompleteTask && (
-              <button role="menuitem" onClick={run(() => onCompleteTask(item))}>
+              <button role="menuitem" className="wn-menu-row" onClick={run(() => onCompleteTask(item))}>
                 Complete task
               </button>
             )}
             {onUnscheduleTask && (
-              <button role="menuitem" onClick={run(() => onUnscheduleTask(item))}>
+              <button role="menuitem" className="wn-menu-row" onClick={run(() => onUnscheduleTask(item))}>
                 {item.kind === 'task-due' ? 'Clear due date' : 'Unschedule'}
               </button>
             )}
             {onDeleteTask && (
               <button
                 role="menuitem"
-                className="cal-ctx-danger"
+                className="wn-menu-row danger"
                 onClick={confirmDelete ? run(() => onDeleteTask(item)) : () => setConfirmDelete(true)}
               >
                 {confirmDelete ? 'Delete — are you sure?' : 'Delete task'}
@@ -94,12 +94,12 @@ export function CalendarContextMenuClassic({
             </div>
             {item.event.readonly && item.event.readonlyReason && <div className="cal-item-warning">{item.event.readonlyReason}</div>}
             {onHideEvent && (
-              <button role="menuitem" onClick={run(() => onHideEvent(item.event.id))}>
+              <button role="menuitem" className="wn-menu-row" onClick={run(() => onHideEvent(item.event.id))}>
                 Hide event
               </button>
             )}
             {onHideCalendar && (
-              <button role="menuitem" onClick={run(() => onHideCalendar(item.event.calendarId))}>
+              <button role="menuitem" className="wn-menu-row" onClick={run(() => onHideCalendar(item.event.calendarId))}>
                 Hide calendar
               </button>
             )}
@@ -109,7 +109,7 @@ export function CalendarContextMenuClassic({
             {eventWritable && onDeleteEvent && (
               <button
                 role="menuitem"
-                className="cal-ctx-danger"
+                className="wn-menu-row danger"
                 onClick={confirmDelete ? run(() => onDeleteEvent(item)) : () => setConfirmDelete(true)}
               >
                 {confirmDelete ? 'Delete — are you sure?' : 'Delete event'}
@@ -119,11 +119,11 @@ export function CalendarContextMenuClassic({
         )}
         {seed && onCreate && (
           <>
-            <button role="menuitem" onClick={run(() => onCreate(seed, 'task'))}>
+            <button role="menuitem" className="wn-menu-row" onClick={run(() => onCreate(seed, 'task'))}>
               New task…
             </button>
             {canCreateEvent && (
-              <button role="menuitem" onClick={run(() => onCreate(seed, 'event'))}>
+              <button role="menuitem" className="wn-menu-row" onClick={run(() => onCreate(seed, 'event'))}>
                 New event…
               </button>
             )}

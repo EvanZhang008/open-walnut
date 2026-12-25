@@ -483,10 +483,9 @@
     "components/common/empty-state.css": 1,
     "styles/apps-page.css": 3,
     "styles/corner-stack.css": 1,
-    "styles/globals.css": 7,
+    "styles/globals.css": 3,
     "styles/home-board.css": 3,
     "styles/human-inbox-items.css": 1,
-    "styles/overlay-family.css": 1,
     "styles/phone-pages.css": 4,
     "styles/settings-shell.css": 1,
     "styles/task-detail-pane.css": 1

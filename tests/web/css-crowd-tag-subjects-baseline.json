@@ -183,8 +183,6 @@
     ".agent-search-skeleton span:nth-child(2)",
     ".agent-search-skeleton span:nth-child(3)",
     ".build-plugin-manual code",
-    ".cal-ctx-menu button",
-    ".cal-ctx-menu button:hover",
     ".chat-plus-menu-item > span:not(.chat-plus-menu-key)",
     ".chat-plus-menu-item svg",
     ".chat-plus-menu-key > svg",
@@ -192,7 +190,6 @@
     ".chat-tool-block-result.markdown-body code",
     ".claude-stream-text.markdown-body code",
     ".code-ctx-label code",
-    ".code-ctx-menu button",
     ".create-plugin-command code",
     ".create-plugin-command code",
     ".draft-decision-glyph svg",
@@ -211,8 +208,6 @@
     ".model-picker-details-row > span:last-child",
     ".model-picker-live:not(.model-picker-live-warn) > span:not(.model-picker-live-dot)",
     ".new-launcher-btn svg",
-    ".notes-context-menu button",
-    ".notes-context-menu button:hover",
     ".notes-editor .tiptap code",
     ".notes-editor .tiptap pre code",
     ".notes-editor .tiptap ul[data-type=\"taskList\"] li > div",
@@ -386,9 +381,7 @@
     ".org-thread-watching-eye svg"
   ],
   "styles/overlay-family.css": [
-    "html .wn-menu > button",
-    "html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button",
-    "html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button"
+    "html .wn-menu > button"
   ],
   "styles/page-head.css": [
     ".app-shell.app-shell-navigation .page-search-row button:is(*, ._):not(.wn-field *)"

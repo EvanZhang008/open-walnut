@@ -31,6 +31,10 @@
  *      2026-12-25, the UI audit: the task menu and the shared context menu answered in a 12 % red,
  *      the notes and file tree menus in 10 %, the command card's menu in a literal 8 % red, and the
  *      agent card's, the send, the board lane's, the thread and the calendar's menus in the grey.
+ *   8. A menu built by hand writes its rows as the family's plain row (`wn-menu-row`), never by a
+ *      rule on the bare `button` element of its box. 2026-12-25, the UI audit: the right-click
+ *      menus of the notes tree, the file tree, a code view and the calendar drew every `button` in
+ *      the box, in two skins, out of sight of these lists, with the browser's ring under the keyboard.
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -65,9 +69,6 @@ const NOT_A_ONE_LINE_ROW: Record<string, string> = {
   'badge': 'a badge that opens a menu, not a row in one',
 };
 
-/** A state class on a bare row of .notes-context-menu or .cal-ctx-menu, whose rows the rule names as `> button`. */
-const BARE_ROW_MODIFIERS = new Set(['danger', 'cal-ctx-danger']);
-
 const ROLE = /role=["'{](?:`|")?(menuitem\w*|option)/;
 const TAG = /<(button|a|div|li)\b(?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*?>/g;
 
@@ -88,13 +89,14 @@ describe('one row height for every menu', () => {
         const tag = m[0];
         const classes = staticClasses(tag);
         const rowish = ROLE.test(tag) || (m[1] === 'button' && classes.some((c) => /(?:^|-)(item|row|opt|option)$/.test(c)));
-        // A bare <button> is a row of .notes-context-menu or .cal-ctx-menu, which the rule names.
-        if (!rowish || !classes.length) continue;
-        if (classes.some((c) => rows.has(c) || c in NOT_A_ONE_LINE_ROW || BARE_ROW_MODIFIERS.has(c))) continue;
+        if (!rowish) continue;
+        // A row with a role and no class at all is drawn by nobody's list: it names the family's plain row.
+        if (!classes.length) { if (m[1] === 'button' && !/\bclassName=/.test(tag)) off.push(`${rel(f)}:${src.slice(0, m.index).split('\n').length} <button role> with no class`); continue; }
+        if (classes.some((c) => rows.has(c) || c in NOT_A_ONE_LINE_ROW)) continue;
         off.push(`${rel(f)}:${src.slice(0, m.index).split('\n').length} .${classes[0]}`);
       }
     }
-    expect(off, 'add the row class to the row rule in overlay-family.css, or name it in NOT_A_ONE_LINE_ROW with why').toEqual([]);
+    expect(off, 'add the row class to the row rule in overlay-family.css, or name it in NOT_A_ONE_LINE_ROW with why; a plain row of a menu built by hand is `wn-menu-row`').toEqual([]);
   });
 
   it('the exceptions are still in the source', () => {
@@ -142,8 +144,6 @@ describe('one row height for every menu', () => {
 
 /** Rows of a menu the height rule does not name: two lines by design, or a row of the task menus' own. */
 const MORE_MENU_ROWS = ['adopt-worker-row', 'session-control-option', 'task-kebab-project-current', 'task-kebab-info'];
-/** The bare rows of the two menus the row rule names as `> button`. */
-const BARE_ROW = /\.(?:notes-context-menu|cal-ctx-menu)(?:\s*>\s*|\s+)button[^\s>+~]*$/;
 const POINTER_STATE = /:hover|:focus-visible|\[aria-selected=|\[data-active=|\.focused(?![\w-])|\.is-active(?![\w-])/;
 /** The menus' one grey, or no fill at all (a row that is off). */
 const POINTER_FILLS = new Set(['var(--bg-hover)', 'none', 'transparent']);
@@ -185,7 +185,7 @@ export function ownPointerFills(sheets: [string, string][], rows: Set<string>): 
         const last = withoutNot(lastCompound(sel));
         if (!POINTER_STATE.test(last)) continue;
         const classes = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
-        if (classes.some((c) => rows.has(c)) || BARE_ROW.test(withoutNot(sel))) out.push(`${file} | ${sel}`);
+        if (classes.some((c) => rows.has(c))) out.push(`${file} | ${sel}`);
       }
     }
   }
@@ -198,7 +198,6 @@ describe('one fill under the pointer for every menu row', () => {
     expect(ownPointerFills([['a.css', '.menu-row:hover { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .menu-row:hover']);
     expect(ownPointerFills([['a.css', '.box .menu-row:hover:not(:disabled), .box .other:hover { background-color: var(--bg-secondary); }']], rows)).toEqual(['a.css | .box .menu-row:hover:not(:disabled)']);
     expect(ownPointerFills([['a.css', ".menu-row[data-active='true'], .menu-row.focused, .pick-option:focus-visible { background: var(--accent-subtle-hover); }"]], rows)).toEqual(["a.css | .menu-row[data-active='true']", 'a.css | .menu-row.focused', 'a.css | .pick-option:focus-visible']);
-    expect(ownPointerFills([['a.css', '.notes-context-menu > button:hover { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .notes-context-menu > button:hover']);
     // A browse list writes the row the arrows are on as aria-selected: the same grey.
     expect(ownPointerFills([['a.css', '.pick-option[aria-selected="true"] { background: var(--bg-secondary); }']], rows)).toEqual(['a.css | .pick-option[aria-selected="true"]']);
     // The grey, a row that is off, a row at rest, a row that is not the one under the pointer, another class.
@@ -410,7 +409,7 @@ export function ownDangerFills(sheets: [string, string][], rows: Set<string>, na
         const classes = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
         const marks = classes.filter((c) => DANGER_CLASS.test(c));
         if (!marks.length) continue;
-        const menuRow = classes.some((c) => rows.has(c)) || BARE_ROW.test(withoutNot(sel)) || marks.some((c) => named.has(c) && !GENERIC_DANGER.has(c));
+        const menuRow = classes.some((c) => rows.has(c)) || marks.some((c) => named.has(c) && !GENERIC_DANGER.has(c));
         if (menuRow) out.push(`${file} | ${sel}`);
       }
     }
@@ -447,9 +446,8 @@ describe('one answer for a row that deletes', () => {
     const written = dangerRowsWritten(sources, familyRows());
     expect(written.length).toBeGreaterThan(5);
     expect(written.filter((w) => !ruleText.includes(w.needs)).map((w) => `${w.at} ${w.needs}`), 'A row that deletes answers in the red tint in every menu: name it in the danger rule of overlay-family.css').toEqual([]);
-    // The bare rows of the notes and calendar menus.
-    expect(ruleText).toContain('.notes-context-menu > button.danger');
-    expect(ruleText).toContain('.cal-ctx-danger');
+    // The plain row of the menus built by hand (the notes tree, the file tree, the calendar).
+    expect(ruleText).toContain('.wn-menu-row.danger');
   });
 
   it('finds a tint of its own on a danger row, and passes a key and a row at rest', () => {
@@ -457,7 +455,6 @@ describe('one answer for a row that deletes', () => {
     const names = new Set(['box-danger']);
     expect(ownDangerFills([['a.css', '.menu-row.danger:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }']], rows, names)).toEqual(['a.css | .menu-row.danger:hover']);
     expect(ownDangerFills([['a.css', '.box-danger:hover:not(:disabled), .box-danger.focused { background: rgba(255, 59, 48, 0.08); }']], rows, names)).toEqual(['a.css | .box-danger:hover:not(:disabled)', 'a.css | .box-danger.focused']);
-    expect(ownDangerFills([['a.css', '.notes-context-menu button.danger:hover { background: var(--error-subtle); }']], rows, names)).toEqual(['a.css | .notes-context-menu button.danger:hover']);
     expect(ownDangerFills([['a.css', '.btn-danger:hover { background: var(--error-subtle); }\n.menu-row.danger { background: none; }\n.menu-row:hover { background: var(--bg-hover); }']], rows, names)).toEqual([]);
   });
 
@@ -465,6 +462,40 @@ describe('one answer for a row that deletes', () => {
     const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
     const family = familyDanger();
     expect(ownDangerFills(sheets, familyRows(), named).filter((g) => !family.has(g)), 'A row that deletes is filled under the pointer by the family alone (overlay-family.css, --error-subtle): remove the rule').toEqual([]);
+  });
+});
+
+/** `file | selector` of every rule that draws the bare `button` element of a menu's box (its last compound names the tag alone). */
+export function bareButtonRows(sheets: [string, string][]): string[] {
+  const out: string[] = [];
+  for (const [file, text] of sheets) {
+    const seen = new Set<string>();
+    for (const d of scanCss(file, text)) {
+      for (const sel of d.selectors) {
+        if (!/menu/.test(sel) || seen.has(sel)) continue;
+        const last = lastCompound(sel).replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, '').replace(/\[[^\]]*\]/g, '').replace(/::?[A-Za-z-]+(\((?:[^()]|\([^()]*\))*\))?/g, '');
+        if (last === 'button') { seen.add(sel); out.push(`${file} | ${sel}`); }
+      }
+    }
+  }
+  return out;
+}
+
+describe('a menu built by hand writes the family\'s plain row', () => {
+  it('the plain row is a row of the family: its height, corner and keyboard ring come from the lists', () => {
+    expect(familyRows().has('wn-menu-row')).toBe(true);
+    expect(FAMILY_CSS).toMatch(/\n\.wn-menu-row \{/);
+  });
+
+  it('finds a rule on the bare button of a menu, in a state too, and passes a classed row and another box', () => {
+    expect(bareButtonRows([['a.css', '.x-menu button { padding: 6px; }\n.x-menu > button:hover:not(:disabled) { background: var(--bg-hover); }']])).toEqual(['a.css | .x-menu button', 'a.css | .x-menu > button:hover:not(:disabled)']);
+    expect(bareButtonRows([['a.css', 'html .wn-menu:is(.a-menu, .b-menu) > button[role="menuitem"] { height: 30px; }']])).toEqual(['a.css | html .wn-menu:is(.a-menu, .b-menu) > button[role="menuitem"]']);
+    expect(bareButtonRows([['a.css', '.x-menu .wn-menu-row { gap: 12px; }\n.x-menu button.danger { color: red; }\n.x-header button { border: 0; }\nhtml .wn-menu > :is(button, a) { border-radius: 8px; }']])).toEqual([]);
+  });
+
+  it('no stylesheet draws a menu\'s rows by the bare button element', () => {
+    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
+    expect(bareButtonRows(sheets), 'A menu\'s row is drawn by its class (`wn-menu-row` for a plain row of a menu built by hand), never by a rule on every `button` in the box').toEqual([]);
   });
 });
 

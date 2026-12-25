@@ -1156,13 +1156,13 @@ export const NotesTreePanel = memo(function NotesTreePanel({
             const fn = contextMenu.folderNote;
             return (
               <>
-                <button onClick={() => { setContextMenu(null); onSelect(fn.path, { newTab: true }); }}>
+                <button className="wn-menu-row" onClick={() => { setContextMenu(null); onSelect(fn.path, { newTab: true }); }}>
                   Open in new tab
                 </button>
-                <button onClick={() => { setContextMenu(null); onToggleFavorite(fn.path); }}>
+                <button className="wn-menu-row" onClick={() => { setContextMenu(null); onToggleFavorite(fn.path); }}>
                   {favoriteNotes.includes(fn.path) ? 'Remove bookmark' : 'Bookmark'}
                 </button>
-                <button onClick={() => handleStartRename(fn)}>Rename note</button>
+                <button className="wn-menu-row" onClick={() => handleStartRename(fn)}>Rename note</button>
                 {/* Its Delete note waits in the danger section at the foot (standard.md, Big menus). */}
                 <div className="notes-context-menu-divider" />
               </>
@@ -1170,10 +1170,10 @@ export const NotesTreePanel = memo(function NotesTreePanel({
           })()}
           {contextMenu.node.type === 'folder' && (
             <>
-              <button onClick={() => { handleNewItem(contextMenu.node.path, 'file'); setContextMenu(null); }}>
+              <button className="wn-menu-row" onClick={() => { handleNewItem(contextMenu.node.path, 'file'); setContextMenu(null); }}>
                 New note
               </button>
-              <button onClick={() => { handleNewItem(contextMenu.node.path, 'folder'); setContextMenu(null); }}>
+              <button className="wn-menu-row" onClick={() => { handleNewItem(contextMenu.node.path, 'folder'); setContextMenu(null); }}>
                 New folder
               </button>
             </>
@@ -1183,44 +1183,44 @@ export const NotesTreePanel = memo(function NotesTreePanel({
               which binary files don't; Delete has dedicated routes per node type. */}
           {contextMenu.node.type === 'file' && contextMenu.node.kind !== 'attachment' && (
             <>
-              <button onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onSelect(p, { newTab: true }); }}>
+              <button className="wn-menu-row" onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onSelect(p, { newTab: true }); }}>
                 Open in new tab
               </button>
-              <button onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onToggleFavorite(p); }}>
+              <button className="wn-menu-row" onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onToggleFavorite(p); }}>
                 {favoriteNotes.includes(contextMenu.node.path) ? 'Remove bookmark' : 'Bookmark'}
               </button>
-              <button onClick={() => handleStartRename(contextMenu.node)}>Rename</button>
+              <button className="wn-menu-row" onClick={() => handleStartRename(contextMenu.node)}>Rename</button>
             </>
           )}
           {/* Attachments (docx/xlsx/pdf/…): open with the OS default app (Word/Excel). */}
           {contextMenu.node.kind === 'attachment' && (
-            <button onClick={() => handleReveal(contextMenu.node.path, 'app')}>Open in default app</button>
+            <button className="wn-menu-row" onClick={() => handleReveal(contextMenu.node.path, 'app')}>Open in default app</button>
           )}
           {/* Chat-column launchers (a fresh Walnut Agent conversation, or a real Claude Code session),
               opened on this note/folder as named entries in the pane's switcher. Never on a locked
               or hidden note: no agent is opened on one (docs/reference/locked-notes.md). */}
           {onStartAgentChat && contextMenu.node.kind !== 'attachment' && !marks.has(contextMenu.node.path) && (
-            <button onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onStartAgentChat(p); }}>
+            <button className="wn-menu-row" onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onStartAgentChat(p); }}>
               New Note Agent chat
             </button>
           )}
           {onStartSession && contextMenu.node.kind !== 'attachment' && !marks.has(contextMenu.node.path) && (
-            <button onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onStartSession(p); }}>
+            <button className="wn-menu-row" onClick={() => { const p = contextMenu.node.path; setContextMenu(null); onStartSession(p); }}>
               Start Claude Code session
             </button>
           )}
           {/* Local-machine actions — every node type (file, folder, attachment). */}
-          <button onClick={() => handleReveal(contextMenu.node.path, 'finder')}>Reveal in Finder</button>
-          <button onClick={() => handleCopyPath(contextMenu.node.path)}>Copy path</button>
-          <button onClick={() => handleReveal(contextMenu.node.path, 'vscode')}>Open in VS Code</button>
+          <button className="wn-menu-row" onClick={() => handleReveal(contextMenu.node.path, 'finder')}>Reveal in Finder</button>
+          <button className="wn-menu-row" onClick={() => handleCopyPath(contextMenu.node.path)}>Copy path</button>
+          <button className="wn-menu-row" onClick={() => handleReveal(contextMenu.node.path, 'vscode')}>Open in VS Code</button>
           {/* The danger section, last and alone under one rule (standard.md, Big menus): the folder
               note's Delete note, then Delete for every node type. Notes/attachments get a plain
               confirm; folders a recursive-delete confirm with the contained note/attachment count. */}
           <div className="notes-context-menu-divider" />
           {contextMenu.folderNote && (
-            <button className="danger" onClick={() => void handleDeleteNode(contextMenu.folderNote!)}>Delete note</button>
+            <button className="wn-menu-row danger" onClick={() => void handleDeleteNode(contextMenu.folderNote!)}>Delete note</button>
           )}
-          <button className="danger" onClick={() => void handleDeleteNode(contextMenu.node)}>
+          <button className="wn-menu-row danger" onClick={() => void handleDeleteNode(contextMenu.node)}>
             {contextMenu.node.type === 'folder' ? 'Delete folder' : 'Delete'}
           </button>
         </div>
