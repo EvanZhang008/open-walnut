@@ -40,14 +40,17 @@ export const letterIdOf = (named: string | undefined): string | undefined => {
  */
 export interface LettersOf { (id: string): LetterRecord | null | undefined; proper?: ReadonlyMap<string, string> }
 
+/** It asks him for a sign-in still: one seen renewed is done, though a letter that is not Walnut's own stays open (types.ts signInDoneAt). */
+const asksSignIn = (l: LetterRecord): boolean => signInAskOpen(l) && !l.settled && !l.signInDoneAt;
 /** The one rule for "this letter still asks him", by the inbox's own two: an open decision, or an open sign-in ask of any letter type. */
-export const letterStillAsks = (l: LetterRecord): boolean => awaitsUserDecision(l) || (signInAskOpen(l) && !l.settled);
+export const letterStillAsks = (l: LetterRecord): boolean => awaitsUserDecision(l) || asksSignIn(l);
 
 /**
  * How a letter a task left its decision to ended. `other_host`: it is open, and asks no more for the
  * sign-in of the machine this task waits for (store.ts narrowSignIn, which announces nothing).
+ * `signed_in`: he did the sign-in this task waits for; the letter may be open, and ask another decision.
  */
-export type LetterEnd = { how: 'answered'; at: number } | { how: 'closed' | 'other_host' | 'gone' };
+export type LetterEnd = { how: 'answered'; at: number } | { how: 'closed' | 'other_host' | 'gone' | 'signed_in' };
 
 type Turn = LetterRecord['thread'][number];
 /** The turns that answer a letter, his own and those of a task in his place (`by`). */
@@ -81,6 +84,8 @@ export function letterEnd(l: LetterRecord | null, ref: DecisionPointer, proper?:
   // The sender's own withdrawal is stored as an answer (store.ts WITHDRAWN_ACTION_ID): no word of his.
   if (withdrawn(l)) return { how: 'closed' };
   if (decisionAnswered(l)) return { how: 'answered', at: hisAnswerAt(l) ?? letterAnswers(l)[0]?.at ?? 0 };
+  // A pointer that names a machine, or the sign-in card, waits for the sign-in and for nothing else the letter asks.
+  if (l.signInDoneAt && (ref.machine || ref.thread)) return { how: 'signed_in' };
   if (!letterStillAsks(l)) return { how: 'closed' };
   const name = (host: string) => proper?.get(host) ?? host;
   if (ref.machine && l.credentialAsk && !credentialScopes(l.credentialAsk).some((s) => name(s.host) === name(ref.machine!))) return { how: 'other_host' };
@@ -202,7 +207,7 @@ export async function mayPointAt(task: Task, l: LetterRecord, all: readonly Task
 }
 
 /**
- * The letter `id` as `task` may point at it now, with the machine the task waits for when the letter
+ * The letter `id` as `task` may point at it now, with the machine the task waits for while the letter
  * asks for a sign-in; or why not. `sessionId`: the task's session, whose machine that is.
  */
 export async function letterFor(task: Task, id: string, sessionId: string | undefined, all: readonly Task[]): Promise<{ machine?: string } | { why: LetterRefusal }> {
@@ -211,7 +216,7 @@ export async function letterFor(task: Task, id: string, sessionId: string | unde
   const onCard = !!l.credentialAsk && (await cardsByLetter()).has(id);
   if (!(await mayPointAt(task, l, all, onCard))) return { why: 'letter_not_told' };
   if (!letterStillAsks(l)) return { why: l.archived || l.settled || decisionAnswered(l) ? 'letter_ended' : 'letter_asks_nothing' };
-  if (!l.credentialAsk) return {};
+  if (!asksSignIn(l)) return {};
   const machine = await machineOf(sessionId);
   const asks = await asksSignInOf(l, machine, onCard);
   return asks === 'now' ? { machine } : { why: asks === 'never' ? 'letter_other_host' : 'letter_old_round' };
@@ -230,21 +235,22 @@ const NAMED_MAX = 3;
 export async function lettersToName(task: Task, all: readonly Task[]): Promise<NamedLetter[]> {
   const { openLettersShared } = await import('../human-inbox/store.js');
   const ref = task.status_report?.state === 'needs' ? task.status_report.decision_owner : undefined;
-  const asking = (await openLettersShared()).filter((l) => letterStillAsks(l) && (!!l.credentialAsk || l.id === ref?.letter));
+  const asking = (await openLettersShared()).filter((l) => asksSignIn(l) || (l.id === ref?.letter && !letterEnd(l, ref)));
   if (!asking.length) return [];
   const [mine, cards] = await Promise.all([machineOf(task.session_id), cardsByLetter()]);
   const out: NamedLetter[] = [];
   for (const letter of asking) {
     if (out.length >= NAMED_MAX) break;
     const card = cards.get(letter.id);
-    if (letter.credentialAsk) {
+    const signIn = asksSignIn(letter);
+    if (signIn) {
       const asks = await asksSignInOf(letter, mine, !!card);
       if (asks === 'never' || (asks === 'long_ago' && (letter.id !== ref?.letter || ref.told_at))) continue;
     }
     if (!(await mayPointAt(task, letter, all, !!card))) continue;
     // Walnut's own words where the letter's may not be told: they say which machine.
     const words = card && (originOf(letter).kind === 'session' || letterOutsideSource(letter)) ? card.title : letterTitle(letter);
-    out.push({ letter, signIn: !!letter.credentialAsk, words, ...(card ? { card } : {}) });
+    out.push({ letter, signIn, words, ...(card ? { card } : {}) });
   }
   return out;
 }

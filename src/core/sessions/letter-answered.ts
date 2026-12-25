@@ -25,6 +25,7 @@ const named = (id: string, l: LetterRecord | null, plain: boolean): string => `l
 /** Why it asks him no more, after "The letter ... ". Who closed it is not always recorded, so nobody is named. */
 export function letterEndWords(l: LetterRecord | null, end: LetterEnd, plain: boolean): string {
   if (!l || end.how === 'gone') return 'is no longer there';
+  if (end.how === 'signed_in') return 'needs no sign-in now: he did it';
   if (end.how === 'other_host') return 'no longer asks for the sign-in of your machine';
   const back = withdrawn(l) ? l.answered : undefined;
   const why = plain ? (back?.freeText ?? l.settled?.reason)?.trim() : undefined;

@@ -27,8 +27,10 @@ vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { answerLetterAndDeliver } from '../../src/core/human-inbox/letter-ops.js'
 import { isSignInCard, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
-import { openLettersShared, sendLetter, setArchived, settleLetter } from '../../src/core/human-inbox/store.js'
+import { clearRenewedSignIns } from '../../src/core/human-inbox/sign-in-renewed.js'
+import { getLetter, openLettersShared, sendLetter, setArchived, settleLetter } from '../../src/core/human-inbox/store.js'
 import type { LetterRecord, NewLetter } from '../../src/core/human-inbox/types.js'
 import { cardAsk, pointerTo } from '../../src/core/org/card-pointer.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
@@ -320,6 +322,95 @@ describe('a pointer that names the card ends as a pointer to its letter does', (
     await settle()
     expect((await getTask(s.id)).user_status?.state).toBe('needs')
     expect(notes(s)).toHaveLength(1)
+  })
+})
+
+describe('he signed in, and the letter of a task stays open (only signInDoneAt says so)', () => {
+  const SIGN = 'The greenhouse login ran out: please sign in again on this machine.'
+  /** A task's letter for the sign-in of this machine, run out a minute ago. `more`: what else it holds. */
+  const runOut = async (more: Record<string, unknown> = {}): Promise<LetterRecord> => sendLetter({
+    subject: 'Set a new greenhouse door code', type: 'review', markdown: 'It has run out.', sender: taskSender(await worker('Shed keeper')),
+    credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: Date.now() - 60_000 }, ...more,
+  } as NewLetter)
+  const BUTTONS = { type: 'action_required', actions: [{ id: 'bark', label: 'Bark' }, { id: 'straw', label: 'Straw' }] }
+  /** What the certificate check does once it sees this machine signed in: the letter is not Walnut's own, so it stays open. */
+  const signsIn = async (l: LetterRecord): Promise<void> => {
+    expect(await clearRenewedSignIns({ host: '__local__', expiredBefore: Date.now() + HOUR })).toEqual([])
+    const now = await getLetter(l.id)
+    expect(now).toMatchObject({ signInDoneAt: expect.any(Number) })
+    expect(now!.archived || now!.settled).toBeFalsy()
+    await syncSignInCard()
+    expect((await readThreads(main)).threads.some((t) => isSignInCard(t) && !t.closed && t.state === 'needs')).toBe(false)
+  }
+  const saysHeDid = (s: Worker) => {
+    expect(notes(s)[0]).toContain('needs no sign-in now: he did it.')
+    expect(notes(s)[0]).not.toContain('closed')
+  }
+
+  it('a task that named the card, or the letter, is told once, and does not wait for the letter to close', async () => {
+    const l = await runOut()
+    const card = await cardOf(l)
+    const byCard = await worker('Radish upload')
+    const byLetter = await worker('Beet upload')
+    expect((await report(byCard, { same_as: card.id })).status).toBe(200)
+    expect((await report(byLetter, { same_as: l.id })).status).toBe(200)
+    await waitsOnLetter(byCard, l)
+    await waitsOnLetter(byLetter, l)
+    await signsIn(l)
+    for (const s of [byCard, byLetter]) {
+      await toldOnce(s, l)
+      saysHeDid(s)
+      expect((await getTask(s.id)).user_status?.state).toBe('needs')
+    }
+  })
+
+  it('it lapses again: a new ask for it is not sent to the finished letter, and stands before him', async () => {
+    const l = await runOut()
+    await cardOf(l)
+    await signsIn(l)
+    const s = await worker('Swede upload')
+    expect(await sameAskQuestionFor(s.id)).not.toContain(l.id)
+    clearMeaningCache()
+    setMeaningJudgeOverride(async (input) => (/^1\. From /m.test(input) ? 'SAME: 1' : 'NONE'))
+    const r = await report(s, { ask: SIGN })
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: SIGN })
+  })
+
+  it('with buttons he has not pressed: the sign-in is over for the task that waited on it, by the letter or its card', async () => {
+    const l = await runOut(BUTTONS)
+    const card = await cardOf(l)
+    const byLetter = await worker('Carrot upload')
+    expect((await report(byLetter, { same_as: l.id })).status).toBe(200)
+    await waitsOnLetter(byLetter, l)
+    const byCard = await worker('Turnip upload')
+    await updateTaskRaw(byCard.id, { status_report: {
+      state: 'needs', ask: ASK, at: new Date().toISOString(), same_as: main, session_id: byCard.sid, decision_owner: pointerTo(cardAsk((await getTask(main))!, card)),
+    } } as never, { source: 'test' })
+    await signsIn(l)
+    for (const s of [byLetter, byCard]) { await toldOnce(s, l); saysHeDid(s) }
+    // Told, it is not offered that letter again as the place it left its ask to, nor as a sign-in.
+    expect(await sameAskQuestionFor(byLetter.id)).not.toContain(`- ${l.id} `)
+  })
+
+  it('with buttons he has not pressed: its other decision still asks, and holds a task that names it then', async () => {
+    const l = await runOut(BUTTONS)
+    await cardOf(l)
+    await signsIn(l)
+    const s = await worker('Parsnip upload')
+    const r = await report(s, { same_as: l.id, ask: 'Which mulch goes on the bed?' })
+    expect(r.status, r.text).toBe(200)
+    await waitsOnLetter(s, l)
+    // It waits for his choice, not for the sign-in of a machine.
+    expect((await getTask(s.id)).status_report?.decision_owner?.machine).toBeUndefined()
+    expect(await sameAskQuestionFor(s.id)).toContain(`- ${l.id} "${l.subject}" (you left your ask to it)`)
+    expect(notes(s)).toEqual([])
+    await answerLetterAndDeliver(l.id, { actionId: 'bark' })
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    expect(notes(s)[0]).toContain(`He answered the letter ${l.id}`)
+    expect(notes(s)[0]).toContain('Bark')
   })
 })
 
