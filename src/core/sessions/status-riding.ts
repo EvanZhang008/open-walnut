@@ -70,20 +70,30 @@ function scheduleSave(): void {
   saveTimer.unref?.();
 }
 
-async function save(): Promise<void> {
-  try {
-    const out: Record<string, Record<string, Item>> = {};
-    for (const [sid, items] of riding) if (items.size) out[sid] = Object.fromEntries(items);
-    // The decisions each session was told, so a restart does not tell a stop of the same one again.
-    const told: Record<string, Record<string, { key: string; at: number }>> = {};
-    for (const [sid, m] of toldDecisions) if (m.size) told[sid] = Object.fromEntries(m);
-    const file = await storePath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const { writeFileAtomic } = await import('../config-store.js');
-    await writeFileAtomic(file, JSON.stringify({ version: 1, sessions: out, told }));
-  } catch (err) {
-    log.session.warn('status riding: not saved', { error: err instanceof Error ? err.message : String(err) });
-  }
+/** The last save begun: each waits for the one before it. */
+let saving: Promise<void> = Promise.resolve();
+
+/**
+ * Writes the items as they are now (read before the first await). One write at a time, in the order they were asked for:
+ * side by side, a slow older one landed after a newer one, and a restart then told a session a decision it had been told.
+ */
+function save(): Promise<void> {
+  const out: Record<string, Record<string, Item>> = {};
+  for (const [sid, items] of riding) if (items.size) out[sid] = Object.fromEntries(items);
+  // The decisions each session was told, so a restart does not tell a stop of the same one again.
+  const told: Record<string, Record<string, { key: string; at: number }>> = {};
+  for (const [sid, m] of toldDecisions) if (m.size) told[sid] = Object.fromEntries(m);
+  const text = JSON.stringify({ version: 1, sessions: out, told });
+  return saving = saving.then(async () => {
+    try {
+      const file = await storePath();
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      const { writeFileAtomic } = await import('../config-store.js');
+      await writeFileAtomic(file, text);
+    } catch (err) {
+      log.session.warn('status riding: not saved', { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
 }
 
 /**
@@ -354,13 +364,12 @@ export function pruneRiding(now = Date.now()): void {
 
 /**
  * Shutdown: a save still waiting is written first (save reads the items before its
- * first await). Resolves once that write is done, for a caller that can wait for it.
+ * first await). Resolves once that write, or one still on its way, is done, for a caller that can wait for it.
  */
 export function stopRiding(): Promise<void> {
-  let written = Promise.resolve();
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; written = save(); }
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; void save(); }
   clearRiding();
-  return written;
+  return saving;
 }
 
 /** Test seams. */
