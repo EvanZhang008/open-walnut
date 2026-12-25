@@ -232,7 +232,7 @@ export function WorkspacePreparingPanel({ taskId, initialTask, message, launchEr
         {failed
           ? <div className="pending-session-error-icon">!</div>
           : idle || asksOk ? null
-          : <div className="pending-session-spinner-wrap"><span className="wn-spinner wn-spinner-lg" /></div>}
+          : <div className="pending-session-spinner-wrap"><span className="wn-spinner wn-spinner-lg" /></div>}{/* empty-state-ok: the panel's own words stand right below it */}
         <div className="pending-session-info">
           <span className="pending-session-label" data-testid="workspace-preparing-label" style={failed ? { color: 'var(--error)' } : undefined}>{label}</span>
           {ws && <span className="pending-session-path">{ws.provider_name ?? ws.provider} on {hostName(ws.host)}</span>}

@@ -208,7 +208,7 @@ export function PendingSessionPanel({ cwd, host, hostLabel, label, message, real
       {/* Body — spinner + path */}
       <div className="pending-session-body">
         <div className="pending-session-spinner-wrap">
-          <span className="wn-spinner wn-spinner-lg" />
+          <span className="wn-spinner wn-spinner-lg" />{/* empty-state-ok: the panel's own words stand right below it */}
         </div>
         <div className="pending-session-info">
           <span className="pending-session-label" style={{

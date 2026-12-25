@@ -63,6 +63,10 @@ const BARE_TEXT: RegExp[] = [
   /^\s*(?:No|Nothing)\s+[a-z][^{}<>=;()'"`]*$/,
   // A spinner with no words.
   /<LoadingSpinner\b/,
+  // The same drawn by hand: a pane that waits behind one large ring (LoadingState says what loads).
+  /className="wn-spinner wn-spinner-lg"/,
+  // A failure written as a bare line: `Error: {error}` (UnavailableState, the raw error in `detail`).
+  /(?:^|>)\s*Error:\s*\{/,
 ];
 
 /** Lines of one TSX source that write a state by hand. Exported for the self-test. */

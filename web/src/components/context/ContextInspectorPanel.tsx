@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { AgentText } from '@/components/common/AgentText';
 import { badge } from '@/components/common/badge';
+import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import type { ContextInspectorResponse } from '@/api/context';
 import { ContextSection } from './ContextSection';
 import { parseSkillsIndex } from './skills-index-parse';
@@ -61,13 +62,12 @@ export function ContextInspectorPanel({ data, loading, error, onRefresh }: Conte
   if (error) {
     return (
       <div className="context-inspector">
-        <div className="context-inspector-header" data-fit-header="">
-          <span className="context-inspector-title" data-fit-title="">Agent Context Inspector</span>
-          <button className="btn btn-sm" onClick={onRefresh}>Retry</button>
+        <div className="context-inspector-header">
+          <span className="context-inspector-title">Agent Context Inspector</span>
         </div>
-        <div className="text-sm" style={{ color: 'var(--error)', padding: '12px 16px' }}>
-          Error: {error}
-        </div>
+        {/* The family's failed state, Retry as its one next step (it was a red "Error: ..." line
+            with Retry up in the header). */}
+        <UnavailableState title="Couldn't load the context" detail={error} onRetry={onRefresh} testId="context-inspector-failed" />
       </div>
     );
   }
@@ -78,9 +78,7 @@ export function ContextInspectorPanel({ data, loading, error, onRefresh }: Conte
         <div className="context-inspector-header">
           <span className="context-inspector-title">Agent Context Inspector</span>
         </div>
-        <div style={{ padding: '24px', textAlign: 'center' }}>
-          <span className="wn-spinner wn-spinner-lg" />
-        </div>
+        <LoadingState title="Loading the context…" testId="context-inspector-loading" />
       </div>
     );
   }

@@ -194,6 +194,18 @@ test('with an ask selected the panel describes THAT session, and Refresh re-read
   await panel.locator('.context-inspector-header .btn', { hasText: 'Refresh' }).click()
   expect(new URL((await refresh).url()).searchParams.get('sessionId')).toBe(sessionId)
   await expect(panel.locator('.context-token-badge-total')).toBeVisible()
+
+  // A read that fails says so in the family's unavailable state, with Retry as its one next step
+  // (until 2026-12-25 a red "Error: ..." line, and Retry up in the header).
+  const failRead = '**/api/context?*'
+  await page.route(failRead, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'made to fail' }) }))
+  await panel.locator('.context-inspector-header .btn', { hasText: 'Refresh' }).click()
+  const failed = panel.locator('.empty-state[data-kind="unavailable"]')
+  await expect(failed).toContainText("Couldn't load the context", { timeout: 30_000 })
+  await expect(panel.locator('.context-inspector-header .btn')).toHaveCount(0)
+  await page.unroute(failRead)
+  await failed.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(panel.locator('.context-token-badge-total')).toBeVisible({ timeout: 30_000 })
 })
 
 // ── The slot stays usable ────────────────────────────────────────────────────

@@ -73,8 +73,11 @@ describe('one empty, loading and unavailable state everywhere', () => {
       "action={{ label: 'Clear search', onClick }}",
       '<UnavailableState title="Couldn\'t load" hint={error} />',
       '<UnavailableState title="Couldn\'t load" detail={error} />',
+      '          Error: {error}',
+      '<span className="wn-spinner wn-spinner-lg" />',
+      '<span className="wn-spinner wn-spinner-lg" />{/* empty-state-ok: its words stand below */}',
     ].join('\n');
-    expect(bareEmptyLines(src)).toEqual([1, 2, 3, 4, 9, 10, 11, 13]);
+    expect(bareEmptyLines(src)).toEqual([1, 2, 3, 4, 9, 10, 11, 13, 15, 16]);
   });
 
   // 2026-11-22 review: the failure's triangle was orange on Home and grey in every chat, because
