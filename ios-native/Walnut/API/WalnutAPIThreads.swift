@@ -11,7 +11,7 @@ import Foundation
 /// One message he sent the node, with the node's chat answer under it once its turn ended.
 struct OrgThreadMessage: Codable, Equatable, Identifiable {
     struct Answer: Codable, Equatable {
-        let text: String
+        var text: String
         let at: String
         var about: [String]? = nil
         /// The server cut `text` to the read's `answer_max` (additive): the whole answer is in the chat.
@@ -350,6 +350,32 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var by: String? = nil
 }
 
+extension OrgThread {
+    /// This list row with the words the list read cut (`answer_max`) put back from `whole`, the same thread
+    /// read on its own: only where they are the same words, filed at the same time (a correction past the cut
+    /// moves that time alone); everything else is the row's.
+    func filled(from whole: OrgThread) -> OrgThread {
+        var t = self
+        for i in t.messages.indices {
+            guard let cut = t.messages[i].answer, cut.clipped == true,
+                  let own = whole.messages.first(where: { $0.id == t.messages[i].id })?.answer,
+                  own.at == cut.at, own.filedAt == cut.filedAt,
+                  // By code point, as the server cuts: a cut inside an emoji is no prefix by characters.
+                  own.text.unicodeScalars.starts(with: (cut.text.hasSuffix("\u{2026}") ? cut.text.dropLast() : cut.text[...]).unicodeScalars) else { continue }
+            t.messages[i].answer?.text = own.text
+            // Still marked when the server itself keeps only its first 16,000.
+            t.messages[i].answer?.clipped = own.clipped
+        }
+        if t.replyWhole == nil, whole.reply == t.reply, whole.replyAt == t.replyAt {
+            t.replyWhole = whole.replyWhole
+            // A note the summary carries past its head comes only with the whole of it.
+            t.replyEarlier = t.replyEarlier ?? whole.replyEarlier
+            t.replyKey = t.replyKey ?? whole.replyKey
+        }
+        return t
+    }
+}
+
 /// A field read only for whether the server sent it (its shape is the server's own business).
 struct OrgThreadPresence: Codable, Equatable {
     init() {}
@@ -386,39 +412,85 @@ struct OrgThreadsReply: Decodable {
     var shown_count: Int? = nil
 }
 
-/// A list read that names the answer the phone holds (`known`, server threads-known-digest.ts): the same
-/// bytes come back as `unchanged`, a few words in place of 2 MB (2026-12-25: his phone read one busy
-/// list about 530 times in 12 minutes, 250 MB). An older server ignores it and answers whole.
+/// A list read that names the answer the phone holds (`known`, `delta`, `each`: server threads-delta-answer.ts, as
+/// the web's fetchOrgThreads asks): only the threads that changed come back, or `unchanged`, a few words in
+/// place of 2 MB (2026-12-25: his phone read one busy list and its threads about 530 times in 12 minutes,
+/// 250 MB). An older server ignores what it does not know and answers whole.
 struct OrgThreadsKnown: Decodable {
     let digest: String?
     /// Nil: the answer is the one held.
     let reply: OrgThreadsReply?
+    /// What `reply` is of the list, when it brings only the threads that changed.
+    let change: Change?
 
-    private enum CodingKeys: String, CodingKey { case digest, unchanged }
+    struct Change: Decodable {
+        /// The answer the change is built on.
+        let base: String?
+        /// Every thread of the list, in its order.
+        let order: [String]
+        /// A fact of the node that each of its threads carries, sent once.
+        var each: Each?
+    }
+    struct Each: Decodable {
+        /// `cards_read`, for every thread that has one.
+        var cardsRead: [String: Int]?
+        /// It moved something this app does not know how to put on a thread: read the list whole.
+        var unknown = false
+        private struct Key: CodingKey {
+            let stringValue: String; var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            for key in c.allKeys {
+                if key.stringValue == "cards_read" { cardsRead = try c.decode([String: Int].self, forKey: key) } else { unknown = true }
+            }
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case digest, unchanged, order }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         digest = try? c.decodeIfPresent(String.self, forKey: .digest)
         let unchanged = (try? c.decodeIfPresent(Bool.self, forKey: .unchanged)) == true
         if unchanged { reply = nil } else { reply = try OrgThreadsReply(from: decoder) }
+        change = !unchanged && c.contains(.order) ? try Change(from: decoder) : nil
+    }
+
+    /// The whole answer: `reply` itself, or `mine` with what changed put in. Nil when it is built on another list.
+    private func whole(over mine: (path: String, digest: String, reply: OrgThreadsReply)?) -> OrgThreadsReply? {
+        guard let reply, let change else { return reply ?? mine?.reply }
+        guard let mine, change.base == mine.digest, change.each?.unknown != true else { return nil }
+        var by = Dictionary(mine.reply.threads.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for t in reply.threads { by[t.id] = t }
+        var threads: [OrgThread] = []
+        for id in change.order {
+            guard var t = by[id] else { return nil }
+            if let read = change.each?.cardsRead, t.cards_read != nil { t.cards_read = read }
+            threads.append(t)
+        }
+        return OrgThreadsReply(threads: threads, closed_count: reply.closed_count, shown_count: reply.shown_count)
     }
 
     /// The last answer of each list read, by its path: the digest is over the bytes, so whichever server
     /// says "unchanged" to it holds these very threads. The newest few, for each is megabytes.
     @MainActor private static var held: [(path: String, digest: String, reply: OrgThreadsReply)] = []
-    private static let most = 4
+    private static let most = 8
 
     /// The list at `path` (it has a query already). `get` reads one path. Pure but for what it holds.
     @MainActor static func read(_ path: String, get: (String) async throws -> OrgThreadsKnown) async throws -> OrgThreadsReply {
         let mine = held.first { $0.path == path }
-        let got = try await get("\(path)&known=\(mine?.digest ?? "")")
-        if let reply = got.reply {
-            held.removeAll { $0.path == path }
-            if let digest = got.digest { held.insert((path, digest, reply), at: 0) }
-            if held.count > most { held.removeLast(held.count - most) }
-            return reply
-        }
-        if let mine { return mine.reply }
-        throw APIError.badResponse
+        func ask(_ known: String) async throws -> OrgThreadsKnown { try await get("\(path)&known=\(known)&delta=1&each=1") }
+        var got = try await ask(mine?.digest ?? "")
+        var whole = got.whole(over: mine)
+        // Built on a list this phone does not hold (it never should be): read it whole.
+        if whole == nil { got = try await ask(""); whole = got.whole(over: nil) }
+        guard let whole else { throw APIError.badResponse }
+        held.removeAll { $0.path == path }
+        if let digest = got.digest { held.insert((path, digest, whole), at: 0) }
+        if held.count > most { held.removeLast(held.count - most) }
+        return whole
     }
 }
 

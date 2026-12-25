@@ -108,7 +108,7 @@ final class OrgThreadsStore {
         }
         self.tasksStore = tasks ?? { TasksStore.shared }
         if threads == nil, let entry = cache?.cached(taskId) { take(entry) }
-        refetch = CoalescedRefetch { [weak self] in await self?.load() }
+        refetch = CoalescedRefetch(spacing: .seconds(2)) { [weak self] in await self?.load() }
     }
 
     @ObservationIgnored private let cache: OrgThreadsCache?
@@ -347,9 +347,10 @@ final class OrgThreadsStore {
     private func loadNow() async {
         generation += 1
         let gen = generation
+        refetch?.readBegins()
         let started = Date()
         loading = true
-        defer { if gen == generation { loading = false } }
+        defer { if gen == generation { loading = false; refetch?.readEnded() } }
         do {
             let read: OrgThreadsRead
             do {
@@ -361,7 +362,8 @@ final class OrgThreadsStore {
             guard gen == generation else { return }
             OrgThreadsPerf.step("readAnswered")
             listIds = Set(read.threads.map(\.id))
-            readThreads = Self.merged(read.threads, keeping: foundById)
+            wholes = wholes.filter { listIds.contains($0.key) }
+            readThreads = Self.merged(read.threads.map { t in wholes[t.id].map { t.filled(from: $0) } ?? t }, keeping: foundById)
             draw {
                 // A failed read by id is asked again now that the list could be read.
                 self.probes = self.probes.filter { $0.value.result != .failed }
@@ -377,8 +379,11 @@ final class OrgThreadsStore {
             for id in byIdOnly { Task { await probe(id) } }
         } catch {
             guard gen == generation else { return }
-            if let api = error as? APIError, api.isCancelled { return }
-            if error is CancellationError { return }
+            if (error as? APIError)?.isCancelled == true || error is CancellationError {
+                // It brought nothing: the changes it was to bring are asked for again.
+                if signalToken != nil { refetch?.ask() }
+                return
+            }
             // Nothing on the page yet: the phone's copy, if it holds one, before the page says
             // it could not load (a read that failed before the copy came off the disk).
             if threads == nil { await hydrate() }
@@ -519,16 +524,22 @@ final class OrgThreadsStore {
         }
     }
 
-    /// One thread read whole in place of its cut copy (a Conversation opened). An older server
+    /// The threads read whole, for the words a list read cuts: every later list read is filled from them,
+    /// so a card's words are fetched once and not after each list read (2026-12-25: 382 of the 617 thread
+    /// reads his phone made in 12 minutes were these, each list read bringing the cut copies back).
+    @ObservationIgnored private var wholes: [String: OrgThread] = [:]
+
+    /// One thread's words read whole, for its cut copy (a Conversation opened). An older server
     /// without the route, or a failed read, leaves the cut copy, which says where the rest is.
     func loadWhole(_ threadId: String) async {
-        let gen = generation
-        guard let whole = try? await WalnutAPI().orgThread(taskId: taskId, threadId: threadId),
-              // A list read that started meanwhile is newer than this copy: keep it.
-              gen == generation,
-              var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }),
-              whole.updatedAt >= list[i].updatedAt else { return }
-        list[i] = Self.replacing(list[i], whole)
+        // Read already, and nothing written on it since: the same words would come again.
+        if let have = wholes[threadId], have.updatedAt == readThreads?.first(where: { $0.id == threadId })?.updatedAt { return }
+        guard let whole = try? await readOne(taskId, threadId) else { return }
+        wholes[threadId] = whole
+        guard var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) else { return }
+        let filled = list[i].filled(from: whole)
+        guard filled != list[i] else { return }
+        list[i] = filled
         readThreads = list
         draw {}
     }

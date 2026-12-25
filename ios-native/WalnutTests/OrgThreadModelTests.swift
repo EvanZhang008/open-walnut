@@ -527,10 +527,108 @@ final class OrgThreadModelTests: XCTestCase {
         let again = try await read("/tasks/known-t/threads?open=1", #"{"unchanged":true,"digest":"12.ab"}"#)
         XCTAssertEqual(again.threads, first.threads)
         XCTAssertEqual(again.closed_count, 2)
-        XCTAssertEqual(asked, ["/tasks/known-t/threads?open=1&known=", "/tasks/known-t/threads?open=1&known=12.ab"])
+        XCTAssertEqual(asked, ["/tasks/known-t/threads?open=1&known=&delta=1&each=1", "/tasks/known-t/threads?open=1&known=12.ab&delta=1&each=1"])
         // An older server knows no digest: its answer is taken whole, and nothing is held against the next.
         _ = try await read("/tasks/known-t/threads?open=1", #"{"threads":[]}"#)
         _ = try await read("/tasks/known-t/threads?open=1", #"{"threads":[]}"#)
-        XCTAssertEqual(asked.last, "/tasks/known-t/threads?open=1&known=")
+        XCTAssertEqual(asked.last, "/tasks/known-t/threads?open=1&known=&delta=1&each=1")
     }
+
+    /// One thread of a busy list moved: that one comes back, the rest is the list held (server threads-delta-answer.ts).
+    @MainActor func testAListReadTakesOnlyWhatChanged() async throws {
+        func row(_ id: String, _ title: String, read: String = "") -> String {
+            #"{"id":"\#(id)","title":"\#(title)","state":"answered","messages":[],"createdAt":"2026-12-25T09:00:00Z","updatedAt":"2026-12-25T09:00:00Z"\#(read)}"#
+        }
+        let count = #","cards_read":{"s":1}"#
+        var asked: [String] = []
+        func read(_ answers: String...) async throws -> OrgThreadsReply {
+            var left = answers
+            return try await OrgThreadsKnown.read("/tasks/delta-t/threads?open=1") {
+                asked.append($0); return try JSONDecoder().decode(OrgThreadsKnown.self, from: Data(left.removeFirst().utf8))
+            }
+        }
+        _ = try await read(#"{"digest":"d1","threads":[\#(row("a", "A", read: count)),\#(row("b", "B", read: count)),\#(row("c", "C"))],"closed_count":2,"shown_count":3}"#)
+        let next = try await read(#"{"digest":"d2","base":"d1","order":["b","a","n"],"threads":[\#(row("b", "B2", read: count)),\#(row("n", "N"))],"each":{"cards_read":{"s":2}},"closed_count":3,"shown_count":3}"#)
+        XCTAssertEqual(next.threads.map(\.title), ["B2", "A", "N"], "the changed one, the held one, the new one, in the server's order")
+        XCTAssertEqual(next.threads.map(\.cards_read), [["s": 2], ["s": 2], nil])
+        XCTAssertEqual(next.closed_count, 3)
+        let same = try await read(#"{"unchanged":true,"digest":"d2"}"#)
+        XCTAssertEqual(same.threads, next.threads)
+        // Built on another list, or holding a fact this app does not know: read whole, never guessed.
+        asked = []
+        let whole = try await read(#"{"digest":"d9","base":"d8","order":["a"],"threads":[]}"#, #"{"digest":"d9","threads":[\#(row("a", "A9"))]}"#)
+        XCTAssertEqual(whole.threads.map(\.title), ["A9"])
+        XCTAssertEqual(asked.map { $0.contains("known=&") }, [false, true])
+        let other = try await read(#"{"digest":"e2","base":"d9","order":["a"],"threads":[],"each":{"new_fact":{}}}"#, #"{"digest":"e2","threads":[\#(row("a", "A10"))]}"#)
+        XCTAssertEqual(other.threads.map(\.title), ["A10"])
+    }
+
+    /// 2026-12-25: 382 of his phone's 617 thread reads in 12 minutes were one card read whole again after each list read.
+    @MainActor func testWordsReadWholeOnceStayWholeOverEveryLaterListRead() async throws {
+        let long = String(repeating: "word ", count: 90)
+        func t(_ answer: OrgThreadMessage.Answer, state: String = "answered") -> OrgThread {
+            OrgThread(id: "th-w", title: "T", state: state, messages: [.init(id: "tm-1", at: "2026-12-25T09:00:00Z", text: "q", answer: answer)],
+                      createdAt: "2026-12-25T09:00:00Z", updatedAt: "2026-12-25T09:00:00Z")
+        }
+        let at = "2026-12-25T09:01:00Z"
+        let cut = OrgThreadMessage.Answer(text: String(long.prefix(120)) + "\u{2026}", at: at, clipped: true)
+        let list = Box([t(cut)])
+        let store = OrgThreadsStore(taskId: "task-whole", cache: nil, read: { OrgThreadsRead(threads: list.value, shownCount: 1) })
+        var wholeReads = 0
+        store.readOne = { _, _ in wholeReads += 1; return t(.init(text: long, at: at)) }
+        await store.load()
+        XCTAssertEqual(store.threads?.first.map(OrgThreadModel.hasCutAnswer), true)
+        await store.loadWhole("th-w")
+        XCTAssertEqual(store.threads?.first?.messages[0].answer?.text, long)
+        list.value = [t(cut, state: "working")]
+        await store.load()
+        XCTAssertEqual(store.threads?.first?.state, "working", "the row is the list's")
+        XCTAssertEqual(store.threads?.first?.messages[0].answer?.text, long, "and its words stay whole")
+        XCTAssertEqual(wholeReads, 1)
+        await store.loadWhole("th-w")
+        XCTAssertEqual(wholeReads, 1, "nothing written on it since: not read again")
+        // Another answer in its place, also one filed at the same time with the same opening: its own words, cut, till they are read.
+        for next in [OrgThreadMessage.Answer(text: "Another one, cut\u{2026}", at: "2026-12-25T10:00:00Z", clipped: true),
+                     .init(text: cut.text, at: at, clipped: true, filedAt: "2026-12-25T10:00:00Z")] {
+            list.value = [t(next)]
+            await store.load()
+            XCTAssertEqual(store.threads?.first.map(OrgThreadModel.hasCutAnswer), true)
+        }
+    }
+
+    /// The list carries a summary's first 2,000 characters: one corrected past them has the same head and another time.
+    func testASummaryCorrectedPastItsHeadIsReadAgain() {
+        func t(_ replyAt: String, whole: String?) -> OrgThread {
+            var x = OrgThread(id: "th-s", title: "T", state: "answered", messages: [], createdAt: "2026-12-25T09:00:00Z", updatedAt: replyAt)
+            x.reply = "Head\u{2026}"; x.replyWhole = whole; x.replyAt = replyAt
+            return x
+        }
+        let read = t("2026-12-25T09:01:00Z", whole: "Head and the old end")
+        XCTAssertEqual(t("2026-12-25T09:01:00Z", whole: nil).filled(from: read).replyWhole, "Head and the old end")
+        XCTAssertNil(t("2026-12-25T09:30:00Z", whole: nil).filled(from: read).replyWhole)
+        // An answer the server itself keeps only the start of: all it has, still marked.
+        func m(_ a: OrgThreadMessage.Answer) -> OrgThread {
+            OrgThread(id: "th-s", title: "T", state: "answered", messages: [.init(id: "tm-1", at: "2026-12-25T09:00:00Z", text: "q", answer: a)],
+                      createdAt: "2026-12-25T09:00:00Z", updatedAt: "2026-12-25T09:00:00Z")
+        }
+        let got = m(.init(text: "Start\u{2026}", at: "x", clipped: true)).filled(from: m(.init(text: "Start and more", at: "x", clipped: true)))
+        XCTAssertEqual(got.messages[0].answer?.text, "Start and more")
+        XCTAssertEqual(got.messages[0].answer?.clipped, true)
+    }
+
+    /// A node at work tells of a change every few hundred ms: its list is read at once, then no more often than every 2 s.
+    @MainActor func testABurstOfChangesIsAFewReads() async throws {
+        let reads = Box(0)
+        let refetch = CoalescedRefetch(delay: .milliseconds(20), spacing: .milliseconds(400)) { reads.value += 1 }
+        let began = ContinuousClock.now
+        while began.duration(to: .now) < .milliseconds(900) { refetch.ask(); try await Task.sleep(for: .milliseconds(15)) }
+        XCTAssertGreaterThanOrEqual(reads.value, 1)
+        XCTAssertLessThanOrEqual(reads.value, 4, "one at once, then one each 400 ms")
+        // A read he starts himself brings what the asks before it wanted.
+        refetch.ask()
+        refetch.readBegins()
+        XCTAssertFalse(refetch.isScheduled)
+    }
+
+    private final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T) { value = v } }
 }

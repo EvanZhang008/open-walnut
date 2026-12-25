@@ -1918,7 +1918,7 @@ struct OrgThreadCard: View {
         .onAppear { if startsOpen, !boxed, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true } }
         // Opened (its Conversation, or a folded row) with a cut answer in it: the whole thread.
         // Keyed by the cut too: a refresh that brings the cut copy back while it is open reads it whole again.
-        .task(id: "\(conversation || opened == true)-\(OrgThreadModel.hasCutAnswer(t))-\(replyIsCard && OrgThreadEntries.descriptionCut(t))") {
+        .task(id: "\(conversation || opened == true)-\(t.messages.filter { $0.answer?.clipped == true }.count)-\(replyIsCard && OrgThreadEntries.descriptionCut(t))") {
             if conversation || opened == true, OrgThreadModel.hasCutAnswer(t) { await onWhole() }
             // The reply's part is longer than the list read carries: read the thread whole once (its `replyWhole`).
             else if replyIsCard, OrgThreadEntries.descriptionCut(t) { await onWhole() }

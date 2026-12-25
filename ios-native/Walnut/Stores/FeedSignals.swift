@@ -90,17 +90,21 @@ final class FeedSignals {
 
 /// One read that many signals ask for: the first ask schedules it `delay` out, later asks before
 /// it runs ride the same one, and an ask while it runs schedules one more after it. Never per
-/// event, never lost.
+/// event, never lost. Reads start at least `spacing` apart: the first of a burst goes at once, the
+/// rest of it is one more (2026-12-25: a node at work had its list read about 45 times a minute).
 @MainActor
 final class CoalescedRefetch {
     private let delay: Duration
+    private let spacing: Duration
+    private var began: ContinuousClock.Instant?
     private let action: @MainActor () async -> Void
     private var scheduled: Task<Void, Never>?
     private var running = false
     private var again = false
 
-    init(delay: Duration = .milliseconds(300), action: @escaping @MainActor () async -> Void) {
+    init(delay: Duration = .milliseconds(300), spacing: Duration = .zero, action: @escaping @MainActor () async -> Void) {
         self.delay = delay
+        self.spacing = spacing
         self.action = action
     }
 
@@ -110,17 +114,30 @@ final class CoalescedRefetch {
         if running { again = true; return }
         guard scheduled == nil else { return }
         scheduled = Task { [weak self] in
-            guard let delay = self?.delay else { return }
-            try? await Task.sleep(for: delay)
+            guard let self else { return }
+            let since = began.map { $0.duration(to: .now) } ?? spacing
+            try? await Task.sleep(for: max(delay, spacing - since))
             guard !Task.isCancelled else { return }
-            await self?.run()
+            await run()
         }
+    }
+
+    /// A read starts now, whoever asked for it: it brings what every ask before it wanted.
+    func readBegins() {
+        began = .now
+        cancel()
     }
 
     private func run() async {
         scheduled = nil
+        began = .now
         running = true
         await action()
+        readEnded()
+    }
+
+    /// The newest read ended: asks made while it ran are one more. An older read still out holds none of them back.
+    func readEnded() {
         running = false
         if again {
             again = false
