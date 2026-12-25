@@ -430,7 +430,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.gate)")
         let done = card.buttons["org.thread.boxes.earlier"].firstMatch
         XCTAssertTrue(bringIntoSight(app, done), "the line of what he is done with is not in sight")
-        XCTAssertTrue(done.label.hasPrefix("Acknowledged"), "it says \(done.label)")
+        XCTAssertTrue(waitForLabelMatching(done) { $0.hasPrefix("Acknowledged") }, "it says \(done.label)")
         let was = try XCTUnwrap(rest(done), "the line never came to rest"), tall = card.frame.height
         shot(app, "1-before")
         done.tap()
@@ -531,7 +531,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let app = try launch(at: Self.shed)
         let done = element(app, "org.thread.\(Self.shed)").buttons["org.thread.boxes.earlier"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "no line for what he is done with")
-        XCTAssertTrue(done.label.hasPrefix("Acknowledged"), "it says \(done.label)")
+        XCTAssertTrue(waitForLabelMatching(done) { $0.hasPrefix("Acknowledged") }, "it says \(done.label)")
         XCTAssertEqual(labels(app, Self.shed, "org.thread.box.text"), [], "words he acknowledged are open")
         shot(app, "1-one-line")
         XCTAssertTrue(bringIntoSight(app, done), "the line is not in sight")
