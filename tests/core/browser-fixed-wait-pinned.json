@@ -145,7 +145,6 @@
   "tests/e2e/browser/fullscreen-sheet-cover.spec.ts": 1,
   "tests/e2e/browser/fullscreen-yields-to-column-open.spec.ts": 1,
   "tests/e2e/browser/ghost-run-merge.spec.ts": 1,
-  "tests/e2e/browser/header-height-var-no-box.spec.ts": 2,
   "tests/e2e/browser/hidden-card-lines.spec.ts": 2,
   "tests/e2e/browser/hidden-home-column-history.spec.ts": 1,
   "tests/e2e/browser/hidden-home-columns-idle.spec.ts": 2,
