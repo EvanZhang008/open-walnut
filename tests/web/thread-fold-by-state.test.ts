@@ -308,6 +308,15 @@ describe('useThreadFold', () => {
     expect((await at(badge('waiting'))).folded).toBe(false)
   })
 
+  it('his own × folds a card the link opened while its mark still stands, and the next link opens it again', async () => {
+    byStateOn = true
+    await run((await at(badge('waiting'), { focused: true })).fold)
+    expect((await at(badge('waiting'), { focused: true })).folded).toBe(true)
+    // The mark goes: his fold holds. Another link to it opens it.
+    expect((await at(badge('waiting'))).folded).toBe(true)
+    expect((await at(badge('waiting'), { focused: true })).folded).toBe(false)
+  })
+
   it('a place where the card does not fold (the top of a chat) never folds it', async () => {
     byStateOn = true
     expect((await at(badge('waiting'), { on: false })).folded).toBe(false)

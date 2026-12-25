@@ -192,19 +192,20 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
     if (!sticks && (pressed || (bound !== '' && bound !== sig))) turnHolds.delete(id);
     else if (bound !== sig) holdFor(id, sig);
   }, [id, holding, drawnFolded, bound, sig, sticks, pressed]);
-  // The link that brought him to it opens it, once: an Acknowledge after it folds the card for good, a new link opens it again.
-  const link = useRef<'none' | 'open' | 'read'>('none');
+  // The link that brought him to it opens it, once: an Acknowledge or his own × after it folds the card for good (`over`), a new
+  // link opens it again. 2026-12-25: a × pressed while the link's mark still stood (2.4 s) was undone at once, and the card stayed open.
+  const link = useRef<'none' | 'open' | 'over'>('none');
   useEffect(() => {
     if (!focused) { link.current = 'none'; return; }
-    if (read && link.current === 'open') link.current = 'read';
-    if (link.current === 'read') return;
+    if (read && link.current === 'open') link.current = 'over';
+    if (link.current === 'over') return;
     link.current = 'open';
     if (!drawnFolded) return;
     show();
   }, [focused, read, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const head = useHeadKept(t.id, drawnFolded);
-  const foldIt = useLeanCallback(() => { head.hold(); if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
+  const foldIt = useLeanCallback(() => { head.hold(); if (link.current === 'open') link.current = 'over'; if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
   const showIt = useLeanCallback(() => { head.hold(); show(); }, [show]);
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
