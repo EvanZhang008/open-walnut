@@ -4,14 +4,17 @@
  *
  * The transcript is padded at the top by `--sp-header-h`, which the panel
  * measures from its header overlay and writes as an inline custom property.
- * Below 768px the home page hides every session column but the active one
- * (`display: none`), so a restored column can mount without a box, and
- * `offsetHeight` is 0 for such an element. Writing that 0 would make the
- * transcript pad by ~8px instead of ~84px, so the header covers the first rows
- * with no scroll position that can bring them out.
+ * A panel can mount inside something not shown yet, and `offsetHeight` is 0 for
+ * such an element. Writing that 0 would make the transcript pad by ~8px instead
+ * of ~84px, so the header covers the first rows with no scroll position that can
+ * bring them out.
  *
  * The honest value while there is no box is NO value: the stylesheet's fallback
  * is a real header's height, and the panel re-measures when the box comes back.
+ *
+ * The narrow layout was such a place until 2026-12: it hid every column but one.
+ * It parks them now (nothing of them mounts, phone-shown-column.ts), which the
+ * second test holds, so the first one hides the column by a style of its own.
  *
  * History: this guard was first written for `--sp-composer-h` (2026-09-17, a
  * boxless panel published 0px and the composer covered the newest rows). The
@@ -89,25 +92,51 @@ async function readPanel(page: Page, id: string) {
   }, id);
 }
 
+const panelOf = (page: Page, id: string) => page.locator(`.session-panel[data-session-id="${id}"]`);
+
+/** Both chats on Home's strip, `first` at its left: the one a narrow screen shows. */
+async function seedStrip(page: Page, first: string, second: string) {
+  await page.addInitScript(([a, b]) => {
+    sessionStorage.setItem('open-walnut-home-session-columns',
+      JSON.stringify([{ id: a, locked: false }, { id: b, locked: false }]));
+  }, [first, second]);
+}
+
+/** The panel published its header's own height, and the transcript is pushed down by it. */
+async function expectMeasured(page: Page, id: string) {
+  await expect.poll(async () => {
+    const p = await readPanel(page, id);
+    return p !== null && p.actualHeaderH! > 30 && Math.abs(parseFloat(p.headerVar) - p.actualHeaderH!) < 0.5
+      && p.pushDown! >= p.actualHeaderH!;
+  }, { message: 'the published height is the measured one, and the transcript is pushed down by it' }).toBe(true);
+}
+
 test.describe('Header height variable, a panel with no box', () => {
-  test('a column hidden by the narrow layout publishes no height, re-measures when shown, and never measures the composer', async ({ page }) => {
+  test('a panel that mounts with no box publishes no height, re-measures when shown, and never measures the composer', async ({ page }) => {
     await mock(page, VISIBLE, 'Visible column');
     await mock(page, HIDDEN, 'Hidden column');
-    await page.addInitScript(([a, b]) => {
-      sessionStorage.setItem('open-walnut-home-session-columns',
-        JSON.stringify([{ id: a, locked: false }, { id: b, locked: false }]));
-    }, [HIDDEN, VISIBLE]);
+    await seedStrip(page, HIDDEN, VISIBLE);
+    // The column has no box from the page's first moment on.
+    await page.addInitScript((id) => {
+      const hide = () => {
+        const style = document.createElement('style');
+        style.id = 'column-has-no-box';
+        style.textContent = `.main-page-session-column[data-column-id="${id}"] { display: none !important; }`;
+        document.documentElement.append(style);
+      };
+      if (document.documentElement) hide();
+      else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); hide(); } }).observe(document, { childList: true });
+    }, HIDDEN);
 
-    // Mount BOTH panels in the narrow layout, where one column has no box.
-    await page.setViewportSize({ width: 420, height: 900 });
+    await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page.locator(`.session-panel[data-session-id="${HIDDEN}"]`)).toHaveCount(1, { timeout: 20000 });
-    await page.waitForTimeout(3000);
+    // Its rows are in: the panel drew itself whole, its first measurement included.
+    await expect(panelOf(page, HIDDEN).locator('[data-msg-index]').first()).toBeAttached({ timeout: 20000 });
+    await expectMeasured(page, VISIBLE);
 
     const hidden = await readPanel(page, HIDDEN);
     expect(hidden, 'the hidden panel must still be mounted').not.toBeNull();
-    expect(hidden!.columnDisplay, 'this layout is the one that hides a column').toBe('none');
+    expect(hidden!.columnDisplay, 'the column has no box').toBe('none');
     expect(hidden!.actualHeaderH, 'an element with no box measures zero').toBe(0);
     // The bug: that zero reaching the stylesheet.
     expect(hidden!.headerVar, 'a boxless panel must publish nothing, not 0px').not.toBe('0px');
@@ -115,20 +144,31 @@ test.describe('Header height variable, a panel with no box', () => {
     expect(hidden!.pushDown!, 'the transcript keeps room for a header').toBeGreaterThan(40);
 
     // Shown: the real measurement takes over.
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await page.waitForTimeout(2500);
-    const shown = await readPanel(page, HIDDEN);
-    expect(shown!.columnDisplay).not.toBe('none');
-    expect(shown!.actualHeaderH!).toBeGreaterThan(30);
-    expect(parseFloat(shown!.headerVar), 'the published height is the measured one')
-      .toBeCloseTo(shown!.actualHeaderH!, 0);
-    expect(shown!.pushDown!, 'and the transcript is pushed down by it')
-      .toBeGreaterThanOrEqual(shown!.actualHeaderH!);
+    await page.evaluate(() => document.getElementById('column-has-no-box')!.remove());
+    await expect(panelOf(page, HIDDEN)).toBeVisible();
+    await expectMeasured(page, HIDDEN);
 
     // The composer: nothing to measure, nothing to get wrong. A real composer
     // with a real box, and the scroller ends exactly where it starts.
+    const shown = await readPanel(page, HIDDEN);
     expect(shown!.actualComposerH!).toBeGreaterThan(40);
     expect(shown!.composerPosition, 'the composer is a flow sibling').not.toBe('absolute');
     expect(Math.abs(shown!.scrollerBottom! - shown!.composerTop!), 'scroller ends at the composer').toBeLessThanOrEqual(1);
+  });
+
+  test('a column the narrow layout does not show mounts no panel, and measures its header once a wide one shows it', async ({ page }) => {
+    await mock(page, VISIBLE, 'Visible column');
+    await mock(page, HIDDEN, 'Hidden column');
+    await seedStrip(page, VISIBLE, HIDDEN);
+
+    await page.setViewportSize({ width: 420, height: 900 });
+    await page.goto('/');
+    await expect(panelOf(page, VISIBLE)).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(`.main-page-session-column[data-column-id="${HIDDEN}"][data-phone-parked]`)).toHaveCount(1);
+    await expect(panelOf(page, HIDDEN)).toHaveCount(0);
+
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await expect(panelOf(page, HIDDEN)).toBeVisible();
+    await expectMeasured(page, HIDDEN);
   });
 });

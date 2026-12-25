@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 52,
+  "count": 51,
   "failures": [
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open",
@@ -19,7 +19,6 @@
     "folder-registry-recovery.spec.ts :: the connect-time re-pull dies too: the first scheduled retry brings the name",
     "folder-registry-recovery.spec.ts :: the registry fetch lost at boot is retried and the folder gets its name without a reload",
     "folder-registry-recovery.webkit.spec.ts :: boot fetch and connect-time re-pull both lost: the folder is still named, no reload",
-    "header-height-var-no-box.spec.ts :: Header height variable, a panel with no box › a column hidden by the narrow layout publishes no height, re-measures when shown, and never measures the composer",
     "home-navigation-drag.spec.ts :: native reorder, drag cancellation, folded tiers, failure recovery and explicit unpin",
     "home-navigation-invariants.spec.ts :: completed pins remain available and filtering never expands unrelated projects",
     "home-navigation-invariants.spec.ts :: navigation undo reports storage failure without silently reverting the order",
@@ -73,7 +72,6 @@
     "folder-registry-recovery.spec.ts :: the connect-time re-pull dies too: the first scheduled retry brings the name": "Error: expect(locator).toBeVisible() failed",
     "folder-registry-recovery.spec.ts :: the registry fetch lost at boot is retried and the folder gets its name without a reload": "Error: expect(locator).toBeVisible() failed",
     "folder-registry-recovery.webkit.spec.ts :: boot fetch and connect-time re-pull both lost: the folder is still named, no reload": "Error: expect(locator).toBeVisible() failed",
-    "header-height-var-no-box.spec.ts :: Header height variable, a panel with no box › a column hidden by the narrow layout publishes no height, re-measures when shown, and never measures the composer": "Error: expect(locator).toHaveCount(expected) failed",
     "home-navigation-drag.spec.ts :: native reorder, drag cancellation, folded tiers, failure recovery and explicit unpin": "Error: expect(locator).toBeVisible() failed",
     "home-navigation-invariants.spec.ts :: completed pins remain available and filtering never expands unrelated projects": "Error: expect(locator).toBeVisible() failed",
     "home-navigation-invariants.spec.ts :: navigation undo reports storage failure without silently reverting the order": "Error: expect(received).toEqual(expected) // deep equality",
