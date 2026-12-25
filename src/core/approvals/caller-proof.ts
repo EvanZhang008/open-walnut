@@ -18,6 +18,7 @@
 import { execFile } from '../../lib/spawn-off-thread.js'
 import { readFileSync } from 'node:fs'
 import { MAX_DEPTH, PS_TREE_ARGS, descendsFrom, parentName, parseProcessTree, shortProgram, startedBy, stillTheirs, type ProcRow } from '../../providers/caller-proof-core.js'
+import { lsofProgram } from '../../utils/lsof-program.js'
 
 export { descendsFrom, parentName, parseProcessTable, parseProcessTree, shortProgram, startedBy, stillTheirs } from '../../providers/caller-proof-core.js'
 
@@ -100,7 +101,7 @@ export async function clientPidsOf(c: Conn): Promise<number[] | null> {
   if (!Number.isInteger(c.remotePort) || c.remotePort <= 0) return null
   return limited(async () => {
     const viaLsof = async () => {
-      const out = await run('lsof', ['-nP', '-b', '-w', `-iTCP:${c.remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'])
+      const out = await run(lsofProgram(), ['-nP', '-b', '-w', `-iTCP:${c.remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'])
       return out === null ? null : clientPidsFromLsof(out, c)
     }
     if (process.platform === 'darwin') return viaLsof()

@@ -415,7 +415,7 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
     expect(n.files).toEqual([
       expect.stringMatching(/^\/private\/tmp\/sam-job\/w\.txt \(mtime .*\): pid 503 \(tee \/tmp\/sam-job\/w\.txt\), listed by the post gate and started by the file's mtime, writes it by its command/),
       expect.stringMatching(new RegExp(`^/private/tmp/claude-501/-Users-sam-elsewhere/${SESSION}/.*: a Claude Code session's folder of session ${SESSION}, which pid 500 \\(listed by the gate\\) runs`)),
-      expect.stringMatching(/\/\.cache\/walnut-cloud\/push\/.*: in .*\/\.cache\/walnut-cloud, a folder the run's sandbox denies to every run process \(0 run denials\)/),
+      expect.stringMatching(/\/\.cache\/walnut-cloud\/push\/.*: in .*\/\.cache\/walnut-cloud, a folder the run's sandbox denies to every run process \(no write of the run was denied\)/),
     ])
     expect(n.filesFile).toBe('other-work-written.txt')
     const u = unknownCheck(c)
@@ -511,8 +511,21 @@ describe('with the sandbox refusing writes outside the root (the self test showe
     const writes = (f: string) => [...src(f).matchAll(WRITES)].map((m) => `${m[1] ?? 'listen'}(${(m[2] ?? m[3] ?? '').trim()}`)
     // Every write of each, as it is now: a new one fails here until it is shown to stay in the root.
     expect(writes('real/mac/ps-broker.ts')).toEqual(['writeFileSync(pidFile'])
-    expect(writes('mac-ps-broker.ts')).toEqual(['unlinkSync(o.socket', 'listen(o.socket', 'chmodSync(o.socket', 'unlinkSync(socket', 'mkdirSync(`${R}/psbin`', 'writeFileSync(`${R}/psbin/ps`', 'chmodSync(`${R}/psbin/ps`', 'mkdirSync(`${R}/bin`', 'rmSync(`${R}/bin/ps`', 'symlinkSync(\'../psbin/ps\''])
+    expect(writes('mac-ps-broker.ts')).toEqual(['unlinkSync(o.socket', 'listen(o.socket', 'chmodSync(o.socket', 'unlinkSync(socket', 'mkdirSync(`${R}/psbin`', 'writeFileSync(`${R}/psbin/ps`', 'chmodSync(`${R}/psbin/ps`', 'mkdirSync(`${R}/bin`', 'rmSync(`${R}/bin/ps`', 'symlinkSync(\'../psbin/ps\'', 'writeFileSync(`${R}/psbin/lsof`', 'chmodSync(`${R}/psbin/lsof`', 'rmSync(`${R}/bin/lsof`', 'symlinkSync(\'../psbin/lsof\''])
     expect(writes('real/mac/cleanup.ts')).toEqual(['chmodSync(f', 'chmodSync(p', 'removeTreeSync(root', 'removeTreeSync(dw'])
+  })
+  it('red: refused reads, programs and connections of the run leave the proof (run 3c7e5e: 20 of them made 205 files of other work unknown) and stay a FAIL of their own; a refused write, an unknown operation or a cut list takes it away', () => {
+    const line = (op: string, target: string) => `2026-12-25 08:17:16.926 E  kernel[0:c4e3641] (Sandbox) Sandbox: bun(8690) deny(1) ${op} ${target}`
+    const reads = [line('file-read-data', '/private/tmp/open-walnut'), line('process-exec*', '/usr/bin/security'), line('network-outbound', '*:443')]
+    const den = (ls: string[], n = ls.length) => ({ 'sandbox-denials.txt': `${DENIALS.replace('run denials: 0', `run denials: ${n}`)}--- the run's denials\n${ls.join('\n')}\n` })
+    const c = run(den(reads))
+    expect(note(c)!.files).toHaveLength(4)
+    expect(unknownCheck(c).detail).toMatch(/^1 of unknown source/)
+    expect(c.find((x) => x.id === 'sandbox-no-run-denials')!.ok).toBe(false)
+    for (const over of [den([...reads, line('file-write-create', '/private/tmp/x')]), den([...reads, line('user-preference-write', 'com.x')]), den([...reads, line('mach-lookup', 'com.x')]), den([...reads, 'cut']), den(reads, 4)]) {
+      expect(note(run(over)), JSON.stringify(over).slice(-120)).toBeUndefined()
+      expect(unknownCheck(run(over)).detail).toMatch(/^5 of unknown source/)
+    }
   })
   it('red: without the self test\'s lines (old evidence), with the refusal failed or its control missing, or with a run denial, nothing changes: the files stay of unknown source', () => {
     const bad = [
@@ -552,7 +565,7 @@ describe('a file a system service writes on a process\'s behalf is never proved 
     const prefs = [`${H}/Library/Preferences/com.example.tool.plist`, `${H}/Library/Preferences/com.apple.finder.plist`]
     const c = run(prefs)
     const n = prefNote(c)!
-    expect(n.name).toMatch(/^mac: 2 preference\(s\) written by other work \(the run's sandbox denies preference writes; 0 run denials\)/)
+    expect(n.name).toMatch(/^mac: 2 preference\(s\) written by other work \(the run's sandbox denies preference writes; no write of the run was denied\)/)
     expect(n.files).toEqual([expect.stringContaining(prefs[0]!), expect.stringContaining(prefs[1]!)])
     expect(n.filesFile).toBe('other-work-preferences.txt')
     expect(unknownCheck(c).ok).toBe(true)

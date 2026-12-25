@@ -34,7 +34,11 @@ import fsp from 'node:fs/promises'
 import net from 'node:net'
 import tls from 'node:tls'
 import { execFile } from 'node:child_process'
+
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+
+/** utils/lsof-program.ts lsofProgram, written out: this file imports nothing of Walnut. */
+const lsofPath = (platform: string): string => (process.env.WALNUT_LSOF_PROGRAM?.startsWith('/') ? process.env.WALNUT_LSOF_PROGRAM : platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof')
 
 /** The environment variable every process a session's agent starts carries. */
 export const SESSION_ENV = 'WALNUT_SESSION_ID'
@@ -384,7 +388,7 @@ async function readListeners(io: PortScanIo): Promise<{ listeners: Listener[]; s
     const ss = await io.run('ss', ['-ltnpH'], CMD_TIMEOUT_MS)
     if (ss !== null) return { listeners: parseSsListeners(ss), source: 'ss' }
   }
-  const lsof = await io.run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pn'], CMD_TIMEOUT_MS)
+  const lsof = await io.run(lsofPath(io.platform), ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pn'], CMD_TIMEOUT_MS)
   // lsof exits 1 when nothing listens, which the runner reports as "".
   if (lsof !== null) return { listeners: parseLsofListeners(lsof), source: 'lsof' }
   if (io.platform === 'linux') return { listeners: await readProcListeners(io), source: 'proc' }

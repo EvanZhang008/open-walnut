@@ -20,6 +20,7 @@
  * serves every host's look for READ_FOR_MS (a wait looks every few seconds).
  */
 import { log } from '../../logging/index.js'
+import { rehearsalOffline } from '../../utils/rehearsal-offline.js'
 
 export interface FullWake {
   /** The display is on and the lid open (or an outside display keeps a closed lid awake): a full wake. */
@@ -78,7 +79,8 @@ function ran(start: (done: Done) => void): Promise<Ran> {
 }
 
 const macReading = async (): Promise<FullWake | undefined> => {
-  if (process.platform !== 'darwin') return undefined
+  // A leader-switch rehearsal's server asks no power program (its sandbox refuses pmset): as a machine that never says.
+  if (process.platform !== 'darwin' || rehearsalOffline()) return undefined
   const { execFile } = await import('../../lib/spawn-off-thread.js')
   const [state, lid] = await Promise.all([
     ran((done) => { execFile('/usr/bin/pmset', ['-g', 'systemstate'], { timeout: READ_TIMEOUT_MS }, done) }),

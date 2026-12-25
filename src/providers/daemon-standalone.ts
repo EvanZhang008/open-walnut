@@ -254,6 +254,7 @@ import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './da
 import { RESTART_MARK_NAME, restartMarkText } from './daemon-restart-mark.js'
 import { SELF_RESTART_NOTE, selfRestartNoteText } from './daemon-self-restart.js'
 import { psFolderFirst } from '../utils/ps-program.js'
+import { rehearsalChildEnv } from '../utils/rehearsal-offline.js'
 
 // ── Version ──
 // Baked in at compile time via `bun build --define` (see scripts/build-daemon.sh).
@@ -3374,6 +3375,8 @@ const hostServers = createHostServerSupervisor({
     ...(daemonEnv.LOGNAME ? { LOGNAME: daemonEnv.LOGNAME } : {}),
     ...(daemonEnv.LANG ? { LANG: daemonEnv.LANG } : {}),
     WALNUT_HOST_DAEMON_DIR: DAEMON_DIR,
+    // Only on a leader-switch rehearsal's machine: its host server keeps the rehearsal's limits.
+    ...rehearsalChildEnv(daemonEnv),
   }),
   randomToken: () => crypto.randomBytes(32).toString('hex'),
   // The stdout log's cap while the server runs (WP14; tests set a small one).
@@ -6954,7 +6957,7 @@ function plainChildEnv(): Record<string, string> {
     if (k.startsWith('WALNUT_') || k.startsWith('OPEN_WALNUT_') || k === 'BUN_BE_BUN') continue
     env[k] = v
   }
-  return env
+  return { ...env, ...rehearsalChildEnv(daemonEnv) }
 }
 function hostExecEnv(): Record<string, string> {
   const env = plainChildEnv()

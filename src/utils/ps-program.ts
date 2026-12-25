@@ -27,7 +27,7 @@ export function psProgramOr(fallback: string, env: NodeJS.ProcessEnv = process.e
 /**
  * `pathValue` with WALNUT_PS_PROGRAM's folder first, so a bare `ps` finds the same program (the daemon's PATH, which it builds
  * with the system folders, and so the setuid /bin/ps, ahead of what it inherited). Unchanged when the override is not set.
- * The folder must hold nothing but that ps (the rehearsal's `<root>/psbin`): every other name is still looked up as before.
+ * The folder must hold nothing but that ps and the rehearsal's lsof (`<root>/psbin`): every other name is still looked up as before.
  */
 export function psFolderFirst(pathValue: string, env: NodeJS.ProcessEnv = process.env): string {
   const v = env[PS_PROGRAM_ENV]

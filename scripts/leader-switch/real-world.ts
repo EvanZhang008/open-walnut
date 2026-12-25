@@ -41,6 +41,8 @@ import { forwardedHere, shq, type ShResult, type Transport } from './transport.j
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
+import { trapFile, trapVerdict } from './run-trap.js'
+import { accountInfo } from '../../src/lib/account.js'
 import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
 import { agentEnvFor, B_MAC_ENV, DialTransport, fixedRange, macReversePorts, parseEphemeralRange, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort, sshReversePorts } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
@@ -410,6 +412,14 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     }
     // The fake Mac: C0 (the run's pids) while the root is there.
     if (dialT?.inner) evidence('run-pids.txt', await fakeMacRunPids(dialT.inner, R).catch((err: Error) => `${err.message}\n`))
+    // What B's processes tried that the Mac's sandbox refuses (run-trap.ts), read while the root is there.
+    if (dialT?.inner) {
+      // Through the agent's own shell, as every file of B: the driver reads none itself.
+      const got = await dialT.inner.sh(`cat ${shq(trapFile(R))}`, { timeoutMs: 30_000 }).catch(() => null)
+      const tries = got && got.code === 0 ? got.out : null
+      evidence('attempts.jsonl', tries ?? '')
+      sandboxChecks.push({ name: 'real-fake: no process of the run tried what the Mac\'s sandbox refuses (attempts.jsonl)', ...trapVerdict(tries) })
+    }
     // Every process of the rehearsal there, by pid, then the root.
     const c = await t.sh(script('cleanup.sh'), { args: [R, ...(opts.keepRoot ? ['--keep-root'] : [])], timeoutMs: 180_000 }).catch((err: Error) => ({ code: -1, out: '', err: err.message }))
     cleanupOut = `${c.out}${c.err ? `\n[stderr] ${c.err}` : ''}\n[exit ${c.code}]\n`
@@ -500,7 +510,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
 
     // 5. The agent: B's hands there, every place of its env inside the root.
     const bDir = bMachineDir(R)
-    const agentEnv = agentEnvFor(R, op, !!dialT)
+    const agentEnv = agentEnvFor(R, op, !!dialT, dialT ? accountInfo().homedir : undefined)
     // The fake Mac: its S5 (the sandbox stand-in, proved), and the agent reads processes the Mac's way (ps, lsof) under it.
     if (dialT?.inner) { psBroker = await fakeMacPsBroker(dialT.inner, R, evidence); await fakeMacPrepare(dialT.inner, R, evidence); agentEnv.WALNUT_REHEARSAL_PROC = 'darwin' }
     const envWords = Object.entries(agentEnv).map(([k, v]) => shq(`${k}=${v}`)).join(' ')

@@ -20,6 +20,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
+import { rehearsalOffline } from '../../utils/rehearsal-offline.js'
 import { log } from '../../logging/index.js'
 import { role } from '../server-role.js'
 import { callAppSet, createLogFolder, parseAssertionsNow, type OpenCall, type Span } from './calls.js'
@@ -221,7 +222,7 @@ export function backfillCalls(): Promise<BackfillOutcome> {
 export function startCallsCollector(): void {
   // Only the leader reads its Mac's calls: a replica (the companion, a host replica on a
   // Mac host) would collect that machine's calls under the owner's switches.
-  if (liveTimer || process.platform !== 'darwin' || role() !== 'leader' || IS_EPHEMERAL) return
+  if (liveTimer || process.platform !== 'darwin' || role() !== 'leader' || IS_EPHEMERAL || rehearsalOffline()) return
   const tickLive = async (): Promise<void> => {
     try { await liveTick() } catch { /* the next tick tries again */ }
     if (liveTimer) { liveTimer = setTimeout(() => { void tickLive() }, LIVE_EVERY_MS); liveTimer.unref?.() }

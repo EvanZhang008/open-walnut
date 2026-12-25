@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { agentEnvFor, B_MAC_ENV } from '../../scripts/leader-switch/mac-dial.js'
+import { DENIED_PROGRAMS } from '../../scripts/leader-switch/mac-sandbox.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const FLAG = 'WALNUT_REHEARSAL_OFFLINE'
@@ -101,5 +102,49 @@ describe('the rehearsal sets the flag for B, and only the rehearsal', () => {
   it('nothing in src sets it (a real user never has it)', () => {
     const sets = files('src').filter((f) => new RegExp(`${FLAG}['"\`]?\\s*(:|=(?!=))`).test(read(f).replace(/export const REHEARSAL_OFFLINE_ENV = '[A-Z_]+'/, '')))
     expect(sets).toEqual([])
+  })
+})
+
+/**
+ * The other programs B's sandbox refuses (mac-sandbox.ts DENIED_PROGRAMS). A Linux stand-in never reaches a Mac's branch, so a caller is
+ * found here first: run 3c7e5e's server asked sudo about the lid setting 5 s after it started. A file that runs one tests the
+ * rehearsal's flag or nativeHelpersAllowed (no real data dir), or says here why a rehearsal's B never gets to it.
+ */
+const NEVER_IN_A_REHEARSAL: Record<string, string> = {
+  'src/commands/demo-residual-processes.ts': 'a command a person types (walnut demo)',
+  'src/core/battery.ts': 'called by keep-awake (gated in web/server.ts), battery-alert (off when isolated) and links-cut-count (tests the flag)',
+  'src/core/browser-control/browser-wake.ts': 'a browser step someone asked for',
+  'src/core/browser-control/extension-install.ts': 'a click in Settings',
+  'src/core/browser-control/open-walnut-app.ts': 'a link someone opened',
+  'src/core/charger-blink-hold.ts': 'runs inside the keep-awake monitor only, which web/server.ts starts behind nativeHelpersAllowed',
+  'src/core/keep-awake.ts': 'web/server.ts starts it behind nativeHelpersAllowed',
+  'src/core/launchd-self-remove.ts': 'a server launchd itself started (its job name in the environment): B is no launchd job',
+  'src/core/stt/media-control.ts': 'an open microphone',
+  'src/core/tailscale-install.ts': 'a click in Settings',
+  'src/providers/daemon-service-cli.ts': 'the login service: B\'s daemon is started by the driver and installs none',
+  'src/providers/daemon-service-cron.ts': 'the login service, as above',
+  'src/providers/daemon-service-launchd.ts': 'the login service, as above',
+  'src/providers/daemon-service-manager.ts': 'the login service, as above',
+  'src/providers/daemon-service-scope.ts': 'the login service, as above (Linux only)',
+  'src/providers/daemon-service-system.ts': 'the login service, as above (Linux only)',
+  'src/providers/host-fix-core.ts': 'a fix someone asked for (updating the Claude CLI)',
+  'src/web/routes/files.ts': 'a click on a file',
+  'src/web/routes/notes-v2.ts': 'a click on a note\'s file',
+  'src/web/routes/permissions.ts': 'a click in Settings',
+}
+
+describe('no program the rehearsal\'s sandbox refuses is started by B on its own', () => {
+  const names = DENIED_PROGRAMS.map((p) => path.basename(p)).filter((n) => n !== 'security')
+  /** The first argument of a call, before its argument list, or a constant with the program's path. */
+  const RUNS = new RegExp(`\\(\\s*['"\`](?:/usr/s?bin/|/bin/)?(?:${names.join('|')})['"\`]\\s*,\\s*(?:\\[|args\\b|wakeCommand\\b)|=\\s*['"\`](?:/usr/s?bin/|/bin/)(?:${names.join('|')})['"\`]`)
+  const callers = files('src').filter((f) => RUNS.test(read(f)))
+  const guarded = (t: string) => testsFlag(t) || /\bnativeHelpersAllowed\b/.test(t)
+  it('red: every file that runs one is guarded, or says why B never gets to it', () => {
+    expect(RUNS.test("execImpl('/usr/bin/sudo', ['-n'])") && RUNS.test("const PMSET = '/usr/bin/pmset'") && !RUNS.test("ws.on('open', () => {})")).toBe(true)
+    expect(callers.filter((f) => !guarded(read(f)) && !NEVER_IN_A_REHEARSAL[f])).toEqual([])
+    expect(Object.keys(NEVER_IN_A_REHEARSAL).filter((f) => !callers.includes(f)), 'no longer runs one: drop it').toEqual([])
+  })
+  it('red: the keep-awake monitor starts only on a real data dir', () => {
+    expect(read('src/web/server.ts')).toMatch(/nativeHelpersAllowed\(\)\) \{\s*const \{ startKeepAwakeMonitor \}/)
   })
 })

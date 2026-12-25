@@ -56,6 +56,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { accountInfo } from './account.js'
+import { rehearsalOffline } from '../utils/rehearsal-offline.js'
 import { DAEMON_SERVICE_UNIT_NAME, daemonServiceConfigFiles, readDaemonServiceDir, serviceConfigRunsAs } from '../providers/daemon-service-config.js'
 import { isServiceSetRuntimeDir, runtimeDirSocketsFit } from '../providers/service-set.js'
 
@@ -328,6 +329,8 @@ function productionEnv(): Env {
 export function localProductionDaemonDir(): string {
   const own = localDaemonDirChoice()
   if (!own.explicit) return own.dir
+  // A leader-switch rehearsal's server may not look at the account's own dirs: the name alone.
+  if (rehearsalOffline()) return SHARED_DAEMON_DIR
   if (!cachedProduction) cachedProduction = chooseLocalDaemonDir(productionEnv())
   return cachedProduction.dir
 }
@@ -336,6 +339,7 @@ export function localProductionDaemonDir(): string {
 export function localProductionLogDir(): string {
   const own = localLogDirChoice()
   if (!own.explicit) return own.dir
+  if (rehearsalOffline()) return SHARED_DAEMON_DIR
   if (!cachedProductionLog) cachedProductionLog = chooseLocalLogDir(productionEnv())
   return cachedProductionLog.dir
 }

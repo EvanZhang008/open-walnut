@@ -53,6 +53,7 @@ import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { log } from '../logging/index.js';
+import { lsofProgram } from '../utils/lsof-program.js';
 
 export const PROBE_EVERY_MS = 5_000;
 /** A stat this slow is a held pool: an idle pool answers in well under a millisecond. */
@@ -283,7 +284,7 @@ const LIST_MAX = 20;
 
 /** The files the process holds open, by name (macOS `lsof`, Linux /proc); null on any other OS. */
 async function openFiles(platform: NodeJS.Platform, pid: number): Promise<{ fifos: string[]; files: string[] } | null> {
-  if (platform === 'darwin') return filesFromLsof(await run('/usr/sbin/lsof', ['-b', '-nP', '-a', '-p', String(pid), '-F', 'tn']));
+  if (platform === 'darwin') return filesFromLsof(await run(lsofProgram(process.env, platform), ['-b', '-nP', '-a', '-p', String(pid), '-F', 'tn']));
   if (platform !== 'linux') return null;
   const script = `for f in /proc/${pid}/fd/*; do l=$(readlink $f 2>/dev/null) || continue; case "$l" in pipe:*|socket:*|anon_inode:*) continue;; esac; if [ -p "$f" ]; then echo tFIFO; else echo tREG; fi; printf 'n%s\\n' "$l"; done`;
   return filesFromLsof(await run('/bin/sh', ['-c', script]));

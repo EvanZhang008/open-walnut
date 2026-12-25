@@ -19,6 +19,7 @@ import os from 'node:os';
 import { execFile } from '../../lib/spawn-off-thread.js';
 import { log } from '../../logging/index.js';
 import { diskWriteKind, diskWritesSince, diskWritesTotals } from './disk-writes.js';
+import { lsofProgram } from '../../utils/lsof-program.js'
 
 /** A minute that wrote this much is a burst (a usual minute of the live server: 5 to 60 MB). */
 export const DISK_BURST_BYTES = 200 * 1024 * 1024;
@@ -70,7 +71,7 @@ export function grownFiles(before: OpenSizes, after: OpenSizes, limit = 8, home 
 
 async function defaultOpenWritable(): Promise<OpenSizes | null> {
   return new Promise((resolve) => {
-    execFile('lsof', ['-n', '-P', '-w', '-p', String(process.pid), '-F', 'fatsn'],
+    execFile(lsofProgram(), ['-n', '-P', '-w', '-p', String(process.pid), '-F', 'fatsn'],
       { timeout: LSOF_DEADLINE_MS, maxBuffer: 16 * MB, encoding: 'utf-8' },
       (err, stdout) => resolve(err && !stdout ? null : parseLsofWritable(String(stdout ?? ''))));
   });

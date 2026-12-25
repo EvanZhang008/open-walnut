@@ -17,6 +17,7 @@ import path from 'node:path'
 import { isProductionWalnutHome, productionWalnutHomes } from '../core/sessions/ephemeral-guard.js'
 import { accountInfo } from '../lib/account.js'
 import { clause } from '../utils/format.js'
+import { rehearsalOutside } from '../utils/rehearsal-offline.js'
 
 export const PROD_RUN_DIR = '/tmp/open-walnut'
 /** The streams dir of the Walnut that owns this machine (daemon stream files, FIFOs). */
@@ -28,6 +29,7 @@ export const PROD_STREAMS_DIR = '/tmp/open-walnut-streams'
  * /private/tmp).
  */
 function canonical(dir: string): string {
+  if (rehearsalOutside(dir)) return path.resolve(dir)
   let head = path.resolve(dir)
   const rest: string[] = []
   for (;;) {

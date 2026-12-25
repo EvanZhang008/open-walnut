@@ -123,7 +123,7 @@ const validPid = (s: string | undefined): number | null => {
  * answer: `lookup` stays "no" and the socket is kept. Paths with a space never
  * match in /proc/net/unix: fail closed.
  */
-const OWNERS_FN = 'walnut_owners() { owners=; lookup=no; '
+const OWNERS_FN = 'walnut_owners() { owners=; lookup=no; PATH="$PATH:/usr/sbin"; '
   + 'if command -v lsof >/dev/null 2>&1; then lookup=lsof; [ -S "$1" ] && owners=$(lsof -t -- "$1" 2>/dev/null | tr "\\n" " "); '
   + 'elif [ -r /proc/net/unix ] && find /proc/self/fd -maxdepth 0 -lname x >/dev/null 2>&1; then '
   + 'if [ -S "$1" ]; then ino=$(awk -v p="$1" \'$NF == p && $4 == "00010000" { print $7; exit }\' /proc/net/unix 2>/dev/null); '

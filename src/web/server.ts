@@ -102,6 +102,7 @@ import { keptExitTrace } from '../lib/kept-log-dir.js'
 import { armKept, keptWork } from '../lib/kept-work.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
+import { rehearsalOffline } from '../utils/rehearsal-offline.js'
 import { isCompanion, isFollower, isHostReplica, leaderPresence, onLeaderPresence, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
 import { createInstalledCodeReader } from '../replica/installed-code.js'
@@ -1169,7 +1170,7 @@ let keptExitTraceMoved: Promise<unknown> = Promise.resolve()
 
 /** Where the exit trace was written before the kept log dir (src/lib/kept-log-dir.ts keptExitTrace). */
 function scratchExitTraceFile(): string {
-  if (IS_EPHEMERAL) return path.join(LOG_DIR, 'exit.log')
+  if (IS_EPHEMERAL || rehearsalOffline()) return path.join(LOG_DIR, 'exit.log')
   try { if (isHostReplica()) return path.join(LOG_DIR, 'exit.log') } catch { /* undecidable role: the default */ }
   return exitTraceFileFor(localProductionLogDir())
 }
@@ -5156,7 +5157,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // Keep-Awake (macOS console only): holds the Mac awake while local CLI
       // sessions run — opt-in via config keep_awake.enabled, released on low
       // battery / prolonged offline. See src/core/keep-awake.ts.
-      if (process.platform === 'darwin') {
+      // Never for a server on a throwaway data dir (a test, a leader switch rehearsal): the setting is the whole Mac's
+      // (2026-12-25: a rehearsal's server asked sudo about it, 5 s after its start).
+      if (process.platform === 'darwin' && (await import('../core/helper-build.js')).nativeHelpersAllowed()) {
         const { startKeepAwakeMonitor } = await import('../core/keep-awake.js')
         keepAwakeHandle = startKeepAwakeMonitor({
           notify: (title, body, dedupScope) => {

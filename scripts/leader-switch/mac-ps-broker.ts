@@ -21,6 +21,7 @@
 import fs from 'node:fs'
 import net from 'node:net'
 import { execFile } from 'node:child_process'
+import { LSOF_RECORDER, lsofProgram } from './mac-proc.js'
 
 /** The broker's socket under a run root. */
 export const psSocketOf = (root: string): string => `${root.replace(/\/+$/, '')}/run/ps.sock`
@@ -322,6 +323,12 @@ export function psBrokerCommand(root: string): string {
 export const psClientScript = (root: string, code = `${root}/code`): string =>
   `#!/bin/sh\nexec /usr/bin/env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 '${root}/bin/bun' '${code}/scripts/leader-switch/real/mac/ps-client.ts' '${psSocketOf(root)}' "$@"\n`
 
+/**
+ * <root>/psbin/lsof: the switch asks the system which processes work in the data home (src/lib/home-processes.ts). Under the sandbox the
+ * system's lsof answers in full, and is denied only the metadata of other processes' files: a recorded pid's are counted apart.
+ */
+export const lsofScript = (root: string, program = lsofProgram()): string => `#!/bin/sh\nexec /bin/sh -c '${LSOF_RECORDER.replace(/'/g, `'\\''`)}' '${root}/run/check-pids' '${program}' "$@"\n`
+
 /** Writes <root>/psbin/ps (psClientScript, 0755) and links <root>/bin/ps to it. The root must be a plain absolute path. */
 export function installPsClient(root: string): string {
   const R = root.replace(/\/+$/, '')
@@ -332,5 +339,10 @@ export function installPsClient(root: string): string {
   fs.mkdirSync(`${R}/bin`, { recursive: true })
   fs.rmSync(`${R}/bin/ps`, { force: true })
   fs.symlinkSync('../psbin/ps', `${R}/bin/ps`)
+  // The product's own lsof (WALNUT_LSOF_PROGRAM): the system's, its pid recorded first as the checks' own runs are (mac-proc.ts lsofCall).
+  fs.writeFileSync(`${R}/psbin/lsof`, lsofScript(R), { mode: 0o755 })
+  fs.chmodSync(`${R}/psbin/lsof`, 0o755)
+  fs.rmSync(`${R}/bin/lsof`, { force: true })
+  fs.symlinkSync('../psbin/lsof', `${R}/bin/lsof`)
   return `${R}/psbin/ps`
 }

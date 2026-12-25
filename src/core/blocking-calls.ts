@@ -48,6 +48,7 @@ import { setRuntimeCallSink } from './runtime-calls.js';
 import { log } from '../logging/index.js';
 import { noteSqliteRows } from './observability/wire-text.js';
 import { _setLoopSqliteBudgetForTesting, loopBudgetTestClocks, noteLoopSqliteCall, sampleTestClocks, takeLoopSqliteOverBudget, type ClockSample } from './sqlite-loop-budget.js';
+import { lsofProgram } from '../utils/lsof-program.js';
 
 /** Calls shorter than this are not kept (ms). */
 export const BLOCKING_MIN_MS = 20;
@@ -432,7 +433,7 @@ export function lookForHolders(file: string, what: string, ms: number, wait?: Ca
   const now = Date.now();
   if (now - lastHoldersAt < HOLDERS_GAP_MS) return;
   lastHoldersAt = now;
-  execFile('lsof', ['-F', 'pc', '--', file, `${file}-wal`], { timeout: 5_000 }, (_err, stdout) => {
+  execFile(lsofProgram(), ['-F', 'pc', '--', file, `${file}-wal`], { timeout: 5_000 }, (_err, stdout) => {
     const others: string[] = [];
     let pid = '';
     for (const line of String(stdout ?? '').split('\n')) {

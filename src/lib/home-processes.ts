@@ -8,11 +8,12 @@
  * It fails closed: a scan that could not read the processes throws (the stop must not pass on a list it never saw),
  * and so does a platform with no way to read them.
  *
- * Leaf module: node built-ins only.
+ * Leaf module: node built-ins and other leaf modules only.
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from './spawn-off-thread.js'
+import { LSOF_PROGRAM_ENV, lsofProgram } from '../utils/lsof-program.js'
 
 export interface FolderProcess {
   pid: number
@@ -34,8 +35,10 @@ export async function processesInFolders(roots: readonly string[], o: { platform
   const platform = o.platform ?? process.platform
   const uid = o.uid ?? process.getuid?.() ?? -1
   const resolved = roots.map((r) => path.resolve(r))
+  // A leader-switch rehearsal's machine B, on its Linux stand-in too, reads them as a Mac does (only a rehearsal names an lsof).
+  const asMac = platform === 'darwin' || (o.platform === undefined && process.env[LSOF_PROGRAM_ENV]?.startsWith('/'))
+  if (asMac) return mac(resolved, uid)
   if (platform === 'linux') return linux(resolved, uid)
-  if (platform === 'darwin') return mac(resolved, uid)
   throw new Error(`the processes of this machine cannot be read on ${platform}`)
 }
 
@@ -68,7 +71,7 @@ function run(cmd: string, args: string[]): Promise<{ code: number | null; stdout
 }
 
 async function mac(roots: readonly string[], uid: number): Promise<FolderProcess[]> {
-  const ls = await run('lsof', ['-a', '-d', 'cwd', '-u', String(uid), '-Fpcn'])
+  const ls = await run(lsofProgram(process.env, 'darwin'), ['-a', '-d', 'cwd', '-u', String(uid), '-Fpcn'])
   // lsof answers 1 when it lists nothing; a timeout, a missing lsof or any other failure is no list.
   if (ls.error && !(ls.code === 1 && !ls.stdout.trim())) throw new Error(`lsof could not list the processes' folders: ${ls.error.message}`)
   const out: FolderProcess[] = []

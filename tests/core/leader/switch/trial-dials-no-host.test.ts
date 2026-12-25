@@ -399,6 +399,8 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/web/terminal/host-shell.ts': { n: 1, ssh: true, why: 'bash here, or ssh for a host with an SSH route (after the trial gate)' },
   'src/lib/account.ts': { n: 1, why: '`id` or `getent`, this machine\'s account' },
   'src/lib/server-engine-env.ts': { n: 1, why: 'a walnut program on this machine: this file itself, or the one about to start as the server' },
+  'src/core/blocking-calls.ts': { n: 1, why: '`lsof` (utils/lsof-program.ts), this process\'s own files' },
+  'src/core/observability/disk-burst.ts': { n: 1, why: '`lsof` (utils/lsof-program.ts), this machine\'s open files' },
   'src/lib/home-processes.ts': { n: 1, why: '`lsof` or `ps`, this machine\'s processes' },
   'src/core/file-pool-watch.ts': { n: 1, why: '`sample`, `lsof` or `/bin/sh` reading /proc: this process\'s own threads and files' },
   'src/lib/hybrid-search/embedder.ts': { n: 1, why: 'forks its embed worker' },

@@ -200,7 +200,7 @@ function fakeHost(opts: { procs?: FakeProc[]; listeners?: Array<{ pid: number; p
     platform,
     run: async (cmd, args) => {
       if (cmd === 'ss') return listeners.map((l) => `LISTEN 0 128 ${l.address?.includes(':') ? `[${l.address}]` : (l.address ?? '127.0.0.1')}:${l.port} 0.0.0.0:* users:(("x",pid=${l.pid},fd=3))`).join('\n');
-      if (cmd === 'lsof') return listeners.map((l) => `p${l.pid}\nn${l.address?.includes(':') ? `[${l.address}]` : (l.address ?? '127.0.0.1')}:${l.port}`).join('\n');
+      if (cmd.endsWith('lsof')) return listeners.map((l) => `p${l.pid}\nn${l.address?.includes(':') ? `[${l.address}]` : (l.address ?? '127.0.0.1')}:${l.port}`).join('\n');
       if (cmd === 'ps' && args[0] === '-A') {
         // procps reads two comma-joined blank-headed columns as one: each column needs its own -o.
         expect(args.filter((a) => a === '-o').length).toBe(5)

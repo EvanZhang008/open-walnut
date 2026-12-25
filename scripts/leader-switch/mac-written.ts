@@ -47,7 +47,7 @@ export const MAC_RUN_WRITABLE_OUTSIDE_ROOT = /^\/(?:private\/)?var\/folders\/[^/
  * per-user caches). The service is the writer there, outside the run's sandbox, so neither the sandbox's refusals (byUnsandboxed)
  * nor a folder the profile denies prove whose such a file is: it stays of unknown source (a person reads it), or is a crash of the
  * run's own (macRunCrashReport). Two proofs of their own (mac-evidence.ts): a preference (the profile denies user-preference-write,
- * S5 showed it, 0 run denials) and a crash report whose own pid and path are none of the run's (crashReportsOf).
+ * S5 showed it, no write of the run denied) and a crash report whose own pid and path are none of the run's (crashReportsOf).
  */
 export const macServiceWritten = (home: string): RegExp => new RegExp(`^(?:${escRe(home.replace(/\/+$/, ''))}/Library/|/Library/|/(?:private/)?var/folders/)`)
 /**

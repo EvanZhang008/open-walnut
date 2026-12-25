@@ -509,6 +509,10 @@ export const DAEMON_SOURCE_FILES = [
   'src/utils/write-gate.ts',
   // The ps the runtime runs by path, and its PATH's ps folder (WALNUT_PS_PROGRAM: the leader-switch rehearsal on a Mac).
   'src/utils/ps-program.ts',
+  // The lsof the task dir sweep runs, by path on a Mac.
+  'src/utils/lsof-program.ts',
+  // rehearsalChildEnv: what a host server and a run keep of a leader-switch rehearsal.
+  'src/utils/rehearsal-offline.ts',
   'src/providers/daemon-service-system.ts',
   'src/providers/daemon-service-handover.ts',
   // The service launcher: its script, its control from walnut daemon, the service heartbeat.

@@ -96,7 +96,7 @@ export function macCommands(i: StageInput, p: DialPlan, files: string[]): Record
   const R = i.root
   const ev = macEvidenceDir(i.run)
   const code = `${R}/code/scripts/leader-switch/real/mac`
-  const env = Object.entries(agentEnvFor(R, true)).map(([k, v]) => `${k}=${shq(v)}`).join(' ')
+  const env = Object.entries(agentEnvFor(R, true, true, i.home)).map(([k, v]) => `${k}=${shq(v)}`).join(' ')
   const master = ['/usr/bin/ssh', ...masterArgs(p).map((a) => (/[^A-Za-z0-9_@%+=:,./-]/.test(a) ? shq(a) : a))].join(' ')
   const ssh = `/usr/bin/ssh -S ${R}/run/c -o BatchMode=yes`
   const report = (name: (typeof REPORTERS)[number], args: string, err: string) => `bun ${shq(i.freezeRepo)}/scripts/leader-switch/real/mac/${name} ${args} 2>${err}`
@@ -119,9 +119,9 @@ export function macCommands(i: StageInput, p: DialPlan, files: string[]): Record
     S4b: job(`${ev}/ps-broker.txt`, psBrokerCommand(R)),
     S5: `( sh ${code}/prepare.sh ${R} </dev/null ) >${R}/run/selftest.out 2>&1 ; rc=$? ; cp ${R}/run/selftest.out ${ev}/selftest.txt 2>/dev/null ; ${report('step-report.ts', `selftest ${ev}/selftest.txt`, `${ev}/step-report.err`)} || rc=1 ; exit $rc`,
     S6: job('/dev/null', 'exec /usr/bin/caffeinate -i -t 3000'),
-    S7: `: >${R}/run/agent.out 2>/dev/null ; /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token </dev/null >${R}/run/agent.out 2>&1 & a=$! ; ( until grep -qx 'agent: dialed' ${R}/run/agent.out ; do kill -0 $a || exit 0 ; sleep 1 ; done ; echo "agent: dialed" >&3 ) 3>&1 >/dev/null 2>&1 & w=$! ; wait $a ; rc=$? ; wait $w ; echo "agent: ended $rc" ; exit $rc`,
+    S7: `: >${R}/run/agent.out 2>/dev/null ; /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token </dev/null >${R}/run/agent.out 2>&1 & a=$! ; ( until grep -qx 'agent: dialed' ${R}/run/agent.out ; do kill -0 $a || { grep -qx 'agent: dialed' ${R}/run/agent.out && break ; exit 0 ; } ; sleep 1 ; done ; echo "agent: dialed" >&3 ) 3>&1 >/dev/null 2>&1 & w=$! ; wait $a ; rc=$? ; wait $w ; echo "agent: ended $rc" ; exit $rc`,
     C0: text('run-pids.sh', `${R} /private/tmp/wrb-${i.run}.since.pids --spare=<pid of the ssh master job>`, 'run-pids'),
-    'C0 copy': quiet('C0', 'copy.txt', `for f in procs-before.txt procs-during.txt procs-changed.txt dialogs.txt ${AGENT_ERRORS.split('/').pop()} agent.out; do if [ -e ${R}/run/$f ]; then cp ${R}/run/$f ${ev}/$f || exit 1; fi; done`),
+    'C0 copy': quiet('C0', 'copy.txt', `for f in procs-before.txt procs-during.txt procs-changed.txt dialogs.txt attempts.jsonl ${AGENT_ERRORS.split('/').pop()} agent.out; do if [ -e ${R}/run/$f ]; then cp ${R}/run/$f ${ev}/$f || exit 1; fi; done`),
     C1: `{ ${R}/bin/bun ${code}/cleanup.ts ${R} --spare=<pid of the ssh master job> ; c=$? ; echo "[exit $c]" ; test ! -e ${R} && echo root_gone ; } >${ev}/cleanup.txt 2>&1 ; echo "cleanup: exit $c" ; test ! -e ${R} && echo "root_gone" || echo "root_still_there"`,
     'C1 recorded': text('cleanup-recorded.sh', R, 'cleanup-recorded'),
     'C2 written': text('written-since.sh', `/private/tmp/wrb-${i.run}.since`, 'written-since'),

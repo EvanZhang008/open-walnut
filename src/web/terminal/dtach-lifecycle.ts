@@ -144,7 +144,7 @@ export interface ShellPlace { cwd: string; root: string | null }
 /** The working directory of process `pid` on the host (Linux /proc, else lsof), and its git root. */
 function cwdScript(pid: number): string {
   return [
-    `d=$(readlink /proc/${pid}/cwd 2>/dev/null || lsof -a -p ${pid} -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
+    `d=$(readlink /proc/${pid}/cwd 2>/dev/null || PATH="$PATH:/usr/sbin" lsof -a -p ${pid} -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
     '[ -n "$d" ] || exit 0',
     'echo "CWD:$d"',
     'r=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && echo "ROOT:$r"',

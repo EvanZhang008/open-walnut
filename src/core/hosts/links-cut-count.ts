@@ -14,6 +14,7 @@ import { sleepMinutesOnPower } from '../charger-blink-hold.js'
 import { parseLidSleeps } from '../leader/machine-full-wake.js'
 import { count } from '../observability/metrics.js'
 import { log } from '../../logging/index.js'
+import { rehearsalOffline } from '../../utils/rehearsal-offline.js'
 
 export const LINKS_CUT_METRIC = 'host.links_cut'
 export type LinksCutCause = 'sleep' | 'network'
@@ -24,7 +25,7 @@ export interface PowerFacts { onAc: boolean | null; neverSleepsOnPower: boolean 
 const UNKNOWN: PowerFacts = { onAc: null, neverSleepsOnPower: null, lidSleeps: null }
 
 async function readPowerFacts(): Promise<PowerFacts> {
-  if (process.platform !== 'darwin') return UNKNOWN
+  if (process.platform !== 'darwin' || rehearsalOffline()) return UNKNOWN
   const [{ execFile }, { promisify }, { readBattery }] = await Promise.all([
     import('../../lib/spawn-off-thread.js'), import('node:util'), import('../battery.js'),
   ])

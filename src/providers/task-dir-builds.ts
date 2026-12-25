@@ -13,6 +13,7 @@ import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { LSTAT_BATCH, exists, newestMtime, real, realAll, within } from './task-dir-paths.js'
 import { MAX_DIRS, defaultGitRunner, type GitRunner } from './task-dir-inspect.js'
 import { removeTree } from '../utils/remove-tree.js'
+import { lsofProgram } from '../utils/lsof-program.js'
 
 /** How deep the build-output walk goes (findBuildDirs); the repo walk has no depth limit, only MAX_DIRS. */
 const MAX_DEPTH = 6
@@ -170,7 +171,7 @@ export async function readOpenPaths(under: string, use: ChildProcessUse<'execFil
     const end = () => { try { child.kill('SIGTERM') } catch { /* gone */ } }
     // Never 0: execFile reads a timeout of 0 as none.
     const timeout = Math.max(1_000, Math.min(LSOF_MAX_MS, stop?.remainingMs?.() ?? LSOF_MAX_MS))
-    const child = (use.execFile ?? execFile)('lsof', ['-n', '-P', '-w', '-F', 'n'], { timeout, maxBuffer: 256 * 1024 * 1024 }, (err, stdout) => {
+    const child = (use.execFile ?? execFile)(lsofProgram(), ['-n', '-P', '-w', '-F', 'n'], { timeout, maxBuffer: 256 * 1024 * 1024 }, (err, stdout) => {
       signal?.removeEventListener('abort', end)
       const e = err as (NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }) | null
       if (e?.code === 'ENOENT') { lsofMissing = true; return resolve(null) }

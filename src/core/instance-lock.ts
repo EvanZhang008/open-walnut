@@ -40,6 +40,7 @@ import { promisify } from 'node:util'
 import { WALNUT_HOME, TASKS_DIR } from '../constants.js'
 import { linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark, linuxTaskCount } from '../lib/proc-mark.js'
 import { log, redactSensitiveText } from '../logging/index.js'
+import { lsofProgram } from '../utils/lsof-program.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -292,7 +293,7 @@ export function registerManagedDbHolder(pid: number): () => void {
 export async function listForeignDbHolders(): Promise<DbHolder[]> {
   try {
     // -F pc → parseable "p<pid>\nc<command>" pairs. Exit code 1 = no holders.
-    const { stdout } = await execFileAsync('lsof', ['-nP', '-F', 'pc', TASK_DB_FILE], { timeout: 10_000 })
+    const { stdout } = await execFileAsync(lsofProgram(), ['-nP', '-F', 'pc', TASK_DB_FILE], { timeout: 10_000 })
     const holders: DbHolder[] = []
     let pid: number | null = null
     for (const line of stdout.split('\n')) {

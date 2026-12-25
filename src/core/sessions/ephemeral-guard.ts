@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { accountInfo } from '../../lib/account.js'
+import { rehearsalOutside } from '../../utils/rehearsal-offline.js'
 
 /**
  * The data dirs a production Walnut uses for this OS account: ~/.open-walnut
@@ -31,6 +32,7 @@ export function productionWalnutHomes(): string[] {
 
 function canonical(dir: string): string {
   const resolved = path.resolve(dir)
+  if (rehearsalOutside(resolved)) return resolved
   try { return fs.realpathSync(resolved) } catch { return resolved }
 }
 

@@ -134,7 +134,7 @@ describe('the sheet', () => {
     expect(sheet.indexOf('\nC0 ')).toBeLessThan(sheet.indexOf('\nC1 '))
     expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids --spare=<pid of the ssh master job> >/private/tmp/wrb-ab12cd.since.ev/run-pids.txt 2>')
     // C0 copies the agent's full lines out of the root for the Mac's own judge (they never leave the Mac).
-    expect(sheet).toContain('for f in procs-before.txt procs-during.txt procs-changed.txt dialogs.txt agent-errors.txt agent.out; do if [ -e /private/tmp/wrb-ab12cd/run/$f ]; then cp /private/tmp/wrb-ab12cd/run/$f /private/tmp/wrb-ab12cd.since.ev/$f || exit 1; fi; done')
+    expect(sheet).toContain('for f in procs-before.txt procs-during.txt procs-changed.txt dialogs.txt attempts.jsonl agent-errors.txt agent.out; do if [ -e /private/tmp/wrb-ab12cd/run/$f ]; then cp /private/tmp/wrb-ab12cd/run/$f /private/tmp/wrb-ab12cd.since.ev/$f || exit 1; fi; done')
     // S2 stages the GO gate in the root, the agent's before.
     expect(sheet).toContain('cp /private/tmp/wrb-ab12cd.since.ev/preflight.txt /private/tmp/wrb-ab12cd/run/gate.txt')
     // C0 leaves out the same ssh master C1 spares (neither it nor the broker is sandboxed; review round 2, item 1).

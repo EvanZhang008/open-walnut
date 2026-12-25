@@ -199,7 +199,7 @@ D="$H/Library/Logs/DiagnosticReports"
     print "$f\tpid ", ($pid // "-"), "\tpath ", ($path // "-"), "\t$v\n";
   }
 ' "$P" "${ROOT%/}"
-[ -f "$P.run" ] && { echo "--- the run's denials"; head -20 "$P.run"; }
+[ -f "$P.run" ] && { echo "--- the run's denials"; head -200 "$P.run"; }
 [ -f "$P.other" ] && { echo "--- denials of a listed pid by another process"; cat "$P.other"; }
 [ -f "$P.loose" ] && { echo "--- unattributed run-shaped denials"; head -50 "$P.loose"; }
 [ -f "$P.groups" ] && { echo "--- unattributed run-shaped denials, grouped (first seen, how many, process, operation, target)"; cat "$P.groups"; }
