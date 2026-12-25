@@ -70,10 +70,6 @@ vi.mock('../../src/providers/session-manager.js', () => ({
   getRegisteredSessionManager: () => null,
 }))
 
-vi.mock('../../src/utils/cwd-check.js', () => ({
-  checkCwdExists: async () => ({ ok: true }),
-}))
-
 vi.mock('../../src/providers/claude-launch-mode.js', () => ({
   resolveClaudeLaunchMode: async () => ({ mode: 'default', source: 'engine' }),
 }))
