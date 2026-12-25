@@ -72,6 +72,8 @@ const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backe
 /**
  * Every transaction made on the connection, by the function that makes it. Each one writes:
  *  - dropExpired: the sweep reads the ids of the threads closed past their week, then deletes them;
+ *  - dbRewriteNode: a node's threads as stored, some of them put anew (the change of the stored shape,
+ *    thread-one-shape-run.ts), read and written under the one lock;
  *  - importAll: the one-time move of every node's file into the database;
  *  - mutateNow: a node's read-modify-write. Made in mutateNow itself, in no helper: the
  *    blocking-call ledger and the loop budget name a transaction by the function that makes it, and
