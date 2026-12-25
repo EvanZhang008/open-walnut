@@ -108,10 +108,10 @@ const defaultDeps = (): HeldDeps => ({
 export class HeldBeforeClick {
   private readonly d: HeldDeps
   private readonly chats = new Map<string, HeldChat>()
-  private readonly due = new Map<string, { timer: ReturnType<typeof setTimeout>; opened: boolean }>()
+  private readonly due = new Map<string, ReturnType<typeof setTimeout>>()
   /** The file a chat's last fetch left no proof of, and when: it is not tried again for the same file at each look. */
   private readonly missed = new Map<string, { fileKey: string; at: number }>()
-  private queue: Array<{ sid: string; opened: boolean }> = []
+  private queue: string[] = []
   private pumping = false
   private stopped = true
   private startedAt = 0
@@ -149,7 +149,7 @@ export class HeldBeforeClick {
     if (this.stopped) return
     this.stopped = true
     for (const stop of this.stops.splice(0)) stop()
-    for (const t of this.due.values()) clearTimeout(t.timer)
+    for (const t of this.due.values()) clearTimeout(t)
     this.due.clear()
     this.queue = []
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = undefined; this.save() }
@@ -168,29 +168,27 @@ export class HeldBeforeClick {
     this.trim()
     this.settleResident()
     this.saveSoon()
-    if (!this.standing(sid)) this.fetchAfter(sid, true)
+    if (!this.standing(sid)) this.fetchAfter(sid)
   }
 
   /** The chat changed: what is held of it no longer stands (its proof's count says so), and is read again. */
   private changed(sid: string): void {
     if (this.stopped || !this.chats.has(sid)) return
-    this.fetchAfter(sid, false)
+    this.fetchAfter(sid)
   }
 
-  private fetchAfter(sid: string, opened: boolean): void {
-    // A change a moment after its open leaves it a chat that was opened: ahead of the others.
-    opened ||= this.due.get(sid)?.opened ?? false
-    clearTimeout(this.due.get(sid)?.timer)
-    const timer = setTimeout(() => {
+  private fetchAfter(sid: string): void {
+    clearTimeout(this.due.get(sid))
+    const t = setTimeout(() => {
       this.due.delete(sid)
-      const waiting = this.queue.find((q) => q.sid === sid)
-      if (waiting) waiting.opened ||= opened
-      else this.queue.push({ sid, opened })
+      this.enqueue(sid)
       void this.pump()
     }, this.d.times.afterChange)
-    timer.unref?.()
-    this.due.set(sid, { timer, opened })
+    t.unref?.()
+    this.due.set(sid, t)
   }
+
+  private enqueue(sid: string): void { if (!this.queue.includes(sid)) this.queue.push(sid) }
 
   private standing(sid: string): boolean {
     const p = heldProofOf(sid)
@@ -201,7 +199,7 @@ export class HeldBeforeClick {
     this.chats.delete(sid)
     this.missed.delete(sid)
     dropHeldProof(sid)
-    clearTimeout(this.due.get(sid)?.timer)
+    clearTimeout(this.due.get(sid))
     this.due.delete(sid)
     this.saveSoon()
   }
@@ -254,7 +252,7 @@ export class HeldBeforeClick {
       dropHeldProof(sid)
       const miss = this.missed.get(sid)
       if (miss?.fileKey === now && at - miss.at < HELD_RETRY_AFTER_MS) continue
-      if (!this.queue.some((q) => q.sid === sid)) this.queue.push({ sid, opened: false })
+      this.enqueue(sid)
     }
     this.settleResident()
     void this.pump()
@@ -279,13 +277,14 @@ export class HeldBeforeClick {
     this.pumping = true
     try {
       for (;;) {
-        // The ones opened in this run first: his next click may be a return to one of them.
-        const early = this.d.now() - Math.max(this.startedAt, this.d.wokeAt() ?? 0) < this.d.times.afterStart
-        const i = this.queue.findIndex((q) => q.opened)
-        if (this.stopped || this.queue.length === 0 || (early && i < 0)) break
+        // The ones opened since this server's start, or this machine's wake, first: his next click may be a
+        // return to one of them. The others wait the quiet after it.
+        const since = Math.max(this.startedAt, this.d.wokeAt() ?? 0)
+        const i = this.queue.findIndex((sid) => (this.chats.get(sid)?.openedAt ?? 0) >= since)
+        if (this.stopped || this.queue.length === 0 || (i < 0 && this.d.now() - since < this.d.times.afterStart)) break
         const [next] = this.queue.splice(Math.max(0, i), 1)
-        try { await this.fetch(next!.sid) } catch (err) {
-          log.session.debug('a page to hold was not read', { sessionId: next!.sid, error: err instanceof Error ? err.message : String(err) })
+        try { await this.fetch(next!) } catch (err) {
+          log.session.debug('a page to hold was not read', { sessionId: next!, error: err instanceof Error ? err.message : String(err) })
         }
         if (this.queue.length > 0) await new Promise<void>((r) => { setTimeout(r, this.d.times.pace).unref?.() })
       }

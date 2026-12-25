@@ -46,7 +46,7 @@ import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTestin
 import { CLAUDE_HOME, HOST_ANSWERS_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
 import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
-import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
+import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { kept } from '../../../src/core/sessions/host-history-kept.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
@@ -54,7 +54,7 @@ import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read
 import { _resetHistoryViewsForTesting } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
-import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, heldProofOf, isHeldResident, judgeHeld } from '../../../src/core/sessions/history-held-proof.js'
+import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld } from '../../../src/core/sessions/history-held-proof.js'
 import { HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
 import { createHistoryReady, inThreadReadyExecutor, readyRequestFromWire } from '../../../src/providers/history-ready-core.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
@@ -320,6 +320,19 @@ describe('a held page stands only while both proofs do', () => {
     expect((await get(sid)).texts).toContain(`answer 5 of ${sid}`)
   })
 
+  it('of a page\'s reads, one answered by an older copy in a failed read\'s place is not named by it', async () => {
+    const sid = await chat()
+    const read = () => viaJudgingHost(sid, HOST, 'readSessionHistoryTail', [64 * 1024, {}], async () => null)
+    const first = await gatherHeld(sid, read)
+    expect([...first.reads.values()].map((r) => r.member)).toEqual(['readSessionHistoryTail'])
+    await sleep(5)
+    link.failNext(1)
+    const second = await gatherHeld(sid, read)
+    expect(link.asks().at(-1)!.kind).toBe('failed')
+    expect(second.value).toBe(first.value)
+    expect(second.reads.size).toBe(0)
+  })
+
   it('a chat rewound in place, a fork, and an engine with its own journal are never held', async () => {
     const cut = { uuid: 'none', lastUuidAtCommit: 'none' }
     for (const says of [{ inPlaceRewinds: [cut] }, { forkedFromSessionId: await chat() }, { engine: 'codex' }]) {
@@ -449,11 +462,16 @@ describe('the link, and restarts', () => {
     await sleep(150)
     expect(link.asks()).toEqual([])
     await get(open)
-    result(open)
-    await until(() => held._state().busy === false && (heldProofOf(open)?.checkedAt ?? 0) > woke!, 'the opened chat is fetched')
-    link.reset()
-    expect((await get(open)).body.held).toBe(true)
-    expect(link.asks()).toEqual([])
+    // Its next turn too, not only the change it was opened at.
+    for (const n of [6, 7]) {
+      await quiet()
+      await write(open, n)
+      result(open)
+      await quiet()
+      link.reset()
+      expect(await get(open)).toMatchObject({ body: { held: true } })
+      expect(link.asks()).toEqual([])
+    }
     expect((await get(closed)).body.held).toBeUndefined()
     shift += 61_000
     await held.lookAll()
@@ -586,16 +604,23 @@ describe('how much is held', () => {
     const resident = (sid: string) => [...heldProofOf(sid)!.reads.keys()].every(isHeldResident)
     expect(sids.filter(resident)).toEqual(sids.slice(2))
     // One larger than a page may be, and what then fits the share: the bounds, not the count, decide.
-    const size = (sid: string, chars: number) => { const [k] = heldProofOf(sid)!.reads.keys(); kept.set(k!, kept.peek(k!)!, 0); kept.peek(k!)!.chars = chars }
+    const size = (sid: string, chars: number) => { const [k] = heldProofOf(sid)!.reads.keys(); kept.set(k!, kept.peek(k!)!, chars); kept.peek(k!)!.chars = chars }
     size(sids.at(-1)!, 7 * 1024 * 1024)
     for (const s of sids.slice(2, -1)) size(s, 5.5 * 1024 * 1024)
     await held.lookAll()
     expect(resident(sids.at(-1)!)).toBe(false)
     expect(sids.filter(resident)).toEqual(sids.slice(3, -1))
     expect(4 * 5.5 * 1024 * 1024).toBeLessThanOrEqual(HELD_RESIDENT_MAX_CHARS)
+    // Room for a new answer is made with the others; pressure takes these too.
+    const inMemory = (sid: string) => [...heldProofOf(sid)!.reads.keys()].every((k) => kept.has(k))
+    kept.set('newest', kept.peek([...heldProofOf(sids[3]!)!.reads.keys()][0]!)!, 1)
+    kept.fit(1, 0, 'budget')
+    expect(sids.filter(inMemory)).toEqual(sids.slice(3, -1))
     shedding = true
     await held.lookAll()
     expect(sids.filter(resident)).toEqual([])
+    kept.fit(1, 0, 'budget')
+    expect(sids.filter(inMemory)).toEqual([])
   })
 })
 
