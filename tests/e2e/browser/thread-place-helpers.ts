@@ -205,6 +205,9 @@ export async function walked(page: Page, scope: Scope, blank: Omit<Row, 'note'>,
 
 /** The list scrolled to its middle in `view` and the row he reads there; null: this view is shorter than its box (its row says so). */
 export async function readAtMiddle(page: Page, scope: Scope, blank: Omit<Row, 'note'>): Promise<Read | null> {
+  // Since 2026-12-25 (62ebd16789) a phone's bar keeps the count and the view keys alone while the list is scrolled: the line
+  // By thread / By conversation is under them until the list stands at its start, so he goes there to press one of the two.
+  if (await page.locator(`${scope.root} [data-thread-list-bar][data-tucks-line]`).count()) await page.locator(scope.box).evaluate((el) => { el.scrollTop = 0 })
   await pick(page, scope, blank.view)
   if (!(await toMiddle(page, scope, blank.view))) { record({ ...blank, note: 'not walked: this view is shorter than its box here' }); return null }
   const was = await read(page, scope, blank.view)
