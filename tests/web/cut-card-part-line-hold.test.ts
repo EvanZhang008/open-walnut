@@ -12,6 +12,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { lookedPart, partSeen, readAnchor } from '../../web/src/hooks/scroll-anchor-rows'
+import { caretHold, fieldMoved } from '../../web/src/hooks/scroll-anchor-field'
 import { cutReadTop } from '../../web/src/hooks/scroll-anchor'
 
 const LINE = 22
@@ -60,7 +61,7 @@ function treeWalker(root: Node, show: number, filter: Filter) {
 beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
   Object.assign(globalThis, {
-    window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
+    window: dom.window, document: dom.document, Element: dom.window.Element, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
     getComputedStyle: (e: Element) => ({ position: e.getAttribute('data-position') ?? 'static', bottom: e.getAttribute('data-bottom') ?? 'auto' }),
   })
   Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker })
@@ -275,5 +276,116 @@ describe('the field at a card\'s end, the card ending in view', () => {
     card.removeChild(writing)
     grow(300)
     expect(partSeen(held)?.moved).toBe(0)
+  })
+})
+
+// 2026-12-25, the user, again and again: he types in the field at a card's foot, the agent writes an answer to that
+// card, and the field went down by the answer's height (73 px at 1440): with the card's top in view, that top held.
+describe('the field his caret is in holds by its own place on the screen', () => {
+  const VIEW = 600
+  /** A card at `top`, `height` tall, its field (68 px) in a row pinned at the list's bottom (`sticky`) and ending at the card's end. */
+  const typing = (top: number, height: number, sticky = true, words = 'Net the east row') => {
+    const card = el('div', 'org-thread', top, height)
+    const row = el('div', null, 0, 80), field = el('div', 'reply-composer', 0, 68)
+    if (sticky) { row.setAttribute('data-position', 'sticky'); row.setAttribute('data-bottom', '0px') }
+    const area = Object.assign(el('textarea', null, 0, 24) as unknown as HTMLTextAreaElement & { at: { top: number; height: number } }, { value: words })
+    field.appendChild(area)
+    row.appendChild(field)
+    card.append(el('div', 'org-thread-entry', top + 40, 100), row)
+    const box = list(card, VIEW)
+    /** The list's own layout: the row at the card's end, or pinned at the view's while the card ends below it. */
+    const lay = () => { row.at.top = Math.min(card.at.top + card.at.height, sticky ? VIEW : Infinity) - row.at.height; field.at.top = row.at.top + 4; area.at.top = field.at.top + 10 }
+    lay()
+    const read = () => readAnchor(box, ROWS, card, { parts: PARTS, pressed: [field], field: area })!
+    /** `px` of an answer drawn above the field, then the scroll the keeper asks for: how far the field moved. */
+    const grow = (px: number, held = read()) => {
+      const was = area.at.top
+      card.at.height += px
+      lay()
+      const moved = fieldMoved(held, box, false)
+      if (moved !== undefined) card.at.top -= moved
+      lay()
+      return { moved, shift: area.at.top - was }
+    }
+    return { card, row, area, box, read, grow, lay }
+  }
+
+  it('the card\'s top in view: what comes in above the field goes upward', () => {
+    expect(typing(100, 300).grow(73)).toEqual({ moved: 73, shift: 0 })
+    expect(typing(100, 300, false).grow(52), 'a row no list pins, as at 390').toEqual({ moved: 52, shift: 0 })
+  })
+
+  it('an answer taller than the room under it: read while the list pins it above its own place, it still stays', () => {
+    expect(typing(100, 300).grow(500)).toEqual({ moved: 500, shift: 0 })
+  })
+
+  it('pinned at the list\'s bottom it stands still by itself, and the card is held by what he reads', () => {
+    expect(typing(100, 700).grow(73)).toEqual({ moved: undefined, shift: 0 })
+  })
+
+  it('pinned, and at its own place once the card got shorter: it comes back to where it was pinned, unless he scrolled', () => {
+    const t = typing(100, 520)
+    expect(t.grow(-60)).toEqual({ moved: -40, shift: 0 })
+    const u = typing(100, 520), held = u.read()
+    u.card.at.top -= 60
+    u.lay()
+    expect(fieldMoved(held, u.box, true), 'his own scroll took it up').toBeUndefined()
+  })
+
+  it('grown by his own words it keeps its top line', () => {
+    const t = typing(100, 300), held = t.read(), was = t.area.at.top
+    t.area.at.height += 40
+    t.row.at.height += 40
+    t.card.at.height += 40
+    t.lay()
+    expect(fieldMoved(held, t.box, false)).toBe(0)
+    expect(t.area.at.top).toBe(was)
+  })
+
+  it('an empty field he is about to write in holds too; one he sent from does not, and what he reads holds', () => {
+    expect(typing(100, 300, true, '').grow(73)).toEqual({ moved: 73, shift: 0 })
+    const t = typing(100, 300), held = t.read()
+    t.area.value = ''
+    expect(t.grow(73, held).moved).toBeUndefined()
+  })
+})
+
+// What he reads holds once he sent (2026-12-23), also when the page draws a new field and gives it the caret back
+// (2026-12-25, a typed reply on a decision: its answer moved the card 27 px).
+describe('which field is his: the one he writes in or went into himself, never one the page gave the caret after he sent', () => {
+  const area = (value = '') => Object.assign(document.createElement('textarea'), { value }) as unknown as HTMLTextAreaElement
+  let at: Element | null = null
+  let act = false
+  const hold = () => { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => at }); at = null; act = false; return caretHold(() => act) }
+
+  it('his words in it: it holds; sent, it does not; written in again, it does', () => {
+    const c = hold(), a = area('Net it')
+    at = a
+    expect(c.field()).toBe(a)
+    a.value = ''
+    expect(c.field(), 'the words went with no key of his').toBeNull()
+    a.value = 'And'
+    c.wrote(a)
+    expect(c.field()).toBe(a)
+    a.value = ''
+    c.wrote(a)
+    expect(c.field(), 'he took the last word out himself').toBe(a)
+  })
+
+  it('empty: his press in it or a key of his that opened it holds it; the caret given back by the page does not', () => {
+    const c = hold(), sent = area('Net it'), anew = area()
+    at = sent
+    c.field()
+    at = anew
+    c.focused(anew)
+    expect(c.field(), 'the page drew it after he sent').toBeNull()
+    c.pressed(anew)
+    expect(c.field()).toBe(anew)
+    const reply = area()
+    act = true
+    c.focused(reply)
+    at = reply
+    act = false
+    expect(c.field(), 'his Reply opened it').toBe(reply)
   })
 })

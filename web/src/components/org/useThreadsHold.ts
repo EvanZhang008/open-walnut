@@ -13,6 +13,7 @@
  *    the user: a new card above "still pushes my page out"; the top of the view was held, and at
  *    the very top nothing); when that card itself goes (a Needs you card he answers moves to Done),
  *    the card that stood before it holds his place (2026-11-25, a review: every card moved 186px);
+ *    in the card he types in, the field itself stays, wherever that card's top is (scroll-anchor-field.ts);
  *    away from it, the card at the top of the view, and at the very top
  *    nothing, so new cards show there. useScrollAnchor, on the box that scrolls the list, in both
  *    engines: WebKit has no CSS scroll anchoring, org-threads.css turns Chromium's own off there.

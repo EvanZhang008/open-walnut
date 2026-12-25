@@ -5,6 +5,7 @@
  */
 import { ANCHOR_SLOP_PX, heldPartIndex, holdsRows, type AnchorMark } from './scroll-anchor';
 import { coveredTop } from '@/utils/open-at-newest';
+import { fieldOf, hasBox, pinOf, readField, type FieldHold } from './scroll-anchor-field';
 import { lineTopOf, topLineIn } from '@/components/sessions/line-anchor';
 
 export interface Anchor extends AnchorMark {
@@ -26,6 +27,8 @@ export interface Anchor extends AnchorMark {
   foot?: boolean;
   /** Held by that part wherever the row's top is (PartLook). */
   asked?: boolean;
+  /** The field in it his caret is in: that field's own place on the screen is what holds (scroll-anchor-field.ts fieldMoved). */
+  field?: FieldHold;
   /** No row was in view: a line of `lines` that was (pickLine), held as the top of the view is. */
   line?: boolean;
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
@@ -68,7 +71,6 @@ export function aboveChanged(was: readonly RowId[], now: readonly RowId[]): bool
   return false;
 }
 
-export const hasBox = (el: Element) => el.getClientRects().length > 0;
 /** A row still drawn: in the document, with a box. */
 export const drawn = (el: Element | null): el is Element => !!el && el.isConnected && hasBox(el);
 
@@ -172,7 +174,8 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
   const next = i >= 0 ? list[i + 1] ?? null : null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
   const seen = look && (look.asked || r.top - edge < -ANCHOR_SLOP_PX) ? lookedPart(el, look, edge, box.clientHeight) : null;
-  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { holds: seen.holds, foot: seen.foot, asked: look!.asked } : {}) };
+  const field = look?.field && el.contains(look.field) ? readField(box, el, look.field) : null;
+  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(field ? { field } : {}), ...(seen ? { holds: seen.holds, foot: seen.foot, asked: look!.asked } : {}) };
 }
 
 /**
@@ -185,6 +188,8 @@ export interface PartLook {
   pressed: readonly Element[];
   /** That part is to hold though the row's top is in view (scroll-jump.ts holdInBox): what stands above it in the row changes next. */
   asked?: boolean;
+  /** The field his caret is in (scroll-anchor-field.ts caretHold). */
+  field?: Element | null;
 }
 
 /** The parts (`parts`) `target` is in, the innermost first: what his press was on (PartLook). */
@@ -193,9 +198,6 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
   for (let at = target?.closest(parts) ?? null; at; at = at.parentElement?.closest(parts) ?? null) out.push(at);
   return out;
 }
-
-/** The field a part is, or null: a part with a textarea and no part inside it (a box around his field is none). */
-const fieldOf = (part: Element, parts: string): HTMLTextAreaElement | null => (part.querySelector(parts) ? null : part.querySelector('textarea'));
 
 /** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
 export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean }
@@ -258,13 +260,7 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
  * in sight under a card longer than the list). Asked while the row ends below the view: with its end in
  * view the part stands at its own place, a part as any other.
  */
-function pinnedBelow(part: Element, row: Element): boolean {
-  for (let el: Element | null = part; el && el !== row; el = el.parentElement) {
-    const s = getComputedStyle(el);
-    if (s.position === 'sticky' && s.bottom !== 'auto') return true;
-  }
-  return false;
-}
+const pinnedBelow = (part: Element, row: Element): boolean => pinOf(part, row) !== null;
 
 /** The last part of `row` drawn in its flow, looked for inside a part that is all of it (a card drawn as one ask card); null when it has none or one only. */
 function footOf(row: Element): Element | null {

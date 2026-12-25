@@ -30,6 +30,7 @@ import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn 
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { aboveChanged, drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
+import { caretHold, fieldMoved, fieldOf, hasWords, type CaretHold } from './scroll-anchor-field';
 import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
@@ -123,7 +124,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const pressed = useRef<Element[]>([]);
   // `pressed` was named by a writer (holdInBox), not by his press: his next one ends it.
   const asked = useRef(false);
-  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current } : undefined);
+  // The field he types in holds by its own place (scroll-anchor-field.ts): of a field's own keys (Send) none is a way into one.
+  const caret = useRef<CaretHold | null>(null);
+  caret.current ??= caretHold(() => !!acts.current?.act() && !(pressed.current[0] && partsRef.current && fieldOf(pressed.current[0], partsRef.current)));
+  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current, field: caret.current!.field() } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
   // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
   // of one Org node pick on the user's page weight). Nothing is read or held while away; once the
@@ -305,11 +309,14 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const quiet = from === 'commit' && quietSinceRender(beforeAt.current, held, { marks: programmaticScrollCount(), frames: framesDrawn(false) });
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
         : since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;
+      // The field he types in comes first: its own place, wherever its card's top is (fieldMoved).
+      const inField = held.read && place.el === held.el ? fieldMoved(held, box, Math.abs(box.scrollTop - held.scrollTop + pull) >= ANCHOR_SLOP_PX) : undefined;
       // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop);
       // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
         : held.asked && place.el === held.el ? place.top - (partSeen(held, box.getBoundingClientRect().top, box.clientHeight)?.moved ?? 0)
+        : inField !== undefined ? place.top - inField
         : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held, box.getBoundingClientRect().top, box.clientHeight)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       wanted = mark.top - (box.scrollTop - mark.scrollTop);
@@ -509,9 +516,24 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) {
         pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
         asked.current = false;
+        // His press in a field: with the caret in it already no focus comes, so it holds from here.
+        if (e.type === 'pointerdown' && e.target instanceof Element && isTypingField(e.target) && box.contains(e.target)) {
+          caret.current!.pressed(e.target);
+          if (document.activeElement === e.target && !anchor.current?.field) keep(box);
+        }
       }
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
+    };
+    const onCaret = (e: Event) => { if (partsRef.current) caret.current!.focused(e.target); };
+    // He writes: the field holds from here if it did not (he had sent from it). Its last word out is his doing, no send.
+    const onWords = (e: Event) => {
+      const at = e.target instanceof Element && isTypingField(e.target) ? e.target : null;
+      if (!at || !partsRef.current || away()) return;
+      caret.current!.wrote(at);
+      const held = anchor.current;
+      if (held?.field?.el === at) held.field.words = hasWords(at);
+      else if (held?.el.contains(at)) keep(box);
     };
     // Only a box that knows the row being read looks for the engine's pull (the others keep as before),
     // and for an act of his still being laid out (watchHisAct).
@@ -520,6 +542,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, onInput, { capture: true, passive: true });
     }
     box.addEventListener('scroll', onScroll, { passive: true });
+    box.addEventListener('focusin', onCaret, { capture: true, passive: true });
+    box.addEventListener('input', onWords, { capture: true, passive: true });
     // The keeper that held the box let go: hold the row on screen from here.
     box.addEventListener(SCROLL_RELEASED_EVENT, pickAgain);
     // The row being read changed with nothing scrolled or drawn (its owner says so).
@@ -592,6 +616,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         changes?.stop();
         scrolled?.stop();
         box.removeEventListener('scroll', onScroll);
+        box.removeEventListener('focusin', onCaret, true);
+        box.removeEventListener('input', onWords, true);
         box.removeEventListener(SCROLL_RELEASED_EVENT, pickAgain);
         box.removeEventListener(SCROLL_REPICK_EVENT, pickRead);
         box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
