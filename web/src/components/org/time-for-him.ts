@@ -25,12 +25,12 @@ export const restWords = (n: number): string => `${n} WIP and Done`;
 
 /**
  * `view`: which list this is; `turn`: rises as its order is made by time again (his press on the dot, a leave from its
- * top). `from`: the one he read as the list left the page: it is where he left it, whatever it is now.
+ * top).
  */
-export function useForHim<T>(view: string, turn: number, list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean, from?: string): { top: T[]; rest: T[]; open: boolean; setOpen: (open: boolean) => void } {
+export function useForHim<T>(view: string, turn: number, list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean): { top: T[]; rest: T[]; open: boolean; setOpen: (open: boolean) => void } {
   const drawn = useRef<{ view: string; turn: number; top: Set<string>; rest: Set<string> } | null>(null);
   const was = drawn.current;
-  if (was?.view !== view || was.turn !== turn) drawn.current = { view, turn, top: new Set(was?.view !== view && from ? [from] : []), rest: new Set() };
+  if (was?.view !== view || was.turn !== turn) drawn.current = { view, turn, top: new Set(), rest: new Set() };
   const visit = `${view}\n${turn}`;
   const [opened, setOpened] = useState<string | null>(null);
   const open = opened === visit;

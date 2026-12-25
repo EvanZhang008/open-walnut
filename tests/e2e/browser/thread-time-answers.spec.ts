@@ -84,8 +84,8 @@ for (const width of WIDTHS) {
     await ack.click()
     await expect(shed).toHaveClass(/is-greyed/)
     await framesDrawn(page, 8)
-    const now = (await shed.boundingBox())!
-    expect(Math.abs(now.y - stood.y) + Math.abs(now.height - stood.height), 'greyed where it stands, as tall as it was').toBeLessThan(2)
+    const greyed = (await shed.boundingBox())!
+    expect(Math.abs(greyed.y - stood.y) + Math.abs(greyed.height - stood.height), 'greyed where it stands, as tall as it was').toBeLessThan(2)
     await expect.poll(async () => (await stored(request, SHED[width])).messages[0]!.replies!.every((r) => !!r.acted), { message: 'read on the server' }).toBe(true)
   })
 
@@ -137,8 +137,8 @@ for (const width of WIDTHS) {
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `answers-asked-${width}`)
     await expect(answer, 'the item he reads stays that one').toHaveAttribute('data-group', item)
-    const now = (await answer.boundingBox())!
-    expect(Math.abs(now.y - stood.y) + Math.abs(now.height - stood.height), 'and nothing of it moved').toBeLessThan(2)
+    const greyed = (await answer.boundingBox())!
+    expect(Math.abs(greyed.y - stood.y) + Math.abs(greyed.height - stood.height), 'and nothing of it moved').toBeLessThan(2)
 
     // As he meets it when he comes back, with nothing kept from before.
     await at(page, 'org-threads-view-list').click()

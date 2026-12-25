@@ -85,8 +85,6 @@ const CANNOT_EXPLAIN = new Set([
   't.by', 't.reply_by',
   // His pictures are paths (a message of only a picture reads "A picture" in the face); times; the send state.
   'm.id', 'm.via', 'm.images', 'm.at', 'm.delivery',
-  // The Request card (RequestCard.tsx): the number of his question and the ids of the ones it was joined to or taken out of.
-  'm.req', 'm.sameAs', 'm.apartFrom',
   // The row of a card he acted on (useAckStay.tsx): its id says which group it is listed in, and is not drawn.
   'row.id',
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.

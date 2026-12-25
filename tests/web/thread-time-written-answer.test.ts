@@ -45,13 +45,14 @@ const drawn = async (node: string) => byConversation(
 describe('the next answer to a question with one he has not read', () => {
   it.each(STORED)('on %s: one item with his question and both, as new as the newest; read, it is one item still', async (_what, node, more) => {
     await fsp.writeFile(`${WALNUT_HOME}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [{ id: ID, title: 'Gate', titled: true, state: 'answered', createdAt: at(300), updatedAt: at(200), messages: [question], ...more }] }))
+    const sent = new Date().toISOString()
     await store.patchThread(node, ID, { reply: NEXT, state: 'answered' }, 'agent')
     const [item, ...others] = await drawn(node)
     expect(others).toEqual([])
     expect(item!.b!.messages.map((m) => m.text)).toEqual([ASKED])
     expect([item!.b!.text, ...(item!.b!.more ?? []).map((r) => r.text)]).toEqual([FIRST, NEXT])
     expect(item!.read).toBe(false)
-    expect(Date.now() - Date.parse(item!.at)).toBeLessThan(60_000)
+    expect(item!.at >= sent, 'as new as the answer that just came').toBe(true)
     await store.patchThread(node, ID, { ack_answers: [item!.b!.ack!, ...(item!.b!.also ?? [])] }, 'human')
     const after = await drawn(node)
     expect(after.map((c) => [c.id, c.read])).toEqual([[item!.id, true]])

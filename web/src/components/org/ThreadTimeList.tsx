@@ -235,7 +235,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => (c.b ? greyedIn(m, c) : cardGreyed(m, c.t.id))).map((c) => c.id).join('\n') : ''));
   const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
   const sentHere = sent.current.order === order ? sent.current.from : NONE;
-  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))), from);
+  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))));
   const place = placed(was.current, top);
   const restWas = useRef<Placed | null>(null);
   const restPlace = restOpen ? placed(restWas.current, rest) : null;

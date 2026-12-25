@@ -138,7 +138,7 @@ import { groupHasNews, replyUnreadOn, serverShows, type FoldMemory, type FoldNam
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { useAckStay, useCardOpen } from './useAckStay';
-import { cardGreyed, newsShows } from './ack-stay';
+import { elseWaits, newsShows } from './ack-stay';
 import { backIds, heldIds } from './ack-stay-draw';
 import { AtPressRoot, CardStayLabel, FoldStayHead, GoneStayLabel } from './stay-label';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -863,8 +863,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
   // for him say they wait instead (waitingWords).
   const waiting = useWaitingApprovals(all, tasks);
+  // His presses the list still holds are done, whatever the card drawn as at them says: what is left is by the row the server has now.
+  const leftOf = (t: OrgThread): boolean => !greyed.stays.has(t.id) || elseWaits(greyed, t.id, undefined, given.threads?.find((x) => x.id === t.id && x.owner?.task_id === t.owner?.task_id) ?? t);
   // By thread, what is for him, and the rest under one line (time-for-him.ts): the needs him number's cards and those his words hold; one he pressed in this visit stays where it is.
-  const { top: timeTop, rest: timeRest, open: restOpen, setOpen: openRest } = useForHim(`${foldNode}/${origin.pick}/${time ?? ''}`, turn.n, time === 'thread' ? byTime! : NO_THREADS, threadId, (t) => waiting.has(t.id) || writing.some((x) => x.id === t.id) || (!cardGreyed(greyed, t.id) && (!!t.owner || (needs ?? forHimIds).has(t.id))), cardsTree.readAt);
+  const { top: timeTop, rest: timeRest, open: restOpen, setOpen: openRest } = useForHim(`${foldNode}/${origin.pick}/${time ?? ''}`, turn.n, time === 'thread' ? byTime! : NO_THREADS, threadId, (t) => waiting.has(t.id) || writing.some((x) => x.id === t.id) || ((!!t.owner || (needs ?? forHimIds).has(t.id)) && leftOf(t)));
   const timeFolds = time ? { ...folds, hidden: { open: restOpen, set: openRest } } : folds;
   const below = time ? { ...NO_LISTS, hidden: timeRest } : { snoozed, hidden, closed };
   const groups = time ? null : inGroups;

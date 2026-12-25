@@ -106,6 +106,23 @@ describe('the words of the decision he answered are said once, in its picture', 
     expect(keys(after([box('a'), words('opener', { ack: { id: 'opener', at: 'x' } })]))).toEqual(['a', 'decision past', 'opener'])
     expect(keys(after([box('a'), words('opener', { text: `${WORDS} It rained since.` })]))).toEqual(['a', 'decision past', 'opener'])
   })
+  it('his message it was asked under keeps its bare look: the question said there too would push the picture down', () => {
+    const TEXT = '**Which day?** Sunday is dry.', his = (text?: string) => ({ ...box('tm-1'), messages: [{ id: 'tm-1', text: 'When do we dig?' }], ...(text ? { text, decided: 'Which day?' } : {}) }) as unknown as Box
+    const asks = { messages: [{ id: 'tm-1', text: 'When do we dig?', replies: [{ name: 'A1', kind: 'ask', ask: 'Which day?', text: TEXT }] }] } as unknown as Partial<OrgThread>
+    const was: LastDrawn = { placed: [{ place: 'tm-1', b: his() }, { place: 'decision', b: box('decision', 'decision') }], parts: {} }
+    const now = (text: string) => {
+      const s = store()
+      placeDecided(s, CARD, row(asks), stay({ row: row(asks) }), [his(), box('decision', 'decision')], {}, was)
+      return placeDecided(s, CARD, row({ state: 'working', askId: undefined, needsAt: undefined, ask: undefined }), stay({ row: row(asks), said: undefined } as Partial<Stay>), [his(text)], {}, was)
+    }
+    expect(now(TEXT).map((x) => [x.place, x.b.text ?? null, x.b.decided ?? null])).toEqual([['tm-1', null, null], ['decision', null, null]])
+    // Read before, it is among the read ones behind.
+    const s = store(), behind: LastDrawn = { placed: [was.placed[1]!], earlier: [his()], parts: {} }
+    placeDecided(s, CARD, row(asks), stay({ row: row(asks) }), [box('decision', 'decision')], {}, behind)
+    const past = placeDecided(s, CARD, row({ state: 'working', askId: undefined, needsAt: undefined, ask: undefined }), stay({ row: row(asks), said: undefined } as Partial<Stay>), [], {}, behind)
+    expect(besidePictures(past, [his(TEXT)]).map((b) => b.text ?? null)).toEqual([null])
+    expect(now('It rained, so nobody dug.')[0]!.b.text, 'other words of the node show').toBe('It rained, so nobody dug.')
+  })
   it('with no decision he answered on the card every box stands', () => {
     expect(besidePictures([{ place: 'a', b: box('a') }], [words('opener')])).toHaveLength(1)
   })

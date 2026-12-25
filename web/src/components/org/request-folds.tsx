@@ -17,6 +17,7 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
+import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { drawAnew, foldBoxes } from './drawn-open';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
@@ -72,15 +73,28 @@ export function useLines(): { value: Lines; key: ReactNode } {
   const all = useRef(new Map<string, Line>());
   const [, told] = useReducer((n: number) => n + 1, 0);
   const [value] = useState(() => linesOf(all.current, told));
+  // The key he presses stays under his pointer: the lines open over it and under it alike (2026-12-25: at 390 px it went 592 px up).
+  const at = useRef<{ el: HTMLElement; at: Place } | null>(null);
+  useLayoutEffect(() => {
+    const key = at.current;
+    at.current = null;
+    if (key?.el.isConnected) keepAt(key.el, key.at);
+  });
   const some = [...all.current.values()];
   const shut = some.some((x) => !x.open);
   return { value, key: some.length > 0 && (
-    <button type="button" className="btn btn-sm btn-ghost org-request-all" data-testid="org-request-all" {...STAY_LIVE} onClick={() => { value.all.open = shut; some.forEach((x) => x.set(shut)); }}>{shut ? 'Expand all' : 'Collapse all'}</button>
+    <button type="button" className="btn btn-sm btn-ghost org-request-all" data-testid="org-request-all" {...STAY_LIVE} onClick={(e) => {
+      const el = e.currentTarget, box = scrollerOf(el);
+      at.current = { el, at: placeInList(el) };
+      if (box) holdInBox(box, { el });
+      value.all.open = shut;
+      some.forEach((x) => x.set(shut));
+    }}>{shut ? 'Expand all' : 'Collapse all'}</button>
   ) };
 }
 
 /** What a line of handled messages says: what he did with them where it is one thing for all (`did`, each one's word), else that he is through. Pure. */
-export const runName = (did: readonly string[]): string => `${new Set(did).size === 1 ? did[0] : 'Acknowledged'} \u00b7 ${did.length}`;
+export const runName = (did: readonly string[]): string => `${new Set(did).size === 1 ? did[0] : STATUS5_WORDS.acknowledged} \u00b7 ${did.length}`;
 
 /** The key of a Request's own line. */
 export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;

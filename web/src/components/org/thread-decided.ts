@@ -15,6 +15,7 @@
  * again, and a thread drawn as many items (the Time view) has it only in the one he pressed in.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
@@ -31,6 +32,8 @@ export interface Decided {
   place: string;
   /** The places of what was drawn above it, and of all that was drawn beside it. */
   above: ReadonlySet<string>; beside: ReadonlySet<string>;
+  /** His messages drawn beside it with no words of the node under them, by key. */
+  bare: ReadonlyMap<string, Box>;
   /** What the stay says he did, and the option he picked (none: his own words). */
   word?: string; pick?: string;
   /** What he typed for it, kept once the thread has it too. */
@@ -63,14 +66,32 @@ export const decidedStands = (store: AckStaysStore, card: string | undefined): b
  */
 function inPicture(d: Decided, b: Box): boolean {
   if (b.kind === 'decision' || d.beside.has(b.key) || b.messages.length || b.ack || b.unread || b.live || b.more?.length || !b.text?.trim()) return false;
-  const { question } = d.parts, words = [d.row.title, d.row.ask, typeof question === 'string' ? question : '', d.parts.description, d.box.text].filter((w): w is string => !!w?.trim());
-  return words.some((w) => standsIn(b.text!, w)) || standsIn(b.text, words.join('\n'));
+  return saysIt(d, b.text);
+}
+
+/** Words without the marks of their look: the question is bold in the words the node wrote, plain on the card. */
+const bare = (s: string): string => s.replace(/[*_`]+/g, '');
+
+/** `text` says what the picture `d` of the decision says: its question and what stands with it, or the words the thread keeps it in. */
+function saysIt(d: Decided, text: string): boolean {
+  const { question } = d.parts, said = bare(text);
+  const kept = [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).flatMap((r) => (r.kind === 'ask' && !r.acted ? [r.text] : [])));
+  const words = [d.row.title, d.row.ask, typeof question === 'string' ? question : '', d.parts.description, d.box.text].filter((w): w is string => !!w?.trim()).map(bare);
+  return [...words, ...kept.map(bare)].some((w) => standsIn(said, w)) || standsIn(said, words.join('\n'));
+}
+
+/** His message the decision was asked under, while its picture stands: as he saw it at his press, for the question under it is the picture's (2026-12-25: said a second time there, it pushed the picture 38 px down). */
+function bareBeside(d: Decided, b: Box): Box {
+  const was = b.messages.length && b.text?.trim() && !b.ack && !b.more?.length && !b.live ? d.bare.get(b.key) : undefined;
+  if (!was || !saysIt(d, b.text!)) return b;
+  const { decided: _d, chose: _c, ...rest } = b;
+  return { ...rest, text: was.text, kind: was.kind, ...(was.waits !== undefined ? { waits: was.waits } : {}) };
 }
 
 /** `earlier`, the read boxes behind those `placed`, without what the pictures there say. */
 export const besidePictures = (placed: readonly Placed[], earlier: Box[]): Box[] => {
   const pictures = placed.flatMap((x) => x.decided ?? []);
-  return pictures.length ? earlier.filter((b) => !pictures.some((d) => inPicture(d, b))) : earlier;
+  return pictures.length ? earlier.filter((b) => !pictures.some((d) => inPicture(d, b))).map((b) => pictures.reduce((x, d) => bareBeside(d, x), b)) : earlier;
 };
 
 /** `drawn` with the decisions he answered on the drawn card `card` of thread `t` in their places. `before`: what the card drew before this. */
@@ -86,7 +107,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
     const i = was.placed.findIndex((x) => x.b.kind === 'decision' && !x.decided);
     if (i >= 0) {
       kept = kept.filter((d) => questionOf(d.row) !== questionOf(stay.row));
-      kept.push({ row: stay.row, box: was.placed[i]!.b, parts: was.parts, place: place(kept.length), above: new Set(was.placed.slice(0, i).map((x) => x.place)), beside: new Set([...was.placed.map((x) => x.place), ...(was.earlier ?? []).map((b) => b.key)]) });
+      kept.push({ row: stay.row, box: was.placed[i]!.b, parts: was.parts, place: place(kept.length), above: new Set(was.placed.slice(0, i).map((x) => x.place)), beside: new Set([...was.placed.map((x) => x.place), ...(was.earlier ?? []).map((b) => b.key)]), bare: new Map([...was.placed.map((x) => x.b), ...(was.earlier ?? [])].flatMap((b) => (b.kind !== 'decision' && b.messages.length && !b.text?.trim() ? [[b.key, b] as const] : []))) });
       if (!cards) KEPT.set(store, (cards = new Map()));
       cards.set(card, kept);
     }
@@ -104,7 +125,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   const open = drawn.find((b) => b.kind === 'decision' && !now);
   let out: Placed[] = drawn.flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
   for (const d of shown) {
-    out = out.filter((x) => !!x.decided || !inPicture(d, x.b));
+    out = out.filter((x) => !!x.decided || !inPicture(d, x.b)).map((x) => { const b = x.decided ? x.b : bareBeside(d, x.b); return b === x.b ? x : { ...x, b }; });
     const live = d === now;
     // Its key names the words he left in its Reply: the question asked now has that name once there is one.
     const b = live || (!open && d === shown.at(-1)) ? d.box : { ...d.box, key: `${d.place}:decided` };
