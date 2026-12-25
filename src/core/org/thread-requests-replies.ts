@@ -459,8 +459,11 @@ function replacedWords(before: OrgThread | undefined, now: string): string[] {
   return [...notesIn(was).reverse(), note, head].filter((w) => w && !standsIn(w, now));
 }
 
+/** A reply's own words, without the note one stored before 2026-12-23 may hold. */
+export const ownText = (text: string): string => splitEarlier(text).head || text.trim();
+
 /** `text` says the words of a note: they stand in it, or the note is its beginning, cut to the room the card had. */
-function saysNote(text: string, note: string): boolean {
+export function saysNote(text: string, note: string): boolean {
   const cut = norm(note);
   return standsIn(note, text.replace(EARLIER_HEADS, '\n\n')) || (cut.endsWith(CUT_MARK) && cut.length > CUT_MIN && norm(text).startsWith(cut.slice(0, -CUT_MARK.length).trimEnd()));
 }
@@ -539,7 +542,7 @@ function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
   return { ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((x) => x.label), choices: choicesIn({ options: t.options }) } : {}), ...(t.askId ? { askId: t.askId } : {}) };
 }
 
-const paragraphsOf = (t: string): string[] => t.split(/\n[^\S\n]*\n/).filter((p) => p.trim());
+export const paragraphsOf = (t: string): string[] => t.split(/\n[^\S\n]*\n/).filter((p) => p.trim());
 
 /** The longer of two texts whole, then each paragraph of the other that does not stand in it: no word of either is lost, none is said twice. */
 export function bothTexts(a: string, b: string): string {

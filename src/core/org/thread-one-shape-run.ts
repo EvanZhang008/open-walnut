@@ -20,6 +20,7 @@
  *   keeps it there; the write adds those questions and choices and changes nothing that stands.
  * - `answered_by` is named alone too: its dry run is given a list of his messages, by id, that read as answered by nobody and are
  *   not (thread-answered-list.ts), and keeps it there; the write puts down which reply answers each, or that it asked for nothing.
+ * - `earlier_notes` is named alone too: the copy of an older reply at the end of a newer one is cut, only where that text stands as a message of its own.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -109,6 +110,8 @@ export interface ShapeReport {
   answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
   /** The waiting questions `asked_time` put the time right of. */
   timed?: MessageRef[];
+  /** Replies `earlier_notes` cuts the copy of an older one from, how many of them he has not read, on how many threads; and those whose note stands nowhere else and stays. */
+  notes?: { cut: Listed<MessageRef>; unread: number; threads: number; left: Listed<MessageRef> };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -346,6 +349,13 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   if (byName === 'questions') out.questions = questionsPut(threads);
   if (byName === 'answered_by') out.answered_by = answeredOf(threads, noThread);
+  if (asked.includes('earlier_notes')) {
+    const its = threads.flatMap(({ at: on, is }) => (is.notes ? [{ on, ...is.notes }] : [])), cut = its.flatMap(({ on, cut: xs }) => xs.map((x) => ({ ...on, ...x })));
+    out.notes = {
+      cut: listed(cut.map(({ unread: _u, ...x }) => x)), unread: cut.filter((x) => x.unread).length, threads: its.filter((x) => x.cut.length).length,
+      left: listed(its.flatMap(({ on, left }) => left.map((reply) => ({ ...on, reply })))),
+    };
+  }
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });

@@ -23,6 +23,9 @@
  *     { step: "questions", dry_run: true, history?: path }   what is gone of the decisions he settled: the question his pick
  *                                                was on, the detail of its choices; looked for and counted (minutes), then
  *                                                with dry_run_at added. `history` as above
+ *     { step: "earlier_notes", dry_run: true }   replies that hold a copy of an older one at their end ("Earlier on this
+ *                                                card"), by id; then with dry_run_at the copy is cut, only where that very
+ *                                                text stands on the thread as a message of its own
  *     { step: "asked_time", dry_run: true }   the questions that wait on him and carry the time of an older one's asking,
  *                                                by id; then with dry_run_at given the time they were put
  *                                                `reply: "opener"` is the thread's own first post; { ..., closed: true } one on a closed
