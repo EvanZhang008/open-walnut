@@ -44,8 +44,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { addTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/index.js'
 import { compactParts } from '../../src/core/org/thread-compact.js'
@@ -53,8 +53,9 @@ import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import { compactNode, compactOn } from '../../src/core/org/thread-compact-run.js'
 import { compactSoonWaiting, resetCompactAutoForTests } from '../../src/core/org/thread-compact-auto.js'
 import { completeTask } from '../../src/core/task-manager.js'
-import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
-import { UNSEEN_ANSWER_MS, UNSEEN_HEAD } from '../../src/core/org/thread-unseen-ask.js'
+import { nodeWillBeAsked, noteReasonsOn, runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
+import { UNSEEN_ANSWER_MS, UNSEEN_HEAD, unseenBatchOf } from '../../src/core/org/thread-unseen-ask.js'
+import { nodeThreadsView } from '../../src/core/org/node-view.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 
 let server: Server
@@ -174,9 +175,30 @@ const answer = async (n: Node, body: Record<string, unknown>) => {
   return out.result as Record<string, any>
 }
 
+/**
+ * What a pass that told this node nothing had before it, for the failure's own words (red once on 2026-12-25 with no
+ * trace of why: a pass skips a node silently). `again`: what a second pass does, so a passing state shows as one.
+ */
+async function passSaw(n: Node): Promise<string> {
+  const t = await stored(n)
+  const task = (await listTasks()).find((x) => x.id === n.taskId)
+  const s = await getSessionByClaudeId(n.sid)
+  const all = (await readThreads(n.taskId)).threads
+  const view = (await nodeThreadsView(n.taskId, { reader: 'recheck' })).threads.find((x) => x.id === n.thread)
+  const batch = (x: unknown) => { const b = x && unseenBatchOf(x as never, n.taskId, sharedAnswers(all), Date.now()); return b ? b.count : null }
+  const saw = {
+    reasons: await noteReasonsOn(), willBeAsked: await nodeWillBeAsked(n.taskId),
+    phase: task?.phase, threadsOn: task?.threads_on, session: { status: s?.process_status, reason: s?.status_reason, by: s?.status_changed_by, changed: s?.last_status_change },
+    stored: { state: t?.state, closed: !!t?.closed, told: t?.unseenTold, compact: !!t?.compact, batch: batch(t) },
+    view: { state: view?.state, batch: batch(view) }, at: new Date().toISOString(),
+  }
+  return `the pass told nothing: ${JSON.stringify({ ...saw, again: await runThreadRecheck() })}`
+}
+
 /** One pass now; the session is told once, the thread marked, and Walnut's own Compact leaves the batch to it. */
 async function toldOnce(n: Node): Promise<string> {
-  expect(await runThreadRecheck()).toContain(n.taskId)
+  const woken = await runThreadRecheck()
+  expect(woken, woken.includes(n.taskId) ? '' : await passSaw(n)).toContain(n.taskId)
   const sent = notesTo(n.sid)
   expect(sent).toHaveLength(1)
   const note = sent[0]!.message.split('<system-reminder>')[0]!
