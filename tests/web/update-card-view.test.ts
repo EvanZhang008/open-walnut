@@ -96,6 +96,12 @@ describe('updateCardView', () => {
     expect(v).toMatchObject({ tone: 'neutral', status: 'Source checkout', note: 'Updates with git pull in /Users/alice/open-walnut', canCheck: false });
   });
 
+  it('a source checkout that deploys go live on names no git step', () => {
+    const v = updateCardView(status({ enabled: false, reason: 'source', deploysItself: true, latest: null, install: { kind: 'source', sourceDir: '/Users/alice/open-walnut', packageRoot: '/Users/alice/open-walnut', manager: null, updateCommand: null } }));
+    expect(v).toMatchObject({ tone: 'neutral', status: 'Updates by itself', canCheck: false });
+    expect(v.note).not.toContain('git');
+  });
+
   it('a replica and an opt-out say so without a check', () => {
     expect(updateCardView(status({ enabled: false, reason: 'replica', latest: null }))).toMatchObject({ status: 'Cloud replica', canCheck: false });
     expect(updateCardView(status({ enabled: false, reason: 'opted-out', latest: null }))).toMatchObject({ status: 'Check turned off', note: 'WALNUT_NO_UPDATE_CHECK is set', canCheck: false });

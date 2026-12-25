@@ -11,6 +11,7 @@
 
 import { getConfig } from '../config-manager.js'
 import { installedInBackground } from './background-install.js'
+import { deployedByQueue } from './deployed-by-queue.js'
 import { notWritableFix } from './install-kind.js'
 import { getLiveUpdater, offLiveStatus } from './live-update.js'
 import { autoUpdateEnabled, installWritable } from './startup-update.js'
@@ -36,13 +37,15 @@ export async function updateStatusForClient(o: { freshTurns?: boolean } = {}) {
   const writable = !selfUpdates || installWritable(status.install)
   // Every kind that updates itself: an unwritable compiled file's `walnut update` only exits 1.
   const install = !writable ? { ...status.install, updateCommand: notWritableFix(status.install) } : status.install
+  // A server run from the checkout itself (a dev server) is not the copy the queue deploys.
+  const deploysItself = status.install.kind === 'source' && status.install.packageRoot !== status.install.sourceDir && await deployedByQueue()
   const updater = getLiveUpdater()
   const live = updater
     ? await updater.snapshot(o.freshTurns ? TURNS_DEADLINE_MS : undefined)
     : offLiveStatus(autoUpdateEnabled(configAuto, process.env))
   return {
     ...status, install, autoUpdate: selfUpdates && writable && autoUpdateEnabled(configAuto, process.env),
-    ...(brewHint ? { brewHint } : {}), ...(installed ? { installed } : {}),
+    ...(deploysItself ? { deploysItself } : {}), ...(brewHint ? { brewHint } : {}), ...(installed ? { installed } : {}),
     live,
   }
 }

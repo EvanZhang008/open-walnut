@@ -33,6 +33,7 @@ interface WireUpdate {
   tags: { latest: string | null; nightly: string | null }
   available: boolean
   autoUpdate: boolean
+  deploysItself?: boolean
   checkedAt: string | null
   error: string | null
   checking: boolean
@@ -105,6 +106,16 @@ test('UC-1: the fixture server is a source checkout: the card says so, no Check 
   await expect(c.getByTestId('nfc-update-command')).toHaveCount(0)
   await expect(systemDot(page)).toHaveCount(0)
   await c.screenshot({ path: `${SHOTS}/uc1-source-checkout.png` })
+})
+
+test('UC-1b: a source checkout whose deploys go live by themselves asks for nothing', async ({ page }) => {
+  await routeUpdate(page, base({ enabled: false, reason: 'source', deploysItself: true, latest: null, checkedAt: null, install: { kind: 'source', sourceDir: '/Users/alice/open-walnut', packageRoot: '/tmp/stage/runtime', manager: null, updateCommand: null } }))
+  await loadApp(page)
+  const c = await openSystem(page)
+  await expect(c.getByTestId('nfc-update-status')).toHaveText('Updates by itself')
+  await expect(c.getByTestId('nfc-update-note')).toHaveText('New code goes live on its own; nothing to do here')
+  await expect(c.getByTestId('nfc-update-check')).toHaveCount(0)
+  await c.screenshot({ path: `${SHOTS}/uc1b-deploys-itself.png` })
 })
 
 test('UC-2: a newer release on an npm install: the System rail wears the accent dot, the card names the version and the command, Copy copies it', async ({ page, browserName }) => {

@@ -148,8 +148,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
 
   /** updateMenuAction: one item for each next step; a check from the menu answers, as a Mac app's does. */
   async function fromMenu(): Promise<void> {
-    if (!state) return
-    if (!state.enabled) return say('Updates are off for this copy of Walnut', state.disabledReason ?? '')
+    if (!state?.enabled) return
     if (installable) { if (await confirm(asking())) await run('install'); return }
     if (state.status === 'available') { await run('download'); return }
     const { checked, state: now } = await run('check')
@@ -172,6 +171,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
       if (CLICKS) void wc.executeJavaScript(CLICKER).catch(() => {})
     },
     menu() {
+      if (state && !state.enabled) return [] // Settings > General says why.
       const [label, enabled] = ((): [string, boolean] => {
         if (state && installable) return [`Restart to Update to ${state.downloadedVersion ?? ''}\u2026`, true]
         switch (state?.status) {

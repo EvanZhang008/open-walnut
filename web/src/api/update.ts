@@ -49,6 +49,8 @@ export interface UpdateStatus {
   autoUpdate?: boolean;
   /** A version installed after this server started (its startup update outlived the wait): a restart runs it. Route-only. */
   installed?: string;
+  /** A source checkout whose deploys go live by themselves (the deploy queue). Route-only. */
+  deploysItself?: boolean;
   /** A 0.6.x Homebrew keg that updates itself: `brew upgrade` moves it to the compiled file. Route-only. */
   brewHint?: { note: string; command: string };
   checkedAt: string | null;

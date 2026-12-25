@@ -31,6 +31,9 @@ function baseView(s: UpdateStatus): UpdateCardView {
   if (!s.enabled) {
     switch (s.reason) {
       case 'source':
+        if (s.deploysItself) {
+          return { tone: 'neutral', statusLabel: 'Status', status: 'Updates by itself', statusClass: '', note: 'New code goes live on its own; nothing to do here', canCheck: false };
+        }
         return {
           tone: 'neutral', statusLabel: 'Status', status: 'Source checkout', statusClass: '',
           note: s.install.sourceDir ? `Updates with git pull in ${s.install.sourceDir}` : 'Updates with git pull', canCheck: false,

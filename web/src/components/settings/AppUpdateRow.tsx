@@ -1,7 +1,7 @@
 /**
  * Settings → General: the Mac app's version and its one update button: Check
  * for Updates, Download, Restart to Update, or what it is doing. Only inside a
- * Walnut.app that updates itself.
+ * Walnut.app that updates itself. With updates off it says why, with no button.
  */
 import { useAppUpdateState } from '@/hooks/useAppUpdate';
 import {
@@ -35,7 +35,7 @@ export function AppUpdateRow() {
       label={`Walnut app ${state.currentVersion}`}
       help={help}
       data-testid="settings-app-update-row"
-      control={
+      control={state.enabled &&
         <StableButton label={label} labels={LABELS} onClick={() => { void run(); }} disabled={disabled}
           secondary testId="settings-app-update-btn" ariaLabel={label} />
       }

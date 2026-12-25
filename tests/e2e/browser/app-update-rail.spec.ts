@@ -418,5 +418,6 @@ test('UC-7: an app that cannot update itself explains why in Settings and offers
   await expectNoSidebarUpdates(page)
   await page.getByTestId('sidebar-core-app-settings').click()
   await expect(page.getByTestId('settings-app-update-row')).toContainText('Move Walnut to the Applications folder to get updates.')
-  await expect(page.getByTestId('settings-app-update-btn')).toBeDisabled()
+  await expect(page.getByTestId('settings-app-update-btn')).toHaveCount(0)
+  await page.getByTestId('settings-app-update-row').screenshot({ path: `${SHOTS}/uc7-settings-updates-off.png` })
 })
