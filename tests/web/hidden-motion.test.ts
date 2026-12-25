@@ -273,6 +273,8 @@ describe('endless motion out of view is held', () => {
   const watching = () => { stop = watchMotionInView(); return view(); };
   /** The observer of sizes, and the one that tells at the end of a frame's callbacks. */
   const sizesOf = () => FakeSizes.made.at(-2)!;
+  /** Runs the frames that are asked for until none is, and says how many looked at their end. */
+  const looks = () => { let n = 0; while (frames.length > 0 && n < 100) { frame(); if (frameEnd().includes(fakeDocument.body!)) n++; } return n; };
   const frameEnd = () => { const o = FakeSizes.made.at(-1)!; const told = [...o.watching]; o.say(...told.map((el) => [el, 0] as [FakeElement, number])); return told; };
 
   beforeEach(() => {
@@ -541,11 +543,9 @@ describe('endless motion out of view is held', () => {
     expect(frameEnd(), 'told once').toEqual([]);
   });
 
-  it('for a second after his press each frame looks at its end whether a scroller jumped in it, only while something is held', () => {
+  it('after his press the next few frames look at their end whether a scroller jumped in them, and then no more, only while something is held', () => {
     const { chat, dot } = page();
     const body = fakeDocument.body = new FakeElement();
-    let now = 5_000;
-    vi.stubGlobal('performance', { now: () => now });
     const io = watching();
     const pulse = dot.start();
     frame();
@@ -573,16 +573,36 @@ describe('endless motion out of view is held', () => {
     expect(frames, 'nothing held any more').toEqual([]);
     io.say(false, dot);
     send('keydown', dot);
-    now += 1_000;
+    expect(looks()).toBe(6);
+    expect(looks(), 'at rest').toBe(0);
+    // A jump made in the last of them can be corrected by another.
+    send('keydown', dot);
+    dot.at = [9_000, 9_010];
+    for (let i = 0; i < 6; i++) { frame(); if (i === 5) chat.scrollTop = 9_000; frameEnd(); }
+    expect(looks()).toBe(6);
+  });
+
+  it('content that moved by more than the margin has room for has the next few frames looked at, and text that streams in has not', () => {
+    const { chat, dot } = page();
+    const above = chat.add(new FakeElement());
+    fakeDocument.body = new FakeElement();
+    const io = watching();
+    dot.start();
     frame();
-    expect([frameEnd(), frames]).toEqual([[body], []]);
+    io.say(false, dot);
+    dot.at = [9_000, 9_010];
+    const sizes = sizesOf();
+    sizes.say([above, 100]);
+    for (const height of [140, 180, 220]) sizes.say([above, height]);
+    expect(looks(), 'streams in').toBe(0);
+    sizes.say([above, 2_600]);
+    frameEnd();
+    expect(looks()).toBe(6);
   });
 
   it('a key that types into a field or an editor has no frame looked at, and every other key and press has', () => {
     const { chat, dot } = page();
     fakeDocument.body = new FakeElement();
-    let now = 5_000;
-    vi.stubGlobal('performance', { now: () => now });
     const io = watching();
     dot.start();
     frame();
@@ -596,7 +616,7 @@ describe('endless motion out of view is held', () => {
     for (const [type, el] of [['keydown', field({ tagName: 'DIV', isContentEditable: false })], ['keydown', field({ tagName: 'BUTTON' })], ['pointerdown', fields[0]!], ['click', fields[0]!]] as const) {
       send(type, el);
       expect(frames, `${type} on ${(el as unknown as Element).tagName}`).toHaveLength(1);
-      while (frames.length > 0) { now += 1_000; frame(); frameEnd(); }
+      looks();
     }
   });
 

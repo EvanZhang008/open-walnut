@@ -48,8 +48,9 @@
  * a scroller that holds one, or of its rows (onSizes: the window, a block that closes above). A scroll
  * that script makes inside a frame's own callbacks has its event only in the next frame, so where the
  * scrollers stand is read at the end of the frame too (scrolledInFrame), when one is to be expected:
- * after content moved, as a keeper of his place scrolls then, and for a moment after his input. Left: a
- * jump script makes in a frame's callback out of the blue, after which a dot stands still for that frame.
+ * after content moved, as a keeper of his place scrolls then, and in the few frames after that or after
+ * a press or key of his that types nothing (lookAhead). Left: a jump script makes in a frame's callback
+ * out of the blue, after which a dot stands still for that frame.
  *
  * Let go, an endless animation is where it would be had it never stood still: what shows together moves
  * together, whoever was out of view a while. Its start time, which a pause takes from it, is put back
@@ -366,6 +367,8 @@ function onSizes(entries: ResizeObserverEntry[]): void {
     if (movesHeld(box, parts.get(box) ?? [box])) letGoNear(box);
     // What it pushed out of view runs on till asked about.
     askRunningSoon();
+    // Something came in, and a jump to it can follow.
+    lookAhead();
   }
 }
 
@@ -393,14 +396,23 @@ function jumped(box: Element): boolean {
 /** The end of a frame's callbacks: a scroller that jumped in them has its event in the next frame, so it is looked at here. */
 function scrolledInFrame(entries: ResizeObserverEntry[]): void {
   for (const { target } of entries) frameEnd?.unobserve(target);
-  for (const box of [...outIn.keys()].filter(jumped)) letGoNear(box);
+  const went = [...outIn.keys()].filter(jumped);
+  for (const box of went) letGoNear(box);
+  // One jump can be corrected by another.
+  if (went.length > 0) lookAhead();
 }
 
-/** How long after his press or key a jump it asked for may come, ms: the page draws what he asked for first. */
-const INPUT_MS = 1000;
+/**
+ * How many frames are looked at at their end once a jump is to be expected. What script scrolls to has
+ * to be drawn first, so the jump comes in the second frame's callbacks (SessionChatHistory's jump to a
+ * message), and a render on the way puts it off by a frame or so: twice that much room, and no more, as
+ * each look lays the page out once again. A jump that waits for longer waits for something to come in,
+ * which moves content and is a new sign (onSizes).
+ */
+const LOOK_FRAMES = 6;
 const INPUTS = ['pointerdown', 'click', 'keydown'] as const;
-let inputUntil = 0;
-let inputFrame = 0;
+let looksLeft = 0;
+let lookFrame = 0;
 
 /** Whether what he types goes into `target`: a field or an editor. */
 function takesTyping(target: EventTarget | null): boolean {
@@ -415,16 +427,21 @@ function takesTyping(target: EventTarget | null): boolean {
  */
 function onInput(e: Event): void {
   if (e.type === 'keydown' && takesTyping(e.target)) return;
-  inputUntil = performance.now() + INPUT_MS;
-  if (outOfView.size > 0) inputFrame ||= requestAnimationFrame(afterInput);
+  lookAhead();
+}
+
+/** The next few frames are looked at at their end, from now. */
+function lookAhead(): void {
+  looksLeft = LOOK_FRAMES;
+  if (outOfView.size > 0) lookFrame ||= requestAnimationFrame(lookAtEnd);
 }
 
 /** Observed in a frame's callback, the page's body is told of after all of them, whatever its size did: no style and no box changes for it. */
-function afterInput(): void {
-  inputFrame = 0;
+function lookAtEnd(): void {
+  lookFrame = 0;
   if (outOfView.size === 0) return;
   frameEnd?.observe(document.body);
-  if (performance.now() < inputUntil) inputFrame = requestAnimationFrame(afterInput);
+  if (--looksLeft > 0) lookFrame = requestAnimationFrame(lookAtEnd);
 }
 
 function onRows(records: MutationRecord[]): void {
@@ -534,8 +551,8 @@ export function watchMotionInView(): () => void {
     document.removeEventListener('scroll', onScroll, { capture: true });
     window.removeEventListener('resize', askRunningSoon);
     for (const input of INPUTS) document.removeEventListener(input, onInput, { capture: true });
-    if (inputFrame) cancelAnimationFrame(inputFrame);
-    inputFrame = inputUntil = 0;
+    if (lookFrame) cancelAnimationFrame(lookFrame);
+    lookFrame = looksLeft = 0;
     if (askTimer !== null) clearTimeout(askTimer);
     askTimer = null;
     if (startedFrame) cancelAnimationFrame(startedFrame);
