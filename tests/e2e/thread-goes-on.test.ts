@@ -3,6 +3,7 @@
  * was still his to acknowledge), on a real server with the switches of daily use (tests/helpers/live-threads-flags.ts):
  *   - his next chat message goes on from the card's answer and the session's line says seen="yes": that answer is
  *     replied to, the new one waits for him, the card stays open though the line says done;
+ *   - the same line may ask him a decision: the answer before is replied to, the decision waits;
  *   - the line says it with no message of his on that card this turn: nothing is read, and the session is told once.
  *
  * What's real: server, routes, stores, the send path, the turn end and its card lines. Mocked: constants, the daemon
@@ -58,6 +59,17 @@ describe('his chat message goes on from a card\'s answer', () => {
     await vi.waitFor(async () => { await settled(); expect(await acts(id)).toEqual([[MULCH, 'reply'], [YEARLY, null]]) }, { timeout: 20_000, interval: 500 })
     expect((await card(id)).closed).toBeUndefined()
     expect((await card(id)).messages[0]!.readAt).toBe((await card(id)).messages[1]!.at)
+  }, 120_000)
+
+  it('the line that says it asks him a decision: that answer is replied to, and the decision alone waits for him', async () => {
+    const id = await asked('How deep is the bean trench?', 'One spade deep.')
+    await say('One spade, good. What goes in it?')
+    const rows = await cliTakes()
+    cliStarts(rows)
+    const ask = 'Two fillings suit the bean trench: compost, or leaf mould from the heap.'
+    await questionAfter(await turnEnds(rows, `${ask}\n\n<walnut-card thread="${id}" state="needs" needs="you" seen="yes" ask="What goes in the bean trench?" options="Compost; Leaf mould" kind="user_own" why="It is his heap and his taste" latest="Filling to choose"/>`))
+    await vi.waitFor(async () => { await settled(); expect(await acts(id)).toEqual([['One spade deep.', 'reply'], [ask, null]]) }, { timeout: 20_000, interval: 500 })
+    expect((await card(id)).state).toBe('needs')
   }, 120_000)
 
   it('no message of his on the card this turn: the answer stays unread, and the session is told so', async () => {

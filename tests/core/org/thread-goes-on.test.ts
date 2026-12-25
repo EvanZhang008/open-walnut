@@ -108,13 +108,26 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(acts(before).map(([, how]) => how)).toEqual([null, null, null])
   })
 
-  it('a card that waits on his decision is left as it is', async () => {
+  const decide = (id: string) => store.patchThread(NODE, id, { state: 'needs', reply: 'Oak or larch for the cage?', options: [{ label: 'Oak' }, { label: 'Larch' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`)
+
+  it('a card that waited on his decision when he wrote is left as it is', async () => {
     const { id, his } = await goesOn()
-    await store.patchThread(NODE, id, { state: 'needs', reply: 'Oak or larch for the cage?', options: [{ label: 'Oak' }, { label: 'Larch' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`)
+    then(10)
+    await decide(id)
+    then(0)
     const t = await read(id)
     expect(t.state).toBe('needs')
     expect(await readByHisWords(NODE, [{ thread: id, his: his.id }], NOW)).toEqual([{ thread: id, why: 'decides' }])
     expect(await read(id)).toEqual(t)
+  })
+
+  it('a decision asked after his words is another matter: the answer he went on from is replied to, the decision waits', async () => {
+    const { id, his } = await goesOn()
+    await decide(id)
+    expect(await readByHisWords(NODE, [{ thread: id, his: his.id }], NOW)).toEqual([])
+    const t = await read(id)
+    expect(t.state).toBe('needs')
+    expect(acts(t)).toEqual([[BIN, null], [CAGE, 'reply'], ['Oak or larch for the cage?', null]])
   })
 })
 

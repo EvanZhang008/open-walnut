@@ -10,7 +10,8 @@
  *   - it came long enough after the answer for him to have read it (readAfter), so three questions typed
  *     before any answer came leave three answers to read;
  *   - the answer is the last one before it. An earlier one he never opened stays his to read;
- *   - it asks no decision of him, and holds no words only he may read (heldNamedOf).
+ *   - no decision waited on him there when he wrote, and it holds no words only he may read (heldNamedOf).
+ *     One this turn asks is about what comes next, so a line that asks may say it too.
  *
  * It is read on both records, the read marks and the reply's own act (`reply`), at the time of his message.
  * It closes nothing: what he just wrote has no answer yet. Anything else leaves the thread as it was, and
@@ -45,7 +46,7 @@ export const chatWordOf = (turn: readonly ThreadMessage[]): ThreadMessage | unde
 /** The threads whose line says his words this turn go on from their last answer, each with his chat message there (`saw`: the messages the reply saw). One he typed on the card reads it already (wroteSinceAnswer). Pure. */
 export function goesOnAsks(file: ThreadsFile, cards: readonly CardTag[], x: { turn?: ReplyTurn; newer?: ReadonlySet<string> }, saw: (t: OrgThread, m: ThreadMessage) => boolean): GoesOnAsk[] {
   return cards.flatMap((c) => {
-    const t = c.seen && c.state && c.state !== 'needs' && !c.merge && !closesNow(c) ? file.threads.find((y) => y.id === c.thread) : undefined;
+    const t = c.seen && c.state && !c.merge && !closesNow(c) ? file.threads.find((y) => y.id === c.thread) : undefined;
     if (!t || t.closed || x.newer?.has(t.id) || wroteSinceAnswer(file, t)) return [];
     const turn = turnMessages(t, x.turn, (m) => saw(t, m));
     const his = chatWordOf(turn);
@@ -68,12 +69,19 @@ function byHisReply(t: OrgThread, next: OrgThread): OrgThread {
   return e.changed ? e.t : next;
 }
 
+/** A decision waited on him on `t` at `at`: his choice settles that, never words the agent says go on from it. Pure. */
+function decidedThen(t: OrgThread, at: string): boolean {
+  if (t.reportAsk && t.reportAsk.at <= at) return true;
+  if (t.state === 'needs') return !t.needsAt || t.needsAt <= at;
+  return !t.reportAsk && statusItemsOf(t).some((x) => x.item.author === 'node' && x.item.decision);
+}
+
 /** `t` with its last answer before his message `his` read by it; the same `t` when that answer is read already. Pure. */
 export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWriter, shared: ReadonlySet<string>, now: number, requests: boolean): OrgThread | { why: GoesOnRefusal } {
   const h = his === undefined ? undefined : t.messages.find((m) => m.id === his);
   const unread = sweepUnseen(t, now, shared);
   if (!h || !chatWordOf([h])) return unread.length ? { why: 'not_his' } : t;
-  if (t.state === 'needs' || statusItemsOf(t).some((x) => x.item.author === 'node' && x.item.decision)) return { why: 'decides' };
+  if (decidedThen(t, h.at)) return { why: 'decides' };
   const u = unread.filter((x) => x.at <= h.at).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
   if (!u) return t;
   const word = wordsOf(t, u), all = repliesOf(t);
