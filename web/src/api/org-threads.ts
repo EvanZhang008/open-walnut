@@ -307,6 +307,8 @@ export interface OrgThreadPatch {
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;
+  /** With `snooze`, his Undo of a Snooze: the time that Snooze put it aside to. The server cannot tell an Undo from his Unsnooze, which makes the newest reply unread again, and the same Undo sent twice must change nothing. */
+  snooze_undo?: string;
   /** Messages of the node put aside by id (rp-...) for REPLY_SNOOZE, or taken back (`for: null`): threads_conversation_status. `words`: as his card drew it; other words since, and the server refuses (thread_changed). */
   snooze_replies?: Array<{ id: string; for: typeof REPLY_SNOOZE | null; words?: string }>;
   /** Put it on his Watching list, or take it off. */

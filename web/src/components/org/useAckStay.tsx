@@ -199,6 +199,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   });
   // His Snooze writes still out, by card (its Undo waits for one).
   const snoozing = useRef(new Map<string, Promise<boolean>>());
+  // The time his last Snooze put each card aside to: as he sent it, then as the server answered. Its Undo names it (`snooze_undo`).
+  const snoozedTo = useRef(new Map<string, string>());
   // What each box press named, by card: read only for the boxes still greyed there.
   const boxSeen = useRef(new Map<string, readonly AckSeen[]>());
   // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
@@ -278,11 +280,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // His Snooze on a list that holds every press: the card greys "Snoozed" in place (staySnoozed), never taken away.
     const snooze = every && how === 'snooze' && !!row;
     const wasStay = snooze ? latest.current.stays.get(threadId) : undefined;
+    const wasTo = snooze ? snoozedTo.current.get(threadId) : undefined;
     if (snooze) {
       focusOnward(threadId, CARD_ROWS, onward);
       // A new time on a card snoozed already: its Undo puts that time back (staySnoozed `was`).
       const was = now && snoozedNow(now, Date.now()) ? now.snoozed!.until : '';
       setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now(), was) }));
+      snoozedTo.current.set(threadId, patch.snooze!);
     }
     if (whole || boxes) {
       // A box's press, the last box's too, keeps the focus in the card (QA round 2, 2026-12-20); the card's own press moves it on.
@@ -304,7 +308,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); };
     const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); owed = !!t && leftOnPress(t, []).his; onFiled(t); opts?.saved?.(t); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
-    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : opts;
+    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : snooze ? { ...opts, saved: (t) => { if (t?.snoozed) snoozedTo.current.set(threadId, t.snoozed.until); opts?.saved?.(t); } } : opts;
     const end = beginOut(out.current, threadId);
     const write = given.update(threadId, patch, whole || boxes || snooze ? undefined : card, told);
     // His Undo of this Snooze waits for it to be written (2026-12-10 review L4: an Unsnooze sent beside it raced it).
@@ -312,7 +316,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     try {
       const ok = await write;
       if (snooze && snoozing.current.get(threadId) === write) snoozing.current.delete(threadId);
-      if (snooze && !ok) setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
+      if (snooze && !ok) {
+        // The Snooze before this one, if any, is the one its Undo takes back again.
+        if (wasTo) snoozedTo.current.set(threadId, wasTo); else snoozedTo.current.delete(threadId);
+        setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
+      }
       if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
       else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
       else if (oneBox && moved && !none) {
@@ -493,8 +501,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
         if (out && !(await out)) { if (steps.atOnce) answered(true); return; }
         // A time that came meanwhile is no snooze to put back.
         const snooze = back && Date.parse(back) > Date.now() ? back : '';
+        // Which Snooze it takes back: his Unsnooze never says it (api/org-threads.ts snooze_undo).
+        const to = snoozedTo.current.get(threadId);
         // Drawn as the server answers (`undo`): the row his Snooze left may lack what the card is drawn by (a task's thread's owner).
-        answered(await given.update(threadId, { snooze }, undefined, { undo: true, ...rowOwner(threadId) }));
+        answered(await given.update(threadId, { snooze, ...(to ? { snooze_undo: to } : {}) }, undefined, { undo: true, ...rowOwner(threadId) }));
         return;
       }
       if (!press) return;

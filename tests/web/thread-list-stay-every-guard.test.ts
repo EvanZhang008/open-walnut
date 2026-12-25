@@ -240,9 +240,42 @@ describe('his Undo of a Snooze on the Threads list', () => {
     expect(cardGreyed(out!.greyed, rows[1]!.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(rows[1]!.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' }, undefined, { undo: true })
+    // The server gave no time of its own (an older one): the time he sent names the Snooze taken back.
+    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '', snooze_undo: iso(600) }, undefined, { undo: true })
     expect(cardGreyed(out!.greyed, rows[1]!.id), 'live again').toBe(false)
     expect(out!.state.threads!.map((t) => t.id)).toEqual(rows.map((t) => t.id))
+  })
+})
+
+describe('his Undo names the Snooze it takes back (snooze_undo), his Unsnooze never', () => {
+  const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
+  const pear = rows[1]!
+  /** The store's write as the server answers it: the thread put aside to `until`. */
+  const answers = (until: string) => (async (_id: string, _patch: object, _card?: string, opts?: { saved?: (t: Thread) => void }) => { opts?.saved?.({ ...pear, snoozed: { until, at: iso(1), by: 'human' } } as unknown as Thread); return true }) as never
+  it('by the time the server answered, not the one he sent', async () => {
+    await draw(rows, true, LIST)
+    update.mockImplementationOnce(answers(iso(605)))
+    await act(async () => { await out!.state.update(pear.id, { snooze: iso(600) }, 'card-1') })
+    update.mockClear()
+    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    expect(update).toHaveBeenCalledWith(pear.id, { snooze: '', snooze_undo: iso(605) }, undefined, { undo: true })
+  })
+  it('pressed while his Snooze is still out: it waits, then names the answered time', async () => {
+    await draw(rows, true, LIST)
+    let land = () => {}
+    const out1 = new Promise<void>((r) => { land = r })
+    update.mockImplementationOnce((async (...a: unknown[]) => { await out1; return (answers(iso(605)) as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }) as never)
+    await act(async () => { void out!.state.update(pear.id, { snooze: iso(600) }, 'card-1'); await Promise.resolve() })
+    update.mockClear()
+    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    expect(update).not.toHaveBeenCalled()
+    await act(async () => { land(); await vi.advanceTimersByTimeAsync(0) })
+    expect(update).toHaveBeenCalledWith(pear.id, { snooze: '', snooze_undo: iso(605) }, undefined, { undo: true })
+  })
+  it('his Unsnooze goes as he sent it', async () => {
+    await draw([rows[0]!, filed(pear, 'snooze')], true, LIST)
+    await act(async () => { await out!.state.update(pear.id, { snooze: '' }, 'card-1') })
+    expect(update.mock.calls.at(-1)!.slice(0, 2)).toEqual([pear.id, { snooze: '' }])
   })
 })
 
@@ -256,7 +289,7 @@ describe('his Undo of a new time on a card snoozed already (review M1)', () => {
     expect(cardGreyed(out!.greyed, pear.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(pear.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300) }, undefined, { undo: true })
+    expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300), snooze_undo: iso(600) }, undefined, { undo: true })
     expect(update).toHaveBeenCalledTimes(1)
     expect(cardGreyed(out!.greyed, pear.id), 'live again').toBe(false)
   })
