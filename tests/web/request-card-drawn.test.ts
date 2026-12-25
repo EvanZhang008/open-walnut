@@ -66,15 +66,28 @@ const shapes: Record<string, [ReturnType<typeof thread>, string]> = {
   'a first post beside an answer he read': [thread([reply(1, 30, 'answer', 'Hurdles.', { acted: { how: 'ack', at: at(29) } })], { state: 'working', opener: post }), post.text],
 }
 
+async function draw(raw: object, every: boolean): Promise<void> {
+  Object.assign(flags, Object.fromEntries([...ON, ...(every ? ['threads_ack_every_card'] : [])].map((k) => [k, true])))
+  const t = { ...raw, status5: status5Of(raw as never, NOW) } as never
+  const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false } as never)
+  await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
+}
+const head = () => host.querySelector('[data-testid="org-thread-state"]')?.textContent
+
 describe.each([['every unread box has its own Acknowledge', true], ['only some do', false]] as const)('a card drawn as Requests, %s', (_, every) => {
   it.each(Object.entries(shapes))('%s: its words are in view in a box with a key, and the head says Needs you', async (_name, [raw, words]) => {
-    Object.assign(flags, Object.fromEntries([...ON, ...(every ? ['threads_ack_every_card'] : [])].map((k) => [k, true])))
-    const t = { ...raw, status5: status5Of(raw as never, NOW) } as never
-    const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false } as never)
-    await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
+    await draw(raw, every)
     const boxes = Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]')).filter((el) => el.textContent?.includes(words))
     expect(boxes.length, host.textContent ?? '').toBe(1)
     expect(boxes[0]!.querySelectorAll('[data-testid="org-thread-entry-ack"]').length, boxes[0]!.textContent ?? '').toBe(1)
-    expect(host.querySelector('[data-testid="org-thread-state"]')?.textContent).toBe(STATUS5_WORDS.read)
+    expect(head()).toBe(STATUS5_WORDS.read)
+  })
+
+  it('a decision and the words it came with: one box holds the words once and the choices, with no key beside them', async () => {
+    await draw(thread([asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: 'Both stand in pots at the nursery.', replyAt: at(20) }), every)
+    expect(head()).toBe(STATUS5_WORDS.decide)
+    expect(host.textContent!.split('Both stand in pots at the nursery.').length - 1, host.textContent!).toBe(1)
+    expect(host.querySelectorAll('[data-testid="org-answer-option"]').length, host.textContent!).toBe(2)
+    expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length).toBe(0)
   })
 })
