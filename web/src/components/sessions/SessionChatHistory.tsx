@@ -3521,9 +3521,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // under the composer and under a floating strip above it (--sp-composer-h,
       // --sp-top-h, session-scroll-glass.css), so a taller composer or strip
       // shrinks this room, not the box. Only that timeline: Tree Mode's left pages
-      // and the reader pane sit outside the panel body and inherit the composer's
-      // height without lying under it. Off, the room is the box, which the in-flow
-      // composer shrinks. Both are the same shrink here.
+      // and the reader pane sit outside the panel body, never under the composer,
+      // and hold no height of it (useHeightVar's readers). Off, the room is the box,
+      // which the in-flow composer shrinks. Both are the same shrink here.
       const roomOf = () => {
         if (!el.matches('.session-panel.is-glass-chat .session-panel-body .session-history')) return el.clientHeight;
         const cs = getComputedStyle(el);

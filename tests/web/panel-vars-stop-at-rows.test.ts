@@ -12,6 +12,9 @@
  * paid (tests/e2e/browser/background-reread-typing.spec.ts, Chrome's invalidation trace).
  *
  * So: every such variable is pinned at the rows, and nothing under the rows reads one.
+ *
+ * The composer's height goes further: it is not inherited at all, and is written on the panel body
+ * and its timeline alone (useHeightVar's `readers`), so a rule on any other box reads 0px.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -91,6 +94,17 @@ function readersUnderRows(rs: Rule[]): string[] {
     .map((p) => `${r.file}: ${p}`))
 }
 
+/** Every selector that reads the composer's height on a box that is not given it: neither the panel body nor the timeline in it. */
+function composerHeightElsewhere(rs: Rule[]): string[] {
+  return rs.filter((r) => /var\(\s*--sp-composer-h\b/.test(r.body)).flatMap((r) => parts(r.selector)
+    .filter((p) => {
+      const box = subject(p)
+      if (box.includes('::')) return true
+      return !(/^\.session-panel-body(?![\w-])/.test(box) || (/^\.session-history(?![\w-])/.test(box) && /\.session-panel-body(?![\w-])\S*[\s>]/.test(p)))
+    })
+    .map((p) => `${r.file}: ${p}`))
+}
+
 describe("a panel's layout variables stop at the rows", () => {
   it('the rows rule is there', () => {
     expect(pin, `globals.css keeps the rule on ${ROWS}`).toBeTruthy()
@@ -125,6 +139,15 @@ describe("a panel's layout variables stop at the rows", () => {
   it('nothing under the rows reads a panel variable', () => {
     expect(all.filter((r) => r !== pin && reads.test(r.body)).length).toBeGreaterThan(5)
     expect(readersUnderRows(all.filter((r) => r !== pin))).toEqual([])
+  })
+
+  it("reads the composer's height only on the two boxes it is written on", () => {
+    expect(all.filter((r) => /var\(\s*--sp-composer-h\b/.test(r.body)).length).toBeGreaterThan(2)
+    expect(composerHeightElsewhere(all), "not inherited: on this box it is 0px. Add the box to the readers in SessionPanel.tsx (useHeightVar) and here").toEqual([])
+    const rule = (selector: string): Rule => ({ file: 'x.css', selector, body: 'bottom: calc(8px + var(--sp-composer-h));' })
+    const elsewhere = ['.session-panel', '.session-panel-chat-col', '.session-panel-body > .new-messages', '.session-panel-body .session-history::-webkit-scrollbar-track', '.tree-split-left-body .session-history', '.session-panel-body-edge']
+    expect(composerHeightElsewhere(elsewhere.map(rule))).toEqual(elsewhere.map((s) => `x.css: ${s}`))
+    expect(composerHeightElsewhere(['.session-panel.is-glass-chat .session-panel-body', '.session-panel-body:has(> .session-history-empty)', '.session-panel-body > .session-history', '.session-panel-body .session-history:not(.is-empty)'].map(rule))).toEqual([])
   })
 
   it('catches the shape it was written for', () => {

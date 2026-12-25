@@ -91,7 +91,11 @@ test('a composer that gains or loses a line styles the boxes that read its heigh
   const { rows, inRows } = await panel.locator('.session-panel-body .session-history').evaluate((el) => ({ rows: el.children.length, inRows: el.querySelectorAll('*').length }))
   const outerBoxes = rows * 3
   expect(Math.min(beside, inRows), 'the page holds far more than the outer boxes of its rows').toBeGreaterThan(outerBoxes * 4)
-  const typed = await restyled(cdp, page, () => page.keyboard.type('a'))
+  // The first letter also turns an empty box into a filled one, which styles more than a letter does:
+  // it is typed before the count, so that a letter is what a line is held against.
+  await page.keyboard.type('a')
+  await expect(box).toHaveValue('a')
+  const typed = await restyled(cdp, page, () => page.keyboard.type('b'))
   const before = (await heights(panel)).composer
   const grown = await restyled(cdp, page, () => page.keyboard.press('Shift+Enter'))
   await expect.poll(async () => { const h = await heights(panel); return [h.composer > before, h.under - h.composer, h.pad - h.composer, h.gap] }, 'the timeline follows a taller composer').toEqual([true, 0, 0, 0])
