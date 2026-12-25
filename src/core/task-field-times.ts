@@ -96,15 +96,20 @@ export function frozenFieldTimes(task: TimedRow): Record<string, string> | null 
   const missing = TIMED_TASK_FIELDS.filter((f) => !Number.isFinite(Date.parse(own[f] ?? '')));
   if (!missing.length) return null;
   const out = { ...own };
-  for (const f of missing) out[f] = (f === 'phase' && phaseMovedAt(task)) || fallback;
+  for (const f of missing) out[f] = (f === 'phase' && phaseFallback(task)) || fallback;
   return out;
 }
 
-type TimedRow = Pick<Task, 'field_at' | 'updated_at' | 'created_at'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>;
+type TimedRow = Pick<Task, 'field_at' | 'updated_at' | 'created_at'> & Partial<Pick<Task, 'phase' | 'phase_changed_at' | 'completed_at'>>;
 
 /** The phase of a row from before field times has one of its own: an unrelated edit since moved updated_at, never this. */
 function phaseMovedAt(task: TimedRow): string | undefined {
   return [task.phase_changed_at, task.completed_at].find((at) => Number.isFinite(Date.parse(at ?? '')));
+}
+
+/** What stands in for the phase's own time: when it moved, else (a phase no write ever moved) when the task was made. */
+function phaseFallback(task: TimedRow): string | undefined {
+  return phaseMovedAt(task) ?? (task.phase === 'TODO' ? task.created_at : undefined);
 }
 
 /** When the task took its phase (ms); 0 when it never moved, or no field says. */
@@ -112,9 +117,9 @@ export function phaseTimeOf(task: TimedRow): number {
   return Date.parse(task.field_at?.phase ?? phaseMovedAt(task) ?? '') || 0;
 }
 
-/** When the Mac last changed field `f` of `task` (ms), falling back to phase_changed_at (the phase), updated_at, then created_at. */
+/** When the Mac last changed field `f` of `task` (ms), falling back to phaseFallback (the phase), updated_at, then created_at. */
 export function fieldTimeOf(task: TimedRow, f: string): number {
-  const own = task.field_at?.[f] ?? (f === 'phase' ? phaseMovedAt(task) : undefined);
+  const own = task.field_at?.[f] ?? (f === 'phase' ? phaseFallback(task) : undefined);
   const t = Date.parse(own ?? '');
   if (Number.isFinite(t)) return t;
   return Date.parse(task.updated_at ?? '') || Date.parse(task.created_at ?? '') || 0;

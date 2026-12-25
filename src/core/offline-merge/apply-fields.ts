@@ -243,14 +243,13 @@ async function applyFieldsOnce(
   // A device's write is a person's on his phone, and a companion op that names a person as
   // its writer (companion-op.ts) is too: his park applies (user-ask-park.ts), his close is kept as his.
   const byPerson = record.actor?.kind === 'device' || record.person === true;
-  // This write closes the task: when it was made.
-  const closeWrite = fields.phase?.value === 'COMPLETE' ? fields.phase : fields.status?.value === 'done' ? fields.status : undefined;
-  const close = closeWrite ? { at: fieldAt(closeWrite) } : null;
+  const closeAt = closeTimeOf(fields, fieldAt);
+  const close = closeAt === null ? null : { at: closeAt };
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
   // titleCut: a session's long title this write cut to its head, refined after the write as online.
-  const st: { outcome: FieldsOutcome | 'resettle'; titleCut?: { cut: string; from: string } } = { outcome: 'gone' };
+  const st: { outcome: FieldsOutcome | 'resettle'; titleCut?: { cut: string; from: string }; undone?: boolean } = { outcome: 'gone' };
   let pinChanged = false;
   let committed: ConflictEntry[] = [];
   let written: string[] = [];
@@ -262,6 +261,7 @@ async function applyFieldsOnce(
       // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
       const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
       const taken = close && !closing ? withoutPhase(fields) : fields;
+      st.undone = !!close && !closing;
       const res = resolveTaskFields({ mac: cur as never, fields: taken, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
       // A Mac edit since the read moved a text this write merges: never a diff in the lock.
       if (res.staleText?.length) { st.outcome = 'resettle'; return null; }
@@ -368,6 +368,9 @@ async function applyFieldsOnce(
     ctx.conflicts.retract(committed);
     throw err;
   }
+  if (st.undone) {
+    log.session.info('offline handover: a queued close does not stand, the person wrote to the task', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, byPerson });
+  }
   if (st.outcome === 'applied') {
     // The board moved: the same notice applyPinPatch gives the focus bar online.
     if (pinChanged) {
@@ -386,6 +389,12 @@ async function applyFieldsOnce(
     log.session.info('offline handover: queued fields applied', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, fields: written, conflicts: conflictCount });
   }
   return st.outcome;
+}
+
+/** When a write that closes the task was made (by `timeOf` its field), or null: it closes nothing. */
+export function closeTimeOf(fields: Record<string, FieldWrite>, timeOf: (w: FieldWrite) => number): number | null {
+  const w = fields.phase?.value === 'COMPLETE' ? fields.phase : fields.status?.value === 'done' ? fields.status : undefined;
+  return w ? timeOf(w) : null;
 }
 
 /** A record's fields without its phase: the other fields of a close that does not stand land as they are. */

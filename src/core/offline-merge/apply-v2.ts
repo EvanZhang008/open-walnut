@@ -27,7 +27,7 @@ import { frozenFieldTimes } from '../task-field-times.js';
 import { isPluginRunTask } from '../types.js';
 import { recordRemap } from './ledger.js';
 import { journalCallId } from '../../lib/op-call-id.js';
-import { applyFields, entryBase, exactTask, opKeyOf, pairValidator, resolveTaskId } from './apply-fields.js';
+import { applyFields, closeTimeOf, entryBase, exactTask, opKeyOf, pairValidator, resolveTaskId } from './apply-fields.js';
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
@@ -254,6 +254,16 @@ async function applyTaskFields(ctx: V2Context, record: V2Record): Promise<void> 
   const closing = (fields.phase as FieldWrite | undefined)?.value === 'COMPLETE' || (fields.status as FieldWrite | undefined)?.value === 'done';
   let settle: import('../sessions/owed-to-user.js').CloseSettle | undefined;
   if (closing) {
+    // Its close, made before the person's message that drained first (or into a run that is theirs since):
+    // the session hears that the task stays open, as for a close its host held (held-close.ts).
+    if (rules.sessionSid) {
+      const { closeStands } = await import('../sessions/person-delivery.js');
+      const task = await (await import('../task-manager.js')).getTask(taskId).catch(() => null);
+      const at = closeTimeOf(fields as Record<string, FieldWrite>, (w) => (typeof w.at === 'number' && Number.isFinite(w.at) ? w.at + ctx.offset : ctx.at));
+      if (task && at !== null && !closeStands(task, at, false)) {
+        throw new RefusedWrite('The user wrote to this task while the Walnut server was away, so it stays open for them; close it again once their message is answered. Nothing of this write was applied.');
+      }
+    }
     const { admitSessionClose } = await import('../sessions/owed-to-user.js');
     // A session's close is checked; a person's (their device) settles a hold; a trigger's or a job's does neither.
     if (rules.checksClose) {

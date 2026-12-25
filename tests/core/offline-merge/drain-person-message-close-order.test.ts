@@ -36,9 +36,9 @@ function orders<T>(xs: T[]): T[][] {
 
 let n = 0
 let seq = 0
-async function drainOne(record: Record<string, unknown>): Promise<void> {
+async function drainOne(record: Record<string, unknown>) {
   let sent = false
-  await runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
+  return runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
     if (cmd !== 'offline.drain' || sent) return { ok: true, records: [], remaining: 0 }
     sent = true
     return { ok: true, records: [record], now: Date.now() }
@@ -114,5 +114,37 @@ describe('his messages and the closes of a task made while no leader answered', 
       await drainOne({ seq: ++seq, at: Date.now() - 60 * MIN, kind: 'resume', sid, taskId: id, messageId: `qm-${hex}`, person: true })
       expect(await getTask(id), `another write first: ${otherFirst}`).toMatchObject({ phase: 'NEED_ACTION', unread: true })
     }
+  })
+
+  it('a task whose phase never moved, edited since: his message hands it back unread, another write drained first or not', async () => {
+    for (const otherFirst of [false, true]) {
+      n++
+      const hex = n.toString(16).padStart(12, '0')
+      const sid = `0ff1ce00-0003-400a-800a-${hex}`
+      const id = (await addTask({ title: `Order ${n}`, project: 'Garden' } as never)).task.id
+      await createSessionRecord(sid, id, 'Garden', '/work', { host: 'devbox', title: `Order ${n}` })
+      await updateSessionRecord(sid, { process_status: 'stopped' })
+      await updateTaskRaw(id, { created_at: new Date(Date.now() - 120 * MIN).toISOString(), updated_at: new Date(Date.now() - 30 * MIN).toISOString(), phase_changed_at: null, field_at: null } as never)
+      expect((await getTask(id)).phase).toBe('TODO')
+      if (otherFirst) await drainOne({ v: 2, seq: ++seq, at: Date.now(), kind: 'task-fields', op: 'task_update', opId: `op-${hex}`, rev: 1, taskId: id, fields: { priority: { base: 'none', value: 'immediate' } } })
+      await drainOne({ seq: ++seq, at: Date.now() - 60 * MIN, kind: 'resume', sid, taskId: id, messageId: `qm-${hex}`, person: true })
+      expect(await getTask(id), `another write first: ${otherFirst}`).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+    }
+  })
+
+  it('a session whose close of a task his later message undid hears that it stays open', async () => {
+    n++
+    const hex = n.toString(16).padStart(12, '0')
+    const sid = `0ff1ce00-0004-400a-800a-${hex}`
+    const id = (await addTask({ title: `Order ${n}`, project: 'Garden' } as never)).task.id
+    await updateTaskRaw(id, { phase: 'IN_PROGRESS' }, { fieldTimes: { at: new Date(Date.now() - 120 * MIN).toISOString() } })
+    await createSessionRecord(sid, id, 'Garden', '/work', { host: 'devbox', title: `Order ${n}` })
+    await drainOne({ seq: ++seq, at: Date.now() - 30 * MIN, kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: `qm-${hex}`, person: true })
+    const close = { v: 2, seq: ++seq, at: Date.now() - 60 * MIN, kind: 'task-fields', op: 'task_complete', opId: `op-${hex}`, rev: 1, taskId: id, actor: { kind: 'session', sid }, fields: { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } } }
+    const { applyV2 } = await import('../../../src/core/offline-merge/apply-v2.js')
+    const ctx = { hostKey: 'devbox', at: close.at, offset: 0, conflicts: { addDurable: () => {}, retract: () => {} }, remap: new Map(), result: { replayed: 0, skipped: 0 } }
+    await expect(applyV2(ctx as never, close as never)).rejects.toThrow(/The user wrote to this task while the Walnut server was away/)
+    await drainOne(close)
+    expect((await getTask(id)).phase).toBe('IN_PROGRESS')
   })
 })
