@@ -380,10 +380,18 @@ export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: S
   ].join('\n');
   // It left the decision there itself, so it waits for this: told stopped or not, and tried again (owner-reask.ts).
   const ref = self.status_report?.decision_owner;
-  if ((await import('../decision-owner.js')).isTaskPointer(ref)) return (await import('./owner-reask.js')).tellOwnerAnswered(self, ref!, all, body);
+  // He may change that pick while its agent has not acted on it.
+  const { followPick } = await import('./pick-follow.js');
+  const follows = () => followPick(self.id, { node: fold.id, ...(fold.decision ?? ref?.decisionId ? { decision: fold.decision ?? ref?.decisionId } : {}), ask: askKey(fold.ask) });
+  if ((await import('../decision-owner.js')).isTaskPointer(ref)) {
+    const told = await (await import('./owner-reask.js')).tellOwnerAnswered(self, ref!, all, body);
+    if (told) await follows();
+    return told;
+  }
   // Told only while it runs: a stopped session is never resumed for it, it reads the fold in its
   // status when it is next started.
   const told = await noteToLiveSession(self, 'your ask was answered in a teammate', body);
+  if (told) await follows();
   if (told) log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
   return told;
 }

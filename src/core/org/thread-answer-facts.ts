@@ -396,13 +396,16 @@ export function hisOwnMessage(m: { via?: string; delivery?: { by?: string; state
 
 /**
  * A message that may be his answer to a decision on its card: his own words, never ones typed in one
- * box of the card (`re`: about that box). Which decision it names and whether the words decide are
+ * box of the card (`re`: about that box), but for another option of a decision he picked on there (`repick`). Which decision it names and whether the words decide are
  * the reader's own test. The one reading, shared by ask-repeat.ts answersOn,
  * sessions/standing-asks.ts endedHow and card-pointer.ts. Pure.
  */
-export function decisionReply(m: { via?: string; delivery?: { by?: string; state?: string }; text?: string; re?: unknown }): boolean {
-  return hisOwnMessage(m) && !m.re && !!m.text?.trim();
+export function decisionReply(m: { via?: string; delivery?: { by?: string; state?: string }; text?: string; re?: unknown; repick?: unknown }): boolean {
+  return hisOwnMessage(m) && (!m.re || !!m.repick) && !!m.text?.trim();
 }
+
+/** The decision such a message names: the one he answered, or whose pick he changed. Pure. */
+export const decisionNamedIn = (m: { answers?: { ask_id: string }; repick?: { askId?: string } }): string | undefined => m.answers?.ask_id ?? m.repick?.askId;
 
 /**
  * An exchange (thread-view.ts exchangesOf: his messages and the answer that covers them) holds a

@@ -1323,6 +1323,9 @@ export interface Task {
   /** Cards it pointed its decision at and was told of: his later words there reach it too
    *  (sessions/card-answered.ts). */
   card_follows?: import('./sessions/task-record-types.js').CardFollow[] | null;
+  /** Cards it was told his pick on, whichever way: told again when another pick stands there
+   *  (sessions/pick-follow.ts). */
+  pick_follows?: import('./sessions/task-record-types.js').PickFollow[] | null;
   /** Letters whose answer, told to it, a task gave in the user's place: his own reaches it too, once
    *  (sessions/letter-answered.ts). */
   letter_follows?: string[] | null;

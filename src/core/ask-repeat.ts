@@ -88,7 +88,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
-import { decisionReply } from './org/thread-answer-facts.js';
+import { decisionNamedIn, decisionReply } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
@@ -177,8 +177,8 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
     if (t.state === 'needs') continue;
     for (let i = t.messages.length - 1; i >= 0; i--) {
       const m = t.messages[i]!;
-      const id = m.answers?.ask_id;
-      if (!id || m.answers!.stale || !decisionReply(m)) continue;
+      const id = decisionNamedIn(m);
+      if (!id || m.answers?.stale || !decisionReply(m)) continue;
       // A question back settles nothing; and a card that asked again after his words holds a question
       // he never saw (the id stays with a reworded ask), so its words are not what he answered.
       if (QUESTION_BACK.test(m.text) || (t.needsAt && Date.parse(t.needsAt) > Date.parse(m.at))) break;
@@ -463,8 +463,8 @@ export async function refuseRepeat(
   // An answer of his is told once. A decision still in front of him is refused each time, whatever the
   // turn-end door spent, until the write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
   const open = !!found.answer.open;
-  if (!open && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
-  if (!open) spend(key);
+  if (!open && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); await followHisPick(taskId, found.answer, false); return; }
+  if (!open) { spend(key); await followHisPick(taskId, found.answer, true); }
   // Told to leave the decision to that place: told again when that place stops asking it (sessions/standing-asks.ts).
   else await followPlace(taskId, found.answer);
   log.task.info(open ? 'ask-repeat: refused, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
@@ -504,6 +504,12 @@ async function refuseAfterEnd(taskId: string, texts: readonly string[], what: As
     return;
   }
   throw new SameAskError(`${outletVerb(what)}: ${hit.line} Sent again as it is, it goes through.`, hit.ask);
+}
+
+/** The writer was told what he chose on that card (`holds`), and hears another pick of his there (sessions/pick-follow.ts); or its ask went through all the same: its decision is another one. Never throws. */
+async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Promise<void> {
+  const m = await import('./sessions/pick-follow.js');
+  await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId));
 }
 
 /** The writer follows the place it was told asks its decision already (sessions/standing-asks.ts followed). Never throws. */
@@ -575,7 +581,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     ], { standing });
     if (!found) return keep;
     const key = spentKey(opts.taskId, found.answer);
-    if (spent.has(key)) return keep;
+    if (spent.has(key)) { if (!found.answer.open) await followHisPick(opts.taskId, found.answer, false); return keep; }
     if (opts.midTurn || opts.turnRunning?.()) {
       log.session.info('ask-repeat: a status answer given while a turn runs asks a decision he answered, not stored', { taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level });
       return null;
@@ -600,6 +606,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     const tells = !stillAsks && !opts.inConversation;
+    if (!stillAsks && !found.answer.open) await followHisPick(opts.taskId, found.answer, true);
     // It left its ask to a place that asks it now: told again when that place stops asking it.
     if (!stillAsks && found.answer.open) await followPlace(opts.taskId, found.answer);
     return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key, !!found.answer.open); } } : {}) };

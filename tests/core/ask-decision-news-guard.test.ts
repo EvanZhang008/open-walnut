@@ -598,6 +598,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/ask-open.ts': 'another TASK asking a decision that waits on him in another place now: each has its own decision, so only the words can tell whether it is the same and which asked first (a refusal names that place, it hides nothing and tells no ask change)',
       'src/core/sessions/standing-asks.ts': 'another PLACE a task left its decision to: whether that place still asks what it asked is its question over time, by the words kept when the task was told (one note, it hides nothing)',
       'src/core/sessions/standing-reask.ts': 'the same for a PLACE a task left its decision to: a key for an ask with no id, and the key its mark keeps once a read by meaning said it is the same decision; never a comparison, and it tells no ask change',
+      'src/core/sessions/pick-follow.ts': 'finds the card that holds his answer to the ask a task was told of, when that ask had no decision id, to tell the task a changed pick; it tells no ask change',
       'src/core/sessions/owner-reask.ts': 'an ask with no decision id is a place of its own to the read of two TASKS\' asks by its words: a key for what was read already, never a comparison, and it tells no ask change',
       'src/core/user-status-sync.ts': 'the fold between two tasks (stillAsks) and a watch armed before decisions existed',
       'src/core/sessions/ask-withdraw.ts': 'an answer taken back is found by the words it answered, and the report still asking it by the same words',

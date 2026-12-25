@@ -64,11 +64,27 @@ export function repickAt(t: RepickThread, r: ThreadReply, re: string): { re: str
   return pick && pick.by.via !== 'letter' && !t.closed && t.state !== 'needs' && !wroteSince(t, pick.by.at, r.by) ? { re, replies: [r.name] } : null;
 }
 
+/** The asks of the decision `askId` of `t` that something acted on (none: of every decision), each with the box that holds it, the newest first. */
+const actedAsks = (t: RepickThread, askId?: string): Array<{ r: ThreadReply; re: string }> => holdersOf(t)
+  .flatMap((h) => h.replies.filter((r) => r.kind === 'ask' && r.acted && (!askId || r.askId === askId)).map((r) => ({ r, re: h.re })))
+  .reverse().sort((a, b) => (a.r.at < b.r.at ? 1 : a.r.at > b.r.at ? -1 : 0));
+
 /** repickAt for the decision `askId` of `t` (none: the newest he picked on). Pure. */
 export function repickOn(t: RepickThread, askId?: string): { re: string; replies: string[] } | null {
-  const asks = holdersOf(t).flatMap((h) => h.replies.filter((r) => r.kind === 'ask' && r.acted && (!askId || r.askId === askId)).map((r) => ({ r, re: h.re })));
-  const last = asks.reduce<(typeof asks)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
+  const last = actedAsks(t, askId)[0];
   return last ? repickAt(t, last.r, last.re) : null;
+}
+
+export type PickNow = NonNullable<ReturnType<typeof pickOf>> & { options: string[]; decision?: string };
+
+/** The pick that stands on the decision `askId` of `t` (none: the newest he picked on), or stood by `until`. An ask of it that ended another way, asked again since, hides no pick. Pure. */
+export function pickNow(t: RepickThread, askId?: string, until?: string): PickNow | undefined {
+  const messages = until ? t.messages.filter((m) => m.at <= until) : t.messages;
+  for (const { r } of actedAsks(t, askId)) {
+    const pick = pickOf(r, messages);
+    if (pick) return { ...pick, options: r.options!, ...(r.askId ? { decision: r.askId } : {}) };
+  }
+  return undefined;
 }
 
 /** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it names another of its options. Pure. */

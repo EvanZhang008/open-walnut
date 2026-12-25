@@ -96,6 +96,18 @@ export interface CardFollow {
   quiet?: true;
 }
 
+// pick-follow.ts
+
+/** A card the task was told his pick on, whichever way: told again when another pick stands there. */
+export interface PickFollow {
+  node: string;
+  threadId: string;
+  /** The decision's id, when it has one. */
+  decision?: string;
+  /** His message whose pick the task was told last; empty: told that none stands. */
+  pick: string;
+}
+
 // standing-asks.ts
 
 export interface StandingAsk {

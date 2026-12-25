@@ -228,7 +228,7 @@ const NOT_A_BOX_HOP: Record<string, { n: number; why: string }> = {
   'src/core/org/reflection/pains.ts': { n: 1, why: 'evidence for a reflection; nothing is sent' },
   'src/core/org/reflection/pain-record.ts': { n: 1, why: 'evidence for a reflection; nothing is sent' },
   'src/integrations/mail/service-dto.ts': { n: 1, why: 'an email\'s own thread id in the mail plugin, no Walnut thread' },
-  'src/core/sessions/standing-asks.ts': { n: 1, why: 'a task\'s mark of the place it left its decision to: which card asks it now; no words of his are in it and nothing is sent by it' },
+  'src/core/sessions/standing-asks.ts': { n: 2, why: 'a task\'s mark of the place it left its decision to: which card asks it now, or holds the pick it was told of; no words of his are in it and nothing is sent by it' },
   'src/ops/human-inbox.ts': { n: 1, why: 'the thread a letter was filed into, read back from the filing; nothing is sent' },
 }
 

@@ -21,7 +21,7 @@ import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model
 import { asksHim } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
-import { decisionReply } from './thread-answer-facts.js';
+import { decisionNamedIn, decisionReply } from './thread-answer-facts.js';
 import { threadAskText } from './thread-view.js';
 
 export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
@@ -220,7 +220,7 @@ export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMe
   const holds = !goneOn(card, ref);
   const names = (id: string | undefined): boolean => (!!id && id.toLowerCase() === ref.decisionId?.toLowerCase())
     || (isDecisionId(id) ? same && (!ref.decisionId || id.toLowerCase() === cardDecisionIdOf(card)?.toLowerCase()) : holds);
-  return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id));
+  return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(decisionNamedIn(m)));
 }
 
 /** hisRepliesSince as the words alone. */

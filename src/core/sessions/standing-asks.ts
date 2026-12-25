@@ -60,13 +60,14 @@ import { askKey, sameAskReworded, sameAskText, type TreeAsk } from '../same-ask.
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { filedInstead, pointsAtCard } from '../org/card-pointer.js';
-import { decisionReply, personsReply } from '../org/thread-answer-facts.js';
+import { decisionNamedIn, decisionReply, personsReply } from '../org/thread-answer-facts.js';
 import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
-import { pressedOnThread } from '../org/thread-pressed.js';
+import { pressOf } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
 import { cardEnd, endWords, threadsReader } from './card-end.js';
+import { followPick } from './pick-follow.js';
 import { askedNowOf, followedPlace, type AskedNow } from './standing-follow.js';
 import { passReader } from './standing-reads.js';
 import type { StandingAsk } from './task-record-types.js';
@@ -445,10 +446,10 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
       if (!personsReply(msg) || msg.delivery?.state === 'dropped' || !msg.text?.trim()) continue;
       spoke ??= msg.at;
       // His choice of that decision: only a message he wrote himself.
-      const id = msg.answers?.ask_id;
-      if (!id || msg.answers!.stale || !decisionReply(msg) || QUESTION_BACK.test(msg.text)) continue;
+      const id = decisionNamedIn(msg);
+      if (!id || msg.answers?.stale || !decisionReply(msg) || QUESTION_BACK.test(msg.text)) continue;
       if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) {
-        const press = pressedOnThread(card, msg.text, msg.took);
+        const press = pressOf(card, msg);
         return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };
       }
     }
@@ -633,6 +634,8 @@ async function endedPass(nowMs: number): Promise<string[]> {
             body: endedBody(there, ended, keeper?.title ?? node, words, gone ? endWords(gone) : undefined),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
+          // He may change that pick while its agent has not acted on it.
+          if (ended.how === 'answered') await followPick(task.id, { node, ...(there.threadId ? { threadId: there.threadId, at: ended.at } : {}), ...(m.decision ? { decision: m.decision } : {}), ask: m.key ?? askKey(m.said ?? '') });
           log.task.info('standing asks: the place a task left its decision to ended, the task told', { taskId: task.id, node, keeperThread: there.threadId ?? null, how: ended.how });
         } catch (err) {
           log.task.warn('standing asks: ended note not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });

@@ -26,7 +26,7 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
   { kind: 'a letter\'s action', file: 'src/core/human-inbox/letter-ops.ts', fn: 'buildLetterDeliveryText', tells: /pressedButtonLine\(/ },
   { kind: 'a letter\'s action, sent as words (what is read)', file: 'src/core/human-inbox/letter-ops.ts', fn: 'buildLetterDeliveryText', tells: /pressedOnLetter\(/ },
   { kind: 'words read as a Board choice\'s option (told as typed)', file: 'src/core/boards/choice-follow-up.ts', fn: 'answerChoiceOnThread', tells: /\bsaid: input\.text\b/ },
-  { kind: 'a card\'s option, to another task that left the decision to it (what is read)', file: 'src/core/sessions/standing-asks.ts', fn: 'endedHow', tells: /pressedOnThread\(/ },
+  { kind: 'a card\'s option, to another task that left the decision to it (what is read)', file: 'src/core/sessions/standing-asks.ts', fn: 'endedHow', tells: /pressOf\(/ },
   { kind: 'a card\'s option, to another task (its words)', file: 'src/core/sessions/standing-asks.ts', fn: 'endedBody', tells: /pressedThere\(/ },
   { kind: 'a Board choice', file: 'src/core/boards/board-delivery.ts', fn: 'buildChoicePrompt', tells: /pressedButtonLine\(/ },
   { kind: 'a thread card\'s option (what is read)', file: 'src/core/org/thread-capture.ts', fn: 'prepareThreadCapture', tells: /pressOf\(/ },

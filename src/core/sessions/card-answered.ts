@@ -13,14 +13,17 @@
  * card's Threads change (user-status-sync.ts), before its next question makes a reply with no decision
  * id uncertain; the needs re-check clock tries both again (runCardAnswers). A fold made by words alone
  * is not this (ask-answer.ts tellFoldAnswered).
+ * Another pick of his on a card is told by one rule for every task told of the first (pick-follow.ts), never as later words here.
  */
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
+import { decisionNamedIn } from '../org/thread-answer-facts.js';
+import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
-import { cardName, endWords, endsForGood, pointedCard, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
+import { cardName, endWords, endsForGood, pointedCard, quoted, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
 import type { CardFollow } from './task-record-types.js';
 
 /** His words on the card, at most this many characters: the newest end, where a long answer says what it decides. */
@@ -45,7 +48,7 @@ const readsOn = (f: CardFollow, node: string, threadId: string, rows: readonly O
 const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointerOf(f)) && (asksHim(card) || (card.needsAt ?? '') > f.at);
 
 /** His words on a followed card the task was not told, to the decision it follows. */
-const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at);
+const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && !m.repick);
 
 /** The session a note to `task` goes into, or null: none yet, a team he stopped (team_stop), an Org node while the org is off. */
 export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
@@ -95,6 +98,9 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
     };
   }
   const { words, cut } = wordsOf(replies);
+  // He changed his pick before the task heard of any: which of these words stands.
+  const changed = replies.find((m) => m.repick);
+  const pick = changed && pickNow(card as unknown as RepickThread, decisionNamedIn(changed))?.label;
   // The card is read where it was: the call would find nothing of it there once it left.
   const readable = !end || end.how === 'closed' || end.how === 'changed';
   return {
@@ -102,6 +108,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
     body: [
       `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`,
       `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readable ? `: thread_get {"id":"${card.id}","task":"${node}"} reads the whole` : ''})` : ''}`,
+      ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
       // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
       end
         ? `If ${again ? 'they decide yours, act on them' : 'it decides yours, act on it'} and do not ask him again. That card ${endWords(end)}: if you still need him, ask it as a new decision.`
@@ -180,7 +187,7 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   // It may follow this card from an earlier pointer: nothing told then is told again, and what is
   // still owed of that decision goes in this one note.
   const before = task.card_follows?.find((f) => readsOn(f, ref.taskId, card.id, rows) || isOn(f, ref.taskId, ref.thread!));
-  const answers = hisRepliesSince(card, ref).filter((m) => !before || m.at > before.at);
+  const answers = hisRepliesSince(card, ref).filter((m) => !before || (m.at > before.at && !m.repick));
   if (!answers.length) return false;
   const owed = before ? untold(card, before).filter((m) => !answers.includes(m)) : [];
   const replies = [...owed, ...answers];
@@ -197,6 +204,7 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
     return false;
   }
   await follow(taskId, followOf(newestAt(replies), card.id), !over, rows).catch((err) => log.task.warn('card answered: the card is not followed', { taskId, threadId: card.id, error: err instanceof Error ? err.message : String(err) }));
+  await (await import('./pick-follow.js')).followPick(taskId, { node: ref.taskId, threadId: card.id, at: newestAt(replies), ...(ref.decisionId ? { decision: ref.decisionId } : {}), ask: ref.askKey });
   // What he wrote while this note was on its way changed the card before the follow was there.
   void tellCardFollowers(ref.taskId, card.id).catch(() => {});
   return true;
@@ -211,7 +219,9 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   if (!read) return false;
   const { card, end, lost } = read;
   const over = endsForGood(end);
-  const replies = untold(card, f);
+  // A pick of his is told by that one rule, however he made it (pick-follow.ts).
+  const picks = task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? pickNow(card as unknown as RepickThread, f.decision)?.options : undefined;
+  const replies = untold(card, f).filter((m) => !picks || !optionOf(m.text, picks));
   const ref = task.status_report?.decision_owner;
   const held = pointsAtCard(ref, f.node, f.threadId, (await threadsOf(f.node)) ?? []) ? ref : undefined;
   // It asks him in other words, and the standing pass reads whether that is the decision (owner-reask.ts): that pass tells the task, or nobody has to.
@@ -236,7 +246,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   // Marked first: two passes never send two notes.
   if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
   const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
-    : { replies, end, before: held ? hisRepliesSince(card, held) : [], unread: untold({ ...card, messages: [...lost] }, f).length > 0 };
+    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], unread: untold({ ...card, messages: [...lost] }, f).length > 0 };
   if (await sendNews(task, to.sid, card, f.node, all, news)) return true;
   await swapFollow(task.id, f.node, f.threadId, next?.at, f);
   return false;
@@ -253,14 +263,22 @@ function tellFollowers(wanted: (f: CardFollow, threadsOf: ThreadsOf) => boolean 
     const all = await taskStoreSnapshot();
     const { readThreads } = await import('../org/threads-store.js');
     const threadsOf = threadsReader(readThreads);
+    const { tellPick } = await import('./pick-follow.js');
     const told: string[] = [];
+    const lost = (task: Task, threadId: string, err: unknown) => log.task.warn('card answered: a followed card was not read', { taskId: task.id, threadId, error: err instanceof Error ? err.message : String(err) });
     for (const task of all) {
+      // His pick of now first: how the card ended is told after it.
+      for (const p of task.pick_follows ?? []) {
+        try {
+          if (await wanted({ ...p, at: '', key: '' }, threadsOf) && await tellPick(task, p, all, threadsOf)) told.push(task.id);
+        } catch (err) { lost(task, p.threadId, err); }
+      }
       for (const f of task.card_follows ?? []) {
         try {
           if (!(await wanted(f, threadsOf))) continue;
           if (await tellFollowed(task, f, all, threadsOf)) told.push(task.id);
         } catch (err) {
-          log.task.warn('card answered: a followed card was not read', { taskId: task.id, threadId: f.threadId, error: err instanceof Error ? err.message : String(err) });
+          lost(task, f.threadId, err);
         }
       }
     }
