@@ -25,6 +25,8 @@ enum CardLineCheck {
     private static let decisions: Set<String> = ["same", "new"]
     /// A task's decision by its id (the server's `DECISION_ID`).
     private static let decisionID = InternalLines.js(#"^[aA][sS][kK]-[a-zA-Z0-9]{4,12}\z"#)
+    /// A wait's end: "4h", a date, an ISO time (the server's `UNTIL`).
+    private static let untilForm = InternalLines.js(#"^(?:[0-9]+(?:\.[0-9]+)?\s*[mhdMHD]|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}\S*)?)\z"#)
     /// A request's number as a line names it, "#57" (the server's `REQUEST_NO`).
     private static let requestNo = InternalLines.js(#"^#([1-9][0-9]{0,8})\z"#)
     /// A reply's name as a line names it, "A2" (the server's `REPLY_NAME`).
@@ -54,8 +56,9 @@ enum CardLineCheck {
         guard InternalLines.trimmed(ns.substring(from: at)).isEmpty,
               let older = olderState(got["state"] ?? "", needs: got["needs"], asks: got["ask"] != nil || got["options"] != nil, ends: got["words"] != nil)
         else { return nil }
+        // When a wait ends, on a line that waits and in a form the store reads; it changes nothing the live card draws.
+        if let until = got["until"], older == "needs" || !["snoozed", "waiting"].contains(got["state"] ?? "") || !InternalLines.test(untilForm, until) { return nil }
         if !older.isEmpty { got["state"] = older }
-        // How long it is put aside changes nothing the live card draws.
         got["needs"] = nil
         got["until"] = nil
         let thread = got["thread"] ?? ""

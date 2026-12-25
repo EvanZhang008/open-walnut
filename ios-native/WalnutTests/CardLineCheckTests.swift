@@ -13,7 +13,7 @@ final class CardLineCheckTests: XCTestCase {
             (#"state="wip""#, "working"), (#"state="wip" needs="nothing""#, "working"), (#"state="wip" needs="you""#, "working"),
             (#"state="snoozed""#, "waiting"), (#"state="snoozed" needs="nothing""#, "waiting"), (#"state="snoozed" until="2026-12-26T09:00:00Z""#, "waiting"),
             // News while the work goes on: "update", which the live card reads as work.
-            (#"state="snoozed" needs="you""#, "working"), (#"state="snoozed" until="9:00" needs="you""#, "working"),
+            (#"state="snoozed" needs="you""#, "working"), (#"state="snoozed" until="2026-12-26 09:00" needs="you""#, "working"),
             (#"state="done""#, "answered"), (#"state="done" needs="you""#, "answered"),
             (#"state="done" needs="nothing""#, "done"), (#"state="done" words="close it""#, "done"),
             (#"needs="you" \#(Self.ask)"#, "needs"), (#"state="wip" needs="you" \#(Self.ask)"#, "needs"), (#"state="snoozed" \#(Self.ask)"#, "needs"),
@@ -33,6 +33,7 @@ final class CardLineCheckTests: XCTestCase {
 
     func testWhatTheServerRefusesIsNoLine() {
         for line in [#"needs="him" state="wip""#, #"needs="nothing" \#(Self.ask)"#, #"needs="you""#, #"state="open""#, "", #"state="wip" words="close it""#,
+                     #"state="snoozed" until="later""#, #"state="wip" until="4h""#, #"state="snoozed" until="4h" \#(Self.ask)"#,
                      #"needs="you" options="Larch; Oak""#, ##"state="wip" replaces="#57""##] {
             XCTAssertNil(read(line), line)
         }
