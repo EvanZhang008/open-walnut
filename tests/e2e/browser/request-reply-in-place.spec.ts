@@ -22,7 +22,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { pastePicture } from './paste-picture'
 
@@ -211,7 +211,7 @@ for (const s of PICTURED) {
 /** Each frame from his press: the field, the card's end, each Request, his words, where the list itself stands, and what he has not read on the screen (its top under the list's). */
 type Frames = Array<{ list: number; field: number; end: number; tops: number[]; mine: number; all: number; unread: Array<number | null> }>
 for (const s of PICTURED) {
-  test(`a sentence from the foot stands in its Request at once and after a reload, and the field stays (${s.w})`, async ({ page }) => {
+  test(`a sentence from the foot stands in its Request at once and after a reload, the field stays, and one begun before a question is no answer to it (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
     const field = card.getByTestId('org-thread-follow-input'), newest = cardN(card, 7)
     const send = async (words: string) => {
@@ -270,5 +270,23 @@ for (const s of PICTURED) {
     for (const words of both) { await expect(cardN(card, 7).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1); await expect(card.getByText(words)).toHaveCount(1) }
     await expect(card.locator('[data-request]')).toHaveCount(7)
     await still(page, '6-foot-reload', s)
+
+    // A question comes half way through a sentence: the sentence stays a reply, and the question his to answer.
+    const field2 = card.getByTestId('org-thread-follow-input'), half = `Bring the glo${s.w}`
+    await field2.click()
+    await page.keyboard.type(half)
+    await nodeSays(page.request, lead.task, threadId(s), { state: 'needs', reply: 'The last row has no net yet, and frost is due.', ask: 'Net the last row tonight?', user_kind: 'user_own', user_kind_why: 'It is his own orchard.', options: [{ label: 'Net it' }, { label: 'Leave it' }] })
+    const choices = card.getByTestId('org-answer-option')
+    await expect(choices).toHaveCount(2, { timeout: 30_000 })
+    await expect(field2).toHaveValue(half)
+    await page.keyboard.type(' too')
+    await page.keyboard.press('Enter')
+    type Now = { id: string; state: string; messages: Array<{ text: string; re?: string }> }
+    const nowOf = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Now[] }).threads.find((t) => t.id === threadId(s))!
+    await expect.poll(async () => !!(await nowOf()).messages.find((m) => m.text === `${half} too`)?.re, { timeout: 30_000 }).toBe(true)
+    expect((await nowOf()).state, 'the question still waits on him').toBe('needs')
+    await expect(choices.first()).toBeEnabled()
+    await expect(card.getByText(`${half} too`)).toHaveCount(1)
+    await still(page, '7-question-came', s)
   })
 }

@@ -36,6 +36,9 @@ const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
 const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { writeDraft } = await import('../../web/src/utils/drafts')
+const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
@@ -230,5 +233,62 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     await draw(row({ state: 'working', updatedAt: iso(1), messages: [...MESSAGES, mine()] }))
     await draw(row({ state: 'working', updatedAt: iso(2), messages: MESSAGES }))
     expect(times(SAID)).toBe(0)
+  })
+})
+
+describe.each(CARDS)('a line he began before a question came, on %s', (card) => {
+  beforeEach(() => { which = card })
+  it.each([['two answers to read', MESSAGES.map((m) => ({ ...m, via: 'chat' }))], ['nothing else on the card', []]] as const)('with %s: it goes as a reply that names its box, and the question stays open', async (_what, messages) => {
+    await draw(row({ state: 'working', messages: messages as never }))
+    await type('And the ladd')
+    await draw(row({ ...ASKS, messages: messages as never }))
+    expect(host.textContent, 'the question is on the card').toContain('Net the row now?')
+    await say('And the ladder')
+    expect(went).toHaveLength(1)
+    expect(went[0]!.box?.re, 'the server takes words that name no box as the answer').toBeTruthy()
+    if (!messages.length) expect(went[0]!.box?.at, 'and none of the question is read').toBeUndefined()
+    expect(host.querySelectorAll('[data-testid="org-answer-option"]:not(:disabled)').length, 'the question is his to answer yet').toBe(2)
+    // What he begins now, he begins with the question before him.
+    await say('Net it tonight')
+    expect(went[1]!.box, 'the answer names no box').toBeUndefined()
+  })
+  const NEXT = { ...ASKS, updatedAt: iso(2), needsAt: iso(2), askId: 'ask-0c2', ask: 'Sell the pears at the gate?', options: [{ id: 'o-3', label: 'Sell them' }], reply: 'The crates are full.', replyAt: iso(2) }
+  const chat = MESSAGES.map((m) => ({ ...m, via: 'chat' }))
+  it('the question he began to answer is replaced by another as he types: the line under the field says his words go as a reply, and so they do', async () => {
+    const says = () => host.querySelector('[data-testid="org-thread-field-target"]:not([aria-hidden])')?.textContent ?? null
+    await draw(row({ ...ASKS, messages: chat as never }))
+    await type('Net it, but')
+    expect(says()).not.toBe(GONE_LINE)
+    await draw(row({ ...NEXT, messages: chat as never }))
+    expect(host.textContent, 'the new question is on the card').toContain('Sell the pears at the gate?')
+    expect(says()).toBe(GONE_LINE)
+    await say('Net it, but leave the last tree')
+    expect(went.map((w) => !!w.box), 'a reply, never the answer to the new one').toEqual([true])
+  })
+  it('his answer and the line after it both did not go: sent again together, they are his answer', async () => {
+    await draw(row({ ...ASKS, messages: chat as never }))
+    const settles: Array<() => void> = []
+    answer = () => new Promise((_done, fail) => { settles.push(() => fail(new Error('Not sent'))) })
+    await say('Net it')
+    await say('Mind the ladder')
+    expect(went.map((w) => !!w.box), 'his answer, then a line that names a box').toEqual([false, true])
+    await act(async () => { settles[1]!(); await Promise.resolve() })
+    await type('Mind the ladder')
+    await act(async () => { settles[0]!(); await Promise.resolve() })
+    await type('Net it, and mind the ladder')
+    await act(async () => { void foot().send('Net it, and mind the ladder').catch(() => {}); for (let i = 0; i < 100 && went.length < 3; i++) await new Promise((done) => { setTimeout(done, 1) }) })
+    expect(went[2]!.box, 'still his answer to the open question').toBeUndefined()
+  })
+  it('a reload in the middle keeps what it was begun for', async () => {
+    const messages = MESSAGES.map((m) => ({ ...m, via: 'chat' })) as never
+    await draw(row({ state: 'working', messages }))
+    await type('And the ladd')
+    // Its composer keeps the words beside it (utils/drafts.ts), as the real one does.
+    writeDraft(cardDraftKey(threadNow()), 'And the ladd')
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await draw(row({ ...ASKS, messages }))
+    await say('And the ladder')
+    expect(went[0]!.box?.re).toBeTruthy()
   })
 })

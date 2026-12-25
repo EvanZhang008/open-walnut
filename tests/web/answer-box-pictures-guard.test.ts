@@ -139,11 +139,11 @@ describe('every box for an AI takes pictures', () => {
     // One handler sends for every field and for the choices, and it takes the pictures with the words.
     expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice' \| 'follow-up', text: string, images\?: ImageAttachment\[\], pick\?: string, draft\?: string\)/)
     expect(card).toMatch(/saved: await post\(text, images, \{ seen \}, /)
-    // The decision's field (alone, or with the option he picked), and the card's own field: his answer while it waits on him, else a Follow up.
+    // The decision's field (alone, or with the option he picked), and the card's own field: his answer when its words were begun for the open question, else a Follow up.
     expect(card).toMatch(/const decisionSend = withOption\(answers, \(text, images, draft\) => reply\('reply', text, images, undefined, draft\)\)/)
     expect(card).toMatch(/const pickSend = \(label: string, words: string, images\?: ImageAttachment\[\]\) => reply\('choice', optionWithWords\(label, words\), images, label\)/)
     expect(card).toMatch(/const fieldSend: WordsSend = async \(text, images\) => \{/)
-    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('await (asksHim ? decisionSend(text, images, fieldKey) : followSend(text, images, box, !!message || lined))')])
+    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('words.send(() => (answer ? decisionSend(text, images, words.key) : followSend(text, images, box, !!message || lined)))')])
     // One field, wherever the card stands it.
     expect(card.match(/onSend=\{fieldSend\}/g)).toHaveLength(1)
     // With no decision open: a reply to the newest message, else a plain Follow up; both with the pictures.

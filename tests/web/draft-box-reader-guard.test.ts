@@ -71,9 +71,10 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   // gatherCardDraft: words an earlier version left under a box's or the decision's key, into the card's only while it holds none.
   // wordsBackFrom: what the card's words were begun for, a JSON record, before they go back to the decision's own field.
   'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, 'cardTargetKey(threadId)': { calls: 1, why: 'form' } },
-  // The card field's lock beside its draft (card-field-target.ts FieldLock): a JSON record, never his words, read
-  // at one place (`stored`); and the mark of the decision whose Inbox words moved in once (thread-box-draft.ts cardMovedKey).
-  'components/org/thread-card-field.tsx': { toKey: { calls: 1, why: 'form' }, 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },
+  // The card field's lock beside its draft (card-field-target.ts FieldLock), both kinds of card: a JSON record, never his words.
+  'components/org/card-field-lock.ts': { 'cardTargetKey(id)': { calls: 1, why: 'form' }, to: { calls: 1, why: 'form' } },
+  // The mark of the decision whose Inbox words moved in once (thread-box-draft.ts cardMovedKey).
+  'components/org/thread-card-field.tsx': { 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },
   // What a box's Reply was begun for, and the card's lock its words take with them when they move: JSON records, never his words.
   'components/org/thread-box-reply.tsx': { 'begunKey(draft)': { calls: 1, why: 'form' }, 'begunKey(from)': { calls: 1, why: 'form' }, 'cardTargetKey(t.id)': { calls: 1, why: 'form' } },
   // What he had before him as he began a reply, beside its draft: a JSON record, never his words.

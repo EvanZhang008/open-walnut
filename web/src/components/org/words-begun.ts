@@ -9,6 +9,8 @@
  */
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import type { ViewMessage } from '@open-walnut/thread-view';
+import { replyBoxOf, type CardBox } from './thread-card-boxes-model';
 
 interface Ack { id: string; at: string }
 interface Seen { key: string; ack: Ack | null }
@@ -18,7 +20,8 @@ const seenKey = (draft: string): string => `${draft}:seen`;
 
 const isAck = (x: unknown): x is Ack => !!x && typeof (x as Ack).id === 'string' && typeof (x as Ack).at === 'string';
 
-function begunWith(draft: string): { key: string; at: string | null; card?: Ack[] } | null {
+/** What he had before him as he began the words of `draft`, as kept beside it. */
+export function begunWith(draft: string): { key: string; at: string | null; card?: Ack[] } | null {
   const v = readDraftJson<unknown>(seenKey(draft));
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -35,6 +38,11 @@ export function noteBegun(draft: string, value: string, box: SeenBox | null, car
 /** The box he had before him when he began the words of `draft`, by its key; none: not kept. */
 export const begunOn = (draft: string): string | undefined => begunWith(draft)?.key || undefined;
 
+/** `was` (begunWith) is what the words of `draft` were begun with; null: nothing is known of it. */
+export function putBegun(draft: string, was: ReturnType<typeof begunWith>): void {
+  if (was) writeDraftJson(seenKey(draft), was); else forgetBegun(draft);
+}
+
 export function forgetBegun(draft: string): void {
   if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
 }
@@ -43,7 +51,7 @@ export function forgetBegun(draft: string): void {
 export function moveBegun(from: string, to: string): void {
   const was = begunWith(from);
   forgetBegun(to);
-  if (was) writeDraftJson(seenKey(to), was);
+  if (was) putBegun(to, was);
   forgetBegun(from);
 }
 
@@ -57,4 +65,16 @@ export function asBegun<B extends SeenBox & { ackId?: string; messages?: Readonl
   if (was.at >= b.ack.at) return b;
   // A key that names one reply reads that one, whatever time it is given: it came after he began.
   return replyOfBox(b.ack.id) ? none() : { ...b, ack: { ...b.ack, at: was.at } };
+}
+
+/**
+ * The box a line from the card's one field files under when it answers no open decision, as he had it before him: the
+ * newest that takes words. With none and a decision open (`asks`), which came as he typed, that decision's own box, none of
+ * it read: a line that names no box is his answer to the server, and the card, greyed whole, would hide a question he never
+ * saw. Null: no box takes it, a plain Follow up of the card.
+ */
+export function lineBoxOf<M extends ViewMessage>(draft: string, b: { open: CardBox<M>[]; decision: CardBox<M> | null }, asks: boolean): CardBox<M> | null {
+  const to = replyBoxOf(b);
+  if (to) return asBegun(draft, to);
+  return !asks ? null : b.decision ? { ...b.decision, ack: null } : { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: '', ack: null };
 }

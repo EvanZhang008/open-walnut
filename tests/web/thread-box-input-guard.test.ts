@@ -110,7 +110,7 @@ describe('every kind of box says whether a live box of it draws its own field', 
     // Its send files where his first keystroke locked it (card-field-target.ts sendTargetOf): a reply under the
     // box replyBoxOf names (drawsBoxField over the boxes as drawn, the newest), else the card.
     const field = codeAlone(read('web/src/components/org/thread-card-field.tsx'))
-    expect(field).toMatch(/const to = sendTargetOf\(at\.lock, at\.open, drawnOr\(\)\);/)
+    expect(field).toMatch(/const to = sendTargetOf\(at, asks, drawnOr\(\)\);/)
     expect(field).toMatch(/const drawnOr = \(\) => \(\{ open: slot\.slot\.drawn\.current \?\? boxes\.open \}\);/)
     expect(codeAlone(read('web/src/components/org/card-field-target.ts'))).toMatch(/const box = replyBoxOf\(b\);/)
   })

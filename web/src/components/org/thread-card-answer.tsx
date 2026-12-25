@@ -150,7 +150,8 @@ export function GoesTo({ to, sent = false }: { to: { task_id: string; title: str
 
 /**
  * The line under the one field of a card of a task below, its keys below (PoppedThreadCard.tsx): where his words go, and
- * what he sent in its place, over the room it keeps, however many lines a long name takes, so nothing moves as either comes.
+ * what he sent in its place, or that the question he began to answer is no longer open, over the room it keeps, however
+ * many lines a long name takes, so nothing moves as either comes.
  */
 export function FieldLine({ to, note }: { to: { task_id: string; title: string }; note: FieldNoteOf | null }) {
   // The line keeps its words under his, unseen, and the Threads search may have marked them.

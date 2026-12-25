@@ -33,7 +33,7 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
   'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and the Snooze of one message in its menu (threads_keys_below): put aside or brought back, the card stays' },
-  'web/src/components/org/thread-card-field.tsx': { n: 2, why: 'the card\'s one field (threads_box_input): words filed under its newest box (leave.boxWords), that box read as its Acknowledge reads it; else the card\'s own follow-up (leave.words)' },
+  'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field (threads_box_input) with no box that takes its words: the card\'s own follow-up (leave.words); else it goes by replyFromBox (thread-box-reply.tsx)' },
   'web/src/components/org/RequestCard.tsx': { n: 1, why: 'one Request\'s own Acknowledge (threads_request_response): every Response on that card he had not read, in one write, the card stays' },
   'web/src/components/org/EachResponse.tsx': { n: 1, why: 'one message\'s own Acknowledge in a Request (threads_request_response): that message read alone, by its name, the card stays' },
   'web/src/components/org/ThreadCompactBox.tsx': { n: 1, why: 'the combined box\'s own "Acknowledge n replies" (threads_compact, leave.patch): the replies drawn in it read in one write, the card stays' },
@@ -136,9 +136,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
         // The one write of a task-below card's words (`post`), itself called only inside the path (its decision's words, a message's Reply).
         const post = /const post = async \([\s\S]*?\n  };\n/.exec(code)
         if (post && c.from > post.index && c.from < post.index + post[0].length) {
-          const paths = [...inside, ...calls(code, /\breplyFromBox\s*\(/g)]
           const uses = calls(code, /\bpost\s*\(/g)
-          if (uses.length && uses.every((u) => paths.some((w) => u.from > w.from && u.from < w.to))) continue
+          if (uses.length && uses.every((u) => inside.some((w) => u.from > w.from && u.from < w.to))) continue
         }
         if (!inside.some((w) => c.from > w.from && c.from < w.to)) bad.push(`${f}:${lineAt(code, c.from)} ${c.name}(`)
       }
