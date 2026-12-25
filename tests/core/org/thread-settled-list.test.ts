@@ -60,6 +60,18 @@ it('refuses, by name, what is not his to have settled, and marks the rest', asyn
   expect(said(a!).at(-2)!.acted).toBeUndefined()
 })
 
+it('a reply that grew since the dry run, or whose newer one did, is refused: nobody read those words', async () => {
+  await put([thread(A, [reply(2, 'One.'), reply(3, 'Two.'), reply(4, 'One again.'), reply(5, 'Two again.'), reply(6, 'Three.')])])
+  const plan = await dry([{ thread: A, reply: id(2) }, { thread: A, reply: id(3), in: id(5) }, { thread: A, reply: id(4) }])
+  expect([plan.settled!.marked.length, plan.settled!.refused]).toEqual([3, []])
+  const now = await stored(), grown = said(now[0]!).filter((r) => r.id === id(2) || r.id === id(5))
+  for (const r of grown) r.text += ' The wall has cracked.'
+  await put(now)
+  const wrote = await runOneShape({ dryRun: false, dryRunAt: plan.at, step: 'settled' })
+  expect([wrote.settled!.marked.map((x) => x.reply), wrote.settled!.refused.map((x) => [x.reply, x.why])]).toEqual([[id(4)], [[id(2), 'words_changed'], [id(3), 'words_changed']]])
+  expect(said((await stored())[0]!).filter((r) => r.acted).map((r) => r.id)).toEqual([id(4)])
+})
+
 it('a reply that this same list settles cannot be the one that says it again', async () => {
   await put([thread(A, [reply(2, 'One.'), reply(3, 'One and two.'), reply(4, 'Three.')])])
   const plan = await dry([{ thread: A, reply: id(2), in: id(3) }, { thread: A, reply: id(3), in: id(4) }])

@@ -14,7 +14,7 @@
  * - What merges took from him is put back by a step of its own, named alone (`merged_replies`): its dry run looks for it
  *   (thread-merged-lost.ts) and keeps what it found, words too, beside the copies; the write puts back that and nothing else.
  * - `settled` is named alone too: its dry run is given a list of replies, by id, he has nothing left to read in, and keeps it
- *   there; the write marks those and nothing else.
+ *   there with a mark of their words; the write marks those and nothing else, and none whose words changed since.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
  *   was written on since, and everything new, stays (takenBack).
@@ -33,7 +33,7 @@ import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, storedReplies, tak
 import { messagesIn, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
 import { inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
 import type { PutBack, PutMark } from './thread-merged-back.js';
-import type { SettleItem } from './thread-settled-list.js';
+import { wordsAt, type SettleItem } from './thread-settled-list.js';
 import { mergedLost, type LostOf, type LostReport } from './thread-merged-lost.js';
 import type { OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadTaskIds } from './threads-store.js';
@@ -331,7 +331,7 @@ async function onTheirNodes(list: readonly SettleItem[], nodes: readonly string[
     try { threads = threadsIn((await storedThreads(n)).stored); } catch { continue; }
     for (const t of threads) {
       const its = isRaw(t) && !isRaw(t.mergedInto) && !isRaw(t.movedTo) ? left.get(idOf(t)) : undefined;
-      if (its) { (settle[n] ??= {})[idOf(t)] = its; left.delete(idOf(t)); }
+      if (its) { (settle[n] ??= {})[idOf(t)] = its.map((x) => wordsAt(t, x)); left.delete(idOf(t)); }
     }
     await yieldLoopTurn();
   }
