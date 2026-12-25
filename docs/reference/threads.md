@@ -1108,7 +1108,10 @@ wip or snoozed one nothing; `needs="nothing"` on a done line is for what he pick
 words (working, waiting, update, answered, needs, and done with `words`) are still taken and mapped in one place,
 `src/lib/card-line-words.ts`; the status question uses the same words;
 `summary` (240 characters), `title` (an untitled thread) and `seen="yes"` (he reacted to the earlier
-answer) ride it under the same conditions that question's lines have. `merge="th-..."` alone joins
+answer) ride it under the same conditions that question's lines have. What he types in the chat reads nothing by itself;
+`seen="yes"` makes his chat message of this turn on that thread a receipt for the last answer before it, that one alone,
+when he had time to read it and it asks no decision (`thread-goes-on.ts`, 2026-12-25): the answer is replied to, and the
+card stays open for the new one. Left off, the session is told once why. `merge="th-..."` alone joins
 the thread to that open one; `state="done"` may ride it when the reply answers his question
 there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: with `state="done"` he asked to close the
 thread (or said it is done or no longer wanted) and it closes now; with `merge` he asked to combine

@@ -59,6 +59,7 @@ import { writtenAsOne } from './thread-filings.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
+import { goesOnAsks, readByHisWords } from './thread-goes-on.js';
 import { resetDoneReadsShared } from './done-read.js';
 import { doneReadTimes } from './done-has-result.js';
 import { doneAsksHim, doneHeldLine, tellHeld, writeUnderDoneCheck } from './done-turn-end.js';
@@ -377,6 +378,9 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // Every decision and close of the turn stands: what of his words waited for one joins now, so the words filed next find his message.
     if (x.joinHis) nowFile = await x.joinHis(nowFile, true);
     nowFile = beforeOwnReply(nowFile, x.own, x.again); // the Threads read may have filed this turn's whole reply first
+    // seen="yes": his chat message of this turn reads the thread's last answer before it (thread-goes-on.ts), so the line below is read with that answer behind him.
+    const goesOn = goesOnAsks(nowFile, cards, x, (t, m) => sawMessage(t, m, x.saw));
+    if (goesOn.length) { refuse(...(await readByHisWords(task.id, goesOn, Date.now())).map((r) => refusal.seen(r.thread, r.why))); nowFile = beforeOwnReply(await store.readThreads(task.id), x.own, x.again); }
     const lines = cardLines(nowFile, cards, x.saw, bound, await (await import('./card-full.js')).lineSummaryMax(), x.turn, x.newer, x.said, x.held);
     refuse(...lines.refused);
     spoke = lines.spoke; x.unwritten.push(...lines.unwritten);

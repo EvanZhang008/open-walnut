@@ -43,9 +43,10 @@ import { joinWords } from './thread-agent-files-switch.js';
 import { underNow } from './thread-under.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import type { SaidRefusal } from './thread-requests-said.js';
+import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
@@ -94,6 +95,14 @@ const errorText = (err: unknown) => oneLine(err instanceof Error ? err.message :
 /** The key prefix of a state line's unwritten words (refusal.unwritten). */
 const UNWRITTEN = 'unwritten:';
 
+/** Why a line's seen="yes" marked nothing (thread-goes-on.ts), in the session's words. */
+const GOES_ON_WHY: Record<GoesOnRefusal, string> = {
+  not_his: 'no message he typed this turn is on that thread',
+  too_soon: 'your last answer there came too shortly before his message for him to have read it',
+  decides: 'it asks him to choose, and only his choice settles that',
+  his_to_read: 'your last answer there is one he must read himself',
+};
+
 /** Every refusal is built here. Pure. */
 export const refusal = {
   unread: (error: string, thread?: string): LineRefusal => ({ kind: 'unread', key: `unread:${error}`, reason: error, ...(thread ? { thread } : {}) }),
@@ -112,6 +121,8 @@ export const refusal = {
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** A snoozed line whose until the store refused: its state is written, and it waits until `runs`. */
   until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
+  /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */
+  seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}. That answer stays unread until he acts on it.`, standing: true, notice: true }),
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
   shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
@@ -271,6 +282,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'nothing': return nothingText(t, !!r.undone);
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
+    case 'seen':
     case 'until':
     case 'thin':
     case 'asks':

@@ -14,14 +14,14 @@ import { markTurnLines } from './turn-wrote.js';
 
 /**
  * Each refusal kind (reply-card-told.ts) and whether its line is still listed on the turn's reply:
- * `false`, the line wrote nothing it stands for; `true`, it was written (a cut, a wait's time not as written, words the Done check
+ * `false`, the line wrote nothing it stands for; `true`, it was written (a cut, a wait's time not as written, a seen mark left off, words the Done check
  * held, a place the store refused for its words) or the refusal names no line of a thread;
  * `unwritten` goes by its reason (lineStands).
  */
 export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> = {
   gone: false, newer: false, yielded: false, needs: false, merge: false, close: false,
   unwritten: 'by_reason',
-  until: true, unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, turnunread: true, said: true, notapplied: true,
+  seen: true, until: true, unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, turnunread: true, said: true, notapplied: true,
 };
 
 /**

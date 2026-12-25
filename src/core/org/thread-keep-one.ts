@@ -60,19 +60,19 @@ const waitsOnHim = (t: OrgThread): boolean => t.state === 'needs' || statusItems
 const readable = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 
 /** The words the box `u` shows. */
-function wordsOf(t: OrgThread, u: SweepUnseen): string {
+export function wordsOf(t: OrgThread, u: SweepUnseen): string {
   if (u.id === 'opener') return t.opener?.text ?? '';
   if (u.id === 'description') return splitEarlier(descriptionOf(t) ?? '').head;
   return exchangesOf(t).find((x) => x.messages.some((m) => m.id === u.id))?.answer?.text ?? '';
 }
 
 /** One reply as two places keep it: the same words, or the one inside the other (a summary carries an earlier note under them). */
-const sameWords = (a: string, b: string): boolean => says(a, b) || standsIn(a, b) || standsIn(b, a);
+export const sameWords = (a: string, b: string): boolean => says(a, b) || standsIn(a, b) || standsIn(b, a);
 
 const repliesOf = (t: OrgThread): ThreadReply[] => { const e = new Edit(t); return e.keys().flatMap((k) => e.head(k)?.replies() ?? []); };
 
 /** The one stored reply the box `u` is: exactly its words before words that hold them, said at its time, the newest; else one said at that very time. */
-function replyOfBox(all: readonly ThreadReply[], u: SweepUnseen, words: string): ThreadReply | undefined {
+export function replyOfBox(all: readonly ThreadReply[], u: SweepUnseen, words: string): ThreadReply | undefined {
   const news = all.filter(readable);
   const exact = news.filter((r) => says(r.text, words) && says(words, r.text));
   const same = exact.length ? exact : news.filter((r) => sameWords(r.text, words));

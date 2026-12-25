@@ -11,7 +11,8 @@
  *    (typedOnItsCard) is his receipt for the answers the card showed when he sent it, whatever its
  *    words (2026-12-04, the user replied under an answer and the card came back with that answer
  *    still to acknowledge): he typed in the box right under them. A message typed in the chat that
- *    Walnut filed into the thread keeps the mark: it reads nothing there. The time rule stays the
+ *    Walnut filed into the thread keeps the mark: it reads nothing there by itself (the agent's word that
+ *    it goes on from the last answer reads that one: thread-goes-on.ts). The time rule stays the
  *    caller's (thread-view.ts readAfter): an answer filed after, or seconds before, his message is
  *    still unread, so three questions typed before any answer came leave three answers to read.
  *  - readsNothing: on the node's other threads. A Follow up on one card is no receipt for another.

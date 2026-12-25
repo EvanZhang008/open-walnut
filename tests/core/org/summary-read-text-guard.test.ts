@@ -74,6 +74,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-view.ts > joinedNoteUnread': [1, 'a result a merge put under the summary, its own words, since the merge'],
   'src/core/org/thread-settle.ts > answerUnseen': [1, 'the summary: summaryReadText'],
   'src/core/org/thread-settle.ts > settleVerdict': [1, 'the summary: summaryReadText'],
+  'src/core/org/thread-goes-on.ts > goesOnFrom': [2, 'the box his chat words go on from, its own words; the summary: summaryReadText'],
   'src/core/org/thread-reacted.ts > reactedSince': [1, 'the pass-through: a word of the node its caller gives, against his last reaction'],
   'src/core/org/thread-capture.ts > threadsTidyOf': [1, 'an answer or a first post waiting on him'],
   'src/core/org/thread-agent-files.ts > reactionHomeClear': [1, 'the node\'s newest word on a card (a first post, an answer, or the summary through summaryReadText), against his last reaction'],
@@ -124,6 +125,6 @@ describe('his reading time of a summary goes through summaryReadText', () => {
   it('a call that times a summary names summaryReadText, never the reply or words of its own', () => {
     const bad = calls.filter(timesItsOwn).map((c) => `${c.file}:${c.line} ${c.words}`)
     expect(bad).toEqual([])
-    expect(calls.filter((c) => /^summaryReadText\(/.test(c.words)).length).toBe(3)
+    expect(calls.filter((c) => /^summaryReadText\(/.test(c.words)).length).toBe(4)
   })
 })

@@ -85,6 +85,7 @@ const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
     'src/core/org/reply-card.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
+    'src/core/org/thread-goes-on.ts > goesOnAsks': 'his chat message of the turn that a seen="yes" rests on, read with sawMessage: one still queued is none',
     'src/core/org/reply-part.ts > hisInTurn': 'whether the turn answered any message of the thread, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > owedBefore': 'how far the session read (the turn\'s newest message of his it saw), for the messages a full answer also goes under, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > partMessageIds': 'the messages a part is filed under, with the saw predicate its caller hands it',
