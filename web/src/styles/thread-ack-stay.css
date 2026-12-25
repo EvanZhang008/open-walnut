@@ -124,6 +124,8 @@
    before the field): a card with a field and no choices, greyed by "Acknowledge n replies", keeps its
    label over that key (below), never at the row's foot over Snooze with the key's room left blank
    (2026-12-13, thread-reply-stays.spec.ts: a 56 px blank). */
+/* A letter's and a Board choice's stand one level in (OrgInlineAnswer.tsx), whose words go in the card's one field. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices > :is(.org-thread-letter, .org-thread-choice) .org-answer-options,
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words)) > .org-answer-options {
   visibility: visible;
 }
