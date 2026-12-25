@@ -150,9 +150,11 @@ export const NO_LINE_REPLY = '1970-01-01T00:00:00.000Z';
  * (ackHoldsResult) a line is the node's routine answer every turn, never news: it may close it
  * (done), and a title or a known mark goes on; no state and no words, which would read as news
  * again (his card, or Walnut's own settling after KNOWN_CLOSE_MS: knownStep 'show'). Real news is
- * the node's own thread_update. Any other thread: anything. Pure.
+ * the node's own thread_update, and the words of its chat reply (`reply_is` 'reply'), which are its own as much:
+ * the update he was told in the chat after his Acknowledge was on no card, and nobody was told (2026-12-25).
+ * Whether he must read them is their kind's to say (a plain wip line's words only tell). Any other thread: anything. Pure.
  */
-export function lineMay(t: ViewThread & { state: string }, write: { state?: string; reply?: string; close?: unknown }): boolean {
-  if (!ackHoldsResult(t) || write.close) return true;
+export function lineMay(t: ViewThread & { state: string }, write: { state?: string; reply?: string; reply_is?: string; close?: unknown }): boolean {
+  if (!ackHoldsResult(t) || write.close || (write.reply_is === 'reply' && !!write.reply?.trim())) return true;
   return write.state === undefined && write.reply === undefined;
 }

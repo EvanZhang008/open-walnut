@@ -51,7 +51,7 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   same           nothing new: the same state and words again
  *   kept_result    new words over a result he has not read: with the switch off they are left out
  *                  (as before); on, only when the words and the whole result do not fit on the card
- *   acked          he acknowledged its result: only a done line closes it (org/thread-known.ts lineMay)
+ *   acked          he acknowledged its result: only a done line closes it, and the chat reply's own new words go on (org/thread-known.ts lineMay)
  *   he_wrote_since he wrote in it since the line's answer was given: his message is answered next
  *   closed         closed (a reply's line for it is refused as gone before the plan, reply-card.ts)
  *   own_question   a done line on the task's own question while it asks: its report's ask settles it
@@ -201,8 +201,10 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   const reply = line.progress || undefined;
   // He acknowledged its result (org/thread-known.ts ackHoldsResult; 2026-11-23, cards back "New
   // since you acknowledged" every turn): a done line closes it, his Acknowledge covering it, its
-  // words on the closed card; any other line writes nothing (real news is the node's thread_update).
-  if (ackHoldsResult(t)) return line.state === 'done' ? wrote({ close: 'acked', ...(reply ? { reply } : {}) }) : none('acked');
+  // words on the closed card; any other line writes nothing (real news is the node's thread_update), but the words of
+  // the chat reply itself, when the card does not say them yet: they are the node's own as that call's are (lineMay).
+  const tells = line.state !== 'done' && !!line.part && newWords(t, reply);
+  if (ackHoldsResult(t) && !tells) return line.state === 'done' ? wrote({ close: 'acked', ...(reply ? { reply } : {}) }) : none('acked');
   if (line.state === 'done') {
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return wrote({ close: 'dropped', ...(reply ? { reply } : {}) });
@@ -256,7 +258,7 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   const words = keeps || room !== undefined ? undefined : own ? own.patch.reply : reply;
   if (same(t, state, words)) return room !== undefined ? { patch: null, why: 'kept_result', room } : none(keeps && newWords(t, reply) ? 'kept_result' : 'same');
   const patch: ThreadPatch = { state, ...(words ? { reply: words } : {}), ...(own?.patch.words_over ? { words_over: own.patch.words_over } : {}) };
-  return lineMay(t, patch) ? wrote(patch, room, lost) : none('acked');
+  return lineMay(t, line.part ? { ...patch, reply_is: 'reply' } : patch) ? wrote(patch, room, lost) : none('acked');
 }
 
 /**

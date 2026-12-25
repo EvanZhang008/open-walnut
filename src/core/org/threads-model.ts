@@ -1813,7 +1813,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
-      next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;
+      // The chat reply's own words after his Acknowledge are news, as its thread_update's are.
+      next.lineReplyAt = opts.line && text && !(whole && ackHoldsResult(cur)) ? at : NO_LINE_REPLY;
       // The result a line's words went above, for the next line (sessions/status-thread-line.ts); any other summary leaves none.
       if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = wordsOverMark(cur, patch.words_over, at); else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
