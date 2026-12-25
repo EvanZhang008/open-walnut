@@ -7,7 +7,8 @@
  * held by the index's own file lock, so every read below arrives while the index holds nothing:
  *  - each reader waits for the build and gives the rows of the whole vault, or (the flat list) gives
  *    every note from the vault's files; the status route says it is rebuilding;
- *  - a read after a build that failed builds again, and fails when it cannot, never "nothing".
+ *  - a read after a build that failed builds again, and fails when it cannot, never "nothing";
+ *  - a build a restart cut short runs again at the next start.
  * The last test reads the source: a module that reads the index has to be named here, and a route
  * that reads it has to wait (notesIndexReady).
  */
@@ -178,6 +179,16 @@ describe('reads while the notes index is being built', () => {
     const again = await getJson('/api/mention-sources/notes/search?q=garden&limit=6')
     expect(again.body.error).toBeUndefined()
     expect(again.body.items.map((i: { ref: string }) => i.ref)).toContain('garden.md')
+  })
+
+  it('a build a restart cut short runs again at the next start', async () => {
+    // The first process wrote one note of the vault and stopped.
+    ni.setIndexMeta(ni.REBUILD_UNFINISHED_META, '1')
+    ni.upsertNote({ id: 'n_shed', path: 'shed.md', title: 'Shed', content_hash: 'h', body: 'Tools', frontmatter: null, created: null, modified: '2026-12-01T00:00:00.000Z', size: 1, headings: '' }, [], [])
+    ni.closeNotesIndexDb()
+    const found = await getJson('/api/notes-v2/search?q=garden&mode=string')
+    expect(paths(found.body.results)).toContain('garden.md')
+    expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('0')
   })
 })
 

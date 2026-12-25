@@ -36,6 +36,7 @@ import {
   resolveLinkTargets,
   reresolveAllEdges,
   setIndexMeta,
+  REBUILD_UNFINISHED_META,
   clearAll,
   listNoteSyncMeta,
   scanUntilRead,
@@ -639,7 +640,10 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   }
   try {
     if (stopped) return
-    await withFileLock(NOTES_INDEX_PATH, async () => { clearAll() })
+    await withFileLock(NOTES_INDEX_PATH, async () => {
+      setIndexMeta(REBUILD_UNFINISHED_META, '1')
+      clearAll()
+    })
     const relPaths = await collectIndexableNotePaths()
     const CHUNK = 50
     // The notes read so far and not yet written: one transaction a batch (writeRebuildBatch).
@@ -672,6 +676,7 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     // (resolved / ambiguous / unresolved) against the complete notes table.
     await withFileLock(NOTES_INDEX_PATH, async () => { reresolveAllEdges() })
     setIndexMeta('last_full_rebuild', new Date().toISOString())
+    setIndexMeta(REBUILD_UNFINISHED_META, '0')
     structureEnded()
     try {
       await rebuildSemanticIndex(options)
@@ -817,7 +822,7 @@ export function scanForDriftUntilRead(): Promise<DriftScanResult> {
 
 /**
  * Initialize the structural sidecar at server boot. If the DB is empty (fresh /
- * schema bump), kick off a chunked off-loop rebuild WITHOUT blocking boot.
+ * schema bump) or its last build was cut short, kick off a chunked off-loop rebuild WITHOUT blocking boot.
  * Otherwise run the drift scan so changes made while the server was down
  * (Obsidian edits, agent writes, git pulls) are picked up without a rebuild.
  */
@@ -825,14 +830,16 @@ export async function initNotesIndex(): Promise<void> {
   // A host replica keeps no notes index: its notes live in the daemon's copy (WP6).
   if (!bootPolicy('notes-indexer')) return
   log.memory.info('notes-index: started')
-  const { getNotesIndexDb, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, hasNotes } =
+  const { getNotesIndexDb, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, hasNotes, getIndexMeta } =
     await import('./notes-index.js')
   if (stopped) return // stopped while loading: never open (and create) the index in a torn-down dir
   const persisted = readSchemaVersion()
   // Open (creates tables + records current schema_version).
   getNotesIndexDb()
   const stale = persisted !== null && persisted < NOTES_INDEX_SCHEMA_VERSION
-  if (stale || !hasNotes()) {
+  // A build the last process did not finish left some of the notes: built again, not taken as whole.
+  const unfinished = getIndexMeta(REBUILD_UNFINISHED_META) === '1'
+  if (stale || unfinished || !hasNotes()) {
     // Off-loop: don't await — boot proceeds, the index builds in background and its
     // readers wait for it (notesIndexBuilt).
     void rebuildIndex().catch((err) => {

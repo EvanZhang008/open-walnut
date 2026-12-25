@@ -2317,6 +2317,12 @@ export function dbSizeBytes(): number {
   return total
 }
 
+/**
+ * '1' in index_meta from the moment a rebuild clears the index until it has written every note and
+ * link: a server stopped in between leaves some of the notes, and the next start builds again.
+ */
+export const REBUILD_UNFINISHED_META = 'rebuild_unfinished'
+
 /** Drop all rows (used by the atomic rebuild before re-walking the vault). */
 export function clearAll(): void {
   const d = getNotesIndexDb()
