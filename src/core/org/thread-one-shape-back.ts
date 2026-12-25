@@ -41,6 +41,8 @@ export function undosOf(kept: Raw, key: string, stages: readonly Stage[]): Undo[
 /** Why a message is not as the way back says. All but the last speak of a way back that may be wrong. */
 export const UNLIKE = ['joined away, and still there', 'gone, and not written down', 'gone before the next copy, and not written down', 'as it was before the change', 'not there any more', 'written on since'] as const;
 export type Unlike = (typeof UNLIKE)[number];
+/** Those that say a message is not on its node: it may stand on another. */
+export const NOT_HERE: ReadonlySet<Unlike> = new Set<Unlike>(['gone, and not written down', 'gone before the next copy, and not written down', 'not there any more']);
 
 /** The messages of the node on a thread, found by id, else by where they stand and their name: an older one got its id only later. */
 interface Placed { ref: string; at: string; r: Raw }
@@ -52,8 +54,8 @@ const finder = (all: readonly Placed[]): Find => {
   return (x) => { const byId = x.r.id === undefined ? undefined : ids.get(x.r.id), there = places.get(x.at); return byId ?? (there && (there.id === undefined || x.r.id === undefined) ? there : undefined); };
 };
 
-/** Every message of the node in these threads, for one that only moved to another thread is not gone. */
-export const messagesIn = (threads: readonly unknown[]): Find => finder(threads.filter(isRaw).flatMap(placed));
+/** Every message of the node in these threads, for one that only moved to another thread is not gone, nor one that is a thread's first post now. */
+export const messagesIn = (threads: readonly unknown[]): Find => finder(threads.filter(isRaw).flatMap((t) => [...placed(t), ...(isRaw(t.opener) && typeof t.opener.id === 'string' ? [{ ref: t.opener.id, at: `first ${t.opener.id}`, r: t.opener }] : [])]));
 
 /**
  * The thread `now` beside what its copies (the oldest first) and the way back say of it: each message of the node that is

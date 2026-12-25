@@ -245,10 +245,14 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
 
 /** The open thread's summary says words none of its replies says (an older writer's, or one on a thread with no message to file it under), and he has not read it. Pure. */
 function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requestsOf>): boolean {
-  const own = (text: string): string => flat(splitEarlier(text).head || text);
-  const words = t.closed ? '' : own(descriptionOf(t as Parameters<typeof descriptionOf>[0]) ?? '');
-  // Its words may stand in a longer message: a decision says the words it came with too.
-  return !!words && summaryUnread(t as never) && !requests.some((v) => v.replies.some((r) => own(r.text) === words || standsIn(words, r.text)));
+  return !t.closed && !!summaryWords(t) && summaryUnread(t as never) && !requests.some((v) => v.replies.some((r) => saysSummary(t, r.text)));
+}
+const own = (text: string): string => flat(splitEarlier(text).head || text);
+const summaryWords = (t: Status5Thread): string => own(descriptionOf(t as Parameters<typeof descriptionOf>[0]) ?? '');
+/** `text` says the thread's summary: the same words, or they stand in it, for a decision says the words it came with too. */
+export function saysSummary(t: Status5Thread, text: string): boolean {
+  const words = summaryWords(t);
+  return !!words && (own(text) === words || standsIn(words, text));
 }
 
 /**

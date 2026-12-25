@@ -30,7 +30,7 @@ import { readJsonFile, writeJsonFile, writeTextFile } from '../../utils/fs.js';
 import fs from 'node:fs/promises';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, storedReplies, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
-import { messagesIn, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
+import { messagesIn, NOT_HERE, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
 import { inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
 import type { PutBack, PutMark } from './thread-merged-back.js';
 import { wordsAt, type SettleItem } from './thread-settled-list.js';
@@ -105,7 +105,7 @@ interface Given { lost?: LostOf; settle?: Record<string, Record<string, SettleIt
 /** Replies put back, by what they are to him and how that was told; those his to read on an open thread, all by id. */
 export interface BackPut {
   replies: number; threads: number; mark: Record<PutMark, number>; by: Record<string, number>; closed: Record<PutMark, number>; /** An answer that came back as news, so the thread waits for what it waited for. */ as_news: number;
-  unread_open: Array<MessageRef & { gone: string }>; acts: MessageRef[]; left: Array<MessageRef & { gone?: string; why: string }>;
+  unread_open: Array<MessageRef & { gone: string }>; acts: MessageRef[]; left: Array<MessageRef & { gone?: string; why: string; would?: string[] }>;
 }
 type Two = Listed<MessageRef & { why: string }> & { why: Record<string, number> };
 export interface Twice { joined: Listed<MessageRef & { gone: string }>; joined_unread: number; stay_two: Two }
@@ -439,7 +439,7 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
     written_down: { nodes: 0, copies: 0, failed: [] }, unlike: { ...listed([]), nodes: [], what: {} } };
   const down = await writtenDown(kept);
   out.written_down = down.counts;
-  const unlike: Array<MessageRef & { what: Unlike }> = [];
+  let unlike: Array<MessageRef & { what: Unlike }> = [];
   for (const n of down.nodes) {
     let today: unknown;
     try { today = (await storedThreads(n)).stored; } catch { out.written_down.failed.push(n); out.written_down.nodes--; continue; }
@@ -450,6 +450,16 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
       unlike.push(...unlikeNow(t, its, there).map((x) => ({ node: n, thread: idOf(t), ...x })));
     });
   }
+  // A thread moved to another task, or merged into one there, took its messages with it.
+  const missing = new Set(unlike.filter((x) => NOT_HERE.has(x.what)).map((x) => x.reply));
+  const every = missing.size ? await threadTaskIds() : [];
+  for (const n of every) {
+    notStopping();
+    try { const there = messagesIn(threadsIn((await storedThreads(n)).stored)); for (const id of missing) if (there({ ref: id, at: '', r: { id } })) missing.delete(id); } catch { continue; }
+    if (!missing.size) break;
+    await yieldLoopTurn();
+  }
+  unlike = unlike.filter((x) => !NOT_HERE.has(x.what) || missing.has(x.reply));
   unlike.sort((a, b) => UNLIKE.indexOf(a.what) - UNLIKE.indexOf(b.what));
   out.unlike = { ...listed(unlike), nodes: [...new Set(unlike.map((x) => x.node))], what: unlike.reduce<Record<string, number>>((all, x) => ({ ...all, [x.what]: (all[x.what] ?? 0) + 1 }), {}) };
   for (const n of nodes) {

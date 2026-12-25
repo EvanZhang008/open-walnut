@@ -100,6 +100,34 @@ it('put back: its own id, time and words, unread, read or told as its record say
   expect([again.lost!.lost.count, again.back!.replies, again.nodes.to_write]).toEqual([0, 0, 0])
 })
 
+it('words he had to read in the summary alone are his to read once, in the reply that says them now', async () => {
+  const before = kept([GONE], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.')] })] })
+  const { first, wrote } = await merged([opened(GONE, [reply(4, TWO)]), kept([])], [before, record(GONE)])
+  expect([first.not_adding_up.count, first.back!.replies, first.back!.left]).toEqual([0, 1, []])
+  expect([wrote.before.unread, wrote.after.unread, wrote.after.messages - wrote.before.messages]).toEqual([2, 2, 1])
+})
+
+it('two of the same words and time come back as one, the one he read; one that stands there already is not put again', async () => {
+  const other = 'th-0000000000a2', two = [reply(3, 'The hedge is cut.'), reply(3, 'The hedge is cut.', { id: 'rp-0000000000b3', acted: { at: at(6), how: 'ack' } }), reply(8, 'Yes.', { id: 'rp-0000000000b8' })]
+  const before = kept([GONE, other], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.')] })] })
+  const { first, wrote } = await merged([opened(GONE, two.slice(0, 1)), opened(other, two.slice(1)), kept([])], [before, record(GONE), record(other)])
+  expect([first.not_adding_up.count, first.back!.mark, first.back!.left.map((x) => [x.reply, x.why])]).toEqual([0, { unread: 0, read: 1, told: 0 }, [[two[0]!.id, 'twice']]])
+  expect(said((await stored())[0]!).map((r) => r.id)).toEqual([reply(8, '').id, 'rp-0000000000b3'])
+  expect(wrote.after.unread).toBe(wrote.before.unread)
+})
+
+it('a reply that is a first post now, or stands on another task, is not gone; one that is nowhere is', async () => {
+  const lone = opened('th-00000000000c', [reply(5, 'The gate is shut.'), reply(6, 'The hedge is cut.'), reply(7, 'The shed is dry.')])
+  await merged([opened(GONE, [reply(2, ONE)]), kept([]), lone], [kept([GONE], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.')] })] }), record(GONE), lone])
+  const gone = async () => (await takeOneShapeBack('all', { dryRun: true, step: 'merged_replies' })).unlike.first.map((x) => [x.reply, x.what])
+  expect(await gone()).toEqual([])
+  const now = await stored(), its = now.find((t) => t.id === lone.id)!, [post, away, lost] = its.opener.replies.slice(1)
+  its.opener.replies = its.opener.replies.slice(0, 1)
+  const split = opened('th-00000000000d', []); split.opener.id = post.id; split.opener.text = post.text
+  await put('bed-a', [...now, split]); await put('bed-b', [opened('th-00000000000e', [away])])
+  expect(await gone()).toEqual([[lost.id, 'gone, and not written down']])
+})
+
 it('taken back, each still as it was put there goes and one he read since stays', async () => {
   const before = kept([GONE], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.')] })] })
   const done = await merged([opened(GONE, [reply(2, ONE), reply(3, 'The hedge is cut.')]), kept([])], [before, record(GONE)])

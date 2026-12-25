@@ -11,15 +11,17 @@
  *    put aside is put aside no more.
  * It never moves what the thread waits for: beside a decision that waits, or where it would read as the answer to an older
  * message of his, an answer comes back as news; and nothing goes under a message that still waits for its answer, for any
- * word there would read as one. A thread where anything else he has to read or answer would change gets nothing, and is named.
+ * word there would read as one. Words that stood in the summary alone, his to read there, are his to read in the reply that
+ * says them now, once (`summary`). A thread where anything else he has to read or answer would change gets nothing, and is named.
  *
  * And his act on a reply that a merge brought along with only the old read mark, where a source shows he did it.
  */
 import { actSettlesDecision, hisOwnAct, replyPlace, standingAsk, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { REPLY_ID_RE } from './thread-message-fields.js';
-import { countThread, isRaw, refOf, repliesIn, withHeads, type Raw, type ShapeCounts } from './thread-one-shape.js';
+import { countThread, isRaw, refOf, repliesIn, storedReplies, withHeads, type Raw, type ShapeCounts } from './thread-one-shape.js';
+import { norm } from './thread-text-stands.js';
 import type { ReadBy } from './thread-one-shape-once.js';
-import { statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { saysSummary, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { newReplyId, type OrgThread } from './threads-model.js';
 
 /** A reply under the first post of `gone` before that thread was merged, as a source has it. `first`: the id of that first post. */
@@ -35,7 +37,9 @@ export interface PutBack {
   made: Raw;
   put: Array<{ reply: string; gone: string; mark: PutMark; by: 'act' | 'marked' | 'unmarked' | 'his'; as_news: boolean }>;
   acts: string[];
-  left: Array<{ reply: string; /** Not for an act that is not given back. */ gone?: string; why: 'there' | 'no_message' | 'only_one_that_waits' | 'would_change_more' }>;
+  /** One of these says the summary he had to read, which counted as one itself. */ summary?: true;
+  /** `twice`: the same words of the same time are on the thread. `would`: what of its numbers would change. */
+  left: Array<{ reply: string; /** Not for an act that is not given back. */ gone?: string; would?: string[]; why: 'there' | 'twice' | 'no_message' | 'only_one_that_waits' | 'would_change_more' }>;
 }
 
 const isStr = (x: unknown): x is string => typeof x === 'string';
@@ -61,30 +65,38 @@ function headFor(t: Raw, p: LostPut, waits: ReadonlySet<unknown>): Raw | undefin
 /** `kept` with what it lost back on it. `there`: the ids of every reply of its node, those put here added. */
 export function putBack(kept: Raw, lost: Lost, read: ReadBy, now: number, there: Set<unknown>): PutBack {
   const t = read(kept), waits = new Set<unknown>(t && !t.closed ? statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.owed ? x.boxes ?? [] : [])) : []);
-  const was = asks(kept, read, now), fits = (b: PutBack): boolean => {
-    const is = asks(b.made, read, now);
-    return was.decisions === is.decisions && was.unanswered === is.unanswered && is.unread === was.unread + b.put.filter((x) => x.mark === 'unread').length - b.acts.length;
+  const was = asks(kept, read, now), changes = (b: PutBack): string[] => {
+    const is = asks(b.made, read, now), unread = new Set(b.put.filter((x) => x.mark === 'unread').map((x) => x.reply));
+    if (t && unread.size && summaryAlone(kept, read) && !summaryAlone(b.made, read) && storedReplies(b.made).some((r) => unread.has(String(r.id)) && saysSummary(t as unknown as Status5Thread, String(r.text)))) b.summary = true;
+    return [...(was.decisions === is.decisions ? [] : ['decisions']), ...(was.unanswered === is.unanswered ? [] : ['unanswered']), ...(is.unread === was.unread + unread.size - b.acts.length - (b.summary ? 1 : 0) ? [] : ['unread'])];
   };
   const [plain, news] = [false, true].map((asNews) => build(kept, lost, there, waits, asNews)) as [PutBack, PutBack];
   // A closed thread waits for nothing.
-  const out = [plain, news].find(fits) ?? (t?.closed ? news : undefined);
-  if (!out) return { made: kept, put: [], acts: [], left: [...lost.put.map((p) => ({ reply: refOf(p.reply), gone: p.gone })), ...lost.acts.map((a) => ({ reply: a.reply }))].map((x) => ({ ...x, why: 'would_change_more' as const })) };
+  const out = [plain, news].find((b) => !changes(b).length) ?? (t?.closed ? news : undefined);
+  if (!out) return { made: kept, put: [], acts: [], left: [...lost.put.map((p) => ({ reply: refOf(p.reply), gone: p.gone })), ...lost.acts.map((a) => ({ reply: a.reply }))].map((x) => ({ ...x, why: 'would_change_more' as const, would: changes(news) })) };
   for (const x of out.put) there.add(x.reply);
   return out;
 }
 /** What it would ask of him, a closed one as if it were open: it may be opened again. */
 const asks = ({ closed: _closed, ...t }: Raw, read: ReadBy, now: number): ShapeCounts => countThread(t, read(t), now);
 
+/** Its summary is his to read and no reply says it: counted as a message of its own. */
+const summaryAlone = ({ closed: _closed, ...t }: Raw, read: ReadBy): boolean => { const x = read(t); return !!x && statusItemsOf(x as unknown as Status5Thread, { boxes: false }).some((i) => !i.key && i.item.author === 'node' && !!i.boxes?.includes('description')); };
+
 function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: ReadonlySet<unknown>, asNews: boolean): PutBack {
   const out: PutBack = { made: kept, put: [], acts: [], left: [] };
   const under = new Map<Raw, Raw[]>(), names = new Map<string, string>(), ids = new Set<unknown>();
   let next = typeof kept.nextN === 'number' ? kept.nextN : undefined;
-  const all = [...lost.put].sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)));
+  // Of two of the same words and time the one he acted on comes back.
+  const all = [...lost.put].sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)) || Number(!!actOf(b.reply)) - Number(!!actOf(a.reply)));
+  const sayingOf = (r: Raw): string => JSON.stringify([r.at, norm(String(r.text))]), said = new Set(storedReplies(kept).map(sayingOf));
   for (const p of all) {
     const { name, n, replaces, was, for: _for, placed: _placed, snoozed: _aside, replyTo, ...r } = p.reply;
     const id = isStr(r.id) && REPLY_ID_RE.test(r.id) ? r.id : newReplyId(`${String(kept.id)}|${p.gone}|${String(name)}|${String(r.at)}|back`);
     const head = headFor(kept, p, waits);
     if (there.has(id) || ids.has(id) || !head) { out.left.push({ reply: id, gone: p.gone, why: head ? 'there' : waits.size ? 'only_one_that_waits' : 'no_message' }); continue; }
+    if (said.has(sayingOf(p.reply))) { out.left.push({ reply: id, gone: p.gone, why: 'twice' }); continue; }
+    said.add(sayingOf(p.reply));
     const mine = under.get(head) ?? under.set(head, []).get(head)!, had = [...repliesIn(head), ...mine];
     const round = isStr(head.round) ? head.round : 'A', place = had.reduce((k, x) => Math.max(k, isStr(x.name) ? replyPlace(x.name) : 0), 0) + 1;
     const { mark, by } = markOf(p.reply), over = r.kind === 'ask' && !actSettlesDecision(actOf(r));

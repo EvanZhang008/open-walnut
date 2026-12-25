@@ -60,7 +60,7 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const b = out.back = putBack(out.made, mine, read, now, there ?? new Set()), was = out.after;
     if (b.put.length || b.acts.length) {
       const ids = new Set(b.put.map((x) => x.reply)), texts = storedReplies(b.made).filter((r) => ids.has(String(r.id))).reduce((n, r) => n + [r.text, r.ask].reduce<number>((k, x) => k + (typeof x === 'string' ? x.length : 0), 0), 0);
-      const want = { ...was, messages: was.messages + b.put.length, characters: was.characters + texts, unread: was.unread + (t?.closed ? 0 : b.put.filter((x) => x.mark === 'unread').length - b.acts.length) };
+      const want = { ...was, messages: was.messages + b.put.length, characters: was.characters + texts, unread: was.unread + (t?.closed ? 0 : b.put.filter((x) => x.mark === 'unread').length - b.acts.length - (b.summary ? 1 : 0)) };
       took('merged_replies', b.made, (after) => unlike(want, after, ['requests_wip']));
     }
   }

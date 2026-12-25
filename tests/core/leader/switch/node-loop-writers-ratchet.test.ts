@@ -48,6 +48,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/org/thread-complete-close-run.ts': [['short', 'closeCompletedTaskThreads: completed tasks\' answered threads closed, at most COMPLETE_CLOSES_MAX a pass, store writes only']],
   'src/core/recent-touch-history.ts': [['short', 'readHistory: reads each node\'s threads for his own messages, in batches']],
   'src/core/org/thread-popup.ts': [['short', 'keepersOfEachViewer: each holder\'s viewers, in memory, nothing awaited'], ['short', 'findThreadOwner: reads only']],
+  'src/core/org/thread-one-shape-run.ts': [['short', 'takeOneShapeBack: looks for messages missing on their node on every other one, reads only, asked before each node']],
   'src/core/org/thread-holder-find.ts': [['short', 'findThreadHolder: reads only, the nodes whose stored text names the id']],
   'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
