@@ -40,6 +40,7 @@ import { viewOf } from '@/utils/clip-ancestors';
 import { isImeKey } from '@/utils/ime-key';
 import { inputPressedAt } from '@/utils/input-time';
 import { log } from '@/utils/log';
+import { typingGoesOn } from '@/utils/typing-goes-on';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
@@ -441,6 +442,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     }
     // Enter is the sweep's on a focused frame whatever the card offers: it never falls through to the page.
     if (key.kind === 'ack') e.preventDefault();
+    // Words typed on after a send closed their box answer no card.
+    if (typingGoesOn(e.nativeEvent)) return;
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     // Nothing on the card for this key: said, never a press that does nothing he can see.

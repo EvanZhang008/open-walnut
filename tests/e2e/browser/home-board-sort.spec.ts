@@ -420,6 +420,36 @@ test('Reply sends his words to the task\'s session and the card leaves; a task w
   expect(startBody).toEqual({ message: 'Start on the draft' });
 });
 
+for (const by of ['Enter', 'a click on Send'] as const) {
+  test(`words typed on after a reply sent by ${by} change no task; the keys work again once he moves on`, async ({ page, request }) => {
+    const tag = `Typeon ${by === 'Enter' ? 'enter' : 'click'}`;
+    const first = await create(request, `${tag} replied`);
+    const rest = [await create(request, `${tag} two`), await create(request, `${tag} three`), await create(request, `${tag} four`), await create(request, `${tag} five`)];
+    const states = async () => Promise.all(rest.map(async (id) => { const t = await read(request, id); return `${t.phase} ${tierOf(t)} ${t.snoozed_until ?? ''}`; }));
+    const before = await states();
+    await page.route(`**/api/v1/tasks/${first}/start`, async route => { await route.fulfill({ status: 202, json: { taskId: first, started: true } }); });
+    await open(page, tag, []);
+    const tally = page.getByTestId('quick-sort-tally');
+    await sortCard(page, first).locator('[data-sort-action="reply"]').click();
+    await expect(sortCard(page, first).getByRole('textbox')).toBeFocused();
+    await page.keyboard.type('Please wrap this up');
+    if (by === 'Enter') await page.keyboard.press('Enter');
+    else await sortCard(page, first).locator('[data-sort-reply-send]').click();
+    await expect(sortCard(page, first)).toHaveCount(0);
+    // The box is gone and the next card moved up: he is still typing.
+    await page.keyboard.type('and dig 1 sx', { delay: 60 });
+    await expect(tally).toHaveText('This round:Replied 1');
+    await expect(page.locator('.popover-calendar, [role="menu"]')).toHaveCount(0);
+    expect(await states()).toEqual(before);
+    // His own next move, here an arrow there and back, makes the keys shortcuts again at once.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('d');
+    await expect(tally).toContainText('Done 1');
+    await expect.poll(async () => (await states()).filter((s, i) => s !== before[i])).toEqual([expect.stringContaining('COMPLETE')]);
+  });
+}
+
 test('a reply the task did not take keeps the card and the words, with the reason', async ({ page, request }) => {
   const id = await create(request, 'Sort reply refused task');
   await open(page, 'Sort reply refused task');

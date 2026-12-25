@@ -127,14 +127,22 @@ export function keepsCaret(target: Element | null, active: Element | null): bool
   return !hasWords(target!);
 }
 
+/** The Send at `target`; null for any other key (NO_SEND too). */
+function sendKeyAt(target: Element | null): Element | null {
+  const key = target?.closest?.(SEND);
+  return key && !key.matches(NO_SEND) ? key : null;
+}
+/** Whether a press at `target` sends words. */
+export const isSendKey = (target: Element | null): boolean => sendKeyAt(target) !== null;
+
 /**
  * The box of the Send at `target`, which his own click on it sends from; null for any other key (NO_SEND too).
  * In a frame its words; a Send outside one (under its box, beside a one-line field) sends the one box it stands
  * beside (sendsFrom's reading), and names none where there are several.
  */
 function boxOfSend(target: Element | null): TextBox | null {
-  const key = target?.closest?.(SEND);
-  if (!key || key.matches(NO_SEND)) return null;
+  const key = sendKeyAt(target);
+  if (!key) return null;
   const framed = key.closest(FRAME)?.querySelector('textarea');
   if (framed) return framed;
   const beside = boxesBeside(key)?.boxes ?? [];

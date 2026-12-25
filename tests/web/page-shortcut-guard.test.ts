@@ -32,8 +32,15 @@ const NOT_BARE: Record<string, string> = {
   'components/common/PageFind.tsx': 'Cmd+F and Cmd+G / Shift+Cmd+G (F3) only',
 };
 
-const LISTENS = /(document|window)\.addEventListener\(\s*['"]keydown['"]/;
-const BARE_KEY = /\.key(\.toLowerCase\(\)|\.toUpperCase\(\))?\s*(===|!==)\s*['"][^\s'"]['"]|\.code\s*(===|!==)\s*['"](Key[A-Z]|Slash|Period|Comma|Bracket(Left|Right))['"]|\/\^\[[^\]]+\]\$\/\.test\(key\)/;
+const LISTENS = /\b(document|window|doc|win)\.addEventListener\(\s*['"]keydown['"]/;
+const BARE_KEY = /\.key(\.toLowerCase\(\)|\.toUpperCase\(\))?\s*(===|!==)\s*['"][^\s'"]['"]|\.code\s*(===|!==)\s*['"](Key[A-Z]|Digit\d|Slash|Period|Comma|Bracket(Left|Right))['"]|\/\^\[[^\]]+\]\$\/\.test\(key\)|\.key\s*[<>]=?\s*['"][^\s'"]['"]|\bcase\s+['"]([^\s'"]|Key[A-Z]|Digit\d)['"]\s*:/;
+/** What such a handler asks: the page's gate, or for one with its own reading of the page only the part named here. */
+const ASKS = /pageShortcutBlocked\(/;
+const ASKS_PART: Record<string, RegExp> = {
+  // A prompt card's 1 to 9 and Enter: they answer from anywhere on the page, menus and sheets aside, but words typed on after a send are no answer.
+  'components/sessions/prompt-keys.ts': /typingGoesOn\(/,
+};
+const asks = (file: string) => ASKS_PART[file] ?? ASKS;
 
 /** The block that starts at the first `{` at or after `from` (strings and comments are not parsed: enough for handlers). */
 function blockAt(s: string, from: number): string {
@@ -47,10 +54,19 @@ function blockAt(s: string, from: number): string {
   return s.slice(open);
 }
 
+/** A handler's body with those of the file's own functions it calls: the key is often read in one of them. */
+function withCalled(s: string, body: string): string {
+  const called = new Set([...body.matchAll(/\b([A-Za-z_$][\w$]*)\(/g)].map((m) => m[1]));
+  return body + [...called].map((n) => {
+    const def = new RegExp(`(?:function\\s+${n.replace(/\$/g, '\\$')}\\b|(?:const|let)\\s+${n.replace(/\$/g, '\\$')}\\s*=)[^{;]*\\)[^{;]*\\{`).exec(s);
+    return def ? blockAt(s, def.index + def[0].length - 1) : '';
+  }).join('\n');
+}
+
 /** Every global keydown listener of a file with its body: an inline function, or the named handler's own body. */
 function keydownHandlers(s: string): Array<{ name: string; body: string }> {
   const out: Array<{ name: string; body: string }> = [];
-  const call = /(document|window)\.addEventListener\(\s*['"]keydown['"]\s*,\s*/g;
+  const call = /\b(document|window|doc|win)\.addEventListener\(\s*['"]keydown['"]\s*,\s*/g;
   for (let m = call.exec(s); m; m = call.exec(s)) {
     const at = m.index + m[0].length;
     const named = /^([A-Za-z_$][\w$]*)\s*[,)]/.exec(s.slice(at, at + 80));
@@ -74,7 +90,7 @@ describe('page single-key shortcuts', () => {
     for (const f of members) {
       if (NOT_BARE[f.p]) continue;
       for (const h of keydownHandlers(f.s)) {
-        if (BARE_KEY.test(h.body) && !/pageShortcutBlocked\(/.test(h.body)) unguarded.push(`${f.p}#${h.name}`);
+        if (BARE_KEY.test(withCalled(f.s, h.body)) && !asks(f.p).test(h.body)) unguarded.push(`${f.p}#${h.name}`);
       }
     }
     expect(unguarded).toEqual([]);
@@ -91,7 +107,7 @@ describe('page single-key shortcuts', () => {
   });
 
   it('every global handler of a bare key asks pageShortcutBlocked, or says why its keys are not bare', () => {
-    const unguarded = members.filter((f) => !/pageShortcutBlocked\(/.test(f.s) && !NOT_BARE[f.p]).map((f) => f.p);
+    const unguarded = members.filter((f) => !asks(f.p).test(f.s) && !NOT_BARE[f.p]).map((f) => f.p);
     expect(unguarded).toEqual([]);
   });
 
@@ -101,6 +117,30 @@ describe('page single-key shortcuts', () => {
       expect(names.has(p), `${p} no longer has a global key handler: drop it from NOT_BARE`).toBe(true);
       expect(/pageShortcutBlocked\(/.test(all.find((f) => f.p === p)!.s), `${p} asks now: drop it from NOT_BARE`).toBe(false);
     }
+  });
+
+  it('a prompt card\'s number keys are found, and ask about words typed on (2026-12-24)', () => {
+    const f = members.find((m) => m.p === 'components/sessions/prompt-keys.ts')!;
+    const [h] = keydownHandlers(f.s);
+    expect(BARE_KEY.test(withCalled(f.s, h.body))).toBe(true);
+    expect(h.body).toMatch(/typingGoesOn\(/);
+  });
+
+  it('a key read in a switch, by its code, or in a helper of the file is found too', () => {
+    for (const s of ["switch (e.key) { case 'd': done(); }", "if (e.code === 'Digit1') tier(1);", "if (e.key >= '1') tier(1);"]) expect(BARE_KEY.test(s), s).toBe(true);
+    const file = `const act = (e) => { if (e.key === 'd') done(); };
+      const onKey = (e) => { act(e); };
+      doc.addEventListener('keydown', onKey);`;
+    expect(LISTENS.test(file)).toBe(true);
+    expect(keydownHandlers(file).map((h) => BARE_KEY.test(withCalled(file, h.body)))).toEqual([true]);
+  });
+
+  it('the sweep of the Threads list, whose keys answer the focused card, asks about words typed on', () => {
+    expect(all.find((f) => f.p === 'components/org/useThreadSweep.ts')!.s).toMatch(/if \(typingGoesOn\(e\.nativeEvent\)\) return;/);
+  });
+
+  it('the gate itself asks whether he is typing on', () => {
+    expect(readFileSync(path.join(WEB, 'utils/page-shortcut.ts'), 'utf8')).toMatch(/if \(typingGoesOn\(e\)\) return true/);
   });
 
   it('the reported ones ask: Home\'s F and /, the board\'s /, Settings\' /, Quick sort\'s keys', () => {

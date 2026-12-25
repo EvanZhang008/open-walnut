@@ -6,7 +6,8 @@
  * Which card: the one holding focus, else the last pending card in the panel
  * keys go to (usePanelKeyRouter's pick: focus, then the last press, then the
  * pointer), else the only card on the page. Keys typed into a field (the
- * composer, an answer box, the note box) are text and never reach a card, and
+ * composer, an answer box, the note box) are text and never reach a card, nor do
+ * words typed on after a send closed their field (utils/typing-goes-on.ts), and
  * Enter on a focused button stays that button's own click.
  *
  * A card takes keys only PROMPT_KEY_ARM_MS after it appears, so a key already on
@@ -21,6 +22,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { isImeKey, keyTargetPanel } from '@/hooks/usePanelKeyRouter';
 import { inputPressedAt } from '@/utils/input-time';
+import { typingGoesOn } from '@/utils/typing-goes-on';
 
 export const PROMPT_KEY_ARM_MS = 400;
 
@@ -153,6 +155,8 @@ function onKeyDown(e: KeyboardEvent): void {
   if (!key) return;
   const active = document.activeElement;
   if (isTextEntry(e.target) || isTextEntry(active)) return;
+  // Words typed on after a send closed their box answer nothing.
+  if (typingGoesOn(e)) return;
   if (key === 'enter' && active && active !== document.body && isActivatable(active)) return;
   const at = inputPressedAt(e);
   const live: Candidate<Registration>[] = [];

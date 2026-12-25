@@ -1,0 +1,114 @@
+/**
+ * Words typed on after a send closed their box are no shortcuts (web/src/utils/typing-goes-on.ts;
+ * 2026-12-24, Quick sort: "and dig 1" typed right after a reply marked two other tasks done and put a
+ * third in a tier). The rule on a small model of the page; Quick sort itself runs in
+ * tests/e2e/browser/home-board-sort.spec.ts.
+ */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Rule = typeof import('../../web/src/utils/typing-goes-on')
+let rule: Rule
+const heard: Record<string, Array<(e: unknown) => void>> = {}
+const on = { addEventListener: (type: string, fn: (e: unknown) => void) => { (heard[type] ??= []).push(fn) } }
+const body = { tagName: 'BODY', closest: () => null }
+const box = { tagName: 'TEXTAREA', closest: () => null }
+const send = { tagName: 'BUTTON', closest: (sel: string) => (sel.includes('.wn-input-send') ? send : null), matches: () => false }
+const stop = { ...send, closest: () => stop, matches: () => true }
+const other = { tagName: 'BUTTON', closest: () => null }
+const page: { active: unknown } = { active: body }
+
+beforeAll(async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { ...on })
+  vi.stubGlobal('document', { ...on, get activeElement() { return page.active } })
+  rule = await import('../../web/src/utils/typing-goes-on')
+})
+const tell = (type: string, e: unknown) => heard[type]!.forEach((fn) => fn(e))
+/** A key where the caret is; true when it is a word he is still typing. */
+function press(key: string, mods: Partial<KeyboardEvent> = {}): boolean {
+  const e = { key, target: page.active, metaKey: false, ctrlKey: false, altKey: false, isComposing: false, timeStamp: performance.now(), ...mods } as unknown as KeyboardEvent
+  tell('keydown', e)
+  return rule.typingGoesOn(e)
+}
+const click = (target: unknown) => tell('pointerdown', { target, timeStamp: performance.now() })
+const wait = (ms: number) => vi.advanceTimersByTime(ms)
+const type = (words: string) => [...words].map((k) => { wait(80); return press(k) })
+
+beforeEach(() => { page.active = body; click(other); wait(5_000) })
+
+describe('words typed on', () => {
+  it.each(['Enter', 'a click on Send'])('sent by %s, the box goes a moment later: every letter is still a word', (by) => {
+    page.active = box
+    type('please wrap up')
+    if (by === 'Enter') press('Enter'); else click(send)
+    wait(700) // the send is on its way
+    page.active = body
+    expect(type('and dig 1').every(Boolean)).toBe(true)
+    wait(rule.PAUSE_MS + 1)
+    expect(press('d')).toBe(false)
+  })
+  it('a slow send, and he types on in the box that is still sending', () => {
+    page.active = box
+    press('Enter')
+    type('and dig one more time through the numbers, then')
+    page.active = body
+    expect(type(' d 1').every(Boolean)).toBe(true)
+  })
+  it('Send reached by Tab and pressed by the keyboard', () => {
+    page.active = box
+    type('done')
+    press('Tab')
+    page.active = send
+    press('Enter')
+    page.active = body
+    expect(press('d')).toBe(true)
+  })
+  it('a sentence longer than the time after the send stays one while he types it', () => {
+    page.active = box
+    press('Enter')
+    page.active = body
+    expect(type('and then dig into the disk numbers of last week, all 9 of them').every(Boolean)).toBe(true)
+    wait(rule.PAUSE_MS + 1)
+    expect(press('1')).toBe(false)
+  })
+  it('a held Shift or a chord in between ends nothing, and is no word itself', () => {
+    page.active = box
+    press('Enter')
+    page.active = body
+    expect(press('Shift')).toBe(false)
+    expect(press('z', { metaKey: true })).toBe(false)
+    expect(press('D')).toBe(true)
+  })
+})
+
+describe('shortcuts as ever', () => {
+  const sent = () => { page.active = box; type('done'); press('Enter'); wait(300); page.active = body }
+  it('never having typed', () => { expect(press('d')).toBe(false) })
+  it('after a pause, a slow send he waited for included', () => { sent(); wait(rule.GOES_ON_MS); expect(press('d')).toBe(false) })
+  it('the same key again and again gets through, though none of its presses waits for a pause', () => {
+    sent()
+    const presses = Array.from({ length: 6 }, () => { wait(400); return press('d') })
+    expect(presses[0]).toBe(true)
+    expect(presses.at(-1)).toBe(false)
+  })
+  it('after Stop, which sends nothing', () => { click(stop); expect(press('f')).toBe(false) })
+  it.each(['Escape', 'Tab', 'ArrowRight', 'Home'])('after %s', (k) => {
+    sent()
+    expect(press(k)).toBe(false)
+    expect(press('d')).toBe(false)
+  })
+  it('after a click anywhere but on a Send', () => { sent(); click(other); expect(press('d')).toBe(false) })
+  it.each(['Escape', 'Tab'])('when %s in the box took the caret out of it', (k) => {
+    page.active = box
+    type('draft')
+    press(k)
+    page.active = body
+    expect(press('r')).toBe(false)
+  })
+  it('when a box that only had the caret goes, nothing typed in it', () => {
+    page.active = box
+    wait(1_000)
+    page.active = body
+    expect(press('f')).toBe(false)
+  })
+})

@@ -7,6 +7,7 @@
  * Every document- or window-level handler of a bare key asks `pageShortcutBlocked` first
  * (tests/web/page-shortcut-guard.test.ts lists them). A key is not the page's when:
  *  - a modifier is held, it is composing text, or another handler took it;
+ *  - it is the next letter of words he is typing, whose box a send just closed (utils/typing-goes-on.ts);
  *  - focus, or the key's target, is in something the reader types into (an input, a
  *    contenteditable, a code editor);
  *  - the reader last pressed inside a file view or editor (its preview takes no focus, so focus
@@ -15,6 +16,7 @@
  *  - a menu, popover or dialog is open.
  */
 import { hasOpenOverlayLayer } from '@/hooks/useOverlayLayer';
+import { typingGoesOn } from './typing-goes-on';
 
 /** Regions that keep the keyboard while the reader works in them. */
 export const KEY_OWNERS = '.file-content-view, .cm-editor, .fv-wysiwyg-editor, .session-file-explorer, .session-diff-view';
@@ -52,6 +54,7 @@ function ownerOf(el: Element | null): Element | null {
 /** Is `key` NOT for this page shortcut? `own` is the control the shortcut opens or focuses. */
 export function pageShortcutBlocked(e: KeyboardEvent, own?: Element | null): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return true;
+  if (typingGoesOn(e)) return true;
   const active = document.activeElement;
   if (isTypingElement(active) || isTypingElement(e.target)) return true;
   const inOwn = (region: Element | null) => !!region && !!own && region.contains(own);
