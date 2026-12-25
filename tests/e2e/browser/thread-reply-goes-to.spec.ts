@@ -12,6 +12,7 @@ import { expect, test } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { card, openLead, popUpFlag, removeTask, send, startSession } from './lead-threads-helpers'
 
@@ -69,6 +70,9 @@ test('the box under a task\'s card on the lead says where his reply goes, and hi
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await isolateUiPrefs(page)
+  // A card he sends from stays where it is, greyed, only with these on. Off, it goes to "in progress" half a second after his send, his
+  // words with it, and the picture below was taken before or after that by chance (2026-12-25, a red once in a few runs).
+  await pinPageFlags(page, ['threads_ack_stays', 'threads_ack_clear'])
   await loadHome(page)
   await openLead(page, PROJECT)
   const theirs = card(page, ids.card)
@@ -94,6 +98,10 @@ test('the box under a task\'s card on the lead says where his reply goes, and hi
   await expect(sent.getByTestId('org-thread-unread-by-task')).toContainText(TASK)
   // The line drawn is not the server's write: poll the server until it holds his words.
   await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${ids.owner}/threads/${ids.card}`)).json()).thread as { messages: Array<{ text: string }> }).messages.map((m) => m.text), { timeout: 20_000 }).toContain(words)
+  // The server has them and the list read it: the card stands greyed where he sent from, his words and the task's name on it.
+  await expect(theirs).toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
+  await expect(theirs).toContainText(words)
+  await expect(theirs).toContainText(TASK)
   await theirs.screenshot({ path: `${SHOTS}/thread-reply-goes-to-2-sent-${test.info().project.name}.png` })
   expect(pageErrors).toEqual([])
 })
