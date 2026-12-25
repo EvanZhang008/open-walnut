@@ -227,7 +227,7 @@ for (const width of WIDTHS) {
 }
 
 // Not at the list's next change: a grey line, or a name over nothing, stayed up to a minute (2026-12-24).
-test('1440: his Clear all takes a decision he answered out of the By conversation view at once', async ({ page, request }) => {
+test('1440: his Clear all takes a decision he answered out of the By conversation view at once', async ({ page }) => {
   const id = idOf(1440, 'own', 'cleared')
   await openCard(page, 1440, id, ['threads_time_view'])
   const pane = page.locator('.main-page-session-column'), items = pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`)
@@ -236,12 +236,15 @@ test('1440: his Clear all takes a decision he answered out of the By conversatio
   const item = items.filter({ has: page.locator('[data-decision-box]') }), pick = item.getByTestId('org-answer-option').nth(1)
   await inMiddle(page, pick)
   const group = await item.getAttribute('data-group')
+  // The page's own read of the thread with his answer filed.
+  const filed = page.waitForResponse(async (r) => r.request().method() === 'GET' && /\/threads(\?|$)/.test(r.url()) && r.ok()
+    && ((await r.json()) as { threads?: Array<{ id: string; state: string }> }).threads?.some((t) => t.id === id && t.state !== 'needs') === true, { timeout: 30_000 })
   await pick.click()
   const clear = items.locator('[data-testid="thread-ack-stay-clear"]:visible').first()
   await expect(clear).toBeVisible()
-  await expect.poll(async () => (await stored(request, task.lead, id) as unknown as { state: string }).state, { timeout: 30_000 }).not.toBe('needs')
   // What the server filed is drawn: from here on nothing but his key changes the list.
-  await page.waitForTimeout(3500)
+  await filed
+  await afterRest(page)
   await clear.click()
   await expect(items.and(page.locator(`[data-group="${group}"]`)), 'the answered decision is no item any more').toHaveCount(0, { timeout: 3_000 })
 })
