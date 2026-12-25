@@ -5,6 +5,7 @@ import {
   QUERY_TASK_PHASES,
   TaskQueryError,
   compareTasksForQuery,
+  sortTasksForQuery,
   computeBlockedIds,
   matchesTaskQuery,
   normalizeTaskPriority,
@@ -528,6 +529,24 @@ describe('computeBlockedIds', () => {
 
   it('returns an empty set for an empty list', () => {
     expect(computeBlockedIds([]).size).toBe(0);
+  });
+});
+
+describe('sortTasksForQuery', () => {
+  it('gives the comparator\'s order for every sort, and reads each task\'s times once however long the list', () => {
+    let reads = 0;
+    const at = (n: number) => new Date(Date.parse('2026-06-01T00:00:00Z') + ((n * 7919) % 500) * 60_000).toISOString();
+    const tasks = Array.from({ length: 400 }, (_, i) => {
+      const row = task({ id: `t${i}`, title: `T ${(i * 31) % 97}`, created_at: at(i), completed_at: i % 3 ? undefined : at(i + 5), pinned: i % 2 === 0, pin_order: i % 40 });
+      return Object.defineProperty(row, 'updated_at', { enumerable: true, get: () => { reads += 1; return at(i + 9); } });
+    });
+    for (const sort of ['updated_desc', 'created_desc', 'completed_desc', 'priority', 'title_asc', 'pin_order'] as const) {
+      expect(sortTasksForQuery([...tasks], sort).map(({ id }) => id))
+        .toEqual([...tasks].sort((a, b) => compareTasksForQuery(a, b, sort)).map(({ id }) => id));
+    }
+    reads = 0;
+    sortTasksForQuery([...tasks], 'updated_desc');
+    expect(reads).toBe(tasks.length);
   });
 });
 

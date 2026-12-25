@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/common/EmptyState';
 import { matchParentRef, refNamesId } from '../../../../src/lib/id-ref';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Task as CoreTask, SessionRecord } from '@open-walnut/core';
+import { taskMovedAt } from '@open-walnut/task-query';
 import { fetchSessionsForTask } from '@/api/sessions';
 import { fetchTask, updateDescription, updateNote, updateTask as apiUpdateTask, type TaskDetail } from '@/api/tasks';
 import { fetchTriageHistory } from '@/api/chat';
@@ -72,6 +73,7 @@ interface TaskDetailPaneProps {
 
 export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, onLeave, style }: TaskDetailPaneProps) {
   const openTask = useOpenTask();
+  const movedAt = taskMovedAt(task);
   const integrations = useIntegrations();
   // Re-render on live status changes (the session row reads the status store).
   useSessionStatusEpoch();
@@ -353,7 +355,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
             {keptText && <div className="tdp-row-sub tdp-kept-local" data-testid="task-detail-kept-local">{keptText}</div>}
           </Fact>
           {task.created_at && <Fact label="Created" title={fullTime(task.created_at)}>{timeAgo(task.created_at)}</Fact>}
-          {task.updated_at && <Fact label="Updated" title={fullTime(task.updated_at)}>{timeAgo(task.updated_at)}</Fact>}
+          {movedAt && <Fact label="Updated" title={fullTime(movedAt)}>{timeAgo(movedAt)}</Fact>}
           <Fact label="ID"><CopyableId id={task.id} label="" /></Fact>
           </div>
         </aside>

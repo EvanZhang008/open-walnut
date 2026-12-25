@@ -7,6 +7,7 @@ import { useDraft } from '@/hooks/useDraft';
 import { draftKey, readDraft, writeDraft } from '@/utils/drafts';
 import { useNavigate } from 'react-router-dom';
 import type { Task, TaskPriority } from '@open-walnut/core';
+import { taskMovedAt } from '@open-walnut/task-query';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useShowPriority } from '@/hooks/useShowPriority';
@@ -586,7 +587,7 @@ export function TasksPageTable({
       case 'created':
       case 'updated':
       case 'completed': {
-        const iso = col.id === 'created' ? t.created_at : col.id === 'updated' ? t.updated_at : t.completed_at;
+        const iso = col.id === 'created' ? t.created_at : col.id === 'updated' ? taskMovedAt(t) : t.completed_at;
         return <TableTimeCell key={col.id} colId={col.id} iso={iso} />;
       }
     }

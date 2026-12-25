@@ -4,7 +4,7 @@
  * rules without mounting the component.
  */
 import type { Task } from '@open-walnut/core';
-import { priorityRank as nativePriorityRank } from '@open-walnut/task-query';
+import { priorityRank as nativePriorityRank, sortTasksForQuery } from '@open-walnut/task-query';
 import { projectGroupKey } from '../../utils/project-display';
 
 export type TpSortKey =
@@ -48,7 +48,7 @@ function sessionRank(t: Task): number {
   }
 }
 
-export function compareTasks(a: Task, b: Task, sort: TpSort): number {
+function compareTasks(a: Task, b: Task, sort: { key: Exclude<TpSortKey, 'updated'>; dir: TpSortDir }): number {
   const sign = sort.dir === 'asc' ? 1 : -1;
   switch (sort.key) {
     case 'title':
@@ -66,11 +66,9 @@ export function compareTasks(a: Task, b: Task, sort: TpSort): number {
       return compareOptionalDate(a.start_date, b.start_date, sign);
     case 'completed':
       return compareOptionalDate(a.completed_at, b.completed_at, sign);
-    // created_at / updated_at are always set, so a plain signed compare is right.
+    // created_at is always set, so a plain signed compare is right.
     case 'created':
       return sign * (a.created_at || '').localeCompare(b.created_at || '');
-    case 'updated':
-      return sign * (a.updated_at || '').localeCompare(b.updated_at || '');
     case 'phase':
       return sign * ((PHASE_RANK[a.phase] ?? 5) - (PHASE_RANK[b.phase] ?? 5));
     case 'session': {
@@ -85,7 +83,13 @@ export function compareTasks(a: Task, b: Task, sort: TpSort): number {
 
 export function sortTasks(tasks: Task[], sort: TpSort | null): Task[] {
   if (!sort) return tasks;
-  return [...tasks].sort((a, b) => compareTasks(a, b, sort));
+  const { key, dir } = sort;
+  if (key === 'updated') {
+    // When a task last moved, by the one order task_list gives: updated_at alone read a task at work all day as untouched.
+    const latestFirst = sortTasksForQuery([...tasks], 'updated_desc');
+    return dir === 'desc' ? latestFirst : latestFirst.reverse();
+  }
+  return [...tasks].sort((a, b) => compareTasks(a, b, { key, dir }));
 }
 
 /** Project names in the shared order: `projectOrder` first (case-insensitive), then by name. */

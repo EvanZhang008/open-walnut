@@ -9,6 +9,7 @@ import {
   reorderProjectsByDrag,
   type TpSort,
 } from '../../web/src/components/tasks/tasks-page-sort';
+import { sortTasksForQuery } from '../../src/core/task-query.js';
 import type { Task } from '@open-walnut/core';
 
 let seq = 0;
@@ -85,6 +86,18 @@ describe('sortTasks', () => {
     // updated is an independent axis: `fresh` was CREATED last but UPDATED second.
     expect(sortTasks([mid, fresh, old], { key: 'updated', dir: 'desc' }).map((t) => t.id))
       .toEqual([mid.id, fresh.id, old.id]);
+  });
+
+  it('updated: a task at work ranks by when it last moved, in the order task_list gives', () => {
+    // A page row carries its status and session times, and its updated_at stays days behind while it works.
+    const idle = task({ updated_at: '2026-12-25T09:00:00.000Z' });
+    const atWork = task({ updated_at: '2026-12-22T06:58:10.323Z', user_status: { state: 'working', at: '2026-12-25T17:46:14.985Z' } } as Partial<Task>);
+    const messaged = task({ updated_at: '2026-12-21T00:00:00.000Z', last_session_update: '2026-12-25T12:00:00.000Z' });
+    const rows = [idle, messaged, atWork];
+    const shown = sortTasks(rows, { key: 'updated', dir: 'desc' }).map((t) => t.id);
+    expect(shown).toEqual([atWork.id, messaged.id, idle.id]);
+    expect(shown).toEqual(sortTasksForQuery([...rows], 'updated_desc').map((t) => t.id));
+    expect(sortTasks(rows, { key: 'updated', dir: 'asc' }).map((t) => t.id)).toEqual([...shown].reverse());
   });
 
   it('phase: lifecycle order TODO → WAITING → IN_PROGRESS → NEED_ACTION → COMPLETE, reversible', () => {

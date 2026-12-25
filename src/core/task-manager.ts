@@ -39,7 +39,7 @@ import { TaskSyncError, TASK_SYNC_PUSH_FAILED_LOG, taskSyncPushRecoveryKey } fro
 import { TEST_RUN_OWNER, TEST_RUN_PROJECT_KEY, ambientTestRun, isTestRunProject, isTestRunTask, testRunProjectMetadata, unmarkForTestViewer } from './test-run.js';
 import {
   COMPLETION_TO_PHASES,
-  compareTasksForQuery,
+  sortTasksForQuery,
   computeBlockedIds,
   focusTierMatches,
   matchesTaskQuery,
@@ -5749,7 +5749,7 @@ async function runTaskQuery(
   // trim() misses (e.g. a Unicode-space-prefixed title) still can't leak out.
   const matched = (testViewer ? candidates.map(unmarkForTestViewer) : candidates).filter((t) =>
     !isRetiredSentinelTitle(t.title) && !(opts.hidePluginOnly && t.plugin_only) && matchesTaskQuery(t, normalized, ctx));
-  matched.sort((a, b) => compareTasksForQuery(a, b, sort));
+  sortTasksForQuery(matched, sort);
   // The ONE truncation point: after the derived filter + stable sort. `total` is
   // captured BEFORE the slice so every caller can tell a complete answer from a
   // capped one — a silent cap once made a board review report 13 satellite

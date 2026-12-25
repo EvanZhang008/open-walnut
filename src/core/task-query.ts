@@ -481,9 +481,8 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareTimestampDesc(a: string | undefined, b: string | undefined): number {
-  const aMs = a === undefined ? Number.NaN : Date.parse(a);
-  const bMs = b === undefined ? Number.NaN : Date.parse(b);
+/** Later first; a time that does not parse sorts last. */
+function compareTimeDesc(aMs: number, bMs: number): number {
   const aValid = Number.isFinite(aMs);
   const bValid = Number.isFinite(bMs);
   if (!aValid || !bValid) return aValid ? -1 : bValid ? 1 : 0;
@@ -524,15 +523,24 @@ function laterStamp(a: string | undefined, b: string | undefined): string | unde
   return Number.isFinite(y) && !(x >= y) ? b : a;
 }
 
-/** Compare tasks by a query sort key, always ending with id ascending. */
-export function compareTasksForQuery(a: Task, b: Task, sort: TaskQuerySort): number {
+/** The time a sort orders a task by (its main key, or the tie-break of priority and board order), in ms. */
+function sortTimeMs(task: Task, sort: TaskQuerySort): number {
+  const at = sort === 'updated_desc' ? taskMovedAt(task)
+    : sort === 'completed_desc' ? task.completed_at
+      : sort === 'pin_order' ? task.updated_at : task.created_at;
+  return at === undefined ? Number.NaN : Date.parse(at);
+}
+
+/** Compare tasks by a query sort key, always ending with id ascending. `timeOf`: a list's times, read once (sortTasksForQuery). */
+export function compareTasksForQuery(
+  a: Task, b: Task, sort: TaskQuerySort, timeOf: (task: Task) => number = (task) => sortTimeMs(task, sort),
+): number {
   let result = 0;
-  if (sort === 'updated_desc') result = compareTimestampDesc(taskMovedAt(a), taskMovedAt(b));
-  else if (sort === 'created_desc') result = compareTimestampDesc(a.created_at, b.created_at);
-  else if (sort === 'completed_desc') result = compareTimestampDesc(a.completed_at, b.completed_at);
-  else if (sort === 'priority') {
+  if (sort === 'updated_desc' || sort === 'created_desc' || sort === 'completed_desc') {
+    result = compareTimeDesc(timeOf(a), timeOf(b));
+  } else if (sort === 'priority') {
     result = priorityRank(a.priority) - priorityRank(b.priority);
-    if (result === 0) result = compareTimestampDesc(a.created_at, b.created_at);
+    if (result === 0) result = compareTimeDesc(timeOf(a), timeOf(b));
   } else if (sort === 'title_asc') {
     result = a.title.localeCompare(b.title);
   } else if (sort === 'pin_order') {
@@ -542,7 +550,16 @@ export function compareTasksForQuery(a: Task, b: Task, sort: TaskQuerySort): num
       task.pinned && typeof task.pin_order === 'number' ? task.pin_order : Number.POSITIVE_INFINITY;
     const aOrder = order(a);
     const bOrder = order(b);
-    result = aOrder === bOrder ? compareTimestampDesc(a.updated_at, b.updated_at) : aOrder - bOrder;
+    result = aOrder === bOrder ? compareTimeDesc(timeOf(a), timeOf(b)) : aOrder - bOrder;
   }
   return result || compareStrings(a.id, b.id);
+}
+
+/**
+ * Sort a list in place by a query sort key. Each task's time is read once: a sort of 9,000 tasks
+ * compares about 110,000 pairs, and parsing the times of each pair took most of 130 ms of the server's loop.
+ */
+export function sortTasksForQuery(tasks: Task[], sort: TaskQuerySort): Task[] {
+  const times = sort === 'title_asc' ? null : new Map(tasks.map((task) => [task, sortTimeMs(task, sort)]));
+  return tasks.sort((a, b) => compareTasksForQuery(a, b, sort, times ? (task) => times.get(task)! : undefined));
 }
