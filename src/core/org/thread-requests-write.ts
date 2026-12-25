@@ -30,6 +30,7 @@ import { says, standsIn } from './thread-text-stands.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
+import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -206,6 +207,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
+    for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   }
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
@@ -336,6 +338,25 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
     const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
       (ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
     if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted } : r)) });
+  }
+}
+
+/**
+ * The decision that stands, or stood until this write, keeps its choices whole on its message (thread-ask-choices.ts):
+ * from the thread, whose own go with the question. So every door that asks is covered here, and an open one asked by
+ * an older release gets them at its next write, his pick itself at the latest.
+ */
+function keepChoices(e: Edit, before: OrgThread | undefined): void {
+  const was = before && !isPointerThread(before) ? new Edit(before) : null;
+  for (const at of was ? [was, e] : [e]) {
+    const asked = at.t.closed ? null : choicesAsked(at.t);
+    if (!asked) continue;
+    for (const key of e.keys()) {
+      const stands = new Set(at.head(key)?.replies().filter((r) => askStands(r, at.t)).map((r) => r.name));
+      const head = stands.size ? e.head(key) : null, replies = head?.replies() ?? [];
+      const next = replies.map((r) => (stands.has(r.name) ? withChoices(r, asked) : r));
+      if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
+    }
   }
 }
 

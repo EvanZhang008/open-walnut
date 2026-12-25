@@ -620,7 +620,7 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
       if (was && open !== again) replies[open] = wasAsked(was, at);
       merge(again);
-      const { options: _before, ...asked } = replies[again]!;
+      const { options: _before, choices: _whole, ...asked } = replies[again]!;
       replies[again] = ev.options ? { ...asked, options: ev.options } : asked;
     } else {
       const words = itsWords();

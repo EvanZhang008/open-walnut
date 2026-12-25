@@ -359,6 +359,10 @@ yet. "Every experiment on" turns it on.
   `thread-requests-edit.ts`, so a write stays linear however long the thread. The marks are cached
   per node in the process and advanced inside the write's step (under the node lock), so two writes
   at once never give one number twice.
+- A decision's message keeps its choices whole: `replies[].choices`, each `{ label, id?, detail?, recommended? }` in
+  the order asked, written with the question and kept after his pick, when the thread's own `options` are gone
+  (`thread-ask-choices.ts`). `options` stays the labels alone, which every match goes by; a letter's or a Board choice's
+  message has only `choices`. Read both through `choicesOf`: a label with nothing beside it (an older row) has no detail.
 - **Old threads**: a thread with no numbers reads as requests derived from its exchanges
   (`thread-requests.ts` `requestsOf`); its node's first write with the switch on numbers it whole,
   oldest first, its answers becoming its first replies with their read state. Replay on a copy of his

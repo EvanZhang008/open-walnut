@@ -18,6 +18,7 @@
  *
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
+import { choicesAsked, storedChoices, type AskChoice } from './thread-ask-choices.js';
 import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
 import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -79,6 +80,8 @@ export interface ThreadReply extends ReplyItemFields {
   /** A decision: what he decides, his choices, the decision's id (OrgThread.askId). One taken back keeps them as an `answer`: history of what it asked. */
   ask?: string;
   options?: string[];
+  /** Those choices whole, with their detail and which is recommended: read through thread-ask-choices.ts choicesOf. */
+  choices?: AskChoice[];
   askId?: string;
   /** The session and host whose words these are, when known; the chat message id of a whole reply. */
   sid?: string;
@@ -326,6 +329,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
+  if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
@@ -564,7 +568,7 @@ function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: M
   // A decision the thread waits on, written before the switch: it hangs under the newest request.
   if (t.state === 'needs' && !t.closed && (t.ask || t.options?.length)) {
     const last = views[views.length - 1];
-    if (last) last.replies.push({ name: `${last.round}${last.replies.length + 1}`, at: t.needsAt ?? t.replyAt ?? last.at, filedAt: t.needsAt ?? last.at, kind: 'ask', text: descriptionOf(t) ?? t.ask ?? '', from: 'ask', ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}), ...(t.askId ? { askId: t.askId } : {}) });
+    if (last) last.replies.push({ name: `${last.round}${last.replies.length + 1}`, at: t.needsAt ?? t.replyAt ?? last.at, filedAt: t.needsAt ?? last.at, kind: 'ask', text: descriptionOf(t) ?? t.ask ?? '', from: 'ask', ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((o) => o.label), choices: choicesAsked(t)!.choices } : {}), ...(t.askId ? { askId: t.askId } : {}) });
   }
   return { opener, byMessage };
 }
