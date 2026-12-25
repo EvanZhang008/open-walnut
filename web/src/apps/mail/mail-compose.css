@@ -84,7 +84,7 @@
    quiet key with its caret (`btn btn-sm btn-ghost`, `.pick`), as the drafts key and Status beside it. */
 
 /* The name gives way to the caret: it is cut, the caret stays. */
-.mail-compose-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mail-compose-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; /* meta: the label of the From key in the compose head, one line; the address is in its tooltip */ }
 
 .mail-compose-drafts-chip { flex: 0 0 auto; }
 

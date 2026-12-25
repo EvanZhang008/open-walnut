@@ -61,7 +61,7 @@ function HiddenEventsFlyout({ anchorRef, events, onShow, onClose }: {
         <div key={ev.id} className="cal-hidden-events-row">
           <span className="cal-settings-dot" style={{ background: ev.color ?? 'var(--accent)' }} />
           <span className="cal-hidden-events-text">
-            <span className="cal-cals-name" title={ev.title}>{ev.title || '(No title)'}</span>
+            <span className="cal-cals-name wn-title">{ev.title || '(No title)'}</span>
             <span className="cal-hidden-events-when">{lineStart(formatWhen(ev))}</span>
           </span>
           <button type="button" className="btn btn-sm btn-dense" onClick={() => onShow(ev.id)}>
@@ -127,7 +127,7 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
               >
                 <span className="cal-cals-check" aria-hidden="true" />
                 <span className="cal-settings-dot" style={{ background: c.color }} />
-                <span className="cal-cals-name">{c.title}</span>
+                <span className="cal-cals-name wn-title">{c.title}</span>
               </button>
             ))}
           </div>
@@ -143,7 +143,7 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
               aria-label={`Hidden events (${hiddenEvents.length})`}
               onClick={() => setHiddenOpen((open) => !open)}
             >
-              <span className="cal-cals-name">Hidden events</span>
+              <span className="cal-cals-name wn-title">Hidden events</span>
               <span className="cal-hidden-events-count">{hiddenEvents.length}</span>
             </button>
           </div>

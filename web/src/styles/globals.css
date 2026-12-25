@@ -23556,7 +23556,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .cal-title {
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: ellipsis; /* meta: the toolbar's current range, one line; the toolbar folds its keys before this cuts (CalendarToolbar) */
 }
 
 /* Today, the two arrows, the task list key and Calendars are keys of the button family (.btn in
@@ -23692,14 +23692,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   background: var(--card-bg);
   font-size: var(--font-size-md);
   line-height: 1.3;
-}
-
-.cal-rail-chip-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 .cal-rail-chip-overlay {
@@ -23857,7 +23849,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 
 .cal-chip-title {
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: ellipsis; /* meta: a chip is as tall as its event lasts and cannot grow; the event's popover has the whole title */
   white-space: nowrap;
   font-weight: 600;
 }
@@ -23878,8 +23870,8 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .cal-chip[data-lines] .cal-chip-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--cal-title-lines, 1);
-  line-clamp: var(--cal-title-lines, 1);
+  -webkit-line-clamp: var(--cal-title-lines, 1); /* meta: the lines the block's height leaves it; a chip is as tall as its event lasts */
+  line-clamp: var(--cal-title-lines, 1); /* meta: the lines the block's height leaves it; a chip is as tall as its event lasts */
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -24406,14 +24398,12 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 /* Its own width as its basis: the header wraps (grid-controls.css), so the buttons move under
-   the date rather than cut it (the header rule, components/common/HeaderFit.tsx). */
+   the date rather than cut it (the header rule, components/common/HeaderFit.tsx). The date is a
+   title (.wn-title): narrower than itself, it wraps. */
 .cal-side-title {
   flex: 1 1 auto;
   font-size: var(--font-size-md);
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* The header's buttons are one quiet square each (.cal-side-tool, grid-controls.css). */
@@ -24541,14 +24531,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   height: 10px;
   flex-shrink: 0;
   border-radius: 50%;
-}
-
-.cal-cal-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cal-cal-chevrons {
@@ -24827,12 +24809,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   transform: rotate(45deg);
 }
 
-.cal-cals-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .cal-cals-footer {
   border-top: 1px solid var(--border);
   margin-top: 6px;
@@ -24922,7 +24898,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: ellipsis; /* meta: the ghost of a chip being dragged, one line as the chip it moves */
 }
 
 /* month view: floating chip clone at the pointer */

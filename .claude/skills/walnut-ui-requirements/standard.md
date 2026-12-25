@@ -802,7 +802,8 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   panel). `tests/web/title-row-grows-guard.test.ts` reads the JSX and the stylesheets, and the scan
   above also fails when a title is drawn outside its row.
 - **The one exception is one-line chrome** whose room is fixed by design (a tab in a tab strip, a
-  file path bar, a breadcrumb, a toolbar's current-item label): there a name may cut, the full text
+  file path bar, a breadcrumb, a toolbar's current-item label, a key's own label, and a calendar
+  chip, which is as tall as its event lasts): there a name may cut, the full text
   shown on hover, and the cut says why on its own line, `text-overflow: ellipsis; /* meta: <why> */`
   (the ratchet skips only marked cuts). A list row, tree row, card or header is never chrome.
 

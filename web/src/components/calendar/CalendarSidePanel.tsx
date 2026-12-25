@@ -170,7 +170,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
       style={width ? { width } : undefined}
     >
       <div className="cal-side-header" data-fit-header="">
-        <span className="cal-side-title" data-fit-title="">
+        <span className="cal-side-title wn-title" data-fit-title="">
           {dayTitle(anchor)}
         </span>
         {/* Three groups of the same quiet buttons: the day, the time scale, the panel. */}

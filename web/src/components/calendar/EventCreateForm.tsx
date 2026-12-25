@@ -337,7 +337,7 @@ function CalendarPicker({ calendars, value, onChange }: { calendars: CalendarInf
         onClick={() => setOpen((v) => !v)}
       >
         <span className="cal-cal-dot" style={{ background: current?.color ?? 'var(--fg-muted)' }} />
-        <span className="cal-cal-name">{label}</span>
+        <span className="cal-cal-name wn-title">{label}</span>
         <MenuCaret className="cal-cal-chevrons" />
       </button>
       {open && createPortal(
@@ -363,7 +363,7 @@ function CalendarPicker({ calendars, value, onChange }: { calendars: CalendarInf
                 onClick={() => { onChange(c.id); setOpen(false); }}
               >
                 <span className="cal-cal-dot" style={{ background: c.color }} />
-                <span className="cal-cal-name">{c.title}</span>
+                <span className="cal-cal-name wn-title">{c.title}</span>
                 <span className="cal-cal-account">{c.account}{c.default ? ' · default' : ''}</span>
               </button>
             ))}

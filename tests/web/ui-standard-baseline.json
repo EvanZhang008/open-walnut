@@ -786,9 +786,7 @@
     "styles/phone-session.css": 1
   },
   "cutTitle": {
-    "apps/mail/mail-compose.css": 1,
     "components/actions/ask-card.css": 1,
-    "styles/globals.css": 8,
     "styles/thread-card.css": 1,
     "styles/thread-close-motion.css": 1,
     "styles/thread-review.css": 1,
