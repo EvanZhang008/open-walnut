@@ -118,7 +118,8 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     const under = raw.messages[0] as Record<string, unknown>
     await draw({ ...raw, messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }, every)
     expect(head()).toBe(act ? STATUS5_WORDS.read : STATUS5_WORDS.decide)
-    for (const text of [NEWS, words]) expect(host.textContent!.split(text).length - 1, `${text} in: ${host.textContent}`).toBe(1)
+    // The question he answered is behind the row of what he is done with, whose words come as he opens it.
+    for (const text of [NEWS, words]) expect(host.textContent!.split(text).length - 1, `${text} in: ${host.textContent}`).toBe(act && text === words ? 0 : 1)
     const part = Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => el.textContent?.includes(NEWS))
     expect(part?.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, host.textContent ?? '').toBe(1)
     expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, 'one key on the card').toBe(1)

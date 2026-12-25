@@ -99,4 +99,16 @@ describe('the list, as he presses', () => {
     const id = await walk(true)
     expect(cardGreyed(out!.greyed, id)).toBe(true)
   })
+  it('keeps the card his after its own key, when the server says another message waits', async () => {
+    root = createRoot(document.createElement('div'))
+    const first = row('answered', false, { alone: true })
+    await draw(first)
+    // One more came with the press on its way: the server read what the key named, and that one is unread.
+    const late = row('answered', false)
+    const read = { ...late, messages: late.messages.map((m) => ({ ...m, replies: (m as { replies: Array<{ name: string }> }).replies.map((r) => (r.name === 'A4' ? { ...r, acted: { at: iso(0), how: 'ack' } } : r)) })) }
+    server = { ...read, status5: status5Of(read as never, T0) } as never as OrgThread
+    await act(async () => { await out!.state.update(first.id, { ack_answers: PRESS } as never, undefined, {}) })
+    expect(cardGreyed(out!.greyed, first.id)).toBe(false)
+    expect(boxGreyed(out!.greyed, first.id, '#7 A4', iso(-10))).toBe(true)
+  })
 })

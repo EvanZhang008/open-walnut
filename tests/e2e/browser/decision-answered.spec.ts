@@ -21,6 +21,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
 import { nodeOpens, nodeSays, removeTask, send } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { fetchWholeThreads } from './threads-whole-answer'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STILLS = process.env.DECISION_STILLS ?? 'test-results/decision-answered'
@@ -108,7 +109,7 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
     let standIn = false, stoodIn = false
     await page.route(/\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/, async (route) => {
       if (!standIn || route.request().method() !== 'GET') return route.fallback()
-      const res = await route.fetch(), body = await res.json().catch(() => null)
+      const res = await fetchWholeThreads(route), body = await res.json().catch(() => null)
       if (!body?.threads) return route.fulfill({ response: res })
       const rows = (body.threads as Thread[]).map(withEnded)
       stoodIn ||= rows.some((t, i) => t !== body.threads[i])

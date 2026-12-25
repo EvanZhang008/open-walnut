@@ -20,8 +20,9 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords } from '../../../../src/core/org/one-reply';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
-import { askStands, hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
+import { asksNow } from './decision-ended';
 import { ownPart, storedOwn } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -51,7 +52,7 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   // What the thread keeps under a message (or its first post), as answers and as news on the way. One decision that still asks him is its own box.
   const keptOf = (id: string): { answers: ThreadReply[]; notes: ThreadReply[] } => {
     const m = byId.get(id);
-    const replies = ((id === 'opener' ? opener : m)?.replies ?? []).filter((r) => !isOpenerCopy(r) && !(r.kind === 'ask' && askStands(r, t as Parameters<typeof askStands>[1])));
+    const kept = (id === 'opener' ? opener : m)?.replies ?? [], replies = kept.filter((r) => !isOpenerCopy(r) && !(r.kind === 'ask' && asksNow(r, kept, t)));
     const newest = m && replies.length ? stored(m) : undefined;
     const answers = (r: ThreadReply): boolean => (r.name === newest?.name && r.at === newest.at)
       // Off the page's answers only on the agent's word that it was wrong, never on the store's that a slot was written again.

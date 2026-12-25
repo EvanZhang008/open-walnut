@@ -17,8 +17,8 @@ import { optionNamedBy } from '../../../../src/core/ask-options';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import type { Chose } from '../../../../src/core/org/thread-repick';
-import { askStands, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { endedOf, sameQuestion, type EndedHow } from './decision-ended';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { asksNow, endedOf, sameQuestion, type EndedHow } from './decision-ended';
 import { ownPart } from './request-runs';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -77,7 +77,7 @@ function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, firs
 /** `boxes` with the question of each decision he made on the words that asked it. Itself when none did. */
 export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const asked = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
-    r.kind === 'ask' && (r.ask?.trim() || choicesOf(r).length) && !askStands(r, t as Parameters<typeof askStands>[1]) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), chose: otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
+    r.kind === 'ask' && (r.ask?.trim() || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), chose: otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
   if (!asked.length) return boxes;
   type Box = B['open'][number];
   // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
