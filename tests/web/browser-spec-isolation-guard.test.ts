@@ -161,9 +161,9 @@ describe('browser specs keep out of each other\'s data', () => {
     // A press by hand or a locator's dragTo; a file on a server of its own shares no prefs.
     const drags = sources.filter((f) => /\.mouse\.down\(|\.dragTo\(/.test(read(f)) && handle.test(read(f)) && !/useAppsFixture\(|new MailFixtureServer\(/.test(read(f)))
     expect(drags.length).toBeGreaterThan(3)
-    // isolateUiPrefs, or a route of the prefs of the file's own (a read of them is not one). Drags
+    // isolateUiPrefs (preparePage of thread-leave-stay-helpers.ts calls it), or a route of the prefs of the file's own (a read of them is not one). Drags
     // found by a mouse press only; a hand-rolled divider joins DIVIDERS by hand, as the Files tree's.
-    const missing = drags.filter((f) => !/isolateUiPrefs\(|\.route\(\s*(?:['"`][^'"`]*\/api\/ui-prefs|\/[^\n]*ui-prefs)/.test(read(f)))
+    const missing = drags.filter((f) => !/isolateUiPrefs\(|\bpreparePage\(|\.route\(\s*(?:['"`][^'"`]*\/api\/ui-prefs|\/[^\n]*ui-prefs)/.test(read(f)))
     expect(missing, 'call isolateUiPrefs(page) before the page opens').toEqual([])
   })
 
