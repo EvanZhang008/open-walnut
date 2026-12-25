@@ -936,7 +936,7 @@ import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } fr
 import { keepProbeFresh } from '../../core/sessions/host-history-probe-keep.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
-import { isPersonCaller } from './person-caller.js'
+import { isPersonWriting } from './person-caller.js'
 
 /** A full history read this slow logs its steps ('history read slow'). */
 const SLOW_HISTORY_READ_MS = 2_000
@@ -2939,7 +2939,7 @@ sessionsRouter.post('/:sessionId/execute-continue', async (req: Request, res: Re
   try {
     const sessionId = req.params.sessionId as string
     try {
-      res.json(await executeContinueSession(sessionId))
+      res.json(await executeContinueSession(sessionId, routeSource('web-api', req)))
     } catch (err) {
       if (err instanceof SessionControlError) {
         res.status(err.statusCode).json({ error: err.message })
@@ -2991,7 +2991,7 @@ sessionsRouter.post('/:sessionId/permission', async (req: Request, res: Response
       imageRefs?: unknown
     }
     try {
-      res.json(await respondSessionPermission(sessionId, requestId, allow, denyMessage, optionId, answers, { images, imageRefs, person: isPersonCaller(req) }))
+      res.json(await respondSessionPermission(sessionId, requestId, allow, denyMessage, optionId, answers, { images, imageRefs, person: isPersonWriting(req) }))
     } catch (err) {
       if (err instanceof SessionControlError) {
         res.status(err.statusCode).json({ error: err.message })
@@ -3422,6 +3422,9 @@ sessionsRouter.post('/:sessionId/side-threads', async (req: Request, res: Respon
     const { sideThreadManager } = await import('../../core/sessions/side-thread-manager.js')
     const thread = await sideThreadManager.createThread(String(req.params.sessionId), {
       question,
+      // Whose question it is, by the rule every send route takes, judged while the request is open.
+      source: routeSource('side-thread', req),
+      ...(callerSidHeader(req) ? { callerSid: callerSidHeader(req) } : {}),
       ...(typeof title === 'string' && title.trim() ? { title } : {}),
       ...(imageContext ? { imageContext } : {}),
       ...(pickedModel ? { model: pickedModel } : {}),
@@ -3538,7 +3541,7 @@ sessionsRouter.post('/:sessionId/execute-compact', async (req: Request, res: Res
     }
     res.json(await executeCompactSession(String(req.params.sessionId), {
       task_id, working_directory, instructions, mode,
-    }))
+    }, routeSource('web-api', req)))
   } catch (err) {
     if (err instanceof SessionControlError) {
       res.status(err.statusCode).json({ error: err.message })

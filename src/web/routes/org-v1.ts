@@ -43,7 +43,7 @@ import {
 } from '../../core/org/org-store.js'
 import { createOrgNode, editOrgNode, editProjectVp, type OrgNodeEdit, type OrgNodeSaid, type OrgWriter } from '../../core/org/org-node-edit.js'
 import { orgDisplayTitle } from '../../core/org/org-tree.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { callerSidOrOutside, wordsCallerSid } from './changed-by.js'
 
 export const orgV1Router = Router()
 
@@ -238,7 +238,7 @@ orgV1Router.post('/org/vp', async (req: Request, res: Response, next: NextFuncti
 // record who wrote them, which the Org page shows.
 export async function nodeCaller(req: Request): Promise<{ human: boolean; writer: OrgWriter }> {
   // No session named is the person only for his own request; any other such caller is an agent (changed-by.ts).
-  const sid = callerSidOrOutside(req)
+  const sid = wordsCallerSid(req)
   if (!sid) return { human: true, writer: { by: 'human' } }
   const { resolveCaller } = await import('../../core/sessions/session-send-core.js')
   const caller = await resolveCaller(sid)
@@ -397,7 +397,7 @@ orgV1Router.put('/org/settings', async (req: Request, res: Response, next: NextF
     bus.emit(EventNames.CONFIG_CHANGED, { key: 'org' }, ['web-ui'], { source: 'api' })
     if (wasOn !== settings.enabled) {
       const { log } = await import('../../logging/index.js')
-      log.task.info(settings.enabled ? 'org: turned on' : 'org: turned off', { by: callerSidOrOutside(req) ? 'agent' : 'human' })
+      log.task.info(settings.enabled ? 'org: turned on' : 'org: turned off', { by: wordsCallerSid(req) ? 'agent' : 'human' })
     }
     res.json(settings)
   } catch (err) {

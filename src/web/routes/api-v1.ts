@@ -1903,6 +1903,9 @@ apiV1Router.post('/conversations/:id/messages', async (req: Request, res: Respon
     // outcome can never both take the id.
     const messageId = chatMessageIdOf(req.body)
     const repeatDeadline = Date.now() + REPEAT_WAIT_MS
+    // Decided now, while the request is open: the turn runs after the 202, and a session's, a script's,
+    // an automated browser's or a test run's message stays an agent's there (send-sent-by.ts routeSource).
+    const source = (await import('../../core/sessions/send-sent-by.js')).routeSource('api-v1', req)
     /** The turnId of an unsure relay of this message, which this POST relays again. */
     let unsureTurnId: string | undefined
     if (messageId) {
@@ -1921,7 +1924,8 @@ apiV1Router.post('/conversations/:id/messages', async (req: Request, res: Respon
       // A client that asks to send into the running turn (api-v1-join.ts). Every
       // other request, and one the turn cannot take now, gets the 409 it always got.
       const running = activeTurns.get(conversationId)
-      if (req.body?.join === true && images.length === 0 && messageId && running
+      // A joined message goes as its turn's source, so only the person's may join one.
+      if (req.body?.join === true && source === 'api-v1' && images.length === 0 && messageId && running
         && await answerJoin(res, agentId, conversationId, running, text, messageId)) return
       sendError(res, 409, 'turn_active', 'A turn is already active on this conversation')
       return
@@ -2010,11 +2014,8 @@ apiV1Router.post('/conversations/:id/messages', async (req: Request, res: Respon
     // On a CLOUD REPLICA the turn is relayed to the primary, which is the only
     // box that can run it — see routes/chat-turn-relay.ts.
     if (!waitForStart) decided = true
-    // Decided now, while the request is open: the turn runs after the 202, and a browser under
-    // automation's message stays an agent's there (core/sessions/automated-client.ts).
-    const { sendSourceOf } = await import('../../core/sessions/send-sent-by.js')
     void runApiV1TurnRouted(agentId, conversationId, text, turnId, imageData, claim, {
-      messageId, retryOfUnsure: unsureTurnId !== undefined, reportStart, source: sendSourceOf('api-v1'),
+      messageId, retryOfUnsure: unsureTurnId !== undefined, reportStart, source,
     })
       .catch((err) => {
         log.web.error('api-v1 turn failed', {
@@ -2120,7 +2121,7 @@ async function runApiV1TurnRouted(
     /** Hand the start's outcome to a POST still waiting to answer. True when it
      *  took it (the POST answers by it, so no SSE error is sent as well). */
     reportStart: (answer: TurnStartAnswer) => boolean
-    /** The send source the route decided (`api-v1`, or an automated browser's: send-sent-by.ts sendSourceOf). */
+    /** The send source the route decided (`api-v1` for the person: send-sent-by.ts routeSource). */
     source?: string
   },
 ): Promise<void> {
@@ -2132,6 +2133,7 @@ async function runApiV1TurnRouted(
 
   const outcome = await relayChatTurnToPrimary(
     agentId, conversationId, text, turnId, imageData?.images ?? [], send?.messageId,
+    send?.source !== undefined && send.source !== 'api-v1',
   )
 
   if (outcome.kind === 'accepted') {
@@ -2187,7 +2189,7 @@ async function runApiV1TurnRouted(
     claim?.started()
     report({ kind: 'started', turnId, duplicate: false })
     await runCloudFallbackTurn({
-      agentId, conversationId, text, turnId, cwd: decision.cwd,
+      agentId, conversationId, text, turnId, cwd: decision.cwd, sentAs: send?.source,
       emit: (event, data) => emitSse(conversationId, event, data),
     })
     return
@@ -2304,6 +2306,8 @@ export async function runRelayedApiV1Turn(
   },
   /** The client's id for the message, carried by the relay (chat-send-once.ts). */
   messageId?: string,
+  /** The source the replica judged the sender by, when it is not the person's. */
+  source?: string,
 ): Promise<void> {
   // Register in `activeTurns` like the local POST path does. chat-turn-relay.ts
   // keeps its OWN map (`primaryTurns`) for its duplicate/turn_active gates, and
@@ -2313,7 +2317,7 @@ export async function runRelayedApiV1Turn(
   // `finally` below, plus early by the terminal frame (see emitSse).
   noteActiveTurn(conversationId, turnId, messageId)
   try {
-    await runApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId)
+    await runApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId, source)
   } finally {
     if (activeTurns.get(conversationId) === turnId) activeTurns.delete(conversationId)
   }

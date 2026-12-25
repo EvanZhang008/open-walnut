@@ -315,6 +315,8 @@ export async function relayChatTurnToPrimary(
    *  the PRIMARY can answer a message it already took once, whichever box the
    *  earlier attempt reached. */
   messageId?: string,
+  /** The words are not the person's (send-sent-by.ts routeSource): the primary files them as an agent's. */
+  fromAgent = false,
 ): Promise<RelayStartOutcome> {
   if (!CLOUD_MODE) return { kind: 'unavailable', reason: 'not a cloud replica', provablyUnsent: false }
   if (inFlight.has(conversationId)) {
@@ -364,6 +366,8 @@ export async function relayChatTurnToPrimary(
         // Same rule: absent when the client sent none. An old primary ignores it
         // and dedupes by turnId alone, which a retry of an unsure relay keeps.
         ...(messageId ? { messageId } : {}),
+        // Same rule: only for words that are not the person's. An old primary ignores it.
+        ...(fromAgent ? { sentBy: 'agent' } : {}),
       },
       RELAY_ACCEPT_TIMEOUT_MS,
     )
@@ -855,7 +859,7 @@ export async function handlePrimaryChatTurnRelay(
   void (async () => {
     try {
       const { runRelayedApiV1Turn } = await import('./api-v1.js')
-      await runRelayedApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId)
+      await runRelayedApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId, params.sentBy === 'agent' ? 'api-agent' : undefined)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       log.web.error('relayed chat turn failed on the primary', { conversationId, turnId, agentId, error: message })

@@ -80,6 +80,13 @@ export interface SideThread {
   createdAt: string;
 }
 
+/** A question the person did not ask, as the session reads it: from the asking task, or named by its source. */
+async function framedAsk(text: string, source: string, callerSid: string | undefined): Promise<string> {
+  const [{ frameStartText, framingCallerOf }, { getSessionByClaudeId }] = await Promise.all([import('./send-frame.js'), import('../session-tracker.js')]);
+  const caller = callerSid ? await getSessionByClaudeId(callerSid).catch(() => null) : null;
+  return frameStartText(text, { source, ...(callerSid ? { callerSid } : {}), ...(caller ? { caller: await framingCallerOf(caller) } : {}) });
+}
+
 class SideThreadManager {
   /** parentSid → TTL timer for its unconsumed standby. */
   /** Each standby's expiry, by what cancels it while it waits. */
@@ -304,6 +311,12 @@ class SideThreadManager {
    * other than the parent's settings for a thread that does not exist yet (a live
    * thread is steered through the ordinary session controls instead). `mode` is the
    * caller's to cap before it gets here (the create route: modeChangeRefusal).
+   *
+   * `source` is who asked, as the route judged it (send-sent-by.ts routeSource): `side-thread` for
+   * the person, anything else an agent. An agent's question goes in framed, as its task's note when
+   * `callerSid` names one, in both delivery shapes and before anything leaves this server, so a
+   * thread on another host records the same sender (2026-12-25: the manager named every asker the
+   * person, and a check's script asked 27 questions as him).
    */
   async createThread(
     parentSid: string,
@@ -315,8 +328,13 @@ class SideThreadManager {
       effort?: SessionEffort;
       outputMode?: SessionOutputMode;
       mode?: SessionMode;
+      source: string;
+      callerSid?: string;
     },
   ): Promise<SideThread> {
+    const { sendSourceOf, sentByPerson } = await import('./send-sent-by.js');
+    const source = sendSourceOf(input.source);
+    const sentBy = sentByPerson(source) ? 'person' as const : 'agent' as const;
     const question = input.question?.trim();
     if (!question) throw new SessionControlError('question (non-empty string) is required', 400);
     // Where this ask's time went, logged when it ends, failed or not (send-steps.ts).
@@ -324,7 +342,8 @@ class SideThreadManager {
     return this.serialize(parentSid, () => withSendSteps('side-thread:ask', async (clock) => {
       const threadId = mintSideThreadId();
       const title = input.title?.trim() || undefined;
-      const message = input.imageContext ? `${input.imageContext}\n\n${question}` : question;
+      const asked = input.imageContext ? `${input.imageContext}\n\n${question}` : question;
+      const message = sentBy === 'person' ? asked : await framedAsk(asked, source, input.callerSid);
       const model = input.model?.trim() || undefined;
       const effort = input.effort || undefined;
       const outputMode = input.outputMode;
@@ -347,10 +366,11 @@ class SideThreadManager {
         ]);
         const parent = await tracker.getSessionByClaudeId(parentSid).catch(() => null);
         const mode = outputMode ?? parent?.output_mode;
-        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, message, { sentBy: 'person', threads: false, clock });
+        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, message, { sentBy, threads: false, clock });
         clock.mark('hints');
         const forked = await forkSideThreadSession(parentSid, threadId, {
           message: prepared.enqueueText,
+          source: sentBy === 'agent' && input.callerSid ? `caller:${input.callerSid}` : source,
           ...(title ? { title } : {}),
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
@@ -389,14 +409,14 @@ class SideThreadManager {
           if (desiredMode) await updateSessionRecord(threadSessionId, { output_mode: desiredMode });
           const record = await getSessionByClaudeId(threadSessionId).catch(() => null);
           const { prepareHintedSend } = await import('../hints/hint-send.js');
-          const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy: 'person', threads: false, clock });
+          const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy, threads: false, clock });
           clock.mark('hints');
           // The standby's first message: held for the drawer as one a fork starts with is
           // (launch-prompts.ts), since nothing of it is in the history until its CLI writes it.
           const { noteLaunchPrompt } = await import('./launch-prompts.js');
           noteLaunchPrompt(threadSessionId, message, Date.now(), true);
           const { sendMessageToSession } = await import('../session-message-queue.js');
-          await sendMessageToSession(threadSessionId, prepared.enqueueText, { source: 'side-thread', hinted: true, clock });
+          await sendMessageToSession(threadSessionId, prepared.enqueueText, { source, hinted: true, clock });
           clock.mark('enqueue');
           await prepared.commit();
           clock.mark('commit');

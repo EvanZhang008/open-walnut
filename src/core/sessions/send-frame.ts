@@ -22,7 +22,7 @@ import { buildPeerWrapper } from '../peers/peer-wrapper.js';
 import { jobAppSender } from '../plugins/plugin-caller.js';
 import { buildWalnutMessage, buildWalnutNote } from '../peers/walnut-message-tag.js';
 import { hintBlocksIn } from '../hints/hint-format.js';
-import { ambientAutomatedClient, automatedClientLabel } from './automated-client.js';
+import { ambientStandIn } from './stand-in-client.js';
 import { isPersonSource } from './send-sent-by.js';
 import { walnutCommandFor } from './walnut-commands.js';
 
@@ -102,11 +102,12 @@ export function frameQueuedRow(text: string, source: string | undefined): string
 
 /**
  * What a send of `source` puts into the session: a person's text as typed, anything else framed. A
- * person's source sent by a browser under automation is not a person's (send-sent-by.ts).
+ * person's source sent by a stand-in (stand-in-client.ts: a browser under automation, a test run) is
+ * not a person's (send-sent-by.ts).
  */
 export function frameForSource(text: string, source: string | undefined): string {
-  // A person's route reached by a browser under automation (automated-client.ts) is named as that.
-  return isPersonSource(source) ? text : frameAsWalnut(text, source, automatedLabel());
+  // A person's route reached by a stand-in is named as that: which automation, which test run.
+  return isPersonSource(source) ? text : frameAsWalnut(text, source, ambientStandIn()?.label);
 }
 
 /** The session behind a start or a send, as the peer envelope prints it. */
@@ -190,20 +191,16 @@ export function frameStartText(
   return frameForSource(text, opts.source);
 }
 
-/** The sender a browser under automation's framed text names, while its request is open. */
-function automatedLabel(): string | undefined {
-  const automated = ambientAutomatedClient();
-  return automated ? automatedClientLabel(automated) : undefined;
-}
-
 /**
  * A start whose first message a person typed (the console's composer, a side question, the
- * companion's chat) says so, unless a browser under automation typed it (automated-client.ts): then
- * the runner frames it as Walnut's, named as that automation.
+ * companion's chat) says so, unless a stand-in typed it (stand-in-client.ts): then the runner frames
+ * it as Walnut's, named as that automation or test run. `sentAs`: the source its route already judged
+ * the sender by (send-sent-by.ts routeSource); one that is no person's is attributed to nobody either.
  */
-export function attributedUnlessAutomated(source: string): { attributed?: true; attributionSource: string } {
-  const automated = ambientAutomatedClient();
-  return automated ? { attributionSource: automatedClientLabel(automated) } : { attributed: true, attributionSource: source };
+export function attributedUnlessAutomated(source: string, sentAs?: string): { attributed?: true; attributionSource: string } {
+  const standIn = ambientStandIn();
+  if (standIn) return { attributionSource: standIn.label };
+  return sentAs !== undefined && !isPersonSource(sentAs) ? { attributionSource: sentAs } : { attributed: true, attributionSource: source };
 }
 
 /**

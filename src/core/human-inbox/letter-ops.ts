@@ -734,11 +734,11 @@ export async function savePicturesOnce(
 export async function answeredByCaller(sid: string | undefined): Promise<LetterAnsweredBy | undefined> {
   const sessionId = sid?.trim();
   if (!sessionId) {
-    // A browser under automation answering is not the user (sessions/automated-client.ts): named as
+    // A browser under automation or a test run answering is not the user (sessions/stand-in-client.ts): named as
     // that sender, decided while its request is open, so the delivery after the answer agrees.
-    const { ambientAutomatedClient, automatedClientLabel } = await import('../sessions/automated-client.js');
-    const automated = ambientAutomatedClient();
-    return automated ? { sessionId: 'browser-automation', name: automatedClientLabel(automated) } : undefined;
+    const { ambientStandIn } = await import('../sessions/stand-in-client.js');
+    const standIn = ambientStandIn();
+    return standIn ? { sessionId: standIn.source, name: standIn.label } : undefined;
   }
   try {
     return await withTimeout((async () => {

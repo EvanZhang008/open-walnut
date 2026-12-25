@@ -37,7 +37,7 @@ import { BriefWriteError, writeNodeBrief, type BriefEdit } from '../../core/sess
 import { compactBrief, noteRulesGiven, rulesDue } from '../../core/sessions/brief-compact.js'
 import { briefSourcesOf, type BriefWriter } from '../../core/sessions/brief-source.js'
 import { resolveBoardCaller } from '../../core/boards/board-team.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { wordsCallerSid } from './changed-by.js'
 import { listTasks } from '../../core/task-manager.js'
 import { getSessionByClaudeId } from '../../core/session-tracker.js'
 import { log } from '../../logging/index.js'
@@ -133,10 +133,10 @@ briefV1Router.get('/tasks/:id/brief', route(async (req, res) => {
 }))
 
 /** Who writes, from the request alone: no caller session is the person only for his own request
- *  (changed-by.ts callerSidOrOutside); a session Walnut knows is kept with its task when it has one; a
+ *  (changed-by.ts wordsCallerSid); a session Walnut knows is kept with its task when it has one; a
  *  header naming no known session, or a caller with none that is not the person, is an unknown agent. */
 async function briefWriter(req: Request): Promise<BriefWriter> {
-  const sid = callerSidOrOutside(req)
+  const sid = wordsCallerSid(req)
   if (!sid) return { by: 'human' }
   const caller = await resolveBoardCaller(sid).catch(() => null)
   if (caller?.kind === 'task') return { by: `task:${caller.taskId}`, sessionId: caller.sessionId }
@@ -183,7 +183,7 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   const off = await briefOffAtMac()
   if (!off) throw new RouteError(503, 'needs_leader', 'This box keeps no copy of the Walnut server\'s settings, so it cannot tell whether the Brief is on there: the Brief is written once the Walnut server answers.')
   if (off.on) {
-    log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human' })
+    log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: wordsCallerSid(req) ? 'session' : 'human' })
     res.json({ task_id: task.id, title: task.title, off: true, written: false, note: off.note })
     return
   }

@@ -71,12 +71,22 @@ export async function isRealInstall(env: NodeJS.ProcessEnv = process.env): Promi
   return markingCache;
 }
 
+let lastMarking: boolean | undefined;
+
 /** Whether this server turns test-run requests into test objects (see the file comment). */
 export async function testRunMarkingEnabled(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   const flag = env.WALNUT_TEST_RUN_MARK;
-  if (flag === '1') return true;
-  if (flag === '0') return false;
-  return isRealInstall(env);
+  const on = flag === '1' ? true : flag === '0' ? false : await isRealInstall(env);
+  if (env === process.env) lastMarking = on;
+  return on;
+}
+
+/**
+ * testRunMarkingEnabled's last answer for this process, for a reader that cannot wait
+ * (host-server/alone-api.ts); unasked, true, as automated-client.ts automatedClientIsAgentNow.
+ */
+export function testRunMarkingNow(): boolean {
+  return lastMarking ?? true;
 }
 
 /**

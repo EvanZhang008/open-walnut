@@ -144,7 +144,7 @@ describe('lifecycle relay payloads on a REPLICA', () => {
     )
   })
 
-  it('POST restart / retry / execute-continue relay their actions (no params)', async () => {
+  it('POST restart / retry / execute-continue relay their actions (no params, but whose press a Continue is)', async () => {
     for (const [path, action] of [
       ['restart', 'restart'], ['retry', 'retry'], ['execute-continue', 'execute-continue'],
     ] as const) {
@@ -154,7 +154,8 @@ describe('lifecycle relay payloads on a REPLICA', () => {
       expect(res.status).toBe(200)
       expect(bridgeRequestMock).toHaveBeenCalledWith(
         '__local__', 'session.control',
-        { action, sessionId: SID },
+        // Its line goes into the session: the primary reads who pressed it (session-controls.ts relayedSource).
+        { action, sessionId: SID, ...(action === 'execute-continue' ? { params: { recentSource: 'mobile' } } : {}) },
         30_000,
       )
     }

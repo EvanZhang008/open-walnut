@@ -134,6 +134,8 @@ export async function forkSideThreadSession(
     outputMode?: SessionOutputMode;
     /** The mode its ask picked, which its caller capped (the create route); absent = the parent's. */
     mode?: SessionMode;
+    /** Who asked `message` (send-sent-by.ts routeSource); absent only with no message (a standby). */
+    source?: string;
   },
 ): Promise<SideThreadForkResult> {
   const parent = await getSessionByClaudeId(parentSid);
@@ -239,8 +241,9 @@ export async function forkSideThreadSession(
     preassignedSessionId: sessionId,
     taskId: '',
     message: opts?.message ?? '',
-    // The person's side question, unless a browser under automation typed it.
-    ...attributedUnlessAutomated('side-thread:typed-message'),
+    // The person's side question, unless its route says another asked it: that one is framed already
+    // (side-thread-manager.ts framedAsk), and the runner's net frames any that is not.
+    ...attributedUnlessAutomated('side-thread:typed-message', opts?.message ? opts.source ?? 'side-thread-fork' : undefined),
     cwd: parent.cwd,
     project: parent.project ?? '',
     title,

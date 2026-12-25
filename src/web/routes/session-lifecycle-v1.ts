@@ -43,7 +43,8 @@ import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
-import { isPersonCaller } from './person-caller.js'
+import { isPersonWriting } from './person-caller.js'
+import { routeSource } from '../../core/sessions/send-sent-by.js'
 
 export const sessionLifecycleV1Router = Router()
 
@@ -576,7 +577,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
         ...(body.optionId !== undefined ? { optionId: body.optionId } : {}),
         ...(body.answers !== undefined ? { answers: body.answers } : {}),
         // Whose answer it is, judged here, where the caller is seen: only the user's own is kept as his words.
-        person: isPersonCaller(req),
+        person: isPersonWriting(req),
         ...(await relayedPictures(body)),
       }, 200)
       return
@@ -584,7 +585,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
     const { respondSessionPermission } = await import('../../core/sessions/session-lifecycle.js')
     await runLocal(res, next, 200, () => respondSessionPermission(
       sessionId, body.requestId, body.allow, body.message, body.optionId, body.answers,
-      { images: body.images, imageRefs: body.imageRefs, person: isPersonCaller(req) },
+      { images: body.images, imageRefs: body.imageRefs, person: isPersonWriting(req) },
     ))
   } catch (err) {
     // A picture that cannot go (answer-pictures.ts): the prompt stays open, the reason is said.
@@ -603,11 +604,11 @@ sessionLifecycleV1Router.post('/sessions/:id/execute-continue', async (req: Requ
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (CLOUD_MODE) {
-      await relayControlAction(res, 'execute-continue', sessionId, undefined, 200)
+      await relayControlAction(res, 'execute-continue', sessionId, { recentSource: routeSource('mobile', req) }, 200)
       return
     }
     const { executeContinueSession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, () => executeContinueSession(sessionId))
+    await runLocal(res, next, 200, () => executeContinueSession(sessionId, routeSource('web-api', req)))
   } catch (err) {
     next(err)
   }

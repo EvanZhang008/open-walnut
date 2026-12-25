@@ -252,15 +252,14 @@ const CAPTURES: Record<string, string> = {
  * judges his words first) or says why no Follow up of his comes that way. A new arrival that queues his
  * words without prepareHintedSend fails here until it is one of them. A source handed in a variable from
  * a file that judges nothing is not seen here; tests/core/sessions/send-sender-guard.test.ts counts every
- * such call per file, so it cannot appear unread.
+ * such call per file, so it cannot appear unread. (session-lifecycle.ts "Continue" and
+ * session-extras.ts "Execute plan" are two: Walnut's words, on no thread, named by who pressed it.)
  */
 const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number; why: string }> = {
   'src/providers/daemon-connection.ts': { n: 1, arrival: true },
   'src/web/routes/session-send-v1.ts': { n: 1, arrival: true },
   'src/web/routes/session-chat.ts': { n: 2, arrival: true },
   'src/core/org/thread-follow.ts': { n: 1, why: 'his Follow up on a moved thread, sent on to the node that holds it after the arrival judged it' },
-  'src/core/sessions/session-lifecycle.ts': { n: 1, why: 'a "Continue" he pressed: Walnut\'s words, on no thread' },
-  'src/core/sessions/session-extras.ts': { n: 1, why: 'an "Execute plan" he pressed: Walnut\'s words, on no thread' },
   'src/providers/claude-code-session.ts': { n: 3, why: 'the runner starting a session and taking rows already queued: it only stamps when he typed' },
   'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },

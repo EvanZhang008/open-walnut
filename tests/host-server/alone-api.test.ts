@@ -142,8 +142,8 @@ describe('what reaches the daemon', () => {
     expect(calls.map((c) => c.params)).toEqual([{ sid: SID, text: 'hello', messageId: 'qm-alone-1', person: true }, { sid: SID, text: 'again', person: true }])
   })
 
-  it('a paired device\'s request that says it is no person\'s (a session, an automation, a browser under automation) is delivered without the person\'s mark', async () => {
-    for (const headers of [{ 'x-walnut-caller-sid': SID }, { 'x-walnut-caller-kind': 'automation' }, { 'x-walnut-automated': 'webdriver' }, { 'user-agent': 'Mozilla/5.0 HeadlessChrome/140.0' }]) {
+  it('a paired device\'s request that says it is no person\'s (a session, an automation, a browser under automation, a test run) is delivered without the person\'s mark', async () => {
+    for (const headers of [{ 'x-walnut-caller-sid': SID }, { 'x-walnut-caller-kind': 'automation' }, { 'x-walnut-automated': 'webdriver' }, { 'x-walnut-test-run': 'garden-check' }, { 'user-agent': 'Mozilla/5.0 HeadlessChrome/140.0' }]) {
       calls = []
       expect((await ask('POST', `/_alone/sessions/${SID}/messages`, { body: { text: 'hello' }, headers })).status, JSON.stringify(headers)).toBe(200)
       expect(calls.map((c) => c.params), JSON.stringify(headers)).toEqual([{ sid: SID, text: 'hello' }])

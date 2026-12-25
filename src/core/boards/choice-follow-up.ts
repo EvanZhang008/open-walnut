@@ -72,8 +72,8 @@ export async function answerChoiceOnThread(input: {
   try {
     const { briefOffOn } = await import('../org/brief-off.js');
     if (!(await briefOffOn())) return null;
-    const { ambientAutomatedClient } = await import('../sessions/automated-client.js');
-    if (ambientAutomatedClient()) return null;
+    const { ambientStandIn } = await import('../sessions/stand-in-client.js');
+    if (ambientStandIn()) return null;
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return null;
     const { threadHolder } = await import('../org/threads-store.js');

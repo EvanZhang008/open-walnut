@@ -14,8 +14,14 @@
  * fixtures still stand in for the person): every form of the rule below reads it so, and a new form
  * must too (tests/web/routes/automated-client-never-person.test.ts; 2026-12-15: an automated
  * browser's answer on a thread card was recorded `by: 'human'` because the writer rule read
- * automation only when a route asked for it). `isPersonInOwnWindow` adds that the request is
- * no test run (core/test-run.ts) and no call another Walnut forwards here (the cloud companion's
+ * automation only when a route asked for it).
+ *
+ * A test run (core/test-run.ts) reaches what the person does and never writes as him, so there are two
+ * readings. REACH, what a caller may do: `isPersonCaller` and `noSessionReaches`, which a test run on
+ * his own client passes (each such route has its own test-run handling). WORDS, whose words or acts a
+ * record names: `isPersonWriting` and `noSessionIsPerson`, which it never passes (2026-12-25: a labelled
+ * script's questions were recorded as the user's own typing). A route that records `person`, `human`
+ * or `byPerson` reads WORDS. `isPersonInOwnWindow` is WORDS and no call another Walnut forwards here (the cloud companion's
  * forward keeps none of the caller's session headers, so every call it forwards would read as the
  * person): the one rule for what reads or writes a hidden note's text, hides or unhides one, and
  * moves, copies or deletes a hidden or locked note (docs/reference/locked-notes.md).
@@ -25,7 +31,7 @@ import type { Request } from 'express'
 import { LOCAL_ORIGIN, REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ambientAutomatedClient } from '../../core/sessions/automated-client.js'
-import { ambientTestRun } from '../../core/test-run.js'
+import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
 import { isOnBehalfOfRemote, requestOrigin } from '../middleware/request-origin.js'
 import { claimedRemoteStands, loopbackPersonStands, noSessionStands } from './local-person-proof.js'
 import { classifyLocalRequest } from '../middleware/local-trust.js'
@@ -52,6 +58,11 @@ export function isPersonCaller(req: CallerRequest, opts: { quiet?: boolean } = {
   return origin === LOCAL_ORIGIN && loopbackPersonStands(req, opts)
 }
 
+/** isPersonCaller for a record that says the words or the act are his: a test run's never are (see the file comment). */
+export function isPersonWriting(req: CallerRequest, opts: { quiet?: boolean } = {}): boolean {
+  return !ambientStandIn() && isPersonCaller(req, opts)
+}
+
 /**
  * The caller says itself that it is not the person: it names a session (`x-walnut-caller-sid`), or
  * the CLI marked it an automation (`x-walnut-caller-kind`, lib/cli-sender.ts: a script, a
@@ -66,18 +77,25 @@ export function callerMarkedNotPerson(req: CallerRequest): boolean {
 }
 
 /**
- * For a decision that read "no session id" as the person before 2026-11-28 (changed-by.ts
- * callerSidOrOutside, send-sent-by.ts routeSource, an action card's or inbox item's run, a socket
- * send): isPersonCaller in enforce, the old reading outside it (local-person-proof.ts noSessionStands).
+ * For a gate that read "no session id" as the person before 2026-11-28 (changed-by.ts
+ * callerSidOrOutside): isPersonCaller in enforce, the old reading outside it (local-person-proof.ts noSessionStands).
  * A browser under automation is no person in every mode: the old reading never took it for him
  * either (send-sent-by.ts routeSource read it before this rule).
  */
-export function noSessionIsPerson(req: CallerRequest): boolean {
+export function noSessionReaches(req: CallerRequest): boolean {
   if (ambientAutomatedClient()) return false
   return noSessionStands(req, isPersonCaller(req, { quiet: true }))
 }
 
+/**
+ * The same for words or acts recorded as his (send-sent-by.ts routeSource, a close or change kept as
+ * `byPerson`, an action card's or inbox item's run): a test run's never are.
+ */
+export function noSessionIsPerson(req: CallerRequest): boolean {
+  return !ambientStandIn() && noSessionReaches(req)
+}
+
 /** The person in their own window: no session, no automation, no test run, no forwarded call (see the file comment). */
 export function isPersonInOwnWindow(req: Request): boolean {
-  return isPersonCaller(req) && !ambientTestRun() && !isOnBehalfOfRemote(req)
+  return isPersonWriting(req) && !isOnBehalfOfRemote(req)
 }

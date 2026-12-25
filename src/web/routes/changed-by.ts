@@ -19,9 +19,10 @@ import type { Request } from 'express'
 import { isRemoteHostOrigin } from '../../lib/caller-origin.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { requestOrigin } from '../middleware/request-origin.js'
-import { callerMarkedNotPerson, isPersonCaller, noSessionIsPerson } from './person-caller.js'
+import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
+import { callerMarkedNotPerson, isPersonWriting, noSessionReaches } from './person-caller.js'
 
-type CallerRequest = Parameters<typeof isPersonCaller>[0]
+type CallerRequest = Parameters<typeof isPersonWriting>[0]
 
 /** The sid resolveCaller reads as an outside caller (session-send-core.ts): never a session, never the person. */
 export const OUTSIDE_CALLER_SID = 'external'
@@ -35,29 +36,32 @@ export function callerSidHeader(req: CallerRequest): string | undefined {
 /**
  * The caller's session id for a core rule that reads "none" as the person: its own, none only for the
  * person himself (isPersonCaller), else OUTSIDE_CALLER_SID (a local process with no proof, a script
- * marked as an automation, a call through a host's link that names no session).
+ * marked as an automation, a call through a host's link that names no session). A test run on his own
+ * client names none either: this is what a caller reaches; who wrote is wordsCallerSid, changedBy and
+ * the writer doors (core/org/thread-caller.ts, core/boards/board-team.ts).
  */
 export function callerSidOrOutside(req: CallerRequest): string | undefined {
-  return callerSidHeader(req) ?? (noSessionIsPerson(req) ? undefined : OUTSIDE_CALLER_SID)
+  return callerSidHeader(req) ?? (noSessionReaches(req) ? undefined : OUTSIDE_CALLER_SID)
 }
 
 /**
  * The caller's session id for words or acts recorded in the person's name (a message into a session,
  * a letter's answer, the person's Send now): callerSidOrOutside, and a caller that marked itself not
- * the person (person-caller.ts callerMarkedNotPerson) is an outside caller in every proof mode.
+ * the person (person-caller.ts callerMarkedNotPerson, stand-in-client.ts: a test run) is an outside
+ * caller in every proof mode.
  * callerSidOrOutside keeps the old reading outside enforce for gates (a cron's task_start keeps its
  * mode); no gate may make a script's words his (2026-11-28: in observe, a deep-test notice a script
  * sent through task_send was stored as `sentBy: "person"`).
  */
 export function wordsCallerSid(req: CallerRequest): string | undefined {
-  return callerSidOrOutside(req) ?? (callerMarkedNotPerson(req) ? OUTSIDE_CALLER_SID : undefined)
+  return callerSidOrOutside(req) ?? (callerMarkedNotPerson(req) || ambientStandIn() ? OUTSIDE_CALLER_SID : undefined)
 }
 
 export async function changedBy(req: Request): Promise<string> {
   const sid = callerSidHeader(req)
   const origin = requestOrigin(req)
   const via = isRemoteHostOrigin(origin) ? ` via ${origin}` : ''
-  if (!sid) return isPersonCaller(req) ? 'human' : `agent${via}`
+  if (!sid) return isPersonWriting(req) ? 'human' : `agent${via}`
   const { resolveCaller } = await import('../../core/sessions/session-send-core.js')
   const caller = await resolveCaller(sid).catch(() => null)
   const who = caller?.kind === 'session' && caller.record.taskId ? `task:${caller.record.taskId}` : 'agent'

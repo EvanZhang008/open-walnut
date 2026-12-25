@@ -40,7 +40,7 @@ const PERSON_DECISIONS: Array<[string, RegExp]> = [
 /** The one rule, in any of its forms. */
 // A call of a form, never its own declaration (2026-12-15: `function isPersonAtThisMachine(` exempted
 // the very copy it declared).
-const APPLIES_RULE = /(?<!function\s+)\b(isPersonCaller|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid|noSessionIsPerson|requestCaller|routeSource|startRouteSource|routeIsPerson|isPersonAtThisMachine|isPersonAtLeaderMachine)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
+const APPLIES_RULE = /(?<!function\s+)\b(isPersonCaller|isPersonWriting|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid|noSessionReaches|noSessionIsPerson|requestCaller|routeSource|startRouteSource|routeIsPerson|isPersonAtThisMachine|isPersonAtLeaderMachine)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
 
 /**
  * Files that read the sid and make one of those decisions, but whose decision is not "this caller is
@@ -151,6 +151,30 @@ describe('a missing caller session id is never the person by itself', () => {
     // The rule in one function covers only that function.
     const two = "function a(req) { return isPersonCaller(req) }\nfunction b(req) {\n  return !req.headers['x-walnut-caller-sid'] && here(req)\n}\n"
     expect(unguardedUnits(two).map((u) => u.head)).toEqual(['function b(req) {'])
+  })
+
+  it('a record of who wrote or acted reads the words rule, never the one for what a caller reaches', () => {
+    // 2026-12-25: a test run on the person's own client passes the reach forms (it sees and presses
+    // what he does), so a `by: 'human'` read from one named him for a check's writes. The words forms
+    // are isPersonWriting, noSessionIsPerson, wordsCallerSid, changedBy and routeSource (person-caller.ts).
+    const reach = /\b(isPersonCaller|callerSidOrOutside|noSessionReaches)\(/
+    const label = /\bby:\s*'human'|\bkind:\s*'human'|return\s+'human'|[?:]\s*'human'\s*[:)}]|(?<![=!])=\s*'human'|[?:]\s*'person'\s*[:)}]/
+    const flagged = files.flatMap((f) => {
+      const src = code(f)
+      const starts = [0, ...[...src.matchAll(new RegExp(UNIT_START.source, 'gm'))].map((m) => m.index!), src.length]
+      return starts.slice(1).map((end, i) => src.slice(starts[i], end))
+        .filter((u) => reach.test(u) && label.test(u))
+        .map((u) => `${f} :: ${u.trim().split('\n')[0].slice(0, 60)}`)
+    })
+    expect(flagged.sort(), 'use the words form there, or list it here with why').toEqual([
+      // Its handler refuses a test run before it reads who asked.
+      "src/web/routes/browser-v1.ts :: browserV1Router.post('/browser/act', (req, res, next) => {",
+      // The host gate's own word for a start from the console, no record of who wrote.
+      "src/web/routes/sessions.ts :: sessionsRouter.post('/quick-start', async (req: Request, res",
+      // Decides what the caller may settle or set (a reach) as well as the name kept with it, so it
+      // needs the two asked apart: open since 2026-12-25, a test run's settle is still named `human`.
+      'src/web/routes/task-v1.ts :: async function callerBy(req: Request): Promise<{ by: string;',
+    ])
   })
 
   it('every ALLOWED entry still exists and still reads the sid (a stale entry goes)', () => {

@@ -22,10 +22,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Request } from 'express'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
+import { withTestRun } from '../../../src/core/test-run.js'
 import { routeIsPerson, routeSource, socketIsPerson, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
 import { requestCaller } from '../../../src/core/sessions/request-caller.js'
 import { callerSidOrOutside, changedBy, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
-import { isPersonCaller, isPersonInOwnWindow, noSessionIsPerson } from '../../../src/web/routes/person-caller.js'
+import { isPersonCaller, isPersonInOwnWindow, isPersonWriting, noSessionIsPerson, noSessionReaches } from '../../../src/web/routes/person-caller.js'
 import { setLocalProofModeForTest, stampUnproven, type LocalProofMode } from '../../../src/web/routes/local-person-proof.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
 import { isPersonAtLeaderMachine, isPersonAtThisMachine } from '../../../src/web/middleware/this-machine.js'
@@ -60,7 +61,9 @@ const asReq = (r: Req) => r as unknown as Request
  */
 const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   isPersonCaller: (r) => isPersonCaller(r),
+  isPersonWriting: (r) => isPersonWriting(r),
   noSessionIsPerson: (r) => noSessionIsPerson(r),
+  noSessionReaches: (r) => noSessionReaches(r),
   isPersonInOwnWindow: (r) => isPersonInOwnWindow(asReq(r)),
   callerSidOrOutside: (r) => callerSidOrOutside(r) === undefined,
   wordsCallerSid: (r) => wordsCallerSid(r) === undefined,
@@ -78,11 +81,29 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   fromPersonHere: (r) => fromPersonHere({ headers: r.headers }),
 }
 
+/**
+ * The forms that say what a caller may reach, not whose words it writes, and why a test run
+ * (core/test-run.ts) passes each: it sees and reaches what the person does, and each route has its own
+ * test-run handling. Every other form reads whose words or acts these are, and a test run's are never
+ * his (2026-12-25: a labelled script's questions were recorded as the user's own typing). A new form
+ * is a "whose words" one until it is listed here.
+ */
+const TEST_RUN_REACHES: Record<string, string> = {
+  isPersonCaller: 'the person-only gates: a route that gives a test run its own lane, or refuses it by name, asks this first',
+  noSessionReaches: 'the reading callerSidOrOutside takes',
+  callerSidOrOutside: 'the caller a core gate or placement reads; the writer doors read the test run themselves (tests/core/test-run-words-never-his.test.ts)',
+  requestCaller: 'the same, for a task start and its check',
+  isPersonAtThisMachine: 'a gate on this machine\'s own buttons',
+  isPersonAtLeaderMachine: 'the same, for the leader set',
+  fromPersonHere: 'the calendar\'s yes at this Mac: a gate',
+}
+
 /** Exports of the rule's files that decide nothing about the person by themselves, and why. */
 const NOT_A_FORM: Record<string, string> = {
   callerMarkedNotPerson: 'the caller\'s own mark only; every person decision goes on through a form above',
   callerSidHeader: 'the raw header; the ratchet refuses a route that decides the person from it alone',
   withRpcCaller: 'sets the socket scope the forms read',
+  routeSenderLabel: 'names a sender a form above already judged; it decides nobody',
   // send-sent-by.ts: readers of a source a form already chose, never of a request or a socket.
   queueSentBy: 'reads a source; the source came from a form above',
   sentByPerson: 'reads a source; the source came from a form above',
@@ -137,6 +158,15 @@ describe('a browser under automation is never the person, in every form of the r
         for (const kind of ['webdriver', 'headless'] as const) {
           expect(await withAutomatedClient(kind, () => read(PERSON())), `${name}: a ${kind} browser under automation`).toBe(false)
         }
+      }
+    })
+  }
+
+  for (const mode of MODES) {
+    it(`${mode}: a request that says it is a test run writes nothing in his name, from his own client too`, async () => {
+      setLocalProofModeForTest(mode)
+      for (const [name, read] of Object.entries(FORMS)) {
+        expect(await withTestRun('garden-check', () => read(PERSON())), `${name}: a labelled test run`).toBe(name in TEST_RUN_REACHES)
       }
     })
   }

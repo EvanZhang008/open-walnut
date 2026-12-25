@@ -19,7 +19,7 @@ import { log } from '../../logging/index.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { wordsCallerSid } from './changed-by.js'
 
 export const taskActionsV1Router = Router()
 
@@ -56,7 +56,7 @@ taskActionsV1Router.put('/tasks/:id/actions/:item/snooze', route(async (req, res
     throw new RouteError(404, 'action_not_found', `"${task.title}" asks nothing with the id ${item} now (read user_status.actions)`)
   }
   // 'human' only for the person's own request; a caller Walnut cannot place is an agent (changed-by.ts).
-  const sid = callerSidOrOutside(req)
+  const sid = wordsCallerSid(req)
   const caller = sid ? await resolveCaller(sid).catch(() => null) : null
   const by = !sid ? 'human' : caller?.kind === 'session' ? caller.record.taskId ? `task:${caller.record.taskId}` : 'session' : 'agent'
   await updateTaskRaw(task.id, (cur) => ({ action_snoozes: writeSnooze(cur.action_snoozes, item, until, Date.now(), by) }),

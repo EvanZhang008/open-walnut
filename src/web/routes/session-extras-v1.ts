@@ -481,11 +481,11 @@ sessionExtrasV1Router.post('/sessions/:id/execute-compact', async (req: Request,
       mode: typeof body.mode === 'string' ? body.mode : undefined,
     }
     if (CLOUD_MODE) {
-      await relayControlAction(res, 'execute-compact', sessionId, input, 200)
+      await relayControlAction(res, 'execute-compact', sessionId, { ...input, recentSource: routeSource('mobile', req) }, 200)
       return
     }
     const { executeCompactSession } = await import('../../core/sessions/session-extras.js')
-    await runLocal(res, next, 200, () => executeCompactSession(sessionId, input))
+    await runLocal(res, next, 200, () => executeCompactSession(sessionId, input, routeSource('web-api', req)))
   } catch (err) {
     next(err)
   }

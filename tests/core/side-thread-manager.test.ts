@@ -73,6 +73,9 @@ import { _resetHostBindsForTesting, noteHostBindsSessions } from '../../src/core
 import { writingAsHost } from '../../src/core/sessions/session-row-owner.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../src/core/sessions/output-mode.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
+import { readsAsPerson } from '../../src/core/sessions/send-frame.js'
+import { sentByPerson } from '../../src/core/sessions/send-sent-by.js'
+import { withTestRun } from '../../src/core/test-run.js'
 
 /** The full rich instruction as the `rich-output` message hint carries it. */
 const RICH_ON = renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION)
@@ -83,6 +86,11 @@ import type { SessionStartEvent } from '../../src/core/event-types.js'
 
 const PARENT = '11111111-1111-4111-8111-111111111111'
 let started: SessionStartEvent[] = []
+
+type AskInput = Parameters<typeof sideThreadManager.createThread>[1]
+/** The person's own ask, as the create route passes it; `source` and `callerSid` name another asker. */
+const askThread = (parent: string, input: Omit<AskInput, 'source'> & { source?: string }) =>
+  sideThreadManager.createThread(parent, { source: 'side-thread', ...input })
 
 /** Stand in for the runner: no spawn, just the record state a spawned CLI leaves
  *  behind (idle + an output file, which is what makes it live and resumable). */
@@ -257,7 +265,7 @@ describe('a parent another server judges', () => {
       expect(started).toHaveLength(1)
       expect(started[0]!.lane).toBe(STANDBY_LANE)
 
-      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
 
       expect(thread.threadSessionId).toBe(standby)
       expect(started).toHaveLength(1)
@@ -270,7 +278,7 @@ describe('a parent another server judges', () => {
 
     it('leaves the taken copy alone at the page\'s next prewarm, which makes a new one', async () => {
       const standby = await hostedStandby()
-      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
       expect(thread.threadSessionId).toBe(standby)
 
       const next = await sideThreadManager.ensureStandby(HOSTED)
@@ -285,13 +293,13 @@ describe('a parent another server judges', () => {
 
     it('never retires a taken copy whose row reads "standby" again for a moment', async () => {
       const standby = await hostedStandby()
-      await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      await askThread(HOSTED, { question: 'why hasPipe?' })
       // A row record the host sent before the rename, applied after it.
       await writingAsHost(() => updateSessionRecord(standby, { lane: STANDBY_LANE }))
       expect((await getSessionByClaudeId(standby))?.lane).toBe(STANDBY_LANE)
 
       const next = await sideThreadManager.ensureStandby(HOSTED)
-      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      const second = await askThread(HOSTED, { question: 'and the FIFO?' })
       await settle()
 
       expect(next).not.toBe(standby)
@@ -304,7 +312,7 @@ describe('a parent another server judges', () => {
       const standby = await hostedStandby()
       mocks.onJudgingHost.mockRejectedValueOnce(new Error('the host did not answer in time'))
 
-      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
       await settle()
 
       expect(thread.threadSessionId).not.toBe(standby)
@@ -321,7 +329,7 @@ describe('a parent another server judges', () => {
       // session of it, so it could neither rename nor stop it. Archived now, the CLI that start
       // parks there would be one no reaper looks at.
       const standby = await sideThreadManager.ensureStandby(HOSTED)
-      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
       await settle()
 
       expect(thread.threadSessionId).not.toBe(standby)
@@ -336,7 +344,7 @@ describe('a parent another server judges', () => {
 
       // Handed over, it is the next question's.
       await updateSessionRecord(standby!, { judge: 'host' })
-      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      const second = await askThread(HOSTED, { question: 'and the FIFO?' })
       expect(second.threadSessionId).toBe(standby)
       expect(started).toHaveLength(2)
     })
@@ -366,7 +374,7 @@ describe('a parent another server judges', () => {
 
     it('never takes or retires a copy a thread holds, though its rows still read "standby"', async () => {
       const standby = await hostedStandby()
-      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
       expect(thread.threadSessionId).toBe(standby)
       // As on a host from before it renamed lanes: both rows kept the standby lane for good.
       await writingAsHost(() => updateSessionRecord(standby, { lane: STANDBY_LANE }))
@@ -377,7 +385,7 @@ describe('a parent another server judges', () => {
       await vi.advanceTimersByTimeAsync(1_000)
 
       const next = await sideThreadManager.ensureStandby(HOSTED)
-      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      const second = await askThread(HOSTED, { question: 'and the FIFO?' })
       // Past the idle sweep too.
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       await settle()
@@ -398,14 +406,14 @@ describe('a parent another server judges', () => {
   })
 
   it('has every question answered by a fork of its own, which a later prewarm leaves alone', async () => {
-    const first = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+    const first = await askThread(HOSTED, { question: 'why hasPipe?' })
     expect(started).toHaveLength(1)
     expect(started[0]!.lane).toBe(`side:${HOSTED}:${first.id}`)
     expect(started[0]!.message).toContain('why hasPipe?')
 
     // The page asks for the next standby right after the ask.
     expect(await sideThreadManager.ensureStandby(HOSTED)).toBeNull()
-    const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+    const second = await askThread(HOSTED, { question: 'and the FIFO?' })
     await settle()
 
     expect(started).toHaveLength(2)
@@ -431,7 +439,7 @@ describe('a parent another server judges', () => {
     await updateSessionRecord(leftover!, { judge: 'host', host: 'devbox' })
     setHostJudgeProbe((host) => host === 'devbox')
 
-    const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+    const thread = await askThread(HOSTED, { question: 'why hasPipe?' })
     await settle()
 
     expect(thread.threadSessionId).not.toBe(leftover)
@@ -444,7 +452,7 @@ describe('a parent another server judges', () => {
 
   it('leaves a parent on this machine its standby', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'why hasPipe?' })
+    const thread = await askThread(PARENT, { question: 'why hasPipe?' })
     expect(thread.threadSessionId).toBe(standby)
     expect(started).toHaveLength(1)
   })
@@ -465,14 +473,14 @@ describe('the copy rule at the side-thread door', () => {
   it('a parent whose task cannot be read gets no standby and no thread', async () => {
     scope.read = { sharing: 'unreadable', why: 'No exact task task-77' }
     await expect(sideThreadManager.ensureStandby(PARENT)).rejects.toMatchObject(refused('scope_unreadable'))
-    await expect(sideThreadManager.createThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('scope_unreadable'))
+    await expect(askThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('scope_unreadable'))
     await nothingWasMade()
   })
 
   it('a router\'s parent gets no standby and no thread', async () => {
     scope.read = { sharing: 'scoped' }
     await expect(sideThreadManager.ensureStandby(PARENT)).rejects.toMatchObject(refused('area_scoped'))
-    await expect(sideThreadManager.createThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('area_scoped'))
+    await expect(askThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('area_scoped'))
     await nothingWasMade()
   })
 
@@ -484,7 +492,7 @@ describe('the copy rule at the side-thread door', () => {
       title: 'No task', cliModel: 'opus[1m]', outputFile: '/tmp/streams/taskless.jsonl',
     })
     scope.read = { sharing: 'unreadable', why: 'never asked' }
-    const thread = await sideThreadManager.createThread(TASKLESS, { question: 'what broke?' })
+    const thread = await askThread(TASKLESS, { question: 'what broke?' })
     expect(started).toHaveLength(1)
     expect(started[0]!.lane).toBe(`side:${TASKLESS}:${thread.id}`)
     expect(scope.asked).toBe(0)
@@ -514,10 +522,94 @@ describe('warmStandby (retired warm-up endpoint)', () => {
   })
 })
 
+/**
+ * Whose words the first question is. The manager named every asker the person until 2026-12-25, and a
+ * check's script asked 27 questions as him. Three deliveries (a fresh fork, the standby on this
+ * machine, the standby on another host) times who asked: the person's goes in as typed; anyone
+ * else's is framed and attributed to nobody, before it leaves this server.
+ */
+describe('who asked', () => {
+  const HOSTED = '33333333-3333-4333-8333-333333333333'
+  const ASKER = '44444444-4444-4444-8444-444444444444'
+  const Q = 'may I delete the old branch?'
+
+  beforeEach(async () => {
+    _resetJudgeOfForTesting()
+    _resetHostBindsForTesting()
+    setHostJudgeProbe((host) => host === 'devbox')
+    noteHostBindsSessions('devbox', true)
+    await createSessionRecord(HOSTED, 'task-79', 'proj', '/repo/walnut', {
+      title: 'Runs on the dev box', cliModel: 'opus[1m]', outputFile: '/tmp/streams/hosted.jsonl', host: 'devbox',
+    })
+    await createSessionRecord(ASKER, 'task-80', 'proj', '/repo/walnut', { title: 'Tidy the repo', outputFile: '/tmp/streams/asker.jsonl' })
+  })
+  afterEach(() => {
+    setHostJudgeProbe(null)
+    _resetJudgeOfForTesting()
+    _resetHostBindsForTesting()
+  })
+
+  /** One ask delivered in one shape: the text that left this server, and who it is attributed to. */
+  const SHAPES: Record<string, (input: Omit<AskInput, 'question'>) => Promise<{ text: string; person: boolean; named: string | undefined }>> = {
+    'a fresh fork': async (input) => {
+      await askThread(PARENT, { question: Q, ...input })
+      const ev = started.at(-1)!
+      return { text: ev.message, person: ev.attributed === true, named: ev.attributionSource }
+    },
+    'a fresh fork on another host': async (input) => {
+      await askThread(HOSTED, { question: Q, ...input })
+      const ev = started.at(-1)!
+      expect(ev.host).toBe('devbox')
+      return { text: ev.message, person: ev.attributed === true, named: ev.attributionSource }
+    },
+    'the standby': async (input) => askStandby(PARENT, input),
+    'the standby on another host': async (input) => askStandby(HOSTED, input),
+  }
+  async function askStandby(parent: string, input: Omit<AskInput, 'question'>) {
+    const standby = await sideThreadManager.ensureStandby(parent)
+    if (parent === HOSTED) await updateSessionRecord(standby!, { judge: 'host' })
+    const thread = await askThread(parent, { question: Q, ...input })
+    expect(thread.threadSessionId).toBe(standby)
+    const [, text, opts] = mocks.sendMessageToSession.mock.calls.at(-1)! as unknown as [string, string, { source: string }]
+    // What the drawer shows before the CLI writes it names the same sender.
+    expect(readsAsPerson(launchPromptFor(standby!)!.text)).toBe(sentByPerson(opts.source))
+    return { text, person: sentByPerson(opts.source), named: opts.source }
+  }
+
+  for (const [shape, ask] of Object.entries(SHAPES)) {
+    it(`${shape}: the person's question goes in as typed, as his`, async () => {
+      const got = await ask({ source: 'side-thread' })
+      expect(shown(got.text)).toBe(Q)
+      expect(got.person).toBe(true)
+    })
+
+    it(`${shape}: a caller that is not the person is framed, and attributed to nobody`, async () => {
+      const got = await ask({ source: 'api-agent' })
+      expect(got).toMatchObject({ person: false, named: 'api-agent' })
+      expect(readsAsPerson(got.text)).toBe(false)
+      expect(got.text).toContain(Q)
+    })
+
+    it(`${shape}: a session's question reads as its task's note`, async () => {
+      const got = await ask({ source: 'api-agent', callerSid: ASKER })
+      expect(got.person).toBe(false)
+      expect(readsAsPerson(got.text)).toBe(false)
+      expect(got.text).toContain('from-task="task-80"')
+    })
+
+    it(`${shape}: a test run's is named by its label, whatever source the route passed`, async () => {
+      const got = await withTestRun('garden check', () => ask({ source: 'side-thread' }))
+      expect(got.person).toBe(false)
+      expect(readsAsPerson(got.text)).toBe(false)
+      expect(got.text).toContain('test run garden check')
+    })
+  }
+})
+
 describe('createThread', () => {
   it('consumes the standby: lane re-pointed, TTL cancelled, question sent', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'why hasPipe?' })
+    const thread = await askThread(PARENT, { question: 'why hasPipe?' })
 
     expect(thread.threadSessionId).toBe(standby)
     expect((await getSessionByClaudeId(standby!))?.lane)
@@ -539,7 +631,7 @@ describe('createThread', () => {
   })
 
   it('forks fresh with the question as the first turn when no standby exists', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'what broke?' })
+    const thread = await askThread(PARENT, { question: 'what broke?' })
     expect(started).toHaveLength(1)
     expect(shown(started[0]!.message)).toBe('what broke?')
     expect(started[0]!.lane).toBe(`side:${PARENT}:${thread.id}`)
@@ -548,7 +640,7 @@ describe('createThread', () => {
   })
 
   it('persists the thread in the parent\'s store', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q1', title: 'FIFO' })
+    const thread = await askThread(PARENT, { question: 'q1', title: 'FIFO' })
     const stored = await listSideQuestions(PARENT)
     expect(stored).toHaveLength(1)
     expect(stored[0]!.id).toBe(thread.id)
@@ -560,8 +652,8 @@ describe('createThread', () => {
   it('two concurrent creates never both consume the one standby', async () => {
     await sideThreadManager.ensureStandby(PARENT)
     const [t1, t2] = await Promise.all([
-      sideThreadManager.createThread(PARENT, { question: 'q-a' }),
-      sideThreadManager.createThread(PARENT, { question: 'q-b' }),
+      askThread(PARENT, { question: 'q-a' }),
+      askThread(PARENT, { question: 'q-b' }),
     ])
     // Distinct sessions: exactly ONE consumed the standby (ordinary send),
     // the loser forked fresh (question rides the spawn, no send).
@@ -574,7 +666,7 @@ describe('createThread', () => {
 
   it('does NOT consume the standby when the ask picks a different model', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, {
+    const thread = await askThread(PARENT, {
       question: 'answer this one cheaply', model: 'haiku-5',
     })
 
@@ -591,7 +683,7 @@ describe('createThread', () => {
     expect(parked?.lane).toBe(`side:${PARENT}:standby`)
     expect(parked?.archived).toBeFalsy()
 
-    const next = await sideThreadManager.createThread(PARENT, { question: 'and now the default' })
+    const next = await askThread(PARENT, { question: 'and now the default' })
     expect(next.threadSessionId).toBe(standby)
     expect(started).toHaveLength(2)
   })
@@ -604,7 +696,7 @@ describe('createThread', () => {
     expect(started[0]!.mode).toBe('bypass')
     await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
 
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before you run it' })
+    const thread = await askThread(PARENT, { question: 'ask me before you run it' })
     expect(thread.threadSessionId).not.toBe(standby)
     expect(started).toHaveLength(2)
     expect(started[1]!.mode).toBe('default')
@@ -615,7 +707,7 @@ describe('createThread', () => {
   it('still consumes the standby when the parent\'s mode is the one it was forked in', async () => {
     await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'same mode as before' })
+    const thread = await askThread(PARENT, { question: 'same mode as before' })
     expect(thread.threadSessionId).toBe(standby)
     expect(started).toHaveLength(1)
   })
@@ -624,7 +716,7 @@ describe('createThread', () => {
     // The mode is a spawn argument. Set after the start instead, it reached a CLI that was not up
     // yet and the start's own record replaced it (2026-12-25, on a host: picked Plan, ran Default
     // for every turn under a pill that showed Plan).
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
+    const thread = await askThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
     expect(started).toHaveLength(1)
     expect(started[0]!.mode).toBe('plan')
     const row = await getSessionByClaudeId(thread.threadSessionId)
@@ -637,7 +729,7 @@ describe('createThread', () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
     expect(started[0]!.mode).toBe('default')
 
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
+    const thread = await askThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
     expect(thread.threadSessionId).not.toBe(standby)
     expect(started).toHaveLength(2)
     expect(started[1]!.mode).toBe('plan')
@@ -652,7 +744,7 @@ describe('createThread', () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
     expect(started[0]!.mode).toBeUndefined()
 
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before each step', mode: 'default' })
+    const thread = await askThread(PARENT, { question: 'ask me before each step', mode: 'default' })
     expect(thread.threadSessionId).not.toBe(standby)
     expect(started[1]!.mode).toBe('default')
     expect((await getSessionByClaudeId(thread.threadSessionId))?.modeChosen).toBe(true)
@@ -661,14 +753,14 @@ describe('createThread', () => {
   it('still consumes the standby when the ask picks the mode its start named', async () => {
     await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before each step', mode: 'default' })
+    const thread = await askThread(PARENT, { question: 'ask me before each step', mode: 'default' })
     expect(thread.threadSessionId).toBe(standby)
     expect(started).toHaveLength(1)
   })
 
   it('does NOT consume the standby when the ask picks an effort it was not spawned with', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, {
+    const thread = await askThread(PARENT, {
       question: 'think harder', effort: 'max',
     })
     expect(thread.threadSessionId).not.toBe(standby)
@@ -678,7 +770,7 @@ describe('createThread', () => {
 
   it('still consumes the standby when the ask picks the SAME model', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, {
+    const thread = await askThread(PARENT, {
       question: 'same prefix, nothing to re-spawn', model: 'opus[1m]',
     })
     expect(thread.threadSessionId).toBe(standby)
@@ -687,7 +779,7 @@ describe('createThread', () => {
 
   it('a SLASH COMMAND first question is never wrapped, and still owes the instruction', async () => {
     // inc-1788194545341: a prefixed/appended slash command stops being a command.
-    const thread = await sideThreadManager.createThread(PARENT, { question: '/compact' })
+    const thread = await askThread(PARENT, { question: '/compact' })
     expect(started[0]!.message).toBe('/compact')
     expect(started[0]!.message).not.toContain(RICH_ON)
     // Nothing recorded as told: the next real message must still carry the instruction.
@@ -702,7 +794,7 @@ describe('createThread', () => {
     await updateSessionRecord(standby!, { output_mode: 'rich' })
     await updateSessionRecord(PARENT, { output_mode: 'markdown' })
 
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'plain, please' })
+    const thread = await askThread(PARENT, { question: 'plain, please' })
     expect(thread.threadSessionId).toBe(standby)
     expect((await getSessionByClaudeId(standby!))?.output_mode).toBe('markdown')
     expect(mocks.sendMessageToSession.mock.calls.at(-1)![1]).toBe('plain, please')
@@ -710,7 +802,7 @@ describe('createThread', () => {
 
   it('a differing OUTPUT MODE still consumes the standby (per-record, not a spawn arg)', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, {
+    const thread = await askThread(PARENT, {
       question: 'plain please', outputMode: 'markdown',
     })
     expect(thread.threadSessionId).toBe(standby)
@@ -721,7 +813,7 @@ describe('createThread', () => {
   })
 
   it('wraps the FIRST question of a FRESH fork while the store keeps the plain text', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'what broke?' })
+    const thread = await askThread(PARENT, { question: 'what broke?' })
 
     // Rich is the default effective mode, and a brand-new CLI has never been told
     // it — so the question that rides the spawn carries the full instruction.
@@ -740,7 +832,7 @@ describe('createThread', () => {
 
   it('wraps the FIRST question of a CONSUMED standby and advances its edge', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
-    const thread = await sideThreadManager.createThread(PARENT, {
+    const thread = await askThread(PARENT, {
       question: 'why hasPipe?', outputMode: 'rich',
     })
     expect(thread.threadSessionId).toBe(standby)
@@ -755,7 +847,7 @@ describe('createThread', () => {
   })
 
   it('keeps the image preamble first and the rich hint last', async () => {
-    await sideThreadManager.createThread(PARENT, {
+    await askThread(PARENT, {
       question: 'what is wrong here?', imageContext: 'Read this file: /tmp/shot.png',
     })
     const spawned = started[0]!.message
@@ -770,13 +862,13 @@ describe('createThread', () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
     expect((await getSessionByClaudeId(standby!))?.output_mode_injected).toBeUndefined()
 
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'now the real one' })
+    const thread = await askThread(PARENT, { question: 'now the real one' })
     expect(mocks.sendMessageToSession.mock.calls.at(-1)![1]).toContain(RICH_ON)
     expect((await getSessionByClaudeId(thread.threadSessionId))?.output_mode_injected).toBe('rich')
   })
 
   it('rejects an empty question', async () => {
-    await expect(sideThreadManager.createThread(PARENT, { question: '  ' }))
+    await expect(askThread(PARENT, { question: '  ' }))
       .rejects.toMatchObject({ statusCode: 400 })
   })
 
@@ -784,13 +876,13 @@ describe('createThread', () => {
     const ids: string[] = []
     for (let i = 0; i < 3; i++) {
       vi.setSystemTime(new Date(`2026-08-31T10:0${i}:00.000Z`))
-      ids.push((await sideThreadManager.createThread(PARENT, { question: `q${i}` })).threadSessionId)
+      ids.push((await askThread(PARENT, { question: `q${i}` })).threadSessionId)
       await settle()
     }
     expect(mocks.terminateSession).not.toHaveBeenCalled()
 
     vi.setSystemTime(new Date('2026-08-31T10:05:00.000Z'))
-    await sideThreadManager.createThread(PARENT, { question: 'q4' })
+    await askThread(PARENT, { question: 'q4' })
     // Cap enforcement is deliberately background (never in the ask path).
     await settle()
 
@@ -805,7 +897,7 @@ describe('createThread', () => {
 describe('requestDigest', () => {
   it('sends the tagged digest RAW to the thread and returns its session id', async () => {
     const { SIDE_THREAD_DIGEST_MESSAGE } = await import('../../src/core/sessions/side-thread-digest.js')
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'why hasPipe?' })
+    const thread = await askThread(PARENT, { question: 'why hasPipe?' })
     await settle()
     mocks.sendMessageToSession.mockClear()
 
@@ -834,7 +926,7 @@ describe('requestDigest', () => {
   ).toBe(false)
 
   it('409s an archived thread rather than cold-resuming one for a summary', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await updateSessionRecord(thread.threadSessionId, { archived: true })
 
@@ -847,7 +939,7 @@ describe('requestDigest', () => {
    *  the 30-minute idle sweep both terminate WITHOUT archiving. An hour-old aside is
    *  exactly what a summary is for, so this is the common case, not an edge one. */
   it('409s a thread whose process was reaped but not archived', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await updateSessionRecord(thread.threadSessionId, { process_status: 'stopped' })
     mocks.sendMessageToSession.mockClear()
@@ -858,7 +950,7 @@ describe('requestDigest', () => {
   })
 
   it('409s a thread waiting on a permission prompt instead of auto-denying it', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await updateSessionRecord(thread.threadSessionId, {
       process_status: 'idle',
@@ -872,7 +964,7 @@ describe('requestDigest', () => {
   })
 
   it('409s mid-turn (the caller cannot tell which reply is the summary)', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await updateSessionRecord(thread.threadSessionId, { process_status: 'running' })
     mocks.sendMessageToSession.mockClear()
@@ -886,7 +978,7 @@ describe('requestDigest', () => {
    *  runs the task machinery (phase → NEED_ACTION, session hooks, the triage's own
    *  extra model call rewriting the task note). Never for a plumbing summary. */
   it('409s a promoted thread', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     const { markThreadPromoted } = await import('../../src/core/side-questions.js')
     await markThreadPromoted(PARENT, thread.id, 'task-1')
@@ -900,7 +992,7 @@ describe('requestDigest', () => {
 
 describe('retire + list', () => {
   it('retireThread terminates, archives and forgets', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await sideThreadManager.retireThread(PARENT, thread.id)
 
@@ -917,7 +1009,7 @@ describe('retire + list', () => {
   /** The × in the drawer. The whole point is that the ENTRY survives: an aside is
    *  often the only place a decision was reasoned out. */
   it('archiveThread keeps the entry, stamps it, and retires only the process', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     const { archivedAt } = await sideThreadManager.archiveThread(PARENT, thread.id)
 
@@ -935,7 +1027,7 @@ describe('retire + list', () => {
   })
 
   it('archiveThread is idempotent — the first stamp is when you filed it', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     const first = await sideThreadManager.archiveThread(PARENT, thread.id)
     const second = await sideThreadManager.archiveThread(PARENT, thread.id)
@@ -943,7 +1035,7 @@ describe('retire + list', () => {
   })
 
   it('archiveThread leaves a PROMOTED thread session alone (it belongs to its task)', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     const { markThreadPromoted } = await import('../../src/core/side-questions.js')
     await markThreadPromoted(PARENT, thread.id, 'task-1')
@@ -958,7 +1050,7 @@ describe('retire + list', () => {
   /** Restore has to make the aside USABLE again, not merely visible: the record
    *  un-archives so the composer unlocks and the next follow-up cold-resumes it. */
   it('restoreThread clears the stamp and un-archives the record', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await sideThreadManager.archiveThread(PARENT, thread.id)
     expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBe(true)
@@ -972,7 +1064,7 @@ describe('retire + list', () => {
    *  cold-resumed, so killing it strands it — the same reason the idle sweep refuses
    *  to. Hitting × on the aside you just started is exactly when this happens. */
   it('archiveThread files the row but does NOT kill a thread that has no transcript yet', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     // Never-turned: no outputFile, no consumedOffset, process still live.
     await updateSessionRecord(thread.threadSessionId, { outputFile: '', process_status: 'running' })
@@ -992,7 +1084,7 @@ describe('retire + list', () => {
    *  a session it can never work. Promote runs outside this manager's queue, so the
    *  window is real — the fix re-reads the row afterwards and undoes the archive. */
   it('archiveThread un-archives the record when a promote lands mid-terminate', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     const { markThreadPromoted } = await import('../../src/core/side-questions.js')
     mocks.terminateSession.mockClear()
@@ -1018,9 +1110,9 @@ describe('retire + list', () => {
    *  holding it for the kill is felt as "I filed one and the new question hung". Only
    *  the stamp is serialized; the promote race is closed by the re-read, not the lock. */
   it('archiveThread does not hold the parent queue while the process is terminating', async () => {
-    const a = await sideThreadManager.createThread(PARENT, { question: 'a' })
+    const a = await askThread(PARENT, { question: 'a' })
     await settle()
-    const b = await sideThreadManager.createThread(PARENT, { question: 'b' })
+    const b = await askThread(PARENT, { question: 'b' })
     await settle()
 
     let releaseKill: () => void = () => {}
@@ -1049,7 +1141,7 @@ describe('retire + list', () => {
   })
 
   it('restoreThread reports the SESSION state it actually achieved', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     await sideThreadManager.archiveThread(PARENT, thread.id)
     const { recordArchived } = await sideThreadManager.restoreThread(PARENT, thread.id)
@@ -1068,7 +1160,7 @@ describe('retire + list', () => {
   it('listThreads splits threads from legacy Q&As and flags archived', async () => {
     const { addSideQuestion } = await import('../../src/core/side-questions.js')
     await addSideQuestion(PARENT, 'legacy q', 'legacy a')
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'thread q' })
+    const thread = await askThread(PARENT, { question: 'thread q' })
     await settle()
 
     let view = await sideThreadManager.listThreads(PARENT)
@@ -1101,7 +1193,7 @@ describe('sweeps', () => {
   })
 
   it('terminates (never archives) a thread idle past 30 minutes', async () => {
-    const thread = await sideThreadManager.createThread(PARENT, { question: 'q' })
+    const thread = await askThread(PARENT, { question: 'q' })
     await settle()
     sideThreadManager.start()
 

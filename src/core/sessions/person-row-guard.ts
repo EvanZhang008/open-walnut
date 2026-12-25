@@ -43,8 +43,10 @@ export class PersonWordsKeptError extends Error {
  * caller for a queue change, on every door. Null for any other request or socket call.
  */
 export async function automatedRowCaller(door: RowCaller['door']): Promise<RowCaller | null> {
-  const { ambientAutomatedClient } = await import('./automated-client.js');
-  return ambientAutomatedClient() ? { by: 'agent (a browser under automation)', door } : null;
+  const { AUTOMATED_SEND_SOURCE, ambientStandIn } = await import('./stand-in-client.js');
+  const standIn = ambientStandIn();
+  if (!standIn) return null;
+  return { by: `agent (a ${standIn.source === AUTOMATED_SEND_SOURCE ? 'browser under automation' : standIn.label})`, door };
 }
 
 /** A row of words a person typed (queueSentBy). An older row with no `sentBy` reads as before: anyone's. */

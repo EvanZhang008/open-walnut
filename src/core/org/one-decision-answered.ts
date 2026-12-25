@@ -43,8 +43,7 @@
  * tests/core/org/one-decision-answered-authors-guard.test.ts.
  */
 import { log } from '../../logging/index.js';
-import { ambientAutomatedClient } from '../sessions/automated-client.js';
-import { ambientTestRun } from '../test-run.js';
+import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
@@ -145,14 +144,13 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
  * a session's import as his, never a reply that never went), not the same send again, and not a stale
  * press (`answers.stale`: he pressed a button the card had since replaced, so it answers no id the
  * cards ask now), and not filed from a browser under automation or a test run: the request's own
- * facts, read as the send path reads them (hints/hint-send.ts prepareHintedSend: ambientAutomatedClient,
- * set only where the install counts automation as no person, and ambientTestRun). A filing whose
+ * facts, read as the send path reads them (sessions/stand-in-client.ts ambientStandIn). A filing whose
  * author is not certainly he settles nothing: the other card keeps asking him, which he can still
  * answer; a wrong settle would hide a decision. Pure but for that request scope.
  */
 export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pick<FileMessageResult, 'duplicate' | 'message'>): boolean {
   return !r.duplicate && (!input.writer || input.writer === 'human') && hisOwnMessage(r.message) && !r.message.answers?.stale
-    && !ambientAutomatedClient() && ambientTestRun() === undefined;
+    && !ambientStandIn();
 }
 
 /**

@@ -30,7 +30,7 @@ import { getSideQuestion } from '../../core/side-questions.js'
 import { buildReferenceCards, appendReferenceCards, stripReferenceCards } from '../../core/sessions/reference-cards.js'
 import { saveSessionPictures } from './images.js'
 import { log } from '../../logging/index.js'
-import { parseTestRunLabel, testRunMarkingEnabled, withTestRun } from '../../core/test-run.js'
+import { inSendTestRun } from '../ws/send-test-run.js'
 import { sessionRunner } from '../../providers/claude-code-session.js'
 import { readTeamConfig, findTeammateJsonlPaths, writeToInbox, extractTeamsFromLeadJsonl, findSubagentJsonlByPrompt, getLeadSessionJsonlPath, findAllSubagentJsonlsForAgent, teamFilesHost, readTeamConfigRemote, extractTeamsFromLeadJsonlRemote, readRemoteSubagentJsonls } from '../../core/team-reader.js'
 import { ActiveTabPoller, readFullFile, parseJsonlLines } from '../../providers/subagent-poller.js'
@@ -40,6 +40,7 @@ import { hasAiOnly, redactAiOnly } from '../../lib/ai-only-envelope.js'
 import { attachmentHeaderBlock } from '../../lib/attachment-headers.js'
 import { attributedUnlessAutomated } from '../../core/sessions/send-frame.js'
 import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
+import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
 import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
@@ -63,21 +64,6 @@ const V4_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
  * Register session-chat RPC methods on the WebSocket handler.
  */
 
-/**
- * A window under automation says its test run on each send, as its HTTP requests do with the
- * header (web/src/api/ws.ts): the send runs in that test run's scope while it is handled, so it
- * writes nothing of the person's (the Recent list, recent-task-touch.ts). A throwaway server ignores it.
- */
-function inSendTestRun<T>(handler: (payload: unknown) => Promise<T>): (payload: unknown) => Promise<T> {
-  return async (payload) => {
-    const raw = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>).testRun : undefined
-    const label = raw !== undefined && await testRunMarkingEnabled() ? parseTestRunLabel(raw) : undefined
-    if (!label) return handler(payload)
-    let open = true
-    try { return await withTestRun(label, () => handler(payload), () => open) } finally { open = false }
-  }
-}
-
 /** The key of one send: its session and user line (core/sessions/send-once.ts); none without a uuid. */
 function sendKeyOf(payload: unknown): string | undefined {
   const p = payload as { sessionId?: unknown; userUuid?: unknown } | null
@@ -96,7 +82,7 @@ export function registerSessionChatRpc(): void {
   // Feeds `session:get-queue`'s launchPrompt field below.
   startLaunchPromptRegistry()
 
-  registerMethod('session:start', async (payload: unknown) => {
+  registerMethod('session:start', inSendTestRun(async (payload: unknown) => {
     if (typeof payload !== 'object' || payload === null) {
       throw new Error('session:start requires an object payload')
     }
@@ -125,7 +111,7 @@ export function registerSessionChatRpc(): void {
       message: data.message,
       // The console's composer: a person typed it, unless a browser under automation did, or the
       // socket is not the person's (ws/rpc-caller.ts): then its words are framed as Walnut's.
-      ...(rpcCallerIsPerson() ? attributedUnlessAutomated('ui:typed-message') : { attributionSource: NOT_PERSON_SOCKET }),
+      ...(rpcCallerIsPerson() ? attributedUnlessAutomated('ui:typed-message') : { attributionSource: ambientStandIn()?.label ?? NOT_PERSON_SOCKET }),
       cwd: typeof data.cwd === 'string' ? data.cwd : undefined,
       project: typeof data.project === 'string' ? data.project : undefined,
       mode: typeof data.mode === 'string' ? data.mode : undefined,
@@ -139,7 +125,7 @@ export function registerSessionChatRpc(): void {
       const { fileLaunchWords } = await import('../../core/sessions/user-asks.js')
       void keepStoreWork(fileLaunchWords({ taskId: data.taskId, message: data.message, source: 'web-ui', person: rpcCallerIsPerson() }))
     }
-  })
+  }))
 
   registerMethod('session:send', inSendTestRun((payload: unknown) => {
     // A send that took a second or more says which step held it (2026-12-01: four sends waited 4 to
@@ -404,16 +390,13 @@ export function registerSessionChatRpc(): void {
       // session (core/sessions/engine-switch-words.ts), so that session's turn end places it. Only the
       // person's words: never a browser under automation's or a test run's.
       const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
-      const [{ ambientAutomatedClient }, { ambientTestRun }] = await Promise.all([
-        import('../../core/sessions/automated-client.js'), import('../../core/test-run.js'),
-      ])
       const out = await requestEngineSwitch({
         taskId: record.taskId, engine: switchTo.engine as SessionEngine, message: augmentedMessage, displayText: data.message as string,
         ...(typeof switchTo.model === 'string' && switchTo.model ? { model: switchTo.model } : {}),
         ...(typeof switchTo.effort === 'string' ? { effort: switchTo.effort as SessionEffort } : {}),
         ...(typeof switchTo.permissionMode === 'string' ? { permissionMode: switchTo.permissionMode as SessionMode } : {}),
         ...(dictation ? { dictation } : {}),
-        source, detach: true, fileWords: !ambientAutomatedClient() && ambientTestRun() === undefined,
+        source, detach: true, fileWords: person,
       })
       log.web.info('session:send RPC engine switch', { sessionId: data.sessionId, taskId: record.taskId, engine: switchTo.engine, state: out.state })
       // It starts a session and queues no message, so its dictations are paired here.

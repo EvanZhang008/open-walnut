@@ -180,7 +180,7 @@ const START_EMITTERS: Record<string, boolean[]> = {
   'src/core/sessions/session-controls.ts': [true], // attributed when the source is a person's
   'src/core/sessions/session-lifecycle.ts': [true], // the first message again, as stored
   'src/core/sessions/session-rewind.ts': [true],   // the earlier message again, as stored
-  'src/core/sessions/side-thread-fork.ts': [true], // the person's side question
+  'src/core/sessions/side-thread-fork.ts': [true], // the person's side question; another asker's is framed by the manager and attributed to nobody
   'src/web/routes/session-chat.ts': [true],        // the console's composer
   'src/web/routes/sessions.ts': [true],            // generated plan framed separately from the person's typed instructions
 };
@@ -206,6 +206,8 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'web-ui': 'agent', 'subagent-runner': 'agent',
   // A person's source sent by a browser under automation (sessions/automated-client.ts, sendSourceOf).
   'browser-automation': 'agent',
+  // The same sent by a test run (sessions/stand-in-client.ts).
+  'test-run': 'agent',
   // A node's reflection correcting a session it manages (core/org/reflection/pipeline.ts).
   'org-reflection': 'agent',
   // A task's reply on a thread below (core/org/thread-reply.ts; his own goes as `ui`).
@@ -259,7 +261,7 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   "pending.source ?? 'workspace'": { files: ['src/core/workspaces/manager.ts'], why: 'a workspace launch keeps its start\'s source' },
   "programSource ?? startRouteSource('api-v1', req)": { files: ['src/web/routes/task-v1.ts'], why: 'task_start: a program\'s own source, else the route\'s (api-agent for a session)' },
   'req.source': { files: ['src/core/sessions/engine-switch.ts', 'src/core/transfer/in-task.ts'], why: FORWARDS },
-  source: { files: ['src/core/session-message-queue.ts', 'src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-send-core.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts'], why: FORWARDS },
+  source: { files: ['src/core/session-message-queue.ts', 'src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-extras.ts', 'src/core/sessions/session-lifecycle.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/side-thread-manager.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts'], why: FORWARDS },
 };
 
 const CONSTS = sourceConstants();

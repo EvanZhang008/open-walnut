@@ -77,8 +77,8 @@ export async function answerLetterOnThread(input: {
     // Only with threads_one_card on (one-card.ts): off, his words on the thread are a follow-up, as before.
     const { oneCardOn } = await import('./one-card.js');
     if (!(await oneCardOn())) return null;
-    const { ambientAutomatedClient } = await import('../sessions/automated-client.js');
-    if (ambientAutomatedClient()) return null;
+    const { ambientStandIn } = await import('../sessions/stand-in-client.js');
+    if (ambientStandIn()) return null;
     const { threadHolder } = await import('./threads-store.js');
     const t = (await threadHolder(input.taskId, input.threadId))?.thread;
     if (!t?.letter || t.letter.off) return null;

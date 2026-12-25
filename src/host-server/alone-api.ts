@@ -24,6 +24,7 @@ import type { Route } from './route.js'
 import { escapeHintTags } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { automatedClientIsAgentNow, automatedClientOf } from '../core/sessions/automated-client.js'
+import { TEST_RUN_HEADER, parseTestRunLabel, testRunMarkingNow } from '../core/test-run.js'
 import { callerMarkedNotPerson } from '../web/routes/person-caller.js'
 
 export const ALONE_PREFIX = '/_alone/'
@@ -124,11 +125,12 @@ export function createAloneApi(deps: AloneApiDeps) {
 
   /**
    * The request is the person's own: a paired device's (requireDevice), unless it says itself that it is
-   * not (a session, an automation) or comes from a browser under automation (send-sent-by.ts routeIsPerson,
+   * not (a session, an automation, a test run) or comes from a browser under automation (send-sent-by.ts routeIsPerson,
    * whose origin rule needs the web server's middleware, which does not run here).
    */
   function isPerson(req: IncomingMessage): boolean {
     return !callerMarkedNotPerson(req) && !(automatedClientIsAgentNow() && automatedClientOf(req.headers, req.url))
+      && !(testRunMarkingNow() && parseTestRunLabel(req.headers[TEST_RUN_HEADER]))
   }
 
   async function call(cmd: string, params: Record<string, unknown>, what: string, timeoutMs?: number): Promise<Record<string, unknown>> {

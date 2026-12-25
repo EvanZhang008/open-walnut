@@ -2682,6 +2682,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // scope is set before the first reader of the person rule (the person mark below, a replica's away
   // routes, every route), so each of them reads it the same way.
   app.use('/api', await (await import('./middleware/automated-client.js')).automatedClientMiddleware())
+  // A test run writes nothing in his name either (core/sessions/stand-in-client.ts), and its writes make
+  // test objects, kept off the user's board and swept (src/core/test-run.ts): the same place, for the same
+  // readers (a replica's away routes answer before the routes further on).
+  app.use('/api', await (await import('./middleware/test-run.js')).testRunMiddleware())
   // The app a request came from, for a person's send to say (core/sessions/sent-from.ts).
   app.use('/api', (await import('./middleware/send-client.js')).sendClientMiddleware)
   // A person's own request is marked for the work it runs, until its response ends: on a revoked
@@ -2862,8 +2866,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   ;(await import('../core/offline-merge/ledger.js')).markOpsCutOnExit((line) => {
     try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${line} pid=${process.pid}\n`) } catch { /* best-effort */ }
   })
-  // A test run's writes make test objects, kept off the user's board and swept (src/core/test-run.ts).
-  app.use('/api', await (await import('./middleware/test-run.js')).testRunMiddleware())
 
   // -- Cron service --
   const cronService = new CronService({

@@ -469,11 +469,13 @@ export interface ExecuteCompactResult {
  * Execute a plan by injecting a compact boundary into the SAME session's JSONL
  * (clears the plan conversation but preserves session id, slug, and plan file)
  * then sending the plan-execution message. Avoids the "new session loses
- * codebase context" problem while clearing the 200+ plan messages.
+ * codebase context" problem while clearing the 200+ plan messages. `source`: who asked for it
+ * (send-sent-by.ts routeSource); its instructions are that caller's words.
  */
 export async function executeCompactSession(
   sessionId: string,
   input: ExecuteCompactInput,
+  source = 'web-api',
 ): Promise<ExecuteCompactResult> {
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const sourceRecord = await getSessionByClaudeId(sessionId);
@@ -557,7 +559,7 @@ export async function executeCompactSession(
   const planMessage = buildPlanExecutionMessage(planResult.planFile, planResult.content, input.instructions);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(actualPlanSessionId, planMessage, {
-    source: 'web-api',
+    source,
     taskId,
     mode: execMode,
   });

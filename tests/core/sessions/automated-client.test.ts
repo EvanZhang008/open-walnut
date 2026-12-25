@@ -163,7 +163,7 @@ describe('ratchet: who a person is gets decided through the rule', () => {
     // A literal person sender skips the source rule. Each one here is either downgraded centrally
     // inside an automated client's scope or carries text framed for its source before it.
     const allowed: Record<string, number> = {
-      'src/core/hints/hint-send.ts': 2,              // prepareStartHints: checks ambientAutomatedClient; previewNextSendHints: a preview, prepareHintedSend downgrades it, nothing is sent
+      'src/core/hints/hint-send.ts': 2,              // prepareStartHints: checks ambientStandIn; previewNextSendHints: a preview, prepareHintedSend downgrades it, nothing is sent
       'src/core/org/thread-follow.ts': 1,            // prepareHintedSend downgrades `person` in the scope
       'src/core/session-channel/companion-host-ops.ts': 1, // the phone's message the companion hands a host that runs the session (no browser)
       'src/core/sessions/folder-gone.ts': 1,         // rows re-sent as stored, already framed
@@ -173,7 +173,6 @@ describe('ratchet: who a person is gets decided through the rule', () => {
       'src/core/sessions/session-controls.ts': 1,    // only when isPersonSource(source)
       'src/core/sessions/session-lifecycle.ts': 1,   // the first message again, as stored
       'src/core/sessions/session-rewind.ts': 1,      // the earlier message again, as stored
-      'src/core/sessions/side-thread-manager.ts': 2, // prepareHintedSend downgrades `person` in the scope
       'src/core/sessions/task-start.ts': 1,          // frameStartText framed it for the rewritten source
       'src/core/subagents/on-host.ts': 1,            // attributed to `subagent`, framed by its lane turn
       'src/providers/daemon-connection.ts': 1,       // the phone's message relayed by the companion (no browser)

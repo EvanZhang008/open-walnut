@@ -1264,12 +1264,13 @@ export type SessionControlAction =
 const TASK_OP_MAX_BYTES = 256 * 1024;
 
 /**
- * Validate the `server.tasks.apply` payload into a TaskOp, or throw a precise
- * SessionControlError. The op arrives from the cloud box (semi-trusted: it
- * holds no sync plugins and builds rows off the slim projection), so the shape
- * is checked here and the FIELD-level trust boundary stays where it already is
- * — applyTaskOp's UPDATE_WHITELIST.
+ * The send source of a control the companion relayed: who asked it, judged there by its own route rule
+ * (`recentSource`, send-sent-by.ts routeSource). An older companion says nothing: its paired device's.
  */
+function relayedSource(p: Record<string, unknown>, origin: string | undefined): 'mobile' | 'api-agent' {
+  return p.recentSource === 'mobile' || (p.recentSource === undefined && origin === 'remote-http') ? 'mobile' : 'api-agent';
+}
+
 /**
  * Who asked a relayed queue change: the companion names its caller (`by`, as its changedBy reads it).
  * An older companion names none; its forward carried no session's headers, so it was the person's
@@ -1279,6 +1280,13 @@ function relayedRowCaller(p: Record<string, unknown>): import('./person-row-guar
   return { by: typeof p.by === 'string' && p.by.trim() ? p.by.trim().slice(0, 120) : 'human', door: 'companion' };
 }
 
+/**
+ * Validate the `server.tasks.apply` payload into a TaskOp, or throw a precise
+ * SessionControlError. The op arrives from the cloud box (semi-trusted: it
+ * holds no sync plugins and builds rows off the slim projection), so the shape
+ * is checked here and the FIELD-level trust boundary stays where it already is
+ * (applyTaskOp's UPDATE_WHITELIST).
+ */
 function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.js').TaskOp {
   const raw = (p.op ?? p) as Record<string, unknown>;
   let size: number;
@@ -1400,7 +1408,7 @@ export async function handleSessionControlRelay(
           message: typeof p.message === 'string' ? p.message : undefined,
           title: typeof p.title === 'string' ? p.title : undefined,
           model: typeof p.model === 'string' ? p.model : undefined,
-        }, p.recentSource === 'mobile' || (p.recentSource === undefined && origin === 'remote-http') ? 'mobile' : 'api-agent') as unknown as Record<string, unknown>;
+        }, relayedSource(p, origin)) as unknown as Record<string, unknown>;
         break;
       case 'model-options':
         result = await computeModelOptions(sessionId) as unknown as Record<string, unknown>;
@@ -1460,7 +1468,7 @@ export async function handleSessionControlRelay(
       }
       case 'execute-continue': {
         const { executeContinueSession } = await import('./session-lifecycle.js');
-        result = await executeContinueSession(sessionId) as unknown as Record<string, unknown>;
+        result = await executeContinueSession(sessionId, relayedSource(p, origin)) as unknown as Record<string, unknown>;
         break;
       }
       // Reads that need the session's host ride the same bound as the primary's
@@ -1537,7 +1545,7 @@ export async function handleSessionControlRelay(
       }
       case 'side-question.promote': {
         const { promoteSessionSideQuestion } = await import('./session-extras.js');
-        result = await promoteSessionSideQuestion(sessionId, String(p.id ?? ''), p.recentSource === 'mobile' || (p.recentSource === undefined && origin === 'remote-http') ? 'mobile' : 'api-agent') as unknown as Record<string, unknown>;
+        result = await promoteSessionSideQuestion(sessionId, String(p.id ?? ''), relayedSource(p, origin)) as unknown as Record<string, unknown>;
         break;
       }
       case 'side-question.delete': {
@@ -1571,7 +1579,7 @@ export async function handleSessionControlRelay(
           working_directory: typeof p.working_directory === 'string' ? p.working_directory : undefined,
           instructions: typeof p.instructions === 'string' ? p.instructions : undefined,
           mode: typeof p.mode === 'string' ? p.mode : undefined,
-        }) as unknown as Record<string, unknown>;
+        }, relayedSource(p, origin)) as unknown as Record<string, unknown>;
         break;
       }
       case 'queue': {

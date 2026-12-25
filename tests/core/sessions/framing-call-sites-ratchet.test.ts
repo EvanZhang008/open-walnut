@@ -21,6 +21,7 @@ const KNOWN: Record<string, { count: number; frames: string }> = {
   'src/core/sessions/send-frame.ts': { count: 5, frames: 'the framers themselves: one framer handing words to another' },
   'src/core/session-message-queue.ts': { count: 2, frames: 'a send\'s body before Walnut\'s notes and hints are added to it, and a browser under automation\'s new text' },
   'src/core/sessions/session-send-core.ts': { count: 1, frames: 'a send to a session waiting on a permission: the text this send built' },
+  'src/core/sessions/side-thread-manager.ts': { count: 1, frames: 'a side thread\'s first question, when the person did not ask it' },
   'src/core/sessions/task-start.ts': { count: 3, frames: 'the first message of a start, and its reply trailer on its own' },
   'src/core/sessions/engine-switch.ts': { count: 3, frames: 'the message a person or agent gave the switch' },
   'src/core/sessions/engine-switch-context.ts': { count: 1, frames: 'the line the switch composes about the user\'s last message' },

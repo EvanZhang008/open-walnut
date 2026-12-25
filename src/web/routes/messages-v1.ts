@@ -24,6 +24,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js'
+import { routeSenderLabel } from '../../core/sessions/send-sent-by.js'
 import { callerSidHeader, OUTSIDE_CALLER_SID, wordsCallerSid } from './changed-by.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 
@@ -100,7 +101,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         // No session and no person behind it (a script, a LaunchAgent, cron: the CLI's rule,
         // src/lib/cli-sender.ts): an anonymous sender that names itself, never the user.
         ...(automationCaller
-          ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
+          ? { callerSid: 'external', callerLabel: routeSenderLabel(req) }
           : relayedAutomation ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
             : { callerSid: trust.callerSid }),
         // The sender key of an outside program (core/program-owner.ts): its messages into a task it created are its own.

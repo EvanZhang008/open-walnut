@@ -247,20 +247,22 @@ const inFlight = new Map<string, Promise<LaneSession>>();
 
 /**
  * Resolve (or create) the companion lane for this conversation. `firstMessage`
- * rides the spawn when it mints; honor `created` and do not send it again.
+ * rides the spawn when it mints; honor `created` and do not send it again. `source`: who sent it
+ * (send-sent-by.ts routeSource).
  */
 export function getOrCreateCloudChatLane(
   agentId: string,
   conversationId: string,
   cwd: string,
   firstMessage: string,
+  source = 'cloud-fallback',
 ): Promise<LaneSession> {
   const lane = cloudChatLaneKey(agentId, conversationId);
   const pending = inFlight.get(lane);
   // A joiner's message did not ride the spawn (personal-ai-lane.ts asJoiner): the
   // pill's message-less mint can be in flight when the first turn arrives.
   if (pending) return pending.then((l) => (l.created ? { ...l, created: false } : l));
-  const promise = resolveCloudChatLane(lane, agentId, conversationId, cwd, firstMessage)
+  const promise = resolveCloudChatLane(lane, agentId, conversationId, cwd, firstMessage, source)
     .finally(() => { inFlight.delete(lane); });
   inFlight.set(lane, promise);
   return promise;
@@ -272,6 +274,7 @@ async function resolveCloudChatLane(
   conversationId: string,
   cwd: string,
   firstMessage: string,
+  sentAs: string,
 ): Promise<LaneSession> {
   const { getSessionByLane, createSessionRecord } = await import('../session-tracker.js');
   const existing = await getSessionByLane(lane);
@@ -339,8 +342,8 @@ async function resolveCloudChatLane(
   bus.emit(EventNames.SESSION_START, {
     taskId: '',
     message,
-    // The companion's chat: a person typed it, unless a browser under automation did.
-    ...attributedUnlessAutomated('cloud-chat:typed-message'),
+    // The companion's chat: a person typed it, unless its route says another sent it (framed by lane-turn.ts).
+    ...attributedUnlessAutomated('cloud-chat:typed-message', sentAs),
     cwd,
     title,
     profile,

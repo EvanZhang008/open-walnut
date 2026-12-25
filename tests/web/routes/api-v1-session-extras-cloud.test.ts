@@ -132,7 +132,7 @@ describe('session-extras relay payloads on a REPLICA', () => {
     expectRelay('subagent-history', { agentId: 'agent-1', workflow: true })
     await request(app).post(`/api/v1/sessions/${SID}/execute-compact`).send({ task_id: 't-1' })
     expectRelay('execute-compact', {
-      task_id: 't-1', working_directory: undefined, instructions: undefined, mode: undefined,
+      task_id: 't-1', working_directory: undefined, instructions: undefined, mode: undefined, recentSource: 'mobile',
     })
   })
 

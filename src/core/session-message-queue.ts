@@ -47,7 +47,7 @@ import { noteSettledLine, settledLineUuid } from './session-queue-lines.js';
 import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
 import { carriesNotice, markNoticeDelivering, noticeKeptLast } from './sessions/instruction-notice-flight.js';
-import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSentBy, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
+import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
@@ -423,7 +423,7 @@ export async function sendMessageToSession(
 ): Promise<QueuedMessage> {
   // A stopping Demo takes no send, a timer's wake or retry included, before any side effect (sessions/demo-admission.ts).
   assertDemoAdmission();
-  // A person's source from a browser under automation goes on as an agent's (sessions/automated-client.ts).
+  // A person's source from a browser under automation or a test run goes on as an agent's (sessions/stand-in-client.ts).
   if (opts?.source && sendSourceOf(opts.source) !== opts.source) opts = { ...opts, source: sendSourceOf(opts.source) };
   // A person's own words: they are using Walnut, so a live update waits (idle-gate.ts).
   if (queueSentBy(opts?.source) === 'person') noteUserActivity();
@@ -532,9 +532,9 @@ export async function sendMessageToSession(
     // Every word of Walnut's notes sits inside an envelope: loose words in front of the body read as the
     // person's (sessions/send-frame.ts frameLooseText). A note with nothing loose is unchanged.
     const rider = (t: string | null | undefined): string | undefined => (t ? frameLooseText(t) : undefined);
-    // A person's words, and a browser under automation's (an agent's now, still a message to act on):
+    // A person's words, and a stand-in's (a browser under automation, a test run: an agent's now, still a message to act on):
     // never held for later (below).
-    const personWords = PERSON_SEND_SOURCES.has(opts?.source ?? '') || opts?.source === AUTOMATED_SEND_SOURCE
+    const personWords = PERSON_SEND_SOURCES.has(opts?.source ?? '') || opts?.source === AUTOMATED_SEND_SOURCE || opts?.source === TEST_RUN_SEND_SOURCE
       || queueSentBy(opts?.source) === 'person';
     // His own words lead his line: the row's sentBy 'person' (sentByPerson), the one test the line's
     // order, the brake and a task's start read. A browser under automation is an agent acting.
@@ -1067,11 +1067,11 @@ export async function editMessage(
   let repaired: SentDictation | undefined;
   let forget: { dictation: SentDictation; message: string } | undefined;
   let droppedBrief = false;
-  // An edit from a browser under automation is an agent's words, whoever's row it edits
-  // (sessions/automated-client.ts): framed, and it no longer answers the person's prompt.
-  const { ambientAutomatedClient, automatedClientLabel } = await import('./sessions/automated-client.js');
-  const automated = ambientAutomatedClient();
-  if (automated) newText = frameAsWalnut(newText, AUTOMATED_SEND_SOURCE, automatedClientLabel(automated));
+  // An edit from a browser under automation or a test run is an agent's words, whoever's row it edits
+  // (sessions/stand-in-client.ts): framed, and it no longer answers the person's prompt.
+  const { ambientStandIn } = await import('./sessions/stand-in-client.js');
+  const automated = ambientStandIn();
+  if (automated) newText = frameAsWalnut(newText, automated.source, automated.label);
   const ok = await mutateStore((s) => {
     const queue = s.queues[sessionId];
     if (!queue) return false;

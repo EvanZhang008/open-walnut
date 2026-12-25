@@ -21,8 +21,7 @@ import { isPureLeader } from '../org/pure-leader.js';
 import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { generateId } from '../session-queue-store.js';
-import { ambientTestRun } from '../test-run.js';
-import { ambientAutomatedClient } from '../sessions/automated-client.js';
+import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { requestSentFrom, sentFromArg, sentFromBlock, sentFromOfText, SENT_FROM_KIND, type SentFrom } from '../sessions/sent-from.js';
 import { composeEscaped, composeHinted, hintKindsIn, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
 import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.js';
@@ -659,8 +658,9 @@ async function hintedSendInScope(
   opts: HintSendOptions,
 ): Promise<PreparedHintedSend> {
   const now = opts.now ?? Date.now;
-  // A browser under automation is never the person, whatever route it came through (automated-client.ts).
-  if (opts.sentBy === 'person' && ambientAutomatedClient()) opts = { ...opts, sentBy: 'agent' };
+  // A browser under automation or a test run is never the person, whatever route it came through
+  // (stand-in-client.ts): no Thread and no ask is kept for its words either (`usersWords` below).
+  if (opts.sentBy === 'person' && ambientStandIn()) opts = { ...opts, sentBy: 'agent' };
   if (message.startsWith('/') || record?.profile?.areaId) return escapedOnly(message);
   try {
     // The hints' settings (session.hints): a send's wording, kept between reads (config-kept.ts).
@@ -676,8 +676,7 @@ async function hintedSendInScope(
     const standing = swapStandingLines(upstream ? upstream.text : message, opts.sentBy === 'person' ? null : record);
     const words = standing.text;
     const requested = sentFromRequested(opts.requested, opts.sentBy === 'person' ? (opts.sentFrom !== undefined ? opts.sentFrom : requestSentFrom()) : null, upstream?.kinds);
-    // A test run's words are never the user's (test-run.ts): no Thread, no ask kept for them.
-    const usersWords = opts.sentBy === 'person' && opts.threads !== false && ambientTestRun() === undefined;
+    const usersWords = opts.sentBy === 'person' && opts.threads !== false;
     // His message is filed under the id its queue row takes (`rowId`, the caller enqueues under it),
     // so a reader tells which message a row still waiting is by its id, never by its words alone
     // (org/reply-queued.ts; review 2026-12-05, S1). A send that has its own id already (the phone's
@@ -824,8 +823,8 @@ export interface StartHintData {
  */
 export async function prepareStartHints<T extends StartHintData>(data: T, opts: { config?: HintConfig; now?: () => number } = {}): Promise<{ data: T; commit(sessionId: string): Promise<void> }> {
   const none = { data, commit: async () => {} };
-  // A start made inside a browser under automation's request is not a person's (sessions/automated-client.ts).
-  const personStart = !!data.attributed && !ambientAutomatedClient();
+  // A start made inside a stand-in's request is not a person's (sessions/stand-in-client.ts).
+  const personStart = !!data.attributed && !ambientStandIn();
   if (!data.message || data.profile?.areaId || data.message.startsWith('/') || data.forkedFromSessionId || data.resumeFile || data.resumeSessionAtMessageUuid) return none;
   try {
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);

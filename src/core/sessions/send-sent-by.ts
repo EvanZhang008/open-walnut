@@ -5,7 +5,7 @@
  */
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js';
 import { callerMarkedNotPerson, noSessionIsPerson } from '../../web/routes/person-caller.js';
-import { ambientAutomatedClient, automatedClientLabel } from './automated-client.js';
+import { ambientStandIn, type StandIn } from './stand-in-client.js';
 import { rpcCallerIsPerson } from '../../web/ws/rpc-caller.js';
 
 /**
@@ -14,6 +14,9 @@ import { rpcCallerIsPerson } from '../../web/ws/rpc-caller.js';
  * prompt (QueuedMessage.closesPrompt); every other row waits behind it.
  */
 export const PERSON_SEND_SOURCES: ReadonlySet<string> = new Set(['ui', 'mobile', 'cli', 'web-api', 'api-v1', 'chat']);
+
+/** The sources a stand-in's sends go on with (stand-in-client.ts). */
+export { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE } from './stand-in-client.js';
 
 /** Sources beyond PERSON_SEND_SOURCES that carry a person's own words. */
 export const PERSON_ONLY_SOURCES: ReadonlySet<string> = new Set([
@@ -30,12 +33,12 @@ export const PERSON_ONLY_SOURCES: ReadonlySet<string> = new Set([
  */
 export function queueSentBy(source: string | undefined): 'person' | 'agent' | undefined {
   if (!source) return undefined;
-  return (PERSON_SEND_SOURCES.has(source) || PERSON_ONLY_SOURCES.has(source)) && !ambientAutomatedClient() ? 'person' : 'agent';
+  return (PERSON_SEND_SOURCES.has(source) || PERSON_ONLY_SOURCES.has(source)) && !ambientStandIn() ? 'person' : 'agent';
 }
 
 /**
  * The send's words are a person's own: what a row's sentBy of 'person' means (a browser under
- * automation is an agent acting). The one test of who leads a line (sessions/person-words-first.ts),
+ * automation or a test run is an agent acting: stand-in-client.ts). The one test of who leads a line (sessions/person-words-first.ts),
  * whose turn the agent-ack brake judges (ack-on-person.ts) and, with a person's start sources, a
  * task's first message (isPersonSource).
  */
@@ -43,27 +46,25 @@ export function sentByPerson(source: string | undefined): boolean {
   return queueSentBy(source) === 'person';
 }
 
-/** The source a person's send takes when a browser under automation made it (automated-client.ts). */
-export const AUTOMATED_SEND_SOURCE = 'browser-automation';
-
 /**
- * The source a send or start goes on with: a person's source sent by a browser under automation
- * becomes AUTOMATED_SEND_SOURCE, an agent's, so every event and record it makes later (the phase's
+ * The source a send or start goes on with: a person's source sent by a stand-in (a browser under
+ * automation, a test run: stand-in-client.ts) becomes that stand-in's own, an agent's, so every event and record it makes later (the phase's
  * reopen, the "a person wrote in it" stamp, a background Recent touch) reads it as one, after the
  * request's scope ended too. Any other source is kept.
  */
-export function sendSourceOf<S extends string | undefined>(source: S): S | typeof AUTOMATED_SEND_SOURCE {
-  if (!source || !ambientAutomatedClient()) return source;
+export function sendSourceOf<S extends string | undefined>(source: S): S | StandIn['source'] {
+  const standIn = ambientStandIn();
+  if (!source || !standIn) return source;
   return PERSON_SEND_SOURCES.has(source) || PERSON_ONLY_SOURCES.has(source) || PERSON_START_SOURCES.has(source)
-    ? AUTOMATED_SEND_SOURCE : source;
+    ? standIn.source : source;
 }
 
 /**
  * True when `source` is one a person types into a session (PERSON_SEND_SOURCES) and the request is
- * not a browser under automation's (automated-client.ts). Read this, never the set, to decide.
+ * no stand-in's (stand-in-client.ts). Read this, never the set, to decide.
  */
 export function isPersonSendSource(source: string | undefined): boolean {
-  return PERSON_SEND_SOURCES.has(source ?? '') && !ambientAutomatedClient();
+  return PERSON_SEND_SOURCES.has(source ?? '') && !ambientStandIn();
 }
 
 /**
@@ -77,7 +78,7 @@ export const PERSON_START_SOURCES: ReadonlySet<string> = new Set([
 
 /** True when `source` names a person typing: a send source, a letter answer, or a person's start. */
 export function isPersonSource(source: string | undefined): boolean {
-  return sentByPerson(source) || (PERSON_START_SOURCES.has(source ?? '') && !ambientAutomatedClient());
+  return sentByPerson(source) || (PERSON_START_SOURCES.has(source ?? '') && !ambientStandIn());
 }
 
 /** What a route's source reads of its request: its headers and socket (person-caller.ts). */
@@ -93,13 +94,14 @@ const headerOf = (req: RouteRequest, name: string): string => {
  * (`x-walnut-caller-sid`, put on every request made through the `walnut` CLI, the `api` op or MCP),
  * a script's names itself an automation (`x-walnut-caller-kind`, cli-sender.ts), a local process
  * with no proof of the person's client and a call through a host's link are no person either, and
- * a browser under automation is one too (automated-client.ts). Any of them reaching a person's
- * route is not a person.
+ * a browser under automation and a test run say it themselves (stand-in-client.ts). Any of them
+ * reaching a person's route is not a person.
  */
 export function routeSource(personSource: string, req: RouteRequest): string {
-  if (callerMarkedNotPerson(req)) return 'api-agent';
-  if (ambientAutomatedClient()) return AUTOMATED_SEND_SOURCE;
-  return noSessionIsPerson(req) ? personSource : 'api-agent';
+  if (headerOf(req, 'x-walnut-caller-sid')) return 'api-agent';
+  const standIn = ambientStandIn();
+  if (standIn) return standIn.source;
+  return !callerMarkedNotPerson(req) && noSessionIsPerson(req) ? personSource : 'api-agent';
 }
 
 /**
@@ -114,17 +116,19 @@ export function routeIsPerson(req: RouteRequest): boolean {
 
 /**
  * The same for a socket call (`session:send` over `/ws`): the person's own socket (web/ws/rpc-caller.ts)
- * and no browser under automation.
+ * and no stand-in.
  */
 export function socketIsPerson(): boolean {
   return rpcCallerIsPerson();
 }
 
+/** The name a request that is not the person's goes by: its stand-in's, else what the CLI says of itself. */
+export function routeSenderLabel(req: RouteRequest): string {
+  return ambientStandIn()?.label ?? senderLabel(headerOf(req, SENDER_LABEL_HEADER));
+}
+
 /** A first message needs the automation's name as well as its sender class. */
 export function startRouteSource(personSource: string, req: RouteRequest): string {
   if (headerOf(req, 'x-walnut-caller-sid')) return 'api-agent';
-  const automated = ambientAutomatedClient();
-  if (automated) return `automation:${automatedClientLabel(automated)}`;
-  if (callerMarkedNotPerson(req)) return `automation:${senderLabel(headerOf(req, SENDER_LABEL_HEADER))}`;
-  return noSessionIsPerson(req) ? personSource : `automation:${senderLabel(headerOf(req, SENDER_LABEL_HEADER))}`;
+  return !ambientStandIn() && !callerMarkedNotPerson(req) && noSessionIsPerson(req) ? personSource : `automation:${routeSenderLabel(req)}`;
 }
