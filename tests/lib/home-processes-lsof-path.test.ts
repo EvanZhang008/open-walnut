@@ -1,7 +1,9 @@
 /** The Mac's reading of the processes in a folder finds lsof by its path: run 3c7e5e's switch back ran with a search path that had no /usr/sbin. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ran: { cmd: string; args: string[] }[] = []
+const ran: { cmd: string; args: string[]; timeout: number }[] = []
+/** How long each read takes, by the fake clock. */
+let takes = 0
 const ME = `p${process.pid}\ncbun\nn/elsewhere\n`
 const FOUND = 'p77\ncbun\nn/home-a/work\np78\nczsh\nn/home-a (stat: Operation not permitted)\np79\nczsh\nn/elsewhere\n'
 const PS = `${process.pid} 501 S bun me\n   77 501 S+ bun x.ts\n   78 501 Ss -zsh\n   79 501 S -zsh\n   80 0 Ss root's\n   81 501 Z <defunct>\n`
@@ -10,8 +12,8 @@ let ps: { code: number | null; out: string }
 let later: string | undefined
 vi.mock('../../src/lib/spawn-off-thread.js', async (orig) => ({
   ...(await orig<object>()),
-  execFile: (cmd: string, args: string[], _o: object, done: (e: Error | null, out: string) => void) => {
-    ran.push({ cmd, args })
+  execFile: (cmd: string, args: string[], o: { timeout: number }, done: (e: Error | null, out: string) => void) => {
+    ran.push({ cmd, args, timeout: o.timeout }); if (takes) vi.setSystemTime(Date.now() + takes)
     const a = args.includes('cwd') ? lsof : later !== undefined && ran.some((r) => r.args.includes('cwd')) ? { code: 0, out: later } : ps
     done(a.code === 0 ? null : Object.assign(new Error('it was not found'), { code: a.code ?? 'ENOENT' }), a.out)
   },
@@ -52,6 +54,11 @@ describe('processesInFolders as a Mac reads them', () => {
     ps.out = PS.replace(/.* bun x\.ts\n/, ''); later = PS
     lsof.out = ME + FOUND.replace('n/home-a/work', 'ncwd|rtd info error: Operation not permitted')
     expect(await asMac()).toEqual([{ pid: 77, name: 'bun', cwd: '', args: 'bun x.ts', unread: true }, BOTH[1]])
+  })
+  it('red: the whole scan has one time limit, so three slow reads never add up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); takes = 20_000
+    try { await asMac() } finally { takes = 0; vi.useRealTimers() }
+    expect(ran.map((r) => r.timeout)).toEqual([60_000, 40_000, 20_000])
   })
   it('red: an answer without this process\'s own folder is no list, whatever the exit code: it throws, so the switch stops', async () => {
     const mute = ME.replace('n/elsewhere', 'ncwd|rtd info error: Operation not permitted')

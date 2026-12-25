@@ -22,7 +22,7 @@ export interface FolderProcess {
   cwd: string
   /** Its command line, words joined by spaces ('' when it could not be read: on Linux, a process that just ended). */
   args: string
-  /** The system did not say its folder (`cwd` is ''): it may be in the folder or not. macOS only. */
+  /** The system did not say its folder (`cwd` is ''): it may be in the folder or not. */
   unread?: true
 }
 
@@ -54,22 +54,26 @@ async function linux(roots: readonly string[], uid: number): Promise<FolderProce
     try {
       const st = await fs.stat(`/proc/${n}`)
       if (uid >= 0 && st.uid !== uid) return
-      const cwd = await fs.readlink(`/proc/${n}/cwd`)
-      if (!inside(cwd, roots)) return
+      // Refused for one that may not be looked into (not dumpable: sshd, a keyring).
+      const cwd = await fs.readlink(`/proc/${n}/cwd`).catch((err: NodeJS.ErrnoException) => { if (err.code === 'EACCES' || err.code === 'EPERM') return null; throw err })
+      if (cwd !== null && !inside(cwd, roots)) return
       const name = (await fs.readFile(`/proc/${n}/comm`, 'utf8').catch(() => '')).trim()
       const args = (await fs.readFile(`/proc/${n}/cmdline`, 'utf8').catch(() => '')).split('\0').filter(Boolean).join(' ')
-      out.push({ pid, name, cwd, args })
-    } catch { /* gone, or not ours to read */ }
+      out.push(cwd === null ? { pid, name, cwd: '', args, unread: true } : { pid, name, cwd, args })
+    } catch { /* gone */ }
   }))
   return out.sort((a, b) => a.pid - b.pid)
 }
 
-/** A slow machine's reads, not a hang: one account-wide lsof took 11 s at load 170 (commands/demo-residual-processes.ts). */
-const READ_TIMEOUT_MS = 45_000
+/**
+ * How long the whole scan may take (ps, lsof, ps): the home's sessions are stopped meanwhile. A slow machine's reads fit, a hang does
+ * not: one account-wide lsof took 11 s at load 170 (commands/demo-residual-processes.ts).
+ */
+const SCAN_BUDGET_MS = 60_000
 
-function run(cmd: string, args: string[]): Promise<{ code: number | null; stdout: string; error?: Error }> {
+function run(cmd: string, args: string[], until: number): Promise<{ code: number | null; stdout: string; error?: Error }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: READ_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    execFile(cmd, args, { timeout: Math.max(1, until - Date.now()), maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0
       resolve({ code, stdout: String(stdout ?? ''), ...(err ? { error: err } : {}) })
     })
@@ -89,8 +93,8 @@ function lsofPath(v: string): string {
 }
 
 /** Every process of `uid` that ps lists, with its command line; one that ended and waits for its parent (Z) is left out. */
-async function psOf(uid: number): Promise<Map<number, string>> {
-  const ps = await run(psProgram(), ['-ax', '-ww', '-o', 'pid=', '-o', 'uid=', '-o', 'stat=', '-o', 'args='])
+async function psOf(uid: number, until: number): Promise<Map<number, string>> {
+  const ps = await run(psProgram(), ['-ax', '-ww', '-o', 'pid=', '-o', 'uid=', '-o', 'stat=', '-o', 'args='], until)
   const got = new Map<number, string>()
   for (const line of ps.stdout.split('\n')) {
     const m = /^\s*(\d+)\s+(-?\d+)\s+(\S+)\s*(.*)$/.exec(line)
@@ -103,11 +107,13 @@ async function psOf(uid: number): Promise<Map<number, string>> {
 /**
  * lsof's exit code does not say whether its list is whole, and neither does the list: for a process whose folder it was refused it
  * prints an error where the path goes, or leaves the process out, and may exit 0 or 1 either way. So ps says which processes there
- * are, before lsof looks and after; one that still runs and got no folder from lsof is given back `unread`, never left out.
+ * are, before lsof looks and after; one that still runs and got no folder from lsof is given back `unread`, never left out. (One
+ * that started after the first ps and that lsof left out whole is not seen: no session starts in a home marked as handed over.)
  */
 async function mac(roots: readonly string[], uid: number): Promise<FolderProcess[]> {
-  const before = await psOf(uid)
-  const ls = await run(lsofProgram(process.env, 'darwin'), ['-a', '-d', 'cwd', '-u', String(uid), '-Fpcn'])
+  const until = Date.now() + SCAN_BUDGET_MS
+  const before = await psOf(uid, until)
+  const ls = await run(lsofProgram(process.env, 'darwin'), ['-a', '-d', 'cwd', '-u', String(uid), '-Fpcn'], until)
   const read = new Map<number, { name: string; cwd: string }>()
   const seen = new Set(before.keys())
   let cur: { pid: number; name: string } | null = null
@@ -120,7 +126,7 @@ async function mac(roots: readonly string[], uid: number): Promise<FolderProcess
   }
   // lsof can always read this process itself: with its folder missing, or cut off, it gave no list at all.
   if (!read.has(process.pid) || (ls.code !== 0 && ls.code !== 1)) throw new Error(`lsof could not list the processes' folders: ${ls.error && ls.code === null ? ls.error.message : `exit ${ls.code}, ${read.has(process.pid) ? 'cut off' : 'this process is not in its list'}`}`)
-  const after = await psOf(uid)
+  const after = await psOf(uid, until)
   const out: FolderProcess[] = []
   for (const pid of seen) {
     const p = read.get(pid)
