@@ -264,7 +264,7 @@ const BOOKKEEPING = new Set([
   'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue',
   'engine_pick', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names',
   'family_group_id', 'org_avatar', 'brief', 'brief_refresh', 'promise_alarm', 'needs_recheck', 'letter_recheck',
-  'matter_news', 'standing_asks', 'card_follows', 'pick_follows', 'letter_follows', 'recheck_watch', 'last_words', 'action_snoozes', 'asks_withdrawn', 'conversation_log',
+  'matter_news', 'standing_asks', 'card_follows', 'pick_follows', 'letter_follows', 'recheck_watch', 'last_words', 'work_words', 'action_snoozes', 'asks_withdrawn', 'conversation_log',
   'has_note', 'has_summary', 'has_ext',
 ])
 

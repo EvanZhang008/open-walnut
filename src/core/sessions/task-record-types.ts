@@ -167,6 +167,15 @@ export interface TaskWatch {
 
 // last-words.ts
 
+export interface WorkWords {
+  /** Where its work stands and what comes next, as the task said while it worked (working-status.ts). */
+  now: string;
+  next?: string;
+  /** When it said so: the board shows these while they are newer than its report's own. */
+  at: string;
+  session_id: string;
+}
+
 export interface LastWords {
   /** Its last message, as plain text and cut to the part a status line can show. */
   text: string;

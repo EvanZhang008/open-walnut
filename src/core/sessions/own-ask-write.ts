@@ -27,7 +27,9 @@
  * where the work stands now (`now`, which a write never gives) and the turn-end stamps, and its
  * thread lines still go to the threads. To change it within the turn the session writes again; the
  * next turn's answer replaces it (needs: under keepOwnAskWrite above). The turn is the answer's
- * bound (org/reply-card-op.ts answerBound): a write after the turn before it ended. No bound known
+ * bound (org/reply-card-op.ts answerBound): a write after the turn before it ended. A write hours
+ * old is over all the same (OWN_WRITE_STANDS_MS): a turn whose background work never stopped lasted
+ * a day, and its answer kept the write's words with a new time (2026-12-25). No bound known
  * (a session's first turn): the write stands, as a thread op does.
  */
 import type { StatusReport } from '../user-status.js';
@@ -36,6 +38,8 @@ import type { TurnBound } from '../org/reply-card-op.js';
 
 /** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
 const SAME_TURN_MS = 5_000;
+/** An own write older than this no longer speaks for the turn: the work has moved since. */
+export const OWN_WRITE_STANDS_MS = 2 * 3_600_000;
 
 /**
  * Whether the stored report is the session's own write (task_report_set) in the turn `bound` covers,
@@ -48,6 +52,7 @@ const SAME_TURN_MS = 5_000;
 export function ownWriteOfTurn(prev: StatusReport | null | undefined, sessionId: string, bound: TurnBound, endedMs: number): prev is StatusReport {
   const wrote = Date.parse(prev?.own_write_at ?? '');
   if (!prev || !Number.isFinite(wrote) || prev.session_id !== sessionId) return false;
+  if (endedMs - wrote >= OWN_WRITE_STANDS_MS) return false;
   const since = Date.parse(bound.since ?? '');
   if (Number.isFinite(since) && wrote <= since) return false;
   const answeredFor = Date.parse(prev.turn_ended_at ?? '');

@@ -266,6 +266,26 @@ describe('task-db: composable-query pushdown', () => {
   const hasInList = (conds: string[], col: string): boolean =>
     conds.some((cond) => cond.startsWith(`${col} IN (`));
 
+  it('keeps a row whose last message or status is in an updated window its record is not in', () => {
+    const insert = getDb()!.prepare('INSERT INTO tasks (id, title, phase, status, created_at, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const old = '2025-01-01T00:00:00.000Z';
+    const recent = new Date(PUSHDOWN_NOW.getTime() - 3_600_000).toISOString();
+    const rows: Record<string, string | null> = {
+      messaged: JSON.stringify({ last_session_update: recent }),
+      said: JSON.stringify({ status_report: { state: 'working', at: recent } }),
+      shown: JSON.stringify({ user_status: { state: 'working', at: recent } }),
+      quiet: JSON.stringify({ last_session_update: old }),
+      bare: null,
+      broken: '{',
+    };
+    for (const [id, payload] of Object.entries(rows)) insert.run(`moved-${id}`, id, 'TODO', 'todo', old, old, payload);
+    for (const basis of ['updated', 'created_or_updated'] as const) {
+      const { sql, params } = taskQueryCandidateSql({ time: { basis, last: { value: 6, unit: 'hours' } } }, { now: PUSHDOWN_NOW });
+      const ids = (getDb()!.prepare(sql).all(params) as { id: string }[]).map((r) => r.id);
+      expect(ids.filter((id) => id.startsWith('moved-')).sort()).toEqual(['moved-messaged', 'moved-said', 'moved-shown']);
+    }
+  });
+
   it('pushes an exact focus tier down as pinned = 1 plus a focus_tier IN list', () => {
     const { conds, params } = candidateConds({ focusTiers: ['focus'] });
     expect(conds).toContain('pinned = 1');

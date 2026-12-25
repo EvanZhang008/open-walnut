@@ -1042,6 +1042,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     owedHold: openOwedHold(task),
     workspaceHold: heldStart(task, own.map(([, s]) => s.startedAt)),
     report: task.status_report ?? null,
+    workWords: task.work_words ?? null,
     lastWords: currentLastWords(task),
     markedByPerson: personMarkedNeeds(task),
     ...(isProgramRunTask(task) ? { programRun: true } : {}),

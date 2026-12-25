@@ -5363,6 +5363,7 @@ function rowToSlimTask(row: Record<string, any>, minimal = false): SlimTask {
     // The session's raw status report: every list reads the derived user_status instead.
     delete base.status_report;
     delete base.last_words;
+    delete base.work_words;
     delete base.needs_marked_at;
   }
   const slim: SlimTask = {
@@ -5402,6 +5403,7 @@ function taskToSlimTask(task: Task, minimal: boolean): SlimTask {
     delete (slim as Partial<Task>).ext;
     delete (slim as Partial<Task>).status_report;
     delete (slim as Partial<Task>).last_words;
+    delete (slim as Partial<Task>).work_words;
     delete (slim as Partial<Task>).needs_marked_at;
     slim.has_summary = typeof summary === 'string' && summary !== '';
     slim.has_description = typeof description === 'string' && description !== '';
@@ -5441,6 +5443,10 @@ export interface TaskQueryPage<T> {
 
 /** Timestamp columns a time window can be pushed down onto. */
 type TimestampColumn = 'created_at' | 'updated_at' | 'due_date' | 'completed_at';
+
+/** The stamps of a task's own movement kept in the payload (task-query.ts taskMovedAt), as SQL. */
+const MOVED_IN_PAYLOAD = ['$.last_session_update', '$.status_report.at', '$.work_words.at', '$.user_status.at']
+  .map((path) => `(CASE WHEN json_valid(payload) THEN json_extract(payload, '${path}') END)`);
 
 /**
  * The two timestamp shapes that compare correctly LEXICOGRAPHICALLY (UTC, fixed
@@ -5622,7 +5628,7 @@ export function buildTaskQueryWhere(q: NormalizedTaskQuery, excludeSentinels: bo
     // Bounds are widened by 1s so a lexicographic-vs-numeric quirk (a stored
     // '…:00Z' vs a '…:00.000Z' bound) can never EXCLUDE a real match. JS
     // re-applies the exact window, including `until` exclusivity.
-    const windowFor = (col: TimestampColumn): string => {
+    const windowFor = (col: TimestampColumn | typeof MOVED_IN_PAYLOAD[number]): string => {
       const bounds: string[] = [];
       if (Number.isFinite(fromMs)) bounds.push(`${col} >= ${bind(isoBound(fromMs - 1000))}`);
       if (Number.isFinite(untilMs)) bounds.push(`${col} <= ${bind(isoBound(untilMs + 1000))}`);
@@ -5631,14 +5637,16 @@ export function buildTaskQueryWhere(q: NormalizedTaskQuery, excludeSentinels: bo
       // NULL col → both branches NULL/false → excluded, exactly like JS.
       return `((${canonical} AND ${bounds.join(' AND ')}) OR NOT ${canonical})`;
     };
+    // "Updated" is when the task last moved (task-query.ts taskMovedAt): the latest of these stamps is in the window.
+    const moved = `(${[windowFor('updated_at'), ...MOVED_IN_PAYLOAD.map(windowFor)].join(' OR ')})`;
     if (q.time.basis === 'created') conds.push(windowFor('created_at'));
-    else if (q.time.basis === 'updated') conds.push(windowFor('updated_at'));
+    else if (q.time.basis === 'updated') conds.push(moved);
     // due/completed: date-only stamps ('2026-08-01') miss the canonical GLOBs,
     // so those rows ride the NOT-canonical branch and JS decides — superset ✓.
     else if (q.time.basis === 'due') conds.push(windowFor('due_date'));
     else if (q.time.basis === 'completed') conds.push(windowFor('completed_at'));
     // created_or_updated: the OR is parenthesized as a whole before ANDing.
-    else conds.push(`(${windowFor('created_at')} OR ${windowFor('updated_at')})`);
+    else conds.push(`(${windowFor('created_at')} OR ${moved})`);
   }
 
   // Deliberately NOT pushed down: blocked (needs the whole dependency graph),
@@ -5697,7 +5705,8 @@ async function runTaskQuery(
     // this is ~15ms. SQL below stays the cold-cache path.
     // Filtered, sorted and cut on the cache's rows, and only the page copied: the predicate, the
     // comparator and the completed window read none of the fields a projection drops (note,
-    // conversation_log, and for `minimal` summary, description, ext and the status fields), and
+    // conversation_log, and for `minimal` summary, description, ext and status_report, whose time
+    // user_status carries too), and
     // none of them writes. 2026-12-19: every home list request copied all 9,256 rows to return
     // about 600, and 16 at once at a start peaked at +222 MB on a server's real-size heap.
     storeStats.viewReads += 1;

@@ -286,7 +286,7 @@ defineOp({
     group_id: z.string().optional().describe('Members of a virtual group (exact id, e.g. "g_xxx")'),
     q: z.string().optional().describe('Case-insensitive substring on the task title (title words only; the answer adds `by_meaning`: open tasks search finds for q by meaning, in any language)'),
     ids: z.string().optional().describe('Comma list of exact task ids — fetch a specific set in one call'),
-    time_basis: TIME_BASIS.optional().describe('Which timestamp the window filters: created | updated | created_or_updated | due | completed'),
+    time_basis: TIME_BASIS.optional().describe('Which timestamp the window filters: created | updated (its record, a message into its session or its status, the latest: a row may show an older updated_at) | created_or_updated | due | completed'),
     last_hours: z.number().int().positive().optional().describe('Relative window: the last N hours'),
     last_days: z.number().int().positive().optional().describe('Relative window: the last N days'),
     time_from: z.string().optional().describe('Absolute window start (inclusive), ISO-8601 or YYYY-MM-DD'),

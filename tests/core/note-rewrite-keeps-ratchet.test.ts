@@ -203,6 +203,7 @@ describe('every hidden question and fast-model call says what its answer becomes
       kind: 'keeps', writes: 'the body of a project SKILL.md, which the user and agents also write',
       by: ['keptBodyLinesLeftOut(', 'keepSkillLinesLeftOut('],
     },
+    'src/core/sessions/working-status.ts': { kind: 'own', writes: 'the task\'s own words on its work (Task.work_words), over its earlier answer to the same question' },
     'src/core/sessions/session-extras.ts': { kind: 'own', writes: 'nothing: the answer to a side question the user asked is returned to them' },
     'src/core/diff-summary.ts': { kind: 'own', writes: 'Walnut\'s captions of a diff' },
     'src/core/approvals/summary.ts': { kind: 'own', writes: 'Walnut\'s summary on an approval that came with no words of its asker' },

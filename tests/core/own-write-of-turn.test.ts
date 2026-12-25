@@ -20,7 +20,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-own-write-of
 import { WALNUT_HOME } from '../../src/constants.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { reportOfChange, setTaskReport } from '../../src/core/sessions/report-set.js'
-import { ownWriteOfTurn } from '../../src/core/sessions/own-ask-write.js'
+import { OWN_WRITE_STANDS_MS, ownWriteOfTurn } from '../../src/core/sessions/own-ask-write.js'
 import { noteTurnEnd, resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -161,6 +161,14 @@ describe('ownWriteOfTurn', () => {
     expect(ownWriteOfTurn(answer, SID, { sid: SID }, END)).toBe(false)
     expect(ownWriteOfTurn(undefined, SID, { sid: SID }, END)).toBe(false)
   })
+
+  it('is over once it is hours old: a turn whose background work never stops lasted a day', () => {
+    const wrote = Date.parse('2026-12-24T06:00:00.000Z')
+    const own = { state: 'working', at: new Date(wrote).toISOString(), turn_ended_at: new Date(wrote).toISOString(), own_write_at: new Date(wrote).toISOString(), session_id: 'garden' } as never
+    expect(ownWriteOfTurn(own, 'garden', { sid: 'garden' }, wrote + OWN_WRITE_STANDS_MS - 1)).toBe(true)
+    expect(ownWriteOfTurn(own, 'garden', { sid: 'garden' }, wrote + OWN_WRITE_STANDS_MS)).toBe(false)
+  })
+
   it('once a turn end answered it, only that same turn asked again keeps it, whatever the bound says', () => {
     const kept: StatusReport = { ...mine, turn_ended_at: new Date(END).toISOString() }
     expect(ownWriteOfTurn(kept, SID, { sid: SID }, END)).toBe(true)

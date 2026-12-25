@@ -539,6 +539,18 @@ describe('compareTasksForQuery', () => {
     expect([older, newer].sort((a, b) => compareTasksForQuery(a, b, 'created_desc')).map(({ id }) => id)).toEqual(['newer', 'older']);
   });
 
+  it('a task at work is as recent as its last message or status, not its record alone', () => {
+    const old = '2026-01-01T00:00:00.000Z';
+    const written = task({ id: 'written', updated_at: '2026-01-13T00:00:00.000Z' });
+    const messaged = task({ id: 'messaged', updated_at: old, last_session_update: '2026-01-15T00:00:00.000Z' });
+    const said = task({ id: 'said', updated_at: old, status_report: { state: 'working', at: '2026-01-14T00:00:00.000Z' } });
+    const renewed = task({ id: 'renewed', updated_at: old, work_words: { now: 'x', at: '2026-01-14T12:00:00.000Z', session_id: 's' } });
+    const shown = task({ id: 'shown', updated_at: old, user_status: { state: 'working', at: '2026-01-13T12:00:00+00:00' } });
+    expect([written, shown, said, renewed, messaged].sort((a, b) => compareTasksForQuery(a, b, 'updated_desc')).map(({ id }) => id)).toEqual(['messaged', 'renewed', 'said', 'shown', 'written']);
+    const since = query({ time: { basis: 'updated', from: '2026-01-13T06:00:00.000Z' } });
+    expect([written, shown, said, messaged].filter((t) => matchesTaskQuery(t, since)).map(({ id }) => id)).toEqual(['shown', 'said', 'messaged']);
+  });
+
   it('sorts completed_desc newest first and missing completed_at last', () => {
     const fixtures = [
       task({ id: 'missing' }),

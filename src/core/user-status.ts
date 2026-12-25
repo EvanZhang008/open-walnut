@@ -29,6 +29,7 @@
  * Pure and browser-safe: the server (org counts, API payloads) and the web app import it.
  */
 
+import type { WorkWords } from './sessions/task-record-types.js';
 import { infraStopCause } from './session-error-kind.js';
 import { thisMachine } from './own-machine.js';
 import type { BriefTask } from './brief-team.js';
@@ -427,6 +428,8 @@ export interface UserStatusInput {
    *  before the latest turn and only lends its words, never the state. */
   phaseChangedAt?: string | null;
   report?: StatusReport | null;
+  /** What it said while at work since (Task.work_words): the words shown while newer than the report's. */
+  workWords?: WorkWords | null;
   /** Its session's turn-end report is still to come (sessions/report-pending.ts). */
   reportPending?: boolean;
   /** Task.due_date: a date (YYYY-MM-DD, the end of that day here) or a full ISO time. */
@@ -841,7 +844,13 @@ export function reportAsksUser<R extends Pick<StatusReport, 'state' | 'ask'>>(re
   return report?.state === 'needs' && !none(report.ask);
 }
 
-function words(report: StatusReport | null | undefined, nowMs: number, running: boolean): Pick<UserStatus, 'now' | 'next' | 'at' | 'stale' | 'reportBy' | 'reportSessionId'> {
+function words(report: StatusReport | null | undefined, nowMs: number, running: boolean, work?: WorkWords | null): Pick<UserStatus, 'now' | 'next' | 'at' | 'stale' | 'reportBy' | 'reportSessionId'> {
+  // Said while at work, after the report: these are the words. They date the status only while it works:
+  // the report's own time says when its state and its ask were said, which no renewed word changes.
+  if (work?.now && !(Date.parse(report?.at ?? '') >= Date.parse(work.at))) {
+    const own = words(report, nowMs, running);
+    return { now: clean(work.now), next: clean(work.next) || undefined, at: running ? work.at : own.at ?? work.at, stale: own.stale, reportBy: 'self', reportSessionId: work.session_id };
+  }
   if (!report) return {};
   const at = report.at;
   const age = nowMs - Date.parse(at);
@@ -1264,8 +1273,10 @@ export function cardAnswerWordsOn(text: string, asks: ReadonlyArray<string | und
   return said?.words ? said.words : text;
 }
 
-/** The task's own line for the state it is in (StatusLine), from its current report. */
+/** The task's own line for the state it is in (StatusLine), from its current report, or what it said at work since. */
 function lineOf(input: UserStatusInput, s: UserStatus): StatusLine | undefined {
+  const work = input.workWords;
+  if (s.state === 'working' && work && s.at === work.at) return { text: clean(work.next ?? work.now).slice(0, 300), by: 'self', at: work.at, sessionId: work.session_id };
   const r = reportIsCurrent(input) ? input.report : null;
   if (!r || s.state === 'done') return undefined;
   const text = s.state === 'needs'
@@ -1540,7 +1551,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   if (input.phase === 'COMPLETE' || input.status === 'done') return { state: 'done' };
 
   const running = input.processStatus === 'running' && !input.pendingPermissionTool;
-  const w = words(anyReport, nowMs, running);
+  const w = words(anyReport, nowMs, running, input.workWords);
   // Only a report of the latest turn says what it is waiting on or asking.
   const report = reportIsCurrent(input) ? anyReport : null;
   // Spread only where a return puts the report's own ask (src) or waiting_on (waitSrc) in its words.

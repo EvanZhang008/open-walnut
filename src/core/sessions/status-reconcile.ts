@@ -15,7 +15,8 @@
  * host's other sessions wait for the next pass. A
  * Personal AI chat lane has no status of its own (the turn-end hook skips it too), and an ACP
  * engine answers a hidden ask with a turn of its own, so neither is asked. The same tick runs out
- * the watches set on tasks (task-watch.ts).
+ * the watches set on tasks (task-watch.ts), and asks the tasks still at work whose words have grown
+ * old (working-status.ts).
  *
  * The ask itself is no turn (2026-11-09, cost review): the side question's stream lines reach the
  * session record a minute or three after the answer, as a status change with nothing run, so its
@@ -234,6 +235,13 @@ async function reconcileTick(): Promise<void> {
   await runLastWordsPass();
   if (watchRunning) return;
   watchRunning = true;
+  try {
+    const { runWorkingStatus } = await import('./working-status.js');
+    await runWorkingStatus();
+  } catch (err) {
+    loopFailed('status-reconcile', err);
+    log.session.warn('working status pass failed', { error: err instanceof Error ? err.message : String(err) });
+  }
   try {
     const { runWatchPass } = await import('./task-watch.js');
     await runWatchPass();

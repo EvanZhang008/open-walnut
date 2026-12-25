@@ -1339,6 +1339,8 @@ export interface Task {
   /** Walnut's read of where its last turn stopped, for a hand-back with no report of its own
    *  (src/core/sessions/last-words.ts): the status shows these words as its ask. Local-only. */
   last_words?: import('./sessions/task-record-types.js').LastWords | null;
+  /** What the task said of its work while at it, between two turn ends (sessions/working-status.ts). */
+  work_words?: import('./sessions/task-record-types.js').WorkWords | null;
   /** When a person (a request with no caller session) set this task to NEED_ACTION: their own
    *  ask, which reads Needs you while that phase stands (src/core/sessions/person-needs.ts). */
   needs_marked_at?: string | null;

@@ -18,6 +18,7 @@ const ASKERS: Record<string, string> = {
   // askStatus
   'src/core/sessions/status-question.ts': 'asked from a turn end the runner reports (and a rerun of one), never from a record change',
   'src/core/sessions/status-reconcile.ts': 'statusMissed: an answer after the last main-loop request covers every status change since; the cap counts asks by that request',
+  'src/core/sessions/working-status.ts': 'paced by the age of the words its answer renews (2 hours), and a session with only commands left running needs a main-loop request or a message since them',
   'src/core/sessions/task-watch.ts': 'a running turn, or statusMissed (the same rule), and a watch fires once per expiry',
   // requestTurnCompleteSelfReport / askSideQuestion
   'src/core/session-hooks/builtins.ts': 'turn-end summary and new-session title: driven by turn-end and launch events, not by a record change',

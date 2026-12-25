@@ -467,7 +467,7 @@ export function matchesTaskQuery(task: Task, query: NormalizedTaskQuery, ctx: Ta
       if (!timestampInWindow(task.completed_at, query.time)) return false;
     } else {
       const createdMatches = timestampInWindow(task.created_at, query.time);
-      const updatedMatches = timestampInWindow(task.updated_at, query.time);
+      const updatedMatches = timestampInWindow(taskMovedAt(task), query.time);
       if (query.time.basis === 'created' && !createdMatches) return false;
       if (query.time.basis === 'updated' && !updatedMatches) return false;
       if (query.time.basis === 'created_or_updated' && !createdMatches && !updatedMatches) return false;
@@ -503,10 +503,31 @@ export function priorityRank(priority: string | undefined): number {
   return rank < 0 ? TASK_PRIORITIES.length : rank;
 }
 
+/**
+ * When a task last moved, for "updated" windows and order: its record's own change, a message into its
+ * session, or the status it gave last, whichever is latest. `updated_at` alone is the record's change
+ * (synced copies are compared by it, and lists keep their order by it), so session activity never
+ * writes it, and a task at work for a day read as untouched that day (2026-12-25).
+ */
+export function taskMovedAt(task: Pick<Task, 'updated_at' | 'last_session_update' | 'status_report' | 'work_words' | 'user_status'>): string | undefined {
+  return laterStamp(laterStamp(laterStamp(laterStamp(task.updated_at, task.last_session_update), task.status_report?.at), task.work_words?.at), task.user_status?.at);
+}
+
+const isIsoUtc = (s: string): boolean => s.length === 24 && s.endsWith('Z');
+
+/** The later of two stamps. As text when both are toISOString's shape: a sort of every task calls it. */
+function laterStamp(a: string | undefined, b: string | undefined): string | undefined {
+  if (!b) return a;
+  if (!a) return b;
+  if (isIsoUtc(a) && isIsoUtc(b)) return b > a ? b : a;
+  const [x, y] = [Date.parse(a), Date.parse(b)];
+  return Number.isFinite(y) && !(x >= y) ? b : a;
+}
+
 /** Compare tasks by a query sort key, always ending with id ascending. */
 export function compareTasksForQuery(a: Task, b: Task, sort: TaskQuerySort): number {
   let result = 0;
-  if (sort === 'updated_desc') result = compareTimestampDesc(a.updated_at, b.updated_at);
+  if (sort === 'updated_desc') result = compareTimestampDesc(taskMovedAt(a), taskMovedAt(b));
   else if (sort === 'created_desc') result = compareTimestampDesc(a.created_at, b.created_at);
   else if (sort === 'completed_desc') result = compareTimestampDesc(a.completed_at, b.completed_at);
   else if (sort === 'priority') {

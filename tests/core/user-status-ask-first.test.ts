@@ -67,6 +67,7 @@ const NOT_A_WAIT: Record<string, string> = {
   phase: 'the phase is crossed below',
   status: 'done is Done, whatever it asks',
   hasSession: 'set on every case',
+  workWords: 'words only: what it said of its work, never its state or its ask',
   startInFlight: 'a start on its way reads Working',
   errorMessage: 'part of a failure, which is the user\'s or its lead\'s (failureOf)',
   errorReason: 'part of a failure',
