@@ -114,9 +114,9 @@
 .org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) { --fg: var(--ack-stay-words); background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 .org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) .session-msg-user { background-color: var(--ack-stay-line); }
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
-/* The pinned rows keep a ground of their own, the stay's: the words scroll under them, never through them. */
-.org-thread.is-keys-below .org-thread-box:is([data-ack-stay-box], [data-grey]) > .org-thread-entry-meta,
-.org-thread.is-keys-below[data-ack-stay] .org-thread-box:not(:where([data-waits])) > .org-thread-entry-meta,
+/* The pinned rows (a Request's name at its top, its last row) keep a ground of their own, the stay's: the words scroll under them, never through them. */
+.org-thread.is-keys-below .org-thread-box:is([data-ack-stay-box], [data-grey]) > :is(.org-thread-entry-meta, .org-request-title),
+.org-thread.is-keys-below[data-ack-stay] .org-thread-box:not(:where([data-waits])) > :is(.org-thread-entry-meta, .org-request-title),
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] :not(:where([data-waits]))) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }

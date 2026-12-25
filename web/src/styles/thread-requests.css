@@ -14,9 +14,9 @@
 .org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 12px; }
 .org-thread.is-keys-below .org-thread-box.is-request { gap: 0; padding: 0 0 8px; border-radius: var(--radius-md); box-shadow: none; }
 
-/* --- the name: in sight under the thread's own while he scrolls the Request */
+/* --- the name: in sight under the thread's own while he scrolls the Request, a layer over the Request's own last row, which passes under it too */
 .org-request-title {
-  position: sticky; top: calc(var(--head-top, 0px) + var(--thread-head)); z-index: var(--over-words, 2);
+  position: sticky; top: calc(var(--head-top, 0px) + var(--thread-head)); z-index: var(--over-row, 3);
   display: flex; align-items: flex-start; gap: 12px; padding: 12px var(--request-edge) 6px; background: inherit;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
