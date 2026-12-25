@@ -92,7 +92,7 @@ describe('a result he has read, or one too long for words above it', () => {
     expect(out).toEqual({ patch: null, why: 'kept_result', room: 0 })
     const told = await refusalText(refusal.unwritten(id, 'kept_result', undefined, 0))
     expect(told).toContain('(0 characters)')
-    expect(told).toContain(`thread_update {"id":"${id}","state":"answered"`)
+    expect(told).toContain(`thread_update {"id":"${id}","state":"done"`)
     expect(told).toContain('within 2,000 characters')
   })
 })

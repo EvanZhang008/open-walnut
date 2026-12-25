@@ -141,7 +141,7 @@ describe('a merge line never takes the place of a state line for its thread (202
   ])('%s: a decision or a close by an old id beside a merge of its thread is one line per thread, told', (_name, apart) => {
     const OLD = 'th-dddddddddddd'
     const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
-    for (const [other, kept, dropped] of [[NEEDS(OLD), 'needs', OLD], [line(OLD, 'done'), `merge ${FENCE}`, OLD], [NEEDS(SEEDS), 'needs', SEEDS]] as const) {
+    for (const [other, kept, dropped] of [[NEEDS(OLD), 'needs', OLD], [line(OLD, 'done', ' needs="nothing"'), `merge ${FENCE}`, OLD], [NEEDS(SEEDS), 'needs', SEEDS]] as const) {
       // The reader sees two ids (or two messages): both lines are read, so the writer's rule decides.
       const lines = apart ? [...earlierLines(moved, [cards(`${seedsPart}\n\n${other}`)]), ...cardsNowRead(moved, cards(merge)).cards] : cards(`${seedsPart}\n\n${other}\n${merge}`)
       if (!apart && other.includes(SEEDS)) continue // one message, one id: the reader refuses both itself (tests/lib/card-tag.test.ts)

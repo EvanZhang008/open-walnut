@@ -12,6 +12,8 @@ import { CARD_STREAM_READ } from '../../src/lib/card-stream.js';
 const A = 'th-a1b2c3d4e5f6';
 const B = 'th-0f1e2d3c4b5a';
 const end = (id: string, state = 'answered') => `<walnut-card thread="${id}" state="${state}" latest="Seeds are in"/>`;
+/** A close: done with nothing for him, a line of another kind than a plain done, which he reads. */
+const over = (id: string) => `<walnut-card thread="${id}" state="done" needs="nothing" latest="Seeds are in"/>`;
 
 /** Each card piece's words equal the store's part for that thread. */
 function agrees(raw: string, pieces: ChatPiece[] | null): void {
@@ -141,9 +143,9 @@ describe('chatCardPieces draws what was written, whatever the whole reply\'s rea
 
   // Two pieces; the chat draws them as ONE card of the thread (foldCardPieces, below).
   it('two parts with words for one thread: two cards, each with its own words', () => {
-    const plain = ['The hedge is trimmed.', end(A), '', 'The path is swept.', end(A, 'done')].join('\n');
+    const plain = ['The hedge is trimmed.', end(A), '', 'The path is swept.', over(A)].join('\n');
     expect(cards(chatCardPieces(plain)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'The hedge is trimmed.', 'answered'], [A, 'The path is swept.', 'done']]);
-    const twice = [cardOpenLine(A), 'Rake the leaves.', end(A), '', cardOpenLine(A), 'Compost them.', end(A, 'done')].join('\n');
+    const twice = [cardOpenLine(A), 'Rake the leaves.', end(A), '', cardOpenLine(A), 'Compost them.', over(A)].join('\n');
     expect(cards(chatCardPieces(twice)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'Rake the leaves.', 'answered'], [A, 'Compost them.', 'done']]);
     const one = (raw: string) => cards(foldCardPieces(chatCardPieces(raw)!, new Map()).pieces).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state]);
     expect(one(plain)).toEqual([[A, 'The hedge is trimmed.\n\nThe path is swept.', 'answered']]);

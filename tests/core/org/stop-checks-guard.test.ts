@@ -134,11 +134,11 @@ describe('the card line check sends back only lines to write', () => {
   it('two things go back, each naming the line to write and no thread write', () => {
     const t = { id: 'th-0000000000a1', title: 'Orchard fence' }
     const texts: Record<keyof typeof CARD_STOP_LINES, string> = {
-      unread: CARD_STOP_LINES.unread(`${t.id}: state is working, waiting, answered, done, needs, not "finished"`),
+      unread: CARD_STOP_LINES.unread(`${t.id}: state is wip, snoozed, done, not "finished"`),
       missing: CARD_STOP_LINES.missing(t),
     }
     for (const [kind, text] of Object.entries(texts)) expect(text, kind).not.toMatch(THREAD_WRITE)
-    expect(texts.missing).toContain(`<walnut-card thread="${t.id}" state="answered"/>`)
+    expect(texts.missing).toContain(`<walnut-card thread="${t.id}" state="done"/>`)
   })
 
   it('the check writes nothing: no store write, no decision, no close, no model read', () => {

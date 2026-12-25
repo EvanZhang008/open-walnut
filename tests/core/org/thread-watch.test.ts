@@ -15,6 +15,8 @@ import { listedForHim, newsAt, shownToHim, snoozedNow, watchedNow, watchingOf } 
 import { groupThreads, threadCounts } from '../../../src/core/org/thread-groups.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
+import { LINE_STATES, NEEDS_WORDS } from '../../../src/lib/card-line-words.js'
+import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
 
 const T0 = Date.UTC(2026, 10, 23, 18, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -235,8 +237,12 @@ describe('thread write fields', () => {
     const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k) && !CARD_ONLY.has(k))
     expect(missing).toEqual([])
   })
-  it('done is a state of the op, and the route stores it as answered with its mark, from a node alone', () => {
-    expect(code('src/ops/org-threads.ts')).toMatch(/state: z\.enum\(\[\.\.\.THREAD_STATES, 'waiting', 'done'\]\)/)
+  it('the op takes the three words and every older one, and the route stores done as answered with its mark, from a node alone', async () => {
+    const { getOp } = await import('../../../src/ops/index.js')
+    const { state, needs } = getOp('thread_update')!.input as unknown as Record<string, { safeParse: (v: unknown) => { success: boolean } }>
+    for (const word of [...LINE_STATES, ...THREAD_STATES, 'waiting']) expect(state.safeParse(word).success, word).toBe(true)
+    expect(state.safeParse('finished').success).toBe(false)
+    for (const word of NEEDS_WORDS) expect(needs.safeParse(word).success, word).toBe(true)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/=== 'done'\) \{ patch\.state = 'answered'; if \(by !== 'human'\) patch\.done = true \}/)
   })
 })

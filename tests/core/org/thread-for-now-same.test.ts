@@ -67,7 +67,7 @@ describe('Walnut\'s read that his message is an open thread\'s subject proposes,
     expect(line).toContain(`the open thread ${hedge} "Beech hedge trim" (the hedge trim again)`)
     expect(line).toContain(`thread_update {"id":"${fresh}","merge_into":"${hedge}","left_open":"..."}`)
     expect(line).not.toContain('merge="')
-    expect(line).toContain(`<walnut-card thread="${fresh}" state="answered" apart="<why>"/>`)
+    expect(line).toContain(`<walnut-card thread="${fresh}" state="done" apart="<why>"/>`)
     expect(proposalOf(taskId, fresh)).toBe(hedge)
   })
 
@@ -139,9 +139,9 @@ describe('the proposal\'s words', () => {
   it('name both threads, the reason, the join call and the apart line; a decision state is never offered', () => {
     const words = proposalWords({ id: 'th-0a1b2c3d', title: 'Hedge height', state: 'answered' }, { id: 'th-4e5f6a7b', title: 'Beech hedge trim' }, 'the hedge trim again')
     expect(words).toBe('- Walnut filed his message in th-0a1b2c3d "Hedge height"; its check reads it as the subject of the open thread th-4e5f6a7b "Beech hedge trim" (the hedge trim again). '
-      + 'It stays its own card until you say. The same subject: call thread_update {"id":"th-0a1b2c3d","merge_into":"th-4e5f6a7b","left_open":"..."}; another subject: <walnut-card thread="th-0a1b2c3d" state="answered" apart="<why>"/>.')
-    expect(proposalWords({ id: 'th-1', title: 'A', state: 'working' }, { id: 'th-2', title: 'B' })).toContain('<walnut-card thread="th-1" state="working" apart="<why>"/>')
-    expect(proposalWords({ id: 'th-1', title: 'A', state: 'needs' }, { id: 'th-2', title: 'B' })).toContain('state="answered" apart=')
+      + 'It stays its own card until you say. The same subject: call thread_update {"id":"th-0a1b2c3d","merge_into":"th-4e5f6a7b","left_open":"..."}; another subject: <walnut-card thread="th-0a1b2c3d" state="done" apart="<why>"/>.')
+    expect(proposalWords({ id: 'th-1', title: 'A', state: 'working' }, { id: 'th-2', title: 'B' })).toContain('<walnut-card thread="th-1" state="wip" apart="<why>"/>')
+    expect(proposalWords({ id: 'th-1', title: 'A', state: 'needs' }, { id: 'th-2', title: 'B' })).toContain('state="done" apart=')
     const long = proposalWords({ id: 'th-1', title: 'A', state: 'answered' }, { id: 'th-2', title: 'B' }, 'x'.repeat(400))
     expect(long).toContain(`(${'x'.repeat(160)})`)
     expect(long).not.toContain('x'.repeat(161))

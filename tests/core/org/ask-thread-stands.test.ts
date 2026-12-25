@@ -68,7 +68,7 @@ describe('the thread of the task\'s own question while it asks', () => {
     expect(rowOf(file(askThread(), plain()), 'th-eeee0001')).toMatch(/^.*"Bake the rye loaves at dawn or at noon\?" \(needs, waits on him: no line for it/)
     expect(patchForLine(askThread(), line(askThread(), 'done', 'Baked at dawn.'))).toBeNull()
     const { reportAsk: _gone, ...ended } = askThread()
-    expect(rowOf(file(ended as OrgThread, plain()), 'th-eeee0001')).toMatch(/\(working/)
+    expect(rowOf(file(ended as OrgThread, plain()), 'th-eeee0001')).toMatch(/\(wip/)
     expect(patchForLine(ended as OrgThread, line(ended as OrgThread, 'done', 'Baked at dawn.'))).toMatchObject({ close: 'dropped' })
   })
 })

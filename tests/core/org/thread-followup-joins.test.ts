@@ -226,7 +226,7 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
   it('a decision or a close line with under= keeps today\'s path: never joined, the decision is not refused as gone', async () => {
     const { taskId, hedge, fresh } = await node()
     const needs = `<walnut-card thread="${fresh}" under="${hedge}" state="needs" ask="Cut the beech to a foot?" options="Cut to a foot;Cut to two feet"/>`
-    const done = `<walnut-card thread="${fresh}" under="${hedge}" state="done"/>`
+    const done = `<walnut-card thread="${fresh}" under="${hedge}" state="done" needs="nothing"/>`
     for (const text of [needs, done]) {
       expect([...await joinLines(taskId, lines(text), turn, SID, () => {})], text).toEqual([])
       expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
