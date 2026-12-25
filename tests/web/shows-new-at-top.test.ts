@@ -156,7 +156,7 @@ describe('both walls of the Threads list read the one rule', () => {
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
     expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free, goesNow\);/)
     expect(hold).toContain('const topFree = feedOf?.never ? undefined : top.free;')
-    expect(hold).toMatch(/useScrollAnchor\([^\n]*\(\) => readCard\(rootRef\.current, pointer\.current, document, moved\.current\)[^\n]*, topFree, stable \? THREAD_GROUP_HEADS : undefined\);/)
+    expect(hold).toMatch(/useScrollAnchor\([^\n]*\(\) => readCard\(rootRef\.current, pointer\.current, document, moved\.current\)[^\n]*, topFree, stable \? THREAD_GROUP_HEADS : undefined, \(\) => viewOf\(rootRef\.current!\)\);/)
     for (const src of [feed, hold]) expect(src).not.toMatch(/scrollTop\s*(<=|===|<)\s*[01]\b/)
   })
   // Structural: a second view of these threads cannot use the parts that draw or hold an entering

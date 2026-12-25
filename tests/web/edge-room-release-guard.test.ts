@@ -100,7 +100,7 @@ describe('room at an edge of a box', () => {
     // Room at the top is only ever made with something of the rows where he is; else the row is held
     // by the scroll alone (standInStep: the room goes), and the rows glide up.
     expect(hook).toContain('const own = held.read && (onRowRef.current?.() ?? true);')
-    expect(hook).toContain('const step = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
+    expect(hook).toContain('const wants = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
     expect(hook.match(/slackStep\(/g)).toHaveLength(1)
     // Every keep reads the rows at rest, and a glide due starts after the row is picked.
     expect(hook).toMatch(/atRest\(glides\.current, \(\) => keepAt\(box, from, his\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
@@ -110,6 +110,6 @@ describe('room at an edge of a box', () => {
     expect(hook.match(/glideRows\(|glideOn\(/g), 'the keeper starts glides only through glideOn').toEqual(['glideOn('])
     // A Threads list makes room only with something of its rows where he is (somethingUnder).
     const read = fs.readFileSync(path.join(SRC, 'components/org/useThreadsHold.ts'), 'utf8')
-    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);')
+    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!));')
   })
 })

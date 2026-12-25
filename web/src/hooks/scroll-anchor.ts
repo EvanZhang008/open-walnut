@@ -155,6 +155,21 @@ export function roomBelow(scrollTop: number, end: number): number {
   return scrollTop <= 0 ? 0 : Math.max(0, scrollTop - end);
 }
 
+/** How much of a row has to be in sight for it to be seen: a line of its words, or the whole of a lower row (px). */
+const SEEN_LINE_PX = 24;
+
+/**
+ * Whether a row held at `top`, `height` tall, would be seen there: `sight` is the part of the box he
+ * sees, less what stands over it (a Threads list's bar). Room is made only to keep a row where he sees it.
+ * A row whose place is out of sight has nothing to keep still, and the room for it pushed the whole list
+ * out of the view, blank until he scrolled (2026-12-25: a card read far below its top and drawn again as
+ * one line of the Tree, 788 px of list with 17,100 px of room under it; and Unsnooze pressed on the last
+ * card at 390 px, where the card before it stood behind the bar and 641 of 676 px were room). Pure.
+ */
+export function rowInSight(top: number, height: number, sight: { top: number; bottom: number }): boolean {
+  return Math.min(top + height, sight.bottom) - Math.max(top, sight.top) >= Math.min(SEEN_LINE_PX, height);
+}
+
 /**
  * The room at the bottom once more, measured: `max` is the box's scroll range with `room` in it, `to`
  * the scroll the room is for. A list shorter than its box reads its range as 0 (a scrollHeight never

@@ -183,6 +183,6 @@ describe('the part of a card cut by the top edge that holds', () => {
   it('the Threads lists give the keeper the parts of a card: its boxes and its fields', () => {
     expect(THREAD_CARD_PARTS).toBe('[data-testid="org-thread-entry"], [data-testid="org-thread-merged-in"], [data-testid="reply-composer"]')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(hold).toContain('stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);')
+    expect(hold).toContain('stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!));')
   })
 })

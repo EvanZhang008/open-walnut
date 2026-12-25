@@ -319,7 +319,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // whether a card that entered above the row it holds is let in: the rule answers no, so it holds
   // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!));
   useHeldInWindow(boxRef, useKeysBelow());
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {

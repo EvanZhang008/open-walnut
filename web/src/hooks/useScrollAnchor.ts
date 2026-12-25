@@ -24,7 +24,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_HOLD_EVENT, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput, type HoldAsked } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, rowInSight, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_HOLD_EVENT, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput, type HoldAsked } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -75,7 +75,8 @@ interface Attached {
  * the very top too, pointer or no pointer. A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
  * undone: see `onJump`. A layout change under the rows with no scroll (SCROLL_RELAID_EVENT) is read
  * again and held from there: see `onRelaid`. `lines`: what else stands in the list with a place of its
- * own (a group's head), held as the top of the view is while no row is in view (pickLine).
+ * own (a group's head), held as the top of the view is while no row is in view (pickLine). `sight`: the
+ * part of the page he sees of the box, where a bar stands over its rows; without it, the box's own.
  */
 // Frames drawn, counted only while a render asks (`ask`: one frame callback at a time): the same count at
 // a render and at its commit means no frame came in between, so no scroll of his was applied there.
@@ -89,7 +90,7 @@ function framesDrawn(ask: boolean): number {
   return frames;
 }
 
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean, lines?: string): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean, lines?: string, sight?: () => { top: number; bottom: number }): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -110,6 +111,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   topFreeRef.current = topFree;
   const linesRef = useRef(lines);
   linesRef.current = lines;
+  const sightRef = useRef(sight);
+  sightRef.current = sight;
   // The scroll event being handled is of this hook's own write: the row is read again at its place (carriedTop).
   const ownScroll = useRef(false);
   // `parts` (a selector inside a row, with `reading`): the row being read cut by the top edge holds the
@@ -260,6 +263,12 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const hisStill = (held: Anchor): boolean => {
     return hisActKeep(hisSince(held, input.current), !!acts.current?.act(), pressed.current.length);
   };
+  // What he sees of the box, from its top.
+  const sightOf = (box: HTMLElement) => {
+    const r = box.getBoundingClientRect();
+    const s = sightRef.current?.() ?? r;
+    return { top: s.top - r.top, bottom: s.bottom - r.top };
+  };
   // The held mark is the copy of a row that left, still in the box (no row: the close motion's copy,
   // leave-motion-stay.ts holdInStay): the one test for its shrink (shrunkCopyTop) and its hold (keepAt).
   const copyHeld = (held: Anchor, place: { el: Element }) => place.el === held.el && !held.line && !place.el.matches(rowsRef.current);
@@ -314,15 +323,20 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         // a list shorter than its box, the pointer resting past its last row).
         const own = held.read && (onRowRef.current?.() ?? true);
         const raw = anchoredScrollTop(mark, top, box.scrollTop, max, held.read ? -Infinity : 0, Infinity);
-        const step = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
+        const wants = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
         // Where the row stands had nothing but scrolls moved it since the mark (anchorDrift): the glide
         // owes only what the scroll could not hold, never a scroll of his (2026-12-09: a focus's jump of
         // 36,570 px read as owed and glided back over 49 s).
         const due = mark.top - (box.scrollTop - mark.scrollTop);
+        // More room is made for a row he sees only: one whose place is out of sight goes where the list
+        // itself reaches (rowInSight). The room there is stays as it is, whatever row is held in it.
+        const more = wants.slack > room.top.px + ANCHOR_SLOP_PX || roomBelow(wants.scrollTop, end) > room.bottom.px + ANCHOR_SLOP_PX;
+        const seen = !more || rowInSight(due, now, sightOf(box));
+        const step = seen ? wants : { slack: 0, scrollTop: Math.min(wants.scrollTop, end) };
         room.top.set(box, step.slack);
         roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
-        if (!own && held.read) glideDue.current += due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+        if (seen && !own && held.read) glideDue.current += due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
       } else {
         write(box, anchoredScrollTop(mark, top, box.scrollTop, max));
       }
