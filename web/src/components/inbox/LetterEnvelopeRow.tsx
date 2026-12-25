@@ -95,7 +95,7 @@ export const LetterEnvelopeRow = memo(function LetterEnvelopeRow({
       <div className="hib-row-subject-line">
         <button className="hib-subject hib-subject-open wn-title" onClick={(event) => { event.stopPropagation(); onOpen(); }}>{letter.subject || '(no subject)'}</button>
         <span className={`${letterTypeBadge(badge.type)} hib-type hib-type--${badge.type} wn-fixed`} data-testid="letter-badge">
-          {badge.label}
+          <span>{badge.label}</span>
         </span>
       </div>
 

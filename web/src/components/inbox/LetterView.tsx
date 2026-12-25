@@ -345,7 +345,7 @@ export function LetterView({
             <span className="hib-reader-subject">{shown?.subject || 'Letter'}</span>
             {badge && (
               <span className={`${letterTypeBadge(badge.type)} hib-type hib-type--${badge.type}`} data-testid="letter-badge">
-                {badge.label}
+                <span>{badge.label}</span>
               </span>
             )}
           </div>
