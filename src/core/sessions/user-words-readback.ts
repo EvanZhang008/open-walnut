@@ -110,7 +110,7 @@ const INDEX_LEAD = 'The short lines are the exception: each is an older message 
   + 'an id no longer on record: task_history with before) before you act on that matter again.';
 
 /** The opening of a message in at most INDEX_OPENING_MAX characters, cut at a word where there is one. */
-function openingOf(text: string): string {
+function indexOpening(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   if (flat.length <= INDEX_OPENING_MAX) return flat;
   // Never half of a character made of two (an emoji).
@@ -122,7 +122,7 @@ function openingOf(text: string): string {
 /** A settled message as one line. */
 export function wordsIndexLine(a: UserAsk): string {
   const pics = a.images?.length ? `, ${a.images.length} picture${a.images.length === 1 ? '' : 's'}` : '';
-  return `- ${stamp(a.at)}, ${a.text.length + (a.cut ?? 0)} characters${pics}: "${openingOf(wordsOf(a).text)}" ${indexCall(a.id)}`;
+  return `- ${stamp(a.at)}, ${a.text.length + (a.cut ?? 0)} characters${pics}: "${indexOpening(wordsOf(a).text)}" ${indexCall(a.id)}`;
 }
 
 /**
