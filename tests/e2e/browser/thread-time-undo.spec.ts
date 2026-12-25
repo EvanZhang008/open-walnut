@@ -12,6 +12,7 @@ import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
@@ -51,6 +52,7 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
 
 async function open(page: Page, width: Width, view: 'list' | 'time' = 'time'): Promise<void> {
+  await isolateUiPrefs(page) // the divider dragged below keeps its size out of the prefs other specs read
   await preparePage(page, width < 500 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 1363, theme: 'light' }, FLAGS)
   await openLead(page, look!.project, T.beds[38]!)
   if (width < 500) await page.setViewportSize({ width, height: 844 })
