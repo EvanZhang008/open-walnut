@@ -195,13 +195,13 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  * holding a reply of his on its way (holdsHisWords), one with a thread under it (`holds`:
  * thread-layers.ts parentsKept), and one its node closed as finished with its
  * reason (closed.why, thread-node-close.ts, thread-complete-close.ts) holding an answer or a summary he
- * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too):
- * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Known limit: opening a
+ * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too),
+ * or one an agent's close counted as handled (closed.unread): nothing he never read vanishes. Once he read it, it goes as any closed thread. Known limit: opening a
  * closed card records no read of his yet, so one he never reads is kept for good (a later change
  * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). Pure.
  */
 export function closedKept(t: OrgThread): boolean {
-  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.holds;
+  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.closed?.unread?.length || !!t.holds;
 }
 
 /**
@@ -1932,7 +1932,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
     const refused = finishedCloseRefusal(cur);
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
-    next.closed = { how: patch.close!, at, by, why };
+    next.closed = { how: patch.close!, at, by, why, unread: [] };
     delete next.snoozed;
   } else if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
     // A thread the node opened that he never answered may be dropped by it: he was never asked yet.
@@ -1951,7 +1951,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
     // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted).
     const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words) : null;
-    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}) };
+    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}), ...(by !== 'human' ? { unread: [] } : {}) };
     delete next.snoozed;
   }
   // Reopening preserves read receipts: the view still requires news.

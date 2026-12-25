@@ -82,11 +82,16 @@ export interface ThreadClosed {
   quoted?: { message: string; from: number; to: number };
   /**
    * The node closed it as finished or no longer valid, with no reaction of his, and said why in one
-   * line (thread-node-close.ts, threads_node_closes_finished): his card in Done shows it. Nothing of
-   * his is marked read by it. An older build keeps it (normalizeThread spreads the close) and an
+   * line (thread-node-close.ts, threads_node_closes_finished): his card in Done shows it. An older build keeps it (normalizeThread spreads the close) and an
    * older phone, which decodes only how, at and by, reads an ordinary close by the node.
    */
   why?: string;
+  /**
+   * A node's close: the messages he had not read then, by id (the first post by its own), handled with it
+   * (thread-close-handled.ts). The close undone, they are his to read again; while closed, the thread is
+   * never pruned (closedKept). Empty only inside the write that closes. An older build keeps it.
+   */
+  unread?: string[];
   /**
    * Who ran the Organize action that closed it (organize/close.action.ts; only with
    * `settled: 'organize'`). Never in `by`: a close `by: 'human'` is his Acknowledge to every reader

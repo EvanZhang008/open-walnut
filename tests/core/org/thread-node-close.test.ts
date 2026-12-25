@@ -2,8 +2,8 @@
  * A node closes its own finished thread with its reason and no reaction of his (experiment
  * threads_node_closes_finished, src/core/org/thread-node-close.ts), through its one door, thread_update's
  * close with close_why; a reply's card line state="done" is read as before the switch. Refused while it
- * waits on his decision and while a question of his has no answer, for every node alike (any node closes any thread). His
- * unread state stays as it was. With the switch off every close is held to his reaction, as before.
+ * waits on his decision and while a question of his has no answer, for every node alike (any node closes any thread). It
+ * claims no reaction of his; what he had not read is handled with it (thread-close-handled.test.ts). With the switch off every close is held to his reaction, as before.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,12 +34,12 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     try { model.updateThread(answered(), 'th-aaaaaa', { close: 'acked' }, by, at(70)); } catch (e) { expect(String((e as Error).message)).not.toContain('close_why'); }
   });
 
-  it('on: closes with its reason, his unread state untouched, and it is drawn in Done', () => {
+  it('on: closes with its reason, no reaction of his claimed, and it is drawn in Done', () => {
     setNodeCloses(true);
     const before = answered();
     const r = model.updateThread(before, 'th-aaaaaa', { close: 'acked', close_why: 'The canes arrived and are in the bed.' }, by, at(70));
-    expect(r.thread.closed).toEqual({ how: 'acked', at: at(70), by, why: 'The canes arrived and are in the bed.' });
-    // Nothing of his marked: no known mark, no read time, no reaction.
+    expect(r.thread.closed).toEqual({ how: 'acked', at: at(70), by, why: 'The canes arrived and are in the bed.', unread: [] });
+    // Nothing of his marked: no known mark, no read time, no reaction. What he had not read is the store's to handle (thread-close-handled.test.ts).
     expect(r.thread.known).toBeUndefined();
     expect(r.thread.reactedAt).toBeUndefined();
     expect(r.thread.messages).toEqual(before.threads[0]!.messages);

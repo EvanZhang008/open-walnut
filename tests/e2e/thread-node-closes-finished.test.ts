@@ -76,6 +76,9 @@ async function answeredThread(text: string, answer: string): Promise<OrgThread> 
 
 const close = (id: string, body: Record<string, unknown>) => api<{ thread?: OrgThread; error?: string; code?: string; message?: string }>('PATCH', `/tasks/${vp.taskId}/threads/${id}`, body, vp.sid)
 const stored = async (id: string) => (await readThreads(vp.taskId)).threads.find((t) => t.id === id)!
+type Kept = { text: string; at: string; answer?: { text: string; at: string }; replies?: Array<{ text: string; at: string; acted?: { at: string; how: string } }> }
+const acts = (t: OrgThread) => (t.messages as Kept[]).flatMap((m) => (m.replies ?? []).map((r) => r.acted))
+const words = (t: OrgThread) => (t.messages as Kept[]).map((m) => [m.text, m.at, m.answer?.text, m.answer?.at, ...(m.replies ?? []).flatMap((r) => [r.text, r.at])])
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
@@ -108,7 +111,7 @@ describe('a node closes its own finished thread', () => {
     expect((await stored(t.id)).closed).toBeUndefined()
   }, 60_000)
 
-  it('on: closes with its reason into Done, his unread state untouched', async () => {
+  it('on: closes with its reason into Done, what he had not read handled with it by the word of the node', async () => {
     await nodeCloses(true)
     const t = await answeredThread('Do the mint cuttings need a cover?', 'No cover: a jar of water on the sill roots them in ten days.')
     const refused = await close(t.id, { close: 'acked' })
@@ -121,10 +124,11 @@ describe('a node closes its own finished thread', () => {
     expect(listed.closed).toMatchObject({ how: 'acked', by: `task:${vp.taskId}`, why: 'The cuttings rooted and are potted.' })
     // The Done group is not drawn here (the server): Closed, never back in For your information.
     expect(threadGroupOf(listed as never, false)).toBe('done')
-    // Nothing of his marked: the stored messages as they were, no known mark, no reaction.
+    // Each unread message handled at the close's time, and named by it; every word as it was, no known mark, no reaction.
     const after = await stored(t.id)
-    expect(after.messages).toEqual(before.messages)
-    expect(after.messages.every((m) => m.readAt === undefined)).toBe(true)
+    expect(acts(after)).toEqual(acts(before).map(() => ({ at: after.closed!.at, how: 'done' })))
+    expect(after.closed!.unread).toHaveLength(acts(after).length)
+    expect(words(after)).toEqual(words(before))
     expect(after.known).toBeUndefined()
     expect(after.reactedAt).toBeUndefined()
   }, 60_000)
@@ -225,10 +229,11 @@ describe('a node closes its own finished thread', () => {
       expect(r.status, `${id} ${JSON.stringify(r.json)}`).toBe(200)
       const after = await stored(id)
       expect(after.closed).toMatchObject({ how: 'acked', why: 'Sown and netted.' })
-      // Nothing but the close: his messages, the summary and its time as they were; no read mark, no reaction.
-      expect(after.messages).toEqual(was.messages)
+      // Nothing but the close and what it handled: his messages, the summary and its time as they were; no reaction.
+      expect(words(after)).toEqual(words(was))
+      // The holding words only told him (or were numbered as read); none is left to read, and none reads as his press.
+      expect(acts(after).every((a) => ['told', 'legacy', 'done'].includes(a?.how ?? ''))).toBe(true)
       expect({ reply: after.reply, replyAt: after.replyAt, reply_by: after.reply_by }).toEqual({ reply: was.reply, replyAt: was.replyAt, reply_by: was.reply_by })
-      expect(after.messages.every((m) => m.readAt === undefined)).toBe(true)
       expect(after.known).toBeUndefined()
       expect(after.reactedAt).toBeUndefined()
       // Never back in his unread: the card's unread entries as they were.

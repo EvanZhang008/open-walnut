@@ -186,7 +186,7 @@ describe('class guard: a close of a thread that is closed already frees no write
   it.each(CLOSED.filter((c) => c.soft).map((c) => [c.name, c] as const))('%s: the finished close replaces a close the node\'s next write would undo', (_n, c) => {
     setNodeCloses(true)
     const r = outcome(base(c.thread), { close: 'acked', close_why: WHY })
-    expect('thread' in r && r.thread.closed).toEqual({ how: 'acked', at: NOW, by, why: WHY })
+    expect('thread' in r && r.thread.closed).toEqual({ how: 'acked', at: NOW, by, why: WHY, unread: [] })
     // Now it is the node's own close: the same call again changes nothing.
     const file = { ...base(c.thread), threads: [(r as { thread: model.OrgThread }).thread, base({}).threads[1]!] }
     expect(outcome(file, { close: 'acked', close_why: WHY })).toEqual({ thread: file.threads[0], wrote: false })

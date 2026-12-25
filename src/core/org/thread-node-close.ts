@@ -18,7 +18,9 @@
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
  * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts). Any
  * node may close any thread this way, whoever holds it (2026-12-19, the user: "every task can change the
- * thread status"). Such a close marks nothing as read or known by him: it claims no reaction of his.
+ * thread status"). Such a close claims no reaction of his: what he had not read is handled with it, by the node's
+ * word (2026-12-25, thread-close-handled.ts). An unread answer to something he asked is no reason to refuse here:
+ * thread_update's `close` tells the node to leave such a card answered, and why (ops/org-threads.ts).
  */
 import { experimentCache } from '../experimental-cache.js';
 import { owedRefusal } from './thread-owed.js';

@@ -938,7 +938,9 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
   if (!head || !replies?.length) return;
   let changed = false;
   const next = replies.map((r) => {
-    if (!names.has(r.name) || actedOn(r) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)) && !(carriesWords(r) && !askInWords(r, e.t)))) return r;
+    // Handled by an agent's close alone (thread-close-handled.ts): his own act on it is his.
+    const byClose = how !== 'reaction' && r.acted?.how === 'done' && r.acted.at === e.t.closed?.at && !!e.t.closed.unread?.includes((isOpenerCopy(r) ? e.t.opener?.id : r.id) ?? '');
+    if (!names.has(r.name) || (actedOn(r) && !byClose) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)) && !(carriesWords(r) && !askInWords(r, e.t)))) return r;
     changed = true;
     return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
   });

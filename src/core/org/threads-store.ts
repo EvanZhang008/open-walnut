@@ -49,6 +49,7 @@ import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } 
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { withQuietRead } from './thread-done-marks.js';
+import { withCloseHandled } from './thread-close-handled.js';
 import { saidOfPatch, type SaidLine } from './reply-said.js';
 import type { AskedBy } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
@@ -399,7 +400,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
     // the thread as it was before its own change keeps it from inside its mutate (moveThreadNow `left`).
     const stamped = new Date().toISOString();
-    const quiet = withQuietRead(read, opts.covers ? opts.covers(r.file, stamped) : r.file, stamped);
+    const quiet = withQuietRead(read, withCloseHandled(read, opts.covers ? opts.covers(r.file, stamped) : r.file, stamped), stamped);
     out = freshOut(out, quiet);
     return quiet;
   };

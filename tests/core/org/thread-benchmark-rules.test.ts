@@ -200,7 +200,7 @@ describe('who closed a thread', () => {
     const fields = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]).sort()
     const KNOWN: Record<string, string> = {
       reacted: 'class reacted', by: 'himself when human', quoted: 'asked or his_word by the quoted message', onHisWord: 'his_word', settled: 'walnut, with by agent',
-      how: 'acked or dropped: no closer', at: 'when: the day it counts on', told: 'the node was told: no closer', why: 'a node\'s own close: node',
+      how: 'acked or dropped: no closer', at: 'when: the day it counts on', told: 'the node was told: no closer', why: 'a node\'s own close: node', unread: 'what he had not read when a node closed it: no closer',
       pressedBy: 'who pressed the Organize key: no closer (that close is by agent, settled organize: walnut)',
     }
     expect(fields.length).toBeGreaterThan(5)
