@@ -101,6 +101,7 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/common/PageFind.tsx: row.scrollIntoView({ block: jumpBlock(row, s.root as HTMLElement) });': { role: 'his input', why: 'the page find on his keys lands on a row whose words are not in its visible text (chat-room.ts jumpBlock)' },
   'web/src/utils/chat-row-jump.ts: row.scrollIntoView({ behavior: \'smooth\', block: jumpBlock(row) });': { role: 'his input', why: 'Show in chat: a jump to a row' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'his input', why: 'jumpTo: a scroll that is his own act, done for him (a card he sent, a card\'s reply opened), the keepers above told first' },
+  'web/src/hooks/scroll-jump.ts: box.scrollTop += under > 0 ? under : -over;': { role: 'his input', why: 'jumpTo: the rest of the same jump, clear of the pinned rows the browser does not count, after the keeper was told' },
   'web/src/hooks/scroll-jump.ts: box.scrollTop += drift;': { role: 'his input', why: 'keepAt: his press folded or opened something above what he reads, which stays where he sees it, the keepers told first' },
   'web/src/hooks/useOverlayLayer.ts: held?.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'Tab inside a menu or dialog layer' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = top;': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
