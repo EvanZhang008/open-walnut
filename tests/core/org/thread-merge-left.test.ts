@@ -3,8 +3,16 @@
  * user: a thread that was not finished was merged, and nothing tracked its matter any more).
  * Pure: the model, no store. The route and the op: tests/e2e/thread-merge-left.test.ts.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { leftOpenMissing, leftSaid, leftUnsaidRefusal, leftWrite, needsLeft, nothingLeft } from '../../../src/core/org/thread-merge-left.js';
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js';
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js';
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js';
+import { setStatusReads } from '../../../src/core/org/reads-nothing.js';
+import { mergeThreads } from '../../../src/core/org/threads-model.js';
+import { noteSeen } from '../../../src/core/org/thread-reply-view.js';
+import { summaryUnread } from '../../../src/core/org/thread-view.js';
+import { mergedFromLine } from '../../../src/core/org/merged-from-line.js';
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js';
 
 const AT = '2026-12-01T10:00:00.000Z';
@@ -45,7 +53,7 @@ describe('where what is left is written on the kept card', () => {
   it('a card that works or was answered: news while the work goes on, what is left first, the old title last', () => {
     for (const state of ['working', 'answered'] as const) {
       const w = leftWrite(card('th-b00001', { state }), from, 'Which supplier is not decided.');
-      expect(w?.patch).toEqual({ state: 'working', reply: 'Which supplier is not decided.\n\nFrom "Order the seeds" (th-a00001)' });
+      expect(w?.patch).toEqual({ state: 'working', reply: 'Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)' });
       expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true }]);
     }
   });
@@ -58,7 +66,7 @@ describe('where what is left is written on the kept card', () => {
     const w = leftWrite(card('th-b00001', { state: 'needs', ask: 'Which bed first?', reply: 'Start with the north bed.' }), from, 'Which supplier is not decided.');
     expect(w?.patch.state).toBeUndefined();
     expect(w?.said).toBeUndefined();
-    expect(w?.patch.reply).toBe('Start with the north bed.\n\n**Also open here:** Which supplier is not decided.\n\nFrom "Order the seeds" (th-a00001)');
+    expect(w?.patch.reply).toBe('Start with the north bed.\n\n**Also open here:** Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
   });
 
   it('is filed under his message that came with the merge, not as the answer to another question on the card', () => {
@@ -85,5 +93,71 @@ describe('where what is left is written on the kept card', () => {
     expect(nothingLeft('None. Context: Ana is still owed a reply.')).toBe(false);
     expect(leftSaid('...')).toBeUndefined();
     expect(leftSaid(' None ')).toBe('None');
+  });
+});
+
+describe('what a merge left open, when the kept card is part of another merge', () => {
+  // 2026-12-25: it stands on a card at work, whose words are else progress, so the next merge's answer put it
+  // under itself as words he had read.
+  // Each reply kept by itself and read by his acts, as he runs it.
+  const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setStatusReads(() => on); };
+  beforeAll(() => inForce(true));
+  afterAll(() => inForce(false));
+  const LATER = '2026-12-01T12:00:00.000Z', NOW = '2026-12-01T13:00:00.000Z';
+  const words = `The hinge is not picked.\n\n${mergedFromLine({ id: 'th-c00001', title: 'Gate hinge' })}`;
+  const open = (id: string, over: Partial<OrgThread> = {}) => card(id, { reply: words, replyAt: LATER, was: ['th-c00001'], wasBy: { 'th-c00001': { by: NODE, at: LATER, title: 'Gate hinge' } }, ...over });
+  const answer = (id: string, replyAt: string) => card(id, { state: 'answered', reply: 'The seeds came.', replyAt });
+  const merged = (from: OrgThread, into: OrgThread) => mergeThreads(file(from, into), from.id, into.id, NODE, NOW, {}).file.threads.find((t) => t.id === into.id)!;
+
+  for (const [age, at] of [['an older', AT], ['a newer', '2026-12-01T12:30:00.000Z']] as const) {
+    it(`${age} answer that joins it goes under it: it keeps its place, unread, on a card still at work`, () => {
+      const kept = merged(answer('th-a00001', at), open('th-b00001'));
+      expect(kept.reply?.startsWith('The hinge is not picked.')).toBe(true);
+      expect(`${kept.reply} ${kept.replyEarlier ?? ''}`).toContain('The seeds came.');
+      expect(summaryUnread(kept)).toBe(true);
+      expect(kept.state).toBe('working');
+    });
+  }
+
+  it('its card joins one with an answer: it is on that card, not as words he has read', () => {
+    const kept = merged(open('th-b00001'), answer('th-a00001', AT));
+    expect(`${kept.reply} ${kept.replyEarlier ?? ''}`).toContain('The hinge is not picked.');
+    expect(kept.reply?.startsWith('The hinge is not picked.') ? !summaryUnread(kept) : noteSeen(kept)).toBe(false);
+  });
+
+  for (const state of ['pending', 'working', 'new', 'answered'] as const) {
+    it(`into a card in ${state} that has nothing unread: never answered for it, or it would close once he read it`, () => {
+      const at = { state, ...(state === 'answered' ? { reply: 'Old news.', replyAt: AT, entriesRead: { description: AT } } : {}) } as Partial<OrgThread>;
+      const from = open('th-b00001', { messages: [{ ...card('th-b00001').messages[0]!, answer: { text: 'It came.', at: AT }, replies: [{ name: 'A1', text: words, at: LATER, filedAt: LATER, kind: 'update', from: 'summary', said: true }] }] } as Partial<OrgThread>);
+      const kept = merged(from, card('th-a00001', at));
+      expect(kept.reply?.startsWith('The hinge is not picked.')).toBe(true);
+      expect(kept.state).not.toBe('answered');
+      expect(summaryUnread(kept)).toBe(true);
+    });
+  }
+
+  it('of a card with no message of his: beside another unread reply the card stays one that shows it, and the next merge does not read it', () => {
+    const a = open('th-a00001', { messages: [], opener: { text: 'The gate.', at: AT, from: 'node' } } as Partial<OrgThread>);
+    const opener = { text: 'The shed.', at: AT, from: 'node' } as OrgThread['opener'];
+    const other = { opener, messages: [{ ...card('th-b00001').messages[0]!, via: 'follow-up', answer: { text: 'Yes.', at: LATER }, replies: [{ name: 'A1', text: 'Yes.', at: LATER, filedAt: LATER, kind: 'answer', from: 'summary', said: true }] }] };
+    const read = merged(a, card('th-b00001', { state: 'answered', reply: 'Old news.', replyAt: AT, entriesRead: { description: AT }, ...other } as Partial<OrgThread>));
+    expect(read.reply?.startsWith('The hinge is not picked.')).toBe(true);
+    expect(read.state).toBe('answered');
+    const unread = merged(a, card('th-b00001', { state: 'answered', reply: 'Fresh news.', replyAt: LATER, opener, messages: [] } as Partial<OrgThread>));
+    const next = merged({ ...answer('th-c00009', '2026-12-01T12:40:00.000Z'), opener, messages: [] } as OrgThread, unread);
+    expect(`${next.reply} ${next.replyEarlier ?? ''}`).toContain('The hinge is not picked.');
+    expect(noteSeen(next)).toBe(false);
+  });
+
+  it('his chat message filed onto a card is no merge of two cards: no title of it is kept', () => {
+    const into = card('th-b00001');
+    expect(merged(card('th-a00001', { titled: false, forNow: AT, chatOnly: true } as Partial<OrgThread>), into).wasBy?.['th-a00001']).toMatchObject({ by: NODE });
+    expect(merged(card('th-a00001', { titled: false, forNow: AT, chatOnly: true } as Partial<OrgThread>), into).wasBy?.['th-a00001']?.title).toBeUndefined();
+    expect(merged(card('th-a00001', { titled: false }), into).wasBy?.['th-a00001']?.title).toBe('Matter th-a00001');
+  });
+
+  it('once he has read it, it makes room as any words do', () => {
+    const kept = merged(answer('th-a00001', '2026-12-01T12:30:00.000Z'), open('th-b00001', { entriesRead: { description: LATER } } as Partial<OrgThread>));
+    expect(kept.reply?.startsWith('The seeds came.')).toBe(true);
   });
 });

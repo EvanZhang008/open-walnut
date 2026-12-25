@@ -82,6 +82,12 @@
 .org-thread.is-keys-below .org-thread-boxes-ground { margin-inline: -12px; padding: 10px 12px 12px; border-top: 1px solid var(--border-strong, var(--border)); gap: 10px; }
 .org-thread.is-keys-below .org-thread-boxes { gap: 10px; }
 .org-thread.is-keys-below .org-thread-boxes-earlier-row { padding-inline: 6px; }
+/* A thread merged into this one (thread-merged-in.tsx): one quiet line between the messages, its time at the end, both on the messages' own words' edge. */
+.org-thread-merged-in { display: flex; align-items: baseline; gap: 8px; margin: 0 1px; padding: 0 14px; list-style: none; }
+.org-thread-merged-in > .org-thread-parent-line { flex: 1 1 auto; min-width: 0; }
+.org-thread-merged-in > .org-thread-entry-by { flex: none; font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* What a press on that title came for, marked a moment as a card asked for is. */
+.org-thread.is-keys-below .org-thread-box.is-focused { box-shadow: 0 0 0 2px var(--accent); }
 
 /* --- one message: his words in the chat's own bubble (thread-card-boxes.css), the answer or the choices, its last row */
 .org-thread.is-keys-below .org-thread-box { gap: 6px; padding: 14px 18px 0; border-radius: var(--radius-md); box-shadow: var(--card-shadow); }

@@ -20,6 +20,7 @@
  */
 import { log } from '../../logging/index.js';
 import { descriptionOf, flat, noteSeen, splitEarlier } from './thread-reply-view.js';
+import { mergedFromLine, type LeftFrom } from './merged-from-line.js';
 import { summaryParts } from './thread-merge-carry.js';
 import { shownOnlyAnswered, summaryUnread } from './thread-view.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -97,8 +98,6 @@ function decisionWords(t: OrgThread): string {
   return (first?.text ?? splitEarlier(descriptionOf(t) ?? '').head ?? '').trim();
 }
 
-export interface LeftFrom { id: string; title?: string }
-
 /**
  * The write that puts `left` on the kept thread `t` as it stands after the merge, or null when nothing is left.
  * It takes nothing off the card: a result only the summary holds stays under what is left, in the same
@@ -109,7 +108,7 @@ export interface LeftFrom { id: string; title?: string }
 export function leftWrite(t: OrgThread, from: LeftFrom, left: string, kept = true): { patch: ThreadPatch; note: NoteMade; said?: SaidLine[] } | null {
   const words = left.trim();
   if (!words || nothingLeft(words)) return null;
-  const where = `From ${from.title ? `${JSON.stringify(from.title)} (${from.id})` : from.id}`;
+  const where = mergedFromLine(from);
   const parts = summaryParts(t, kept);
   const own = kept && !summaryUnread(t) ? '' : parts.own;
   const noteNow: NoteMade = { text: parts.note, ...(noteSeen(t) || !summaryUnread(t) ? { seen: true } : {}) };

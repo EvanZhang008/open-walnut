@@ -385,7 +385,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {/* What an agent did to it on its task's Threads: who, and one Undo there. */}
-          <ThreadUndoLine t={t} state={state} />
+          <ThreadUndoLine t={t} state={state} boxes={boxed && !!(beside.boxes.decision || beside.boxes.open.length || beside.boxes.earlier.length)} />
           {until && <SnoozedUntil until={until} now={now} />}
           {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
           <ThreadOutdated t={t} />

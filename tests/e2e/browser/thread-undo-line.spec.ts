@@ -134,6 +134,9 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   const undo = async (card: Locator, line: Locator, name: string, said: string | RegExp) => {
     await expect(line).toBeVisible({ timeout: 30_000 })
     await atTop(card)
+    // A merge's own line stands after the messages, further down than the line under the title.
+    await line.evaluate((el) => { if (el.matches('[data-testid="org-thread-merged-in"]')) el.scrollIntoView({ block: 'center' }) })
+    await framesDrawn(page, 6)
     const c = (await card.boundingBox())!
     const l = (await line.boundingBox())!
     expect(l.x + l.width, 'the line stays inside the card').toBeLessThanOrEqual(c.x + c.width + 1)
@@ -155,10 +158,19 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   }
 
   const into = await openCard(page, tid(w.key, '1'))
-  const merged = into.getByTestId('org-thread-undo-line')
-  await expect(merged).toContainText(`\u201cFence paint ${w.no}\u201d merged in by `)
-  await undo(into, merged, 'merge', new RegExp(`^\u201cFence paint ${w.no}\u201d is its own thread again \u00b7 \u201cFence posts ${w.no}\u201d merged in by .+ \u00b7 Undo$`))
-  await undo(into, merged, 'merge-two', `\u201cFence posts ${w.no}\u201d is its own thread again`)
+  // Each merge that left nothing open is a line of its own on the card, its Undo on it; none is named a second time under the title.
+  const merged = (title: string) => into.getByTestId('org-thread-merged-in').filter({ hasText: title })
+  const paint = `Fence paint ${w.no}`, posts = `Fence posts ${w.no}`
+  await expect(into.getByTestId('org-thread-merged-in')).toHaveCount(2, { timeout: 30_000 })
+  await expect(merged(paint)).toContainText(`Merged in: ${paint} \u00b7 Undo`)
+  await expect(into.getByTestId('org-thread-undo-line')).toHaveCount(0)
+  // Its title shows what came from it, on this card: nothing opens over it, and the mark goes by itself.
+  await merged(paint).getByTestId('org-thread-merged-in-open').click()
+  await expect(into.locator('.org-thread-box.is-focused')).toHaveCount(1)
+  await expect(into.locator('.org-thread-box.is-focused')).toHaveAttribute('data-merged-from', tid(w.key, '6'))
+  await expect(into.locator('.org-thread-box.is-focused')).toHaveCount(0, { timeout: 10_000 })
+  await undo(into, merged(paint), 'merge', new RegExp(`^\u201c${paint}\u201d is its own thread again`))
+  await undo(into, merged(posts), 'merge-two', new RegExp(`^\u201c${posts}\u201d is its own thread again`))
   for (const k of ['2', '6']) expect((await row(request, tid(w.key, k)))?.closed).toBeUndefined()
   expect((await row(request, tid(w.key, '1')))?.messages).toHaveLength(1)
 

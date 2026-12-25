@@ -11,9 +11,10 @@
  */
 import { useEffect } from 'react';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
+import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string> }
+export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
 interface Drawn { cards: number; open: boolean; first: FirstDrawn | null }
 
 /** Marks the run of a box that stands apart from its Request while he looks. */
@@ -81,3 +82,7 @@ export function firstDrawn<B extends { key: string; ackId?: string }>(id: string
   }
   return d.first;
 }
+
+/** The merges a card that draws its whole time line (`on`) says on a line there, by id: as it was drawn, so one made while he looks at it is said, with its Undo, under its title till then. */
+export const mergeIds = (t: Parameters<typeof mergesWithLine>[0] & { id: string }, on: boolean): ReadonlySet<string> | undefined =>
+  (on ? new Set((drawn.get(t.id)?.first?.merges ?? mergesWithLine(t)).map((m) => m.id)) : undefined);

@@ -15,6 +15,10 @@
  *    review with one line of progress on top);
  *  - a card that waits on his decision keeps its own words on top: its buttons are drawn under them
  *    (2026-12-24, a walk of the page: another card's result stood over them and read as the question);
+ *  - what an earlier merge left open, while he has not read it, keeps its place on top as well, and is a
+ *    result wherever it goes, on a card in any state: it is written on a card at work, whose words are
+ *    else progress (2026-12-25, a walk of the page: the next merge's answer put it under itself as words
+ *    he had read, and a matter still open was gone again);
  *  - otherwise the newer goes on top, except a moving result he already acknowledged (resultKnown);
  *  - a kept card with no summary takes the moving card's words as its summary (its first post stays).
  * A moving unread result on top puts the card in his sight (threads-model.ts mergeThreads: `raises`).
@@ -32,11 +36,12 @@
  * (review r1 of threads_line_words_current). Pure.
  */
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
-import { exchangesOf, hisOpener, summaryUnread } from './thread-view.js';
+import { exchangesOf, hasUnreadReply, hisOpener, joinedNoteUnread, summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
 import { cardSummaryOf, withEarlierWhole } from './thread-one-matter.js';
 import { descriptionOf, earlierNoteOf, flat, noteSeen, splitEarlier } from './thread-reply-view.js';
 import { replyWithEarlier } from './reply-earlier.js';
+import { namesMerged } from './merged-from-line.js';
 
 export interface MergeCarry {
   /**
@@ -50,6 +55,8 @@ export interface MergeCarry {
   post?: string;
   /** The words on top are the moving card's result he has not read: the merged card goes in his sight. */
   raises: boolean;
+  /** The moving card's words, on top or under it, say what an earlier merge left open, and he has not read them: the merged card never becomes answered for them, for it would close once he read it. */
+  open?: true;
   /** The words under the top hold a result he has not read (a card in his sight): they may not be cut, nor read with the summary's time. */
   underUnread: boolean;
 }
@@ -111,8 +118,21 @@ export function summaryParts(t: Card, answered = true): { own: string; note: str
   return { own: alone(wholeOf(t) ?? cardSummaryOf(t)), note: alone(noteOf(t)) };
 }
 
-/** `word` of `t` is a result he has not read: a card in his sight, and that word unread there. Pure. */
+const saysLeft = (t: Card, text: string | undefined): boolean => !!text && Object.keys(t.wasBy ?? {}).some((id) => namesMerged(text, id));
+
+/** The card's summary, or the note under it, says what an earlier merge left open, and he has not read it. Pure. */
+function leftUnread(t: Card): boolean {
+  return (saysLeft(t, wholeOf(t) ?? cardSummaryOf(t)) && summaryUnread(t)) || (saysLeft(t, noteOf(t)) && !noteSeen(t) && (summaryUnread(t) || joinedNoteUnread(t)));
+}
+
+/** What an earlier merge left open is a reply of its own on the card, and he has not acted on it: it keeps the card in his sight by itself (hasUnreadReply), whatever the state. Pure. */
+export function leftReplyStands(t: Card): boolean {
+  return hasUnreadReply({ ...t, state: 'working' }) && t.messages.some((m) => ((m as { replies?: ReadonlyArray<{ text: string; acted?: unknown }> }).replies ?? []).some((x) => !x.acted && saysLeft(t, x.text)));
+}
+
+/** `word` of `t` is a result he has not read: a card in his sight, and that word unread there; what a merge left open is one on any card. Pure. */
 function unreadResult(t: Card, word: 'summary' | 'opener'): boolean {
+  if (word === 'summary' && leftUnread(t)) return true;
   if (progressState(t.state)) return false;
   return word === 'opener' ? openerUnread(t) : heldResult(t) !== undefined || summaryUnread(t);
 }
@@ -133,20 +153,21 @@ export function mergeCarryOf(from: Card, into: Card): MergeCarry | null {
   const intoWords = carriedWordsOf(into);
   const fromTop: MergeCarry['top'] = fromSays ? 'from' : 'opener';
   const movingUnread = unreadResult(from, word);
+  const open = fromSays && leftUnread(from) ? { open: true as const } : {};
   // Its unread first post is a result only on a card in his sight; on a hidden one it is progress.
   const postUnread = !!post && openerUnread(from) && !progressState(from.state);
-  if (!cardSummaryOf(into).trim()) return { top: fromTop, under: fromSays ? post ?? '' : '', raises: movingUnread || postUnread, underUnread: postUnread };
+  if (!cardSummaryOf(into).trim()) return { top: fromTop, under: fromSays ? post ?? '' : '', raises: movingUnread || postUnread, underUnread: postUnread, ...open };
   const fromAt = fromSays ? from.replyAt ?? from.updatedAt : from.opener!.at;
   const intoAt = into.replyAt ?? into.updatedAt;
   const keptUnread = unreadResult(into, 'summary');
   const fromShown = !progressState(from.state);
   const intoShown = !progressState(into.state);
-  // A card that waits on his decision keeps its question on top, over its buttons, whatever joins it.
-  const movesUp = into.state === 'needs' ? false : keptUnread !== movingUnread ? movingUnread
+  // A card that waits on his decision keeps its question on top, over its buttons, whatever joins it; so does what a merge left open.
+  const movesUp = into.state === 'needs' || leftUnread(into) ? false : keptUnread !== movingUnread ? movingUnread
     : fromShown !== intoShown ? fromShown
       : fromAt > intoAt && !resultKnown(from, fromAt);
-  if (!movesUp) return { top: 'into', under: fromWords, raises: false, underUnread: movingUnread || postUnread };
-  return { top: fromTop, under: intoWords, ...(post ? { post } : {}), raises: movingUnread || postUnread, underUnread: keptUnread };
+  if (!movesUp) return { top: 'into', under: fromWords, raises: false, underUnread: movingUnread || postUnread, ...open };
+  return { top: fromTop, under: intoWords, ...(post ? { post } : {}), raises: movingUnread || postUnread, underUnread: keptUnread, ...open };
 }
 
 /** The kept card's summary a carry writes: `reply`, and for a reply's part kept whole the whole and the note beside it. */

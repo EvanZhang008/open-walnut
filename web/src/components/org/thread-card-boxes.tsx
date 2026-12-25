@@ -63,6 +63,8 @@ import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
+import { MergedInLine } from './thread-merged-in';
+import { fromThreads, mergesWithLine, type MergedIn } from './thread-merged-in-model';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu, menuPlaceOf, type BoxSnooze } from './thread-card-box-menu';
@@ -99,7 +101,7 @@ import { MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCar
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { RunFold, runName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
-import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf } from './request-runs';
+import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
@@ -255,7 +257,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const ackRoom = useStayHeld(t.id, !!ack && !live) && below;
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} data-merged-from={fromThreads([b])} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {fold}
       {(label || (status && !below)) && (
@@ -309,6 +311,7 @@ const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlie
 /** Its replies have no id yet: the menu's key keeps its place (boxSnoozeSoon). */
 const NOT_YET: BoxSnooze = { waits: false, soon: true, onSelect: () => {} };
 const NO_SHARED: ReadonlySet<string> = new Set();
+const NO_MERGES: readonly MergedIn[] = [];
 
 /**
  * A boxed card's own Acknowledge, kept while no box carries one (cardAckKept): the box's Acknowledge
@@ -537,10 +540,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
   const isRequest = (run: Line[]): boolean => run[0]!.b.kind !== 'decision' && !!headOfBox(heads, run[0]!.b);
-  const rows = (line: Line[]): ReactNode[] => {
+  const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
+    let next = 0;
+    const mergesTo = (at?: string) => { for (; next < merges.length && (at === undefined || merges[next]!.at < at); next++) out.push(<MergedInLine key={`merged/${merges[next]!.id}`} t={t} m={merges[next]!} state={state} now={now} />); };
     for (let i = 0; i < runs.length;) {
       const run = runs[i]!;
+      mergesTo(runAt(run));
       // The agent's own updates he is done with, side by side, are one line where they stand.
       let end = i;
       while (inPlace && end < runs.length && !isRequest(runs[end]!) && runs[end]!.every((x) => x.b.kind !== 'decision' && handled(x.b, x.earlier))) end++;
@@ -553,6 +559,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
       i++;
     }
+    mergesTo();
     return out;
   };
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
@@ -592,6 +599,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b));
   readRuns();
+  // The threads merged into it, each where the merge was made; one made while he looks waits for the next drawing.
+  if (first) first.merges ??= mergesWithLine(t);
+  const merges = first?.merges ?? NO_MERGES;
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, before) : { hidden: before, shown: drawn.map((b) => ({ b, earlier: false })) });
@@ -638,7 +648,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
         </DisclosureButton>
       )}
       <ol className="org-thread-boxes" {...(whole && earlierOpen ? { id: earlierId } : {})}>
-        {rows(inLine)}
+        {rows(inLine, merges)}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}

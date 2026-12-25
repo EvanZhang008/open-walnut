@@ -18,6 +18,7 @@ import { ThreadFloat } from './ThreadFloat';
 import { ThreadRefCard } from './ThreadRefCard';
 import { askThreadFocus } from './thread-focus';
 import { shownThreadsPane } from './threads-pane-shown';
+import { showMergedHere } from './thread-merged-show';
 
 interface Peek { n: number; id: string; viewer: string; node: string; below: boolean; rect: DOMRect; back: HTMLElement | null; pane: HTMLElement | null }
 
@@ -35,6 +36,7 @@ export function ThreadPeek() {
   const close = useLeanCallback(() => setPeek(null), []);
   useEffect(() => {
     setThreadOpenHere((threadId, from) => {
+      if (showMergedHere(threadId, from)) return;
       const n = asks.current += 1;
       // Taken now: a redraw of the text takes the clicked link off the page.
       const rect = from?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2 - WIDTH / 2, window.innerHeight / 5, WIDTH, 0);

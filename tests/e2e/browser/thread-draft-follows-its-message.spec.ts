@@ -40,6 +40,9 @@ const row = async (r: APIRequestContext, x: string) => ((await (await r.get(`/ap
 const url = (x: string) => `/api/v1/tasks/${lead}/threads/${x}`
 const merge = (r: APIRequestContext, from: string, into: string) => call(r, 'patch', url(from), { merge_into: into, left_open: 'none' }, sid)
 
+/** The kept card's line of the merge of the thread named `title`: its own, or the one under the card's title. */
+const mergeLine = (card: Locator, title: string) => card.locator('[data-testid="org-thread-merged-in"], [data-testid="org-thread-undo-line"]').filter({ hasText: title })
+
 test.setTimeout(240_000)
 test.use({ viewport: { width: V.width, height: V.height } })
 
@@ -206,7 +209,7 @@ test('6. his Undo moves nothing under its line', async ({ page, request }) => {
   await merge(request, id('e1'), id('e2'))
   await open(page, id('e2'))
   const card = await openCard(page, id('e2'))
-  const line = card.getByTestId('org-thread-undo-line')
+  const line = mergeLine(card, 'Fig fence')
   // Narrow, so the line takes two rows and the words after it one.
   await page.setViewportSize({ width: 390, height: 844 })
   await framesDrawn(page, 10)
@@ -256,9 +259,13 @@ test('7. threads the agent opened: his words, a Reply and a picture alone are al
   await framesDrawn(page, 10)
   await shot(page, b, 'agent-opened-sent')
   // The Undo of the last merge: the picture is on its own card, the words of the other one are still here.
-  await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  await mergeLine(page.locator(cardSel(b)), 'Barrel tap').getByTestId('org-thread-undo-change').click()
   // The merged card stands grey till then, with his words: the Undo is over once its line says so.
-  await expect(page.locator(cardSel(b)).getByTestId('org-thread-undo-line')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
+  await expect(mergeLine(page.locator(cardSel(b)), 'Barrel tap')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
+  // The Undo is pressed at the card's end, so the thread that comes back would stand in what he sees: it waits behind the list's dot.
+  const back = page.locator(`[data-testid="thread-feed-dot"][data-ids*="${c}"]`)
+  await expect(page.locator(cardSel(c)).or(back).first()).toBeVisible({ timeout: 30_000 })
+  if (await back.count()) await back.first().click()
   await expect(page.locator(cardSel(c))).toBeVisible({ timeout: 30_000 })
   await openCard(page, c)
   await expect(page.locator(cardSel(c)).locator('.org-thread-follow img')).toHaveCount(1)
@@ -273,9 +280,9 @@ test('8. two threads the agent opened, merged and undone: his words are back on 
   await merge(request, a, b)
   await openCard(page, b)
   await expect.poll(() => shows(page, b), { timeout: 30_000 }).toEqual(['Lower the bucket'])
-  await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  await mergeLine(page.locator(cardSel(b)), 'Well level').getByTestId('org-thread-undo-change').click()
   // The merged card stands grey till then, with his words: the Undo is over once its line says so.
-  await expect(page.locator(cardSel(b)).getByTestId('org-thread-undo-line')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
+  await expect(mergeLine(page.locator(cardSel(b)), 'Well level')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
   await expect(page.locator(cardSel(a))).toBeVisible({ timeout: 30_000 })
   await openCard(page, a)
   await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])

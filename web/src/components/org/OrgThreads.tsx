@@ -123,7 +123,7 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
 import './done-kind-switch';
-import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine';
+import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine'; import { mergeIds } from './drawn-open';
 import { NO_CHIPS, TaskChips, useTasksNamed } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { waitingOn } from '@/components/approvals/thread-approvals';
@@ -508,8 +508,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const latestShown = !!headLatest && !fold.latestHeld && !sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title);
   // threads_keys_below: a card moved here says from where, whole, on a line of its own under its name; beside the name it was cut.
   const movedLine = below && !folded && !closed && !!t.movedFrom;
-  // A move he can take back is said by the Undo's own line.
-  const movedSaid = changeOnLine(t, hasParent)?.kind === 'move';
+  const ownLines = boxed && !compact && !!(drawnBoxes.decision || drawnBoxes.open.length || drawnBoxes.earlier.length); // its boxes say each merge themselves
+  const movedSaid = changeOnLine(t, hasParent, mergeIds(t, below && ownLines))?.kind === 'move'; // a move he can take back is said by the Undo's own line
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
@@ -555,7 +555,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* The thread it hangs under (threads_layers): one quiet line, its title a link to that card. */}
       <ThreadParentLine t={t} all={all} state={state} node={owner?.id} />
       {/* What an agent or Walnut did to it besides: who, and one Undo. */}
-      <ThreadUndoLine t={t} state={state} parent={hasParent} />
+      <ThreadUndoLine t={t} state={state} parent={hasParent} boxes={ownLines} />
       {snoozed && t.snoozed && <SnoozedUntil until={t.snoozed.until} now={now} />}
       {follows && <p className="org-thread-follows">Follow-up to “{follows.title}”</p>}
       {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. The agent's own why is on the hover: on the card it was a cut line he could not use (2026-12-23). */}

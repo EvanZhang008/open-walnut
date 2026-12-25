@@ -808,14 +808,23 @@ going on) was known only to the session, and the title he would look for left hi
   merge he makes. Without it nothing is merged and the refusal names the call and why. A merge the
   model refuses for another reason gets that refusal only.
 - **Where it is written** (`leftWrite`): one ordinary message of that session on the kept card, what is
-  left first, `From "<old title>" (th-...)` last. The card reads working (one that others have stays
+  left first, `Merged in: [<old title>](thread:th-...)` last (`From "<old title>" (th-...)` before 2026-12-25; both are read). The card reads working (one that others have stays
   with them), never answered: an answered card closes once he read it. On a card that waits on his
   decision it goes under that decision's words, its question and buttons as they were. It is filed under
   his message that came with the merge, so it answers no other question on the card. Without
   `threads_requests` the summary is all the card holds, so the results there stay under it; with it, one
   he has not read that no answer on the card says (a card the node opened) stays under it too.
+  While he has not read it, it is a result for the next merge, though its card reads working: it keeps its
+  place on top, and what joins goes under it (`thread-merge-carry.ts` `leftUnread`; until 2026-12-25 the next
+  merge put it under itself as words he had read).
   It is a write after the merge, not part of it (a move files no reply); when it fails, the answer
   says so with the words. The task that holds the kept card, when another merged, is told.
+- **The card names every thread merged into it** (web, 2026-12-25, the user's pick): a merge that left
+  something ends that message with the old title; any other is a grey line of the card's time line,
+  `Merged in: <old title> · Undo` (`thread-merged-in.tsx`), which is no message and never unread. The title is a
+  link: it brings what came from that thread into view on the same card and marks it (`thread-merged-show.ts`).
+  A merge made while the card is open adds its line when the card is next drawn. The line under the card's
+  title names only a change no such line has.
 - **"none"** writes nothing. The old title is still found (below), and Closed keeps the record that
   says where it went for a week.
 - **Not covered**: a card line's `merge=` that quotes his words asking for it, Organize's merge and

@@ -298,7 +298,7 @@ describe('every surface draws the formal thread', () => {
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, before)')
     expect(ground).toContain('{rows(above.map((b) => ({ b, earlier: true })))}')
-    expect(ground).toContain('{rows(inLine)}')
+    expect(ground).toContain('{rows(inLine, merges)}')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
     const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
     expect(press).toContain('const foldEarlier = ')

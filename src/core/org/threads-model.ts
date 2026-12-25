@@ -95,7 +95,7 @@ import { liveHeld } from './held-marks.js';
 import { normalizeThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice } from './choice-thread-model.js';
 import { heldResult, normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
-import { carriedSummaryOf, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
+import { carriedSummaryOf, leftReplyStands, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { normalizeFullTold } from './card-full-told.js';
 import { normalizeAskRead } from './ask-read-mark.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
@@ -2165,9 +2165,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow), and its title finds
-    // it (OrgThread.wasBy); a chat message joined with no record and no title of its own is found by its words.
+    // it (OrgThread.wasBy); a chat message filed onto the card, with no title of its own, is no merge of two cards and is found by its words.
     was: wasIds,
-    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(from.titled || opts.record !== false ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
+    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(from.titled || (opts.record !== false && !from.forNow && !from.chatOnly) ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
@@ -2193,7 +2193,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A card whose own work goes on stays working when that result is an unread reply, which keeps the card in his sight by
   // itself (hasUnreadReply): as answered it would close once he read it, its work still open. Where it stands is its own
   // line then too. A result that is no reply (a card the node opened) shows only on an answered card.
-  if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') {
+  // What an earlier merge left open is no answer, and as an unread reply it keeps the card in his sight by itself: the card stays, or goes back, at work.
+  if (carry?.open && carried && leftReplyStands(next)) { if (next.state === 'answered') next.state = 'working'; }
+  else if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') {
     if (into.state !== 'working' || shownOnlyAnswered(next)) next.state = 'answered';
     else lineFrom(next, into);
   }

@@ -113,6 +113,8 @@ export interface OrgThread {
   messages: OrgThreadMessage[];
   /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */
   was?: string[];
+  /** Each of them by id: who merged it here, when, and its title then (core/org/thread-types.ts OrgThread.wasBy). */
+  wasBy?: Record<string, { by: string; at: string; title?: string }>;
   /** threads_card_stream: how many turn ends of each of the node's sessions had their card lines written (core/org/turn-cards-read.ts). */
   cards_read?: Record<string, number>;
   /** threads_card_stream: his messages still waiting in each session's queue, by session (core/org/turn-queued.ts): the live words answer none of them. */

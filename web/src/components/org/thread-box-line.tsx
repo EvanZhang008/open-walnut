@@ -15,6 +15,7 @@ import { firstWords } from './card-field-target';
 import { repliesIn } from './thread-box-draft';
 import type { CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
+import { fromThreads } from './thread-merged-in-model';
 import { useStayHeld } from './ConversationStatus';
 
 /** More words than any line holds: the line cuts them itself. */
@@ -36,7 +37,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   }
   const at = b.asked ?? b.at;
   return (
-    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="">
+    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-merged-from={fromThreads([b])} data-folded="">
       <DisclosureButton expanded={whole} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={turn}
         trailing={<span className="thread-folded-end">{status}{at && <span className="thread-folded-when">{clock(at, now)}</span>}</span>}>
         {firstWords(b.messages[0]?.text ?? b.text ?? '', WORDS)}
