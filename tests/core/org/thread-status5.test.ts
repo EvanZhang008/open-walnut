@@ -199,9 +199,10 @@ describe('beyond the table', () => {
     expect(closed.messages['rp-aaaaaaaaaaa1']).toBe('read')
   })
 
-  it('a new thread is WIP until the node writes; with all read, the node\'s word says: its result in is Done, handed on is Wait, else WIP; closed is Done', () => {
-    const want: Record<string, ThreadStatus5> = { answered: 'done', pending: 'wait', needs: 'decide' }
+  it('a new thread is WIP until the node writes; with all read, the node\'s word says: its result in is Done once his question has an answer, handed on is Wait, else WIP; closed is Done', () => {
+    const want: Record<string, ThreadStatus5> = { pending: 'wait', needs: 'decide' }
     for (const state of THREAD_STATES) expect(threadStatus(thread([his([])], { state } as Partial<OrgThread>), NOW), state).toBe(want[state] ?? 'wip')
+    expect(threadStatus(thread([his([reply('answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered' }), NOW)).toBe('done')
     expect(threadStatus(thread([his([reply('answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), NOW)).toBe('done')
   })
 
@@ -217,7 +218,8 @@ describe('beyond the table', () => {
     expect(boxes([his([])], { closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), 'closed: nothing is owed').toEqual({ [one]: 'acknowledged' })
     // The node called the thread answered; an unread reply waits on him, and his newer message has none: that one is the node's work.
     expect(status5Of(thread([his([reply('answer')]), second], { state: 'answered' }), NOW)).toMatchObject({ thread: 'read', boxes: { [one]: 'read', [two]: 'wip' } })
-    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), 'a finished thread stays finished').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), '2026-12-25: what nobody answered stays open').toEqual({ [one]: 'acknowledged', [two]: 'wip' })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks' }], { state: 'answered' }), 'an ok waits for nothing').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
   })
 
   // 2026-12-23, the user: "if already acked, why still show?"

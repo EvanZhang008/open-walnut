@@ -19,6 +19,8 @@ const th = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-aaaaaaaaaaaa', title: 'Seed trays', state: 'pending', createdAt: ago(9e6), updatedAt: ago(1e6),
   messages: [{ id: 'tm-aaaaaaaaaaaa', at: ago(9e6), text: 'Order seed trays', via: 'chat' as const }], tasks: ['t-1'], ...over,
 }) as OrgThread
+/** The same with his question answered. */
+const answered = { messages: [{ ...th().messages[0]!, answer: { text: 'They are on their way.', at: ago(8e6) } }] } as Partial<OrgThread>
 const below = (over: Partial<OrgThread> = {}) => th({ owner: { task_id: 't-1', title: 'Trays' }, ...over })
 const task = (id: string, state: 'working' | 'waiting' | 'needs', phase = 'IN_PROGRESS') => ({ id, phase, user_status: { state } }) as never
 
@@ -49,13 +51,14 @@ describe('a thread handed to a task (switch on)', () => {
 
   it('a result he already read (answered, not listed) is over, whatever its task does', () => {
     on(true)
-    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, WORKING)).toBe('known')
-    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, NONE)).toBe('known')
+    expect(threadGroupOf(th({ ...answered, state: 'answered' }), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(th({ ...answered, state: 'answered' }), false, NOW, NONE)).toBe('known')
+    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, NONE), 'nobody answered his question').toBe('working')
   })
 
   it('an acknowledged result stays over, whatever its task does, until the node places it', () => {
     on(true)
-    const acked = { ackedAt: ago(1e6) }
+    const acked = { ...answered, ackedAt: ago(1e6) }
     expect(threadGroupOf(th(acked), false, NOW, WORKING)).toBe('known')
     expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'waiting', by: 'node', at: ago(9e5) } }), false, NOW, WORKING)).toBe('waiting')
     expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'working', by: 'node', at: ago(9e5) } }), false, NOW, NONE)).toBe('working')
@@ -73,8 +76,8 @@ describe('a thread of a task below, not listed for him (switch on)', () => {
     expect(threadGroupOf(below({ state: 'new' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, NONE)).toBe('waiting')
-    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, WORKING)).toBe('known')
-    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, NONE)).toBe('known')
+    expect(threadGroupOf(below({ ...answered, state: 'answered' }), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(below({ ...answered, state: 'answered' }), false, NOW, NONE)).toBe('known')
   })
 
   it('a decision he is not asked here (needs, not listed) waits', () => {
@@ -85,7 +88,7 @@ describe('a thread of a task below, not listed for him (switch on)', () => {
   it('listed for him it is his, as before', () => {
     on(true)
     expect(threadGroupOf(below({ state: 'needs' }), true, NOW, WORKING)).toBe('needs')
-    expect(threadGroupOf(below({ state: 'answered' }), true, NOW, WORKING)).toBe('read')
+    expect(threadGroupOf(below({ ...answered, state: 'answered' }), true, NOW, WORKING)).toBe('read')
   })
 })
 

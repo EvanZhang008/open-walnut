@@ -142,7 +142,11 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   // Asked as one word, so a press on another card draws nothing here (tests/web/threads-pane-press-draws.test.ts).
   const greys = useAckStaysOf((all) => reads.filter((b) => boxGreyed(all, t.id, b.ack!.id, b.ack!.at)).map((b) => b.key).join('\n')).split('\n');
   const greyed = (b: Box) => greys.includes(b.key);
-  const open = last !== lead && (!!last.live || (last.kind === 'waiting' && last.waits !== false));
+  // Each Response by itself: those he has not read, less what a press of this visit greyed.
+  const parts = run.map(({ b }) => piecesOf(t, b));
+  const segs = inTime(run, parts);
+  // Something he asked here has no answer yet: still being written, or said so on the card ("No reply yet"), under words he has read too.
+  const open = (last !== lead && !!last.live) || segs.some((g) => g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)));
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
   const reply = useBoxReply(t, last, to);
@@ -160,8 +164,6 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
     return was ? [{ key: m.id, label: `Put back with "${nameOf(was, t)}"`, onSelect: () => void state.regroup(t.id, m.id, 'back', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k, was.id))) }] : [];
   }));
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
-  // Each Response by itself: those he has not read, less what a press of this visit greyed.
-  const parts = run.map(({ b }) => piecesOf(t, b));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => x.each.acks[0] && boxGreyed(m, t.id, x.each.acks[0].id, x.each.acks[0].at)).map((x) => x.key).join('\n')).split('\n');
   const unread = all.filter((x) => x.each.acks.length > 0);
@@ -172,13 +174,14 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const served = all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
   const key = lead && !live && (stay.on || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
   const needs = left.length > 0 || (!!key && !served && !stay.on);
+  // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
+  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? null : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
   const acks = [...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)];
   // Only one left: the Request's key is that message's, and stands in its row, before his press and after it.
   const lone = useRef<string | null>(null);
   if (left.length) lone.current = key && left.length === 1 ? left[0]!.key : null;
-  const segs = inTime(run, parts);
   const { b: his } = run[run.length - 1]!;
   const ackKey = key && (stay.label || !(open && stay.on)) ? <>
     <CardWriteFailure failure={leave.failure} box={key.ack!.id} />
@@ -190,8 +193,8 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
       <AtPressRoot scope={ENTRY_ROWS}>
         <div className="org-request-title" data-open={fold ? '' : undefined}>
           {fold
-            ? <FoldName open turn={fold} h={h} says={status} />
-            : <><h4 className="org-request-head"><Name h={h} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : status}</span></>}
+            ? <FoldName open turn={fold} h={h} says={says} />
+            : <><h4 className="org-request-head"><Name h={h} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
@@ -228,6 +231,9 @@ function Asked({ b, earlier, last, t, state, read, children }: { b: Box; earlier
 
 /** One Response as the card draws it: a box's own words (`own`), or an answer beside them. */
 interface Piece { key: string; b: Box; p: Box; own: boolean; each: Each }
+
+/** The place of an answer that has not come: "No reply yet" stands there. Pure. */
+const noReplyYet = ({ b, own }: Piece): boolean => own && !b.text && !b.live && !b.handedTo && b.waits !== false;
 
 type Item = { m: OrgThreadMessage } | { pieces: Piece[] };
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Item[] }

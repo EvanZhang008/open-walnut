@@ -147,7 +147,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/thread-drawn-now.ts': { kind: 'moves nothing', uses: 4, why: 'the store\'s own prediction of the read (moved out of useOrgThreads.ts), drawn under the stay' },
   'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 6, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input), and when the server took it or read nothing of it; the stay decides what stays' },
   'web/src/components/org/leave-motion-names.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays (its names, moved out of leave-motion-parts.ts)' },
-  'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 5, why: 'the patch\'s type and its write, which sends a message named by itself as ack_replies (namingReplies)' },
+  'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 6, why: 'the patch\'s type and its write, which sends a message named by itself as ack_replies (namingReplies)' },
   'web/src/components/sessions/chat-thread-card.tsx': { kind: 'moves nothing', uses: 2, why: 'a card drawn inside a chat reply (threads_chat_cards): its Acknowledge and the words of a refused one name the patch; the reply row never leaves the chat, and it greys in place by the chat\'s own record of the press (chat-thread-card-model.ts chatPresses)' },
 }
 

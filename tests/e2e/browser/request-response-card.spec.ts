@@ -225,6 +225,16 @@ const labels = (w: Width) => {
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 
+/** Two questions with answers to read, and one in the second Request that nobody answered. */
+const BELL = 12
+const bell = (w: Width) => ({
+  id: threadId(w, BELL), title: `The old alarm ${STAMP}`, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(5), latest: 'One night still to watch',
+  messages: [
+    asked(msg(w, BELL, 1), 1, 200, 'did the flowers freeze', 'No, the coldest it got was 9 degrees.', { asks: 'Did the flowers freeze?' }),
+    asked(msg(w, BELL, 2), 2, 60, 'can I turn the old alarm off now', 'Not yet, wait for one more night.', { asks: 'Can the old alarm go off?' }),
+    asked(msg(w, BELL, 3), 2, 5, 'ok and who hears the bell', null, { asks: 'Can the old alarm go off?' }),
+  ],
+})
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -233,7 +243,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -664,5 +674,27 @@ for (const w of WIDTHS) {
         await expect(card.locator('[data-needs-him]')).toContainText('The first order is written.')
       } else await expect(card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
     }
+  })
+}
+
+for (const w of WIDTHS) {
+  test(`Acknowledge all reads only what has an answer: the question nobody answered stays, and the card is not Done (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, BELL))
+    const last = cardN(card, 2), head = card.getByTestId('org-thread-state').first()
+    await expect(last).toContainText('No reply yet')
+    await card.getByTestId('org-thread-ack-all').click()
+    await expect(card.locator('[data-needs-him]')).toHaveCount(0)
+    await expect(head).toHaveText('WIP')
+    // The rest is grey, the Request that still waits is white and says so, and its head claims nothing.
+    await expect(cardN(card, 1)).not.toHaveAttribute('data-waits', '')
+    await expect(last).toHaveAttribute('data-waits', '')
+    await expect(last).toContainText('No reply yet')
+    await expect(last.locator('.org-request-state')).toHaveText('')
+    expect(await last.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)')
+    await still(page, card, '12-ack-all-one-unanswered', w)
+    const anew = await openCard(page, w, threadId(w, BELL))
+    await expect(anew.getByTestId('org-thread-state').first()).toHaveText('WIP')
+    await expect(cardN(anew, 2)).toContainText('No reply yet')
+    await still(page, anew, '12-after-reload', w)
   })
 }

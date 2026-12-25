@@ -4,6 +4,7 @@ import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
 import { boxWire, type BoxRef } from '../../../src/core/org/box-ref';
+import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
 import type { WentWords } from '../../../src/core/org/thread-went-words';
@@ -331,9 +332,10 @@ export interface OrgThreadSkip { id: string; code: string }
 export function namingReplies(patch: OrgThreadPatch): OrgThreadPatch {
   const named = (patch.ack_answers ?? []).flatMap((a) => { const r = replyOfBox(a.id); return r ? [r] : []; });
   if (!named.length) return patch;
-  const { ack_answers: all, ack_skip_stale: stale, ...rest } = patch;
-  const marks = all!.filter((a) => !replyOfBox(a.id));
-  return { ...rest, ...(marks.length ? { ack_answers: marks, ...(stale ? { ack_skip_stale: stale } : {}) } : {}), ack_replies: named };
+  const marks = (patch.ack_answers ?? []).filter((a) => !replyOfBox(a.id));
+  const out: OrgThreadPatch = { ...patch, ...ackAnswersPatch(marks), ack_replies: named };
+  if (!marks.length) { delete out.ack_answers; delete out.ack_skip_stale; }
+  return out;
 }
 
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {

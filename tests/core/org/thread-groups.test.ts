@@ -26,7 +26,8 @@ function oldGroupOf(t: OrgThread, listed: boolean): string {
   if (snoozedNow(t, NOW)) return 'waiting'
   if (t.askedIn && !t.askedIn.answered) return 'waiting'
   if (t.state === 'needs') return 'needs'
-  if (t.state === 'answered') return listed ? 'read' : 'over'
+  const asked = t.messages.some((m) => !m.answer)
+  if (t.state === 'answered') return listed ? 'read' : asked ? 'asked' : 'over'
   if (isKnown(t)) return 'known'
   if (t.state === 'pending') return 'waiting'
   return 'working'
@@ -37,6 +38,8 @@ const OLD_TO_NEW: Record<string, readonly ThreadGroup[]> = {
   needs: ['needs'], read: ['read'], known: ['known', 'working', 'waiting'], working: ['working'], waiting: ['waiting'], done: ['done', 'archived'],
   // A result he has read: over for him (the finished group's place while that one is not drawn).
   over: ['known', 'waiting'],
+  // One that holds a question nobody answered stays open (2026-12-25: his Acknowledge of the rest put it in Done).
+  asked: ['working', 'waiting'],
 }
 
 describe('the groups of his Threads', () => {

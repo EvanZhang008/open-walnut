@@ -131,13 +131,13 @@ const WORK: Record<string, WorkingTasks | undefined> = {
   'its node working': new Set([NODE]),
 }
 
-/** A reason only the group read by the thread's status gives (thread-groups.ts statusGroupWhy), never the old list: walked on its own below. */
-const ONLY_BY_STATUS = 'still_owed'
+/** A question of his nobody answered keeps an answered thread in progress, on the old list too: walked by status on its own below. */
+const STILL_OWED = 'still_owed'
 /** Every (group, reason) pair the old list can give. */
 const ALL_PAIRS = [
   ...THREAD_GROUPS.filter((g) => g !== 'waiting' && g !== 'working' && g !== 'read').map((g) => `${g}/`),
   ...Object.keys(WAIT_REASONS).map((w) => `waiting/${w}`),
-  ...Object.keys(WORK_REASONS).filter((w) => w !== ONLY_BY_STATUS).map((w) => `working/${w}`),
+  ...Object.keys(WORK_REASONS).map((w) => `working/${w}`),
   ...Object.keys(READ_REASONS).map((w) => `read/${w}`),
 ].sort()
 
@@ -248,11 +248,11 @@ describe('the reason only a group by status gives', () => {
 
   it('a thread the node calls answered over a question of his with only holding words is WIP, and its request is not Done', () => {
     const owed = threadShapes().filter((x) => !x.listed && x.t.state === 'answered').flatMap(({ t: shape, name }) => Object.entries(VARIANTS).map(([variant, v]) => ({ t: numbered(shape, v), label: `${name}, ${variant}` })))
-      .filter(({ t }) => threadGroupWhy(t, false, NOW, new Set(), NODE).why === ONLY_BY_STATUS)
+      .filter(({ t }) => threadGroupWhy(t, false, NOW, new Set(), NODE).why === STILL_OWED)
     expect(owed.length).toBeGreaterThan(0)
     for (const { t, label } of owed) {
       expect(threadGroupWhy(t, false, NOW, new Set(), NODE).group, label).toBe('working')
-      expect(BY_WORK[ONLY_BY_STATUS]).toBe('shown')
+      expect(BY_WORK[STILL_OWED]).toBe('shown')
       expect(newestStatus(t), label).not.toBe('done')
     }
   })
@@ -276,7 +276,7 @@ describe('the cases the QA walk found, in garden data', () => {
     const waiting = base({ ...acked, ackPlaced: { to: 'waiting', by: 'node', at: ago(9e5), why: 'the joiner comes on Friday' } } as Partial<OrgThread>)
     expect(threadGroupWhy(waiting, false, NOW).group).toBe('waiting')
     expect(newestStatus(one(waiting, [reply('answer', true)]))).toBe('working')
-    const deciding = base(acked)
+    const deciding = base({ ...acked, messages: [{ ...base({}).messages[0]!, answer: { text: 'The gate is oiled.', at: ago(2e6) } }] } as Partial<OrgThread>)
     expect(threadGroupWhy(deciding, false, NOW).group).toBe('known')
     expect(newestStatus(one(deciding, [reply('answer', true)]))).toBe('done')
   })

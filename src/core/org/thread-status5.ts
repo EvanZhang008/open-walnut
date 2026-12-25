@@ -33,6 +33,7 @@ import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
+import { asksAnswer } from './thread-answer-facts.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 
 /** A message's status, most urgent first. */
@@ -112,7 +113,7 @@ export interface Served5 { key?: string; item: StatusItem; boxes?: readonly stri
  * Which messages of request `v` its reply `r` answers (`answers`) and the boxes it is drawn in
  * (`drawnIn`), by index in `ids`. Several messages of his can share the number: a reply stored by place
  * (ThreadReply.placed) answers its message and those before it, and is drawn from the last one with a
- * reply of its own on; any other (a thread stored before) answers and is drawn in all. Pure.
+ * reply of its own on; any other (a thread stored before) answers and is drawn in all. Neither answers what he wrote after it. Pure.
  */
 function placesOf(t: Status5Thread, v: { replies: readonly ThreadReply[] }, ids: readonly string[]): { answers: (r: ThreadReply, i: number) => boolean; drawnIn: (r: ThreadReply) => readonly string[] } {
   const home = new Map<ThreadReply, number>();
@@ -122,8 +123,10 @@ function placesOf(t: Status5Thread, v: { replies: readonly ThreadReply[] }, ids:
   }
   const homes = [...new Set(v.replies.flatMap((r) => home.get(r) ?? []))];
   const placed = (r: ThreadReply) => (r.placed ? home.get(r) : undefined);
+  const askedAt = new Map(t.messages.map((m) => [m.id, m.at]));
   return {
-    answers: (r, i) => i <= (placed(r) ?? ids.length),
+    // Words written before his message never answer it, wherever they are stored.
+    answers: (r, i) => i <= (placed(r) ?? ids.length) && !(r.at < (askedAt.get(ids[i]!) ?? '')),
     drawnIn: (r) => {
       const at = placed(r);
       if (at === undefined) return ids;
@@ -188,6 +191,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
   let standing = false;
   const wayOf = new Map(t.messages.map((m) => [m.id, (m as { delivery?: { state?: string } }).delivery?.state]));
+  // An "ok, thanks" of his asks for nothing, so it waits for nothing.
+  const asks = new Set(withBoxes ? t.messages.filter(asksAnswer).map((m) => m.id) : []);
   const requests = requestsOf(t);
   const isOnItsWay = (id: string) => { const way = wayOf.get(id); return way === 'pending' || way === 'claimed'; };
   const { also, heard } = withBoxes ? coveredIn(t, requests, isOnItsWay) : NOTHING_COVERED;
@@ -202,7 +207,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
     if (withBoxes) boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
-      const owed = v.messageIds.length > 0 && !covered.has(b) && !news.some((r) => way === 'dropped' || answers(r, i));
+      const owed = asks.has(b) && !covered.has(b) && !news.some((r) => way === 'dropped' || answers(r, i));
       out.push({ item: { author: 'him' }, boxes: [b], owed, ...(owed && isOnItsWay(b) ? { onItsWay: true } : {}) });
     });
     for (const r of v.replies) {
@@ -283,7 +288,8 @@ export interface Work5 { working?: WorkingTasks; backing?: string }
 function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus5 {
   if (t.closed) return 'done';
   if (t.askedIn && !t.askedIn.answered) return 'wait';
-  if (resultOver(t)) return 'done';
+  // One question of his with no answer, and it is not over (2026-12-25: he acknowledged all he could read, and the card said Done over a question nobody had answered).
+  if (resultOver(t)) return questionOwed(t) ? 'wip' : 'done';
   const live = atWork(t, working);
   if (t.state !== 'pending') return !live && !!working && workingByTaskOn() && withTasks(t) && !nodeWorks(t, working, backing) && t.state !== 'needs' && t.state !== 'answered' ? 'wait' : 'wip';
   const goesOn = isKnown(t) && (placedSinceAck(t)?.to ?? (t.ackedResult === false ? 'working' : 'waiting')) === 'working';
@@ -292,6 +298,10 @@ function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus
 
 /** The messages a thread's own status is of (statusItemsOf without boxes), kept per thread: the list, its groups and its counts each ask it. No time is in them. */
 const OWN_ITEMS = { of: (t: Status5Thread): readonly StatusItem[] => statusItemsOf(t, { boxes: false }).map((x) => x.item), kept: new WeakMap<object, { switches: string; out: readonly StatusItem[] }>() };
+
+const OWED = { of: (t: Status5Thread): boolean => statusItemsOf(t).some((x) => x.owed), kept: new WeakMap<object, { switches: string; out: boolean }>() };
+/** A question of his on `t` has no answer yet: asked only of a thread that would else be Done, whose word and group it keeps in progress. Pure. */
+export const questionOwed = (t: Status5Thread): boolean => keptReading(t, OWED);
 
 const isPointer = (t: Status5Thread): boolean => !!t.movedTo || !!t.mergedInto || (isPointerThread(t) && !unreadUnrecorded(t, []));
 
@@ -316,10 +326,8 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
   const boxes: Record<string, BoxStatus5> = {};
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
-  // Where a box he waits on stands: with the node, or with whom it handed the thread to. A thread the node
-  // called finished is over only when nothing on it is his to act on: beside an unread reply, what he wrote is the node's work (2026-12-23).
-  const his = !t.closed && items.some(({ m }) => m === 'decide' || m === 'read');
-  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : his ? 'wip' : 'acknowledged';
+  // Where a box he waits on stands: with the node, or with whom it handed the thread to; on a closed thread nothing is waited on.
+  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : 'acknowledged';
   for (const { key, boxes: drawn, owed, onItsWay, m } of items) {
     if (key) messages[key] = m;
     // A message still on its way is work to come, whatever the node said before it.

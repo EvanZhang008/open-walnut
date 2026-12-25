@@ -14,7 +14,7 @@ import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
-import { threadStatus, type Status5Thread } from './thread-status5.js';
+import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
 import type { ThreadEntered } from './thread-entered.js';
 
@@ -129,7 +129,7 @@ export const WORK_REASONS = {
   task_working: 'one of the tasks it is with is working now',
   node_working: 'its node is a task that works itself and is working now, and the thread says working (a lead, Main or a VP, never backs a thread by being in a turn)',
   placed_working: 'the node took it on again after his Acknowledge',
-  still_owed: 'the node said the result is in, and a question of his has only holding words',
+  still_owed: 'the node said the result is in, and a question of his has no answer yet',
   own_word: 'the node says working and has no task to check it against (or no task lookup was given)',
 } as const;
 export type WorkReason = keyof typeof WORK_REASONS;
@@ -216,7 +216,7 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
   if (t.closed) return only(closedAsFinished(t) && doneGroupShown() ? 'finished' : 'done');
   // His result, read: over for him, as its status says (thread-status5.ts), whatever still runs beside it.
   const over = !snoozedNow(t, now) && !(t.askedIn && !t.askedIn.answered) && resultOver(t) && (t.state !== 'answered' || (!listed && !(t.owner && hasUnreadReply(t, {}, now))));
-  if (over) return only(doneGroupShown() ? 'finished' : 'known');
+  if (over) return questionOwed(t as unknown as Status5Thread) ? works('still_owed') : only(doneGroupShown() ? 'finished' : 'known');
   // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,
   // goes by its own state and by whether its task is working.
   const byTask = !!working && workingByTaskOn();
