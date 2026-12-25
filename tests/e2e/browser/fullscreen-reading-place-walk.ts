@@ -10,7 +10,7 @@
  * its distance from the visible top (reading-line.ts: the first line more than half below the visible
  * top, by a hit test at that line, never inside a sticky or fixed box, as useLineAnchor.ts reads it);
  * after the click, once that line (or the distance to the end) stood still with no layer release pass
- * running, planned or owed (fullscreen-reading-place.ts settleOn), it measures the same character again.
+ * running, planned or owed (scroll-settled.ts settleOn), it measures the same character again.
  * Every wait is judged.
  *
  * Why (2026-12-19, both engines): the review column opens with full screen, in the commit that widens
@@ -22,7 +22,8 @@ import { test, expect, type Locator } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { openHeavyHome } from './home-to-org-commit-reads'
-import { IDLE_WAIT_MS, PASS_WAIT_MS, SLACK, expectSettled, gapOf } from './fullscreen-reading-place'
+import { SLACK } from './fullscreen-reading-place'
+import { IDLE_WAIT_MS, PASS_WAIT_MS, expectSettled, gapOf } from './scroll-settled'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219

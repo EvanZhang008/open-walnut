@@ -14,7 +14,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { expectSettled } from './fullscreen-reading-place';
+import { expectSettled } from './scroll-settled';
 
 export const SESSION_ID = 'pw-page-find';
 export const TASK_ID = 'pw-task-page-find';
