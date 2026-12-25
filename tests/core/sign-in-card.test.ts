@@ -267,4 +267,12 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     expect(ended).toMatchObject({ state: 'answered', reply: words.reply, replyAt: next, reply_by: 'agent', closed: { how: 'dropped', by: 'agent' } })
     for (const t of [shown, ended]) for (const k of ['replyWhole', 'replyKey', 'replyEarlier', 'reply_sid', 'reply_host']) expect(t).not.toHaveProperty(k)
   })
+  it('says a long list of sign-ins once: past the length the card shows, the same words are no change', () => {
+    const at = '2026-12-24T03:00:00.000Z'
+    const card = { id: signInCardId('letter-a'), title: 'Sign in', state: 'needs', messages: [], opener: { text: 'Sign in', at, from: 'letter', ref: 'letter-a', by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent' } as unknown as OrgThread
+    const words = { title: 'Sign in on many machines', reply: Array.from({ length: 80 }, (_, i) => `- On machine ${i}, run acmelogin --host machine-${i}.`).join('\n') }
+    const shown = shownCard(card, words, ['letter-a'], at)!
+    expect(shown.replyWhole).toBe(words.reply)
+    expect(shownCard(shown, words, ['letter-a'], at)).toBeNull()
+  })
 })

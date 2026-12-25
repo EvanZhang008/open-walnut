@@ -6108,14 +6108,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   );
   /** Notes after a person's words with no step after them: their own fold, under the
    *  words, with the reasoning of the answer that follows when it gave it to the fold. */
-  const emitCarried = (c: Carried, answerThinking?: string) => {
+  const emitCarried = (c: Carried, answerThinking?: string, answer?: Item) => {
     const key = turnFoldKey(`${c.id}:after`);
+    if (answerThinking) keepsOpened(key, thoughtOf(answer));
     const steps = [...envelopeSteps(c.riders), ...(answerThinking ? [{ kind: 'thought' as const }] : [])];
     pageRows.push(
       <div key={`turn-${c.id}:after`} data-turn-fold-index={c.g} className="session-msg-bare">
         <ProcessFoldRow foldId={`${c.id}:after`} foldKey={key} testId="turn-fold" phrase={foldStepsPhrase(steps)} findMembers={c.id}>
           {carriedRow(c)}
-          {answerThinking && <SessionThinking key={`fold-thinking-${c.id}:after`} text={answerThinking} />}
+          {answerThinking && <SessionThinking key={`fold-thinking-${c.id}:after`} text={answerThinking} disclosureId={disclosureIds.thinkingText(answer && headOf(answer.part).m.msgId)} />}
         </ProcessFoldRow>
       </div>,
     );
@@ -6133,7 +6134,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       <div key={`turn-${id}`} data-turn-fold-index={head.globalIndex} {...threadWrapperProps(head.m.msgId ?? head.m.walnutMessageId, 'session-msg-bare')}>
         <ProcessFoldRow foldId={id} foldKey={turnFoldKey(id)} testId="turn-fold" findMembers={findMembersAttr([head.m])}
           lead={workedForLead(secondsBetween(startAt, head.m.timestamp))} phrase={foldStepsPhrase([{ kind: 'thought' }])}>
-          <SessionThinking key={`fold-thinking-${id}`} text={thinking} />
+          <SessionThinking key={`fold-thinking-${id}`} text={thinking} disclosureId={disclosureIds.thinkingText(head.m.msgId)} />
         </ProcessFoldRow>
       </div>,
     );
@@ -6143,7 +6144,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     quiet = [];
     const carry = takeCarried();
     if (items.length === 0) {
-      if (carry) emitCarried(carry, answerThinking);
+      if (carry) emitCarried(carry, answerThinking, next);
       else if (answerThinking && next) emitThoughtFold(answerThinking, next);
       return;
     }
@@ -6190,7 +6191,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const id = carry ? `${carry.id}:after` : idOf((items.find((x) => !isWordsPart(x.part)) ?? items[0]).part);
     const body = items.map((x) => foldBodyRow(x.part));
     if (carry) body.unshift(carriedRow(carry));
-    if (answerThinking) body.push(<SessionThinking key={`fold-thinking-${id}`} text={answerThinking} />);
+    if (answerThinking) body.push(<SessionThinking key={`fold-thinking-${id}`} text={answerThinking} disclosureId={disclosureIds.thinkingText(next && headOf(next.part).m.msgId)} />);
     if (riders) {
       body.push(
         <div key={`fold-riders-${id}`} className="session-msg session-msg-envelope session-msg-riders" data-testid="session-rider-row">

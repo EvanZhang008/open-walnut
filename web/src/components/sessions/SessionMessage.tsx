@@ -332,7 +332,7 @@ export function SessionThinking({ text, live, disclosureId }: { text: string; li
   if (!inStepList) {
     return (
       <FoldLine label="Thinking" open={open} onToggle={() => setOpen((p) => !p)} testId="thought-fold" live={live}>
-        <InFoldBody.Provider value><InStepList.Provider value><SessionThinking text={text} live={live} /></InStepList.Provider></InFoldBody.Provider>
+        <InFoldBody.Provider value><InStepList.Provider value><SessionThinking text={text} live={live} disclosureId={disclosureId && `${disclosureId}-text`} /></InStepList.Provider></InFoldBody.Provider>
       </FoldLine>
     );
   }

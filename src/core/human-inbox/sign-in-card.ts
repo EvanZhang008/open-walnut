@@ -109,7 +109,8 @@ export function signInCardPlan<L extends Asking>(cards: readonly OrgThread[], le
 /** The card saying `words` now; null: it does already. A closed one opens again, as asked at `at`. Pure. */
 export function shownCard(t: OrgThread, words: CardWords, letters: readonly string[], at: string): OrgThread | null {
   const live = isLive(t);
-  if (live && t.title === words.title && t.reply === words.reply && shows(t).join() === letters.join()) return null;
+  // The whole words: past the store's length `reply` holds them cut (setReply), and each sync would write them again.
+  if (live && t.title === words.title && (t.replyWhole ?? t.reply) === words.reply && shows(t).join() === letters.join()) return null;
   const { closed: _c, snoozed, ackedAt: _a, ackedResult: _r, ackDone: _d, ackPlaced: _p, ...rest } = t;
   // Its one post says what is owed now, never beside what it said before.
   const { replies: _old, ...opener } = t.opener!;

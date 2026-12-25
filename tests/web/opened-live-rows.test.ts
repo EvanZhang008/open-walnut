@@ -45,8 +45,9 @@ describe('a live row he opened, taken into a fold', () => {
     const src = fs.readFileSync('web/src/components/sessions/SessionChatHistory.tsx', 'utf8')
     expect(src.match(/noteLiveRow\(liveRowsNow, /g)).toHaveLength(3)
     expect(src).toMatch(/if \(takesOpenedRow\(rows, committedLiveRows\.current\)\) openTurnFoldAsDrawn\(key\)/)
-    // Each fold that takes them asks: the turn's steps, an answer's reasoning beside them, and that reasoning alone.
-    expect(src.match(/\bkeepsOpened\((?!key: )/g)).toHaveLength(3)
+    // Each fold that takes them asks: the turn's steps, an answer's reasoning beside them, that reasoning alone, and it under his message's notes.
+    expect(src.match(/\bkeepsOpened\((?!key: )/g)).toHaveLength(4)
+    expect(src.match(/<SessionThinking key=\{`fold-thinking-[^\n]*disclosureId=\{disclosureIds\.thinkingText\(/g)).toHaveLength(3)
     expect(src).toMatch(/if \(answerThinking\) keepsOpened\(turnFoldKey\(id\), thoughtOf\(next\)\)/)
   })
 })

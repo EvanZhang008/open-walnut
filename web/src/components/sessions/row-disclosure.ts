@@ -133,6 +133,8 @@ export const disclosureIds = {
   run: (first: { toolUseId?: string; msgId?: string } | undefined): string | undefined =>
     first?.toolUseId ? `run-${first.toolUseId}` : first?.msgId ? `run-${first.msgId}` : undefined,
   thinking: (msgId: string | undefined): string | undefined => (msgId ? `think-${msgId}` : undefined),
+  /** The thought's text inside that line (SessionThinking's step row), and in the turn's fold it goes to. */
+  thinkingText: (msgId: string | undefined): string | undefined => (msgId ? `think-${msgId}-text` : undefined),
   /** A reply: the lines Walnut hid from it (HiddenLinesFold). */
   hidden: (msgId: string | undefined): string | undefined => (msgId ? `hidden-${msgId}` : undefined),
   tool: (toolUseId: string | undefined): string | undefined => (toolUseId ? `tool-${toolUseId}` : undefined),
