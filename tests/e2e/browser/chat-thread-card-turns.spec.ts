@@ -298,13 +298,15 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   // choice out of sight is scrolled to by the click itself (either moved the card before his press, never after it).
   await expect(async () => {
     const y = async () => (await choices.first().boundingBox({ timeout: 2_000 }))!.y
-    const was = await y()
-    if (was < 200 || was > 560) await page.mouse.wheel(0, was - 300)
-    await page.waitForTimeout(700)
-    const now = await y()
-    expect(now).toBeGreaterThanOrEqual(200)
-    expect(now).toBeLessThanOrEqual(560)
-    expect(Math.abs(now - was), 'at rest').toBeLessThanOrEqual(1)
+    const from = await y()
+    if (from < 200 || from > 560) {
+      await page.mouse.wheel(0, from - 300)
+      await expect.poll(y, 'the chat follows his wheel').not.toBe(from)
+    }
+    const at = await y()
+    await holdsStill(page, async () => { expect(Math.abs(await y() - at), 'at rest').toBeLessThanOrEqual(1) }, 700)
+    expect(at).toBeGreaterThanOrEqual(200)
+    expect(at).toBeLessThanOrEqual(560)
   }).toPass({ timeout: 30_000 })
   const place = async () => (await card.boundingBox())!
   const { height: tall, y: top } = await place()

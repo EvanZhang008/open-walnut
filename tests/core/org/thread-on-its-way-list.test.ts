@@ -34,7 +34,7 @@ describe('a card from below whose reply is on its way', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     // The fourth argument: the cards whose words are written now, and the ones he is replying on, stay listed (card-live-thread.ts useLiveIdsKey).
     // The fifth: the ones he replies on in the ones in progress stay drawn there.
-    expect(src).toContain("useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below)")
+    expect(src).toContain("useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below, ")
     // The chips count the cards that still need him (thread-needs-him.ts); with the sweep off, the cards drawn for him.
     expect(src).toContain('useThreadOrigin(foldNode, all, needs ?? forHimIds)')
   })
