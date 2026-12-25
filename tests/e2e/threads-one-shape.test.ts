@@ -70,8 +70,9 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const lost = await call('POST', SHAPE, { dry_run: true, step: 'merged_replies' })
   expect([lost.status, lost.body.steps, lost.body.lost.merges.all, lost.body.back.replies]).toEqual([200, ['merged_replies'], 0, 0])
   expect((await call('POST', SHAPE, { dry_run_at: lost.body.at, step: 'merged_replies' })).body.nodes.written).toBe(0)
-  for (const settle of [undefined, [], [{ thread: 'th-1' }], [{ thread: 'th-1', reply: 'rp-1', word: 'x' }], [{ thread: 'th-1', reply: 'rp-1', unread: 'yes' }], [{ thread: 'th-1', reply: 'rp-1', unread: true, in: 'rp-2' }]]) expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle })).body.error.code).toBe('bad_input')
+  for (const settle of [undefined, [], [{ thread: 'th-1' }], [{ thread: 'th-1', reply: 'rp-1', word: 'x' }], [{ thread: 'th-1', reply: 'rp-1', unread: 'yes' }], [{ thread: 'th-1', reply: 'rp-1', unread: true, in: 'rp-2' }], [{ thread: 'th-1', reply: 'rp-1', closed: 'yes' }], [{ thread: 'th-1', reply: 'rp-1', closed: true, unread: true }], [{ thread: 'th-1', reply: 'opener', unread: true }]]) expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'said_once', settle: [{ thread: 'th-1', reply: 'rp-1' }] })).body.error.code).toBe('bad_input')
+  expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'opener', in: 'rp-2', closed: true }] })).status).toBe(200)
   const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1', unread: true }] })
   expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], unread: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.

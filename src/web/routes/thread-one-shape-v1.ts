@@ -25,6 +25,8 @@
  *                                                with dry_run_at added. `history` as above
  *     { step: "asked_time", dry_run: true }   the questions that wait on him and carry the time of an older one's asking,
  *                                                by id; then with dry_run_at given the time they were put
+ *                                                `reply: "opener"` is the thread's own first post; { ..., closed: true } one on a closed
+ *                                                thread, which stays closed (refused `closed` without it)
  *     { step: "answered_by", dry_run: true, answers?: [{ thread, message, reply }], no_answer?: [{ thread, message }] }
  *                                                his messages that read as answered by nobody and are not, by id: a reply
  *                                                under another request of the thread answers it too, or it asked for
@@ -66,8 +68,12 @@ const named = (v: unknown, must: readonly string[], may: readonly string[] = [])
 /** What a step's dry run is given beside its name: for that dry run alone, and there it must be. */
 function badList(b: Record<string, unknown>): string | null {
   const dryOf = (step: string): boolean => b.step === step && b.dry_run === true && b.restore === undefined
-  // One that is to be unread again names nothing beside the reply.
-  const plain = Array.isArray(b.settle) ? b.settle.map((x: unknown) => { const { unread, ...rest } = (x ?? {}) as Record<string, unknown>; return unread === undefined || (unread === true && !('in' in rest) && !('same' in rest)) ? rest : null }) : b.settle
+  // One that is to be unread again names nothing beside the reply: on a closed thread it would open it.
+  const plain = Array.isArray(b.settle) ? b.settle.map((x: unknown) => {
+    const { unread, closed, ...rest } = (x ?? {}) as Record<string, unknown>
+    if (![unread, closed].every((v) => v === undefined || v === true)) return null
+    return unread === undefined || (closed === undefined && rest.reply !== 'opener' && !('in' in rest) && !('same' in rest)) ? rest : null
+  }) : b.settle
   if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(plain, ['thread', 'reply'], ['in', 'same']))) return 'settle'
   if (b.answers === undefined && b.no_answer === undefined) return dryOf('answered_by') ? 'answers' : null
   if (b.answers !== undefined && !(dryOf('answered_by') && named(b.answers, ['thread', 'message', 'reply']))) return 'answers'

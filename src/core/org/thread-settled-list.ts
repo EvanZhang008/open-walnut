@@ -8,8 +8,12 @@
  * record that says he read these words goes with the act, and no later write makes the act anew.
  * Every word stays. Two of the same words may be made one, by the rule of older threads (thread-one-shape-once.ts). Pure.
  *
+ * An item names a reply by its id, or the thread's own first post (`opener`, or that post's id): its read mark is the one
+ * of its copy among its replies. One on a closed thread is marked only when the item says `closed` (the thread stays
+ * closed, and any newer reply there may be its `in`: nothing on it is before him any more).
+ *
  * Refused, and named with why: one not on the thread, one that is a decision, one he need not read already or has put
- * aside, a closed thread, and an `in` that is not there, not newer or nothing he still has before him (this list's own included);
+ * aside, a closed thread not said to be (an open one said to be closed: `not_closed`), and an `in` that is not there, not newer or nothing he still has before him (this list's own included);
  * for `unread`, one with an act of his own (`his_press`) or a mark the node or the store put there (`other_mark`), one that is unread
  * already, one that would then not read as his to read, one that would make any other message of the thread read otherwise
  * (`also_unread`, each by id: the mark ends his Acknowledge of the whole card), and one that would change what else he is asked;
@@ -18,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import { hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { isOpenerCopy } from './thread-message-fields.js';
 import { undoPress } from './thread-ack-undo.js';
 import { unreadReplyOf } from './thread-answer-facts.js';
 import { exchangesOf } from './thread-view.js';
@@ -26,8 +31,8 @@ import { countThread, isRaw, movedAs, repliesIn, storedReplies, withHeads, type 
 import { saidOnce, type ReadBy } from './thread-one-shape-once.js';
 
 /** `in`: the newer reply that says it again. `same`: a reply of the same words it is made one with, when that is safe. `unread`: his to read again, with neither of them. */
-export interface SettleItem { thread: string; reply: string; in?: string; same?: string; unread?: true; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
-export const REFUSED = ['not_found', 'closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two', 'his_press', 'other_mark', 'unread_already', 'would_not_read', 'also_unread', 'would_change_more'] as const;
+export interface SettleItem { thread: string; reply: string; in?: string; same?: string; unread?: true; /** Its thread is closed. */ closed?: true; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
+export const REFUSED = ['not_found', 'closed', 'not_closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two', 'his_press', 'other_mark', 'unread_already', 'would_not_read', 'also_unread', 'would_change_more'] as const;
 export interface Settled {
   made: Raw; marked: string[]; /** His to read again. */ unread: string[]; joined: readonly Joined[]; twice: number;
   /** `stays_two`: it is handled as the others are, only not made one. */
@@ -36,31 +41,43 @@ export interface Settled {
 
 type Said = Raw & ThreadReply;
 const markOf = (r: Raw): string => createHash('sha256').update(JSON.stringify([r.text ?? null, r.ask ?? null])).digest('hex');
+/** How an item names a reply: by its id, and the first post's own (its copy among its replies has none) as `opener`. */
+const nameOf = (r: Raw): string | undefined => (typeof r.id === 'string' ? r.id : isOpenerCopy(r) ? 'opener' : undefined);
+/** Every reply of `t` by that name. */
+function byName(t: Raw): Map<string, Said> {
+  const out = new Map<string, Said>();
+  withHeads(t, (h) => { for (const r of repliesIn(h)) { const n = nameOf(r); if (n) out.set(n, r as Said); } return h; });
+  return out;
+}
+/** The name an item means: the first post may be named by its own id too. */
+const meant = (t: Raw, reply: string): string => (isRaw(t.opener) && t.opener.id === reply ? 'opener' : reply);
+
 /** `x`, found on `kept`, with a mark of the words it speaks of. */
 export function wordsAt(kept: Raw, x: SettleItem): SettleItem {
   const words: Record<string, string> = {};
-  for (const r of storedReplies(kept)) if (r.id === x.reply || (x.in !== undefined && r.id === x.in)) words[String(r.id)] = markOf(r);
-  return { ...x, words };
+  const all = byName(kept), reply = meant(kept, x.reply);
+  for (const n of [reply, x.in]) { const r = n === undefined ? undefined : all.get(n); if (r) words[n!] = markOf(r); }
+  return { ...x, reply, words };
 }
 const newer = (a: Said, b: Said): boolean => (a.at === b.at ? a.filedAt > b.filedAt : a.at > b.at);
 
 export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy, now: number, named: ReadonlySet<string>): Settled {
   const out: Settled = { made: kept, marked: [], unread: [], joined: [], twice: 0, refused: [] };
-  const byId = new Map<string, Said>(), listed = new Set(items.map((x) => x.reply));
-  withHeads(kept, (h) => { for (const r of repliesIn(h)) if (typeof r.id === 'string') byId.set(r.id, r as Said); return h; });
+  const byId = byName(kept), listed = new Set(items.map((x) => x.reply)), closed = isRaw(kept.closed);
   // What the page says of each is what decides: a mark no reader takes as one to read is none of his.
-  const t = read(kept), is = t && !t.closed ? status5Of(t as unknown as Status5Thread, now).messages : {};
-  const why = ({ reply, in: by, words, unread }: SettleItem): Settled['refused'][number]['why'] | null => {
+  const t = read(kept), says = t ? status5Of(t as unknown as Status5Thread, now).messages : {};
+  const of = (n: string): string | undefined => says[n === 'opener' ? String((kept.opener as Raw | undefined)?.id) : n];
+  const why = ({ reply, in: by, words, unread, closed: said }: SettleItem): Settled['refused'][number]['why'] | null => {
     const r = byId.get(reply);
     if (!r) return 'not_found';
-    if (isRaw(kept.closed)) return 'closed';
+    if (closed !== !!said) return closed ? 'closed' : 'not_closed';
     if (r.kind === 'ask') return 'a_decision';
     if (words && [reply, by].some((id) => id !== undefined && byId.has(id) && words[id] !== markOf(byId.get(id)!))) return 'words_changed';
     if (unread) return !r.acted ? 'unread_already' : r.acted.how === 'reply' || r.acted.how === 'legacy' ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
-    if (is[reply] !== 'read') return is[reply] === 'wait' ? 'put_aside' : 'not_unread';
+    if (of(reply) !== 'read') return of(reply) === 'wait' ? 'put_aside' : 'not_unread';
     if (by === undefined) return null;
     const holds = byId.get(by);
-    return !holds ? 'in_not_found' : !newer(holds, r) ? 'in_not_newer' : !['read', 'decide'].includes(is[by] ?? '') || listed.has(by) ? 'in_not_before_him' : null;
+    return !holds ? 'in_not_found' : !newer(holds, r) ? 'in_not_newer' : !closed && (!['read', 'decide'].includes(of(by) ?? '') || listed.has(by)) ? 'in_not_before_him' : null;
   };
   const go = new Map<string, SettleItem>();
   const again: string[] = [];
@@ -72,8 +89,8 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     out.made = once.made; out.joined = [...out.joined, ...once.joined]; out.twice += once.twice;
   }
   const at = new Date(now).toISOString();
-  out.made = withHeads(out.made, (h) => (repliesIn(h).some((r) => go.has(String(r.id))) ? { ...h, replies: (h.replies as unknown[]).map((r) => {
-    const x = isRaw(r) ? go.get(String(r.id)) : undefined;
+  out.made = withHeads(out.made, (h) => (repliesIn(h).some((r) => go.has(nameOf(r) ?? '')) ? { ...h, replies: (h.replies as unknown[]).map((r) => {
+    const x = isRaw(r) ? go.get(nameOf(r) ?? '') : undefined;
     if (!x) return r;
     out.marked.push(x.reply);
     return { ...(r as Raw), acted: { at, how: 'done', ...(x.in ? { in: byId.get(x.in)!.at } : {}) } };

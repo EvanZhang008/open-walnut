@@ -213,3 +213,44 @@ it('made-up threads: any that an old rule marked read come back unread, and noth
   }
   expect(back, String(back)).toBeGreaterThan(50)
 })
+
+describe('the first post, and a closed thread', () => {
+  const post = id(90), closed = { closed: { how: 'dropped', at: at(50), by: 'task:bed-a' } }
+  /** A thread the node opened: its first post unread, one more reply under it. */
+  const opened = (tid: string, more: Raw = {}): Raw => ({ ...thread(tid, [reply(4, 'The pear is in the ground.')], more), messages: [], opener: { id: post, n: 1, req: 1, round: 'A', from: 'node', by: 'task:bed-a', at: at(1), text: 'The pear goes in on Friday.',
+    replies: [{ name: 'A1', from: 'opener', at: at(1), filedAt: at(1), text: 'The pear goes in on Friday.', kind: 'update' }, reply(4, 'The pear is in the ground.', { name: 'A2' })] } })
+  const all = (t: Raw): Raw[] => t.opener.replies
+  const says = async (tid: string) => status5Of((await readThreads('bed-a')).threads.find((t) => t.id === tid) as never, Date.now())
+
+  it.each([['opener', {}], ['its own id', {}], ['opener', closed], ['its own id', closed]] as const)('%s, %o: marked handled, nothing else touched, and it goes back', async (name, more) => {
+    await put([opened(A, more), thread(B, [reply(5, 'The hedge is cut.')], more)])
+    const was = await text(), said5 = await says(A), isClosed = 'closed' in more, said = isClosed ? { closed: true } : {}
+    expect(said5.messages[post]).toBe('read')
+    const { plan, wrote } = await step([{ thread: A, reply: name === 'opener' ? 'opener' : post, in: id(4), ...said }, { thread: B, reply: id(5), ...said }])
+    expect([plan.settled!.refused, plan.not_adding_up.count, wrote.settled!.marked.length]).toEqual([[], 0, 2])
+    // A closed thread counts for nothing he has to read, before and after.
+    expect(wrote.after.unread).toBe(isClosed ? wrote.before.unread : wrote.before.unread - 2)
+    const [a, b] = await stored(), [a0] = JSON.parse(was).threads as Raw[]
+    expect(all(a!)[0]!.acted).toMatchObject({ how: 'done', in: at(4) })
+    expect([{ ...a, opener: null }, { ...all(a!)[0], acted: null }, all(a!)[1]]).toEqual([{ ...a0, opener: null }, { ...all(a0!)[0], acted: null }, all(a0!)[1]])
+    expect(b!.messages[0].replies[0].acted.how).toBe('done')
+    expect((await says(A)).messages[post]).toBe('acknowledged')
+    const back = await takeOneShapeBack('all', { dryRun: true })
+    await takeOneShapeBack('all', { dryRun: false, dryRunAt: back.at })
+    expect((await stored())).toEqual(JSON.parse(was).threads)
+  })
+
+  it('a closed thread is touched only when the item says it is closed, and an open one never by an item that does', async () => {
+    await put([opened(A, closed), opened(B)])
+    const plan = await dry([{ thread: A, reply: 'opener' }, { thread: B, reply: 'opener', closed: true }, { thread: A, reply: id(4), closed: true }])
+    expect([plan.settled!.marked.map((x) => x.reply), plan.settled!.refused.map((x) => [x.thread, x.why])]).toEqual([[id(4)], [[A, 'closed'], [B, 'not_closed']]])
+  })
+
+  it('on the database too', async () => {
+    await put([opened(A, closed)])
+    _resetThreadsBackendForTesting(true)
+    await readThreads('bed-a')
+    const { wrote } = await step([{ thread: A, reply: 'opener', closed: true }])
+    expect([wrote.settled!.marked.length, wrote.settled!.refused, (await says(A)).messages[post]]).toEqual([1, [], 'acknowledged'])
+  })
+})
