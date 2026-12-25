@@ -357,7 +357,9 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // What it handed the nodes above it to put before the user: its ask may be one (handed-asks.ts).
     const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');
     const handed = handedAskQuestion(await handedAsksOf(taskId));
-    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + owed.block + threads.block;
+    // After a turn its own trigger or clock opened: the wait its lead already knows (org/own-turns.ts).
+    const sameWait = (await import('../org/own-turns.js')).sameWaitQuestion(taskId);
+    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + sameWait + owed.block + threads.block;
     // A native session is asked a side question, which never enters its conversation (askSideQuestion).
     const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
     // The answer read: the first, or the second one kept after an ask he answered elsewhere (below).

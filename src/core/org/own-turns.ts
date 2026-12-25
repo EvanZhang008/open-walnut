@@ -21,8 +21,8 @@ const LATE_SEND_MS = 30_000;
 const CLOCK_SLACK_MS = 5_000;
 
 type Row = Pick<Task, 'id' | 'phase' | 'parent_task_id' | 'phase_changed_at' | 'user_status' | 'status_report'>;
-/** One wait on the lead: each phase_changed_at it had, and what it asks (asksOf) by its report of `reportAt`. `open`: a turn of its own runs, or its report is not in. */
-interface OneWait { times: string[]; asks: string; reportAt?: string; open: boolean; at: number }
+/** One wait on the lead: each phase_changed_at it had, what it asks (asksOf) by its report of `reportAt`, and that report's own words (`on`). `open`: a turn of its own runs, or its report is not in. */
+interface OneWait { times: string[]; asks: string; on?: string; reportAt?: string; open: boolean; at: number }
 const waits = new Map<string, OneWait>();
 /** Waits a turn just ended whose message is not known yet: a turn's start may be read before its send is (phase.ts). */
 const started = new Map<string, OneWait>();
@@ -32,12 +32,15 @@ const onItsLead = (t: Row): boolean => !!t.parent_task_id && t.phase !== 'COMPLE
 /**
  * What its report asks of the lead. A finished task asks for one look, whatever its words: they are
  * written anew each turn. A wait the report itself puts on the lead asks what it says: new words are
- * told, for they may be a new question.
+ * told, for they may be a new question. The session says which it is: the status question shows it the
+ * words its lead was told and asks for the same ones when nothing changed (sameWaitQuestion).
  */
 function asksOf(t: Row): string {
   const r = t.status_report;
-  return [r?.state, r?.waiting_kind, r?.waiting_kind === 'lead' ? r.waiting_on : ''].join('|');
+  return [r?.state, r?.waiting_kind, leadWords(t) ?? ''].join('|');
 }
+const leadWords = (t: Row): string | undefined =>
+  (t.status_report?.waiting_kind === 'lead' && t.status_report.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
 
 /** The wait `task` is in now, joined to the one known before when it is the same. */
 function waitOf(task: Row, nowMs: number): OneWait | undefined {
@@ -45,7 +48,7 @@ function waitOf(task: Row, nowMs: number): OneWait | undefined {
   if (!time || !onItsLead(task)) return undefined;
   const before = known(task.id, nowMs);
   const same = before && (before.open || before.times.includes(time)) ? before : undefined;
-  return { times: [...(same?.times.filter((t) => t !== time) ?? []), time].slice(-MAX_TIMES), asks: same?.asks ?? asksOf(task),
+  return { times: [...(same?.times.filter((t) => t !== time) ?? []), time].slice(-MAX_TIMES), asks: same?.asks ?? asksOf(task), on: same ? same.on : leadWords(task),
     reportAt: same?.open ? same.reportAt : task.status_report?.at, open: true, at: nowMs };
 }
 
@@ -76,6 +79,19 @@ export function noteTurnStart(task: Row, nowMs = Date.now()): void {
   if (started.size > MAX) started.clear();
   if (wait) started.set(task.id, wait);
   else started.delete(task.id);
+}
+
+/**
+ * What the turn-end status question adds after a turn the task's own trigger or clock opened: the words its
+ * lead was told. Status words are written anew each turn, so the same wait read as a new question and woke
+ * the lead again (2026-12-25: one decision, told at 16:40 and, reworded, at 20:41). '' when no such turn is open.
+ */
+export function sameWaitQuestion(taskId: string, nowMs = Date.now()): string {
+  const w = known(taskId, nowMs);
+  if (!w?.open || !w.on) return '';
+  return `\n\nYour own trigger or wait clock opened this turn. Before it you waited on your lead, which was told: "${w.on}"\n`
+    + 'If you still wait on it for that same thing, write FOR_USER_WAITING_ON: lead: followed by exactly those words, even if you would put it better now. '
+    + 'Why: other words are read as a new question, and your lead is woken to read what it already knows. Write other words only when what you need from it changed.';
 }
 
 /** Was the lead told of this very wait, under the time `told`? `now`: the task's phase_changed_at. */

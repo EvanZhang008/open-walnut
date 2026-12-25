@@ -71,6 +71,24 @@ describe('the status question', () => {
     expect(t.phase).toBe('WAITING')
   })
 
+  it('after a turn the task\'s own clock opened, it is shown the words its lead was told', async () => {
+    const { noteTurnInput, _resetOwnTurnsForTesting } = await import('../../../src/core/org/own-turns.js')
+    const at = new Date().toISOString()
+    const onLead = { id: task.id, phase: 'WAITING', parent_task_id: 'lead-1', phase_changed_at: at,
+      user_status: { state: 'waiting', kind: 'lead', waitingOn: 'Roll back or go on?', at },
+      status_report: { state: 'waiting', waiting_kind: 'lead', waiting_on: 'Roll back or go on?', at } } as Parameters<typeof noteTurnInput>[0]
+    const fake = fakeSession(ANSWER)
+    const asked = () => String(fake.askSideQuestion.mock.calls.at(-1)?.[0])
+    try {
+      noteTurnInput(onLead, 'wait-until')
+      await askStatus(task.id, SID, Date.now())
+      expect(asked()).toContain('which was told: "Roll back or go on?"')
+      noteTurnInput(onLead, 'peer')
+      await askStatus(task.id, SID, Date.now())
+      expect(asked()).not.toContain('which was told:')
+    } finally { _resetOwnTurnsForTesting() }
+  })
+
   it('waits for the turn to stay quiet; a new turn cancels it; the report reads pending meanwhile', async () => {
     const fake = fakeSession(ANSWER)
     expect(await armStatusQuestion(task.id, SID)).toBe(true)

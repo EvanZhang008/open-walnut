@@ -20,7 +20,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { _setLeadWaitClocksForTesting, startLeadWaits, stopLeadWaits } from '../../../src/core/org/lead-waits.js'
-import { _resetOwnTurnsForTesting, noteTurnInput, noteTurnStart, toldSameWait } from '../../../src/core/org/own-turns.js'
+import { _resetOwnTurnsForTesting, noteTurnInput, noteTurnStart, sameWaitQuestion, toldSameWait } from '../../../src/core/org/own-turns.js'
 import { _resetTeamNoteClaimsForTesting, _setTeamNoteGapMsForTesting, pendingTeamNote } from '../../../src/core/org/team-note.js'
 import { adoptOnInput } from '../../../src/core/phase.js'
 
@@ -161,6 +161,24 @@ describe('every other way to a wait on the lead is a new one', () => {
     endOnLead({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which host first?' })
     expect(await listed(), 'another one').toBe(true)
   })
+})
+
+// The words of a status are written anew each turn, so the session itself says whether its wait is the one told.
+it('the status question of its own turn shows the words its lead was told, and only then', async () => {
+  const ask = { state: 'waiting', waiting_kind: 'lead', waiting_on: 'Roll back  or go on?' } as const
+  expect(sameWaitQuestion('w-1'), 'no turn yet').toBe('')
+  await turn('wait-until')
+  expect(sameWaitQuestion('w-1'), 'a finished task asks for one look, whatever its words').toBe('')
+  endOnLead(ask)
+  expect(await listed()).toBe(true)
+  await turn('wait-until')
+  move({ phase: 'NEED_ACTION' })
+  expect(sameWaitQuestion('w-1'), 'its turn ended, its report is not in').toContain('"Roll back or go on?"')
+  endOnLead({ ...ask, waiting_on: 'Roll back or go on?' })
+  expect(sameWaitQuestion('w-1'), 'its report is in').toBe('')
+  expect(await listed(), 'the words it was shown').toBe(false)
+  await turn('peer')
+  expect(sameWaitQuestion('w-1'), 'a turn another task opened').toBe('')
 })
 
 it.each([['routine-trigger', false], ['peer', true]] as const)('the turn start is read before its send by %s', async (source, again) => {

@@ -1116,9 +1116,11 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
       // Only config can say which language the tip is in: unlike the diff
       // captions, this runs with no browser locale to fall back on.
       uiLanguage = await configuredUiLanguage();
-      // With the status lines, the asks its tree already holds (same-ask.ts), as the status question carries.
+      // With the status lines, the asks its tree already holds (same-ask.ts) and the wait its lead was told
+      // (org/own-turns.ts), as the status question carries.
       const sameAsk = !statusOwned && taskPhase !== 'COMPLETE' && p.taskId
-        ? await import('../same-ask-tree.js').then((m) => m.sameAskQuestionFor(p.taskId!)).catch(() => '') : '';
+        ? await import('../same-ask-tree.js').then((m) => m.sameAskQuestionFor(p.taskId!)).catch(() => '')
+          + (await import('../org/own-turns.js')).sameWaitQuestion(p.taskId) : '';
       selfReport = (await sessionRunner.requestTurnCompleteSelfReport(
         p.sessionId,
         buildSelfReportPrompt(existingNote, promptedTitle, { uiLanguage, mainAgent, localNote, complete: taskPhase === 'COMPLETE', status: !statusOwned, ...(memory ? { memory } : {}), ...(links.length ? { links } : {}) }) + sameAsk, SELF_REPORT_TIMEOUT_MS,
