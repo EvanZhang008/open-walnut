@@ -5,11 +5,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import { same, takenBack } from '../../../src/core/org/thread-one-shape.js'
-import { inShape, namedOn, SHAPE_STEPS } from '../../../src/core/org/thread-one-shape-steps.js'
+import { inShape, namedOn } from '../../../src/core/org/thread-one-shape-steps.js'
 import { normalizeThreads, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
+const STEPS = ['told', 'words_and_decision'] as const
 const T0 = Date.parse('2026-11-10T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const WORDS = 'The pear trees are pruned and tied.', WAYS = 'Two ways to feed them are open now.', BOTH = `${WORDS}\n\n${WAYS}`
@@ -22,7 +23,7 @@ const thread = (replies: Raw[], over: Raw = {}, more: Raw[] = []): Raw => ({
   messages: [{ id: 'tm-0000000000a0', at: at(1), text: 'How are the pears?', via: 'chat', n: 1, req: 1, round: 'A', replies }, ...more], ...over,
 })
 const make = (raw: Raw, named = namedOn([raw])) => {
-  const x = inShape(raw, read, T0 + 60 * 60_000, SHAPE_STEPS, named)
+  const x = inShape(raw, read, T0 + 60 * 60_000, STEPS, named)
   expect(x.faults).toEqual([])
   expect(takenBack(x.made, raw, x.made, x.joined).thread).toEqual(raw)
   const replies = [(x.made as Raw).opener, ...(x.made as Raw).messages].flatMap((h: Raw | undefined) => h?.replies ?? [])
@@ -71,6 +72,11 @@ describe('words and the decision of one write', () => {
     expect([x.joined.map((j) => j.gone), x.why, x.before.unread - x.after.unread]).toEqual([[words().id, more.id], [], 2])
     expect(make(x.made).changes).toBe(false)
   })
+  it('a write that asked twice: the newest asking has the words, the older one stays as it is', () => {
+    const again = ask({ name: 'A3', id: 'rp-0000000000a5', text: 'Bark or straw, then? Both are here.' }), { replies, joined } = make(thread([words(), ask(), again]))
+    expect(replies.map((r) => [r.id, r.kind, r.text])).toEqual([[ask().id, 'ask', WAYS], [again.id, 'ask', `${WORDS}\n\n${again.text}`]])
+    expect(joined.map((j) => j.into)).toEqual([again.id])
+  })
   it('two that one merge brought here are one message as anywhere', () => {
     const by = { mergedFrom: 'th-0000000000b0', mergedAt: at(8) }, raw = thread([words()], {}, [{ id: 'tm-0000000000a9', at: at(2), text: 'And the plums?', via: 'chat', n: 4, req: 1, round: 'A', ...by, replies: [ask()] }])
     Object.assign(raw.messages[0], by)
@@ -118,11 +124,13 @@ it('made-up threads of every shape add up, come back to the letter, and a second
     for (const h of heads) for (const a of h.replies as Raw[]) {
       const w = a.kind === 'ask' ? heads.filter((x) => x.req === h.req).flatMap((x) => x.replies as Raw[]).find((r) => r.kind !== 'ask' && r.from !== 'opener') : undefined
       if (w) { if (random() < 0.5) w.write = a.write = `w-${i}`; else w.at = a.at }
+      // And some of those turns asked twice.
+      if (w && random() < 0.4) { h.replies.splice(random() < 0.5 ? 0 : h.replies.length, 0, { ...a, name: `Y${i}`, id: `rp-${String(i).padStart(12, '7')}`, ...(random() < 0.5 ? { text: `${a.text} Which one?` } : {}) }); break }
     }
-    const x = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS, namedOn([raw]))
+    const x = inShape(raw, read, MADE_UP_NOW, STEPS, namedOn([raw]))
     expect(x.faults, `thread ${i}`).toEqual([])
     expect(same(takenBack(x.made, raw, x.made, x.joined).thread, raw), `thread ${i} comes back`).toBe(true)
-    expect(inShape(x.made, read, MADE_UP_NOW, SHAPE_STEPS, namedOn([x.made])).changes, `thread ${i} a second time`).toBe(false)
+    expect(inShape(x.made, read, MADE_UP_NOW, STEPS, namedOn([x.made])).changes, `thread ${i} a second time`).toBe(false)
     joined += x.joined.length
   }
   expect(joined).toBeGreaterThan(5)
