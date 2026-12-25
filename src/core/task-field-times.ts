@@ -61,8 +61,9 @@ export function sameTaskFieldValue(f: string, a: unknown, b: unknown): boolean {
  * The field_at `after` should store: `before`'s times, with every timed field that
  * differs stamped now (or at `stamp`, a replay's time). Returns null when nothing changed.
  * `project` and `group_id` are one compound field (section 7): both move together.
+ * `unasked`: nobody asked for a phase it moves (phaseAskedAt).
  */
-export function stampedFieldTimes(before: Partial<Task> | undefined, after: Partial<Task>, stamp?: FieldStamp): Record<string, string> | null {
+export function stampedFieldTimes(before: Partial<Task> | undefined, after: Partial<Task>, stamp?: FieldStamp, unasked = false): Record<string, string> | null {
   if (!before) return null;
   const o = stamp;
   const at = o?.at ?? new Date().toISOString();
@@ -75,6 +76,12 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
     if (sameTaskFieldValue(f, b[f], a[f])) continue;
     next ??= { ...prev };
     next[f] = timeOf(f);
+    if (f === 'phase') {
+      delete next.phase_asked;
+      delete next.phase_unasked;
+      const asked = unasked ? phaseAskedAt(before as TimedRow) : 0;
+      if (asked) { next.phase_asked = new Date(asked).toISOString(); next.phase_unasked = next.phase; }
+    }
     if (f === 'project' || f === 'group_id') { next.project = timeOf('project'); next.group_id = timeOf('group_id'); }
   }
   return next;
@@ -115,6 +122,19 @@ function phaseFallback(task: TimedRow): string | undefined {
 /** When the task took its phase (ms); 0 when it never moved, or no field says. */
 export function phaseTimeOf(task: TimedRow): number {
   return Date.parse(task.field_at?.phase ?? phaseMovedAt(task) ?? '') || 0;
+}
+
+/**
+ * When somebody last ASKED for the phase the task is in (ms): when it took it, less every move since
+ * that nobody asked for. Such a move (a session's turn that starts, ends or fails, its report, a wait's
+ * clock, a tracker's pull) never takes a task out of COMPLETE online, so one stamped later than a close
+ * that drains after it does not beat that close (offline-merge/apply-fields.ts). `field_at` keeps both:
+ * `phase_asked`, and `phase_unasked`, the phase time it was kept beside. A phase time that is not that
+ * one was written by something that knows no such mark, and counts as asked for.
+ */
+export function phaseAskedAt(task: TimedRow): number {
+  const t = task.field_at;
+  return (t?.phase_unasked && t.phase_unasked === t.phase && Date.parse(t.phase_asked ?? '')) || fieldTimeOf(task, 'phase');
 }
 
 /** When the Mac last changed field `f` of `task` (ms), falling back to phaseFallback (the phase), updated_at, then created_at. */

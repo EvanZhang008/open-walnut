@@ -103,10 +103,11 @@ describe('the writer of a write', () => {
 describe('a close he makes on the companion is his on the Mac', () => {
   /** The close routes of the console and the phone, over HTTP: the event each emits, the op the companion builds from it, and the Mac's row. */
   it('from every close route, and only his: a session\'s close is not', async () => {
-    const [{ default: express }, { tasksRouter }, { taskV1Router }] = await Promise.all([import('express'), import('../../src/web/routes/tasks.js'), import('../../src/web/routes/task-v1.js')])
+    const [{ default: express }, { tasksRouter }, { taskV1Router }, { apiV1Router }] = await Promise.all([import('express'), import('../../src/web/routes/tasks.js'), import('../../src/web/routes/task-v1.js'), import('../../src/web/routes/api-v1.js')])
     const app = express()
     app.use(express.json())
     app.use('/api/tasks', tasksRouter)
+    app.use('/api/v1', apiV1Router)
     app.use('/api/v1', taskV1Router)
     const server = await new Promise<import('node:http').Server>((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)) })
     const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -114,7 +115,10 @@ describe('a close he makes on the companion is his on the Mac', () => {
     bus.subscribe('test-close-writer', (e) => { const d = e.data as { task?: Task; fields?: string[]; by?: TaskWriter }; if (d.task?.phase === 'COMPLETE' && d.fields?.includes('phase')) seen.set(d.task.id, d as never) }, { global: true, interest: ['task:updated', 'task:completed'] })
     try {
       const routes: Array<[string, (id: string) => [string, string, unknown?]]> = [
-        ['the phone\'s complete', (id) => ['POST', `/api/v1/tasks/${id}/complete`, {}]],
+        // What the phone's app calls (ios-native TasksStore.toggleDone and its phase menu).
+        ['the phone\'s swipe to done', (id) => ['PATCH', `/api/v1/tasks/${id}`, { status: 'done' }]],
+        ['the phone\'s phase pick', (id) => ['PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE' }]],
+        ['the v1 complete', (id) => ['POST', `/api/v1/tasks/${id}/complete`, {}]],
         ['the console\'s complete', (id) => ['POST', `/api/tasks/${id}/complete`]],
         ['the console\'s toggle', (id) => ['POST', `/api/tasks/${id}/toggle-complete`]],
         ['a phase edit', (id) => ['PATCH', `/api/tasks/${id}`, { phase: 'COMPLETE' }]],
@@ -134,6 +138,8 @@ describe('a close he makes on the companion is his on the Mac', () => {
         await updateTaskRaw(id, { field_at: { ...(before.field_at ?? {}), phase: before.created_at } } as never)
         noteKnownTaskRows([before])
         const fields = companionFieldWrites({ ...closedThere, field_at: { ...(closedThere.field_at ?? {}), phase: new Date(Date.now() + 1000).toISOString() } } as Task, ev.fields)
+        // Always by field: the Mac's old whole-row write (task-outbox.ts) knows nothing of a message he sent since.
+        expect(fields?.phase, `${name}: the phase by field`).toBeTruthy()
         await applyTaskOp(buildTaskOp({ type: 'update', task: closedThere, touched: ev.fields, ...(fields ? { fields } : {}), by: ev.by ?? { kind: 'walnut' } } as never))
         const mac = await getTask(id)
         expect(mac.phase, name).toBe('COMPLETE')

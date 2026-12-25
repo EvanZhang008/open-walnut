@@ -7051,13 +7051,16 @@ export async function updateTask(
   // `fields` (additive) names the UpdateTaskInput keys this call actually set —
   // on a REPLICA the outbox subscriber uses it to scope the op it sends to the
   // primary (an untouched description/note in the replica row is projection
-  // blindness, not an edit). Input aliases map to their Task field.
+  // blindness, not an edit). Input aliases map to their Task field. A status sets the phase, which
+  // has a time of its own there: named by its status alone, a phone's swipe to done was judged by the
+  // primary row's last change of anything, and lost to it (2026-12-25).
   const touchedFields = Object.keys(updates)
     .filter((k) => (updates as Record<string, unknown>)[k] !== undefined)
     .map((k) => (k === 'set_tags' || k === 'add_tags' || k === 'remove_tags' || k === 'add_link_tags' || k === 'remove_link_tags') ? 'tags'
       : k === 'add_link_names' ? 'link_names'
       : (k === 'set_depends_on' || k === 'add_depends_on' || k === 'remove_depends_on') ? 'depends_on'
-      : k);
+      : k)
+    .flatMap((k) => (k === 'status' ? ['status', 'phase'] : [k]));
   const targets = ['web-ui', ...(eventOptions?.extraTargets ?? [])];
   // by: who wrote it, forwarded with the write by a companion (user-ask-park.ts TaskWriter).
   bus.emit(EventNames.TASK_UPDATED, { task, fields: [...new Set(touchedFields)], by: writerOf(eventOptions) }, targets, { source: eventOptions?.source ?? 'internal' });
@@ -11184,7 +11187,8 @@ function judgeRawRow(
   const prepared = prepareRawUpdate(task, patch, rawPrepareOptions(opts));
   if (!prepared) return null;
   // Per-field change times (task-field-times.ts), from the row as stored.
-  const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes);
+  // Only a write that may reopen a complete task, or a person's, is somebody asking for its phase (phaseAskedAt).
+  const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes, !opts?.reopenTerminal && !opts?.byPerson);
   if (stamped) prepared.field_at = stamped;
   // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
   const written = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);

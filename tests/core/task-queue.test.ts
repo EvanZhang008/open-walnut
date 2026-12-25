@@ -1272,7 +1272,7 @@ describe('a live op on its way holds its task\'s base against a copy round (WP13
 
       // The next write here goes with this box's own last write as its base.
       const next = queue.companionFieldWrites({ ...written, title: 'Again', updated_at: iso(3_000), field_at: { title: iso(3_000) } } as never, ['title']);
-      expect(next?.title).toEqual({ base: 'Phone title', value: 'Again', at: 3_000 });
+      expect(next?.title).toMatchObject({ base: 'Phone title', value: 'Again' });
     } finally {
       bases._closeCompanionBasesForTesting();
     }

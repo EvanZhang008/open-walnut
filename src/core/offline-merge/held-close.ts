@@ -35,7 +35,7 @@ import type { executeOp as ExecuteOp } from '../../ops/index.js';
 import { CLOSE_OPS, closesOfCall } from '../../ops/close-call.js';
 import { RefusedWrite } from './patch-check.js';
 import { catchUpShips } from './held-close-ships.js';
-import { closeStands } from '../sessions/person-delivery.js';
+import { closeStands, saidToLeader } from '../sessions/person-delivery.js';
 
 /** The drains kind. */
 export const HELD_CLOSE_KIND = 'held-close';
@@ -121,7 +121,7 @@ export async function replayHeldClose(record: OpRecord, c: HeldCloseCtx): Promis
     return;
   }
   // He wrote to the task after it (or before it, into a program's run that is his since): his message drained first.
-  if (!closeStands(task, record.at + c.offset, false)) {
+  if (!closeStands(task, record.at + c.offset, false, await saidToLeader(task))) {
     c.result.skipped++;
     log.session.info('offline handover: a held close skipped, the person wrote to the task', { host: c.host, op: record.op, taskId: task.id, callerSid: record.callerSid, seq: record.seq });
     c.unapplied.push({ callerSid: record.callerSid, op: record.op, taskId: task.id, reason: 'the user wrote to this task while the Walnut server was away, so it stays open for them; close it again once their message is answered' });

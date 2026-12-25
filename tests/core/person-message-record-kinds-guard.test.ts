@@ -62,12 +62,34 @@ function kindsOf(type: string): string[] {
   return [...body.matchAll(/^\s*\|\s*\{[^\n]*?\bkind: '([a-z-]+)'/gm)].map((m) => m[1])
 }
 
+/** Each host kind's own fields, read from its declaration (one line a kind). */
+function fieldsOfKinds(): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const [, body, kind] of code('src/providers/offline-host-core.ts').matchAll(/^\s*\|\s*\{((?:[^\n]*?)\bkind: '([a-z-]+)'[^\n]*)\}\s*$/gm)) {
+    let flat = body
+    for (let prev = ''; prev !== flat;) { prev = flat; flat = flat.replace(/\{[^{}]*\}|<[^<>]*>/g, '') }
+    out.set(kind, [...flat.matchAll(/(?:^|;)\s*([A-Za-z]+)\??:/g)].map((m) => m[1]))
+  }
+  return out
+}
+
 describe('every drained record kind says whether it carries a person\'s message', () => {
   it('each kind of a host\'s and of the companion\'s journal is classified, once', () => {
     const host = [...kindsOf('OfflineRecord'), ...kindsOf('OfflineRecordV2')]
     expect(host).toEqual(expect.arrayContaining(['delivery', 'resume', 'op', 'task-fields']))
     const drained = [...new Set([...host, ...APPLIED_V2_KINDS])].sort()
     expect(drained, 'a new kind: does it record a person\'s message a session already has?').toEqual([...Object.keys(CARRIES), ...Object.keys(CARRIES_NONE)].sort())
+  })
+
+  // A delivery of a new path could be recorded under a kind that is here already. The leader then needs
+  // from the record who sent it, or which message went to which session: no kind above that carries
+  // none has a field for it, and the two that wrap any call or write are pinned field by field.
+  it('a kind that carries none has no field a delivered message would need', () => {
+    const fields = fieldsOfKinds()
+    for (const kind of Object.keys(CARRIES_NONE)) for (const f of ['person', 'words', 'messageId', 'toSessionId']) expect(fields.get(kind) ?? [], `${kind}.${f}`).not.toContain(f)
+    for (const kind of ['delivery', 'resume']) expect(fields.get(kind), kind).toEqual(expect.arrayContaining(['person', 'messageId']))
+    expect(fields.get('op'), 'a new field of a session\'s call').toEqual(['seq', 'at', 'online', 'kind', 'op', 'args', 'callerSid', 'base', 'trigger', 'callId', 'armed', 'held', 'closes', 'since'])
+    expect(fields.get('task-fields'), 'a new field of a task write').toEqual(['kind', 'op', 'taskId', 'fields'])
   })
 
   it('each carrier makes the message its task\'s input', () => {

@@ -17,8 +17,8 @@
  *   - the companion's `inbox-reply-direct` (a letter)  offline-merge/apply-inbox-reply.ts
  * A new carrier fails tests/core/org/thread-follow-up-paths-guard.test.ts until it names its own.
  */
-import { log } from '../../logging/index.js'
 import { phaseTimeOf } from '../task-field-times.js'
+import { personInputAtOf } from '../same-ask-tree.js'
 import { isProgramRunTask, type Task } from '../types.js'
 
 /** The source such a delivery is the task's input with: the one the leader's route gives a person (routeIsPerson). */
@@ -41,12 +41,20 @@ export function personRecord(r: { person?: unknown; words?: unknown }): boolean 
  *   - one he made after it does;
  *   - another writer's after it does too, except of a program's run his message took over: whatever
  *     closed it before the leader heard of that message (`took`) did not know he had written.
+ * `said`: when he last wrote to it with the leader there (saidToLeader), which undoes an earlier close
+ * the same way. A message into a task at work moves no phase, so only this says he wrote.
  */
-export function closeStands(task: Pick<Task, 'person_wrote'>, closeAt: number, byPerson: boolean): boolean {
+export function closeStands(task: Pick<Task, 'person_wrote'>, closeAt: number, byPerson: boolean, said: number): boolean {
+  if (closeAt <= said) return false
   const wrote = task.person_wrote
   if (!wrote) return true
   if (closeAt <= (Date.parse(wrote.at) || 0)) return false
   return byPerson || !(closeAt < (Date.parse(wrote.took ?? '') || 0))
+}
+
+/** When the person last wrote to a session of the task through the leader (ms), 0 when never: for closeStands. */
+export async function saidToLeader(task: Task): Promise<number> {
+  return Date.parse(await personInputAtOf(task) ?? '') || 0
 }
 
 /**
@@ -58,51 +66,59 @@ export function closeStands(task: Pick<Task, 'person_wrote'>, closeAt: number, b
  * turn. Its task is handed back unread at once, never left at work for a look at the session that may
  * not come (one stopped for over a day is looked at by nothing); a turn still running there moves it
  * to work again when the session is attached. A live session's own turn moves its task.
- * Safe to run twice. Never throws.
+ * Safe to run twice. Throws when a store error kept any of it from the task: the record then waits for
+ * its retry like every record the leader could not apply (offline-handover.ts), never acked without it.
  */
 export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string }): Promise<void> {
   const { sessionId, at, via, source = PERSON_DELIVERY_SOURCE } = input
-  try {
-    const { getSessionByClaudeId } = await import('../session-tracker.js')
-    const record = await getSessionByClaudeId(sessionId)
-    const taskId = input.taskId ?? record?.taskId
-    if (!taskId) return
-    const { getTask, updateTaskRaw } = await import('../task-manager.js')
-    const task = await getTask(taskId).catch(() => null)
-    if (!task) return
-    // A lead that handed its project over is not reopened by a late message (org/retired-lead.ts).
-    if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
-    const { adoptOnInput, applySessionPhase } = await import('../phase.js')
-    const { latestEnd } = await import('./turn-ends.js')
-    const programs = isProgramRunTask(task)
-    // First: a close that drains from here on is judged against it, whatever stops this one half way.
-    const took = programs ? new Date().toISOString() : task.person_wrote?.took
-    const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
-    if (newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
-      await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) } }, { source: via })
-    }
-    const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
-    const phaseAt = phaseTimeOf(task)
-    const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
-    // At `at` itself: this message already moved it (its other record, or a drain run again).
-    const movedSince = heardEnd || phaseAt >= at
-    const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
-    const complete = task.phase === 'COMPLETE'
-    const hisClose = task.completed_by_person ? Date.parse(task.person_closed_at ?? '') || phaseAt : 0
-    const reopens = complete && !closeStands(wrote, phaseAt, false) && !(hisClose && closeStands(wrote, hisClose, true))
-    if (reopens || (!complete && ended && !movedSince)) {
-      await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at })
-      // No session is named: a retry of another turn of it holds nothing back here.
-      if (ended || heardEnd) await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at })
-      return
-    }
-    await adoptOnInput(taskId, source, via, task)
-    // Answered before this record drained: a program's run was handed back read (phase.ts
-    // readMarkerForPhase), and what it told him is his to read.
-    if (!programs || !movedSince) return
-    const now = await getTask(taskId).catch(() => null)
-    if (now?.phase === 'NEED_ACTION' && !isProgramRunTask(now) && !now.unread) await updateTaskRaw(taskId, { unread: true }, { source: via })
-  } catch (err) {
-    log.session.warn('a person\'s message delivered without the leader did not reach its task', { sessionId, via, error: err instanceof Error ? err.message : String(err) })
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const record = await getSessionByClaudeId(sessionId)
+  const taskId = input.taskId ?? record?.taskId
+  if (!taskId) return
+  const { getTask, updateTaskRaw } = await import('../task-manager.js')
+  // A task that is gone has nothing to tell; a store that cannot be read is an error.
+  const read = (): Promise<Task | null> => getTask(taskId).catch((err: unknown) => {
+    if (err instanceof Error && err.message.includes('No task found')) return null
+    throw err
+  })
+  const task = await read()
+  if (!task) return
+  // A lead that handed its project over is not reopened by a late message (org/retired-lead.ts).
+  if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
+  const { adoptOnInput, applySessionPhase } = await import('../phase.js')
+  const { latestEnd } = await import('./turn-ends.js')
+  const programs = isProgramRunTask(task)
+  // First: a close that drains from here on is judged against it, whatever stops this one half way.
+  const took = programs ? new Date().toISOString() : task.person_wrote?.took
+  const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
+  if (newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
+    await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) } }, { source: via })
   }
+  const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
+  const phaseAt = phaseTimeOf(task)
+  const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
+  // At `at` itself: this message already moved it (its other record, or a drain run again).
+  const movedSince = heardEnd || phaseAt >= at
+  const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
+  const complete = task.phase === 'COMPLETE'
+  const hisClose = task.completed_by_person ? Date.parse(task.person_closed_at ?? '') || phaseAt : 0
+  const reopens = complete && !closeStands(wrote, phaseAt, false, 0) && !(hisClose && closeStands(wrote, hisClose, true, 0))
+  // A try before this one that stopped between the two phase writes left it at work at `at`.
+  const halfDone = ended && task.phase === 'IN_PROGRESS' && phaseAt === at
+  if (reopens || halfDone || (!complete && ended && !movedSince)) {
+    await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at })
+    // No session is named: a retry of another turn of it holds nothing back here.
+    if (ended || heardEnd) await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at })
+  } else {
+    await adoptOnInput(taskId, source, via, task)
+  }
+  // The phase writes and the adoption log a store error and go on, so the row says what landed.
+  const now = await read()
+  if (!now) return
+  if (isProgramRunTask(now) || (reopens && now.phase === 'COMPLETE') || (ended && now.phase === 'IN_PROGRESS' && phaseTimeOf(now) === at)) {
+    throw new Error('the message the person sent while no leader answered could not be made its task\'s input')
+  }
+  // Answered before this record drained: a program's run was handed back read (phase.ts
+  // readMarkerForPhase), and what it told him is his to read.
+  if (programs && movedSince && now.phase === 'NEED_ACTION' && !now.unread) await updateTaskRaw(taskId, { unread: true }, { source: via })
 }

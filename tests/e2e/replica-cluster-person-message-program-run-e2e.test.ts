@@ -6,6 +6,7 @@
  *   live      its session is running on the host       (a `delivery` record)
  *   stopped   its session was stopped by the reaper    (a `resume` record)
  *   done      its task was complete, its CLI gone      (a `resume` record): reopened too
+ *   closed    he wrote to it too, then closed it from the phone (its app's own call): it stays closed
  *   script    an automation wrote with the phone's token, no person: it stays the program's
  *
  * Before (2026-12-24): all four stayed the program's, and `done` stayed complete, so what the run
@@ -25,7 +26,7 @@ const PROGRAM = { 'x-walnut-caller-sid': 'external' }
 describe('a person\'s message into a program run while the Mac is away', () => {
   let c: ReplicaCluster
   let token = ''
-  const runs = { live: { task: '', sid: '' }, stopped: { task: '', sid: '' }, done: { task: '', sid: '' }, script: { task: '', sid: '' } }
+  const runs = { live: { task: '', sid: '' }, stopped: { task: '', sid: '' }, done: { task: '', sid: '' }, closed: { task: '', sid: '' }, script: { task: '', sid: '' } }
   type Name = keyof typeof runs
   const names = Object.keys(runs) as Name[]
   const words = (n: Name) => `also check the ${n} gate`
@@ -34,7 +35,7 @@ describe('a person\'s message into a program run while the Mac is away', () => {
     const ws = await connectWs(Number(fs.readFileSync(path.join(c.base, 'hd', 'daemon.port'), 'utf8').trim()))
     try { return await cmd(ws, body) } finally { ws.close() }
   }
-  const taskOf = async (n: Name) => (await c.mac('GET', `/api/tasks/${runs[n].task}`)).json.task as { phase: string; tags?: string[]; unread?: boolean }
+  const taskOf = async (n: Name) => (await c.mac('GET', `/api/tasks/${runs[n].task}`)).json.task as { phase: string; tags?: string[]; unread?: boolean; completed_by_person?: boolean }
   const say = async (n: Name, headers: Record<string, string> = {}) => {
     const r = await c.replica('POST', `/api/v1/sessions/${runs[n].sid}/messages`, { token, body: { text: words(n) }, headers })
     expect(r.status, `${n}: ${r.text}`).toBe(202)
@@ -76,15 +77,19 @@ describe('a person\'s message into a program run while the Mac is away', () => {
     await say('live')
     await say('stopped')
     await say('done')
+    await say('closed')
     await say('script', { 'x-walnut-caller-kind': 'automation' })
     for (const n of names) await waitFor(() => turnsWith(c, runs[n].sid, words(n)) > 0, 60_000, `${n} to answer him`)
     const kinds = hostJournal(c).filter((r) => r.kind === 'delivery' || r.kind === 'resume').map((r) => [names.find((n) => runs[n].sid === (r.toSessionId ?? r.sid)), r.kind, r.person === true])
-    expect(kinds).toEqual([['live', 'delivery', true], ['stopped', 'resume', true], ['done', 'resume', true], ['script', 'delivery', false]])
+    expect(kinds).toEqual([['live', 'delivery', true], ['stopped', 'resume', true], ['done', 'resume', true], ['closed', 'delivery', true], ['script', 'delivery', false]])
+
+    const closed = await c.replica('PATCH', `/api/v1/tasks/${runs.closed.task}`, { token, body: { status: 'done' } })
+    expect(closed.status, closed.text).toBe(200)
 
     c.wakeMac()
     await c.waitBack(token)
     await waitFor(async () => ((await daemon({ cmd: 'offline.drain', home: c.macData })).records as unknown[]).length === 0 || null, 120_000, 'the host\'s journal taken by the Mac')
-    for (const n of ['live', 'stopped', 'done'] as const) expect((await taskOf(n)).tags ?? [], n).toEqual([])
+    for (const n of ['live', 'stopped', 'done', 'closed'] as const) expect((await taskOf(n)).tags ?? [], n).toEqual([])
     expect((await taskOf('script')).tags).toEqual([MARK])
     // Their turns ended while the Mac was away: each answer is his to read, never left complete or at work.
     for (const n of ['live', 'stopped', 'done'] as const) {
@@ -92,6 +97,8 @@ describe('a person\'s message into a program run while the Mac is away', () => {
         .catch(async (err: Error) => { throw new Error(`${err.message}; ${JSON.stringify({ phase: (await taskOf(n)).phase, unread: (await taskOf(n)).unread })}`) })
     }
     expect((await taskOf('script')).unread ?? false).toBe(false)
+    // The Mac heard its answer's end as the others', and the close is still his.
+    expect(await taskOf('closed')).toMatchObject({ phase: 'COMPLETE', completed_by_person: true })
     // Delivered once each: the Mac sent nothing again.
     for (const n of names) expect(turnsWith(c, runs[n].sid, words(n)), n).toBe(1)
   }, 600_000)

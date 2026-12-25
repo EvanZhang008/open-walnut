@@ -54,6 +54,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CLOUD_MODE, TASK_QUEUE_DIR } from '../constants.js';
+import { isFollower } from './server-role.js';
 import { noteDiskWrite } from './observability/disk-writes.js';
 import { jsonFileText, writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
@@ -228,6 +229,9 @@ export function forgetKnownTaskRows(ids: readonly string[]): void {
  * this box made while the Mac was away (its drained create moves `updated_at` to the
  * drain's clock), so a close with a report was lost and the start kept for the Mac
  * ran on a task its asker had closed (2026-12-16).
+ * Each is timed now, as it is made: a replica stamps no field times (task-manager.ts stampedFieldTimes), so
+ * the ones on its row are the Mac's own, from before the write. 2026-12-25: a phone's close went with the
+ * Mac's last phase time, read there as made before the message he had just sent, and the task reopened.
  * Remembers the row as written: the base of the next write.
  */
 export function companionFieldWrites(task: Task, touched: readonly string[] | undefined): TaskFieldWrites | undefined {
@@ -243,8 +247,9 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
     const row = task as unknown as Record<string, unknown>;
     const fallback = Date.parse(task.updated_at) || Date.now();
     const out: TaskFieldWrites = {};
+    const madeNow = isFollower() ? Date.now() : 0;
     for (const f of fields) {
-      const at = Date.parse(task.field_at?.[f] ?? '') || fallback;
+      const at = madeNow || Date.parse(task.field_at?.[f] ?? '') || fallback;
       out[f] = { base: known && f in known ? known[f] : UNKNOWN_BASE, value: row[f] ?? null, at };
     }
     return out;
