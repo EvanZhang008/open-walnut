@@ -5,7 +5,7 @@
  */
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js';
 import { callerMarkedNotPerson, noSessionIsPerson } from '../../web/routes/person-caller.js';
-import { ambientStandIn, type StandIn } from './stand-in-client.js';
+import { ambientStandIn, standInSourceOf, type StandIn } from './stand-in-client.js';
 import { rpcCallerIsPerson } from '../../web/ws/rpc-caller.js';
 
 /**
@@ -144,6 +144,22 @@ export function socketSource(personSource: string): string {
 export function resendSource(person: boolean, session = false): string {
   if (person) return 'web-ui-retry';
   return (session ? undefined : ambientStandIn()?.source) ?? 'peer';
+}
+
+/**
+ * The source a row held for later goes out with when Walnut itself releases it (a message lined up
+ * for after the running turn, queue-after-turn.ts), read from the row because its request ended long
+ * ago: a stand-in's row (QueuedMessage.standIn) as that stand-in's own source, the person's own row
+ * as the phone's send, any other row as a task's. A stand-in's row is never `api-agent`: that one is
+ * a task's send, which reopens a finished task (phase.ts REOPENING_SEND_SOURCES), and a check's
+ * script or window must not (2026-12-25: its held row was released as `api-agent`). A row that names
+ * a stand-in is never the person's, whatever else it says.
+ */
+export function releasedRowSource(row: { sentBy?: 'person' | 'agent'; standIn?: string }): string {
+  const standIn = standInSourceOf(row.standIn);
+  if (standIn) return standIn;
+  if (row.sentBy === 'person') return 'mobile';
+  return 'api-agent';
 }
 
 /** The name a request that is not the person's goes by: its stand-in's, else what the CLI says of itself. */

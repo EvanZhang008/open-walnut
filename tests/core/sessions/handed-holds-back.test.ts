@@ -42,6 +42,8 @@ let judgedOnHost: Set<string>
 let dropAnswers: Array<'lost' | 'ok'>
 let calls: string[]
 let sends: string[]
+/** The source each of those sends went out with. */
+let sources: string[]
 
 const line = (id: string): QueuedLine => ({ id, message: 'approve, then deploy', sentBy: 'person', lineUuid: `lu-${id}`, held: { reason: AFTER_TURN_REASON } })
 
@@ -56,6 +58,7 @@ beforeEach(async () => {
   dropAnswers = []
   calls = []
   sends = []
+  sources = []
   vi.spyOn(sessionRunner, 'isTurnRunning').mockReturnValue(false)
   _setHandBackCallForTesting(async (host, member, args) => {
     calls.push(`${host}:${member}`)
@@ -75,7 +78,7 @@ beforeEach(async () => {
     return { removed: n, skipped }
   })
   bus.subscribe('test-hand-back-sends', (e) => {
-    if (e.name === EventNames.SESSION_SEND) sends.push((e.data as { sessionId: string }).sessionId)
+    if (e.name === EventNames.SESSION_SEND) { sends.push((e.data as { sessionId: string }).sessionId); sources.push(e.source) }
   }, { global: true, interest: [EventNames.SESSION_SEND] })
   await createSessionRecord(SID, 'task-back', 'proj', '/tmp', { host: HOST, initialProcessStatus: 'idle' } as never)
   await createSessionRecord(STILL_HOSTS, 'task-hosted', 'proj', '/tmp', { host: HOST, initialProcessStatus: 'idle' } as never)
@@ -116,6 +119,30 @@ describe('the leader takes back the held lines a host kept for a session it took
     expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('none')
     expect(sends).toEqual([SID])
     expect(hostQueue.get(SID)).toEqual([])
+  })
+
+  it('a line a stand-in sent comes back naming it: the leader sends it as that stand-in\'s own, never as a task\'s', async () => {
+    // 2026-12-25: released as `api-agent`, a task's send, it would reopen a finished task.
+    hostQueue.set(SID, [{ id: 'qm-held-run', message: 'Is the page up?', sentBy: 'agent', standIn: 'test-run', held: { reason: AFTER_TURN_REASON } }])
+    await askHeldLinesBack(HOST)
+    const [row] = (await getQueue(SID)).filter((m) => m.id === 'qm-held-run')
+    expect(row).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON, sentBy: 'agent', standIn: 'test-run' })
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    expect(sources).toEqual(['test-run'])
+  })
+
+  it('the person\'s line and a task\'s come back as before, naming no stand-in', async () => {
+    hostQueue.set(SID, [line('qm-held-his'), { id: 'qm-held-task', message: 'Next step, please', sentBy: 'agent', held: { reason: AFTER_TURN_REASON } }])
+    await askHeldLinesBack(HOST)
+    const back = await getQueue(SID)
+    expect(back.map((m) => [m.id, m.sentBy])).toEqual([['qm-held-his', 'person'], ['qm-held-task', 'agent']])
+    for (const m of back) expect(m, m.id).not.toHaveProperty('standIn')
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    // His line went out and left the queue: the task's follows at the next turn end.
+    const [first] = await getQueue(SID)
+    await removeTaken(SID, [first.id], { ran: true, rows: [first] })
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    expect(sources).toEqual(['mobile', 'api-agent'])
   })
 
   it('a session is never handed back to the host while its removal there is unconfirmed: the host would send its old copy too', async () => {

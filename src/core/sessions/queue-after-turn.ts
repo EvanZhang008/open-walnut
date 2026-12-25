@@ -33,6 +33,7 @@ import { log } from '../../logging/index.js';
 import { AFTER_TURN_REASON } from '../relay-fates.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { releasedRowSource } from './send-sent-by.js';
 
 export { AFTER_TURN_REASON };
 
@@ -229,8 +230,9 @@ export async function releaseAfterTurn(sessionId: string, opts?: { viaEvent?: bo
   const sent = await sendQueuedNow({
     messageId: next.id,
     sessionId,
-    // Whoever typed the words sent them: the delivery keeps that provenance.
-    source: next.sentBy === 'person' ? 'mobile' : 'api-agent',
+    // Whoever sent the words sent them: the delivery keeps that provenance, a stand-in's too
+    // (send-sent-by.ts releasedRowSource).
+    source: releasedRowSource(next),
     unpark: true,
   });
   releasedAt.set(sessionId, Date.now());

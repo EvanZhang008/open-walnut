@@ -38,6 +38,19 @@ export interface StandIn {
   label: string;
 }
 
+/** A stand-in's send source, the only two there are. */
+export type StandInSource = StandIn['source'];
+
+/**
+ * `source` when it is a stand-in's own, else undefined: the one test of that, so a third kind added
+ * here reaches every reader. What a queued row keeps of its sender (session-queue-store.ts
+ * QueuedMessage.standIn) and what its release reads (send-sent-by.ts releasedRowSource), long after
+ * the request that sent it ended.
+ */
+export function standInSourceOf(source: string | undefined): StandInSource | undefined {
+  return source === AUTOMATED_SEND_SOURCE || source === TEST_RUN_SEND_SOURCE ? source : undefined;
+}
+
 /** Who stands in for the user on the request running now, while it is open; undefined for any other request. */
 export function ambientStandIn(): StandIn | undefined {
   const automated = ambientAutomatedClient();

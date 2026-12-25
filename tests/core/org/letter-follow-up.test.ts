@@ -1,6 +1,6 @@
 /**
  * Which way his words on a letter's thread go (src/core/org/letter-follow-up.ts), with the stores
- * and the relay mocked: a browser under automation never answers, a thread that no longer waits
+ * and the relay mocked: a browser under automation or a test run never answers, a thread that no longer waits
  * answers only a send already on record by its id, and on a replica the turn goes to the leader
  * (the letter is the leader's), never into the replica's own inbox store.
  */
@@ -22,6 +22,7 @@ vi.mock('../../../src/web/routes/v1-control-relay.js', () => ({ callPrimaryContr
 
 import { answerLetterOnThread } from '../../../src/core/org/letter-follow-up.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
+import { withTestRun } from '../../../src/core/test-run.js'
 
 const waiting = () => ({ id: 'th-aaaaaaaaaaaa', state: 'needs', letter: { id: 'lt-1', task: 'task-1', options: [] }, messages: [] })
 const input = { taskId: 'task-1', threadId: 'th-aaaaaaaaaaaa', text: 'K', clientId: 'qm-one' }
@@ -47,9 +48,12 @@ describe('his words on a letter thread', () => {
     expect(h.leader).not.toHaveBeenCalled()
   })
 
-  it('never from a browser under automation', async () => {
+  it('never from a browser under automation or a test run: a stand-in answers no letter', async () => {
     expect(await withAutomatedClient('webdriver', () => answerLetterOnThread(input))).toBeNull()
+    expect(await withAutomatedClient('headless', () => answerLetterOnThread(input))).toBeNull()
+    expect(await withTestRun('garden-check', () => answerLetterOnThread(input))).toBeNull()
     expect(h.local).not.toHaveBeenCalled()
+    expect(h.leader).not.toHaveBeenCalled()
   })
 
   it('a thread that no longer waits answers only the send already on record by its id', async () => {

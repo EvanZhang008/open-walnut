@@ -48,7 +48,8 @@ export function callerSidOrOutside(req: CallerRequest): string | undefined {
  * The caller's session id for words or acts recorded in the person's name (a message into a session,
  * a letter's answer, the person's Send now): callerSidOrOutside, and a caller that marked itself not
  * the person (person-caller.ts callerMarkedNotPerson, stand-in-client.ts: a test run) is an outside
- * caller in every proof mode.
+ * caller in every proof mode. A letter goes further: a stand-in is refused its answer, reply and
+ * settle outright, before this is read (core/human-inbox/letter-ops.ts refuseStandIn).
  * callerSidOrOutside keeps the old reading outside enforce for gates (a cron's task_start keeps its
  * mode); no gate may make a script's words his (2026-11-28: in observe, a deep-test notice a script
  * sent through task_send was stored as `sentBy: "person"`).

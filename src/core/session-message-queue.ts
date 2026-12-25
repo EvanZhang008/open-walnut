@@ -48,6 +48,7 @@ import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
 import { carriesNotice, markNoticeDelivering, noticeKeptLast } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
+import { standInSourceOf } from './sessions/stand-in-client.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
@@ -145,6 +146,8 @@ export async function enqueueMessage(
   opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; lineUuid?: string;
     /** With lineUuid: the row's place in that line (QueuedMessage.lineAt), as the leader sent it. */
     lineAt?: number; closesPrompt?: boolean; sentBy?: 'person' | 'agent'; recentText?: string; heldReason?: string;
+    /** The stand-in a row had where it was queued first (QueuedMessage.standIn), for a row that crosses between a leader and a host: such a row comes with no source. */
+    standIn?: string;
     /** A person's send: its dictations (QueuedMessage.dictation). */
     dictation?: SentDictation;
     /** With heldReason: the readiness kind the row waits on (QueuedMessage.waitsFor). */
@@ -176,6 +179,8 @@ export async function enqueueMessage(
   // A resend of a message that already went out (a Retry, the phone's same-id
   // resend) keeps that line's uuid: the CLI then skips it if it already ran it.
   const inherited = opts?.lineUuid ?? (opts?.id ? await settledLineUuid(opts.id) : undefined);
+  // Which stand-in sent it, from the send's own source (a row handed over names the one it had).
+  const standIn = standInSourceOf(opts?.standIn) ?? standInSourceOf(opts?.source);
   const msg: QueuedMessage = {
     id: opts?.id ?? generateId(),
     ...(stopFence ? { stopFence } : {}),
@@ -192,6 +197,7 @@ export async function enqueueMessage(
     ...(inherited && typeof opts?.lineAt === 'number' ? { lineAt: opts.lineAt } : {}),
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
     ...(opts?.sentBy ? { sentBy: opts.sentBy } : {}),
+    ...(standIn ? { standIn } : {}),
     ...(opts?.dictation?.ids.length ? { dictation: opts.dictation } : {}),
   };
   // Every row is on disk (synced) before its sender hears "queued" (2026-11-23, the user: a
@@ -1089,7 +1095,8 @@ export async function editMessage(
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
     msg.message = newText.startsWith('/') ? newText
       : noticeKeptLast(msg.message, replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText))));
-    if (automated) { msg.sentBy = 'agent'; delete msg.closesPrompt; }
+    // The words that go are the stand-in's now: a hold's release sends them as its own (QueuedMessage.standIn).
+    if (automated) { msg.sentBy = 'agent'; msg.standIn = automated.source; delete msg.closesPrompt; }
     // Its dictations pair with the words that go now: the person's edit is the box text; an agent's
     // words are no one's dictation, and the person's old pairing goes.
     if (msg.dictation) {

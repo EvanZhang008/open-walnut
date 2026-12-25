@@ -12,7 +12,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-queue-after-turn'));
 
-import { WALNUT_HOME } from '../../../src/constants.js';
+import { SESSION_QUEUE_FILE, WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import {
@@ -21,6 +21,9 @@ import {
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js';
 import { getSessionQueuePayload } from '../../../src/core/sessions/session-extras.js';
 import { STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
+import { sendSourceReopensTerminal } from '../../../src/core/phase.js';
+import { withTestRun } from '../../../src/core/test-run.js';
+import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js';
 import {
   AFTER_TURN_REASON, isAfterTurnHold, presentAfterTurn, releaseAfterTurn, setAsideAfterTurnHolds,
   startQueueAfterTurn, stopQueueAfterTurn,
@@ -245,6 +248,80 @@ describe('release when the turn ends', () => {
 
   it('a session with no holds answers none', async () => {
     expect(await releaseAfterTurn('nobody', { viaEvent: true })).toBe('none');
+  });
+});
+
+describe('a released row goes out as whoever sent it', () => {
+  // 2026-12-25: the release sent every row not the person's as `api-agent`, a task's send, which
+  // reopens a finished task (phase.ts REOPENING_SEND_SOURCES). A row a test run or a browser under
+  // automation lined up went out that way after its request had ended. The row now keeps which
+  // stand-in sent it (QueuedMessage.standIn), and the release reads it (send-sent-by.ts releasedRowSource).
+  const standIns: Array<[string, string, <T>(fn: () => T) => T]> = [
+    ['a test run', 'test-run', (fn) => withTestRun('garden-check', fn)],
+    ['a browser under automation (webdriver)', 'browser-automation', (fn) => withAutomatedClient('webdriver', fn)],
+    ['a browser under automation (headless)', 'browser-automation', (fn) => withAutomatedClient('headless', fn)],
+  ];
+  for (const [i, [name, source, run]] of standIns.entries()) {
+    it(`${name}: its held row is released as its own source, which reopens no finished task`, async () => {
+      const sid = `w-stand-in-${i}`;
+      running.add(sid);
+      // The phone's send route, reached by the stand-in: its request is over once this returns.
+      const row = await run(() => hold(sid, 'Is the page up?'));
+      expect(row).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON, sentBy: 'agent', standIn: source });
+      expect((await getQueue(sid))[0]).toMatchObject({ id: row.id, standIn: source });
+      running.delete(sid);
+      expect(await releaseAfterTurn(sid, { viaEvent: true })).toBe('released');
+      expect(sends).toEqual([{ sessionId: sid, source }]);
+      expect(sendSourceReopensTerminal(source)).toBe(false);
+    });
+  }
+
+  it('a task\'s row sent through the API still goes as a task\'s, inside a test run\'s request too', async () => {
+    running.add('w-task');
+    const plain = await hold('w-task', 'Next step, please', { source: 'api-agent' });
+    // A session of a test task names itself, so its route sends as `api-agent`: the row is a task's.
+    const inRun = await withTestRun('garden-check', () => hold('w-task', 'And this one', { source: 'api-agent' }));
+    for (const row of [plain, inRun]) {
+      expect(row).toMatchObject({ status: 'parked', sentBy: 'agent' });
+      expect(row).not.toHaveProperty('standIn');
+    }
+    running.delete('w-task');
+    expect(await releaseAfterTurn('w-task', { viaEvent: true })).toBe('released');
+    // The first went in and its turn ended: the one sent inside the test run's request follows.
+    await deleteMessage('w-task', plain.id);
+    expect(await releaseAfterTurn('w-task', { viaEvent: true })).toBe('released');
+    expect(sends).toEqual([{ sessionId: 'w-task', source: 'api-agent' }, { sessionId: 'w-task', source: 'api-agent' }]);
+    expect(sendSourceReopensTerminal('api-agent')).toBe(true);
+  });
+
+  it('the person\'s own row still goes as the phone\'s send, and names no stand-in', async () => {
+    running.add('w-his');
+    const row = await hold('w-his', 'then ship it');
+    expect(row).toMatchObject({ sentBy: 'person' });
+    expect(row).not.toHaveProperty('standIn');
+    // Byte for byte the row an older version wrote: no new key on disk.
+    expect(JSON.parse(await fsp.readFile(SESSION_QUEUE_FILE, 'utf8')).queues['w-his'][0]).not.toHaveProperty('standIn');
+    running.delete('w-his');
+    expect(await releaseAfterTurn('w-his', { viaEvent: true })).toBe('released');
+    expect(sends).toEqual([{ sessionId: 'w-his', source: 'mobile' }]);
+  });
+
+  it('his held row edited by a stand-in carries the stand-in\'s words: released as the stand-in\'s, never as his', async () => {
+    running.add('w-edit');
+    const row = await hold('w-edit', 'his own words');
+    expect(await withTestRun('garden-check', () => editMessage('w-edit', row.id, 'words a check typed over them'))).toBe(true);
+    expect((await getQueue('w-edit'))[0]).toMatchObject({ id: row.id, sentBy: 'agent', standIn: 'test-run' });
+    running.delete('w-edit');
+    expect(await releaseAfterTurn('w-edit', { viaEvent: true })).toBe('released');
+    expect(sends).toEqual([{ sessionId: 'w-edit', source: 'test-run' }]);
+  });
+
+  it('a row an older version held for a stand-in names none: it goes as before', async () => {
+    running.add('w-old');
+    await enqueueMessage('w-old', 'framed by an older version', { heldReason: AFTER_TURN_REASON, sentBy: 'agent' });
+    running.delete('w-old');
+    expect(await releaseAfterTurn('w-old', { viaEvent: true })).toBe('released');
+    expect(sends.map((s) => s.source)).toEqual(['api-agent']);
   });
 });
 

@@ -113,6 +113,7 @@ const NOT_A_FORM: Record<string, string> = {
   isPersonSendSource: 'reads a source; the source came from a form above',
   isPersonSource: 'reads a source; the source came from a form above',
   resendSource: 'names a Retry or a Send now from a person flag a form above already read; told no person, it names the stand-in or a task (session-send-socket-person.test.ts)',
+  releasedRowSource: 'reads a queued row, long after its request: who sent it was written on the row from a source a form above chose; a stand-in\'s row goes as its own (stand-in-client.test.ts, queue-after-turn.test.ts)',
   // this-machine.ts
   isOnThisMachine: 'this machine, person or session: for a button that grants nothing (a Retry)',
   isOnLeaderMachine: 'a machine of the leader set, person or session: for a button that grants nothing (a Retry)',

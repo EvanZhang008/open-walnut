@@ -26,6 +26,7 @@ function queuedLineOf(m: QueuedMessage, quiet: boolean): QueuedLine {
     ...(m.userUuid ? { userUuid: m.userUuid } : {}), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}),
     ...(m.lineUuid && typeof m.lineAt === 'number' ? { lineAt: m.lineAt } : {}),
     ...(m.closesPrompt ? { closesPrompt: true as const } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
+    ...(m.standIn ? { standIn: m.standIn } : {}),
     ...(held ? { held } : {}), ...(quiet ? { quiet: 'held-notes' as const } : {}),
   }
 }

@@ -139,6 +139,12 @@ export type StartAnswer = { ok: true; sessionId: string; title: string } | { ok:
  */
 export interface QueuedLine {
   id?: string; message: string; userUuid?: string; lineUuid?: string; closesPrompt?: true; sentBy?: 'person' | 'agent'
+  /**
+   * The stand-in that sent the row (QueuedMessage.standIn), so a hold the other side releases goes out
+   * as that stand-in's own send. A host or leader too old to know it drops it: the row is then
+   * released as a task's, as before.
+   */
+  standIn?: string
   /** The row's place in its line (QueuedMessage.lineAt): a resend on the host keeps the line's order. */
   lineAt?: number
   /**

@@ -128,6 +128,35 @@ describe('a host keeps and releases the holds its leader handed it', () => {
     expect((await getQueue(OWN)).find((m) => m.id === 'qm-after-1')?.status).not.toBe('parked')
   })
 
+  it('a held line that names the stand-in that sent it goes out here as that stand-in\'s own send', async () => {
+    // 2026-12-25: this host released every row not the person's as `api-agent`, a task's send, which
+    // reopens a finished task. The line says which stand-in sent it (host-api.ts QueuedLine.standIn).
+    for (const [id, standIn, source] of [
+      ['qm-after-run', 'test-run', 'test-run'],
+      ['qm-after-browser', 'browser-automation', 'browser-automation'],
+      // An older leader's line names none, and a word this version does not know is no stand-in: a task's, as before.
+      ['qm-after-older', undefined, 'api-agent'],
+      ['qm-after-newer', 'something-newer', 'api-agent'],
+    ] as const) {
+      sends.length = 0
+      running.add(OWN)
+      await tracker.updateSessionRecord(OWN, { process_status: 'running' })
+      await queueLinesOnHost(OWN, [{ id, message: 'Is the page up?', sentBy: 'agent', ...(standIn ? { standIn } : {}), held: { reason: AFTER_TURN_REASON } }], 'queue-hold')
+      const row = (await getQueue(OWN)).find((m) => m.id === id)!
+      expect([row.status, row.parkedReason, row.sentBy], id).toEqual(['parked', AFTER_TURN_REASON, 'agent'])
+      if (source === 'api-agent') expect(row, id).not.toHaveProperty('standIn')
+      else expect(row.standIn, id).toBe(standIn)
+      running.delete(OWN)
+      await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+      bus.emit(EventNames.SESSION_RESULT, { sessionId: OWN, result: 'done', isError: false }, ['main-ai'], { source: 'session-runner' })
+      await until(() => sends.some((s) => s.sessionId === OWN))
+      expect(sends, id).toEqual([{ sessionId: OWN, source }])
+      // Its turn took the row: the next line of this test starts with an empty queue.
+      await fsp.rm(SESSION_QUEUE_FILE, { force: true }).catch(() => {})
+      resetCache()
+    }
+  })
+
   it('a cold hold is queued held, and a line that goes now puts it back in line in front of itself', async () => {
     await queueLinesOnHost(OWN, [{ id: 'qm-cold-1', message: 'fyi', sentBy: 'agent', held: { reason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' } } }], 'queue-hold')
     const held = (await getQueue(OWN)).find((m) => m.id === 'qm-cold-1')!

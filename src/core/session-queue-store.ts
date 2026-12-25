@@ -7,6 +7,7 @@
  */
 
 import type { SentDictation } from './stt/dictation-ids.js';
+import type { StandInSource } from './sessions/stand-in-client.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js';
 import { SESSION_QUEUE_FILE } from '../constants.js';
@@ -125,6 +126,15 @@ export interface QueuedMessage {
    * rows written without a source and by older versions: nothing is folded then.
    */
   sentBy?: 'person' | 'agent';
+  /**
+   * Which stand-in sent it (sessions/stand-in-client.ts: a browser under automation or a test run),
+   * kept from the send's source. A row held for later goes out after its request ended, when nothing
+   * else says who sent it: its release reads this and sends it as that stand-in's own source
+   * (send-sent-by.ts releasedRowSource), never as a task's, which reopens a finished task. It crosses
+   * with the row between a leader and the host that runs the session (host-api.ts QueuedLine).
+   * Absent on every other row and on rows of older versions, which stay byte-identical on disk.
+   */
+  standIn?: StandInSource;
   /**
    * A person's send: the recordings dictated into it and the composer's own text (stt/dictation-ids.ts),
    * kept with the row so every later event of it names them (Voice Accuracy pairs them exactly).

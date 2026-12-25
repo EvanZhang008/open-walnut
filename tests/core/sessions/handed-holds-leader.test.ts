@@ -26,6 +26,7 @@ import { _setActiveLeaderSideForTesting } from '../../../src/core/session-channe
 import { stopQueueAfterTurn } from '../../../src/core/sessions/queue-after-turn.js'
 import { AFTER_TURN_REASON, COLD_HOLD_REASON, STOP_PARKED_REASON } from '../../../src/core/relay-fates.js'
 import type { SendBody } from '../../../src/core/session-channel/host-api.js'
+import { withTestRun } from '../../../src/core/test-run.js'
 
 const HOST_SID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'
 const sent: Array<{ host: string; body: SendBody }> = []
@@ -93,6 +94,30 @@ describe('a hold of a host-judged session goes to its host', () => {
     expect(body.queued![0]).toMatchObject({ id: msg.id, held: { reason: AFTER_TURN_REASON } })
     expect(body.queued![0]!.message).toContain('after this turn, please')
     await until(async () => (await getQueue(HOST_SID)).length === 0)
+  })
+
+  it('a held row crosses with the stand-in that sent it; the person\'s and a task\'s row name none', async () => {
+    // The host releases the hold itself, long after the request: only the row can say a test run sent it.
+    await hostRow()
+    vi.spyOn(sessionRunner, 'isTurnRunning').mockReturnValue(true)
+    const handed = async (n: number) => {
+      await until(() => sent.length === n)
+      await until(async () => (await getQueue(HOST_SID)).length === 0)
+    }
+    const his = await sendMessageToSession(HOST_SID, 'after this turn, please', { source: 'mobile', afterTurn: true })
+    await handed(1)
+    const run = await withTestRun('garden-check', () => sendMessageToSession(HOST_SID, 'Is the page up?', { source: 'mobile', afterTurn: true }))
+    await handed(2)
+    const task = await sendMessageToSession(HOST_SID, 'Next step, please', { source: 'api-agent', afterTurn: true })
+    await handed(3)
+    expect(sent.map((s) => s.body.queued!.length)).toEqual([1, 1, 1])
+    const lines = sent.map((s) => s.body.queued![0]!)
+    expect(lines.map((l) => l.id)).toEqual([his.id, run.id, task.id])
+    expect(lines[0]).toMatchObject({ sentBy: 'person', held: { reason: AFTER_TURN_REASON } })
+    expect(lines[0]).not.toHaveProperty('standIn')
+    expect(lines[1]).toMatchObject({ sentBy: 'agent', standIn: 'test-run', held: { reason: AFTER_TURN_REASON } })
+    expect(lines[2]).toMatchObject({ sentBy: 'agent', held: { reason: AFTER_TURN_REASON } })
+    expect(lines[2]).not.toHaveProperty('standIn')
   })
 
   it('a hand that did not reach the host puts the row back; the next send takes it with its own line', async () => {

@@ -152,7 +152,11 @@ async function letterSettler(input: SettleInput): Promise<() => Promise<SettledV
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   if (!letter) throw new SettleError('no_open_ask', `Not sent: "${input.target.title}" has no open decision letter now (it was answered or settled).`);
   const { answeredByCaller, answerLetterAndDeliver, withUserWords } = await import('../human-inbox/letter-ops.js');
-  const by = withUserWords(await answeredByCaller(input.callerSessionId), { user_words: input.userWords ?? '' });
+  // A test run or a browser under automation never answers or settles a letter (letter-ops.ts
+  // refuseStandIn): refused here, before anything is sent, in answers_ask's own words.
+  const standIn = (err: unknown): SettleError | null => (err instanceof LetterError && err.code === 'stand_in'
+    ? new SettleError('human_approval', `Not sent: ${err.message}`, err.status) : null);
+  const by = withUserWords(await answeredByCaller(input.callerSessionId).catch((err: unknown) => { throw standIn(err) ?? err; }), { user_words: input.userWords ?? '' });
   const words = oneLine(input.text);
   const actions = letter.actions ?? [];
   const action = optionNamedBy(words, actions.map((a) => ({ value: a.id, label: a.label })));
@@ -175,7 +179,7 @@ async function letterSettler(input: SettleInput): Promise<() => Promise<SettledV
       // The letter's own checks: the user's words must name what the answer approves (answer-approval.ts).
       if (err instanceof LetterError && (err.code === 'user_words' || err.code === 'human_approval')) throw new SettleError(err.code, `Not sent: ${err.message}`, err.code === 'user_words' ? 409 : err.status);
       if (err instanceof LetterError && err.code === 'already_answered') throw new SettleError('no_open_ask', `Not sent: the letter "${letter.subject}" was answered meanwhile.`);
-      throw err;
+      throw standIn(err) ?? err;
     }
   };
 }

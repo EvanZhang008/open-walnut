@@ -80,7 +80,9 @@ export class LetterError extends Error {
   constructor(
     message: string,
     readonly code: 'invalid' | 'not_found' | 'already_answered' | 'human_approval' | 'user_words' | 'task_snoozed' | 'user_kind'
-      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'not_on_card' | 'settled',
+      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'not_on_card' | 'settled'
+      // A test run or a browser under automation answering, replying to or settling a letter (letter-ops.ts refuseStandIn).
+      | 'stand_in',
     readonly status: number,
   ) {
     super(message);

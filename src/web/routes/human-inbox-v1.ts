@@ -124,6 +124,8 @@ const ERROR_CODES: Record<string, string> = {
   info_not_inbox: 'info_not_inbox',
   // A decision letter that refers to content it does not carry (org/card-whole.ts).
   not_on_card: 'not_on_card',
+  // A test run or a browser under automation answering, replying to or settling a letter (letter-ops.ts refuseStandIn).
+  stand_in: 'stand_in',
 }
 
 interface LetterErrorLike { code: string; status: number; message: string }
@@ -187,6 +189,15 @@ const callerSid = callerSidHeader
  * proof, or a script marked as one in any proof mode, never answers in his name.
  */
 const answererSid = wordsCallerSid
+
+/**
+ * A test run or a browser under automation never answers, replies to or settles a letter
+ * (letter-ops.ts refuseStandIn). First in each of those routes, before the caller is read and before a
+ * replica relays, so the companion refuses it too and its journal never holds such a turn.
+ */
+async function refuseStandInTurn(): Promise<void> {
+  (await import('../../core/human-inbox/letter-ops.js')).refuseStandIn()
+}
 
 function body(req: Request): Record<string, unknown> {
   const b = req.body
@@ -464,6 +475,7 @@ humanInboxV1Router.post('/human-inbox/:id/archive', async (req: Request, res: Re
 // `renewed` settles one machine's part of a sign-in letter (sign-in-renewed.ts); the last part closes it.
 humanInboxV1Router.post('/human-inbox/:id/settle', async (req: Request, res: Response, next: NextFunction) => {
   await guard(req, res, next, 'POST /human-inbox/:id/settle', async () => {
+    await refuseStandInTurn()
     const b = body(req)
     const id = letterId(req)
     const sid = answererSid(req)
@@ -510,6 +522,7 @@ humanInboxV1Router.post('/human-inbox/:id/redact-credentials', async (req: Reque
 humanInboxV1Router.post('/human-inbox/:id/answer', async (req: Request, res: Response, next: NextFunction) => {
   const answerBy = Date.now() + deliveryWaitMs
   await guard(req, res, next, 'POST /human-inbox/:id/answer', async () => {
+    await refuseStandInTurn()
     const b = body(req)
     const id = letterId(req)
     const sid = answererSid(req)
@@ -552,6 +565,7 @@ async function withInlinePictures(b: Record<string, unknown>): Promise<Record<st
 humanInboxV1Router.post('/human-inbox/:id/human-reply', async (req: Request, res: Response, next: NextFunction) => {
   const answerBy = Date.now() + deliveryWaitMs
   await guard(req, res, next, 'POST /human-inbox/:id/human-reply', async () => {
+    await refuseStandInTurn()
     const b = body(req)
     const id = letterId(req)
     const over = oversizeField({ text: b.text })

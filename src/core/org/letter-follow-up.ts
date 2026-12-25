@@ -11,8 +11,9 @@
  * session gets his words once, as the letter's answer, never also as a chat message.
  *
  * The rules around it (each a review finding of 2026-11-20):
- *  - Only a person answers: a browser under automation (sessions/automated-client.ts) never does;
- *    its send stays a follow-up, framed as an agent's by prepareHintedSend.
+ *  - Only a person answers: a browser under automation or a test run (sessions/stand-in-client.ts)
+ *    never does (no stand-in answers a letter, human-inbox/letter-ops.ts refuseStandIn); its send
+ *    stays a follow-up, framed as an agent's by prepareHintedSend.
  *  - Once per send: the send's own id (the web's user uuid, the phone's qm- id) is the letter
  *    turn's clientId, so a retry, a resend after a lost receipt or the phone's resend of the same
  *    id returns the turn already on record, delivered once (a failed one is delivered again).

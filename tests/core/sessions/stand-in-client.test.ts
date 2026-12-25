@@ -12,17 +12,17 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js';
-import { ambientStandIn, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js';
+import { ambientStandIn, AUTOMATED_SEND_SOURCE, standInSourceOf, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js';
 import { withTestRun } from '../../../src/core/test-run.js';
 import {
-  PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES, PERSON_START_SOURCES, isPersonSendSource, isPersonSource, queueSentBy, routeIsPerson, routeSource,
+  PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES, PERSON_START_SOURCES, isPersonSendSource, isPersonSource, queueSentBy, releasedRowSource, routeIsPerson, routeSource,
   sendSourceOf, startRouteSource,
 } from '../../../src/core/sessions/send-sent-by.js';
 import { attributedUnlessAutomated, frameForSource, frameStartData, frameStartText, readsAsPerson } from '../../../src/core/sessions/send-frame.js';
 import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js';
 import { answeredByCaller } from '../../../src/core/human-inbox/letter-ops.js';
 import { automatedRowCaller, callerIsPerson } from '../../../src/core/sessions/person-row-guard.js';
-import { isPersonSendSource as isPhasePersonSend } from '../../../src/core/phase.js';
+import { isPersonSendSource as isPhasePersonSend, sendSourceReopensTerminal } from '../../../src/core/phase.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const personSources = [...PERSON_SEND_SOURCES, ...PERSON_START_SOURCES, ...PERSON_ONLY_SOURCES];
@@ -65,11 +65,32 @@ describe("inside a test run's request nothing it writes is the user's", () => {
 
   it('his letter answer and his queued row are not a test run\'s to give or take', async () => {
     await withTestRun('garden-check', async () => {
-      expect(await answeredByCaller(undefined)).toEqual({ sessionId: 'test-run', name: 'test run garden-check' });
+      // No answerer at all: a stand-in is refused the letter, whatever session it names
+      // (letter-ops.ts refuseStandIn; every door is in tests/core/human-inbox/stand-in-never-answers.test.ts).
+      await expect(answeredByCaller(undefined)).rejects.toMatchObject({ code: 'stand_in', status: 403, message: expect.stringContaining('test run garden-check') });
+      await expect(answeredByCaller('external')).rejects.toMatchObject({ code: 'stand_in' });
       expect(callerIsPerson((await automatedRowCaller('api'))!)).toBe(false);
     });
     expect(await answeredByCaller(undefined)).toBeUndefined();
     expect(await automatedRowCaller('api')).toBeNull();
+  });
+
+  it('a queued row keeps which stand-in sent it, and its release sends it as that stand-in\'s own', () => {
+    for (const source of [AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE]) {
+      expect(standInSourceOf(source)).toBe(source);
+      // Read from the row, long after its request ended: never a task's send, never the person's.
+      expect(releasedRowSource({ sentBy: 'agent', standIn: source })).toBe(source);
+      expect(releasedRowSource({ sentBy: 'person', standIn: source })).toBe(source);
+      expect(sendSourceReopensTerminal(releasedRowSource({ standIn: source }))).toBe(false);
+    }
+    for (const s of [undefined, '', 'api-agent', 'peer', 'mobile', 'ui', 'automation:script', 'Test-Run']) expect(standInSourceOf(s), String(s)).toBeUndefined();
+    // Every other row as before: the person's own as the phone's send, the rest as a task's.
+    expect(releasedRowSource({ sentBy: 'person' })).toBe('mobile');
+    expect(releasedRowSource({ sentBy: 'agent' })).toBe('api-agent');
+    expect(releasedRowSource({})).toBe('api-agent');
+    // A value this version does not know (a newer peer's row) names no stand-in.
+    expect(releasedRowSource({ sentBy: 'agent', standIn: 'something-newer' })).toBe('api-agent');
+    expect(sendSourceReopensTerminal('api-agent')).toBe(true);
   });
 
   it('the scope ends with its request, and a browser under automation keeps its own name', () => {

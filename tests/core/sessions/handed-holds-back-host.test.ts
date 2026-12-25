@@ -87,6 +87,13 @@ describe('a host hands back the held lines of sessions its leader took back', ()
     expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'] })).toEqual({ removed: 0, skipped: [] })
   })
 
+  it('a held row a stand-in sent is handed back naming it, so its leader releases it as that stand-in\'s own send', async () => {
+    await enqueueMessage(TAKEN, 'Is the page up?', { id: 'qm-run-1', onceById: true, heldReason: AFTER_TURN_REASON, sentBy: 'agent', standIn: 'test-run' })
+    expect(await heldLinesForLeader()).toEqual([
+      { sid: TAKEN, lines: [{ id: 'qm-run-1', message: 'Is the page up?', sentBy: 'agent', standIn: 'test-run', held: { reason: AFTER_TURN_REASON } }] },
+    ])
+  })
+
   it('a line held for a cold session\'s next wake is handed back the same way, with its send', async () => {
     await enqueueMessage(TAKEN, 'when it wakes', { id: 'qm-cold-1', onceById: true, heldReason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' }, sentBy: 'agent' })
     expect(await heldLinesForLeader()).toEqual([

@@ -201,14 +201,14 @@ describe('a missing caller session id is never the person by itself', () => {
     // 2026-12-25: `person ? 'ui' : 'api-agent'` (the console's send), `rpcCallerIsPerson() ? 'chat' :
     // 'api-agent'` (the main chat) and `person ? 'web-ui-retry' : 'peer'` (a Retry, a Send now) each
     // forgot the stand-in (a browser under automation, a test run): its send went on as a task's, which
-    // reopens a finished task. The rules are routeSource, socketSource and resendSource
-    // (core/sessions/send-sent-by.ts). A file listed here picks inline for the reason it gives.
+    // reopens a finished task. The rules are routeSource, socketSource, resendSource and, for a held
+    // row Walnut releases itself, releasedRowSource (core/sessions/send-sent-by.ts). A file listed
+    // here picks inline for the reason it gives.
     const inline = /\?\s*'[a-z0-9:-]+'\s*:\s*'(?:peer|api-agent)'|\?\s*'(?:peer|api-agent)'\s*:\s*'[a-z0-9:-]+'/
     const KNOWN: Record<string, string> = {
       'src/commands/direct-commands.ts': 'the CLI names its own caller kinds; no request to judge',
-      'src/core/human-inbox/letter-ops.ts': 'a letter\'s answerer, judged by answeredByCaller (a stand-in\'s answer goes on as a peer\'s)',
+      'src/core/human-inbox/letter-ops.ts': 'a letter\'s answer on its way to the sender: his own as human-inbox, a task\'s for him as a peer\'s; a stand-in never gets this far (refuseStandIn)',
       'src/core/org/team-asks.ts': 'a label on a team ask, not a send source',
-      'src/core/sessions/queue-after-turn.ts': 'a held row\'s release: the row keeps who sent it, not its source',
       'src/core/sessions/session-controls.ts': 'a control the companion relayed: judged there by routeSource',
       'src/core/sessions/session-send-core.ts': 'the walnut CLI\'s send: its `cli` goes through sendSourceOf',
     }
@@ -218,6 +218,9 @@ describe('a missing caller session id is never the person by itself', () => {
     expect(inline.test("const source = socketSource('ui')")).toBe(false)
     expect(code('src/web/routes/session-chat.ts')).toMatch(/const source = socketSource\('ui'\)/)
     expect(code('src/web/routes/chat.ts')).toMatch(/const sendSource = socketSource\('chat'\)/)
+    // 2026-12-25: a row held for the turn's end was released as `api-agent` unless the person sent it,
+    // so a stand-in's held row went on as a task's. The release reads the row through the shared rule.
+    expect(code('src/core/sessions/queue-after-turn.ts')).toMatch(/source: releasedRowSource\(next\)/)
   })
 
   it('every ALLOWED entry still exists and still reads the sid (a stale entry goes)', () => {
