@@ -65,9 +65,9 @@ final class OrgThreadLayersTests: XCTestCase {
     }
 
     /// The web's `parentLines`: a parent that is no card here (a thread of a task below, a merged
-    /// record) or a named one is plain text; Walnut's own placing offers Take out, and with its
-    /// switch off what it placed hangs under nothing (an older version's write kept only `by`).
-    func testAParentLineLinksOnlyToACardHereAndWalnutsOwnPlacingOffersTakeOut() throws {
+    /// record) or a named one is plain text; with Walnut's own placing
+    /// off, what it placed hangs under nothing (an older version's write kept only `by`).
+    func testAParentLineLinksOnlyToACardHereAndWalnutsOwnPlacingFollowsItsSwitch() throws {
         let walnut = #","branchOf":{"id":"th-p0","by":"agent","at":"2026-12-02T09:00:00.000Z","via":"walnut"}"#
         let legacy = #","branchOf":{"id":"th-p0","by":"agent","at":"2026-12-02T09:00:00.000Z"}"#
         let all = [
@@ -82,12 +82,12 @@ final class OrgThreadLayersTests: XCTestCase {
             try thread("th-f", extra: legacy),
         ]
         let on = OrgThreadLayers.parentLines(all, walnutOn: true)
-        XCTAssertEqual(on["th-a"], .init(id: "th-p0", title: "Kitchen remodel", named: false, held: true, siblings: ["th-e", "th-f"], walnut: false))
+        XCTAssertEqual(on["th-a"], .init(id: "th-p0", title: "Kitchen remodel", named: false, held: true, siblings: ["th-e", "th-f"]))
         XCTAssertEqual(on["th-b"]?.held, false)
         XCTAssertEqual(on["th-c"]?.held, false)
-        XCTAssertEqual(on["th-d"], .init(id: "tp-1234567", title: "Garden", named: true, held: false, siblings: [], walnut: false))
-        XCTAssertEqual(on["th-e"]?.walnut, true)
-        XCTAssertEqual(on["th-f"]?.walnut, true)
+        XCTAssertEqual(on["th-d"], .init(id: "tp-1234567", title: "Garden", named: true, held: false, siblings: []))
+        XCTAssertEqual(on["th-e"]?.id, "th-p0")
+        XCTAssertEqual(on["th-f"]?.id, "th-p0")
         let off = OrgThreadLayers.parentLines(all, walnutOn: false)
         XCTAssertNil(off["th-e"])
         XCTAssertNil(off["th-f"])
@@ -144,28 +144,5 @@ final class OrgThreadLayersTests: XCTestCase {
         XCTAssertEqual(OrgThreadLayers.threadParents([x3, y3, z])["th-x"]?.id, "th-z")
         let s = try thread("th-s", extra: branch(of: "th-s"))
         XCTAssertNil(OrgThreadLayers.rootOf(s, byId: ["th-s": s]), "a thread under itself hangs under nothing")
-    }
-
-    func testMoveTargetsNeverOfferItselfOrItsBranchesAndUndoBringsTheOldParentBack() throws {
-        let (all, _) = try fixture()
-        let targets = OrgThreadLayers.moveTargets(all, threadId: "th-x1").map(\.id)
-        XCTAssertTrue(targets.contains("th-p0"))
-        XCTAssertFalse(targets.contains("th-x1"))
-        XCTAssertFalse(targets.contains("th-b06"), "a branch is never a target")
-        XCTAssertFalse(OrgThreadLayers.moveTargets(all, threadId: "th-p0").map(\.id).contains("th-p0"))
-        // Undo: no parent before → take out; a named parent nothing else carries → its name too.
-        XCTAssertEqual(OrgThreadLayers.undo(previous: nil, all: all, threadId: "th-x1"), .branchOf(""))
-        let named = OrgThread.BranchOf(id: "tp-abc123", name: "Trip", by: "node", at: "2026-12-02T09:00:00.000Z")
-        XCTAssertEqual(OrgThreadLayers.undo(previous: named, all: all, threadId: "th-x1"), .branchOf("tp-abc123", name: "Trip"))
-        XCTAssertEqual(OrgThreadLayers.undo(previous: all[2].branchOf, all: all, threadId: "th-b02"), .branchOf("th-p0"))
-    }
-
-    func testAMoveShowsAtOnce() throws {
-        let t = try thread("th-x1")
-        let moved = OrgThreadModel.optimistic(t, .edit(.branchOf("th-p0")), now: Date())
-        XCTAssertEqual(moved.branchOf?.id, "th-p0")
-        XCTAssertNil(OrgThreadModel.optimistic(moved, .edit(.branchOf("")), now: Date()).branchOf)
-        let body = OrgThreadEdit.branchOf("tp-abc123", name: "Trip").body
-        XCTAssertEqual(Set(body.keys), ["branch_of", "branch_name"])
     }
 }

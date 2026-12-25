@@ -12,8 +12,8 @@ import SwiftUI
 extension OrgThreadCard: Equatable {
     /// The actions, never compared (the guard reads this list).
     static let actions = [
-        "onOpenParent", "onTakeOut", "onAckUndo", "onClearAll", "onDescribe", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
-        "onBoxFollowUp", "onPick", "onWhole", "onMove",
+        "onOpenParent", "onUndoChange", "onAckUndo", "onClearAll", "onDescribe", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
+        "onBoxFollowUp", "onPick", "onWhole",
     ]
     /// Inputs compared by what the card shows from them, never whole (the guard reads this list):
     /// of the whole list, the titles it names (`followsTitle`, `mergedTitle`).
@@ -28,8 +28,8 @@ extension OrgThreadCard: Equatable {
         else { return false }
         guard a.highlighted == b.highlighted, a.highlightFocus == b.highlightFocus, a.testMarked == b.testMarked,
               a.refused == b.refused, a.refusedWords == b.refusedWords, a.parent == b.parent,
-              (a.onOpenParent == nil) == (b.onOpenParent == nil), (a.onTakeOut == nil) == (b.onTakeOut == nil),
-              (a.onCardAck == nil) == (b.onCardAck == nil), (a.onClearAll == nil) == (b.onClearAll == nil), a.leaving == b.leaving, a.moveTargets == b.moveTargets
+              (a.onOpenParent == nil) == (b.onOpenParent == nil),
+              (a.onCardAck == nil) == (b.onCardAck == nil), (a.onClearAll == nil) == (b.onClearAll == nil), a.leaving == b.leaving, a.undoneChange == b.undoneChange
         else { return false }
         guard a.ackStayed == b.ackStayed, a.ackStayedBoxes == b.ackStayedBoxes, a.ackFadingBoxes == b.ackFadingBoxes,
               a.ackQuietBoxes == b.ackQuietBoxes, a.ackFollowedBoxes == b.ackFollowedBoxes,

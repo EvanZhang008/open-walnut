@@ -26,7 +26,6 @@ enum OrgLeaveMotion {
         case .acknowledge?, .ackAnswer?, .ackAnswers?, .ackHeld?: return OrgStatusWords.acknowledged
         case .snooze(let until)?: return until.isEmpty ? "Back" : OrgStatusWords.snoozed
         case .reopen?: return "Reopened"
-        case .branchOf?: return "Moved"
         default: return "Updated"
         }
     }

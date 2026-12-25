@@ -32,10 +32,10 @@ extension OrgThreadModel {
         // Listed for him only for a reply he had not read (threads_reply_is_card): read before `group` goes.
         let keptForReply = thread.group == "read" && thread.state != "answered"
         // The server's `group` was drawn before his move: a move that changes where the card goes
-        // reads the phone's own rule until the next read brings the server's word again. A watch,
-        // its place, or a parent moves no card, so those keep it.
+        // reads the phone's own rule until the next read brings the server's word again. A watch
+        // or its place moves no card, so those keep it.
         switch change {
-        case .edit(.watch), .edit(.watchAt), .edit(.branchOf), .edit(.describe): break
+        case .edit(.watch), .edit(.watchAt), .edit(.describe): break
         default:
             t.group = nil
             t.stands = nil
@@ -92,9 +92,6 @@ extension OrgThreadModel {
                 t.watched = nil
                 t.pinned = nil
             }
-        case .edit(.branchOf(let id, let name)):
-            // Under its new parent at once: the list draws its card or row there before the write is answered.
-            t.branchOf = id.isEmpty ? nil : .init(id: id, name: name, by: "human", at: at, via: "moved")
         case .edit(.watchAt(let place)):
             t.watched = .init(at: place, by: watch(t)?.by ?? "human")
             t.pinned = nil

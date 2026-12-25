@@ -109,8 +109,8 @@ struct OrgThreadsView: View {
     /// What a card's opened Conversation calls (`OrgThreadConversationOpener`).
     @State private var conversationOpener = OrgThreadConversationOpener()
     @State private var keepingEnd: Task<Void, Never>?
-    /// The last move under a parent, for its Undo (thread, the parent it had, the words).
-    @State private var lastMove: (threadId: String, previous: OrgThread.BranchOf?, text: String, at: Date)?
+    /// What he took back on this page, by thread: said on its card until the page is opened anew.
+    @State private var changesUndone: [String: OrgThread.Undoable] = [:]
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
@@ -120,7 +120,7 @@ struct OrgThreadsView: View {
     /// Cards leaving an open group: a grey box in their place for a moment (threads_close_motion).
     @State private var leaves = OrgLeaveBook<OrgThread>()
     /// His last act on each thread from this page, for the word on its grey box.
-    @State private var lastActs: [String: (edit: OrgThreadEdit?, at: Date)] = [:]
+    @State private var lastActs: [String: (word: String, at: Date)] = [:]
     private var leaveMotion: Bool { OrgLeaveMotion.inForce(ServerClientSettings.shared.isOn) }
     /// A card he acknowledges stays greyed in place until the list's one timer runs out (`OrgAckStay`).
     private var ackStaysOn: Bool { OrgAckStay.inForce(ServerClientSettings.shared.isOn) }
@@ -165,13 +165,16 @@ struct OrgThreadsView: View {
     /// The word on a leaving card's grey box: his own act on it a moment ago (used once), else the agent's.
     private func leaveLabel(_ t: OrgThread) -> String {
         let act = lastActs[t.id].flatMap { Date().timeIntervalSince($0.at) < Self.actSeconds ? $0 : nil }
-        let word = act.map { $0.edit.map { OrgLeaveMotion.word(after: $0) } ?? "Sent" } ?? "Updated"
-        return OrgLeaveMotion.label(word, title: t.title)
+        return OrgLeaveMotion.label(act?.word ?? OrgLeaveMotion.word(after: nil), title: t.title)
     }
     /// His act on card `id` a moment ago: it names the card's next leave, and the stable feed never
     /// holds that card behind a dot (`OrgThreadFeedHold.acted`, kept apart: a leave ends this one).
     private func noteAct(_ id: String, _ edit: OrgThreadEdit?) {
-        lastActs[id] = (edit, Date())
+        noteAct(id, word: edit.map { OrgLeaveMotion.word(after: $0) } ?? "Sent")
+    }
+
+    private func noteAct(_ id: String, word: String) {
+        lastActs[id] = (word, Date())
         feed.acted(id)
     }
 
@@ -415,27 +418,6 @@ struct OrgThreadsView: View {
                     OrgThreadFeedDot(label: feed.topDotLabel, identifier: "org.threads.feedTopDot") { goToTopDot(id, proxy: proxy) }
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let m = lastMove {
-                    HStack(spacing: 10) {
-                        Text(m.text).font(.footnote).lineLimit(2)
-                        Spacer(minLength: 6)
-                        Button("Undo") { undoMove(m.threadId, previous: m.previous) }
-                            .font(.footnote.weight(.semibold))
-                            .accessibilityIdentifier("org.threads.move.undo")
-                    }
-                    .padding(12)
-                    .background(.regularMaterial, in: Theme.Radius.shape(Theme.Radius.md))
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("org.threads.move.notice")
-                    .task(id: m.at) {
-                        try? await Task.sleep(for: .seconds(NoticeTiming.seconds(8)))
-                        if lastMove?.at == m.at { withAnimation { lastMove = nil } }
-                    }
-                }
-            }
             .overlay(alignment: .top) {
                 if hides {
                     ProgressView()
@@ -623,7 +605,8 @@ struct OrgThreadsView: View {
             refusedWords: store.refusedThreadId == t.id ? store.refusedWhy ?? OrgThreadsStore.refusedWords : OrgThreadsStore.refusedWords,
             parent: parent,
             onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
-            onTakeOut: parent.flatMap { p in p.walnut ? { move(t, under: nil) } : nil },
+            onUndoChange: { undoChange(t, $0) },
+            undoneChange: changesUndone[t.id],
             // A card standing as its grey box writes nothing (a box's seen mark as it goes, a late tap).
             leaving: leaving,
             ackStayed: stayed,
@@ -688,9 +671,7 @@ struct OrgThreadsView: View {
                 if !ok { undo?() }
                 return ok
             },
-            onWhole: { await store.loadWhole(t.id) },
-            moveTargets: layersOn && t.owner == nil && t.closed == nil ? OrgThreadLayers.moveTargets(store.threads ?? [], threadId: t.id) : nil,
-            onMove: { target in move(t, under: target) }
+            onWhole: { await store.loadWhole(t.id) }
         )
         // Its views only while it is near his screen (`OrgCardWindow`).
         let brought = focused || highlight?.threadId == t.id
@@ -1352,17 +1333,17 @@ struct OrgThreadsView: View {
         ownFocus = OrgThreadFocus(threadId: to, at: Date(), fromPage: true)
     }
 
-    /// Moves a thread under another (or out of its parent, ""), and offers its Undo.
-    private func move(_ t: OrgThread, under target: OrgThreadLayers.Parent?) {
-        let text = target.map { "Moved under \u{201C}\($0.title)\u{201D}" } ?? "Taken out of its parent"
-        withAnimation { lastMove = (t.id, t.branchOf, text, Date()) }
-        Task { await store.edit(t.id, .branchOf(target?.id ?? "")) }
-    }
-
-    private func undoMove(_ threadId: String, previous: OrgThread.BranchOf?) {
-        let edit = OrgThreadLayers.undo(previous: previous, all: store.threads ?? [], threadId: threadId)
-        withAnimation { lastMove = nil }
-        Task { await store.edit(threadId, edit) }
+    /// His Undo of what an agent or Walnut did to the thread; what came of it is told to the reader.
+    private func undoChange(_ t: OrgThread, _ c: OrgThread.Undoable) {
+        Task {
+            let outcome = await store.undoChange(t, c) {
+                changesUndone[t.id] = c
+                noteAct(t.id, word: OrgThreadUndoable.words(c).undone)
+            }
+            // The key he pressed is gone: the reader's focus goes to the card's head.
+            if outcome == .done { ackFocusCount += 1; ackFocusCard = "\(t.id)#\(ackFocusCount)" }
+            AccessibilityNotification.Announcement(outcome == .done ? OrgThreadUndoable.words(c).undone : store.refusedWhy ?? OrgThreadsStore.refusedWords).post()
+        }
     }
 
     /// A folded group: its head, and its cards while he has it open.
@@ -1580,8 +1561,10 @@ struct OrgThreadCard: View {
     /// tapped to bring the parent's card into view (nil for a named parent, which has no card).
     var parent: OrgThreadLayers.Parent? = nil
     var onOpenParent: (() -> Void)? = nil
-    /// Walnut put it under its parent by itself: " · put here by Walnut · Take out" on the line.
-    var onTakeOut: (() -> Void)? = nil
+    /// His Undo of what an agent or Walnut did to it (`OrgThreadUndoable`).
+    var onUndoChange: (OrgThread.Undoable) -> Void = { _ in }
+    /// The one he took back here: its line stays and says what the thread is now.
+    var undoneChange: OrgThread.Undoable? = nil
     /// It stands as its grey box (threads_close_motion): its own boxes' grey boxes wait under it.
     var leaving = false
     /// He acknowledged it and it stays greyed in place until the list's timer (`OrgAckStay`): its
@@ -1639,10 +1622,6 @@ struct OrgThreadCard: View {
     struct DecisionAnswer { let owed: Bool? }
     /// Read this thread whole: its list read cut answers he already reacted to (`clipped`).
     var onWhole: () async -> Void = {}
-    /// Threads in layers: the parents it may move under (nil: no Move under), and the move itself
-    /// (nil target takes it out of its parent).
-    var moveTargets: [OrgThreadLayers.Parent]? = nil
-    var onMove: (OrgThreadLayers.Parent?) -> Void = { _ in }
 
     @Environment(TasksStore.self) private var tasks
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -2111,7 +2090,7 @@ struct OrgThreadCard: View {
                 }
             }
             if let latest = latestLine { latestText(latest) }
-            if let parent { parentLine(parent) }
+            changeLines
         }
         .padding(.horizontal, 4)
     }
@@ -2173,7 +2152,7 @@ struct OrgThreadCard: View {
             }
             titleText
             if let latest = latestLine { latestText(latest) }
-            if let parent { parentLine(parent) }
+            changeLines
         }
     }
 
@@ -2181,7 +2160,7 @@ struct OrgThreadCard: View {
     /// description (2026-12-03, the user asked for the parent's title on the card, tappable, with no
     /// description; 2026-12-08 for the word Parent). With nowhere to go it is disabled and says why.
     @ViewBuilder
-    private func parentLine(_ p: OrgThreadLayers.Parent) -> some View {
+    private func parentLine(_ p: OrgThreadLayers.Parent, _ c: OrgThread.Undoable?) -> some View {
         // The parent's title is never cut (it is the only name of where the link goes): a long one
         // wraps inside the card, as the web's line does.
         let words = (Text("\(OrgThreadLayers.parentLabel): ").foregroundStyle(.secondary)
@@ -2192,9 +2171,8 @@ struct OrgThreadCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.leading)
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) { parentLink(words, p); takeOut }
-            // Stacked, the two keys sit far enough apart that their 44 pt reaches never overlap.
-            VStack(alignment: .leading, spacing: 12) { parentLink(words, p); takeOut }
+            HStack(alignment: .firstTextBaseline, spacing: 0) { parentLink(words, p); parentUndo(c) }
+            VStack(alignment: .leading, spacing: 12) { parentLink(words, p); parentUndo(c) }
         }
     }
 
@@ -2209,23 +2187,20 @@ struct OrgThreadCard: View {
             .accessibilityIdentifier("org.thread.parent")
     }
 
-    /// Walnut read it as part of that matter by itself: one tap takes it out (with the list's Undo).
+    /// Where it hangs, and what an agent or Walnut did to it, each with its Undo (`OrgThreadUndoable`).
     @ViewBuilder
-    private var takeOut: some View {
-        if let onTakeOut {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(" \u{00B7} put here by Walnut \u{00B7} ").foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Take out", action: onTakeOut).modifier(OrgAckStayHidden())
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.tint)
-                    .fontWeight(.medium)
-                    .walnutTouchTarget()
-                    .accessibilityHint("Walnut put it under this parent: takes it out")
-                    .accessibilityIdentifier("org.thread.parent.takeOut")
-            }
-            .font(.footnote)
+    private var changeLines: some View {
+        let l = OrgThreadUndoable.lines(t, parent: parent != nil, undone: undoneChange)
+        if let parent, l.parent { parentLine(parent, l.onParent) }
+        if l.undone != nil || l.change != nil {
+            OrgThreadChangeSaid(change: l.change, undone: l.undone, nodeTaskId: nodeTaskId, busy: busy, underParent: l.parent, onUndo: onUndoChange)
         }
+    }
+
+    /// Who put it under its parent, and the one way out from under it.
+    @ViewBuilder
+    private func parentUndo(_ c: OrgThread.Undoable?) -> some View {
+        if let c { OrgThreadParentChange(change: c, nodeTaskId: nodeTaskId, busy: busy, onUndo: onUndoChange) }
     }
 
     /// The state on its own line beside the buttons, and when and who under it, wrapping at words.
@@ -2463,12 +2438,15 @@ struct OrgThreadCard: View {
     private var keys: some View {
         let wide = OrgThreadCardLayout.actionsStack(typeSize)
         if t.closed != nil, let into = t.mergedInto {
-            // A merged record: where his words went, nothing to press (the web's MergedThreadRow).
-            Text("Merged into \u{201C}\(into.title ?? all.first { $0.id == into.id }?.title ?? "another thread")\u{201D}\(into.by.map { $0 == "human" ? " by you" : " by \(name)" } ?? "")")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("org.thread.mergedInto")
+            // A merged record: where his words went, and the Undo that makes it a thread again.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Merged into \u{201C}\(into.title ?? all.first { $0.id == into.id }?.title ?? "another thread")\u{201D}\(into.by.map { $0 == "human" ? " by you" : " by \(name)" } ?? "")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("org.thread.mergedInto")
+                if let c = OrgThreadUndoable.merged(t, undone: undoneChange) { OrgThreadChangeUndo(change: c, busy: busy, dot: false, onUndo: onUndoChange) }
+            }
+            .font(.footnote)
         } else if let c = t.closed {
             HStack {
                 Text("\(c.how == "acked" ? OrgThreadModel.Group.done.label : "Dropped")\(c.by == "human" ? "" : " by \(name)") \(WalnutTask.parseISO(c.at).map { RelativeTime.short(date: $0, relativeTo: now) } ?? "")")
@@ -2549,42 +2527,10 @@ struct OrgThreadCard: View {
             HStack(spacing: 4) {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer(minLength: 0)
-                moveMenu
                 snoozeMenu
                 watchButton
             }
             .disabled(busy)
-        }
-    }
-
-    /// Move under another thread, or out of its parent (threads_layers), with Undo on the list.
-    @ViewBuilder
-    private var moveMenu: some View {
-        if let targets = moveTargets {
-            Menu {
-                if t.branchOf != nil {
-                    Button("Take Out of Its Parent", systemImage: "arrow.uturn.left") { onMove(nil) }
-                        .accessibilityIdentifier("org.thread.move.out")
-                }
-                if !targets.isEmpty {
-                    Menu("Move Under\u{2026}") {
-                        ForEach(targets, id: \.id) { p in
-                            Button(p.title) { onMove(p) }
-                                .accessibilityIdentifier("org.thread.move.to.\(p.id)")
-                        }
-                    }
-                    .accessibilityIdentifier("org.thread.move.under")
-                }
-            } label: {
-                Image(systemName: "arrow.triangle.branch")
-                    .font(.subheadline)
-                    .frame(width: 36, height: 36)
-                    .walnutTouchTarget()
-            }
-            .walnutMenuTouch()
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Move this thread")
-            .accessibilityIdentifier("org.thread.move")
         }
     }
 

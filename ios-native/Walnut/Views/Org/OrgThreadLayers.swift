@@ -6,7 +6,7 @@ import Foundation
 /// parent card with branch rows). Every thread is its own card; one that hangs under a parent says
 /// so in one tappable line with the parent's title. The port of the server's pure
 /// `src/core/org/thread-layers-view.ts` reads (`rootOf`, `parentNames`, `threadParents`,
-/// `moveTargets`): one level, a parent's name read from the whole node.
+/// `parentLines`): one level, a parent's name read from the whole node.
 enum OrgThreadLayers {
     static let experimentID = "threads_layers"
     /// Walnut puts a thread under its parent by itself (server thread-layers-auto.ts); off, a thread
@@ -33,8 +33,6 @@ enum OrgThreadLayers {
         /// The other cards under the same parent, in the list's order (server `siblings`): where the
         /// title goes, one per tap, when the parent is not held here.
         var siblings: [String] = []
-        /// Walnut put the thread there by itself: the line offers a one-tap Take out.
-        var walnut = false
     }
 
     /// The line's word before the parent's title (server thread-card-words.ts PARENT_LABEL).
@@ -83,7 +81,6 @@ enum OrgThreadLayers {
             guard var p = out[t.id] else { continue }
             p.held = !p.named && cards.contains(p.id)
             p.siblings = (under[p.id] ?? []).filter { $0 != t.id }
-            p.walnut = t.branchOf.map(viaOf) == "walnut"
             out[t.id] = p
         }
         return out
@@ -125,30 +122,5 @@ enum OrgThreadLayers {
             if let title { out[t.id] = Parent(id: root.id, title: title, named: named) }
         }
         return out
-    }
-
-    /// The parents a thread may move under: the parents of the list and the open top-level threads,
-    /// never itself or its own branches (they have a parent), so no pick makes a cycle.
-    static func moveTargets(_ all: [OrgThread], threadId: String) -> [Parent] {
-        let parents = threadParents(all)
-        var out: [Parent] = []
-        var seen: Set<String> = []
-        for p in parents.values.sorted(by: { $0.title < $1.title }) where p.id != threadId && !seen.contains(p.id) {
-            seen.insert(p.id)
-            out.append(p)
-        }
-        for t in all where t.owner == nil && t.closed == nil && t.id != threadId && parents[t.id] == nil && !seen.contains(t.id) {
-            seen.insert(t.id)
-            out.append(Parent(id: t.id, title: t.title, named: false))
-        }
-        return out
-    }
-
-    /// What an undo of a move sends: the parent it had (with its name, when it was a named parent
-    /// nothing else carries any more), or "" when it had none.
-    static func undo(previous: OrgThread.BranchOf?, all: [OrgThread], threadId: String) -> OrgThreadEdit {
-        guard let p = previous else { return .branchOf("") }
-        let carried = all.contains { $0.id != threadId && $0.branchOf?.id == p.id }
-        return .branchOf(p.id, name: isNamedParent(p.id) && !carried ? p.name : nil)
     }
 }

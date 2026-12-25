@@ -81,14 +81,13 @@ final class ThreadsModesUITests: XCTestCase {
             threadPatches.append(json.mapValues { "\($0)" }.merging(["thread": id]) { a, _ in a })
             // One answer read: that message reads as read now (a failed write stores nothing).
             if !failWrites, let message = json["ack_answer"] as? String { readAts[message] = ISO8601DateFormatter().string(from: Date()) }
-            // A move is stored as the server stores it, so the next read draws it (a failed write stores nothing).
-            guard !failWrites, let to = json["branch_of"] as? String else { return }
-            if to.isEmpty { branches[id] = nil; return }
-            var b: [String: Any] = ["id": to, "by": "human", "at": ISO8601DateFormatter().string(from: Date()), "via": "moved"]
-            if let name = json["branch_name"] as? String { b["name"] = name }
-            branches[id] = b
         }
-        private var branches: [String: [String: Any]] = [:]
+        /// His Undos of what an agent did, as sent; each taken back is on its thread no more.
+        private(set) var changesUndone: [[String: String]] = []
+        func undoChange(_ id: String, _ json: [String: Any]) {
+            lock.lock(); defer { lock.unlock() }
+            changesUndone.append(json.mapValues { "\($0)" }.merging(["on": id]) { a, _ in a })
+        }
 
         func start(on: Bool?, only: Bool, mainOn: Bool? = nil) { lock.lock(); self.on = on; self.only = only; self.mainOn = mainOn; lock.unlock() }
         var mode: (on: Bool?, only: Bool) { lock.lock(); defer { lock.unlock() }; return (on, only) }
@@ -132,8 +131,10 @@ final class ThreadsModesUITests: XCTestCase {
                 + (layers ? ThreadsModesUITests.layerThreads : [])
                 + (replyIsCard ? [ThreadsModesUITests.replyCardThread(readAts)] : [])
             return all.map { t in
-                guard let id = t["id"] as? String, let b = branches[id] else { return t }
-                var moved = t; moved["branchOf"] = b; return moved
+                guard layers, let id = t["id"] as? String, let c = ThreadsModesUITests.changes[id] else { return t }
+                var now = t
+                if changesUndone.contains(where: { $0["on"] == id }) { if c["kind"] as? String == "group" { now["branchOf"] = nil } } else { now["undoable"] = [c] }
+                return now
             }
         }
     }
@@ -195,6 +196,12 @@ final class ThreadsModesUITests: XCTestCase {
              "createdAt": at, "updatedAt": "2026-11-30T10:02:00.000Z", "shown": false, "branchOf": under],
         ]
     }()
+
+    /// What the AI did to two of them: one message thread merged into the seedling's, one put under its parent.
+    static let changes: [String: [String: Any]] = [
+        lightID: ["kind": "merge", "at": "2026-11-30T09:30:00.000Z", "by": "agent", "thread": "th-7c0000d1", "title": "Lamp timer"],
+        "th-7c0000c1": ["kind": "group", "at": "2026-11-30T09:00:00.000Z", "by": "node", "title": "Kitchen remodel", "via": "said"],
+    ]
 
     static let replyQuestions = ["tm-d1q1", "tm-d1q2", "tm-d1q3", "tm-d1q4"]
     static let replyAnswerAts = ["2026-11-30T10:00:30.000Z", "2026-11-30T10:03:30.000Z", "2026-11-30T10:06:30.000Z", "2026-11-30T10:09:30.000Z"]
@@ -280,6 +287,9 @@ final class ThreadsModesUITests: XCTestCase {
                 state.holdIfAsked()
                 if state.failWrites { return (500, ["error": ["code": "internal", "message": "write failed"]]) }
                 return (200, ["ok": true])
+            case ("POST", _) where path.hasPrefix("\(task)/threads/") && path.hasSuffix("/undo"):
+                state.undoChange(String(path.dropFirst("\(task)/threads/".count).dropLast("/undo".count)), json)
+                return (200, ["task_id": Self.taskID, "thread": NSNull()])
             case ("PUT", _) where path.hasPrefix("\(task)/threads/"):
                 return (200, ["ok": true])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
@@ -563,9 +573,9 @@ final class ThreadsModesUITests: XCTestCase {
 
     /// Threads with parents (2026-12-03, the user asked for each thread as its own card, the parent's
     /// title on it, tappable, no nesting): every thread its own card, a branch's card says
-    /// "Parent: <parent>" and the title brings the parent's card into view; a thread moves
-    /// under a parent from its card's menu, with Undo.
-    func testABranchNamesItsParentInOneTappableLineAndAThreadMovesUnderItWithUndo() throws {
+    /// "Parent: <parent>" and the title brings the parent's card into view. Moving is the AI's alone
+    /// (2026-12-24): a card has no move of its own, it says what was done, with one Undo.
+    func testABranchNamesItsParentInOneTappableLineAndWhatTheAIDidHasOneUndo() throws {
         state.layers = true
         try startFixture(on: true, only: true)
         let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.hotelID)"])
@@ -589,45 +599,39 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertFalse(parent.descendants(matching: .any)["org.thread.parent"].exists, "the parent's own card names a parent")
         shot(app, "14-parent-shown")
 
-        // Move the seedling thread under the parent, then Undo.
+        // What the AI did, said on each card with one Undo; no move of his own anywhere.
+        XCTAssertFalse(app.buttons["org.thread.move"].exists, "a card still offers a move by hand")
+        let sent = { (id: String) in self.state.changesUndone.filter { $0["on"] == id } }
         let light = element(app, "org.thread.\(Self.lightID)")
-        let menu = light.buttons["org.thread.move"]
-        func moveUnder() {
-            XCTAssertTrue(menu.waitForExistence(timeout: 5) && bringIntoSight(app, menu), "the card's Move menu is not in sight")
-            menu.tap()
-            var under = app.buttons["org.thread.move.under"]
-            if !under.waitForExistence(timeout: 3) { under = app.buttons["Move Under\u{2026}"] }
-            XCTAssertTrue(under.waitForExistence(timeout: 5), "no Move Under")
-            under.tap()
-            var target = app.buttons["org.thread.move.to.\(Self.parentID)"]
-            if !target.waitForExistence(timeout: 3) { target = app.buttons["Kitchen remodel"] }
-            XCTAssertTrue(target.waitForExistence(timeout: 5), "the parent is not offered")
-            target.tap()
-        }
-        let movesWritten = { self.state.threadPatches.filter { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }.count }
-        moveUnder()
-        // Undo first: the notice passes on its own (8 s in a UI test), and every check of the move made
-        // before the tap spends them on a slow runner (CI run 47272060824: Undo gone 9 s after the move).
-        XCTAssertTrue(element(app, "org.threads.move.notice").waitForExistence(timeout: 5), "no Undo after the move")
-        element(app, "org.threads.move.undo").tap()
-        let undone = Date().addingTimeInterval(5)
-        while Date() < undone, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == "" }) { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertEqual(movesWritten(), 1, "the move was not written")
-        XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == "" }, "Undo did not take it out again")
-        let movedLine = light.descendants(matching: .any)["org.thread.parent"]
-        XCTAssertTrue(movedLine.waitForNonExistence(timeout: 5), "after Undo the card still names a parent")
+        let words = light.descendants(matching: .any)["org.thread.change.words"]
+        XCTAssertTrue(words.waitForExistence(timeout: 5) && bringIntoSight(app, words), "the merge is not said on the card")
+        XCTAssertEqual(words.label, "\u{201C}Lamp timer\u{201D} merged in by Walnut")
+        shot(app, "15-merge-said")
+        let tall = light.frame.height
+        light.buttons["org.thread.change.undo"].tap()
+        let undone = light.descendants(matching: .any)["org.thread.change.undone"]
+        XCTAssertTrue(undone.waitForExistence(timeout: 5), "after its Undo the line says nothing")
+        XCTAssertEqual(undone.label, "\u{201C}Lamp timer\u{201D} is its own thread again")
+        XCTAssertEqual(light.frame.height, tall, accuracy: 1, "his Undo moved the page")
+        XCTAssertFalse(light.buttons["org.thread.change.undo"].exists, "the change he took back is offered again")
+        XCTAssertEqual(sent(Self.lightID).count, 1)
+        XCTAssertEqual(sent(Self.lightID).first?["kind"], "merge")
+        XCTAssertEqual(sent(Self.lightID).first?["at"], "2026-11-30T09:30:00.000Z")
+        XCTAssertEqual(sent(Self.lightID).first?["thread"], "th-7c0000d1")
         XCTAssertTrue(light.exists, "Undo lost the thread's own card")
-        shot(app, "15-undone")
 
-        // Moved again and left there: still its own card, now saying what it is part of.
-        moveUnder()
-        let moved = Date().addingTimeInterval(5)
-        while Date() < moved, movesWritten() < 2 { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertEqual(movesWritten(), 2, "the second move was not written")
-        XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
-        XCTAssertEqual(settledLabel(movedLine, "Parent: Kitchen remodel"), "Parent: Kitchen remodel")
-        XCTAssertTrue(light.exists, "the moved thread lost its own card")
-        shot(app, "16-moved-under")
+        // Under a parent: the Undo stands on the Parent line and takes it out from under it.
+        let out = tiles.buttons["org.thread.change.undo"]
+        XCTAssertTrue(out.waitForExistence(timeout: 5) && bringIntoSight(app, out), "no Undo on the parent line")
+        shot(app, "16-parent-undo")
+        let height = tiles.frame.height
+        out.tap()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 5), "after its Undo the card still names a parent")
+        XCTAssertEqual(tiles.frame.height, height, accuracy: 1, "his Undo moved the page")
+        XCTAssertEqual(tiles.descendants(matching: .any)["org.thread.change.undone"].label, "No longer under \u{201C}Kitchen remodel\u{201D}")
+        XCTAssertEqual(sent("th-7c0000c1").first?["kind"], "group")
+        XCTAssertTrue(tiles.exists, "Undo lost the branch's own card")
+        shot(app, "17-undone")
     }
 
     /// "The reply is the card" (experiment threads_reply_is_card, 2026-12-03, the user: q1, q2, q3 typed

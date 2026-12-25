@@ -4,9 +4,8 @@
  * Such an Undo sits in a notice the app takes away after `NoticeTiming` (8 s at least in a UI-test
  * launch). Every check a test makes between the notice showing and the tap spends those seconds,
  * and XCUITest's snapshots are slow on a loaded runner: CI run 47272060824 (2026-12-04) found the
- * move notice of ThreadsModesUITests, then checked the write, the moved card's line and took a
- * screenshot, and the Undo was gone 9 s after the move. Check what the move did after the Undo,
- * or with a second move (ThreadsModesUITests.testABranchNamesItsParentInOneTappableLineAndAThreadMovesUnderItWithUndo).
+ * then notice of a thread's move, checked the write, the moved card's line and took a screenshot, and
+ * the Undo was gone 9 s after the move. Check what the act did after the Undo, or with a second act.
  *
  * Members of the class: every control whose accessibility id contains "undo" in an app source that
  * times a notice with `NoticeTiming` (read from ios-native/Walnut, so a new one joins by itself),
@@ -63,8 +62,8 @@ export function lateUndoTaps(src: string, ids: readonly string[]): string[] {
 describe('a phone UI test taps a passing Undo before it passes', () => {
   const ids = [...new Set(swiftUnder(APP).flatMap((f) => passingUndoIds(fs.readFileSync(f, 'utf8'))))].sort()
 
-  it('finds the passing Undo controls (the thread move, the diff comments)', () => {
-    expect(ids).toEqual(expect.arrayContaining(['org.threads.move.undo', 'diff.undoRemove', 'review.undoRemove']))
+  it('finds the passing Undo controls (the diff and review comments)', () => {
+    expect(ids).toEqual(expect.arrayContaining(['diff.undoRemove', 'review.undoRemove']))
     // An Undo with its own close key stays until he closes it: not of the class.
     expect(ids).not.toContain('saved-undo')
   })

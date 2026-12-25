@@ -414,6 +414,8 @@ final class OrgThreadsStore {
     nonisolated static func replacing(_ old: OrgThread, _ new: OrgThread) -> OrgThread {
         var t = new
         t.changedAt = new.changedAt ?? old.changedAt
+        // Only a list read says what he can take back.
+        t.undoable = new.undoable ?? old.undoable
         return t
     }
 
@@ -600,6 +602,38 @@ final class OrgThreadsStore {
             refusedWhy = gone ? OrgAckStay.tooLateWords : nil
             return gone ? .gone : .failed
         }
+    }
+
+    /// His Undo of what an agent or Walnut did to it (`undoable`): nothing is guessed while it goes (it may
+    /// bring back a thread, or send this one away), the list is read again on the answer. Refused, the card says why.
+    func undoChange(_ t: OrgThread, _ change: OrgThread.Undoable, done: () -> Void) async -> UndoOutcome {
+        let threadId = t.id
+        if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
+        busyThreadId = threadId
+        defer { busyThreadId = nil }
+        do {
+            try await WalnutAPI().undoThreadChange(taskId: taskId, threadId: threadId, change, owner: t.owner?.taskId)
+            error = nil
+            // Before the list is read again: the line he pressed changes its words in one draw.
+            done()
+            await load()
+            return .done
+        } catch {
+            let gone = Self.undoGone(error)
+            AppLog.warn("org", "thread change undo refused", ["taskId": taskId, "threadId": threadId, "kind": change.kind, "gone": gone ? "1" : "0", "error": error.localizedDescription])
+            // The list as it stands now: a change that can no longer be taken back is on it no more.
+            await load()
+            refusedThreadId = threadId
+            refusedWhy = Self.changeRefusal(error)
+            return gone ? .gone : .failed
+        }
+    }
+
+    /// Why a change cannot be taken back: the server's own sentence, written for him (thread-undo-words.ts:
+    /// it was undone already, or one of the threads waits on his decision); nil says the plain line. Pure.
+    nonisolated static func changeRefusal(_ error: Error) -> String? {
+        guard undoGone(error), let api = error as? APIError, case .server(_, _, let words, _, _) = api else { return nil }
+        return words.isEmpty ? OrgAckStay.tooLateWords : words
     }
 
     /// The refusal of an Undo whose press has no record left (server threads-store.ts `undo_gone`). Pure.

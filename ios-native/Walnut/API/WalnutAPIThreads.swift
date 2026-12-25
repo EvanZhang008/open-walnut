@@ -272,7 +272,7 @@ struct OrgThread: Codable, Equatable, Identifiable {
     struct MergedInto: Codable, Equatable { let id: String; let at: String; var title: String? = nil; var by: String? = nil }
     var mergedInto: MergedInto? = nil
     /// A thread of a task below, or one whose ask a task already puts to him: that task places it.
-    var owner: OrgThreadPresence? = nil
+    var owner: OrgThreadOwner? = nil
     var askedIn: OrgThreadPresence? = nil
     /// The thread's status as the server judges it (additive, experiment threads_conversation_status;
     /// server thread-status5.ts): decide, read, wip, wait or done. Absent with the switch off.
@@ -289,6 +289,15 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// parent thread's title when it was put under it; `via` said, moved or split.
     struct BranchOf: Codable, Equatable { let id: String; var name: String? = nil; let by: String; let at: String; var via: String? = nil }
     var branchOf: BranchOf? = nil
+    /// What an agent or Walnut did to it that he can take back, newest first (additive, 2026-12-25; server
+    /// core/org/thread-undoable.ts): `kind` merge, split, take, move, group or out, `by` the writer
+    /// ("agent" is Walnut), `title` the other thread's (move: the task it came from; group and out: the
+    /// parent's). `kind`, `at` and `thread` name it in the Undo. Absent: nothing to take back, or an older server.
+    struct Undoable: Codable, Equatable {
+        let kind: String; let at: String; let by: String; var thread: String? = nil
+        let title: String; var count: Int? = nil; var via: String? = nil
+    }
+    var undoable: [Undoable]? = nil
     /// It went to another lead's list (a closed pointer here): that list's name.
     struct MovedTo: Codable, Equatable { let title: String }
     var movedTo: MovedTo? = nil
@@ -351,6 +360,17 @@ struct OrgThreadPresence: Codable, Equatable {
     }
 }
 
+/// The task a listed thread lives on, when that is another one: its id, which a write on it names. Any
+/// other shape (an older cache kept only that there was one) reads as an owner with no id.
+struct OrgThreadOwner: Codable, Equatable {
+    var taskId: String? = nil
+    private enum CodingKeys: String, CodingKey { case taskId = "task_id" }
+    init(taskId: String? = nil) { self.taskId = taskId }
+    init(from decoder: Decoder) throws {
+        taskId = (try? decoder.container(keyedBy: CodingKeys.self)).flatMap { try? $0.decodeIfPresent(String.self, forKey: .taskId) }
+    }
+}
+
 /// What one read of a node's threads brought: the threads, and how many his view shows by the
 /// server's count of the same moment (nil from an older server).
 struct OrgThreadsRead: Equatable {
@@ -378,9 +398,6 @@ enum OrgThreadEdit: Equatable {
     case watchAt(String)
     /// Its Description, in his words.
     case describe(String)
-    /// Hang it under a thread (`th-`) or a named parent (`tp-`); "" takes it out. `name`: a named
-    /// parent's name, sent only by an undo that brings back a parent nothing else carries any more.
-    case branchOf(String, name: String? = nil)
     /// He read the answer under his message `id` (experiment threads_reply_is_card): its whole
     /// exchange leaves the card. `at` is the answer's time as the card drew it, so an answer filed in
     /// its place since is refused (409 thread_changed), never read unseen.
@@ -404,10 +421,6 @@ enum OrgThreadEdit: Equatable {
         case .watch(let on): return ["watch": AnyEncodable(on), "pin": AnyEncodable(on)]
         case .watchAt(let at): return ["watch_at": AnyEncodable(at)]
         case .describe(let words): return ["description": AnyEncodable(words)]
-        case .branchOf(let id, let name):
-            var body: [String: AnyEncodable] = ["branch_of": AnyEncodable(id)]
-            if let name { body["branch_name"] = AnyEncodable(name) }
-            return body
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
         case .ackHeld(let id, let at): return Self.ackAnswersBody([OrgThreadAckSeen(id: id, at: at)])
         case .ackAnswers(let seen): return Self.ackAnswersBody(seen)
@@ -574,6 +587,15 @@ extension WalnutAPI {
     @discardableResult
     func editOrgThread(taskId: String, threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer {
         try await send("PATCH", "/tasks/\(escape(taskId))/threads/\(escape(threadId))", body: edit.body)
+    }
+
+    /// Takes back one change an agent or Walnut made to the thread (`undoable`); 409 `undo_gone` when it can no longer.
+    func undoThreadChange(taskId: String, threadId: String, _ c: OrgThread.Undoable, owner: String? = nil) async throws {
+        struct Ack: Decodable {}
+        var body = ["kind": c.kind, "at": c.at]
+        if let other = c.thread { body["thread"] = other }
+        if let owner { body["owner"] = owner }
+        let _: Ack = try await send("POST", "/tasks/\(escape(taskId))/threads/\(escape(threadId))/undo", body: body)
     }
 
     /// Before a Follow up goes out: the message with `messageId` is his reply in this thread. The
