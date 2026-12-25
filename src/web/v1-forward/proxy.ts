@@ -317,7 +317,7 @@ export function createV1Forward(deps: ForwardDeps) {
       waited = deps.now() - came
     }
     // The phone left while the call waited here: a press it made is not run behind its back.
-    if (waited && res.closed && !res.writableFinished) { status.callerGone++; return }
+    if (onlyMac && res.closed && !res.writableFinished) { status.callerGone++; return }
     const now = deps.now()
     let why = macAnswers(snap, now, suspectAt, unsupportedUntil, suspectAsked)
     // A suspect Mac is still asked what only it can answer: nothing here can (primary-answers.ts).
