@@ -25,8 +25,10 @@ import { join } from 'node:path'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import * as fold from '../../web/src/components/sessions/chat-card-fold'
 import { cardAsksOf, cardFolds, foldsUnder, liveStandingOf, newerCardsOf, olderCardsOf, pressHolds, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
-import { PRESS_MARK_SLACK_MS, partStandingOf, pressUndoOf, type PartFoot, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
+import { PRESS_MARK_SLACK_MS, partStandingOf, pressNames, pressUndoOf, type PartFoot, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 import { HUMAN_BY, SEEN_UNDO_MS } from '../../src/core/org/card-seen'
+import { pressedReplies, withRepliesPressed } from '../../src/core/org/thread-press-replies'
+import { status5Of } from '../../src/core/org/thread-status5'
 import { isNarration, joinsQuiet, placeRead } from '../../web/src/components/sessions/fold-rows'
 import { shapeTurns, watchedTurn } from '../../web/src/utils/turn-shape'
 import { isHistorySentRow, isHistoryUserTurn } from '../../src/lib/history-turn-window'
@@ -220,12 +222,38 @@ describe('guard: in one chat, only a card he acknowledged folds, and only under 
     expect(cards.map((c) => c.folded)).toEqual([false, false])
   })
 
-  it('an Acknowledge reads only what its card shows: never a folded card\'s box (review r1 blocker)', () => {
+  /** One question of his with several answers, each drawn by its own reply's card in the chat: [words, minute]. */
+  const answers = (...said: Array<[string, number]>): OrgThread => {
+    const t = thread([{ id: 'tm-0000000000e1', at: ASKED, text: 'How are the beds?', answer: { at: at(said.at(-1)![1]), text: said.at(-1)![0] } }]) as unknown as { messages: Array<Record<string, unknown>> }
+    t.messages[0] = { ...t.messages[0], req: 1, round: 'A', replies: said.map(([text, m], i) => ({ name: `A${i + 1}`, id: `rp-00000000000${i + 1}`, at: at(m), filedAt: at(m), kind: 'answer', from: 'answer', text })) }
+    return { ...t, status5: status5Of(t as never, NOW) } as unknown as OrgThread
+  }
+  /** What he has not read once he pressed Acknowledge on the card that draws `words`, as the server files the press. */
+  const unreadAfterPress = (t: OrgThread, words: string, min: number): string[] => {
+    const { answer } = partStandingOf(t, EMPTY, NOW, { at: at(min), streaming: false, turnAt: at(min) }, closed(words), true)
+    const names = pressNames({ ack: answer!.ack!, ...(answer!.also ? { also: answer!.also } : {}) })
+    const after = withRepliesPressed(t as never, pressedReplies(t as never, names).replies, iso(NOW))
+    return Object.entries(status5Of(after as never, NOW).messages).filter(([, s]) => s === 'read').map(([id]) => id)
+  }
+  const [STRAW, BEANS, FROST] = ['The straw is on the strawberry bed.', 'The beans need a taller frame.', 'The frost cloth is ready in the shed.']
+
+  it('an Acknowledge reads only the reply its card draws: the others of the same question stay unread (review r1 blocker)', () => {
+    const t = answers([STRAW, 29], [BEANS, 20], [FROST, 10])
+    expect(unreadAfterPress(t, FROST, 10)).toEqual(['rp-000000000001', 'rp-000000000002'])
+  })
+
+  it('two replies of one question written at the same moment: the one the card does not draw stays unread', () => {
+    const t = answers([STRAW, 10], [FROST, 10])
+    expect(unreadAfterPress(t, FROST, 10)).toEqual(['rp-000000000001'])
+  })
+
+  it('the press sends those names and no others, and the seen mark reads no box', () => {
     expect(Object.keys(fold)).not.toContain('foldedAcksOf')
     const card = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card.tsx'), 'utf8')
-    // The box press names its own box alone; the seen-mark press writes no box read at all.
+    // What the two cases above read is what the key sends: the names of the drawn reply, made in one place.
+    expect(card).toMatch(/named = pressNames\(pressed\)/)
     expect(card.match(/ackAnswersPatch\(/g)?.length).toBe(2)
-    expect(card.match(/ackAnswersPatch\(\[ack\]\)/g)?.length).toBe(2)
+    expect(card.match(/ackAnswersPatch\(named\)/g)?.length).toBe(2)
     const onMark = card.slice(card.indexOf('const onMark = '), card.indexOf('const onUnmark = '))
     expect(onMark).not.toMatch(/state\.update/)
     // Refused as changed only when its own box was skipped (review r1 item 4).

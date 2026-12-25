@@ -37,7 +37,12 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const holders: Holds[] = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: 'opener' } as Holds] : [])];
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.kind !== 'ask' && r.id && r.name).map((r) => ({ m, r })));
   const says = (r: ThreadReply): boolean => flat(ownPart(r.text)) === flat(words);
-  const here = of.filter(({ m, r }) => (mine.has(m.id) || (!mine.size && m.id === 'opener')) && (r.at === p.at || says(r)));
+  const under = of.filter(({ m }) => mine.has(m.id) || (!mine.size && m.id === 'opener'));
+  // By its words first: two answers written at one moment are two messages, and a press on one never reads the other. By the time only where no reply says these words as they stand (cut or rewritten since).
+  const said = under.filter(({ r }) => says(r));
+  const timed = said.length ? [] : under.filter(({ r }) => r.at === p.at);
+  const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
+  const here = said.length ? said : cut.length ? cut : timed;
   const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
   // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
   const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at)) && says(x.r)) || (mine.has(x.m.id) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
