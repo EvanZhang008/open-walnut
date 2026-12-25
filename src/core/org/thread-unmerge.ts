@@ -16,7 +16,7 @@
  *    gives the thread a summary again. With no record left (swept after its week), the thread is
  *    made new under the same id from its messages;
  *  - the kept thread gets each field the merge changed back as it was, only while that field still
- *    reads as the merge left it (MergeKept `into`), in the groups that belong together (withFieldsBack:
+ *    reads as the merge left it (MergeKept `into`), in the groups that belong together (thread-kept-fields.ts:
  *    a summary whole, the state only with its summary): a summary, a state or a watch written since
  *    stays. The ids the merge put under it (`was`) go back with the merged thread, and so do the
  *    marks of the turns that wrote it (`turnWrites`) the kept thread did not hold before;
@@ -26,66 +26,36 @@
  *  - the thread that came back is marked split out (`splitOut`), as every thread someone took out
  *    is: the pair is not proposed or joined again by a check;
  *  - the threads that hung under the merged one hang under it again;
- *  - a later merge into the same kept thread whose record remembers this merge's value as "before"
- *    remembers the value before this merge instead, so two merges are taken back in either order;
- *  - what the merge left open, written on the kept thread with it (MergeKept `note`), goes with it.
+ *  - what the merge left open, written on the kept thread with it (MergeKept `note`), goes with it;
+ *  - the later merges, notes and moves into the same kept thread remember what stood before this one, so
+ *    they are taken back in any order (thread-kept-fields.ts takeStepOff).
  * What he did on the kept thread since is never asked of him twice (settledSince): a decision the two asked
  * as one and he answered there is asked no more, his answer staying where he wrote it; a question answered
- * there comes back answered, not new or working again.
+ * there comes back answered, not new or working again; a reply he acknowledged there is acknowledged on the
+ * thread that comes back, which closes as his Acknowledge would have closed it (thread-acked-since.ts).
  * Message numbers are the write layer's (thread-message-numbers.ts: a message that comes home takes
  * its own number back). Pure.
  */
-import { keptSig, mergedAway, type KeptField, type MergeKept } from './thread-merged-record.js';
+import { keptSteps, repliesAsBefore, replyFieldsOf, replyIdsOf, sameThreadWord, stepKeys, takeStepOff, withKeptSteps, type StepOff } from './thread-kept-fields.js';
+import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { filedOf, isFiled, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
-import { fallbackTitle, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { actedOn, hisOwnAct, type ThreadReply } from './thread-requests.js';
+import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
+import { Edit } from './thread-requests-edit.js';
+import { fileCarried } from './thread-requests-replies.js';
+import { ackedSince } from './thread-acked-since.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { sharedAnswers } from './thread-view.js';
+import { EARLIER_LABEL } from './thread-reply-view.js';
 import { repliedSinceAsk } from './ask-threads.js';
 
-/** `taken`: ids of replies this step took off on purpose (the merged thread's first post and the replies under it as the merge filed them on the kept thread, still with their words). `home`: the node it came from to be merged here. `noted`: the file without the merge's own note, what the rest of the step started from. */
-export interface Unmerged { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string; taken: string[]; home?: string; noted: ThreadsFile }
+/** `taken`: ids of replies this step took off on purpose (the merged thread's first post and the replies under it as the merge filed them on the kept thread, still with their words). `home`: the node it came from to be merged here. `noted`: the file without the merge's own note, what the rest of the step started from; `notes`: what it said. `plain`: the file before what he read of its words on the kept thread since is counted on it (thread-acked-since.ts), for the rule that reads must not change. */
+export interface Unmerged { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string; taken: string[]; home?: string; noted: ThreadsFile; notes: string[]; plain: ThreadsFile }
 
 export interface UnmergeOptions {
   lang?: Parameters<typeof fallbackTitle>[1];
-}
-
-type Fields = Record<string, unknown>;
-
-/** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
-const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
-  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined',
-  'latest', 'latest_at', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
-]);
-
-/**
- * `t` with the fields the merge changed (`kept`) given their value before, each only while it still
- * reads as the merge left it, and in the groups that belong together: the summary's fields go back
- * only when every one of them still reads so (never old words under a new time or writer), and the
- * state goes back only with its summary, on a thread nothing was said on since the merge (`mergedAt`):
- * a summary the node wrote since keeps the state it wrote it in. `stays`: fields that stay on the kept thread whatever they read. A list field (its tasks, the marks
- * of the turns that wrote it) that changed since gives back only the items the merge added. Pure.
- */
-function withFieldsBack(t: OrgThread, kept: Record<string, KeptField>, from: Fields, mergedAt: string, stays: readonly string[] = []): OrgThread {
-  const next = { ...t } as unknown as Fields;
-  const stands = (k: string): boolean => keptSig(next[k]) === kept[k]!.left;
-  const keys = Object.keys(kept).filter((k) => k !== 'state' && !stays.includes(k));
-  const summaryBack = keys.filter((k) => SUMMARY_FIELDS.has(k)).every(stands) && !(t.replyAt && t.replyAt > mergedAt);
-  const since = t.messages.some((m) => m.at > mergedAt || (m.answer?.at ?? '') > mergedAt);
-  const back = keys.filter((k) => (SUMMARY_FIELDS.has(k) ? summaryBack : stands(k)));
-  if (kept.state && stands('state') && summaryBack && !since) back.push('state');
-  for (const k of back) { const f = kept[k]!; if (f.was === undefined) delete next[k]; else next[k] = f.was; }
-  // A list the merge added the merged thread's items to, and something else was added to since (a
-  // task linked, a turn's mark): only what the merge added goes, each item the thread held before stays.
-  for (const k of keys) {
-    const [now, theirs, was] = [next[k], from[k], kept[k]!.was];
-    if (back.includes(k) || SUMMARY_FIELDS.has(k) || !Array.isArray(now) || !Array.isArray(theirs) || (was !== undefined && !Array.isArray(was))) continue;
-    const [had, added] = [new Set((was as unknown[] | undefined ?? []).map(keptSig)), new Set(theirs.map(keptSig))];
-    const left = now.filter((x) => had.has(keptSig(x)) || !added.has(keptSig(x)));
-    if (left.length) next[k] = left; else delete next[k];
-  }
-  return next as unknown as OrgThread;
 }
 
 /** The merged thread's own fields without its marks of a chat message no card took yet: he took it back out, so it is a card. */
@@ -122,14 +92,99 @@ function withoutReplies(t: OrgThread, ids: ReadonlySet<string>): OrgThread {
     const replies = (h as WithReplies | undefined)?.replies;
     return replies?.some((r) => r.id && ids.has(r.id)) ? { ...h, replies: replies.filter((r) => !r.id || !ids.has(r.id)) } : h;
   };
+  const holds = (h: unknown): boolean => !!(h as WithReplies | undefined)?.replies?.some((r) => r.id && ids.has(r.id));
+  if (!holds(t.opener) && !t.messages.some(holds)) return t;
   return { ...t, messages: t.messages.map(left), ...(t.opener ? { opener: left(t.opener) } : {}) };
 }
 
-/** `file` with the note a merge left on the kept thread off it (thread-merged-record.ts withMergeNote): its replies gone, the fields it changed as they were, each while it still reads so. Pure. */
-function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string): ThreadsFile {
-  const note = record?.mergeKept?.note;
-  if (!note) return file;
-  return { ...file, threads: file.threads.map((t) => (t.id === intoId ? withFieldsBack(withoutReplies(t, new Set(note.replies)), note.into, {}, note.at) : t)) };
+/** `file` with one change of the thread `id` off it (thread-kept-fields.ts takeStepOff), and what the later ones hold since. Pure. */
+function withoutStep(file: ThreadsFile, id: string, key: string, o?: StepOff): ThreadsFile {
+  const t = file.threads.find((x) => x.id === id)!;
+  const off = takeStepOff(t, keptSteps(file.threads, id), key, o);
+  return { ...file, threads: withKeptSteps(file.threads.map((x) => (x.id === id ? off.thread : x)), id, off.steps) };
+}
+
+/** The record of the merge into `intoId` made next after the one of `record`, if one stands. Pure. */
+const nextMerge = (file: Pick<ThreadsFile, 'threads'>, record: OrgThread, intoId: string): OrgThread | undefined =>
+  file.threads.filter((t) => t.mergeKept && t.mergedInto?.id === intoId && t.mergedInto.at > record.mergedInto!.at).sort((a, b) => a.mergedInto!.at.localeCompare(b.mergedInto!.at))[0];
+
+/**
+ * `file` with the note the merge of `record` left on the kept thread off it (thread-merged-record.ts withMergeNote):
+ * its replies gone, the fields it changed as they were, each while it still reads so. A later merge's summary that
+ * holds its words still says so on its record (MergeKept `notesOff`). `said`: the words of the notes that go. Pure.
+ */
+function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string): { file: ThreadsFile; said: string[] } {
+  const { note, notesOff = [] } = record?.mergeKept ?? {};
+  if (!record || (!note && !notesOff.length)) return { file, said: [] };
+  const gone = new Set(note?.replies ?? []), said = [...notesOff];
+  for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || note?.into[`reply/${r.id}/text`])) said.push(r.text);
+  const here = new Set(file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => (h?.replies ?? []).flatMap((r) => r.id ?? [])));
+  const filed = [...gone].filter((id) => !here.has(id));
+  // A reply it changed that is not on the kept thread now: as it was, wherever it is, or when it comes back to this node.
+  const words = replyFieldsOf(note?.into ?? {}), away = [...replyIdsOf(words)].some((id) => !here.has(id));
+  const next = nextMerge(file, record, intoId);
+  // A message it was filed under may have been taken to another thread since: it comes off wherever it is.
+  let off: ThreadsFile = { ...file, threads: file.threads.map((t) => withoutReplies(t, gone)) };
+  if (note) off = withoutStep(off, intoId, stepKeys.note(record.id));
+  if (Object.keys(words).length) off = { ...off, threads: off.threads.map((t) => (t.id === intoId ? t : { ...t, messages: t.messages.map((m) => repliesAsBefore(m, words)) })) };
+  return { said, file: { ...off, threads: off.threads.map((t) => {
+    if ((filed.length || away) && t.id === intoId) return { ...t, notesGone: { replies: [...(t.notesGone?.replies ?? []), ...filed], ...(away ? { fields: { ...t.notesGone?.fields, ...words } } : {}) } };
+    if (!t.mergeKept || (t.id !== record.id && t.id !== next?.id)) return t;
+    if (t.id === next?.id) return { ...t, mergeKept: { ...t.mergeKept, notesOff: [...(t.mergeKept.notesOff ?? []), ...said] } };
+    const { note: _gone, ...mergeKept } = t.mergeKept;
+    return { ...t, mergeKept };
+  }) } };
+}
+
+/** The paragraphs of a summary, the label of an earlier one in it left out. Pure. */
+const paragraphs = (words: string | undefined): string[] => (words ?? '').split(/\n{2,}/).map((p) => Object.values(EARLIER_LABEL).reduce((x, l) => (x.startsWith(l) ? x.slice(l.length) : x), p.trim()).trim()).filter(Boolean);
+
+/**
+ * `file` with every reply that is the kept thread's own, or another merge's, off the messages that go home with
+ * `fromId`: a write since the merge filed the thread's summary or question, a later merge its first post or its note,
+ * under whichever message was newest then. Each is filed again under the newest message that stays, his act on it with
+ * it, once; and the merged thread's own summary, filed on the kept one with it, goes home the same way. Pure.
+ */
+function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: MergeKept | undefined): { file: ThreadsFile; summaryRead?: OrgThread['entriesRead'] } {
+  const mergedAt = file.threads.find((x) => x.id === fromId)?.mergedInto?.at, post = kept?.from.opener as FirstPost | undefined;
+  const t = file.threads.find((x) => x.id === intoId)!;
+  const mine = post?.text ? filedOf(post) : [];
+  const others = new Set(file.threads.flatMap((x) => {
+    if (x.id === fromId || !x.mergeKept || x.mergedInto?.id !== intoId) return [];
+    const o = x.mergeKept.from.opener as FirstPost | undefined;
+    return [...(o?.text ? filedOf(o).flatMap((r) => r.id ?? []) : []), ...(x.mergeKept.note?.replies ?? [])];
+  }));
+  // Its summary is part of the kept thread's by the merge, and a write since may have filed that part there: its words, under the kept thread's time.
+  const said = new Set(paragraphs(kept?.from.reply));
+  const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') > mergedAt && !others.has(r.id ?? '') && paragraphs(r.text).every((p) => said.has(p));
+  const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') > mergedAt));
+  const repliesAt = (m: ThreadMessage): Reply[] => (m as unknown as WithReplies).replies ?? [];
+  const isGoing = (m: ThreadMessage): boolean => m.mergedFrom === fromId;
+  // The merged thread's own summary, filed again on the kept one (its summary holds it): once, on the thread it is of, with his act.
+  const its = [...t.messages.filter(isGoing).flatMap(repliesAt).filter((r) => !stays(r) && !filedSince(r)), ...((post as WithReplies | undefined)?.replies ?? [])];
+  // Its summary may be filed on no request of its own yet: then the thread's field is the one.
+  const field: Reply = { from: 'summary', at: kept?.from.replyAt, text: kept?.from.reply };
+  if (!its.some((x) => sameThreadWord(x, field))) its.push(field);
+  const ownOf = (r: Reply, going: boolean): Reply | undefined => (!r.id || others.has(r.id) ? undefined : (going ? undefined : its.find((x) => x.id !== r.id && sameThreadWord(x, r))) ?? (its.includes(field) && filedSince(r) ? field : undefined));
+  const twice = new Map(t.messages.flatMap((m) => repliesAt(m).flatMap((r) => { const own = ownOf(r, isGoing(m)); return own ? [[r, own] as const] : []; })));
+  const acts = new Map([...twice].flatMap(([r, own]) => (own !== field && r.acted && !own.acted ? [[own.id, r.acted] as const] : [])));
+  const read = [...twice].some(([r, own]) => own === field && !!r.acted) ? { summaryRead: { description: field.at! } } : {};
+  const messages = !twice.size ? t.messages : t.messages.map((m) => {
+    const rs = repliesAt(m), next = rs.filter((r) => !twice.has(r)).map((r) => (isGoing(m) && acts.has(r.id) ? { ...r, acted: acts.get(r.id) } : r));
+    return next.length === rs.length && next.every((r, i) => r === rs[i]) ? m : { ...m, replies: next } as unknown as ThreadMessage;
+  });
+  const going = messages.filter(isGoing), back = going.flatMap(repliesAt).filter(stays);
+  if (!back.length) return twice.size ? { ...read, file: { ...file, threads: file.threads.map((x) => (x.id === intoId ? { ...t, messages } : x)) } } : { file };
+  const e = new Edit({ ...t, messages: messages.filter((m) => !isGoing(m)) });
+  const key = e.latest(), head = key ? e.head(key) : null;
+  if (!key || !head) return { file };
+  for (const { name: _n, ...r } of back as unknown as ThreadReply[]) {
+    const here = e.t.messages.flatMap(repliesAt).some((x) => sameThreadWord(x, r));
+    if (!here) fileCarried(head, e.round(key, FIRST_ROUND), r);
+  }
+  const gone = new Set(back.map((r) => r.id));
+  const next: OrgThread = { ...e.t, messages: [...e.t.messages, ...going.map((m) => (repliesAt(m).some((r) => gone.has(r.id)) ? { ...m, replies: repliesAt(m).filter((r) => !gone.has(r.id)) } as unknown as ThreadMessage : m))].sort((x, y) => x.at.localeCompare(y.at)) };
+  return { ...read, file: { ...file, threads: file.threads.map((x) => (x.id === intoId ? next : x)) } };
 }
 
 type Ref = { thread: string; id: string };
@@ -140,14 +195,14 @@ type WithReplies = { replies?: Reply[]; replyTo?: Ref };
  * message, or under its own first post), and what was taken: its id, and his act on it. One reply at most for each: two
  * merged threads may open with the same words at the same time, and the other's filed post is not this merge's.
  * The reply that holds its id is the one; it stays when it holds other words by now (isFiled), and then none is taken.
- * Only when no reply holds that id, the first by its words.
+ * Only when no reply holds that id, the first by its words (never with `byId`: on a thread the merge did not go into).
  */
-function threadWithoutFiled(t: OrgThread, filed: readonly Reply[], took: Map<Reply, Reply>): OrgThread {
+function threadWithoutFiled(t: OrgThread, filed: readonly Reply[], took: Map<Reply, Reply>, byId = false): OrgThread {
   const opener = t.opener as (OrgThread['opener'] & WithReplies) | undefined;
   const all = [...t.messages.map((m) => (m as unknown as WithReplies).replies), opener?.replies].flatMap((rs) => rs ?? []), off = new Set<Reply>();
   for (const f of filed) {
     const own = f.id ? all.find((r) => r.id === f.id) : undefined;
-    const one = own ? (isFiled(own, f) ? own : undefined) : all.find((r) => !off.has(r) && isFiled(r, f));
+    const one = own ? (isFiled(own, f) ? own : undefined) : byId ? undefined : all.find((r) => !off.has(r) && isFiled(r, f));
     if (one) { took.set(f, one); off.add(one); }
   }
   if (!off.size) return t;
@@ -190,19 +245,23 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   if (!found || intoId === fromId) throw new ThreadError('no_thread', 404, 'The thread to split back out of is not on this node.');
   // A thread that lives on another node now is not this node's to change: its messages are there.
   if (found.movedTo || mergedAway(found)) throw new ThreadError('thread_closed', 409, 'The thread it was merged into is no longer on this node, so the merge cannot be split back here.');
-  const record = cur.threads.find((t) => t.id === fromId && mergedAway(t) && !t.mergedInto!.task);
+  const recordOf = (f: ThreadsFile) => f.threads.find((t) => t.id === fromId && mergedAway(t) && !t.mergedInto!.task);
+  const asRead = recordOf(cur);
   // Only out of the thread its record says it went into: one merged on since has its messages elsewhere.
-  if (record && record.mergedInto!.id !== intoId) {
-    const went = cur.threads.find((t) => t.id === record.mergedInto!.id);
+  if (asRead && asRead.mergedInto!.id !== intoId) {
+    const went = cur.threads.find((t) => t.id === asRead.mergedInto!.id);
     const title = (t: { title?: string } | undefined) => {
       const words = (t?.title ?? '').replace(/\s+/g, ' ').trim();
       return words ? JSON.stringify(words) : 'another thread';
     };
     throw new ThreadError('bad_input', 409, went && mergedAway(went)
       ? `That thread went into ${title(went)}, which was merged into ${title(cur.threads.find((t) => t.id === threadIdNow(cur, went.id)))} since: split that merge back first.`
-      : `That thread was not merged into this one: it went into ${title(went ?? record.mergedInto)}.`);
+      : `That thread was not merged into this one: it went into ${title(went ?? asRead.mergedInto)}.`);
   }
-  cur = withoutMergeNote(cur, record, intoId);
+  const noted = withoutMergeNote(cur, asRead, intoId);
+  const own = keptWordsStay(noted.file, intoId, fromId, asRead?.mergeKept);
+  cur = own.file;
+  const record = recordOf(cur);
   const into = cur.threads.find((t) => t.id === intoId)!;
   const going = into.messages.filter((m) => m.mergedFrom === fromId);
   const kept: MergeKept | undefined = record?.mergeKept && { ...record.mergeKept, from: settledCard(record.mergeKept.from) };
@@ -210,13 +269,18 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   if (!going.length && !kept?.from.opener) return null;
   // Anything else under that id (a thread open or closed here, a pointer) is not this merge's record: nothing is made over it.
   if (cur.threads.some((t) => t.id === fromId && t !== record)) throw new ThreadError('bad_input', 409, 'A thread with the merged thread\'s id is on this node already, so the merge cannot be split back.');
-  const mergedAt = record?.mergedInto?.at;
+  const mergedAt = record?.mergedInto?.at, notesOf = into.notesGone;
 
   // Its first post and the replies under it, filed on the kept thread by the merge, come off wherever they hang (under a
   // message that goes home, one that stays, the kept thread's own first post): each is on its own thread again, once.
   const post = kept?.from.opener as FirstPost | undefined;
   const filed = post?.text ? filedOf(post) : [], took = new Map<Reply, Reply>();
   const held = filed.length ? threadWithoutFiled(into, filed, took) : into;
+  const start = cur;
+  // One whose message was taken to another thread since comes off there; one on no thread of this node, when it is back.
+  const elsewhere = filed.filter((f) => f.id && !took.has(f));
+  if (elsewhere.length) cur = { ...cur, threads: cur.threads.map((t) => (t.id === intoId || t.closed ? t : threadWithoutFiled(t, elsewhere.filter((f) => f.id && !took.has(f)), took, true))) };
+  const lost = elsewhere.flatMap((f) => (took.has(f) || !f.id ? [] : [f.id]));
   const back = held.messages.filter((m) => m.mergedFrom === fromId).map((m): ThreadMessage => {
     const { mergedFrom: _from, mergedAt: _at, arrivedAt, ...rest } = m;
     // The arrival time the merge gave it goes; one it had before, or got since, stays.
@@ -226,7 +290,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const first = back[0]!;
   // The ids merged into it before go back with it: the ones it held, or those whose record still names it.
   const pointsHere = (id: string) => cur.threads.some((t) => t.id === id && mergedAway(t) && t.mergedInto!.id === fromId);
-  const own = new Set(kept ? kept.from.was ?? [] : (into.was ?? []).filter(pointsHere));
+  const ownIds = new Set(kept ? kept.from.was ?? [] : (into.was ?? []).filter(pointsHere));
   // With no record left, by the title the kept thread remembers it by.
   const title = into.wasBy?.[fromId]?.title?.trim() || undefined;
   const base: OrgThread = kept ? { ...kept.from, messages: [] }
@@ -235,7 +299,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
         // A title its first message does not give was given to it: it stays when messages come and go.
         ...(record.title !== fallbackTitle(first.text, opts.lang) ? { titled: true } : {}),
         ...(record.apart ? { apart: record.apart } : {}),
-        ...(own.size ? { was: [...own] } : {}),
+        ...(ownIds.size ? { was: [...ownIds] } : {}),
       } : {
         id: fromId, title: title ?? fallbackTitle(first.text, opts.lang), state: 'new', messages: [], createdAt: first.at, updatedAt: at, by,
         ...(title ? { titled: true } : {}),
@@ -257,9 +321,12 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   };
   const openerHome = opener ? { ...idFree(opener as WithReplies & { id?: string }), ...(opener.replies ? { replies: opener.replies.map(atHome) } : {}) } : undefined;
   const firstBack = openerHome ? { opener: openerHome as OrgThread['opener'] } : {};
+  const notesGone = lost.length ? { ...notesOf, replies: [...(notesOf?.replies ?? []), ...lost] } : notesOf;
+  const { movedFrom, ...plainBase } = base;
   const built: OrgThread = {
-    ...base, ...firstBack, messages: [...base.messages, ...back].sort((a, b) => a.at.localeCompare(b.at)), updatedAt: at, by,
+    ...plainBase, ...moveStands(movedFrom, kept?.home ?? cur.taskId), ...firstBack, messages: [...base.messages, ...back].sort((a, b) => a.at.localeCompare(b.at)), updatedAt: at, by,
     ...(marks?.length ? { turnWrites: marks } : {}),
+    ...(notesGone ? { notesGone } : {}),
     // He took it back out: its own matter by his word, so no check or follow-up puts it back (thread-audit-merge.ts cardRefusal).
     splitOut: at,
   };
@@ -269,36 +336,27 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const asks = kept?.asked !== undefined ? into.state === 'needs' && (!kept.asked || into.askId === kept.asked) : !answeredThere;
   const askStays = answeredThere ? ASK_PLACE : [];
   const settled = kept ? settledSince(built, into, asks, mergedAt ?? at) : answeredEmpty(built) ? { ...built, state: 'working' as const } : built;
-  const thread: OrgThread = answeredThere ? (({ reportAsk: _r, askThread: _a, ...rest }) => rest)(settled) : settled;
+  const unasked: OrgThread = answeredThere ? (({ reportAsk: _r, askThread: _a, ...rest }) => rest)(settled) : settled;
+  const thread = kept && mergedAt ? ackedSince(own.summaryRead ? { ...unasked, entriesRead: { ...unasked.entriesRead, ...own.summaryRead } } : unasked, mergedAt, sharedAnswers(cur.threads)) : unasked;
 
   // Its id, and the ids that went back with it, name the kept thread no longer (threadIdNow).
-  const was = (next.was ?? []).filter((id) => id !== fromId && !own.has(id));
+  const was = (next.was ?? []).filter((id) => id !== fromId && !ownIds.has(id));
   const wasBy = Object.fromEntries(Object.entries(next.wasBy ?? {}).filter(([id]) => was.includes(id)));
   const { was: _w, wasBy: _b, ...rest } = next;
-  next = { ...rest, ...(was.length ? { was } : {}), ...(Object.keys(wasBy).length ? { wasBy } : {}) };
+  next = { ...rest, ...(notesGone ? { notesGone } : {}), ...(was.length ? { was } : {}), ...(Object.keys(wasBy).length ? { wasBy } : {}) };
   // The turns that wrote the merged thread wrote this one only through the merge: the marks it did not hold before go (the list rule).
-  if (kept) next = withFieldsBack(next, kept.into, { ...kept.from, turnWrites: marks } as Fields, mergedAt ?? at, askStays);
-  const placed = cur.threads.flatMap((t): OrgThread[] => {
-    if (t.id === intoId) return [next];
-    if (t.id === fromId) return [thread];
-    // A later merge into the same thread that remembers this merge's value as its "before": the value before this one.
-    if (kept && t.mergeKept && mergedAway(t) && t.mergedInto!.id === intoId) {
-      let changed = false;
-      const theirs: Record<string, KeptField> = { ...t.mergeKept.into };
-      for (const [k, mine] of Object.entries(kept.into)) {
-        const f = theirs[k];
-        if (!f || keptSig(f.was) !== mine.left) continue;
-        theirs[k] = { ...(mine.was !== undefined ? { was: mine.was } : {}), left: f.left };
-        changed = true;
-      }
-      if (changed) return [{ ...t, mergeKept: { ...t.mergeKept, into: theirs } }];
-    }
-    return [t];
-  });
+  const without = { ...cur, threads: cur.threads.map((t) => (t.id === intoId ? next : t)) };
+  const off = kept ? withoutStep(without, intoId, stepKeys.merge(fromId), { from: { ...kept.from, turnWrites: marks }, stays: askStays }) : without;
+  const placed = off.threads.map((t) => (t.id === fromId ? thread : t));
   if (!record) placed.push(thread);
-  // A reply-to that named one of them where the merge filed it names it at home, on whichever thread the reply-to is.
-  const home = new Map([...took].flatMap(([f, r]) => idOf(r).map((id) => [id, f.id && !stays.has(f.id) ? { thread: fromId, id: f.id } : null] as const)));
+  // A reply-to that named one of them, or a message or reply that goes home, on the kept thread names it at home, on whichever thread the reply-to is.
+  const homeIds = back.flatMap((m) => [m.id, ...((m as unknown as WithReplies).replies ?? []).flatMap(idOf)]);
+  const home = new Map<string, Ref | null>([...homeIds.map((id) => [id, { thread: fromId, id }] as const), ...[...took].flatMap(([f, r]) => idOf(r).map((id) => [id, f.id && !stays.has(f.id) ? { thread: fromId, id: f.id } : null] as const))]);
   // What hung under the merged thread hangs under it again (thread-layers.ts), at any depth.
-  const threads = branchesAfterUnmerge(home.size ? placed.map((t) => repointed(t, home, intoId)) : placed, fromId, intoId, new Set(kept?.branches ?? []));
-  return { file: { ...cur, threads }, thread: threads.find((t) => t.id === fromId) ?? thread, messages: going.map((m) => m.id), into: intoId, taken, noted: cur, ...(kept?.home ? { home: kept.home } : {}) };
+  const all = branchesAfterUnmerge(home.size ? placed.map((t) => repointed(t, home, intoId)) : placed, fromId, intoId, new Set(kept?.branches ?? []));
+  // The next merge's summary may hold its words still: that one's Undo finds them on its own card (MergeKept `cardsOff`).
+  const later = record && kept ? nextMerge({ threads: all }, record, intoId) : undefined;
+  const cards = [...(kept?.cardsOff ?? []), { id: fromId, task: kept?.home ?? cur.taskId }];
+  const threads = later ? all.map((t) => (t === later ? { ...t, mergeKept: { ...t.mergeKept!, cardsOff: [...(t.mergeKept!.cardsOff ?? []), ...cards] } } : t)) : all;
+  return { file: { ...cur, threads }, thread: threads.find((t) => t.id === fromId) ?? thread, messages: going.map((m) => m.id), into: intoId, taken, noted: start, notes: noted.said, plain: thread === unasked ? { ...cur, threads } : { ...cur, threads: threads.map((t) => (t.id === fromId ? unasked : t)) }, ...(kept?.home ? { home: kept.home } : {}) };
 }

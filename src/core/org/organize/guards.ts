@@ -292,7 +292,12 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
 }
 
 /** The marks of a card that say what he read of its own words (its known mark aside: a write that takes messages out re-points it). */
-const ownMarks = (t: OrgThread): string => JSON.stringify([t.entriesRead ?? null, t.ackedAt ?? null, t.ackedResult ?? null, t.reactedAt ?? null]);
+const ownMarks = (t: OrgThread): unknown[] => [t.entriesRead?.opener, t.entriesRead?.description, t.ackedAt, t.ackedResult, t.reactedAt];
+/** `after` says no more read of its own words than `before` did: each mark as it was, or gone back to an earlier one. */
+const readsNoMore = (before: OrgThread, after: OrgThread): boolean => {
+  const was = ownMarks(before);
+  return ownMarks(after).every((m, i) => m === undefined || m === null || JSON.stringify(m) === JSON.stringify(was[i]) || (typeof m === 'string' && typeof was[i] === 'string' && m < (was[i] as string)));
+};
 
 /**
  * Rule 1 for the node's words on a card this write reshapes on purpose (GuardContext.reshaped: a
@@ -311,7 +316,7 @@ function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: Readon
   const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
   // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
   // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
-  const texts = [...reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after)).map(({ after }) => after), ...elsewhere]
+  const texts = [...reshaped.filter(({ before, after }) => !after.closed && readsNoMore((before.mergeKept?.from ?? before) as OrgThread, after)).map(({ after }) => after), ...elsewhere]
     .flatMap((after) => [after.reply, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
   const held = texts.flatMap(paragraphs);
   // A paragraph the box cut at its limit is the beginning of the words it was cut from, with a mark or with none:

@@ -13,23 +13,11 @@
 import { log } from '../../logging/index.js';
 import { guardWrite, OrganizeGuardError } from './organize/guards.js';
 import { unmergeThread, type Unmerged } from './thread-unmerge.js';
-import { ThreadError, type MoveEnd, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { CHANGE_GONE, MERGE_UNDONE, noUndo, said, UNDO_MOVES } from './thread-undo-words.js';
+import type { MoveEnd, OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 
 /** `thread`: the thread that came back, under its own id, and `node`, where it is now; null: the kept thread holds nothing of that merge. */
 export interface SplitBack { thread: OrgThread | null; messages: string[]; node: string }
-
-/** An Undo that cannot be made, in a sentence for a person. */
-export const noUndo = (words: string): ThreadError => new ThreadError('undo_gone', 409, words);
-export const CHANGE_GONE = 'This can no longer be undone: it was undone already, or the thread changed since.';
-
-/** A title as a sentence names it. */
-export const said = (title: string | undefined): string => {
-  const words = (title ?? '').replace(/\s+/g, ' ').trim();
-  return words ? `"${words.length > 60 ? `${words.slice(0, 59).trimEnd()}\u2026` : words}"` : 'that thread';
-};
-
-/** Why such a thread left, on the pointer it leaves. */
-const MERGE_UNDONE = 'the merge was undone';
 
 /** The two ends of a thread's way back from `node` to `home`. Throws, in words for him, when `home` keeps no open Threads now. */
 export async function wayHome(node: string, home: string): Promise<{ from: MoveEnd; to: MoveEnd }> {
@@ -47,12 +35,19 @@ export async function splitBack(node: string, intoRaw: string, fromId: string, b
   const at = new Date(now).toISOString();
   let done: Unmerged | null = null;
   const file = await store.readThreads(node);
-  // What an earlier one of these sent home from here: the kept card may still hold its words beside others'.
-  const elsewhere = (await Promise.all(file.threads.filter((t) => t.movedTo?.why === MERGE_UNDONE)
+  // What an earlier one of these sent home from here, or gave back before the kept thread moved here: the kept card may still hold its words beside others'.
+  const elsewhere = (await Promise.all(file.threads.filter((t) => UNDO_MOVES.has(t.movedTo?.why ?? ''))
     .map(async (t) => (await store.readThreads(t.movedTo!.task)).threads.find((x) => x.id === t.id)))).filter((t): t is OrgThread => !!t);
+  const cardsOff = file.threads.find((t) => t.id === fromId)?.mergeKept?.cardsOff ?? [];
+  elsewhere.push(...(await Promise.all(cardsOff.map((c) => store.threadHolder(c.task, c.id)))).flatMap((h) => (h ? [h.thread] : [])));
+  // After an earlier Undo the kept card's summary may still hold words that are on their own card again: that card, read or
+  // closed by him since or not, is where they are.
+  elsewhere.push(...file.threads.filter((t) => t.id !== fromId && t.id !== intoRaw && !t.mergedInto && !t.movedTo));
   const undone = (cur: ThreadsFile): Unmerged | null => {
     done = unmergeThread(cur, intoRaw, fromId, by, at, { lang });
-    if (done) guardWrite(done.noted, done.file, { now, reshaped: new Set([done.into, fromId]), ...(done.taken.length ? { taken: new Set(done.taken) } : {}), ...(elsewhere.length ? { elsewhere } : {}) });
+    // What the merge, or an earlier one taken back, left open goes with it: the summary said it, and no card has to.
+    const notes = done?.notes.length ? [{ reply: done.notes.join('\n\n'), messages: [] as OrgThread['messages'] } as OrgThread] : [];
+    if (done) guardWrite(done.noted, done.plain, { now, reshaped: new Set([done.into, fromId]), ...(done.taken.length ? { taken: new Set(done.taken) } : {}), elsewhere: [...elsewhere, ...notes] });
     return done;
   };
   const read = undone(file);
@@ -60,7 +55,7 @@ export async function splitBack(node: string, intoRaw: string, fromId: string, b
   let where = node;
   if (read.home) {
     const ends = await wayHome(node, read.home);
-    await store.moveThread({ ...ends, threadId: fromId, by, kind: 'hand', why: MERGE_UNDONE, back: true, after: (cur) => { const r = undone(cur); if (!r) throw noUndo(CHANGE_GONE); return r.file; } });
+    await store.moveThread({ ...ends, threadId: fromId, by, kind: 'hand', why: MERGE_UNDONE, back: true, outOf: read.into, after: (cur) => { const r = undone(cur); if (!r) throw noUndo(CHANGE_GONE); return r.file; } });
     where = read.home;
   } else {
     await store.writeThreadsFor(node, (cur) => {

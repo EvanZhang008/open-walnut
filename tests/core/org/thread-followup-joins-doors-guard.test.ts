@@ -97,14 +97,15 @@ describe('only the session\'s own word joins his message\'s thread', () => {
       if (n) makers[rel(f)] = n
     }
     expect(makers, 'a new place that writes a thread\'s mergedInto: make it go through mergeThreads').toEqual({
-      // mergedRecord (the merge's own record) and normalizeMergedRecord (read from disk).
-      'src/core/org/thread-merged-record.ts': 2,
+      // mergedRecord (the merge's own record), normalizeMergedRecord (read from disk), and recordsOut: the
+      // record goes with the thread it names when that one moves to another task, naming its new place.
+      'src/core/org/thread-merged-record.ts': 3,
       // The title cleaner keeps the pointer's title in step with the thread's (no new pointer).
       'src/core/org/threads-model.ts': 1,
       // markMergedThere (the pointer a merge across the tree leaves, after its mergeThread), and a split's answer naming the thread it went into.
       'src/core/org/threads-store.ts': 4,
-      // The Undo of a split: a record that named the split thread names the one it all went back to (settledBack).
-      'src/core/org/thread-change-undo.ts': 1,
+      // The Undo of a split: a record that named the split thread names the one it all went back to (goneStepsOf).
+      'src/core/org/thread-home.ts': 1,
       // A task merged into another task (TaskMergedInto): no thread.
       'src/core/task-manager.ts': 1,
       // The list's answer names where a merged thread's words went (mergedEnd): a read, nothing written.

@@ -123,7 +123,8 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   // threads with no record of them, and a card line with such an id was refused.
   it('a pointer says its thread was merged elsewhere only after the merge that keeps its id, and older pointers are read at every start', () => {
     const writers = tsFiles('src').filter((f) => /movedTo: \{[^}]*\bmerged\b/.test(read(f)))
-    expect(writers).toEqual(['src/core/org/threads-store.ts'])
+    // recordsOut: a merge record leaving with the thread it was merged into, which holds its id already.
+    expect(writers.sort()).toEqual(['src/core/org/thread-merged-record.ts', 'src/core/org/threads-store.ts'])
     expect(bodyOf('src/core/org/threads-store.ts', 'markMergedThere')).toContain('merged: into.id')
     const callers = tsFiles('src').filter((f) => f !== 'src/core/org/threads-store.ts' && read(f).includes('markMergedThere(')).sort()
     expect(callers).toEqual(['src/core/org/thread-tree-merge.ts'])

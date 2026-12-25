@@ -9,6 +9,11 @@
  *   - the list offers no merge that the Undo refuses: his chat message placed on a card is a filing;
  *   - what the merge left open, written on the kept thread by the session, goes with the merge;
  *   - a decision or a question he saw answered on the kept thread is not asked of him, or worked on, again;
+ *   - Undos pressed in another order than the changes were made end in the same place, on one task and
+ *     across two: each message in the thread it began in, with its number and its reply-to (the class is
+ *     guarded by thread-undo-any-order.test.ts);
+ *   - what he acknowledged on the kept thread is not asked of him again;
+ *   - a merge's record keeps what that merge changed, never the kept thread's whole summary again;
  *   - each node that has to know hears each Undo, a second one beside the first.
  *
  * What's real: server, task store, threads store, routes. Mocked: constants. No session runs. Invented garden data.
@@ -94,9 +99,13 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 
+/** A write on each thread, so every message of it has its number; `named`: a new title is all of it. */
+const numbered = async (at: Node, ids: string[], named = false) => { for (const id of ids) expect((await api('PATCH', `/tasks/${at.id}/threads/${id}`, named ? { title: `Thread ${id}` } : { reply: `Where ${id} stands.`, state: 'answered' }, at.sid)).status).toBe(200) }
 const popUp = (on: boolean) => api('PUT', '/api/config', { experimental: { threads_pop_up: on } })
-/** What a thread holds, without what every write moves. */
-const held = (t: OrgThread | undefined) => t && { title: t.title, state: t.state, reply: t.reply, replyAt: t.replyAt, latest: t.latest, tasks: t.tasks, opener: t.opener?.text, messages: t.messages.map((m) => [m.id, m.text, m.answer?.text, m.mergedFrom]) }
+const numberOf = (m: unknown) => (m as { n?: number }).n
+const repliesOf = (m: unknown) => ((m as { replies?: Array<{ id: string; n: number; text: string; replyTo?: unknown }> }).replies ?? []).map((r) => [r.id, r.n, r.text, r.replyTo])
+/** What a thread holds, its numbers and reply-tos included, without what every write moves. */
+const held = (t: OrgThread | undefined) => t && { title: t.title, state: t.state, reply: t.reply, replyAt: t.replyAt, latest: t.latest, tasks: t.tasks, opener: t.opener?.text, messages: t.messages.map((m) => [m.id, numberOf(m), m.text, m.answer?.text, m.mergedFrom, repliesOf(m)]), tno: (t as { tno?: number }).tno }
 
 describe('a merge into a thread of another task', () => {
   for (const pop of [false, true]) {
@@ -109,6 +118,7 @@ describe('a merge into a thread of another task', () => {
         thread(post!, 'The seed list', { messages: [], state: 'answered', opener: { text: 'The seed list for spring is ready to read.', at: iso(75), from: 'node', by: `task:${beds.id}` } }),
       ])
       await writeThreads(shed, [thread(kept!, 'What the garden orders', { opener: { text: 'The order list of the garden.', at: iso(95), from: 'node', by: `task:${shed.id}` } })])
+      await numbered(beds, [whole!, post!], true); await numbered(shed, [kept!], true)
       const [was, wasPost] = [held(await stored(beds, whole!)), held(await stored(beds, post!))]
       await merge(beds, whole!, kept!)
       await merge(beds, post!, kept!)
@@ -167,6 +177,7 @@ describe('what the merge left open', () => {
       thread('th-c10001', 'Which hose fits?', { reply: 'The green one, not checked yet.', replyAt: iso(70), reply_by: `task:${beds.id}` }),
       thread('th-c10002', 'Water for the beds', { state: 'answered', reply: 'The beds get water at six.', replyAt: iso(65), reply_by: `task:${beds.id}` }),
     ])
+    await numbered(beds, ['th-c10002'], true)
     const was = held(await stored(beds, 'th-c10002'))
     await merge(beds, 'th-c10001', 'th-c10002', { left_open: 'The green hose is not checked at the tap.' })
     expect(JSON.stringify(await stored(beds, 'th-c10002'))).toContain('not checked at the tap')
@@ -211,6 +222,125 @@ describe('what he did on the kept thread since', () => {
     await setThreadAnswers(beds.id, new Map([['tm-d2000101', { text: 'In February, before the buds.', at: new Date().toISOString() }]]))
     expect((await undoMerge(beds, 'th-d20002', 'th-d20001')).status).toBe(200)
     expect(await stored(beds, 'th-d20001')).toMatchObject({ state: 'answered', messages: [{ answer: { text: 'In February, before the buds.' } }] })
+  }, 60_000)
+})
+
+/** A thread with two messages of his, each answered, and a summary; every message with its number. */
+const two = (id: string, title: string) => thread(id, title, { state: 'answered', messages: [said(id, title), said(id, `${title} again`, { id: `tm-${id.slice(3)}02`, at: iso(60), answer: { text: `Again: ${title}`, at: iso(55) } })] })
+const split = async (at: Node, id: string, message: string, into?: string) => {
+  const r = await api<{ thread?: { id: string } }>('POST', `/tasks/${at.id}/threads/${id}/split`, { message, ...(into ? { merge_into: into } : {}) }, at.sid)
+  expect(r.status, JSON.stringify(r.json)).toBe(201 - (into ? 1 : 0))
+  return r.json.thread!.id
+}
+/** Press the Undo the list offers on `id` of this kind. */
+const press = async (at: Node, id: string, kind: string, of?: string) => {
+  const c = (await row(at, id)).undoable?.find((x) => x.kind === kind && (!of || x.thread === of))
+  expect(c, `the list offers the ${kind} on ${id}`).toBeDefined()
+  const r = await undo(at, id, c!)
+  expect(r.status, JSON.stringify(r.json)).toBe(200)
+}
+
+describe('Undos in another order than the changes', () => {
+  for (const cross of [false, true]) {
+    const p = cross ? 'f2' : 'f1'
+    it(`a message split out of a merged thread goes to its own thread once the merge is undone first${cross ? ', across two tasks' : ''}`, async () => {
+      await popUp(true)
+      const beds = await node(`Beds order ${cross}`), shed = cross ? await node(`Shed order ${cross}`) : beds
+      const [A, K] = [`th-${p}0001`, `th-${p}0002`]
+      await writeThreads(beds, cross ? [two(A, 'Compost')] : [two(A, 'Compost'), two(K, 'Tools')])
+      if (cross) await writeThreads(shed, [two(K, 'Tools')])
+      await numbered(beds, [A]); await numbered(shed, [K])
+      // His reply to that thread's own words: its reply-to names them there again after the Undo.
+      expect((await api('POST', `/tasks/${beds.id}/threads`, { text: 'Two loads or three?', thread: A, re: `tm-${p}000102` })).status).toBeLessThan(300)
+      const was = [held(await stored(beds, A)), held(await stored(shed, K))]
+      await merge(beds, A, K)
+      const S = await split(shed, K, `tm-${p}000102`)
+      await press(shed, K, 'merge', A)
+      expect((await stored(beds, A))?.messages.map((m) => m.id)).not.toContain(`tm-${p}000102`)
+      await press(shed, S, 'split')
+      expect(held(await stored(beds, A))).toEqual(was[0])
+      expect(held(await stored(shed, K))).toEqual(was[1])
+      expect((await row(shed, K)).undoable).toBeUndefined()
+    }, 60_000)
+  }
+
+  it('a message moved out of a thread merged since goes with that merge, and home with its Undo', async () => {
+    const beds = await node('Beds order move')
+    const [X, K, Y] = ['th-f30001', 'th-f30002', 'th-f30003']
+    await writeThreads(beds, [two(X, 'Hoses'), two(K, 'Taps'), two(Y, 'Water')])
+    await numbered(beds, [X, K, Y])
+    const was = await Promise.all([X, K, Y].map(async (id) => held(await stored(beds, id))))
+    await split(beds, X, 'tm-f3000102', K)
+    await merge(beds, X, Y)
+    await press(beds, K, 'take', X)
+    expect((await stored(beds, Y))?.messages.find((m) => m.id === 'tm-f3000102')).toMatchObject({ mergedFrom: X })
+    await press(beds, Y, 'merge', X)
+    expect(await Promise.all([X, K, Y].map(async (id) => held(await stored(beds, id))))).toEqual(was)
+  }, 60_000)
+
+  it('two merges with words left open, the older undone first: the kept thread reads as before both', async () => {
+    const beds = await node('Beds order notes')
+    const [A, B, K] = ['th-f40001', 'th-f40002', 'th-f40003']
+    await writeThreads(beds, [two(A, 'Compost'), two(B, 'Paint'), two(K, 'Tools')])
+    await numbered(beds, [A, B, K])
+    const was = await Promise.all([A, B, K].map(async (id) => held(await stored(beds, id))))
+    await merge(beds, A, K, { left_open: 'The compost is not paid.' })
+    await merge(beds, B, K, { left_open: 'The paint is not dry.' })
+    await press(beds, K, 'merge', A)
+    await press(beds, K, 'merge', B)
+    expect(await Promise.all([A, B, K].map(async (id) => held(await stored(beds, id))))).toEqual(was)
+    expect(JSON.stringify((await readThreads(beds.id)).threads)).not.toMatch(/not paid|not dry/)
+  }, 60_000)
+
+  it('a thread moved here by hand and merged into another task comes back with that move to undo; a thread under a merged parent keeps the parent it had', async () => {
+    const [beds, shed] = [await node('Beds hops'), await node('Shed hops')]
+    const [A, K, P, Q, C] = ['th-f50001', 'th-f50002', 'th-f50003', 'th-f50004', 'th-f50005']
+    await writeThreads(beds, [two(A, 'Compost')])
+    await writeThreads(shed, [two(P, 'Fences'), two(Q, 'Gates'), two(C, 'Hinges')])
+    const roof = await node('Roof hops')
+    await writeThreads(roof, [two(K, 'Tools')])
+    expect((await api('POST', `/tasks/${beds.id}/threads/${A}/move`, { to: shed.id }, beds.sid)).status).toBe(200)
+    await merge(shed, A, K)
+    await press(roof, K, 'merge', A)
+    expect((await stored(shed, A))?.movedFrom).toMatchObject({ task: beds.id })
+    await press(shed, A, 'move')
+    expect(await stored(beds, A)).toMatchObject({ messages: [{ id: 'tm-f5000101' }, { id: 'tm-f5000102' }] })
+    for (const parent of [Q, P]) expect((await api('PATCH', `/tasks/${shed.id}/threads/${C}`, { branch_of: parent }, shed.sid)).status).toBe(200)
+    await merge(shed, P, K)
+    await press(roof, K, 'merge', P)
+    expect((await stored(shed, C))?.branchBefore).toMatchObject({ to: P, was: { id: Q } })
+  }, 60_000)
+})
+
+describe('what he acknowledged on the kept thread', () => {
+  it('counts on the thread that comes back: it is done, as if he had acknowledged it there', async () => {
+    const beds = await node('Beds acks')
+    await writeThreads(beds, [two('th-f60001', 'Compost'), two('th-f60002', 'Tools')])
+    await numbered(beds, ['th-f60001', 'th-f60002'])
+    await merge(beds, 'th-f60001', 'th-f60002')
+    type Named = { req?: number; mergedFrom?: string; replies?: Array<{ name: string; acted?: unknown }> }
+    const names = ((await stored(beds, 'th-f60002'))!.messages as unknown as Named[]).filter((m) => m.mergedFrom).flatMap((m) => (m.replies ?? []).filter((r) => !r.acted).map((r) => ({ req: m.req!, name: r.name })))
+    expect(names.length).toBeGreaterThan(0)
+    expect((await api('PATCH', `/tasks/${beds.id}/threads/th-f60002`, { ack_replies: names })).status).toBe(200)
+    expect((await stored(beds, 'th-f60002'))?.closed).toBeUndefined()
+    await press(beds, 'th-f60002', 'merge', 'th-f60001')
+    expect((await stored(beds, 'th-f60001'))?.closed).toMatchObject({ how: 'acked', by: 'human' })
+  }, 60_000)
+})
+
+describe('what a merge keeps', () => {
+  it('grows with the words it moved, not with the summary it was added to', async () => {
+    const beds = await node('Beds size')
+    const words = (k: number) => `Load ${k}. ${'The compost is spread on the north beds. '.repeat(49)}`.slice(0, 2000)
+    const ids = Array.from({ length: 24 }, (_, k) => `th-f7${String(k).padStart(4, '0')}`)
+    await writeThreads(beds, ids.map((id, k) => thread(id, `Load ${k}`, { state: 'answered', reply: words(k), replyAt: iso(70), reply_by: `task:${beds.id}` })))
+    const kept = ids[0]!, was = held(await stored(beds, kept))
+    const sizes: number[] = []
+    for (const id of ids.slice(1)) { await merge(beds, id, kept); sizes.push(JSON.stringify((await stored(beds, id))!.mergeKept).length) }
+    expect(Math.max(...sizes), `bytes of each record: ${sizes.join(' ')}`).toBeLessThan(2 * Math.min(...sizes))
+    // Read back through all of them, the oldest first.
+    for (const id of ids.slice(1)) await press(beds, kept, 'merge', id)
+    expect(held(await stored(beds, kept))).toMatchObject({ ...was, tno: expect.any(Number), messages: [[`tm-${kept.slice(3)}01`, 1, 'Load 0', 'About Load 0', undefined, expect.anything()]] })
   }, 60_000)
 })
 

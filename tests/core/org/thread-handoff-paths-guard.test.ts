@@ -250,6 +250,7 @@ describe('work handed on with no thread named still puts the task on his card (t
   it('every direct moveThread caller is classed, and a node\'s own move by hand holds first, through the one place', () => {
     const MOVE_THREAD: Record<string, string> = {
       'src/core/org/thread-change-undo.ts takeBack': 'the Undo of a move: the thread goes back where it was, no work is handed on',
+      'src/core/org/thread-change-undo.ts giveBack': 'the Undo of messages that came from a thread of another task: they go back there, no work is handed on',
       'src/core/org/thread-merge-back.ts splitBack': 'the Undo of a merge from another task: the thread goes back where it was, no work is handed on',
       'src/core/org/thread-follow.ts runMove': 'the follow rule and the named path (their callers are the MOVES above)',
       'src/core/org/thread-follow.ts moveThreadTo': 'thread_move: by a node, a hand-off by hand (holds first); by him, his own move (nothing of the node\'s is held)',

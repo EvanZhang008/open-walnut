@@ -18,6 +18,7 @@
  * (UNDO_SHOWN_MS). `group` has no end: with no menu, it is the only way out from under a parent.
  * Browser-safe and pure.
  */
+import type { KeptField, ThreadKnown } from './thread-types.js';
 import { WALNUT_WRITER, type BranchVia, type ThreadBranchOf } from './thread-layers-view.js';
 
 export const UNDO_SHOWN_MS = 7 * 24 * 3600_000;
@@ -53,6 +54,14 @@ export interface TakenFrom {
   closed?: true;
   /** The marks of the merges that had brought those messages there, by message, for the ones with any. */
   marks?: MergeMarks;
+  /** The node whose Threads they were on: the thread that has them now may have moved since. */
+  on?: string;
+  /** The thread each of those messages began in, when that is another one than `id` (thread-home.ts). */
+  homes?: Record<string, string>;
+  /** What it changed of the thread that has them now (thread-kept-fields.ts). */
+  into?: Record<string, KeptField>;
+  /** His seen mark on the thread they were in, when it stood on one of them. */
+  known?: ThreadKnown;
 }
 
 /** Which merge brought a message where it is, and when it arrived there, as the message carries it. */
@@ -85,6 +94,17 @@ export interface ChangedThread {
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const madeAt = (iso: string): number => Date.parse(iso) || 0;
 
+const obj = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
+
+/** The fields a change keeps, as read from disk: each only whole. Pure. */
+export function keptFieldsOf(v: unknown): Record<string, KeptField> {
+  const edit = (e: unknown): KeptField['edit'] => (obj(e) && Number.isInteger(e.head) && Number.isInteger(e.tail) && isStr(e.text) && isStr(e.sig) ? { head: e.head as number, tail: e.tail as number, text: e.text, sig: e.sig } : undefined);
+  return Object.fromEntries(Object.entries(obj(v) ? v : {}).flatMap(([k, f]) => {
+    if (!obj(f) || !isStr(f.left) || (f.edit !== undefined && !edit(f.edit))) return [];
+    return [[k, { ...(f.edit !== undefined ? { edit: edit(f.edit)! } : f.was !== undefined ? { was: f.was } : {}), left: f.left }] as const];
+  }));
+}
+
 /** `v` as read from disk, or undefined when it is not one. Pure. */
 export function validTaken(v: unknown): TakenFrom | undefined {
   const x = v as Partial<TakenFrom> | null | undefined;
@@ -92,7 +112,13 @@ export function validTaken(v: unknown): TakenFrom | undefined {
   const messages = x.messages.filter(isStr);
   const marks = x.marks && typeof x.marks === 'object' && !Array.isArray(x.marks)
     ? mergeMarks(Object.entries(x.marks).flatMap(([id, m]) => (m && typeof m === 'object' && messages.includes(id) ? [{ id, ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom } : {}), ...(isStr(m.mergedAt) ? { mergedAt: m.mergedAt } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) }] : []))) : {};
-  return messages.length ? { id: x.id, title: x.title, at: x.at, by: x.by, messages, ...(x.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}) } : undefined;
+  const homes = Object.fromEntries(Object.entries(obj(x.homes) ? x.homes : {}).filter((e): e is [string, string] => messages.includes(e[0]) && isStr(e[1])));
+  const into = keptFieldsOf(x.into), k = x.known;
+  return messages.length ? {
+    id: x.id, title: x.title, at: x.at, by: x.by, messages, ...(x.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}),
+    ...(isStr(x.on) ? { on: x.on } : {}), ...(Object.keys(homes).length ? { homes } : {}), ...(Object.keys(into).length ? { into } : {}),
+    ...(obj(k) && isStr(k.through) && isStr(k.by) && isStr(k.at) ? { known: { through: k.through, by: k.by as ThreadKnown['by'], at: k.at } } : {}),
+  } : undefined;
 }
 
 /**

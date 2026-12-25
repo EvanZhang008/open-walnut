@@ -55,6 +55,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question its report ended' },
   'src/core/human-inbox/sign-in-card.ts': { n: 2, what: 'the sign-in card: his own press on it, or nothing left to sign in to (Walnut\'s own card, no words of a node on it)' },
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
+  'src/core/org/thread-acked-since.ts': { n: 1, what: 'a thread an Undo brings back, all of it acknowledged by him while it was merged: rests on his act' },
   'src/core/org/thread-ack.ts': { n: 1, what: 'placed closed after his Acknowledge: rests on his act' },
   'src/core/org/thread-ended.ts': { n: 1, what: 'Walnut\'s sweep of a thread whose words ended' },
   'src/core/org/thread-layers.ts': { n: 1, what: 'a parent that only groups: made closed (no word of anyone on it)' },

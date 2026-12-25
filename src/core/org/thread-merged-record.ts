@@ -33,9 +33,10 @@
  * field, so the record still has no message and no opener of its own, and an older release reads it
  * as the same closed record, carrying the field along untouched. Pure; no store import.
  */
-import crypto from 'node:crypto';
+import { changedFields, changedReplies } from './thread-kept-fields.js';
 import type { ThreadWriter } from './thread-message-types.js';
-import type { KeptField, MergeKept, OrgThread, ThreadApart, ThreadsFile } from './thread-types.js';
+import type { MergeKept, OrgThread, ThreadApart, ThreadsFile } from './thread-types.js';
+import { keptFieldsOf } from './thread-undoable.js';
 import { normalizeTurnWrites } from './turn-write-mark.js';
 import type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 export type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
@@ -46,21 +47,6 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 // (thread-types.ts): the web reads those, and this module reads the server's store.
 export type { KeptField, MergeKept } from './thread-types.js';
 
-/** The kept thread's fields a taking back settles by a rule of its own, or never moves back (thread-unmerge.ts). */
-const INTO_OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy']);
-
-/** `v` as JSON with every object's keys in order, so a value reads the same after a round trip through the store. */
-function stable(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
-  if (v && typeof v === 'object') return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
-  return JSON.stringify(v) ?? 'null';
-}
-
-/** The signature of a field's value as MergeKept.into keeps it; a field that is not there has its own. Pure. */
-export function keptSig(v: unknown): string {
-  return v === undefined ? '-' : crypto.createHash('sha1').update(stable(v)).digest('hex').slice(0, 16);
-}
-
 /** What the record keeps of a merge: `from` and `into` as the file held them, `next` the kept thread as the merge leaves it, `home` the node `from` came here from. Pure. */
 export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, branches: readonly string[], home?: string): MergeKept {
   const { messages, mergeKept: _older, ...rest } = from;
@@ -70,18 +56,6 @@ export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, b
     from: rest, ...(Object.keys(marks).length ? { marks } : {}), into: changedFields(into, next), ...(branches.length ? { branches: [...branches] } : {}),
     ...(home ? { home } : {}), ...(from.state === 'needs' && next.state === 'needs' ? { asked: next.askId ?? '' } : {}),
   };
-}
-
-/** The fields that read otherwise on `after` than on `before`: each one's value before, and a signature of what it reads now. Pure. */
-function changedFields(before: OrgThread, after: OrgThread): Record<string, KeptField> {
-  const out: Record<string, KeptField> = {};
-  const [a, b] = [before as unknown as Record<string, unknown>, after as unknown as Record<string, unknown>];
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (INTO_OWN_RULE.has(k)) continue;
-    const [was, left] = [keptSig(a[k]), keptSig(b[k])];
-    if (was !== left) out[k] = { ...(a[k] !== undefined ? { was: a[k] } : {}), left };
-  }
-  return out;
 }
 
 type Replying = { replies?: Array<{ id?: string }> };
@@ -97,7 +71,7 @@ export function withMergeNote(read: ThreadsFile, made: ThreadsFile, fromId: stri
   const [before, after] = [read.threads.find((t) => t.id === intoId), made.threads.find((t) => t.id === intoId)];
   if (!record || !before || !after) return made;
   const had = new Set(replyIds(before));
-  const note = { at: after.replyAt && after.replyAt > at ? after.replyAt : at, replies: replyIds(after).filter((id) => !had.has(id)), into: changedFields(before, after) };
+  const note = { at: after.replyAt && after.replyAt > at ? after.replyAt : at, replies: replyIds(after).filter((id) => !had.has(id)), into: { ...changedFields(before, after), ...changedReplies(before, after) } };
   const mergeKept: MergeKept = { ...record.mergeKept!, note };
   return { ...made, threads: made.threads.map((t) => (t === record ? { ...t, mergeKept } : t)) };
 }
@@ -107,17 +81,17 @@ export function validMergeKept(v: unknown, id: string): MergeKept | undefined {
   const x = v as Partial<MergeKept> | undefined;
   const obj = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
   if (!obj(x) || !obj(x.from) || x.from.id !== id || !obj(x.into)) return undefined;
-  const fields = (of: Record<string, unknown>): Record<string, KeptField> => Object.fromEntries(Object.entries(of)
-    .flatMap(([k, f]) => (obj(f) && isStr(f.left) && !INTO_OWN_RULE.has(k) ? [[k, { ...(f.was !== undefined ? { was: f.was } : {}), left: f.left }] as const] : [])));
-  const into = fields(x.into);
+  const into = keptFieldsOf(x.into);
   const marks: NonNullable<MergeKept['marks']> = {};
   for (const [k, m] of Object.entries(obj(x.marks) ? x.marks : {})) if (obj(m)) marks[k] = { ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom, ...(isStr(m.mergedAt) ? { mergedAt: m.mergedAt } : {}) } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) };
   const branches = Array.isArray(x.branches) ? x.branches.filter(isStr) : [];
+  const cardsOff = Array.isArray(x.cardsOff) ? x.cardsOff.filter((c) => isStr(c?.id) && isStr(c.task)).map(({ id: card, task }) => ({ id: card, task })) : [];
   const { messages: _none, ...from } = x.from as Record<string, unknown>;
-  const note = obj(x.note) && isStr(x.note.at) && Array.isArray(x.note.replies) && obj(x.note.into) ? { at: x.note.at, replies: (x.note.replies as unknown[]).filter(isStr), into: fields(x.note.into) } : undefined;
+  const note = obj(x.note) && isStr(x.note.at) && Array.isArray(x.note.replies) && obj(x.note.into) ? { at: x.note.at, replies: (x.note.replies as unknown[]).filter(isStr), into: keptFieldsOf(x.note.into) } : undefined;
   return {
     from: from as MergeKept['from'], ...(Object.keys(marks).length ? { marks } : {}), into, ...(branches.length ? { branches } : {}),
     ...(isStr(x.home) ? { home: x.home } : {}), ...(isStr(x.asked) ? { asked: x.asked } : {}), ...(note ? { note } : {}),
+    ...(Array.isArray(x.notesOff) && x.notesOff.some(isStr) ? { notesOff: x.notesOff.filter(isStr) } : {}), ...(cardsOff.length ? { cardsOff } : {}), ...(isStr(x.on) ? { on: x.on } : {}),
   };
 }
 
@@ -149,6 +123,44 @@ export function mergedRecord(from: OrgThread, into: Pick<OrgThread, 'id' | 'titl
     ...(from.apart ? { apart: from.apart } : {}),
     ...(from.turnWrites?.length ? { turnWrites: from.turnWrites } : {}),
   };
+}
+
+/** The records of the threads merged into `id`, and into those: they are where the thread is, or its merges could not be taken back. Pure. */
+export function recordsInto(threads: readonly OrgThread[], id: string): OrgThread[] {
+  const out: OrgThread[] = [], names = new Set([id]);
+  for (let more = true; more;) {
+    more = false;
+    for (const t of threads) if (t.mergeKept && mergedAway(t) && !t.mergedInto!.task && names.has(t.mergedInto!.id) && !names.has(t.id)) { names.add(t.id); out.push(t); more = true; }
+  }
+  return out;
+}
+
+/**
+ * `threads` with those records on them, their thread having moved here from node `from`: each goes back to the node
+ * it was merged on when that merge is taken back (MergeKept `home`), here when it is this one (`here`). A live
+ * thread of one's id stays. Pure.
+ */
+export function recordsIn(threads: readonly OrgThread[], records: readonly OrgThread[], here: string, from: string): OrgThread[] {
+  const live = new Set(threads.filter((t) => !t.closed).map((t) => t.id));
+  const come = records.filter((r) => !live.has(r.id)).map((r): OrgThread => {
+    const { home, ...kept } = r.mergeKept!;
+    const back = home ?? from;
+    return { ...r, mergeKept: { ...kept, ...(back === here ? {} : { home: back }) } };
+  });
+  const ids = new Set(come.map((r) => r.id));
+  return [...threads.filter((t) => !ids.has(t.id)), ...come];
+}
+
+/** `threads` with each of those records only naming the node they went to with their thread. Pure. */
+export function recordsOut(threads: readonly OrgThread[], records: readonly OrgThread[], to: { task: string; title: string }): OrgThread[] {
+  const ids = new Set(records.map((r) => r.id));
+  return threads.map((t) => {
+    if (!ids.has(t.id) || !t.mergeKept || !t.mergedInto) return t;
+    const { mergeKept: _went, ...rest } = t;
+    const { id, at, by } = t.mergedInto;
+    // The pointer a merge across nodes leaves (threads-store.ts markMergedThere): the thread may come back over it.
+    return { ...rest, movedTo: { task: to.task, title: to.title, at, by, kind: 'hand', merged: id }, mergedInto: { ...t.mergedInto, task: to.task, taskTitle: to.title } };
+  });
 }
 
 /** Who opened `t`, as its record keeps it (a record merged again keeps its own). Pure. */

@@ -31,7 +31,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops the old one and keeps a summary longer than `reply` holds whole, the drop of one written beside another reply, and a merge\'s carry keeping the whole the card on top already held (applyCarry, thread-merge-carry.ts)',
-  'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, every field as the merge found it, or none; no reader',
+  'src/core/org/thread-kept-fields.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): an Undo gives the kept thread\'s summary back whole, every field as the merge found it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
@@ -163,7 +163,7 @@ describe('the readers of the description are listed, and no answer carries the w
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, the drop of one written beside another reply, and a merge\'s carry: the note beside a part kept whole, the other card\'s words added (applyCarry)',
-  'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, the note with it, or none; no reader',
+  'src/core/org/thread-kept-fields.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): an Undo gives the kept thread\'s summary back whole, the note with it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored note on read, its words otherwise as written',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',

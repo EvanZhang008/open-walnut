@@ -83,6 +83,8 @@ const RECORD: Record<string, string> = {
   'src/core/org/organize/merge.action.ts': 'a merge decision (his Apply of an Organize proposal): it moves data, so it reads the record',
   'src/core/org/thread-audit-merge.ts': 'a merge decision: it moves data, so it reads the record',
   'src/core/org/thread-done-kind.ts': 'the finished group: a group move the fact must not make',
+  'src/core/org/thread-home.ts': 'a writer: a thread an Undo gives a waiting message back to is working again, not answered (putBack)',
+  'src/core/org/thread-kept-fields.ts': 'a writer: whether the state an Undo gives back still holds, a message brought later waiting (takeStepOff)',
   'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',

@@ -138,6 +138,8 @@ export interface ThreadMove {
   by: ThreadWriter;
   /** One line: why it moved (its work is now in that team, or the node handed it on). */
   why?: string;
+  /** On `movedFrom`: the move that had brought it to that node before, so an Undo of this one gives it back. */
+  was?: ThreadMove;
   /** `work`: Walnut's rule moved it after its tasks; `hand`: a node or the user handed it on (thread-follow.ts). */
   kind?: ThreadMoveKind;
   /** Written by an older version on a `hand` move (its tasks' nodes then, for a follow rule that is gone): unread. */
@@ -160,8 +162,12 @@ export interface ThreadApart { reason: string; at: string; by: ThreadWriter; fro
 /** His tangent a reply line marked apart left this card for `to` (experiment threads_apart_own_card, reply-card-apart.ts): a line kept apart with this title names `to`, from any session of the task (`sid`, `at`: the split's, kept for reading the file). A line with no title: `title` empty and `why` its reason, which names `to` (QA r27); an older release reads the entry and matches no line. `msg`, an untitled record's: his first message that left; the record names `to` only for a line of the same session's turn that read it (review r27 M3). */
 export interface ThreadApartOut { to: string; title: string; why?: string; msg?: string; sid: string; at: string; by: ThreadWriter }
 
-/** One field of the kept thread a merge changed: what it held before (`was`; absent: it had none) and what the merge left, as a signature. */
-export interface KeptField { was?: unknown; left: string }
+/**
+ * One field of the kept thread a merge changed: what it held before (`was`; absent: it had none) and what the
+ * merge left, as a signature. A long text is kept as an edit of what the merge left (thread-kept-fields.ts):
+ * the length of its same start and end, the part of its own between them, and its signature.
+ */
+export interface KeptField { was?: unknown; edit?: { head: number; tail: number; text: string; sig: string }; left: string }
 
 /**
  * What a merge keeps on the record of the thread it merged away, so the merge can be taken back
@@ -176,7 +182,13 @@ export interface KeptField { was?: unknown; left: string }
  *  - `home`: the node it came from to be merged here (thread-tree-merge.ts): it goes back there;
  *  - `asked`: both waited on his decision, one for the two: the id the kept thread asks it by ('': none);
  *  - `note`: what the merge leaves open, written on the kept thread with it (thread-merge-left.ts): when,
- *    the replies it filed there and what it changed of that thread's fields, so it goes with the merge.
+ *    the replies it filed there and what it changed of that thread's fields, so it goes with the merge;
+ *  - `on`: when those changes were put on the thread it is in now, when that is later than the merge: the thread it
+ *    went into was a split since taken back, so its words went on into another (thread-change-undo.ts unsplit);
+ *  - `notesOff`: the words of such notes of earlier merges, taken back while this one's summary still held them:
+ *    they go when this one is taken back, and no one misses them;
+ *  - `cardsOff`: the threads such earlier merges gave back meanwhile, each with the node it went to: their words in
+ *    this one's summary are on their own card, wherever either of them moved since.
  */
 export interface MergeKept {
   from: Omit<OrgThread, 'messages'>;
@@ -186,6 +198,9 @@ export interface MergeKept {
   home?: string;
   asked?: string;
   note?: { at: string; replies: string[]; into: Record<string, KeptField> };
+  notesOff?: string[];
+  cardsOff?: Array<{ id: string; task: string }>;
+  on?: string;
 }
 
 export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
@@ -272,6 +287,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   splitOut?: string;
   /** With splitOut: the thread its words were taken out of, by whom, and which (thread-undoable.ts): what an Undo puts back. */
   splitFrom?: TakenFrom;
+  /** Of the note of a merge taken back, what was not on this node then (thread-unmerge.ts): the replies it filed, and what it changed of others. It goes when the message they hang under is put back. */
+  notesGone?: { replies: string[]; fields?: Record<string, KeptField> };
   /** Messages an agent moved here straight out of other threads (thread_split with merge_into), newest first. */
   tookIn?: TakenFrom[];
   /** The parent it had before this one, or before it was taken out (thread-undoable.ts): what an Undo puts back. */

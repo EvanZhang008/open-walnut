@@ -64,6 +64,8 @@ import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
 import { tookOf, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
+import { homeOf } from './thread-home.js';
+import { changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
@@ -553,6 +555,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.splitFrom !== undefined && !validTaken(next.splitFrom)) delete next.splitFrom;
+  if (next.notesGone !== undefined && !(Array.isArray(next.notesGone?.replies) && next.notesGone.replies.every(isStr))) delete next.notesGone;
   if (next.tookIn !== undefined) { const kept = Array.isArray(next.tookIn) ? next.tookIn.flatMap((x) => validTaken(x) ?? []) : []; if (kept.length) next.tookIn = kept; else delete next.tookIn; }
   if (next.branchBefore !== undefined) { const b = next.branchBefore as BranchBefore | null; const was = normalizeBranchOf(b?.was, next.id); if (was && isStr(b?.to)) next.branchBefore = { ...b!, was }; else delete next.branchBefore; }
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
@@ -2298,7 +2301,7 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
   const gone: OrgThread = pointerOnly
-    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}) }
+    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}), ...(cur.tno !== undefined ? { tno: cur.tno } : {}) }
     : { ...rest, messages: rest.messages.map(leftBehind), updatedAt: at, by, closed, movedTo };
   return { file: replace(file, gone, at), thread: cur };
 }
@@ -2338,7 +2341,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   if (rest.snoozed?.by === `task:${from.task}`) rest.snoozed = { ...rest.snoozed, by: `task:${file.taskId}` };
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
-    ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}),
+    ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}), ...(thread.movedFrom ? { was: moveHops(thread.movedFrom) } : {}),
   };
   const prior = file.threads.find((t) => t.id === thread.id);
   let next: OrgThread;
@@ -2350,6 +2353,18 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   } else next = { ...rest, updatedAt: at, movedFrom, ...(closed && !thread.movedTo ? { closed } : {}) };
   const others = file.threads.filter((t) => t.id !== thread.id);
   return { file: { ...file, threads: prune([...others, next], at) }, thread: next, ...(prior ? { prior } : {}) };
+}
+
+/** An earlier move, as the next one keeps it: the last few (each Undo gives one back). Pure. */
+function moveHops(m: ThreadMove, left = 4): ThreadMove {
+  const { was, ...rest } = m;
+  return { ...rest, ...(was && left > 1 ? { was: moveHops(was, left - 1) } : {}) };
+}
+
+/** The move that brought a thread to node `here`, once an Undo has it back there: one that says it came from there is over. Pure. */
+export function moveStands(m: ThreadMove | undefined, here: string): { movedFrom?: ThreadMove } {
+  while (m && m.task === here) m = m.was;
+  return m ? { movedFrom: m } : {};
 }
 
 /** The copy here, plus the source's messages and tasks it lacks (an answer the copy lacks too). */
@@ -2457,7 +2472,11 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const settled = opts.keepOpen ? ids.kept : ackReaction(ids.kept, by, at);
   // What an Undo puts back (thread-undoable.ts): the thread the words came from, by its title as he knew it.
   const marks = Object.fromEntries(Object.entries(mergeMarks(cur.messages.filter((m) => going.has(m.id)))).filter(([, m]) => Object.keys(m).length));
-  const splitFrom: TakenFrom = { id: threadId, title: cur.title, at, by, messages: [...going], ...(!cur.closed && settled.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
+  const homes = Object.fromEntries(cur.messages.flatMap((m) => { const id = going.has(m.id) ? homeOf(file, cur, m) : threadId; return id === threadId ? [] : [[m.id, id] as const]; }));
+  const splitFrom: TakenFrom = {
+    id: threadId, title: cur.title, at, by, on: file.taskId, messages: [...going], ...(!cur.closed && settled.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}),
+    ...(Object.keys(homes).length ? { homes } : {}), ...(cur.known && going.has(cur.known.through) ? { known: cur.known } : {}),
+  };
   const out: OrgThread = opts.undoes ? thread : { ...thread, splitFrom };
   return {
     file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), out] },
@@ -2489,8 +2508,15 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
   const split = splitThreadMessage(file, threadId, messageId, by, at, undefined, lang, opts);
   // The thread the split made in this write leaves no record: it never stood on its own.
   const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { record: false, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) });
-  if (opts.undoes) return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
-  const thread: OrgThread = { ...merged.thread, tookIn: [split.thread.splitFrom!, ...(merged.thread.tookIn ?? [])].slice(0, TOOK_IN_MAX) };
+  const before = find(split.file, intoId);
+  // The thread it was carried in never stood on its own: no id of it names this one, only those of merged threads that came along.
+  const { was, wasBy, ...rest } = merged.thread;
+  const ids = (was ?? []).filter((id) => id !== split.thread.id);
+  const byId = Object.fromEntries(Object.entries(wasBy ?? {}).filter(([id]) => id !== split.thread.id));
+  const taken: OrgThread = { ...rest, ...(ids.length ? { was: ids } : {}), ...(Object.keys(byId).length ? { wasBy: byId } : {}) };
+  // What it changed of this thread, for its Undo (thread-kept-fields.ts).
+  const into = changedFields(before, taken);
+  const thread: OrgThread = { ...taken, tookIn: [{ ...split.thread.splitFrom!, ...(Object.keys(into).length ? { into } : {}) }, ...(merged.thread.tookIn ?? [])].slice(0, TOOK_IN_MAX) };
   return { file: { ...merged.file, threads: merged.file.threads.map((t) => (t.id === intoId ? thread : t)) }, thread, from: split.from, closedFrom: split.closedFrom };
 }
 /** How many of the messages' moves into one thread it remembers for their Undo. */

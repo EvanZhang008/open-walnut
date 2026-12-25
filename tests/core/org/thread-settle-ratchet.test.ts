@@ -24,6 +24,8 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-layers.ts': [1, 'a parent that only groups, closed as it is made: no word of anyone is on it'],
   'src/core/org/thread-merged-record.ts': [2, 'a merge record: its messages and answers live on in the thread it went into'],
   'src/core/org/thread-ack-undo.ts': [2, 'an unread mark taken back: the read mark his message had before the mark, from the mark\'s own record, only while the words are the same; and, as a mark reopens a card he closed, a message whose reply he acted on keeps the time of that act'],
+  'src/core/org/thread-acked-since.ts': [1, 'a thread an Undo brings back, all of it acknowledged by him while it was merged: his own act'],
+  'src/core/org/thread-undoable.ts': [1, 'no thread: the mark on a split\'s record that the split closed the thread it left'],
   'src/core/org/thread-ack.ts': [1, 'his Acknowledge, placed in Closed'],
   'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
   'src/core/org/thread-supersede.ts': [2, 'an ask a newer ask of the same node replaced: the decision is asked there'],

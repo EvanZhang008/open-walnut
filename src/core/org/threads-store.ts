@@ -32,11 +32,12 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markWipTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';
+import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { wordsTakenBack } from './thread-take-back.js';
 import { leavesUnread } from './thread-press-replies.js';
@@ -257,7 +258,7 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
   acts?: RequestActs | null;
-  move?: { from?: string } | null;
+  move?: { from?: string; outOf?: string } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with threads_reply_said on. */
   said?: readonly SaidLine[] | null;
   /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
@@ -667,7 +668,9 @@ export async function threadHolder(taskId: string, threadId: string): Promise<{ 
   let node = taskId;
   let title: string | undefined;
   for (let hop = 0; hop < 4; hop++) {
-    const t = (await readThreads(node)).threads.find((x) => x.id === threadId);
+    const file = await readThreads(node);
+    // On the node it went to, it may be in another thread by now (a merge there, its words put back).
+    const t = file.threads.find((x) => x.id === (hop ? threadIdNow(file, threadId) : threadId));
     if (!t) return null;
     if (!movedAway(t) || t.movedTo!.task === node) return { node, ...(title ? { title } : {}), thread: t };
     node = t.movedTo!.task;
@@ -1584,6 +1587,8 @@ export interface MoveThreadInput {
   back?: true;
   /** A step of the source's own write before the thread leaves, on the file as it is then: a merge taken back there (thread-merge-back.ts). A throw leaves both nodes as they were. */
   after?: (from: ThreadsFile) => ThreadsFile;
+  /** With `after`: the thread the messages were in until then, so each takes its own number back where it goes. */
+  outOf?: string;
 }
 
 /** Moves run one at a time on this server: two movers of one thread never interleave their steps. */
@@ -1610,18 +1615,26 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   const kind = input.kind ?? 'work';
   if (from.task === to.task) throw new ThreadError('same_node', 409, `Thread ${threadId} is already on ${to.title}'s Threads.`);
   const step = input.after ?? ((f: ThreadsFile) => f);
-  const cur = step(await readThreads(from.task)).threads.find((t) => t.id === threadId);
+  const source = step(await readThreads(from.task)).threads;
+  const cur = source.find((t) => t.id === threadId);
   if (!cur) throw new ThreadError('no_thread', 404, `No thread ${threadId} on this node.`);
   checkMovable(cur);
   const at = new Date().toISOString();
   let prior: OrgThread | undefined;
+  // The threads merged into it go along as their records: each merge is taken back where the thread is.
+  const records = recordsInto(source, threadId), recordIds = new Set(records.map((r) => r.id));
+  let had: OrgThread[] = [];
   let moved = await mutateThreads(to.task, (f) => {
-    const r = moveThreadIn(f, cur, from, by, at, why, kind);
-    prior = r.prior;
+    const came = moveThreadIn(f, cur, from, by, at, why, kind);
+    prior = came.prior;
+    had = f.threads.filter((t) => recordIds.has(t.id));
+    const r = records.length ? { ...came, file: { ...came.file, threads: recordsIn(came.file.threads, records, to.task, from.task) } } : came;
     if (!input.back) return { file: r.file, out: r.thread };
-    const { movedFrom: _way, ...thread } = r.thread;
-    return { file: { ...r.file, threads: r.file.threads.map((t) => (t === r.thread ? thread : t)) }, out: thread as OrgThread };
-  }, { move: { from: from.task }, identityTold: true });
+    // The way back is no move of its own: it is here again by the move that had brought it here, if any.
+    const { movedFrom: _way, ...rest } = r.thread;
+    const thread: OrgThread = { ...rest, ...moveStands(cur.movedFrom, to.task) };
+    return { file: { ...r.file, threads: r.file.threads.map((t) => (t === r.thread ? thread : t)) }, out: thread };
+  }, { move: { from: from.task, ...(input.outOf ? { outOf: input.outOf } : {}) }, identityTold: true });
   let left: OrgThread;
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
   const relocate = !!input.back || threadsPopUpNow();
@@ -1633,7 +1646,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     await mutateThreads(from.task, (f) => {
       const r = (relocate ? relocateThreadOut : moveThreadOut)(step(f), threadId, to, by, at, why, kind);
       leaving = r.thread;
-      return { file: r.file, out: r.thread };
+      return { file: records.length ? { ...r.file, threads: recordsOut(r.file.threads, records, to) } : r.file, out: r.thread };
     }, { move: {}, identityTold: true });
     left = leaving!;
   } catch (err) {
@@ -1645,8 +1658,8 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     await mutateThreads(to.task, (f) => {
       const now = f.threads.find((t) => t.id === threadId);
       if (!now || mark(now) !== came) return { file: f, out: undefined };
-      const rest = f.threads.filter((t) => t.id !== threadId);
-      return { file: { ...f, threads: prior ? [...rest, prior] : rest }, out: undefined };
+      const rest = f.threads.filter((t) => t.id !== threadId && !(recordIds.has(t.id) && t.mergeKept));
+      return { file: { ...f, threads: [...rest, ...(prior ? [prior] : []), ...had.filter((t) => !rest.some((x) => x.id === t.id))] }, out: undefined };
     }, { move: {}, identityTold: true });
     throw err;
   }

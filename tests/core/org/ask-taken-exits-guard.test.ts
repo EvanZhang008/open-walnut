@@ -121,6 +121,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-decision-fold.ts': ['state:answered', 'state:pending'],
   'src/core/org/thread-ended.ts': ['closed.by:agent'],
   'src/core/org/thread-explicit-open.ts': ['state:working'],
+  // An answered thread an Undo brings back with nothing left for him, closed by his Acknowledge on the kept one: never a card in needs, no exit.
+  'src/core/org/thread-acked-since.ts': [],
   // A new thread that only groups others, made closed: no card that waited on him, no exit.
   'src/core/org/thread-layers.ts': [],
   // What a merge leaves open: a card in needs gets the words with no state (leftWrite), so it stays in needs; these are for a card in no needs.
