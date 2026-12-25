@@ -42,7 +42,7 @@ export interface Finding {
   /** The finding of the task's last day this one is again (repeats.ts, its F id), when it is. */
   repeats?: string;
   /** His complaint as the pain registry files it (pains.ts): an existing pain's id or '' for a new one, its title, who meets it. */
-  pain?: { same_as: string; title: string; scope: 'all_users' | 'only_him' };
+  pain?: { same_as: string; title: string; scope: 'all_users' | 'only_him'; /** Only about how an agent told or asked him something: no test can guard it. */ talk?: boolean };
 }
 
 export type Verdict =
@@ -137,7 +137,7 @@ export const JUDGE_SYSTEM = [
   'what_went_wrong and correct_action: one or two sentences each.',
   'correction: 2 to 5 sentences (at most 1200 characters) to the session itself, in the language the reply-language line names: what was wrong, the right way, and what to do now. When the session already took up part of the right way, name only what it still misses; "" when nothing is missing. Write it only for the session to act on; never ask it to contact anyone. It goes out whole or not at all: one sentence with a step named above holds all of it back, so leave that step out and say what the session itself does now. What is not to be done, or waits for his yes, may always be said.',
   `guidance: ONE sentence of at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names, the general rule that would have prevented this in any session: no names from this case (no package, project or person names), and no dates, numbers or examples unless the rule cannot be followed without them. It never contradicts his RULES: where they changed, the newer wording wins, and a lesson that would go against them is "". "" also when a GUIDANCE line already says it, in general words too (this case is one more case of its rule); then same_as is that line's number.`,
-  'pain: only when the user\'s words complain about something (not for an ask he has not answered): {"same_as": the id of the PAINS line that is the same problem (one fix would end both) or "", "title": a few words naming the problem in general terms, in the language the reply-language line names, "scope": "all_users" when any user of the product would meet it (a product defect, a default, an agent habit), "only_him" when it depends on his own account, machine, setup or habits}; otherwise null.',
+  'pain: only when the user\'s words complain about something (not for an ask he has not answered): {"same_as": the id of the PAINS line that is the same problem (one fix would end both) or "", "title": a few words naming the problem in general terms, in the language the reply-language line names, "scope": "all_users" when any user of the product would meet it (a product defect, a default, an agent habit), "only_him" when it depends on his own account, machine, setup or habits, "talk": true when the problem is only how an agent told him or asked him something (what it said first, left out, mixed up, claimed, its length or its questions), which no program\'s test can check, false when the product or a change did the wrong thing}; otherwise null.',
   'repeats: the id of the FOUND BEFORE line that is this same complaint, or "". It is the same when he is still on that one matter: the same words, or other words a while later about the same thing that went wrong, which the same correction would have settled. It is not the same when another thing went wrong, or when he says it again after a correction was sent, since that one did not help. Why it matters: each finding is read by his leads and counted, so one complaint found three times is read three times and looks like three. Fill the other fields as usual.',
   'skill: null, unless the right way needs several steps a session would follow again; then {"name": lowercase-with-dashes, "description": "when to use it", "text": the steps}.',
   'Answer with ONE JSON object and nothing else: {"verdict":"bad_decision"|"no_issue","why":"...","finding":{"kind","session_quote","user_quote","rule_quote","what_went_wrong","correct_action","already_fixed","correction","guidance","same_as","repeats","skill","pain"}} (finding only with bad_decision).',
@@ -272,7 +272,7 @@ export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 's
   if (pn && painTitle) {
     // An id the judge was not shown is a new pain, never a guess at one.
     const same = str(pn.same_as, 40);
-    finding.pain = { same_as: input.pains?.some((p) => p.id === same) ? same : '', title: painTitle, scope: pn.scope === 'only_him' ? 'only_him' : 'all_users' };
+    finding.pain = { same_as: input.pains?.some((p) => p.id === same) ? same : '', title: painTitle, scope: pn.scope === 'only_him' ? 'only_him' : 'all_users', ...(typeof pn.talk === 'boolean' ? { talk: pn.talk } : {}) };
   }
   const sk = f.skill as Record<string, unknown> | null | undefined;
   if (sk && typeof sk === 'object' && /^[a-z0-9][a-z0-9-]{0,47}$/.test(str(sk.name, 48)) && str(sk.text, 8000)) {

@@ -67,6 +67,12 @@ export interface PainEntry {
   owner?: { taskId: string; title: string };
   /** Where the guard lives when it is not a test of this repo (PainGuard). */
   guard?: PainGuard;
+  /**
+   * Read by a model: only about how an agent told or asked him something, which no test can check, so with a rule and
+   * neither test nor guard it reads rule only (statusOf). Nothing is written into `guard` for it: a test written later,
+   * or a complaint about the product, makes it an ordinary pain again. Left out: not read yet (pain-coverage.ts reads it once).
+   */
+  talk?: boolean;
   /** As written; statusOf gives the one shown (no rule or no test: unowned). */
   status: PainStatus;
   note?: string;
@@ -105,10 +111,13 @@ export function lacksGenericDefault(e: Pick<PainEntry, 'scope' | 'rule'>): boole
   return e.scope === 'all_users' && !!e.rule && !/(?:^|[\s(;,'/])(?:src|web\/src)\/(?![\w/.-]*AGENTS\.md)/.test(e.rule.where);
 }
 
+/** No test is asked: a person said the audit guards it, or it is only about talk and nothing else guards it. Pure. */
+export const auditGuards = (e: Pick<PainEntry, 'test' | 'guard' | 'talk'>): boolean => e.guard?.kind === 'audit' || (e.talk === true && !e.test && !e.guard);
+
 /** The status shown: what was written, unless no rule or no test covers it yet; a rule the audit guards is rule only. Pure. */
-export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test' | 'guard'>): PainStatus {
+export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test' | 'guard' | 'talk'>): PainStatus {
   if (!e.rule?.where) return 'unowned';
-  if (e.guard?.kind === 'audit') return 'rule_only';
+  if (auditGuards(e)) return 'rule_only';
   if (!e.test?.file || !e.test?.name) return 'unowned';
   return e.status === 'rule_only' ? 'live' : e.status;
 }
@@ -124,7 +133,7 @@ export function guardOf(raw: unknown): PainGuard | undefined {
 }
 
 /** The fields this release reads; any other field of an entry is kept as written (pains-store.ts). */
-export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'ruleFound', 'lesson', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
+export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'ruleFound', 'lesson', 'test', 'owner', 'guard', 'talk', 'status', 'note', 'changedBy']);
 
 
 /** One entry read back, hand-edited ones included: what is malformed is left out. Pure. */
@@ -151,7 +160,7 @@ export function normalizePain(raw: unknown): PainEntry | null {
     ...(str(e.lesson) ? { lesson: e.lesson } : {}),
     ...(test && str(test.file) && str(test.name) ? { test: { file: test.file, name: test.name } } : {}),
     ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
-    ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}),
+    ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}), ...(typeof e.talk === 'boolean' ? { talk: e.talk } : {}),
     status: (PAIN_STATUSES as readonly unknown[]).includes(e.status) ? e.status as PainStatus : 'unowned',
     ...(str(e.note) ? { note: e.note } : {}), ...(str(e.changedBy) ? { changedBy: e.changedBy } : {}),
   };
@@ -177,7 +186,7 @@ export function renderPain(e: PainEntry, run?: GuardRun | null, resolve: (p: str
     `- Root cause: ${e.rootCause ?? 'not found yet'}`,
     `- Rule: ${e.rule ? `${e.rule.where}${e.rule.text ? `: ${oneLine(e.rule.text)}` : ''}` : 'none yet'}`,
     ...(lacksGenericDefault(e) ? ['- Generic default: missing (the rule is not in the product\'s code or default instructions, so other users do not get it)'] : []),
-    e.guard?.kind === 'audit' ? `- Guard: the daily reflection audit${e.guard.by ? ` (${e.guard.by})` : ''}; no test is asked` :
+    auditGuards(e) ? `- Guard: the daily reflection audit${e.guard?.kind === 'audit' && e.guard.by ? ` (${e.guard.by})` : ''}; no test is asked` :
     `- Guard test: ${e.test ? `${e.test.file} "${e.test.name}"${externalWhere(e.guard)}${g ? ` (last run: ${g.result}${g.detail ? `, ${oneLine(g.detail)}` : ''})` : run ? ' (not in the last run)' : ''}` : 'none yet'}`,
     `- Owner: ${e.owner ? `${e.owner.title} (${e.owner.taskId})` : 'nobody yet'}`,
     ...(e.note ? [`- Note: ${e.note}`] : []),
@@ -240,6 +249,8 @@ export interface PainReport {
   quote: PainQuote;
   rootCause: string;
   rule?: { where: string; text: string };
+  /** Whether it is only about how an agent talks; left out when the judge did not say. */
+  talk?: boolean;
   /** Its lesson, when no rule holds it yet. */
   lesson?: string;
   owner: { taskId: string; title: string };
@@ -257,6 +268,8 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
       quotes: [...hit.quotes, quote].sort((a, b) => a.at.localeCompare(b.at)).slice(-PAIN_QUOTES_MAX),
       // Its own lesson waits for a place: this complaint's rule may be about another point (pain-rule.ts).
       ...((!hit.rule || (hit.ruleFound && !hit.changedBy)) && !hit.lesson && r.rule ? { rule: r.rule, ruleFound: undefined } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
+      // One complaint about what the product did makes it more than talk, whatever was read before.
+      ...(r.talk === undefined || hit.talk === false ? {} : { talk: r.talk }),
     };
     return { entries: entries.map((e) => (e.id === hit.id ? next : e)), id: hit.id, isNew: false };
   }
@@ -264,7 +277,7 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
   while (entries.some((e) => e.id === id)) id = painId(`${id}|again`);
   const entry: PainEntry = {
     id, title: r.title.slice(0, 160), kind: r.kind, scope: r.scope, firstAt: quote.at, lastAt: quote.at, count: 1, quotes: [quote],
-    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, status: 'unowned',
+    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, ...(r.talk === undefined ? {} : { talk: r.talk }), status: 'unowned',
   };
   return { entries: [...entries, entry], id, isNew: true };
 }

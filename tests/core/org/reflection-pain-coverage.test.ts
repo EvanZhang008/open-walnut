@@ -12,7 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('reflection-pain-
 import type { Task } from '../../../src/core/types.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { coverPains, readCoverage } from '../../../src/core/org/reflection/pain-coverage.js'
-import { addComplaint, type PainEntry } from '../../../src/core/org/reflection/pains.js'
+import { addComplaint, renderPain, statusOf, type PainEntry } from '../../../src/core/org/reflection/pains.js'
 import { readPains, updatePains } from '../../../src/core/org/reflection/pains-store.js'
 import { guidanceFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
 
@@ -33,20 +33,24 @@ describe('the rule of a pain that shows none', () => {
   it('is the one the model names; a pain with a rule, a waiting lesson or a person\'s hand is not asked about, and none is asked twice in a week', async () => {
     const own = { where: 'docs/x.md', text: 'A rule of its own.' }
     await updatePains(vp.id, vp.title, () => [
-      pain('pn-a', 'Two questions on one card'), pain('pn-b', 'The page is slow'), pain('pn-c', 'Has one', { rule: own }),
-      pain('pn-d', 'Waits', { lesson: 'A lesson.' }), pain('pn-e', 'By hand', { changedBy: 'someone' } as Partial<PainEntry>),
+      pain('pn-a', 'Two questions on one card'), pain('pn-b', 'The page is slow'), pain('pn-c', 'Has one', { rule: own, test: { file: 'a.test.ts', name: 'x' } }),
+      pain('pn-d', 'Waits', { lesson: 'A lesson.', guard: { kind: 'audit' } }), pain('pn-e', 'By hand', { changedBy: 'someone' } as Partial<PainEntry>),
     ], evening())
     const asked: string[] = []
-    const model = async (_s: string, user: string) => { asked.push(user); return '{"covered":[{"pain":"P1","rule":2},{"pain":"P9","rule":1},{"pain":"P2","rule":77}]}' }
+    const model = async (_s: string, user: string) => { asked.push(user); return '{"covered":[{"pain":"P1","rule":2},{"pain":"P9","rule":1},{"pain":"P2","rule":77}],"talk":["P1","P77"]}' }
     const noon = new Date(evening()); noon.setHours(12)
     expect(await coverPains(vp, vp.title, model, noon.getTime())).toBe(0)
     expect(asked).toHaveLength(0)
     expect(await coverPains(vp, vp.title, model, evening())).toBe(1)
     expect(asked[0]).toContain('P1 Two questions on one card')
     expect(asked[0]).toContain('P2 The page is slow')
-    expect(asked[0]).not.toMatch(/Has one|Waits|By hand/)
+    expect(asked[0]).not.toMatch(/Has one|Waits/)
     const now = Object.fromEntries((await readPains(vp.id)).map((e) => [e.id, e.rule]))
     expect(now).toEqual({ 'pn-a': { where: 'guidance.md', text: RULES[1] }, 'pn-b': undefined, 'pn-c': own, 'pn-d': undefined, 'pn-e': undefined })
+    // One about how an agent talks asks for no test of anyone; what was read is kept, so it is read once.
+    expect(Object.fromEntries((await readPains(vp.id)).map((e) => [e.id, [e.talk, statusOf(e)]]))).toEqual({
+      'pn-a': [true, 'rule_only'], 'pn-b': [false, 'unowned'], 'pn-c': [undefined, 'unowned'], 'pn-d': [undefined, 'unowned'], 'pn-e': [false, 'unowned'],
+    })
     expect(await coverPains(vp, vp.title, model, evening(1))).toBe(0)
     expect(asked).toHaveLength(1)
     await coverPains(vp, vp.title, async (_s, user) => { asked.push(user); return '{"covered":[]}' }, evening(8))
@@ -78,6 +82,29 @@ describe('the rule of a pain that shows none', () => {
       return '{"covered":[{"pain":"P1","rule":2}]}'
     }, evening(1))
     expect((await readPains(vp.id))[0]!.rule).toBeUndefined()
+  })
+
+  it('a lesson still waiting is read for talk only: once it is dropped, the rule is looked for at once', async () => {
+    await updatePains(vp.id, vp.title, () => [pain('pn-a', 'Two questions on one card', { lesson: 'A lesson.' })], evening())
+    const both = async () => '{"covered":[{"pain":"P1","rule":2}],"talk":["P1"]}'
+    expect(await coverPains(vp, vp.title, both, evening())).toBe(0)
+    expect((await readPains(vp.id))[0]).toMatchObject({ talk: true, lesson: 'A lesson.' })
+    await updatePains(vp.id, vp.title, (all) => all.map(({ lesson: _, ...e }) => e), evening(1))
+    expect(await coverPains(vp, vp.title, both, evening(1))).toBe(1)
+  })
+
+  it('a pain about how an agent talks asks for no test, until a test or a complaint about the product says otherwise', () => {
+    const r = { sameAs: '', title: 'It mixed the draft with what is live', scope: 'all_users' as const, kind: 'other', quote: { at: '2026-12-19T10:00:00Z', text: 'x', taskId: 'w-1' }, rule: { where: 'guidance.md', text: RULES[0]! } }
+    const talk = addComplaint([], { ...r, talk: true }).entries[0]!
+    expect(statusOf(talk)).toBe('rule_only')
+    expect(renderPain(talk)).toContain('no test is asked')
+    expect(statusOf(addComplaint([], r).entries[0]!)).toBe('unowned')
+    expect(statusOf({ ...talk, status: 'live', test: { file: 'a.test.ts', name: 'x' } })).toBe('live')
+    const again = (of: PainEntry, about: boolean | undefined, text: string) => addComplaint([of], { ...r, sameAs: of.id, quote: { ...r.quote, text }, talk: about }).entries[0]!
+    expect(statusOf(again(talk, undefined, 'y'))).toBe('rule_only')
+    const product = again(talk, false, 'the page lost it')
+    expect(statusOf(product)).toBe('unowned')
+    expect(statusOf(again(product, true, 'z'))).toBe('unowned')
   })
 
   it('an answer that cannot be read changes nothing, and is asked again the next pass', async () => {
