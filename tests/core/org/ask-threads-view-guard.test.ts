@@ -72,12 +72,17 @@ describe('every reader of a node\'s threads sees the view', () => {
     const body = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('/** What a write of Walnut\'s own changed'))
     expect(body).toMatch(/const \{ view, back, hidden: unseen \} = askThreadsWriteView\(read\);\s*hidden = unseen;\s*const cur = stampLegacyReplyAt\(view\);\s*const res = mutate\(cur\);/)
     expect(body).toMatch(/return back\(/)
-    // The raw writes of either store: here only, once each.
+    // The raw writes of either store: here once each, and once in the one change of older threads (thread-one-shape-run.ts),
+    // which writes what is stored and never the view, under the same locks.
+    const rewrite = store.slice(store.indexOf('export async function rewriteThreads('), store.indexOf('\n}\n', store.indexOf('export async function rewriteThreads(')))
+    expect(rewrite.match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
+    expect(rewrite.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
+    expect(store.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
     expect(store.match(/\bdbMutateThreads\(/g)).toHaveLength(1)
-    expect(store.match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
+    expect(store.replace(rewrite, '').match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
     expect(body).toMatch(/\bdbMutateThreads\(/)
     expect(body).toMatch(/\bupdateJsonFile(?:<[^>]*>)?\(/)
-    const raw = srcFiles().filter((f) => /\bdbMutateThreads\(/.test(code(f))).sort()
+    const raw = srcFiles().filter((f) => /\b(?:dbMutateThreads|dbRewriteNode)\(/.test(code(f))).sort()
     expect(raw, 'a new raw writer of a node\'s threads: write through threads-store.ts (mutateThreads)').toEqual(['src/core/org/threads-store.ts', 'src/core/org/threads-sync.ts'])
   })
 

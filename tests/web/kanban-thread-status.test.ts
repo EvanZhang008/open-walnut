@@ -18,13 +18,13 @@ describe('the chip from the task\'s threads', () => {
   it('names the thread state and the thread, in the words his Threads use (a result for him is Needs you too)', () => {
     expect(threadCardStatus(idle, thread('needs'))).toMatchObject({ text: 'Needs you: Pick the seed tray size', tone: 'red', kind: 'thread' });
     expect(threadCardStatus(idle, thread('read'))).toMatchObject({ text: 'Needs you: Pick the seed tray size', tone: 'red', kind: 'to-read' });
-    expect(threadCardStatus(idle, thread('working'))).toMatchObject({ text: 'Working: Pick the seed tray size', tone: 'green', kind: 'thread' });
-    expect(threadCardStatus(idle, thread('waiting'))).toMatchObject({ text: 'Waiting: Pick the seed tray size', tone: 'grey' });
+    expect(threadCardStatus(idle, thread('working'))).toMatchObject({ text: 'WIP: Pick the seed tray size', tone: 'green', kind: 'thread' });
+    expect(threadCardStatus(idle, thread('waiting'))).toMatchObject({ text: 'Snoozed: Pick the seed tray size', tone: 'grey' });
   });
 
   it('a thread drawn for him for a reply he has not read says where its work stands, as its card does (review r1, S2)', () => {
-    expect(threadCardStatus(idle, { ...thread('read'), stands: 'working' })).toMatchObject({ text: 'Working: Pick the seed tray size', tone: 'green', kind: 'to-read' });
-    expect(threadCardStatus(idle, { ...thread('read'), stands: 'waiting' })).toMatchObject({ text: 'Waiting: Pick the seed tray size', tone: 'grey', kind: 'to-read' });
+    expect(threadCardStatus(idle, { ...thread('read'), stands: 'working' })).toMatchObject({ text: 'WIP: Pick the seed tray size', tone: 'green', kind: 'to-read' });
+    expect(threadCardStatus(idle, { ...thread('read'), stands: 'waiting' })).toMatchObject({ text: 'Snoozed: Pick the seed tray size', tone: 'grey', kind: 'to-read' });
   });
 
   it('the card\'s own facts stay, and a thread never outranks its status', () => {

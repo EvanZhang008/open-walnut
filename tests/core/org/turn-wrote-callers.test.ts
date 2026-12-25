@@ -16,7 +16,7 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../../..')
 const STORE = 'src/core/org/threads-store.ts'
 /** Exports of the store that write nothing. */
-const READERS = new Set(['threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced', 'prefetchThreadReads'])
+const READERS = new Set(['threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced', 'prefetchThreadReads', 'storedThreads'])
 
 const INSIDE_CARDS = 'inside: reached only from writeCards or applyNeedsCard, which the turn\'s end and its Stop check run inside writtenByTurn'
 const INSIDE_OPEN = 'inside: reached only from POST /threads/open, which runs it inside writtenByTurn'
@@ -97,6 +97,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsUnseenTold': [1, BOOK],
+  'src/core/org/thread-one-shape-run.ts rewriteThreads': [2, 'quiet: the one change of older threads and its way back, asked for by hand: no turn, no new words'],
   'src/core/org/thread-snooze-wake.ts noteSnoozesEnded': [2, BOOK],
   'src/core/org/thread-snooze-wake.ts patchThread': [1, 'quiet: the timer\'s own message on a card whose snooze ended with no session to go on: no turn wrote it'],
   'src/core/org/thread-capture.ts fileThreadMessage': [3, HIS],

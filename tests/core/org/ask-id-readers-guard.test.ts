@@ -34,6 +34,7 @@ const READ = /\.askId\b(?!\s*=(?!=))|\[\s*['"`]askId['"`]\s*\](?!\s*=(?!=))|\b(?
  */
 const READS: Readonly<Record<string, number>> = {
   'src/core/approvals/led-mirrors.ts#readLedAskState': 3,
+  'src/core/org/thread-one-record.ts#prepared': 2,
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': 2,
   'src/core/org/thread-popup-rules.ts#stampAskIds': 4,
   'src/core/org/thread-reply.ts#replyOnThread': 3,

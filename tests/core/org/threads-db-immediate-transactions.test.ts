@@ -84,7 +84,7 @@ const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backe
 const WRITE_TRANSACTIONS: Record<string, string[]> = {
   'src/core/org/threads-backend.ts': ['importAll'],
   'src/core/org/threads-db.ts': ['dropExpired'],
-  'src/core/org/threads-sync.ts': ['mutateNow', 'syncFromJson'],
+  'src/core/org/threads-sync.ts': ['dbRewriteNode', 'mutateNow', 'syncFromJson'],
 }
 /**
  * Transactions on the connection that only read, each asking `.deferred` so it takes no write

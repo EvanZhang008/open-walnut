@@ -135,7 +135,7 @@ const RULES: readonly PathRule[] = [
     stores: [
       'memory', 'memory-legacy', 'artifacts', 'notes', 'global-notes-legacy', 'knowledge-legacy', 'agent-memory-legacy', 'agent-skills-legacy',
       'conversations', 'chat-history', 'session-queue', 'session-queue-spool', 'session-saved', 'session-requests', 'session-audit', 'user-asks', 'side-questions', 'subtask-notices',
-      'human-inbox', 'topics', 'topic-mail', 'org', 'org.threads-db', 'org-reflection', 'boards', 'drawings', 'notifications',
+      'human-inbox', 'topics', 'topic-mail', 'org', 'org.threads-db', 'org.threads-before-wip', 'org-reflection', 'boards', 'drawings', 'notifications',
       'approvals', 'host-exec-grants', 'usage-db', 'op-calls', 'offline-conflicts', 'offline-conflicts.log', 'private-tasks',
       'time-tracking', 'time-tracking.outside', 'time-tracking.day', 'time-tracking.outside.day', 'time-tracking.outside.detail', 'time-tracking.outside.calls',
       'browser-replays', 'browser-replays.index', 'voice-archive', 'data-repo', 'data-repo-ignore', 'repositories', 'obsidian-config',

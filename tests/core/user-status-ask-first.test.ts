@@ -39,6 +39,7 @@ const WAIT_SOURCES: Record<string, Partial<UserStatusInput>> = {
   ownWorkTriggers: { ownWorkTriggers: ['Results of my test run'] },
   schedules: { schedules: [{ name: 'Nightly digest', nextAt: later(3_600_000) }] },
   waitUntil: { waitUntil: later(3_600_000) },
+  threadSnoozeUntil: { threadSnoozeUntil: later(3_600_000) },
   waitingOnTasks: { waitingOnTasks: ['Review: the diff'] },
   workersAtWork: { workersAtWork: ['Review: the diff'] },
   openWorkers: { openWorkers: 2 },

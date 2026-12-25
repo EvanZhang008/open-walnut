@@ -92,8 +92,11 @@ describe('the thread store while Threads are off', () => {
     const src = fs.readFileSync(new URL('../../../src/core/org/threads-store.ts', import.meta.url), 'utf8')
     // The door asks before anything else is read or written.
     expect(src).toMatch(/async function mutateThreads<R>\([^\n]*\n\s*leaderOnly\(\);\n\s*onOnly\(\);/)
-    // The JSON store is written in one place, inside that door; the database's rows are deleted only by the sweep, which asks too.
-    expect(src.match(/\bupdateJsonFile</g) ?? []).toHaveLength(1)
+    // So does the one change of older threads (thread-one-shape-run.ts), which writes the stored threads past that door.
+    expect(src).toMatch(/export async function rewriteThreads\([^\n]*\n\s*leaderOnly\(\);\n\s*onOnly\(\);/)
+    // The JSON store is written in those two places alone; the database's rows are deleted only by the sweep, which asks too.
+    expect(src.match(/\bupdateJsonFile</g) ?? []).toHaveLength(2)
+    expect(src.match(/\bdbRewriteNode\(/g) ?? []).toHaveLength(1)
     expect(src.match(/\bdbMutateThreads\(/g) ?? []).toHaveLength(1)
     expect(src.match(/\bdbDropExpired\(/g) ?? []).toHaveLength(1)
     expect(src).toMatch(/export async function sweepClosedThreads\([^\n]*\n[^\n]*\n\s*if \(isFollower\(\) \|\| !threadsOnNow\(\)\) return 0;/)

@@ -25,6 +25,7 @@ const SRC = path.resolve(import.meta.dirname, '../../../src/core/org/threads-sto
 
 /** Each export of the store, and why it works on the one record where the thread lives. */
 const WRITERS: Record<string, string> = {
+  rewriteThreads: 'the one change of every stored thread to today\'s shape, asked for by hand, and its way back: messages put anew in place on the node that holds them (thread-one-shape-run.ts)',
   markNeedsBuzzed: 'stamps the record on the node that holds it',
   markFullTold: 'stamps the card-full tellings on the record of the node that holds it',
   setRequestReadable: 'writes a request\'s readable version on the record of the node that holds it, in place, only while its words are the ones it was made from',
@@ -56,11 +57,12 @@ const WRITERS: Record<string, string> = {
 }
 // openNodeThreadChecks: openNodeThread's refusals alone, nothing written.
 // ThreadChangedError: the refusal of a merge decided on an earlier read (mergeThread's `when`), nothing written.
+// storedThreads: a node as it is stored, for that one change, nothing written.
 // askReadSig: the signature of one record's own words, nothing read or written.
 // askThreadsPlaced: the task's ask placed on a copy of its own file (ask_threads, ask-threads.ts), nothing written.
 // _readableNoticesSettledForTesting: a test waits for the readable-version notices already sent, nothing written.
 // prefetchThreadReads: a read's file checks of the nodes it is about to read, sent at once (read-scope.ts), nothing written.
-const READERS = ['askReadSig', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads', '_readableNoticesSettledForTesting']
+const READERS = ['askReadSig', 'storedThreads', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads', '_readableNoticesSettledForTesting']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {
