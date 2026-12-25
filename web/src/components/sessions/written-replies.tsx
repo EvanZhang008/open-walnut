@@ -49,7 +49,7 @@ import { afterPaintOrSoon } from '@/utils/after-paint';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
-import { askOrder, noteChatReadsWritten, onWrittenAnswers, writtenAnswersOf } from '@/cache/written-answers';
+import { askOrder, noteChatReadsWritten, onWrittenAnswers, writtenAnswersOf, type WrittenAnswer } from '@/cache/written-answers';
 import { PAGE_HOPS, changedSince, heldByAnswer, marksAfter, marksOf, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { ChatCardsThreads } from './chat-cards-threads';
 
@@ -70,6 +70,12 @@ const RETRY_MS = 3000;
 const FINAL_UNAVAILABLE: ReadonlySet<string> = new Set(['journal', 'session-not-found']);
 /** After a turn ends its last rows are read again now and once more this much later (a line the engine writes late). */
 const LATE_LINES_MS = 2500;
+/**
+ * The text of an open's first screen waits this long at most for the whole read's rows: drawn just ahead
+ * of them it held them up, and was drawn once more with them. A host that answers later than that shows
+ * the first screen's cards meanwhile.
+ */
+const WHOLE_SOON_MS = 100;
 /** Replies that streamed here, kept for their saved rows. */
 const REMEMBERED_MAX = 200;
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -333,7 +339,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // as the answer came in, it drew the rows of before once more, with every card, ahead of the new ones
   // (seen in a profile of an open, 2026-12-24).
   // Two frames on: the page notes an open's first screen in the second one (session-open-latency.ts), and a draw
-  // between the two would hold that frame up. New rows count anew (`fresh`).
+  // between the two would hold that frame up. New rows count anew (`fresh`), and so does the whole read's
+  // answer: its rows are drawn some moments after it is in.
   const takeLater = useLeanCallback((sessionId: string, fresh: boolean) => {
     const w = work.current;
     if (w.taking && !fresh) return;
@@ -341,13 +348,14 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     if (writtenAnswersOf(sessionId).list.length === 0) return;
     const mine = {};
     w.taking = mine;
-    afterPaintOrSoon(() => afterPaintOrSoon(() => {
+    const go = () => {
       // Another session's work now, or newer rows count.
       if (work.current !== w || w.taking !== mine) return;
       w.taking = undefined;
       take();
       ask(sessionId);
-    }));
+    };
+    afterPaintOrSoon(() => afterPaintOrSoon(() => { if (rowsToCome(sessionId, drawn.current.rows)) setTimeout(go, WHOLE_SOON_MS); else go(); }));
   }, []);
   // A wait that began before these rows ends as they are committed: over between the commit and the effect below,
   // it took their text in the frame that first drew them (seen in recorded opens, 2026-12-24).
@@ -410,7 +418,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   useEffect(() => { if (on && sessionId) takeLater(sessionId, true); }, [on, sessionId, entry, rows, turnEnds, takeLater]);
   useEffect(() => {
     if (!on || !sessionId) return;
-    return onWrittenAnswers(sessionId, () => { takeLater(sessionId, false); ask(sessionId); });
+    return onWrittenAnswers(sessionId, () => { takeLater(sessionId, wholeIn(sessionId) !== undefined || !writtenAnswersOf(sessionId).waiting); ask(sessionId); });
   }, [on, sessionId, takeLater, ask]);
   // A chat of a session another chat read shows that read at once, until its own reads add to it.
   const held = entry && state.entry === entry ? state.held : seeded;
@@ -446,6 +454,24 @@ function rowsRead(messages: readonly SessionHistoryMessage[]): ReadRows {
     asides.set(m.msgId, m.asides?.length ? m.asides : null);
   }
   return { written, asides };
+}
+
+/** The answer of the open's whole read, once it is in. */
+function wholeIn(sessionId: string): WrittenAnswer | undefined {
+  const last = writtenAnswersOf(sessionId).list.at(-1);
+  return last && last.asked > 0 ? last : undefined;
+}
+
+/**
+ * Whether an open's read still has rows to bring to the chat that draws `rows`: the whole read is on its
+ * way, or in and holding a row the chat has not drawn. Not asked of the open's own clock
+ * (session-open-latency.ts): that one measures, and its read ends as the rows are handed over, before they are drawn.
+ */
+function rowsToCome(sessionId: string, rows: readonly WrittenRow[]): boolean {
+  const whole = wholeIn(sessionId);
+  if (!whole) return writtenAnswersOf(sessionId).waiting;
+  const drawn = new Set(rows.map((m) => m.msgId));
+  return whole.rows.some((m) => m.msgId && !drawn.has(m.msgId));
 }
 
 /** The entries of the ids that pass. */
