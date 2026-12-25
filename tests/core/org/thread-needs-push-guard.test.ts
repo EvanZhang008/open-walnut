@@ -153,7 +153,7 @@ describe('no write of a threads file goes around the push', () => {
   // copy the database out (the move in, the write back), never a change of its own.
   const STORE_FILES = ['threads-store.ts', 'threads-backend.ts', 'threads-sync.ts']
   /** Names a node's file only to git, for its older versions (`git log` and `git show`): it writes no file. */
-  const HISTORY_READERS = ['thread-merged-lost.ts']
+  const HISTORY_READERS = ['threads-history.ts']
 
   it('the database backend changes threads only through the store\'s one write', () => {
     const callers = (call: RegExp) => {
