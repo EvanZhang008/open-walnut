@@ -34,6 +34,7 @@ import { CwdMissingError } from './cwd-check.js'
 import { prepareFolderForHost, prepareHostSessionFolder } from './session-folder-prep.js'
 import { newCopyRecord, shipForHostSession } from './outbound-attachments.js'
 import { _resetHostHandOverForTesting, armLostStartCheck, handOverAnswered, handOverPending, handStartToHost, startLostHooks, takeStartBack } from './host-handover.js'
+import { savedModeOfSeed, tellHostSavedMode, tellingSavedMode } from './host-saved-mode.js'
 
 type AnyFn = (...args: any[]) => any
 type Proto = Record<string, unknown>
@@ -261,6 +262,9 @@ export async function startOnJudgingHost<T extends StartData>(
     return ''
   })
   if (handId) payload.startHand = handId
+  // A mode saved on the seed's row before it became the host's goes with the start (host-saved-mode.ts).
+  const saved = seededId ? await savedModeOfSeed(seededId, data.mode) : null
+  if (saved?.goes === 'start') { data = { ...data, mode: saved.mode }; payload.mode = saved.mode }
   log.session.info('session routing', { taskId: data.taskId, type: 'host', host })
   let a: Awaited<ReturnType<typeof side.startOnHost>>
   try {
@@ -281,7 +285,8 @@ export async function startOnJudgingHost<T extends StartData>(
     // says it started, the host's own row says how it ended (R2-H2). When no born row comes while
     // the start is in flight, the host never took it: the seed is taken back and fails then.
     if (typeof seeded === 'string' && seeded) {
-      armLostStartCheck(seeded, host, handed, why, startLostHooks(seeded, host, onLost))
+      // Its row from the host says it started after all: a saved mode the start did not carry is told then.
+      armLostStartCheck(seeded, host, handed, why, tellingSavedMode(startLostHooks(seeded, host, onLost), seeded, host, saved, data.mode, detach))
       log.session.warn('host start: no answer from the host; the session stays the host\'s and its channel tells what became of it', { sessionId: seeded, host, error: why })
       detach(commit(seeded, false))
       return { claudeSessionId: seeded, title: '' }
@@ -318,6 +323,9 @@ export async function startOnJudgingHost<T extends StartData>(
   try { await (await import('../core/session-channel/answered-rows.js')).watchAnsweredStart(host, a.sessionId) } catch (err) {
     log.session.warn('host start: the watch for a started session\'s row did not start', { host, sessionId: a.sessionId, error: err instanceof Error ? err.message : String(err) })
   }
+  // The task is the leader's: its slot, link and phase are set here (leader-tasks.ts), once. Begun before the
+  // hand-over's window ends: a mode change that waited for it moves the slots after this link (host-judged-controls.ts).
+  const linked = noteHostSessionStarted(a.sessionId, data.taskId, data.mode)
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')
   detach(commit(a.sessionId, a.unconfirmed !== true))
@@ -331,8 +339,9 @@ export async function startOnJudgingHost<T extends StartData>(
       project: (data as { project?: string }).project ?? payload.startBundle?.task?.project ?? '', host,
     }, ['main-ai'], { source: 'session-runner' })
   }
-  // The task is the leader's: its slot, link and phase are set here (leader-tasks.ts), once.
-  detach(noteHostSessionStarted(a.sessionId, data.taskId, data.mode))
+  // A saved mode the start did not carry is told to the host after the link, so the slots end where it says.
+  const sid = a.sessionId
+  detach(saved && seededId ? linked.then(() => tellHostSavedMode(seededId, sid, host, saved, data.mode)) : linked)
   return { claudeSessionId: a.sessionId, title: typeof a.title === 'string' ? a.title : '' }
 }
 

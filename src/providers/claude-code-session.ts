@@ -224,7 +224,7 @@ import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
-  SESSION_MODE_CLI_MAP, SESSION_MODE_IDS, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
+  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
@@ -259,7 +259,7 @@ import {
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 import { armKept, armWait, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
-import { clearModeUntold, markModeUntold, modeIsUntold } from '../core/sessions/untold-mode.js'
+import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } from '../core/sessions/untold-mode.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -12246,18 +12246,17 @@ export class ClaudeCodeSession {
     const picked = (await getSessionByClaudeId(sessionId))?.mode
     // Judged after the read: a Restart may have replaced this start, a CLI may have answered.
     if (this._transport !== transport || !modeIsUntold(sessionId)) return
-    if (!picked || !VALID_SESSION_MODE_IDS.has(picked) || picked === 'auto') return
     const at = args.indexOf('--permission-mode')
-    const looser = SESSION_MODE_IDS.indexOf(picked) - SESSION_MODE_IDS.indexOf(this._mode)
-    if (looser > 0 || (looser === 0 && at >= 0)) return
-    if (at >= 0) args.splice(at, 2, '--permission-mode', SESSION_MODE_CLI_MAP[picked])
-    else args.push('--permission-mode', SESSION_MODE_CLI_MAP[picked])
+    const startIn = savedModeToStartIn(picked, this._mode, at >= 0)
+    if (!startIn) return
+    if (at >= 0) args.splice(at, 2, '--permission-mode', SESSION_MODE_CLI_MAP[startIn])
+    else args.push('--permission-mode', SESSION_MODE_CLI_MAP[startIn])
     log.session.info('mode saved while the start was prepared: the CLI starts in it', {
-      sessionId, taskId: this.taskId, launchMode: this._mode, mode: picked,
+      sessionId, taskId: this.taskId, launchMode: this._mode, mode: startIn,
     })
-    this._mode = picked
+    this._mode = startIn
     this._modeWasNamed = true
-    this._activity = picked === 'plan' ? 'planning' : 'implementing'
+    this._activity = startIn === 'plan' ? 'planning' : 'implementing'
   }
 
   /**

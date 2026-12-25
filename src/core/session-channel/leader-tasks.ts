@@ -49,14 +49,27 @@ export function hostStartedSaid(sid: string): boolean {
   return said.has(sid)
 }
 
+/** The links still being written, by session (hostSessionLinking). */
+const linking = new Map<string, Promise<void>>()
+
 /**
- * Link a host-judged session to its task and move the task to IN_PROGRESS, once per session.
+ * Link a host-judged session to its task and move the task to IN_PROGRESS, once per session: a
+ * second ask while the first still writes gets that same work, so whoever must come after the link
+ * (a mode told to its host, which moves the task's slots) waits for it whoever asked first.
  * `phase: false` (a rename): only the slot and the link follow; the task's phase is the turn's.
  */
-export async function noteHostSessionStarted(sid: string, taskId: string | undefined, mode?: string, o: { phase?: boolean } = {}): Promise<void> {
-  if (!sid || !taskId || linked.has(sid)) return
+export function noteHostSessionStarted(sid: string, taskId: string | undefined, mode?: string, o: { phase?: boolean } = {}): Promise<void> {
+  if (!sid || !taskId) return Promise.resolve()
+  if (linked.has(sid)) return hostSessionLinking(sid)
   if (linked.size >= LINKED_MAX) linked.clear()
   linked.add(sid)
+  const work: Promise<void> = linkToTask(sid, taskId, mode, o).finally(() => { if (linking.get(sid) === work) linking.delete(sid) })
+  linking.set(sid, work)
+  return work
+}
+
+/** The link itself (noteHostSessionStarted). Never throws: a link that failed is asked again by the next fact. */
+async function linkToTask(sid: string, taskId: string, mode: string | undefined, o: { phase?: boolean }): Promise<void> {
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
     const { addSessionToHistory, linkSession, linkSessionSlot, updateTask } = await import('../task-manager.js')
@@ -71,6 +84,11 @@ export async function noteHostSessionStarted(sid: string, taskId: string | undef
     linked.delete(sid)
     log.session.warn('host-run session: linking it to its task failed', { sessionId: sid, taskId, error: err instanceof Error ? err.message : String(err) })
   }
+}
+
+/** The link of `sid` to its task while it is still being written (noteHostSessionStarted); settled when none is. */
+export function hostSessionLinking(sid: string): Promise<void> {
+  return linking.get(sid) ?? Promise.resolve()
 }
 
 /**
@@ -128,5 +146,6 @@ export function startHostSessionTasks(): () => void {
 
 export function _resetHostSessionTasksForTesting(): void {
   linked.clear()
+  linking.clear()
   said.clear()
 }

@@ -18,9 +18,17 @@
  * (session-lifecycle.ts changeSessionMode): a record write of the session's own in between would
  * undo the pick. In memory only: after a server restart the record is trusted as it is.
  *
- * Dependency-free: the saver (session-lifecycle.ts) and the teller (claude-code-session.ts) both
- * import it, and a test that replaces the provider module still marks.
+ * A session handed to the host that runs it has no CLI here to answer: its start carries the saved
+ * mode to that host (providers/host-saved-mode.ts), and the mark goes once the host has the
+ * session, or the moment a mode changed later is asked of the host (host-judged-controls.ts
+ * changeModeOnHost): that one is the last pick, whatever the host answers it.
+ *
+ * It imports only the list of modes: the saver (session-lifecycle.ts) and the tellers
+ * (claude-code-session.ts, host-saved-mode.ts, host-judged-controls.ts) all import it, and a
+ * test that replaces the provider module still marks.
  */
+import { SESSION_MODE_IDS, VALID_SESSION_MODE_IDS, type SessionMode } from '../types.js';
+
 const untold = new Set<string>();
 const UNTOLD_MAX = 1000;
 
@@ -40,6 +48,21 @@ export function modeIsUntold(sessionId: string | null | undefined): boolean {
 
 export function clearModeUntold(sessionId: string): void {
   untold.delete(sessionId);
+}
+
+/**
+ * The saved mode a start begins in instead of the mode it was asked for (`launch`), or null when the
+ * start goes as asked and the saved mode waits for the session's CLI to answer for it once it is up.
+ * Only a stricter one (SESSION_MODE_IDS runs from the strictest to the loosest): told after the
+ * start, the session would run its first seconds in the looser launch mode. Never a looser one, which
+ * the CLI itself must answer for, nor Auto, which a start names only after its own version check. A
+ * mode equal to `launch` changes nothing in a start that names its mode (`named`); a start that names
+ * none names it, where the engine's settings would have picked.
+ */
+export function savedModeToStartIn(picked: string | null | undefined, launch: SessionMode, named: boolean): SessionMode | null {
+  if (!picked || !VALID_SESSION_MODE_IDS.has(picked) || picked === 'auto') return null;
+  const looser = SESSION_MODE_IDS.indexOf(picked as SessionMode) - SESSION_MODE_IDS.indexOf(launch);
+  return looser > 0 || (looser === 0 && named) ? null : picked as SessionMode;
 }
 
 /** Test-only: a clean table between cases. */

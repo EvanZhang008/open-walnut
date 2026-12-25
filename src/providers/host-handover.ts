@@ -8,12 +8,14 @@
  *             host's (session-tracker.ts handSeedToHost)
  *   window    while the mark stands, the session is neither the host's for sends nor the leader's: a
  *             send or a redelivery of it waits here, unsent and never counted as a refusal
- *             (host-judged-send.ts), and no copy round makes the row the host's without its claim
- *             (session-db.ts applySessionCopy)
+ *             (host-judged-send.ts), a step on the session that its host carries out (a pick of its
+ *             mode, its stop) waits here for the mark to go (handOverEnded), and no copy round makes
+ *             the row the host's without its claim (session-db.ts applySessionCopy)
  *   ended     the host's yes (handOverAnswered) or its row of the session (noteHostStartBorn; the
  *             channel clears the mark with the row, in one transaction): what waited goes to the host
  *             then, once by its row ids
- *   back      a refusal, a request never sent, or the lost check (takeStartBack): the leader's again
+ *   back      a refusal, a request never sent, or the lost check (takeStartBack): the leader's again;
+ *             a step that waited for the end goes on once its row is the leader's again too
  *   lost      no answer: armLostStartCheck waits for the host's row up to the in-flight time, then
  *             asks the host (hostVerdict): it owns the session (taken: the window ends as with its
  *             row), it says it does not and its runtime runs no CLI of it (lost: the session is the
@@ -120,14 +122,24 @@ export async function loadMarksOffLoop(): Promise<void> {
  */
 const movedFrom = new Map<string, string>()
 
-function dropMark(sid: string): boolean {
+/** The mark of `sid` goes. `wake` false: whoever waits for the end is woken by the caller (takeStartBack, at its end). */
+function dropMark(sid: string, wake = true): boolean {
   loadMarks()
   // Written through: a mark on disk is in memory too, so a session with none costs no write.
   if (!marks.delete(sid)) return false
   try { clearHandOverMark(sid) } catch (err) {
     log.session.warn('host hand-over: its mark was not cleared on disk', { sessionId: sid, error: errText(err) })
   }
+  if (wake) wakeEndWaiters(sid)
   return true
+}
+
+/** Who waits for the hand-over of a session to end (handOverEnded), by session; the mark's end wakes them. */
+const endWaiters = new Map<string, Set<() => void>>()
+function wakeEndWaiters(sid: string): void {
+  const waiting = endWaiters.get(sid)
+  endWaiters.delete(sid)
+  for (const wake of waiting ?? []) wake()
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -136,6 +148,36 @@ const errText = (err: unknown): string => (err instanceof Error ? err.message : 
 export function handOverPending(sid: string): boolean {
   loadMarks()
   return marks.has(sid)
+}
+
+/**
+ * Resolves once the hand-over of `sid` has ended, `waitMs` at most: true when the host has the
+ * session (its yes, its row of it), when the session was taken back and its row is this leader's
+ * again (takeStartBack wakes at its end: what the waiter writes on that row then is kept, where a
+ * write before it was left out as the host's), or when none stood; false when the mark still
+ * stands at the limit. For a step on the session that its host carries out
+ * (core/sessions/host-judged-controls.ts): asked while the mark stands, the host has no session of
+ * it yet to act on. Whether a host still runs the session after it is the caller's to ask.
+ */
+export function handOverEnded(sid: string, waitMs: number): Promise<boolean> {
+  if (!handOverPending(sid)) return Promise.resolve(true)
+  return new Promise<boolean>((resolve) => {
+    const waiting = endWaiters.get(sid) ?? new Set<() => void>()
+    endWaiters.set(sid, waiting)
+    const wake = () => { clearTimeout(timer); resolve(true) }
+    const timer = setTimeout(() => {
+      waiting.delete(wake)
+      if (waiting.size === 0 && endWaiters.get(sid) === waiting) endWaiters.delete(sid)
+      resolve(false)
+    }, Math.max(0, waitMs))
+    timer.unref?.()
+    waiting.add(wake)
+  })
+}
+
+/** Tests: how many steps wait for the hand-over of `sid` to end. */
+export function _handOverWaitersForTesting(sid: string): number {
+  return endWaiters.get(sid)?.size ?? 0
 }
 
 /**
@@ -180,32 +222,37 @@ export function handOverAnswered(sid: string): void {
 
 /** The host did not take the start (or the resume) of `sid`: it is the leader's again, and so is its row. */
 export async function takeStartBack(sid: string, host: string, handed: boolean): Promise<void> {
-  inFlight.delete(sid)
-  const lost = lostStarts.get(sid)
-  if (lost?.timer) clearTimeout(lost.timer)
-  if (lost) lostStarts.delete(sid)
-  waitingLink.delete(sid)
-  dropMark(sid)
-  const from = movedFrom.get(sid)
-  movedFrom.delete(sid)
-  forgetHostJudged(sid)
-  // Its lines the ledger kept as the host's are this leader's again (core/org/host-held-lines.ts).
-  forgetHostSession(sid)
-  // What waited for the host is the leader's to deliver now (its runner's own queue). Its send's
-  // input edge lands before whatever follows (a refused start's error hands the task back after it).
-  await forgetWaitingLines(sid)
-  // The host may no longer bring it here as a new session (handed-sessions.ts).
-  await (await import('../core/session-channel/handed-sessions.js')).dropHandsOf(host, sid).catch((err: unknown) => {
-    log.session.warn('host hand-over: the hand of a session taken back was not dropped; it lapses by itself', { sessionId: sid, host, error: errText(err) })
-  })
-  // Lines held for its turn's end that the host still keeps come back (sessions/handed-holds-back.ts):
-  // every take-back, a hand-over that did not go included. Not waited on; started before this returns,
-  // so a test's teardown sees it (_settleHandBackForTesting).
-  void (await import('../core/sessions/handed-holds-back.js')).askHeldLinesBack(host).catch(() => {})
-  if (!handed) return
-  const tracker = await import('../core/session-tracker.js')
-  // A seed moved to the service's name goes back to the name it had (handStartToHost).
-  await tracker.takeSeedBack(sid, host, from).catch(() => {})
+  try {
+    inFlight.delete(sid)
+    const lost = lostStarts.get(sid)
+    if (lost?.timer) clearTimeout(lost.timer)
+    if (lost) lostStarts.delete(sid)
+    waitingLink.delete(sid)
+    dropMark(sid, false)
+    const from = movedFrom.get(sid)
+    movedFrom.delete(sid)
+    forgetHostJudged(sid)
+    // Its lines the ledger kept as the host's are this leader's again (core/org/host-held-lines.ts).
+    forgetHostSession(sid)
+    // What waited for the host is the leader's to deliver now (its runner's own queue). Its send's
+    // input edge lands before whatever follows (a refused start's error hands the task back after it).
+    await forgetWaitingLines(sid)
+    // The host may no longer bring it here as a new session (handed-sessions.ts).
+    await (await import('../core/session-channel/handed-sessions.js')).dropHandsOf(host, sid).catch((err: unknown) => {
+      log.session.warn('host hand-over: the hand of a session taken back was not dropped; it lapses by itself', { sessionId: sid, host, error: errText(err) })
+    })
+    // Lines held for its turn's end that the host still keeps come back (sessions/handed-holds-back.ts):
+    // every take-back, a hand-over that did not go included. Not waited on; started before this returns,
+    // so a test's teardown sees it (_settleHandBackForTesting).
+    void (await import('../core/sessions/handed-holds-back.js')).askHeldLinesBack(host).catch(() => {})
+    if (!handed) return
+    const tracker = await import('../core/session-tracker.js')
+    // A seed moved to the service's name goes back to the name it had (handStartToHost).
+    await tracker.takeSeedBack(sid, host, from).catch(() => {})
+  } finally {
+    // Who waited for this hand-over's end goes on only now: the session is this leader's and so is its row.
+    wakeEndWaiters(sid)
+  }
 }
 
 /** How long a hand-over whose answer was lost waits for the host's row (tests shorten it). */
@@ -477,6 +524,8 @@ export function _resetHostHandOverForTesting(opts: { keepDisk?: boolean } = {}):
   movedFrom.clear()
   if (!opts.keepDisk) for (const sid of marks.keys()) { try { clearHandOverMark(sid) } catch { /* no database */ } }
   marks.clear()
+  // Nothing of a test before waits on into the next one.
+  for (const sid of [...endWaiters.keys()]) wakeEndWaiters(sid)
   marksLoaded = false
   marksEpoch += 1
 }

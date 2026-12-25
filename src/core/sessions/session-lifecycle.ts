@@ -785,7 +785,8 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.session.warn('live permission mode change rejected', { sessionId, mode, error: message });
-      throw new SessionControlError(message, 409);
+      // A refusal that names its code keeps it (a host not ready for the change: host-judged-controls.ts).
+      throw new SessionControlError(message, 409, err instanceof SessionControlError ? err.extra : undefined);
     }
   } else if (metaPatches || updates.threadAnchors) {
     // Anchors, then the meta upsert + follow-up reopen, then prune: ONE record
