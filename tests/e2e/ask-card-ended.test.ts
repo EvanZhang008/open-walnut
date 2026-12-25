@@ -14,7 +14,7 @@
  * no ask back on him.
  *
  *   hidden   the card listed a private task and took another title after the subtask pointed at it: every
- *            note names it by ids alone and hands no call that reads it; its twin, which lists an
+ *            note and line names it by ids alone and hands no call that reads it; its twin, which lists an
  *            ordinary task, says today's words
  *
  * What's real: server, task store, threads store, the report route, the status sync. Mocked:
@@ -462,6 +462,7 @@ const byName = (c: Case, title = TITLE) => `ard ${c.th} "${title}" of "Planner o
 const tellsNothing = (text: string) => {
   for (const w of ['urprise', 'swing', 'Planner of bed', 'Plant bed', 'What would each cost', 'thread_get', 'task_history', 'task_get']) expect(text).not.toContain(w)
 }
+const lineOf = async (c: Case) => (await sameAskQuestionFor(c.s.id)).split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
 /** Gone from the list, nothing is known of the card any more: its task alone is asked about. */
 const unknown = (how: string) => how.startsWith('gone from')
 const HIDES = [{ hides: true, which: 'may no longer be told' }, { hides: false, which: 'may be told' }]
@@ -492,6 +493,18 @@ describe('a card that lists another task and has another title since', () => {
     expect(notes(hidden)[1]).toContain(`The c${byIds(hidden)}, which you said asks your decision, `)
     expect(notes(hidden)[1]).toContain('He wrote nothing there to your decision after what you were told.')
     tellsNothing(notes(hidden)[1]!)
+  })
+
+  it.each(ENDINGS)('$how: the line that says why its own ask is back', async ({ how, end, says }) => {
+    const [hidden, shown] = await both(pointing, end)
+    await clock(HOUR)
+    const [byId, why] = [await lineOf(hidden), await lineOf(shown)]
+    for (const line of [byId, why]) expect(line).toContain('and he wrote nothing there to it, so your own ask is before him again: keep it only if you still need it')
+    expect(why).toMatch(new RegExp(says.source.replace(/^, /, 'That card ').replace(/\\\.[\s\S]*$/, '')))
+    if (!/is no longer there/.test(why)) expect(why).toContain(`You had left this decision to c${byName(shown)}. That card `)
+    if (unknown(how)) return
+    expect(byId).toContain(`You had left this decision to c${byIds(hidden)}. That card `)
+    tellsNothing(byId)
   })
 
   it.each(HIDES)('and still asks the decision, his answer there: a subtask that $which reads his words, for they are to its decision', async ({ hides }) => {
@@ -572,6 +585,28 @@ describe('a card that lists another task and has another title since', () => {
     expect(notes(c)[0]).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nHe wrote there: "Garlic, all of it." He wrote more there: ask that task what (task_send).\n`)
     tellsNothing(notes(c)[0]!)
   })
+
+  for (const left of ['closed', 'open'] as const) {
+    it.each(HIDES)(`asked in other words, he replied to those and nobody read it, then the card is left ${left}: the line of a subtask that $which never says he wrote nothing`, async ({ hides }) => {
+      const c = await pointing()
+      const askId = `ask-f${c.th.slice(4)}`
+      await lists(c, hides, { ask: 'Hang the swing in the pear tree?', askId, state: 'needs', needsAt: now() })
+      await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: SECRET, askId, by: 'human', at: now() })
+      if (left === 'closed') await editCard(c.holder, c.th, (t) => ({ ...t, closed: { how: 'dropped', at: now(), by: 'agent', told: true } }))
+      await settle()
+      expect((await getTask(c.s.id)).user_status).toMatchObject({ state: 'needs' })
+      const why = await lineOf(c)
+      expect(why).toBe([
+        `You had left this decision to c${hides ? byIds(c) : byName(c)}. That card `,
+        left === 'closed' ? 'was closed. It had asked him in other words' : 'has asked him in other words since',
+        ', he replied there, and nobody read whether that was to your decision, so your own ask is before him again: ',
+        hides ? '' : `read it first (thread_get {"id":"${c.th}","task":"${c.holder}"}), `,
+        'keep it only if you still need it, and do not point at that card.',
+      ].join(''))
+      expect(why).not.toContain('Buy the swing')
+      if (hides) tellsNothing(why)
+    })
+  }
 })
 
 it('a VP of a project that syncs is itself kept from that service, so none of its cards may be told: his answer still reaches the subtask that waits on one', async () => {
