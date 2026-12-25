@@ -93,7 +93,7 @@ type How = { n: number } & (
 const CALLS: Record<string, How> = {
   'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
   'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2000}threadKey: messageId/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2100}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
   'src/core/hints/hint-send.ts': { n: 2, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up; and the What it reads preview, which sends nothing' },
@@ -229,7 +229,7 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
   // The companion's relay: judged before anything is queued, only with the frame's person mark; the
   // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
-  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId && !inBox\s*\?\s*await this\.answerRelayedFollowUp\([\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*relayed: \{ messageId, sessionId, stopFence \}/ },
+  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId && !inBox\s*\?\s*await this\.answerRelayedFollowUp\([^\n]*\{ messageId, sessionId, stopFence, [^\n]*sentAt[\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*\brelayed,/ },
   // Both drains (the companion's and a host's journal): after the fact, then not filed; the session is told in a quiet note.
   'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,260}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at, file: async \(decides\) => \{ await \(await capture\(decides\)\)\?\.commit\(\{ told: false \}\); onCard = true; \} \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*if \(onCard\) readAnswer\(\);\n\s*return 'answered';/ },
 }

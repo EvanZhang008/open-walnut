@@ -14,8 +14,10 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-close-over-turn-end'))
 
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../../src/core/task-manager.js'
-import { applySessionPhase, sentLate } from '../../../src/core/phase.js'
+import { applySessionPhase } from '../../../src/core/phase.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+import { closeStands } from '../../../src/core/sessions/person-delivery.js'
+import { phaseAskedAt } from '../../../src/core/task-field-times.js'
 import { closeDb, getDb } from '../../../src/core/task-db.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 
@@ -32,6 +34,10 @@ const MIXES: Event[][] = [
   ['hisClose', 'asked'], ['hisClose', 'turnEnd', 'asked'],
   // A message that waited for the leader, delivered by it only now: sent 50 or 30 minutes ago.
   ['late50', 'hisClose'], ['late50', 'hisClose', 'turnEnd'], ['hisClose', 'late30'], ['hisClose', 'late30', 'turnEnd'],
+  // Nobody who closed it before the message was delivered had read it: only his own close holds it off.
+  ['late50', 'agentClose'], ['late50', 'agentClose', 'turnEnd'], ['late50', 'agentClose', 'hisClose'],
+  // An older message delivered later never makes a newer ask older.
+  ['pick', 'late50', 'hisClose'], ['asked', 'late50', 'hisClose'],
 ]
 
 function orders<T>(xs: T[]): T[][] {
@@ -77,7 +83,7 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
     else if (e === 'said' || e === 'asked' || e === 'late50' || e === 'late30') {
       // As the send does (claude-code-session.ts syncPhaseAfterSend): his, another task's, or his that waited.
       const sentAt = e === 'late50' ? now - 50 * MIN : e === 'late30' ? now - 30 * MIN : undefined
-      await applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: e === 'asked' ? 'peer' : 'mobile', reopenTerminal: true, ...sentLate(sentAt) })
+      await applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: e === 'asked' ? 'peer' : 'mobile', reopenTerminal: true, ...(sentAt !== undefined ? { sentAt } : {}) })
     } else {
       const at = now - AWAY[e] * MIN
       await drainOne(e === 'wrote' || e === 'wroteAgain' ? message(t, e, at, o.stopped)
@@ -89,6 +95,7 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
 
 function expected(mix: Event[], program: boolean): boolean {
   if (mix.some((e) => e === 'said' || e === 'asked' || e === 'pick' || e === 'late30')) return false
+  if (mix.includes('late50')) return mix.includes('hisClose')
   const last = mix.includes('wroteAgain') ? -AWAY.wroteAgain : mix.includes('wrote') ? -AWAY.wrote : -Infinity
   return (mix.includes('hisClose') && -AWAY.hisClose > last)
     || (mix.includes('agentClose') && -AWAY.agentClose > last && !(program && mix.includes('wrote')))
@@ -96,6 +103,16 @@ function expected(mix: Event[], program: boolean): boolean {
 
 beforeEach(() => { _resetOfflineHandoverForTesting() })
 afterAll(() => { _setHandoverBackoffForTesting(null); closeDb() })
+
+describe('the phase he picked on the phone while it already was that', () => {
+  it('counts as asked for then, so a session\'s earlier close does not end it', async () => {
+    const t = await start({ program: false, stopped: false })
+    const at = Date.now() - 30 * MIN
+    await drainOne({ seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-again`, rev: 1, taskId: t.id, person: true, fields: { phase: { base: 'NEED_ACTION', value: 'IN_PROGRESS' } } })
+    expect(Math.abs(phaseAskedAt(await getTask(t.id)) - at)).toBeLessThan(5_000)
+    expect(closeStands(await getTask(t.id), Date.now() - AWAY.agentClose * MIN, false)).toBe(false)
+  })
+})
 
 describe('a close made while no leader answered, and what the leader heard of the session meanwhile', () => {
   for (const program of [true, false]) for (const stopped of [true, false]) {
@@ -153,10 +170,24 @@ describe('a store error while his message is made its task\'s input', () => {
     getDb()!.exec(`CREATE TRIGGER t_break BEFORE UPDATE ON tasks WHEN NEW.id = '${t.id}' AND json_extract(NEW.payload, '$.unread') = 1 BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
     try { await drain() } finally { mend() }
     expect(acked()).toBe(false)
-    expect((await getTask(t.id)).tags ?? [], 'his already').toEqual([])
     await vi.waitFor(async () => { await drain(); expect(acked()).toBe(true) }, { timeout: 20_000, interval: 50 })
     expect(await getTask(t.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+    expect((await getTask(t.id)).tags ?? []).toEqual([])
+    // He read it since: the same message taken once more (a drain run again) is nothing new.
+    await updateTaskRaw(t.id, { unread: false })
+    await drainOne(message(t, 'wrote', Date.now() - 60 * MIN, false))
+    expect((await getTask(t.id)).unread ?? false).toBe(false)
   }, 60_000)
+
+  it('Walnut\'s own upkeep turn holds nothing of an earlier message back', async () => {
+    const t = await start({ program: false, stopped: true })
+    const ago = (min: number) => ({ fieldTimes: { at: new Date(Date.now() - min * MIN).toISOString() } })
+    await updateTaskRaw(t.id, { phase: 'COMPLETE' }, ago(90))
+    const { beginQuietTurn, resetQuietTurnsForTest } = await import('../../../src/core/sessions/quiet-turn.js')
+    beginQuietTurn(t.sid, 'idle-compact', 'test')
+    try { await drainOne(message(t, 'wrote', Date.now() - 60 * MIN, true)) } finally { resetQuietTurnsForTest() }
+    expect(await getTask(t.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+  })
 
   it('a step a rule skips is no error: his message to the main agent is taken at once', async () => {
     const t = await start({ program: false, stopped: true })

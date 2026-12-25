@@ -4833,6 +4833,9 @@ export class DaemonConnection {
           // The app the person sent it from rides the frame (core/sessions/sent-from.ts): no request scope here.
           const { sentFromOfArg } = await import('../core/sessions/sent-from.js')
           const sentFrom = framed.person === true && typeof framed.sentFrom === 'string' ? sentFromOfArg(framed.sentFrom) ?? null : null
+          // When they sent it, on this server's clock, for one that waited on the companion.
+          const sentAt = framed.person === true && typeof framed.sentAt === 'number'
+            ? framed.sentAt + (await import('../core/offline-merge/companion-op.js')).companionClockOffset() : undefined
           // A Follow up is filed under its thread, as the primary box's send route files one: the
           // thread the frame carries, else the one the phone announced for this id (an older daemon in
           // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
@@ -4844,7 +4847,7 @@ export class DaemonConnection {
           // Typed in one box of the card (threadRe): about that box's question, never a decision's answer.
           const inBox = !!threadId && (await import('../core/org/box-ref.js')).boxOfWire(framed) !== undefined
           const answered = framed.person === true && record.taskId && !inBox
-            ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
+            ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, { messageId, sessionId, stopFence, ...(sentAt !== undefined ? { sentAt } : {}) }, threadId) : null
           clock.mark('answer')
           if (answered) return answered
           // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
@@ -4866,7 +4869,7 @@ export class DaemonConnection {
             messageId,
             stopFence,
             relayTaken: true,
-            ...(framed.person === true && typeof framed.sentAt === 'number' ? { sentAt: framed.sentAt + (await import('../core/offline-merge/companion-op.js')).companionClockOffset() } : {}),
+            ...(sentAt !== undefined ? { sentAt } : {}),
             ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
             hinted: true,
             clock,
@@ -4895,13 +4898,14 @@ export class DaemonConnection {
    * letter's turn for that id is delivered then (letter-ops.ts humanReplyAndDeliver).
    */
   private async answerRelayedFollowUp(
-    relayId: number, sessionId: string, taskId: string, message: string, messageId: string, stopFence: string | null, threadId: string | undefined,
+    relayId: number, sessionId: string, taskId: string, message: string, relayed: import('../core/sessions/relayed-row.js').RelayedAs, threadId: string | undefined,
   ): Promise<Record<string, unknown> | null> {
+    const { messageId, stopFence } = relayed
     const { sessionStops, SessionStopSupersededError } = await import('../core/sessions/session-stop.js')
     const stopped = async () => stopFence !== await sessionStops.fence(sessionId)
     if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
     const answer = await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
-      taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId } : {}), relayed: { messageId, sessionId, stopFence },
+      taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId } : {}), relayed,
     })
     if (!answer) return null
     log.session.info('DaemonConnection: message relay answered the decision its thread holds', {

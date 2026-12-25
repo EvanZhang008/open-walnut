@@ -483,7 +483,7 @@ export async function deliverLetterToOrigin(
   letter: LetterRecord,
   human: { choice?: string; text?: string; by?: LetterAnsweredBy; replaces?: LetterAnsweredBy; images?: string[] },
   /** `relayed`: the companion's relay of his words answered it; the row is that relay's (sessions/relayed-row.ts).
-   *  `sentAt`: when he answered, for an answer that waited for this server (phase.ts sentLate). */
+   *  `sentAt`: when he answered, for an answer that waited for this server (phase.ts sentAt). */
   options: { messageId?: string; relayed?: RelayedAs; sentAt?: number } = {},
 ): Promise<LetterDelivery> {
   const sid = letter.sender.sessionId;

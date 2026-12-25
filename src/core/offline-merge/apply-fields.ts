@@ -24,7 +24,7 @@ import { applyPinFields, hasPinFields } from './pin-fields.js';
 import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields.js';
 import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
-import { frozenFieldTimes, phaseAskedAt } from '../task-field-times.js';
+import { frozenFieldTimes, laterFieldTimes, phaseAskedAt } from '../task-field-times.js';
 import { closeStands } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
@@ -267,7 +267,10 @@ async function applyFieldsOnce(
       if (res.staleText?.length) { st.outcome = 'resettle'; return null; }
       const moving = typeof res.patch.project === 'string' && !isInboxProject(res.patch.project) ? res.patch.project : undefined;
       if (moving !== undefined && moving !== settledName) { st.outcome = 'resettle'; return null; }
-      const entries: ConflictEntry[] = [...extra, ...res.conflicts.map((c): ConflictEntry => ({
+      const entries: ConflictEntry[] = [...extra, ...(close && !closing && byPerson && phaseAskedAt(cur) >= close.at ? [{
+        ...entryBase(record), kind: 'task-field' as const, taskId, field: 'phase', base: fields.phase?.base, mac: cur.phase, replica: 'COMPLETE',
+        kept: 'mac' as const, why: 'both-changed' as const, macAt: phaseAskedAt(cur), replicaAt: close.at,
+      }] : []), ...res.conflicts.map((c): ConflictEntry => ({
         ...entryBase(record), kind: 'task-field', taskId, field: c.field, base: c.base, mac: c.mac, replica: c.replica,
         kept: c.kept, why: c.why, macAt: c.macAt, replicaAt: c.replicaAt,
       }))];
@@ -315,8 +318,7 @@ async function applyFieldsOnce(
         const later = Object.entries(res.fieldTimes).filter(([f, t]) => t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
         st.outcome = 'skipped';
         if (!later.length && !entries.length) return null;
-        const field_at = { ...(cur.field_at ?? {}) };
-        for (const [f, t] of later) field_at[f] = new Date(t).toISOString();
+        const field_at = laterFieldTimes(cur as Task, later);
         ctx.conflicts.addDurable(entries);
         committed = entries;
         return { field_at, ...(opKey ? { applied_ops: withOp(cur, opKey) } : {}) } as Partial<Task>;
@@ -324,11 +326,7 @@ async function applyFieldsOnce(
       // A field this write left equal but wrote later than the Mac moves its time too, in
       // the same row write (the stamp below only times fields whose value changes).
       const bumped = Object.entries(res.fieldTimes).filter(([f, t]) => !(f in stored) && t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
-      if (bumped.length) {
-        const field_at = { ...(cur.field_at ?? {}) };
-        for (const [f, t] of bumped) field_at[f] = new Date(t).toISOString();
-        stored.field_at = field_at;
-      }
+      if (bumped.length) stored.field_at = laterFieldTimes(cur as Task, bumped);
       if (toPhase) {
         // What applyPhase derives online (phase.ts phaseDerivedFields): the read marker
         // (unless the record sets it), completed_at at the record's time, the session slots.

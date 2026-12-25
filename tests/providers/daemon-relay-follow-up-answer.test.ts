@@ -33,12 +33,12 @@ import { WALNUT_HOME } from '../../src/constants.js'
 
 const SID = 'relay-answer-sid-1'
 
-async function relay(messageId: string): Promise<Record<string, unknown>> {
+async function relay(messageId: string, more: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   const conn = new DaemonConnection('__local__', null)
   const sent: Array<Record<string, unknown>> = []
   ;(conn as unknown as { send: (cmd: string, params: Record<string, unknown>) => Promise<unknown> }).send = async (_cmd, params) => { sent.push(params); return { ok: true } }
   await (conn as unknown as { handleMessageRequest: (e: Record<string, unknown>) => Promise<void> })
-    .handleMessageRequest({ ev: 'message-request', relayId: 3, sessionId: SID, message: 'Release it', messageId, threadId: 'th-0a1b2c3d4e5f', person: true })
+    .handleMessageRequest({ ev: 'message-request', relayId: 3, sessionId: SID, message: 'Release it', messageId, threadId: 'th-0a1b2c3d4e5f', person: true, ...more })
   return sent[0] ?? {}
 }
 const letter = (status: string, reason?: string) => ({ kind: 'letter', letterId: 'lt-orchard', threadId: 'th-0a1b2c3d4e5f', delivery: { status, ...(reason ? { reason } : {}) } })
@@ -71,6 +71,15 @@ describe('the relay\'s reply when his words answered a decision', () => {
       { messageId: 'qm-mobile-orchard01', sessionId: SID, stopFence: null }, { messageId: 'qm-mobile-orchard01', sessionId: SID, stopFence: null },
     ])
     expect(answer.calls.every((c) => c.clientId === 'qm-mobile-orchard01')).toBe(true)
+  })
+
+  it('an answer that waited on the companion keeps when he sent it, to the row its delivery makes', async () => {
+    answer.next = [letter('queued')]
+    const sentAt = Date.now() - 30 * 60_000
+    await relay('qm-mobile-orchard06', { sentAt })
+    expect(answer.calls[0].relayed).toEqual({ messageId: 'qm-mobile-orchard06', sessionId: SID, stopFence: null, sentAt })
+    const { relayedRowOpts } = await import('../../src/core/sessions/relayed-row.js')
+    expect(relayedRowOpts(answer.calls[0].relayed as never, SID)).toMatchObject({ sentAt })
   })
 
   it('a letter delivery that failed: not_stored with its reason, nothing queued', async () => {

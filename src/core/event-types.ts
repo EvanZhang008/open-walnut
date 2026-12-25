@@ -238,7 +238,7 @@ export interface SessionSendEvent {
    *  subtask's completion or error): its turn ends the wait for good instead of
    *  giving it back (core/task-wait-resume.ts). */
   endsWait?: boolean;
-  /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentLate). */
+  /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
   sentAt?: number;
 }
 

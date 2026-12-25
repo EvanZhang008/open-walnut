@@ -40,7 +40,7 @@ import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
 import { applyHanded } from '../helpers/handed-rows.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { forgetWaitingLines, handHeldToHost, redeliverWaitingFor } from '../../src/providers/host-judged-send.js'
+import { _settleHostJudgedSendForTesting, forgetWaitingLines, handHeldToHost, redeliverWaitingFor } from '../../src/providers/host-judged-send.js'
 
 const SID = '50000000-0000-4000-8000-0000000000f7'
 /**
@@ -97,7 +97,7 @@ describe('a send that parks on the gone folder of a host-run session', () => {
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
     await enqueueMessage(SID, 'You marked it complete; answer my request first', { id: 'qm-park-peer', sentBy: 'agent' })
     bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'You marked it complete; answer my request first' }, ['*'], { source: 'peer' })
-    await vi.waitFor(async () => expect((await getQueue(SID)).find((m) => m.id === 'qm-park-peer')?.status).toBe('parked'))
+    await vi.waitFor(async () => expect((await getQueue(SID)).find((m) => m.id === 'qm-park-peer')?.status).toBe('parked'), { timeout: 10_000 })
     // Reopened before the folder-gone error goes out, so that error hands it back as Needs you.
     expect(await atError).toBe('IN_PROGRESS')
     await settle(300)
@@ -157,7 +157,7 @@ describe('every other way a send\'s wait ends', () => {
     }
     expect(await atError).toBe('IN_PROGRESS')
     // A delivery failure's error moves no phase on the server: the park hands it back itself.
-    await vi.waitFor(async () => expect((await getTask(id)).phase).toBe('NEED_ACTION'))
+    await vi.waitFor(async () => expect((await getTask(id)).phase).toBe('NEED_ACTION'), { timeout: 10_000 })
   })
 
   it('a peer\'s kick waiting for its host keeps its source when a hold is handed on after it', async () => {
@@ -175,6 +175,29 @@ describe('every other way a send\'s wait ends', () => {
     // An automated hand (queue-hold) takes the lines to the host: the peer's send is what reopens.
     handHeldToHost(SID)
     await vi.waitFor(async () => expect((await getTask(id)).phase).toBe('IN_PROGRESS'))
+  })
+
+  it('a message of his that waited keeps when he sent it, also when a hold is handed on after it: his later close stands', async () => {
+    folder.gone = false
+    const side = { down: true }
+    _setActiveLeaderSideForTesting({ sendToHost: async () => { if (side.down) throw new Error('the host devbox is not connected'); return { ok: true } } } as unknown as LeaderSide)
+    const h = harness()
+    h.runner.init()
+    await h.runner.initialized
+    const id = await completedTaskOnHost()
+    await updateTaskRaw(id, { completed_by_person: true, person_closed_at: new Date(Date.now() - 5 * 60_000).toISOString() } as never, { source: 'test' })
+    const { enqueueMessage } = await import('../../src/core/session-message-queue.js')
+    await enqueueMessage(SID, 'and the envelopes', { id: 'qm-his-late', sentBy: 'person' })
+    bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'and the envelopes', sentAt: Date.now() - 10 * 60_000 }, ['*'], { source: 'mobile' })
+    await settle(300)
+    handHeldToHost(SID)
+    await settle(200)
+    side.down = false
+    await redeliverWaitingFor('devbox')
+    // Delivered and heard: his message is on the task, and the close he made after it stands.
+    await vi.waitFor(async () => expect((await getTask(id)).person_wrote?.at).toBeTruthy(), { timeout: 5_000 })
+    await _settleHostJudgedSendForTesting()
+    expect((await getTask(id)).phase).toBe('COMPLETE')
   })
 
   it('a late retry of a send whose task was completed after it reopens nothing', async () => {

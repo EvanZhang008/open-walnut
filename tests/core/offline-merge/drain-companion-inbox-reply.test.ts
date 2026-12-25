@@ -184,7 +184,7 @@ describe('a reply taken on the companion while the Mac was away', () => {
     expect(turns[0]).toMatchObject({ text: 'Layout A, keep the map', clientId: 'ios-r1', delivery: { status: 'queued' } })
     expect(turns[0].by).toBeUndefined()
     expect(delivered.sends).toHaveLength(1)
-    // It counts from when he answered, not from this drain: a close he made since stands (core/phase.ts sentLate).
+    // It counts from when he answered, not from this drain: a close he made since stands (core/phase.ts sentAt).
     expect(delivered.sends[0]).toMatchObject({ sid: SID, source: 'human-inbox' })
     expect(Math.abs(delivered.sends[0].sentAt! - madeAt)).toBeLessThan(5_000)
     expect(delivered.sends[0].text).toContain('Layout A, keep the map')

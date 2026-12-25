@@ -62,7 +62,7 @@ interface Waiting {
   kick?: Kick
 }
 
-/** `sentAt`: SessionSendEvent.sentAt, kept only while every send of the kick waited for this server: the latest. */
+/** `sentAt`: SessionSendEvent.sentAt, kept only while every send of the kick that reopens a task waited for this server: the latest. */
 interface Kick { source: string; endsWait: boolean; at: number; sentAt?: number }
 
 /**
@@ -74,7 +74,9 @@ function keepKick(sid: string, o: Pick<DeliverOpts, 'source' | 'endsWait' | 'sen
   const w = stateOf(sid)
   const prev = w.kick
   const source = prev && sendSourceReopensTerminal(prev.source) && !sendSourceReopensTerminal(o.source) ? prev.source : o.source
-  const sentAt = prev ? (prev.sentAt !== undefined && o.sentAt !== undefined ? Math.max(prev.sentAt, o.sentAt) : undefined) : o.sentAt
+  // Of the sends that reopen a task: an automated hand of the same lines says nothing of when they were sent.
+  const sends = [prev, o].filter((k): k is Kick => !!k && sendSourceReopensTerminal(k.source))
+  const sentAt = sends.some((k) => k.sentAt === undefined) || !sends.length ? undefined : Math.max(...sends.map((k) => k.sentAt!))
   w.kick = { source, endsWait: o.endsWait || prev?.endsWait === true, at: prev?.at ?? Date.now(), ...(sentAt !== undefined ? { sentAt } : {}) }
 }
 

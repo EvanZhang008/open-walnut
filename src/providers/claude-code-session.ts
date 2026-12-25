@@ -17607,10 +17607,10 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSendSdk: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource, sentLate } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSendSdk', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
-          sendSource: source, sendEndsWait: endsWait, ...sentLate(sentAt),
+          sendSource: source, sendEndsWait: endsWait, ...(sentAt !== undefined ? { sentAt } : {}),
         })
         if (isPersonSendSource(source)) {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()
@@ -17812,10 +17812,10 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSend: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource, sentLate } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSend', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
-          sendSource: source, sendEndsWait: endsWait, ...sentLate(sentAt),
+          sendSource: source, sendEndsWait: endsWait, ...(sentAt !== undefined ? { sentAt } : {}),
         })
         if (isPersonSendSource(source)) {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()

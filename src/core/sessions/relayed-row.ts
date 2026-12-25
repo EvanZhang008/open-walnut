@@ -13,10 +13,12 @@ export interface RelayedAs {
   sessionId: string;
   /** The stop fence the phone saw for that session. */
   stopFence: string | null;
+  /** When they sent it (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
+  sentAt?: number;
 }
 
 /** The queue options a row carrying `r` into session `sid` takes (none without a relay). */
-export function relayedRowOpts(r: RelayedAs | undefined, sid: string): { relayTaken?: true; stopFence?: string | null } {
+export function relayedRowOpts(r: RelayedAs | undefined, sid: string): { relayTaken?: true; stopFence?: string | null; sentAt?: number } {
   if (!r) return {};
-  return { relayTaken: true, ...(r.sessionId === sid ? { stopFence: r.stopFence } : {}) };
+  return { relayTaken: true, ...(r.sessionId === sid ? { stopFence: r.stopFence } : {}), ...(r.sentAt !== undefined ? { sentAt: r.sentAt } : {}) };
 }

@@ -38,8 +38,9 @@ export function personRecord(r: { person?: unknown; words?: unknown }): boolean 
  * other order by the same two facts, so either order ends the same:
  *   - one made before he wrote does not: his message reopens a complete task, as online;
  *   - one he made after it does;
- *   - another writer's after it does too, except of a program's run his message took over: whatever
- *     closed it before the leader heard of that message (`took`) did not know he had written.
+ *   - another writer's after it does too, except of a program's run his message took over, or of any task
+ *     when the message itself waited for the leader (wroteLate): whatever closed it before the leader
+ *     heard of that message (`took`) did not know he had written.
  * What the leader heard itself undoes an earlier close too: a phase somebody picked since, his message or
  * another task's (task-field-times.ts phaseAskedAt).
  */
@@ -49,6 +50,19 @@ export function closeStands(task: Pick<Task, 'person_wrote' | 'field_at'>, close
   if (!wrote) return true
   if (closeAt <= (Date.parse(wrote.at) || 0)) return false
   return byPerson || !(closeAt < (Date.parse(wrote.took ?? '') || 0))
+}
+
+/** Whether the close the person themselves made of a task that reads complete was made after `at`, when they wrote. */
+export function hisCloseStands(task: Pick<Task, 'completed_by_person' | 'person_closed_at' | 'field_at' | 'phase_changed_at' | 'completed_at' | 'updated_at' | 'created_at'>, at: number): boolean {
+  return !!task.completed_by_person && (Date.parse(task.person_closed_at ?? '') || phaseTimeOf(task)) > at
+}
+
+/**
+ * `person_wrote` for a message of theirs that waited for this server and is delivered only now, sent at
+ * `at`: nobody who closed the task before now knew of it, so of the closes after it only their own stands.
+ */
+export function wroteLate(task: Pick<Task, 'person_wrote'>, at: number): NonNullable<Task['person_wrote']> {
+  return { at: new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString(), took: new Date().toISOString() }
 }
 
 /** What a session hears of its close that does not stand (closeStands). */
@@ -93,23 +107,24 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
   const { adoptOnInput, applySessionPhase } = await import('../phase.js')
   const { latestEnd } = await import('./turn-ends.js')
-  // His by this very message on a try before this one, which a store error stopped half way: its answer is still to be marked.
-  const programs = isProgramRunTask(task) || (!!task.person_wrote?.took && task.person_wrote.at === new Date(at).toISOString())
-  // First: a close that drains from here on is judged against it, whatever stops this one half way.
-  const took = task.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
-  const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
-  if (newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
-    await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) } }, { source: via })
-  }
-  const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
+  const programs = isProgramRunTask(task)
   const phaseAt = phaseTimeOf(task)
   const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
   // At `at` itself: this message already moved it (its other record, or a drain run again).
   const movedSince = heardEnd || phaseAt >= at
+  // Answered before this record drained: a program's run was handed back read (phase.ts
+  // readMarkerForPhase), and what it told him is his to read.
+  const toRead = programs && movedSince && task.phase === 'NEED_ACTION' && !task.unread
+  // First: a close that drains from here on is judged against it, whatever stops this one half way.
+  const took = task.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
+  const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
+  if (toRead || newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
+    await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) }, ...(toRead ? { unread: true } : {}) }, { source: via })
+  }
+  const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
   const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
   const complete = task.phase === 'COMPLETE'
-  const hisClose = task.completed_by_person ? Date.parse(task.person_closed_at ?? '') || phaseAt : 0
-  const reopens = complete && !closeStands(wrote, phaseAt, false) && !(hisClose && closeStands(wrote, hisClose, true))
+  const reopens = complete && !closeStands(wrote, phaseAt, false) && !hisCloseStands(task, at)
   // A try before this one that stopped between the two phase writes left it at work at `at`.
   const halfDone = ended && task.phase === 'IN_PROGRESS' && phaseAt === at
   if (reopens || halfDone || (!complete && ended && !movedSince)) {
@@ -123,7 +138,4 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   if (!now) return
   // The adoption logs a store error and goes on: a run his message did not take over says so itself.
   landed({ failed: isProgramRunTask(now) })
-  // Answered before this record drained: a program's run was handed back read (phase.ts
-  // readMarkerForPhase), and what it told him is his to read.
-  if (programs && movedSince && now.phase === 'NEED_ACTION' && !now.unread) await updateTaskRaw(taskId, { unread: true }, { source: via })
 }

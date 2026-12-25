@@ -81,7 +81,7 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
       delete next.phase_asked_with;
       const moved = Date.parse(next.phase ?? '');
       // No later than the move itself: a row can read as made after what happened to it elsewhere.
-      const asked = unasked || a.phase === 'COMPLETE' ? phaseAskedAt(before as TimedRow) || Math.min(fieldTimeOf(before as TimedRow, 'phase'), moved) : moved;
+      const asked = unasked || a.phase === 'COMPLETE' ? phaseAskedAt(before as TimedRow) || Math.min(fieldTimeOf(before as TimedRow, 'phase'), moved) : Math.max(moved, phaseAskedAt(before as TimedRow));
       if (asked) { next.phase_asked = new Date(asked).toISOString(); next.phase_asked_with = next.phase; }
     }
     if (f === 'project' || f === 'group_id') { next.project = timeOf('project'); next.group_id = timeOf('group_id'); }
@@ -145,6 +145,19 @@ export function askedFieldTimes(task: TimedRow, at: number): Record<string, stri
   if (at <= phaseAskedAt(task)) return null;
   const phase = task.field_at?.phase ?? new Date(fieldTimeOf(task, 'phase')).toISOString();
   return { ...(task.field_at ?? {}), phase, phase_asked: new Date(at).toISOString(), phase_asked_with: phase };
+}
+
+/**
+ * `field_at` with the later times `later` of fields a replayed write left as they were. The phase keeps its
+ * ask beside its new time, and an open phase picked again is asked for again (phaseAskedAt).
+ */
+export function laterFieldTimes(task: TimedRow, later: Array<[string, number]>): Record<string, string> {
+  const field_at = { ...(task.field_at ?? {}) } as Record<string, string>;
+  for (const [f, t] of later) field_at[f] = new Date(t).toISOString();
+  const phase = later.find(([f]) => f === 'phase')?.[1];
+  const asked = phase === undefined ? 0 : Math.max(phaseAskedAt(task), task.phase === 'COMPLETE' ? 0 : phase);
+  if (asked) { field_at.phase_asked = new Date(asked).toISOString(); field_at.phase_asked_with = field_at.phase; }
+  return field_at;
 }
 
 /** When the Mac last changed field `f` of `task` (ms), falling back to phaseFallback (the phase), updated_at, then created_at. */

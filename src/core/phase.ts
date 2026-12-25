@@ -103,7 +103,8 @@ import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
-import { askedFieldTimes, phaseTimeOf } from './task-field-times.js'
+import { askedFieldTimes } from './task-field-times.js'
+import { hisCloseStands, wroteLate } from './sessions/person-delivery.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
 import {
   consumeInterruptedWait, dropInterruptedWait, hasInterruptedWait, interruptedWaitLeftAt, markInterruptedByMessage,
@@ -567,20 +568,13 @@ interface ApplySessionPhaseOpts {
   /** For 'session:result': a death whose result may have been lost (the health monitor's remote dead
    *  recovery), no clean turn end: a program's run is not filed read for it (readMarkerForPhase). */
   resultLost?: boolean
-  /** For a replay, or a message delivered long after it was sent (sentLate): when the edge happened (ms, this server's clock). The phase is stamped with it
+  /** For a replay: when the edge happened (ms, this server's clock). The phase is stamped with it
    *  (task-field-times.ts), so what a person did after it and drains later still wins. */
   at?: number
-}
-
-/**
- * The input edge of a message that waited for this server (a letter answered or a line sent on the companion
- * while it was away): it counts from when he sent it, so a close he made after it stands, whichever is
- * applied first. The words are delivered either way. {} for a message sent now.
- */
-export function sentLate(sentAt: number | undefined): Pick<ApplySessionPhaseOpts, 'at' | 'shouldApply'> {
-  if (sentAt === undefined) return {}
-  const at = Math.min(sentAt, Date.now())
-  return { at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || phaseTimeOf(cur) <= at }
+  /** For 'session:input': when a person sent a message that waited for this server (a letter answered or a
+   *  line sent on the companion while it was away). It counts from then: a close they made after it stands,
+   *  nobody else's does (sessions/person-delivery.ts wroteLate). The words are delivered either way. */
+  sentAt?: number
 }
 
 /** The edges of a turn a quiet turn never moves a phase on. */
@@ -640,13 +634,20 @@ export async function applySessionPhase(
   opts?: ApplySessionPhaseOpts,
 ): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase; failed?: true }> {
   let seen = undefined as Task | undefined
+  if (trigger === 'session:input' && opts?.sentAt !== undefined) {
+    const at = Math.min(opts.sentAt, Date.now())
+    const { updateTaskRaw } = await import('./task-manager.js')
+    await updateTaskRaw(taskId, (cur) => ({ person_wrote: wroteLate(cur, at) }), { source })
+      .catch((err: unknown) => log.session.warn('a message that waited for this server: its time was not kept', { taskId, source, error: err instanceof Error ? err.message : String(err) }))
+    opts = { ...opts, at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || !hisCloseStands(cur, at) }
+  }
   const result = await movePhase(taskId, trigger, source, opts, (task) => { seen = task })
   // A message that would reopen a complete task, into one at work: no phase moves, so its time is kept
   // apart (task-field-times.ts phaseAskedAt), or a close made before it that drains later would stand.
-  if (trigger === 'session:input' && opts?.reopenTerminal && !result.changed && seen?.phase === 'IN_PROGRESS') {
+  if (trigger === 'session:input' && opts?.reopenTerminal && !result.changed && seen) {
     const { updateTaskRaw } = await import('./task-manager.js')
     await updateTaskRaw(taskId, (cur) => {
-      const field_at = cur.phase === 'IN_PROGRESS' ? askedFieldTimes(cur, opts.at ?? Date.now()) : null
+      const field_at = cur.phase === 'IN_PROGRESS' ? askedFieldTimes(cur, opts?.at ?? Date.now()) : null
       return field_at && { field_at }
     }, { source }).catch((err: unknown) => log.session.warn('a message into a task at work: its time was not kept', { taskId, source, error: err instanceof Error ? err.message : String(err) }))
   }
@@ -711,8 +712,8 @@ async function movePhase(
   onRead: (task: Task) => void,
 ): Promise<{ changed: boolean; oldPhase?: TaskPhase; newPhase?: TaskPhase; failed?: true }> {
   // A quiet turn (sessions/quiet-turn.ts: Walnut's idle compaction) is no work of the task's: its
-  // edges move no phase. A prompt for the human still does.
-  if (QUIET_TURN_TRIGGERS.has(trigger) && isQuietTurn(opts?.sessionId, trigger === 'session:result' ? opts?.turnGen : undefined)) {
+  // edges move no phase. A prompt for the human still does, and so does an edge from before it (`at`).
+  if (QUIET_TURN_TRIGGERS.has(trigger) && opts?.at === undefined && isQuietTurn(opts?.sessionId, trigger === 'session:result' ? opts?.turnGen : undefined)) {
     log.session.debug('applySessionPhase: skip (quiet turn)', { taskId, trigger, source, sessionId: opts?.sessionId })
     return { changed: false }
   }
@@ -741,9 +742,9 @@ async function movePhase(
   let task: Task
   try {
     task = await getTask(taskId)
-  } catch {
+  } catch (err) {
     log.session.warn('applySessionPhase: task not found', { taskId, trigger, source })
-    return { changed: false }
+    return { changed: false, ...(err instanceof Error && err.message.includes('No task found') ? {} : { failed: true as const }) }
   }
   onRead(task)
 
