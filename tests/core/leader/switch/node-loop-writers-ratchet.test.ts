@@ -12,7 +12,7 @@
  * in its file's order:
  *   gated  the loop's body asks homeWritesStopped() (in code, never only in a string or comment);
  *   short  in-process reads and store writes only, a pass of a few milliseconds a node: its body
- *          reads no model, directly (auditRead, callFastModel, sendMessage), through a function of
+ *          reads no model, directly (auditRead, unanimousRead, callFastModel, sendMessage), through a function of
  *          its own file that does, or through a name imported from a file that does. A pass in
  *          flight lands at most a last write, which the final batch's next pass carries.
  * A new loop over the nodes fails here until it is classified; a `short` one that reads a model
@@ -28,7 +28,7 @@ import { codeOf, sourcesUnder, spanFrom } from './clock-scan.js'
 const ROOT = path.resolve(__dirname, '../../../..')
 const GATE = 'homeWritesStopped()'
 const SEED = /\b(?:threadTaskIds|nodesWalnutReads)\(/
-const MODEL = /\b(?:auditRead|callFastModel|sendMessage)\(/
+const MODEL = /\b(?:auditRead|unanimousRead|callFastModel|sendMessage)\(/
 
 type Kind = 'gated' | 'short'
 const LOOPS: Record<string, Array<[Kind, string]>> = {

@@ -82,6 +82,7 @@ const WAITED_ON = [
   'src/core/org/thread-compact-run.ts', // the combined words of a compact: the route's answer waits on it, and its own run by itself keeps the same cap
   'src/core/org/organize/close.action.ts', // the Organize close's read of the threads the rule may close: the route's answer waits on it
   'src/core/org/organize/merge.action.ts', // the Organize merge's read of the pairs it proposes: the route's answer waits on it
+  'src/core/org/thread-layers-auto.ts', // Walnut's own grouping, a while after a thread opened: its cap is its deadline, and a node's open threads are read again as a set by the sweep
   'src/core/org/thread-one-matter-check.ts', // the matter read, before a card is made (thread_create, a status answer)
   'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
 ]
@@ -97,13 +98,13 @@ const BACKGROUND: Record<string, string> = {
 /**
  * Every read a file makes, each as the whole text of its call (to the bracket that closes it; text
  * in quotes is skipped, so a bracket in a prompt ends nothing). It finds a call written as
- * `callFastModel({` or `auditRead('<read>'`: one made through another name or with its arguments in
+ * `callFastModel({`, `auditRead('<read>'` or `unanimousRead('<read>'`: one made through another name or with its arguments in
  * a variable is not seen here.
  */
 function calls(rel: string): string[] {
   const src = code(rel)
   const out: string[] = []
-  for (const m of src.matchAll(/\b(?:callFastModel\(\{|auditRead\(')/g)) {
+  for (const m of src.matchAll(/\b(?:callFastModel\(\{|(?:auditRead|unanimousRead)\(')/g)) {
     let depth = 0
     let quote = ''
     for (let i = m.index + m[0].indexOf('('); i < src.length; i += 1) {
