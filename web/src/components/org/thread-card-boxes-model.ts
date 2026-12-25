@@ -36,6 +36,7 @@ import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { isLocalWords } from './thread-drawn-now';
 import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
 // Which boxes a card has is one rule for the page and the server (core/org/thread-card-boxes.ts):
@@ -85,13 +86,16 @@ export const BOX_INPUT: Record<BoxKind, true | string> = {
   decision: 'an open decision takes the card\'s one field\'s words itself (card-field-slot.ts), never as a Follow up of a box',
 };
 
+/** Something of `b` is on the server: his own words on their way have no name a send could give. Pure. */
+export const filed = (b: { messages?: ReadonlyArray<{ id: string }> }): boolean => !b.messages?.length || b.messages.some((m) => !isLocalWords(m));
+
 /**
  * The ONE rule of whether a box takes his words from the card's one field (threads_box_input): a live
  * box (never one behind Earlier, never the new words of a box held above his press, `part`) of a kind
  * that takes them (BOX_INPUT). Pure.
  */
-export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'part'>, earlier = false): boolean {
-  return !earlier && !b.part && BOX_INPUT[b.kind] === true;
+export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'part'> & { messages?: readonly M[] }, earlier = false): boolean {
+  return !earlier && !b.part && BOX_INPUT[b.kind] === true && filed(b);
 }
 
 /**
@@ -194,17 +198,19 @@ export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolea
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack' | 'messages'>, all: ReadonlyArray<{ id: string }> = b.messages): { re: string; at?: string; replies?: string[] } {
   type Asked = { id: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ name: string; kind: string; at?: string }> };
   const named = replyOfBox(b.ackId), his = b.messages[b.messages.length - 1];
+  // A message of his not filed yet has no name on the server: the one before it in the box.
+  if (isLocalWords({ id: b.ackId })) return { re: [...b.messages].reverse().find((m) => !isLocalWords(m))?.id ?? 'description' };
   if (b.ackId === 'description' && his) {
     const asked = (all as readonly Asked[]).find((m) => m.id === his.id);
     const said = asked?.req === undefined ? undefined : asked.replies?.find((r) => r.kind !== 'ask' && r.at === b.ack?.at);
     if (said || (asked?.req !== undefined && !b.ack)) return { re: his.id, ...(said ? { replies: [said.name] } : {}) };
   }
   if (named) {
-    const mine = (all as readonly Asked[]).filter((m) => m.req === named.req && m.reqNode === named.node);
-    const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
-    const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
-    return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
-  }
+  const mine = (all as readonly Asked[]).filter((m) => m.req === named.req && m.reqNode === named.node);
+  const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
+  const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
+  return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
+}
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
 }
 

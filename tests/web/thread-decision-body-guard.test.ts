@@ -92,9 +92,12 @@ describe('a card whose body is its ask is all boxes', () => {
     const boxCard = raw.match(/const boxCard = useMemo\(\(\) => \(([^\n]*)\), \[/)
     expect(boxCard, 'the boxCard memo').toBeTruthy()
     const dropped = boxCard![1]!.split('?')[0]!
-    expect(dropped.trim()).toBe('known')
+    // Words he sends from its foot come back in a Request until its thread is read again (foot-sent.ts), on an acknowledged card too.
+    expect(dropped.trim()).toBe('known && !justSaid')
     // The rows thread is the stored one with only the answer being written filed in it (card-live-thread.ts).
-    expect(raw).toMatch(/const boxThread = useMemo\(\(\) => \(held \? storedOfHeld\(rows\?\.t \?\? t, heldWords\?\.boxReply \?\? null\) : rows\?\.t \?\? t\)/)
+    // What he just sent from the foot is filed in it as the reload will (useFootSent), nothing else.
+    expect(raw).toMatch(/const boxThread = useFootSent\(storedThread, fieldSlot\.sent\)/)
+    expect(raw).toMatch(/const storedThread = useMemo\(\(\) => \(held \? storedOfHeld\(rows\?\.t \?\? t, heldWords\?\.boxReply \?\? null\) : rows\?\.t \?\? t\)/)
     // Every boxes call of the card reads the stored thread.
     const calls = [...raw.matchAll(/useCardBoxes\((\w+),/g)].map((m) => m[1])
     expect(calls).toEqual(['boxThread'])
@@ -104,7 +107,8 @@ describe('a card whose body is its ask is all boxes', () => {
 
   it('the task-below card holding its task\'s ask draws the boxes of the thread as stored too', () => {
     const popped = read(POPPED)
-    expect(popped).toMatch(/const boxThread = useMemo\(\(\) => \(t\.heldAsk \? storedOfHeld\(t, heldWords\?\.boxReply \?\? null\) : t\)/)
+    expect(popped).toMatch(/const boxThread = useFootSent\(storedThread, inPlace\)/)
+    expect(popped).toMatch(/const storedThread = useMemo\(\(\) => \(t\.heldAsk \? storedOfHeld\(t, heldWords\?\.boxReply \?\? null\) : t\)/)
     expect([...popped.matchAll(/useCardBoxes\((\w+),/g)].map((m) => m[1])).toEqual(['boxThread'])
   })
 
@@ -165,9 +169,10 @@ describe('the server takes a box\'s words in every open state; the card draws on
     // On, the card's one field at its end (thread-card-field.tsx); the card's own in the actions row only off.
     expect(card).toMatch(/onFollowUp && !letter && !boxInput \?/)
     // A box draws its field by the one rule (drawsBoxField): not behind Earlier, not the new words alone of a box held above
-    // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
+    // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT),
+    // and stored: a message this page drew before its save (`local-`) has no name the server knows yet.
     const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
-    expect(fnBody(model, 'drawsBoxField').match(/return ([^;]*);/)?.[1]?.split('&&').map((x) => x.trim())).toEqual(['!earlier', '!b.part', 'BOX_INPUT[b.kind] === true'])
+    expect(fnBody(model, 'drawsBoxField').match(/return ([^;]*);/)?.[1]?.split('&&').map((x) => x.trim())).toEqual(['!earlier', '!b.part', 'BOX_INPUT[b.kind] === true', 'filed(b)'])
     // A send from the card's one field with no open decision: the newest live box that takes words (drawsBoxField).
     expect(fnBody(model, 'replyBoxOf')).toMatch(/return b\.open\.filter\(\(x\) => drawsBoxField\(x\)\)\.at\(-1\) \?\? null;/)
     // No box draws a field; every decision kind draws the card's one field in the one place after its boxes (card-field-slot.ts takes its words).

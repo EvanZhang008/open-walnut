@@ -31,10 +31,12 @@ import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
+import { filedAs, type SentInPlace } from './sent-in-place';
+import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
-import { opening, type CardBox } from './thread-card-boxes-model';
+import { filed, opening, type CardBox } from './thread-card-boxes-model';
 import { clock, hisWords } from './thread-card-text';
 import { useChatBeside } from './thread-chat-beside';
 import { fromThreads } from './thread-merged-in-model';
@@ -57,7 +59,7 @@ const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span classNam
 const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** His messages of one box, each with its time under it; over a decision the Request it is of is named (`shown`: the one the card's head names already). */
-export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null }) {
+export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images'] }) {
   let at = shown;
   return <>{bubbles.map((m) => {
     const h = heads.get(m.id);
@@ -67,7 +69,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubble
       <div key={m.id} className="org-request-top">
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
         <div className="org-request-said">
-          <Bubble m={m} t={t} onShow={onShow} />
+          <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
           <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}</span>
         </div>
       </div>
@@ -76,6 +78,10 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubble
 }
 
 interface RequestCardProps {
+  /** The Request's id among the card's boxes. */
+  id: string;
+  /** What he sent from the card's own field, for its pictures (foot-sent.ts). */
+  fromFoot: readonly SentInPlace[];
   run: ReadonlyArray<{ b: Box; earlier: boolean }>;
   heads: Heads; /** Its name; of a box in no Request: request-runs.ts looseHead. */ h: RequestHead; t: OrgThread; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   /** Its own status word, beside its name; none while one of its messages says it. */
@@ -104,8 +110,6 @@ const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: (op
 const NO_REPLY = 'No reply yet';
 
 interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
-  /** The Request's id among the card's boxes. */
-  id: string;
   /** Nothing in it is for him, as the card was drawn: its name alone, and a press opens it where it stands. */
   rests: boolean;
   /** Nothing in it is for him now, his press of this visit counted: it stays as it is, and its name folds it whenever he wants. */
@@ -113,8 +117,8 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 }
 
 /** One Request: whole, or its name and its status on one line. */
-export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
-  const { run, h, t, status } = card;
+export function RequestRow({ rests, done, ...card }: RequestRowProps) {
+  const { id, run, h, t, status } = card;
   const [open, setOpen] = useLine(requestLine(t.id, id), done, rests);
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0;
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
@@ -131,7 +135,7 @@ export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, late }: RequestCardProps) {
+export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, late }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -154,7 +158,13 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
   const open = (last !== lead && !!last.live) || waitsIn(segs);
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
-  const reply = useBoxReply(t, last, to, run.map(({ b }) => b), true);
+  // Words of his on their way take no Reply yet: the last message there is.
+  const at = [...run].reverse().find(({ b }) => filed(b))?.b;
+  const reply = useBoxReply(t, at ?? last, at ? to : null, run.map(({ b }) => b), id);
+  // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
+  const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => !!s.images && filedAs(s, m));
+  const said = { room: reply.room, heads, t, now };
+  const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const hisOwn = run[0]!.b.messages.length > 0;
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
@@ -206,14 +216,13 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
         {segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
-              ? <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
+              ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} />
+              : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
               : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
         {/* What he sent from here, a message of his like the others, in the room its field had: nothing under this Request moves. */}
-        {reply.sent && <div className="org-request-asked org-request-sent" data-testid="org-thread-box-reply-sent" style={{ minHeight: reply.sent.height }}>
-          <RequestAsked bubbles={[{ id: `sent-${reply.sent.at}`, at: reply.sent.at, via: 'follow-up', text: reply.sent.words || 'Picture sent' }]} heads={heads} t={t} now={now} onShow={null} />
-        </div>}
+        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" style={s === reply.room ? { minHeight: s.height } : undefined}><SentHere s={s} {...said} room={null} /></div>)}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
@@ -230,6 +239,13 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
     </li>
   );
 }
+
+/** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
+const SentHere = ({ s, m, room, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
+  <div data-testid="org-thread-box-reply-sent" style={s === room ? { minHeight: s.height } : undefined}>
+    <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} onShow={null} />
+  </div>
+);
 
 /** A part of the conversation that is one box's: his words and its Responses. */
 function Asked({ b, earlier, last, t, state, read, children }: { b: Box; earlier: boolean; last: boolean; t: OrgThread; state: OrgThreadsState; read: boolean; children: ReactNode }) {

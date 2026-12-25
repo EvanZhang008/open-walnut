@@ -32,6 +32,7 @@ import { useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-b
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
+import { useFootSends } from './foot-sent';
 import { boxesBesideSent, sentNow, withoutPlaced } from './sent-in-place';
 import { useAckStaysOf } from './ack-stay-store';
 import { useSeenAtPress } from './stay-seen';
@@ -40,7 +41,7 @@ import { asBegun, forgetBegun, noteBegun } from './words-begun';
 /** The draft key of the field that holds the focus in this window, if any. */
 const focusedKey = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute?.('data-draft-key') ?? null;
 
-export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to }: {
+export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to, asMessages = false }: {
   t: OrgThread; owner: Task | undefined; leave: CardLeave; onFollowUp: NonNullable<OnFollowUp>;
   /** The card's boxes (useCardBoxes): the newest one that takes words, as drawn, takes a reply. */
   boxes: CardBoxes<OrgThreadMessage>;
@@ -48,6 +49,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to 
   slot: ReturnType<typeof useCardFieldSlot>;
   /** How a Reply of the card is sent: his words on a thread merged into it, over this field (useWordsAtEnd). */
   reply: BoxReplyTo | null;
+  /** The card draws his Requests: what he sends here is a message of one at once (foot-sent.ts). */
+  asMessages?: boolean;
 }) {
   const brought = useWordsAtEnd(t, boxes, to);
   const key = cardDraftKey(t.id);
@@ -117,6 +120,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to 
   // In a list that holds his presses his answer greys the card as it stood at his press: the decision draws no answered
   // line there, so this field's note says his words for it too, or they were nowhere (the user, 2026-12-23).
   const holds = useHoldsPresses();
+  const foot = useFootSends(t, slot, key, asMessages);
   // Whether the field shows words now, any way they came: `words` holds his sent words' lock until the send settles.
   const [showing, setShowing] = useState(() => !!shownDraft(key).trim());
   // A reply he began for this decision elsewhere (the Inbox's ask, letter or Board choice field, under the
@@ -151,7 +155,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to 
   const room = { text: kept && staying ? kept : targetLineOf(true, lock, open, target) ?? '', hidden: true };
   return (<>
     {brought}
-    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={places.length > 0}
+    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={places.length > 0 || foot.tall}
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
@@ -177,19 +181,23 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to 
         const shown = targetLineOf(true, at.lock, at.open, to);
         const d = to.to === 'decision' ? slot.decision() : null;
         said.current = !!d?.saysFailure;
-        if (!d || holds) reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined);
+        const box = to.to === 'box' ? asBegun(key, to.box) : null;
+        const asMessage = d ? null : foot.send(text, images, box);
+        const lined = !asMessage && (!d || holds);
+        if (lined) reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined);
         sending.current = true;
         during.current = false;
         let ok = false;
         try {
           ok = await (d ? d.send(text, images, key)
-            : to.to === 'box' ? (() => {
-              const box = asBegun(key, to.box), ref = boxRefOf(box, t.messages);
+            : box ? (() => {
+              const ref = boxRefOf(box, t.messages);
               return leave.boxWords({ re: ref.re, seen: box.ack, key: box.key }, text, () => onFollowUp(t.id, text, images, ref));
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));
-        } catch (e) { reply.failed(); throw e; } finally { sending.current = false; }
-        if (ok) reply.taken(); else reply.failed();
+        } catch (e) { foot.failed(asMessage); if (lined) reply.failed(); throw e; } finally { sending.current = false; }
+        if (!ok) foot.failed(asMessage);
+        if (lined) { if (ok) reply.taken(); else reply.failed(); }
         if (!ok) {
           // Not taken: his words come back with what they were begun for.
           if (now.current.lock && stored() === undefined) writeDraftJson(toKey, now.current.lock);

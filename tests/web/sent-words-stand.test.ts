@@ -1,0 +1,216 @@
+/**
+ * Words he sent stand where he sent them, from his press on, on every card (web/src/components/org/sent-in-place.ts, the one
+ * rule; drawn-open.ts sentInto). 2026-12-25: a Reply with a picture, in the first Request of a long card, stood at the
+ * card's end as a Request of its own till a reload, and the Request he wrote in showed nothing of it.
+ * Both kinds of card, mounted for real in a list that holds his presses; the composer and the send are played. Invented orchard data.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement as h, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_leave_at_once', 'threads_pop_up']
+const FLAGS = Object.fromEntries(ON.map((id) => [id, true]))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => ON.includes(id), experimentalOn: (id: string) => ON.includes(id) }))
+vi.mock('../../web/src/hooks/useStableNavigate', () => ({ useStableNavigate: () => () => {} }))
+vi.mock('../../web/src/components/common/AgentText', async (real) => ({ ...(await real<object>()), AgentText: (p: { text: string }) => h('span', null, p.text) }))
+vi.mock('../../web/src/utils/markdown', async (real) => ({ ...(await real<object>()), renderMarkdownWithRefs: (text: string) => text }))
+type Send = (text: string, images?: unknown[]) => Promise<boolean>
+/** Each field of the card as last drawn, by its test id. */
+const fields = new Map<string, { send: Send; typed: (v: string) => void }>()
+vi.mock('../../web/src/components/chat/ReplyComposer', () => ({
+  ReplyComposer: (p: { testId: string; onSend: Send; onValueChange?: (v: string) => void }) => { fields.set(p.testId, { send: p.onSend, typed: (v) => p.onValueChange?.(v) }); return h('div', { 'data-testid': p.testId }) },
+}))
+interface Went { text: string; images?: unknown[]; askId?: string; box?: { re: string; at?: string } }
+const went: Went[] = []
+let answer: (w: Went) => Promise<unknown>
+vi.mock('../../web/src/components/org/thread-follow-up-send', async (real) => ({
+  ...(await real<object>()),
+  replyBelow: (to: { askId?: string }, _k: unknown, text: string, images: unknown[] | undefined, from: { box?: Went['box'] }) => { const w = { text, ...(images ? { images } : {}), askId: from.box ? undefined : to.askId, box: from.box }; went.push(w); return answer(w) },
+}))
+const kept = new Map<string, unknown>()
+vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
+
+const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
+const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
+const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
+const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
+type Thread = import('../../web/src/api/org-threads').OrgThread
+
+const now = Date.now()
+const iso = (min: number) => new Date(now + min * 60_000).toISOString()
+const PRUNED = 'tm-0c0000000001', WATERED = 'tm-0c0000000002', ID = 'th-0c0000000000'
+const asked = (id: string, no: number, min: number, text: string, said: string) => ({
+  id, at: iso(min - 1), text, via: 'follow-up', req: no, round: 'A', readsNothing: true, answer: { text: said, at: iso(min) },
+  replies: [{ id: id.replace('tm-', 'rp-'), name: 'A1', at: iso(min), filedAt: iso(min), kind: 'answer', text: said, from: 'answer' }],
+})
+const MESSAGES = [asked(PRUNED, 1, -30, 'Is the row pruned?', 'Pruned, the cuttings are by the gate.'), asked(WATERED, 2, -20, 'And is it watered?', 'Watered, the butt is half empty.')]
+const row = (more: object): Thread => ({ id: ID, title: 'Orchard row', titled: true, createdAt: iso(-60), updatedAt: iso(-10), owner: { task_id: 'task-below', title: 'Prune the pears', by: 'task' }, messages: MESSAGES, ...more }) as unknown as Thread
+const READ = row({ state: 'answered' })
+/** The task's own words ask: they are the decision's box, and both answers before it wait with their keys. */
+const OWNER = { id: 'node-orchard', title: 'Orchard', phase: 'AGENT_COMPLETE', session_id: 'sess-orchard-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
+const CARDS = ['the node\'s own card', 'a card of a task below'] as const
+type Which = (typeof CARDS)[number]
+let which: Which = CARDS[0]
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+const BASE = { error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} }
+const onFollowUp = async (_id: string, text: string, images?: unknown[], box?: Went['box']) => { const w = { text, ...(images ? { images } : {}), box }; went.push(w); await answer(w); return true }
+function List({ t }: { t: Thread }) {
+  const list = useAckStay({ ...BASE, threads: [t] } as unknown as State, 'node-orchard', { every: true })
+  const drawn = list.state.threads![0]!
+  return h(MemoryRouter, null, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable: false } as never)) as never)
+}
+const draw = (t: Thread) => act(async () => { const { owner, ...own } = t; root!.render(h(List, { t: which === CARDS[1] ? { ...t, owner } : own as Thread })) })
+const click = (el: Element) => act(async () => { el.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
+const times = (text: string, el: Element = host) => el.textContent!.split(text).length - 1
+const request = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)!
+/** He presses Reply in Request `n`: the field it opens. */
+async function replyIn(n: number) {
+  await click(request(n).querySelector('[data-testid="org-thread-box-reply"]')!)
+  const id = request(n).querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')!.getAttribute('data-testid')!
+  return async (text: string, images?: unknown[]) => { await act(async () => { fields.get(id)!.typed(text); void fields.get(id)!.send(text, images).catch(() => {}); fields.get(id)!.typed('') }); await act(async () => {}) }
+}
+
+beforeAll(() => {
+  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setAckEveryCard(() => true)
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window; g.document = dom.document; g.Node = dom.window.Node; g.HTMLElement = dom.window.HTMLElement; g.Element = dom.window.Element; g.IS_REACT_ACT_ENVIRONMENT = true
+  g.requestAnimationFrame ??= (f: () => void) => setTimeout(f, 0); g.cancelAnimationFrame ??= clearTimeout
+  g.getComputedStyle ??= () => ({})
+})
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
+beforeEach(() => {
+  went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]
+  answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => { await act(async () => { root!.unmount() }); document.body.innerHTML = '' })
+
+/** The card's own field, at its foot. */
+const foot = () => fields.get(which === CARDS[1] ? 'org-thread-popped-input' : 'org-thread-follow-input')!
+const type = (text: string) => act(async () => { foot().typed(text) })
+/** He sends `text` from the foot; the composer empties as it does. */
+const say = async (text: string, images?: unknown[]) => { await type(text); let broke: unknown; await act(async () => { void foot().send(text, images).catch((e: unknown) => { broke = e }); foot().typed('') }); await act(async () => {}); if (broke) throw broke }
+/** The task's own words ask: the decision's box, and both answers before it wait with their keys. */
+const ASKS = { reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(0), state: 'needs', needsAt: iso(0), updatedAt: iso(0), askId: 'ask-0c1', ask: 'Net the row now?', options: [{ id: 'o-1', label: 'Net it' }, { id: 'o-2', label: 'Leave it' }] }
+
+const PICTURE = { data: 'AAAA', mediaType: 'image/png', name: 'gate.png' }
+const WORDS = 'And the one by this gate'
+/** His words as the server files them: part of the Request he typed them in. */
+const filed = (more: object = {}) => ({ id: 'tm-0c0000000009', at: iso(0), text: WORDS, via: 'follow-up', re: PRUNED, sameAs: PRUNED, req: 3, round: 'A', readsNothing: true, images: ['/tmp/images/gate.png'], ...more })
+
+describe.each(CARDS)('words he sent from a Request stay in it, on %s', (card) => {
+  beforeEach(() => { which = card })
+  it.each([['with a picture', [PICTURE]], ['alone', undefined]] as const)('%s: at his press, once filed, and once answered', async (_what, images) => {
+    await draw(READ)
+    const requests = host.querySelectorAll('[data-request]').length
+    const send = await replyIn(1)
+    let take = () => {}
+    const was = answer
+    answer = (w) => new Promise((r) => { take = () => r(was(w)) })
+    await send(WORDS, images as never)
+    expect(went).toHaveLength(1)
+    const stands = (when: string) => {
+      expect(times(WORDS, request(1)), `${when}: in the Request he wrote in`).toBe(1)
+      expect(times(WORDS), `${when}: once on the card`).toBe(1)
+      expect(host.querySelectorAll('[data-request]').length, `${when}: no Request of its own`).toBe(requests)
+      if (images) expect(request(1).querySelector('.chat-image-preview img')?.getAttribute('src'), `${when}: the picture he sent`).toBe('data:image/png;base64,AAAA')
+    }
+    stands('on its way')
+    await act(async () => { take() })
+    stands('taken')
+    const m = filed(images ? {} : { images: undefined })
+    await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, m] }))
+    stands('filed')
+    await draw(row({ state: 'answered', updatedAt: iso(1), messages: [...MESSAGES, { ...m, answer: { text: 'That one is pruned too.', at: iso(1) }, replies: [{ id: 'rp-0c0000000009', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'That one is pruned too.', from: 'answer' }] }] }))
+    stands('answered')
+    expect(times('That one is pruned too.', request(1)), 'its answer comes under it').toBe(1)
+  })
+  it('two in a row, then more words: each stays in the Request', async () => {
+    await draw(READ)
+    await (await replyIn(1))(WORDS, [PICTURE])
+    await (await replyIn(1))('Both of them', [PICTURE])
+    await replyIn(1)
+    expect([times(WORDS, request(1)), times('Both of them', request(1))]).toEqual([1, 1])
+    expect(request(1).querySelectorAll('.chat-image-preview')).toHaveLength(2)
+  })
+  it('one that did not go leaves nothing standing: its words are in the field again', async () => {
+    await draw(READ)
+    answer = async () => { throw new Error('Not sent') }
+    const send = await replyIn(1)
+    await send(WORDS, [PICTURE])
+    expect(request(1).querySelector('[data-testid="org-thread-box-reply-sent"]')).toBeNull()
+  })
+})
+
+describe.each(CARDS)('a sentence from the foot of %s stands at once where a reload puts it', (card) => {
+  beforeEach(() => { which = card })
+  const SAID = 'Bring the ladder too'
+  const mine = (more: object = {}) => ({ id: 'tm-0c0000000021', at: iso(0), text: SAID, via: 'follow-up', re: WATERED, sameAs: WATERED, req: 3, round: 'A', readsNothing: true, ...more })
+  it.each([['alone', undefined], ['with a picture', [PICTURE]]] as const)('in the Request of the newest message, %s: from his press, as he types on, filed and answered', async (_what, images) => {
+    await draw(READ)
+    const requests = host.querySelectorAll('[data-request]').length
+    const stands = (when: string, n = requests) => {
+      expect(times(SAID, request(2)), `${when}: in its Request`).toBe(1)
+      expect(times(SAID), `${when}: once on the card`).toBe(1)
+      expect(host.querySelectorAll('[data-request]').length, `${when}: no Request more`).toBe(n)
+      if (images) expect(request(2).querySelector('.chat-image-preview img')?.getAttribute('src'), when).toBe('data:image/png;base64,AAAA')
+    }
+    let take = () => {}
+    const was = answer
+    answer = (w) => new Promise((r) => { take = () => r(was(w)) })
+    await say(SAID, images as never)
+    stands('on its way')
+    expect(host.querySelector('[data-testid="org-thread-sending"]'), 'no second line of it under the field').toBeNull()
+    await act(async () => { take() })
+    stands('taken')
+    await type('And')
+    stands('as he types on')
+    const pics = images ? { images: ['/tmp/images/gate.png'] } : {}
+    await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, mine(pics)] }))
+    stands('filed')
+    await draw(row({ state: 'answered', updatedAt: iso(1), messages: [...MESSAGES, mine({ ...pics, answer: { text: 'It is by the shed.', at: iso(1) }, replies: [{ id: 'rp-0c0000000021', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'It is by the shed.', from: 'answer' }] })] }))
+    stands('answered')
+    expect(times('It is by the shed.', request(2))).toBe(1)
+  })
+  it('with no message of his to reply to: a Request of its own, the same one once filed', async () => {
+    const news = { messages: [MESSAGES[0]], reply: 'The net came today.', replyIs: 'reply', replyAt: iso(-5) } as object
+    await draw(row({ state: 'answered', ...news }))
+    await say(SAID)
+    expect(went[0]!.box?.re).toBe('description')
+    expect(times(SAID, request(2))).toBe(1)
+    const at = request(2)
+    await draw(row({ state: 'working', ...news, updatedAt: iso(1), messages: [MESSAGES[0], mine({ re: 'description', sameAs: undefined })] as never }))
+    expect(request(2), 'never drawn anew').toBe(at)
+    expect([times(SAID, at), times(SAID)]).toEqual([1, 1])
+  })
+  it('one that did not go is no message of the card', async () => {
+    await draw(READ)
+    answer = async () => { throw new Error('Not sent') }
+    await say(SAID)
+    expect(times(SAID)).toBe(0)
+  })
+  it('two in a row: both in it, and the second names a message the server has', async () => {
+    await draw(READ)
+    await say(SAID)
+    await say('And the rope')
+    expect([times(SAID, request(2)), times('And the rope', request(2))]).toEqual([1, 1])
+    expect(went.map((w) => w.box?.re)).toEqual([WATERED, WATERED])
+  })
+  it('one moved to another card later never comes back from here', async () => {
+    await draw(READ)
+    await say(SAID)
+    await draw(row({ state: 'working', updatedAt: iso(1), messages: [...MESSAGES, mine()] }))
+    await draw(row({ state: 'working', updatedAt: iso(2), messages: MESSAGES }))
+    expect(times(SAID)).toBe(0)
+  })
+})

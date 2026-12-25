@@ -1,6 +1,7 @@
 /** What was drawn whole stays whole (web/src/components/org/drawn-open.ts; 2026-12-23, the user: "this page must be static"). */
 import { describe, expect, it } from 'vitest'
-import { cardFolds, firstDrawn } from '../../web/src/components/org/drawn-open'
+import { cardFolds, firstDrawn, sentInto } from '../../web/src/components/org/drawn-open'
+import { sentNow } from '../../web/src/components/org/sent-in-place'
 import { noteReleased } from '../../web/src/components/org/ack-stay-release'
 
 const box = (key: string) => ({ key, ackId: `ack-${key}` })
@@ -40,5 +41,15 @@ describe('a card and its messages stay as the page first drew them', () => {
     expect(cardFolds('th-e', false, true)).toBe(false)
     noteReleased(['th-e'])
     expect(cardFolds('th-e', true, false), 'Clear all').toBe(true)
+  })
+  it('what he sent from a Request joins it, whatever it is filed as; the same question asked at the card\'s end stands by itself', () => {
+    const mine = (key: string, id: string, text: string) => ({ ...box(key), messages: [{ id, text }] })
+    const thread = { messages: [{ id: 'a', text: 'Is it pruned?' }] } as never
+    const run = () => 'a'
+    const was = mine('a', 'a', 'Is it pruned?')
+    firstDrawn('th-s', { open: [was], earlier: [] }, quiet(), () => [], run)
+    sentInto('th-s', 'a', sentNow(thread, 'And this one?', 0, false))
+    const now = firstDrawn('th-s', { open: [was, mine('l', 'local-1', 'And this one?'), mine('b', 'b', 'And this one?'), mine('c', 'c', 'Ask again')], earlier: [] }, quiet(), () => [], run)
+    expect([...now.runs]).toEqual([['a', 'a'], ['l', 'a'], ['b', 'a'], ['c', 'apart:c']])
   })
 })

@@ -217,7 +217,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     'src/core/org/thread-follow.ts > deliverMovedFollowUp': 'his Follow up on a moved thread, filed where it lives now (reached only from a named send)',
     'src/core/org/thread-reply.ts > replyOnThread': 'his reply on a card of a task below (an agent sending in his place carries delivery.by)',
     'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard': 'his words on their way from a card of a task below, drawn as sent until the server answers with the stored message: that send names the card\'s own thread (replyBelow threadId), and the copy is never put on the thread',
-    'web/src/components/org/RequestCard.tsx > RequestCard': 'the words he just sent from a Request\'s Reply, drawn in the field\'s place until the stored message is: that send names the card\'s own thread (useBoxReply), and the copy is only drawn, never put in the thread',
+    'web/src/components/org/RequestCard.tsx > SentHere': 'the words he sent from a Request\'s Reply, drawn as a message of his in it from his press on: that send names the card\'s own thread (useBoxReply), and the copy is only drawn, never put in the thread',
     'web/src/components/org/thread-drawn-now.ts > heardOn': 'the web\'s own copy of the Follow up he just sent from a card, until the server answers',
     'web/src/components/sessions/chat-card-reply.tsx > SentReplies': 'the bubble of his Reply on its way from a chat card, drawn under that card until the stored thread holds it: the card\'s field sends it on the card\'s own thread, and the copy is never put on the thread',
   }

@@ -118,6 +118,7 @@ import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
+import type { SentInPlace } from './sent-in-place';
 
 type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
@@ -313,6 +314,7 @@ function inView(el: HTMLElement): boolean {
   return top >= view.top && top < view.bottom;
 }
 
+const NONE_SENT: readonly SentInPlace[] = [];
 const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
 /** Its replies have no id yet: the menu's key keeps its place (boxSnoozeSoon). */
 const NOT_YET: BoxSnooze = { waits: false, soon: true, onSelect: () => {} };
@@ -392,6 +394,8 @@ interface CardBoxesProps {
   decides: boolean;
   /** What takes his Reply from any of its boxes (threads_box_input; thread-box-reply.tsx); none: no Reply key. */
   reply?: BoxReplyTo | null;
+  /** What he sent from the card now (card-field-slot.ts). */
+  sent?: readonly SentInPlace[];
 }
 
 /** A card's boxes on their grey ground. */
@@ -399,7 +403,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, reply = null }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, reply = null, sent = NONE_SENT }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -548,7 +552,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const ended = inPlace && !stay && !rests && !asks && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
     if (ended) late.push(ended);
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
-    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.

@@ -4,6 +4,7 @@
  * paste and drop handlers. AnswerBox uses them; so does every composer that keeps its own textarea.
  */
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import type { ImageAttachment } from '@/api/chat';
 import { IMAGE_ACCEPT, pastedImageFiles, type ImageAttachments } from './image-attachments';
 import { NoticeClose } from './NoticeClose';
 import { ComposerPicture } from './ComposerPicture';
@@ -34,18 +35,23 @@ export function PictureStrip({ pictures, className, testId, readOnly }: {
   if (pictures.images.length === 0) return notice;
   return (
     <>
-      <div className={`chat-image-previews picture-strip${className ? ` ${className}` : ''}`} data-testid={id}>
-        {pictures.images.map((img, i) => (
-          <div key={i} className="chat-image-preview">
-            <ComposerPicture src={`data:${img.mediaType};base64,${img.data}`} name={img.name} />
-            {!readOnly && (
-              <button type="button" className="chat-image-remove" aria-label="Remove image" onClick={() => pictures.remove(i)}>{ICON_CROSS}</button>
-            )}
-          </div>
-        ))}
-      </div>
+      <Pictures images={pictures.images} className={className} testId={id} {...(readOnly ? {} : { onRemove: pictures.remove })} />
       {notice}
     </>
+  );
+}
+
+/** The thumbnails alone, each with its × while it can be taken out (`onRemove`). */
+export function Pictures({ images, className, testId, onRemove }: { images: readonly ImageAttachment[]; className?: string; testId?: string; onRemove?: (i: number) => void }) {
+  return (
+    <div className={`chat-image-previews picture-strip${className ? ` ${className}` : ''}`} data-testid={testId}>
+      {images.map((img, i) => (
+        <div key={i} className="chat-image-preview">
+          <ComposerPicture src={img.data ? `data:${img.mediaType};base64,${img.data}` : img.url ?? ''} name={img.name} />
+          {onRemove && <button type="button" className="chat-image-remove" aria-label="Remove image" onClick={() => onRemove(i)}>{ICON_CROSS}</button>}
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -189,13 +189,18 @@ export function untilHisScroll(box: () => Element | null, end: () => void): { st
   return { stop };
 }
 
-/** Where something showed before a change above it (keepAt), and where the list it is in stood then. */
-export interface Place { top: number; list: Element | null; listTop: number }
+/** Where something showed before a change above it (keepAt; `end`: its end), and where the list it is in stood then. */
+export interface Place { top: number; list: Element | null; listTop: number; end?: true }
 
 /** The place of `el` as it is now, or `top` in its stead. */
 export function placeInList(el: Element, top = el.getBoundingClientRect().top): Place {
   const list = scrollerOf(el);
   return { top, list, listTop: list?.getBoundingClientRect().top ?? 0 };
+}
+/** The place of the end of `el`: null while it is not on the screen of its list. */
+export function endInList(el: Element): Place | null {
+  const { bottom } = el.getBoundingClientRect(), at = placeInList(el, bottom), view = at.list?.getBoundingClientRect();
+  return view && bottom > view.top && bottom <= view.bottom + 1 ? { ...at, end: true } : null;
 }
 
 /**
@@ -204,11 +209,13 @@ export function placeInList(el: Element, top = el.getBoundingClientRect().top): 
  * here: useHeldInWindow.ts scrolls the list by it before the paint, and by both the card he read went the notice's
  * height the other way and stayed there (2026-12-24, 35 px at 1440 px, 17 px at 390 px). That hold is not asked to pay
  * first (payWindowShift): a notice drawn earlier in the same frame is not paid for yet as `was` is read.
+ * `most`: how far the list may go up for it, read before it does.
  */
-export function keepAt(el: Element, was: Place): void {
+export function keepAt(el: Element, was: Place, most?: (box: Element) => number): void {
   const box = scrollerOf(el);
   const moved = box && box === was.list ? box.getBoundingClientRect().top - was.listTop : 0;
-  const drift = box ? el.getBoundingClientRect().top - moved - was.top : 0;
+  const way = box ? el.getBoundingClientRect()[was.end ? 'bottom' : 'top'] - moved - was.top : 0;
+  const drift = box && way > 0 && most ? Math.min(way, most(box)) : way;
   if (!box || Math.abs(drift) < 0.5) return;
   tellKeepers(box);
   markProgrammaticScroll(box);

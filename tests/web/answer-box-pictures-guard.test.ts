@@ -148,7 +148,7 @@ describe('every box for an AI takes pictures', () => {
     expect(card.match(/onSend=\{fieldSend\}/g)).toHaveLength(2)
     // With no decision open: a reply to the newest message, else a plain Follow up; both with the pictures.
     expect(card).toMatch(/if \(!to \|\| !boxReplyRef\(t, to\)\) return reply\('follow-up', text, images\);/)
-    expect(card).toMatch(/await post\(text, images, box \? \{ box \} : \{\}, says\)/)
+    expect(card).toMatch(/await post\(text, images, ref \? \{ box: ref \} : \{\}, says\)/)
     expect(read('components/org/answer-fields.tsx')).toMatch(/return send\(text, images, draft\);[\s\S]*?return option\(text, images\);/)
     expect(card).toMatch(/replyBelow\(\{[^}]*\}, keys\.current, text, images, from\)/)
     // The one sender of a card of a task below (a reference card's too).

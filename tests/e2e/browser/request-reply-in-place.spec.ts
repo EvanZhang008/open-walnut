@@ -6,6 +6,12 @@
  *
  *  1. His words stand as a bubble with their time over the Request's last row, at once; what is under the Request stays.
  *  2. The page opened anew: the same bubble, in the same Request, and no Request more.
+ *  3. The same with a picture he pastes, in the first Request of a card longer than the screen: his words and the picture
+ *     stand in it from the first frame, nothing on the page moves in any, and a reload finds them there (2026-12-25: they
+ *     stood at the card's end, about 2,000 px lower, as a Request of its own).
+ *  4. A sentence from the card's own field, at its foot: in the Request of the newest message from the first frame, and a
+ *     reload finds it there. With the field pinned over the card nothing moves in any frame; at the card's end the field
+ *     stays where it is and the sentence comes in over it.
  *
  * Stills: test-results/request-reply/<step>-<width>.png.
  */
@@ -18,6 +24,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { pastePicture } from './paste-picture'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -27,7 +34,9 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
 const SIZES = [{ w: 2504, h: 1363, tag: 'a' }, { w: 390, h: 844, tag: 'b' }] as const
 type Size = (typeof SIZES)[number]
-const threadId = (s: Size) => `th-0000001e${s.tag}010`
+const threadId = (s: { tag: string }) => `th-0000001e${s.tag}010`
+/** The picture walk: a thread of its own for each width. */
+const PICTURED = [{ w: 2504, h: 1363, tag: 'c' }, { w: 1440, h: 900, tag: 'd' }, { w: 390, h: 844, tag: 'e' }] as const
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const made: string[] = []
@@ -36,7 +45,7 @@ let releaseServer: RestoreServerFlags | undefined
 
 type Said = readonly [minAgo: number, text: string, read: boolean]
 /** One message of his with the replies to it, as the store writes them. */
-function asked(s: Size, n: number, req: number, minAgo: number, text: string, asks: string, replies: readonly Said[]) {
+function asked(s: { tag: string }, n: number, req: number, minAgo: number, text: string, asks: string, replies: readonly Said[]) {
   return {
     id: `tm-0000001e${s.tag}0${n}`, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true, asks,
     replies: replies.map(([m, words, read], k) => ({ name: `A${k + 1}`, id: `rp-0000001e${s.tag}${n}${k}`, at: at(m), filedAt: at(m), kind: 'answer', from: 'answer', placed: true, text: words, ...(read ? { acted: { how: 'ack', at: at(m - 1) } } : {}) })),
@@ -51,6 +60,12 @@ const garden = (s: Size) => ({
   ],
 })
 
+/** A card longer than the screen. */
+const orchard = (s: (typeof PICTURED)[number]) => ({
+  id: threadId(s), title: `The pear orchard ${s.w} ${STAMP}`, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(5), latest: 'The nets are up',
+  messages: Array.from({ length: 7 }, (_, i) => asked(s, i + 1, i + 1, 190 - i * 20, `what about row ${i + 1}`, `What about row ${i + 1}?`, [[185 - i * 20, `Row ${i + 1} is pruned. ${'The cuttings lie by the gate and go on the heap once they are dry. '.repeat(6)}`, false]])),
+})
+
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -60,7 +75,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pond ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, SIZES.map(garden))
+  writeLeadThreads(walnutHome, lead.task, [...SIZES.map(garden), ...PICTURED.map(orchard)])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -70,7 +85,7 @@ test.afterAll(async ({ request }) => {
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
-async function openCard(page: Page, s: Size): Promise<Locator> {
+async function openCard(page: Page, s: { w: number; h: number; tag: string }): Promise<Locator> {
   await page.setViewportSize({ width: s.w, height: s.h })
   await isolateUiPrefs(page)
   await pinPageFlags(page, PAGE_ON, [])
@@ -93,7 +108,7 @@ async function openCard(page: Page, s: Size): Promise<Locator> {
   return card
 }
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
-const still = async (page: Page, name: string, s: Size) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
+const still = async (page: Page, name: string, s: { w: number }) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
 const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
 
 for (const s of SIZES) {
@@ -133,5 +148,123 @@ for (const s of SIZES) {
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
     await expect(card.getByText(words)).toHaveCount(1)
     await still(page, '2-reload', s)
+  })
+}
+
+for (const s of PICTURED) {
+  test(`his Reply with a picture stands in the Request he typed it in, at once and after a reload, and nothing moves (${s.w})`, async ({ page }) => {
+    let card = await openCard(page, s)
+    const requests = await card.locator('[data-request]').count()
+    const box = cardN(card, 1)
+    await box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).last().click()
+    const field = box.getByTestId('org-thread-box-reply-field')
+    const words = `Like the one at this gate ${s.w}`
+    await pastePicture(field.locator('textarea'))
+    await expect(field.locator('.chat-image-preview img')).toHaveCount(1)
+    await page.keyboard.type(words)
+    await expect(field.locator('textarea')).toHaveValue(words)
+    await expect(field.locator('.chat-image-preview.is-uploading')).toHaveCount(0)
+    await still(page, '3-typed', s)
+    // Every frame from his press on: where each Request's name stands, and where his words are.
+    await card.evaluate((el, said) => {
+      const w = window as unknown as { __frames: Array<{ tops: number[]; mine: number; elsewhere: number; pictures: number }> }
+      w.__frames = []
+      const first = el.querySelector('[data-request][data-n="1"]')!
+      const read = () => {
+        const shown = Array.from(el.querySelectorAll('.org-request-said')).filter((x) => x.textContent!.includes(said))
+        w.__frames.push({
+          tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top),
+          mine: shown.filter((x) => first.contains(x)).length, elsewhere: shown.filter((x) => !first.contains(x)).length,
+          pictures: shown.filter((x) => first.contains(x) && x.querySelector('img')).length,
+        })
+        requestAnimationFrame(read)
+      }
+      requestAnimationFrame(read)
+    }, words)
+    await page.keyboard.press('Enter')
+    const mine = box.locator('.org-request-said').filter({ hasText: words })
+    await expect(mine).toHaveCount(1)
+    await still(page, '3-sent', s)
+    type Kept = { text: string; sameAs?: string; images?: string[]; answer?: { text: string } }
+    const stored = async (): Promise<Kept | undefined> => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Kept[] }> }).threads.find((t) => t.id === threadId(s))?.messages.find((m) => m.text === words)
+    await expect.poll(async () => { const m = await stored(); return m && [m.sameAs, m.images?.length] }, { timeout: 30_000 }).toEqual([`tm-0000001e${s.tag}01`, 1])
+    await page.waitForTimeout(2_500)
+    const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ tops: number[]; mine: number; elsewhere: number; pictures: number }> }).__frames)
+    const from = frames.findIndex((f) => f.mine || f.elsewhere)
+    expect(from, 'his words came').toBeGreaterThanOrEqual(0)
+    expect(frames.slice(from).filter((f) => f.mine !== 1 || f.elsewhere || f.pictures !== 1).length, 'frames where his words or the picture are not in his Request, once').toBe(0)
+    const start = frames[0]!.tops
+    expect(Math.max(...frames.map((f) => Math.max(...start.map((y, i) => Math.abs((f.tops[i] ?? 1e6) - y))))), 'the farthest a Request moved, px').toBeLessThan(1)
+    expect(frames.at(-1)!.tops.length, 'no Request of its own').toBe(start.length)
+    await still(page, '3-filed', s)
+
+    card = await openCard(page, s)
+    await expect(card.locator('[data-request]')).toHaveCount(requests)
+    // Nothing is unread in it now: it stands folded to its one line, as any Request he is done with.
+    await cardN(card, 1).getByRole('button', { name: /Request 1/ }).first().click()
+    await expect(cardN(card, 1).locator('.org-request-said').filter({ hasText: words }).locator('img')).toHaveCount(1)
+    await expect(card.getByText(words)).toHaveCount(1)
+    await still(page, '4-reload', s)
+  })
+}
+
+/** Each frame from his press: the field, the card's end, each Request, his words, and what he has not read on the screen (its top under the list's). */
+type Frames = Array<{ field: number; end: number; tops: number[]; mine: number; all: number; unread: Array<number | null> }>
+for (const s of PICTURED) {
+  test(`a sentence from the foot stands in its Request at once and after a reload, and the field stays (${s.w})`, async ({ page }) => {
+    let card = await openCard(page, s)
+    const field = card.getByTestId('org-thread-follow-input'), newest = cardN(card, 7)
+    const send = async (words: string) => {
+      await field.click()
+      await page.keyboard.type(words)
+      await expect(field).toHaveValue(words)
+      await card.evaluate((el, said) => {
+        const w = window as unknown as { __foot: Frames; __run: number }
+        w.__foot = []
+        const list = (() => { let x: Element | null = el.parentElement; while (x && !/auto|scroll/.test(getComputedStyle(x).overflowY)) x = x.parentElement; return x! })()
+        const edge = () => list.getBoundingClientRect().top + (parseFloat(getComputedStyle(list).scrollPaddingTop) || 0)
+        const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
+        const run = (w.__run = (w.__run ?? 0) + 1)
+        const read = () => {
+          if (w.__run !== run) return
+          const said2 = Array.from(el.querySelectorAll('.org-request-said')).filter((x) => x.textContent!.includes(said))
+          w.__foot.push({ field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => { const y = x.getBoundingClientRect().top; return y >= edge() && y < list.getBoundingClientRect().bottom ? y - edge() : null }), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
+          requestAnimationFrame(read)
+        }
+        requestAnimationFrame(read)
+      }, words)
+      await page.keyboard.press('Enter')
+      await expect(newest.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
+      await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))?.messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
+      await page.waitForTimeout(1_500)
+      const frames = await page.evaluate(() => (window as unknown as { __foot: Frames }).__foot)
+      const from = frames.findIndex((f) => f.all > 0)
+      expect(frames.slice(from).filter((f) => f.mine !== 1 || f.all !== 1).length, 'frames where it is not in its Request, once').toBe(0)
+      expect(frames.at(-1)!.tops.length, 'no Request more').toBe(frames[0]!.tops.length)
+      const start = frames[0]!.unread
+      expect(frames.filter((f) => start.some((y, i) => y !== null && f.unread[i] === null)).length, 'frames where a message he has not read left the screen').toBe(0)
+      const moved = (of: (f: (typeof frames)[number]) => number) => Math.max(...frames.map((f) => Math.abs(of(f) - of(frames[0]!))))
+      // How near the list's top the first one of those came: 0, the field has come down by the rest.
+      const top = Math.min(...frames.at(-1)!.unread.map((y) => y ?? Infinity))
+      return { field: moved((f) => f.field), end: moved((f) => f.end), top, requests: Math.max(...frames[0]!.tops.map((_, i) => moved((f) => f.tops[i]!))) }
+    }
+    // Wide, the field is pinned over the card: nothing moves. On a phone it stands at the card's end: it stays too, unless a message
+    // he has not read is at the list's top, which is not pushed off for it.
+    const first = await send(`Mind the ladder ${s.w}`)
+    if (s.w > 640) {
+      expect(first.field, 'the field, pinned').toBeLessThan(1)
+      expect(first.requests, 'every Request, the field pinned').toBeLessThan(1)
+    } else expect(first.field < 1 || first.top < 1, `the field moved ${first.field} px with ${first.top} px of room over the first unread message`).toBe(true)
+    await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await still(page, '5-before', s)
+    const end = await send(`Then the rope ${s.w}`)
+    await still(page, '5-foot', s)
+    expect(end.field < 1 || end.top < 1, `at the card's end the field moved ${end.field} px with ${end.top} px of room`).toBe(true)
+    expect(end.end < 1 || end.top < 1, `the card's end moved ${end.end} px with ${end.top} px of room`).toBe(true)
+    const both = [`Mind the ladder ${s.w}`, `Then the rope ${s.w}`]
+    card = await openCard(page, s)
+    for (const words of both) { await expect(cardN(card, 7).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1); await expect(card.getByText(words)).toHaveCount(1) }
+    await expect(card.locator('[data-request]')).toHaveCount(7)
+    await still(page, '6-foot-reload', s)
   })
 }
