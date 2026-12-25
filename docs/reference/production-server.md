@@ -131,6 +131,14 @@ Throwaway servers (ephemeral, the test
 runner, a data home in a temp or task dir) ignore the header; `WALNUT_TEST_RUN_MARK=1` turns it on
 there, as `tests/e2e/test-run-objects.test.ts` does.
 
+**A test run reaches what the user does and never writes as him** (`src/core/sessions/stand-in-client.ts`,
+the one question both this and a browser under automation answer; 2026-12-25: a check's script asked 27
+side-thread questions that went into their sessions as the user's own typing). On the user's own
+install its words are an agent's, framed with the run's label, and its writes are not kept as his;
+the reach forms and the words forms are in `src/web/routes/person-caller.ts`. A message recorded under
+his name by mistake is put right with `POST /api/delivery/mark-test {ids, run}`, which adds a line to
+the delivery ledger and edits none (`src/core/sessions/delivery-ledger-mark.ts`).
+
 **A browser under automation is never the user** (`src/core/sessions/automated-client.ts`;
 2026-11-16: a task recording a proof video drove headless Chromium on the user's own Walnut and
 typed into another task's composer twice; both rows read `sentBy: "person"`, and the "the user is
