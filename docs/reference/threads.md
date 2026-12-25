@@ -2656,8 +2656,9 @@ record stayed in Closed, two cards of one title):
   or none, and the state only with its summary and only when nothing was said on the thread since
   the merge, so a summary the node wrote since never stands under the state from before.
 - The write only moves what the threads hold (`move`): the requests layer files no reply for a
-  summary given back. A first post of the merged thread that the merge filed on the kept thread as
-  a reply comes off it, with his act on it: it is that thread's first post again, once.
+  summary given back. The first post of the merged thread and the replies under it, which the merge
+  filed on the kept thread as replies of their own (a merge loses no message), come off it, with his
+  act on each: they are that thread's first post and its replies again, once.
 - The thread that came back is marked split out (`splitOut`), as every thread someone took out is,
   so the pair is not proposed, applied or joined again by a check.
 - `mergeKept` is the store's: no read serves it (`node-view.ts`, the list's `fieldsOf`).
@@ -2668,11 +2669,11 @@ record stayed in Closed, two cards of one title):
   is refused in words; nothing is written. So is a split back out of any thread but the one the
   merged thread's record says it went into: in a chain (A into B, B into C) the refusal names the
   merge to split back first.
-- The first post the merge filed on the kept thread is known by its words (the first post's time
-  and text), wherever it hangs (under a message, under the kept thread's own first post) and
+- The first post the merge filed on the kept thread, and each reply that came with it, is known by its
+  words (its time and text), wherever it hangs (under a message, under the kept thread's own first post) and
   whether or not it had an id at the merge. A reply new words were written into since is a reply
-  of its own: it stays, with his mark and its id, and the first post takes a new id.
-  One reply comes off at most: the one with the first post's id, or, when no reply holds that id,
+  of its own: it stays, with his mark and its id, and the one that goes home takes a new id.
+  One reply comes off at most for each: the one with its id, or, when no reply holds that id,
   the first by its words, so another merged thread that opened with the same words keeps its own.
 - A merge of a merge keeps each hop of where a message was (`was.was`), so each split back gives
   it the number it had on that thread.

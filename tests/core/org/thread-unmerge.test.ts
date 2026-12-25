@@ -324,6 +324,29 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     expect(() => guardWrite(rewritten, lost, { now: T0 + 200 * 60_000, reshaped: new Set([A, B]), taken: new Set([post.id]) })).toThrow(/a reply would be gone/)
   })
 
+  it('the replies under the first post come home too, each once, with what he pressed there; one with new words since stays', () => {
+    const r = (k: number, text: string, more: object = {}) => ({ name: `A${k}`, id: `rp-00000000a00${k}`, n: k, at: at(4 + k), filedAt: at(4 + k), kind: 'answer', from: 'summary', text, ...more })
+    const post = { id: 'rp-00000000a001', n: 1, text: 'The greenhouse heater tripped again last night.', at: at(5), from: 'task', by: BY, req: 7, replies: [r(2, 'The breaker is too small.'), r(3, 'A bigger one is on order.', { replaces: 'A2' })] }
+    const night = { ...heaterNight(), opener: { id: 'rp-00000000b001', n: 1, text: 'The greenhouse heater trips at night.', at: at(4), from: 'task', by: BY } } as OrgThread
+    const before = roundTrip(file({ ...heaterAgain(), opener: post } as unknown as OrgThread, night)), o = { node: NODE, marks: FIRST_MARKS }
+    const merged = roundTrip(withRequests(before, mergeThreads(before, A, B, BY, at(100), { carry: true, undo: true }).file, { ...o, at: at(100), move: {} }).file)
+    type R = { id: string; name: string; n?: number; text: string; acted?: unknown; replaces?: string }
+    const under = (t: OrgThread): R[] => [t.opener, ...t.messages].flatMap((h) => (h as unknown as { replies?: R[] } | undefined)?.replies ?? [])
+    const mine = (t: OrgThread) => under(t).filter((x) => x.id?.startsWith('rp-00000000a')).map((x) => x.id)
+    expect(mine(of(merged, B))).toEqual(['rp-00000000a001', 'rp-00000000a002', 'rp-00000000a003'])
+    const ack = { at: at(105), how: 'ack', by: 'human' }
+    const change = (f: (x: R) => R) => { const g = (h: { replies?: R[] }) => (h.replies ? { ...h, replies: h.replies.map(f) } : h); return { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, opener: g(t.opener as never), messages: t.messages.map((m) => g(m as never)) } as unknown as OrgThread : t)) } }
+    const pressed = change((x) => (x.id === 'rp-00000000a002' ? { ...x, acted: ack } : x)), home = unmergeThread(pressed, B, A, 'human', at(110))!
+    expect(home.taken.sort()).toEqual(['rp-00000000a001', 'rp-00000000a002', 'rp-00000000a003'])
+    expect(mine(of(home.file, B))).toEqual([])
+    expect((of(home.file, A).opener as unknown as { replies: R[] }).replies.filter((x) => x.name !== 'A1')).toEqual([{ ...post.replies[0], acted: ack }, post.replies[1]])
+    expect(() => guardWrite(pressed, home.file, { now: T0 + 200 * 60_000, reshaped: new Set([A, B]), taken: new Set(home.taken) })).not.toThrow()
+    const rewritten = change((x) => (x.id === 'rp-00000000a003' ? { ...x, text: 'The bigger one is in.' } : x)), kept = unmergeThread(rewritten, B, A, 'human', at(110))!
+    // Under the message of his it was filed under, wherever that one is now; the words it had are at home, one id each.
+    expect([A, B].flatMap((id) => under(of(kept.file, id))).filter((x) => x.id === 'rp-00000000a003').map((x) => x.text)).toEqual(['The bigger one is in.'])
+    expect(under(of(kept.file, A)).filter((x) => x.text === 'A bigger one is on order.').map((x) => x.id)).toEqual([undefined])
+  })
+
   it('a kept thread that moved to another node since is refused in words, nothing made', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const moved = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, closed: { how: 'dropped', at: at(105), by: 'human', told: true }, movedTo: { task: 'node-orchard', title: 'Orchard', at: at(105), by: 'human', kind: 'work' } } as OrgThread : t)) }

@@ -189,9 +189,10 @@ function namesAny(t: OrgThread, ids: ReadonlyMap<string, unknown>): boolean {
  * A thread the node opened that this write merged into another (threads-model.ts mergeThreads, every
  * merge door): its first post goes onto the kept card's words and the closed record keeps none. The
  * write files it there as a reply of its own (from `summary`, its words the first post's, its id kept,
- * `was` naming where it was, read if he had read it), numbered next with the rest; the ids of the
- * first post and of the replies under it name that reply, so a reply-to that named them points there
- * in this same write. A kept card with no request to file it under: nothing (the reply-to goes).
+ * `was` naming where it was, read if he had read it), then each reply under it as it is (its id, its
+ * words, his act on it), numbered next with the rest: a merge loses no message (2026-12-25, a reply he
+ * had not read was gone when a newer one had taken its place in the summary). A reply-to that named one
+ * of them points there in this same write. A kept card with no request to file it under: nothing (the reply-to goes).
  */
 function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, repoint: Map<string, ItemRef | null>, newId: (seed: string) => string, o: NumberItemsOpts): void {
   for (const e of edits) {
@@ -200,11 +201,10 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const first = was && !was.mergedInto && o.live(was) ? (was.opener as Opener | undefined) : undefined;
     if (!first || typeof first.text !== 'string' || !first.text.trim()) continue;
     const kids = (first.replies ?? []).filter((r) => !isOpenerCopy(r));
-    const gone = [first.id, ...kids.map((r) => r.id)].filter((id): id is string => typeof id === 'string');
     const kept = edits.find((x) => x.t.id === into && o.live(x.t));
     const key = kept?.latest();
     const head = kept && key ? kept.head(key) : null;
-    if (!kept || !key || !head) { for (const id of gone) repoint.set(id, null); continue; }
+    if (!kept || !key || !head) { for (const { id } of [first, ...kids]) if (typeof id === 'string') repoint.set(id, null); continue; }
     const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${e.t.id}`);
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
     const read = copy && actedOn(copy);
@@ -216,7 +216,15 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
       ...(first.sid ? { sid: first.sid } : {}), ...(first.host ? { host: first.host } : {}),
       ...(read ? { acted: read } : {}),
     });
-    for (const g of gone) repoint.set(g, { thread: kept.t.id, id });
+    if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id });
+    // The replies under it are messages of their own: each as it is, read or not, under the name it gets there.
+    const names = new Map<string, string>();
+    for (const { name, n, replaces, was: before, ...r } of kids as Array<ThreadReply & Rec>) {
+      const now = replaces === undefined ? undefined : names.get(replaces);
+      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...r, ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: e.t.id, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
+      names.set(name, filed.name);
+      if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
+    }
   }
 }
 

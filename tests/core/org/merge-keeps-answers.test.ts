@@ -79,6 +79,44 @@ describe('a merge keeps every answer and reply of the messages it moves', () => 
   })
 })
 
+describe('the replies under a first post the merge ends', () => {
+  const POST = 'Six pear trees along the wall need ties before the storm.', ONE = 'Four of the six are tied, two wait for wire.', TWO = 'The wire came and all six are tied.'
+  type Reply = { id?: string; name: string; n?: number; kind: string; text: string; acted?: unknown; told?: boolean; was?: unknown; replaces?: string }
+  const all = (t: OrgThread): Reply[] => [t.opener, ...t.messages].flatMap((h) => ((h as unknown as { replies?: Reply[] } | undefined)?.replies ?? []))
+  /** A thread the node opened, with two results and a word on the way under its first post, and the thread it goes into. */
+  function opened() {
+    const from = { id: OLD, title: 'Pears', state: 'answered', by: `task:${NODE}`, messages: [], createdAt: at(1), updatedAt: at(1), opener: { text: POST, at: at(1), from: 'node', by: `task:${NODE}` } } as unknown as OrgThread
+    const kept = { id: OPENED, title: 'Storm', state: 'answered', by: `task:${NODE}`, messages: [msg('tm-00000000d001', 3, 'Is the garden ready?')], createdAt: at(2), updatedAt: at(3), opener: { text: 'The storm comes at six.', at: at(2), from: 'node', by: `task:${NODE}` } } as unknown as OrgThread
+    let r = withRequests(file([]), file([from, kept]), { node: NODE, marks: FIRST_MARKS, at: at(4) })
+    const say = (text: string, min: number, said: object) => {
+      const next = file(r.file.threads.map((t) => (t.id === OLD ? { ...t, reply: text, replyAt: at(min), updatedAt: at(min) } : t)))
+      r = withRequests(r.file, next, { node: NODE, marks: r.marks, at: at(min), said: [{ thread: OLD, ...said }] as never, turn: { row: `row-${min}` } as never })
+    }
+    say(ONE, 5, { kind: 'answer' }); say('Fetching the wire.', 7, { kind: 'update', told: true }); say(TWO, 9, { kind: 'answer' })
+    return r
+  }
+  const merged = (cur: ThreadsFile, marks: NumberMarks) => withRequests(cur, mergeThreads(cur, OLD, OPENED, 'agent', at(20), {}).file, { node: NODE, marks, at: at(20), move: {} }).file
+
+  it('each is a message of the kept thread, unread as it was: one a newer result had taken the place of too', () => {
+    const { file: cur, marks } = opened(), was = all(get(cur, OLD)).filter((r) => r.text !== POST), before = all(get(cur, OPENED)).length
+    expect(was.map((r) => [r.text, !!r.acted])).toEqual([[ONE, false], ['Fetching the wire.', true], [TWO, false]])
+    const kept = get(merged(cur, marks), OPENED), now = all(kept)
+    // As it was, but for the name and the number it has there; `was` says the number it had.
+    for (const r of was) { const { name: _n, n, ...rest } = r; expect(now.find((x) => x.id === r.id), r.text).toMatchObject({ ...rest, was: { thread: OLD, n } }) }
+    expect(now.length).toBe(before + 1 + was.length)
+    expect(new Set(now.map((r) => r.id)).size).toBe(now.length)
+    expect(requestsOf(kept).flatMap((q) => q.replies).filter((r) => !r.acted && [POST, ONE, TWO].includes(r.text)).map((r) => r.text)).toEqual([POST, ONE, TWO])
+  })
+
+  it('one he had pressed on stays pressed, and a correction still names the one it corrects', () => {
+    const { file: cur, marks } = opened(), old = get(cur, OLD), ack = { at: at(10), how: 'ack', by: 'human' }
+    const opener = old.opener as unknown as { replies: Reply[] }, [one, two] = [ONE, TWO].map((text) => opener.replies.find((r) => r.text === text)!)
+    const pressed = file(cur.threads.map((t) => (t.id === OLD ? { ...t, opener: { ...opener, replies: opener.replies.map((r) => (r === one ? { ...r, acted: ack } : r === two ? { ...r, replaces: one!.name } : r)) } } as unknown as OrgThread : t)))
+    const now = all(get(merged(pressed, marks), OPENED)), by = (text: string) => now.find((r) => r.text === text)!
+    expect([by(ONE).acted, by(TWO).acted, by(TWO).replaces]).toEqual([ack, undefined, by(ONE).name])
+  })
+})
+
 describe('a move to another node keeps every answer and reply', () => {
   it('thread_move: out of one node, into the other, answers, numbers and replies whole', () => {
     const { f } = before()

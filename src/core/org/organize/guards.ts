@@ -32,7 +32,7 @@ import { ackAsMarks } from '../thread-answer-ack.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS } from '../thread-reply-view.js';
-import { isFiledFirstPost } from '../thread-first-post-filed.js';
+import { filedOf, isFiled, type FirstPost } from '../thread-first-post-filed.js';
 import { THREAD_REPLY_MAX } from '../thread-answer-max.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
@@ -187,10 +187,10 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   if (before === after) return;
   if (ctx.taken?.size) {
     const taken = ctx.taken;
-    // Never gone, never other words: each is, word for word, the first post of a thread this write reshapes.
-    const posts = after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed && t.opener?.text).map((t) => ({ at: t.opener!.at, text: t.opener!.text }));
+    // Never gone, never other words: each is, word for word, the first post of a thread this write reshapes, or a reply under it.
+    const posts = after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed && t.opener?.text).flatMap((t) => filedOf(t.opener as FirstPost));
     type Held = { replies?: Array<{ id?: string; at?: string; text?: string; from?: string }> };
-    const first = (r: NonNullable<Held['replies']>[number]): boolean => !!r.id && taken.has(r.id) && posts.some((p) => isFiledFirstPost(r, p));
+    const first = (r: NonNullable<Held['replies']>[number]): boolean => !!r.id && taken.has(r.id) && posts.some((p) => isFiled(r, p));
     const without = <X extends Held>(x: X): X => (x.replies?.some(first) ? { ...x, replies: x.replies.filter((r) => !first(r)) } : x);
     const found = new Set(before.threads.flatMap((t) => [t.opener as Held | undefined, ...t.messages as Held[]]).flatMap((x) => (x?.replies ?? []).filter(first).map((r) => r.id!)));
     for (const id of taken) if (!found.has(id)) throw new OrganizeGuardError('seen', 'Not written: a reply would be gone from the node\'s threads. Organize removes no message.', {});
