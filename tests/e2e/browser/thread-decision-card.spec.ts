@@ -786,7 +786,7 @@ test('a letter decision and a Board choice: one decision box each, its buttons a
       const pressed = cardIn(await open(page, asker.sid, 1440, { ...FLAGS, ...more }), id)
       const pick = pressed.locator('[data-testid="org-thread-letter"] [data-testid="org-answer-option"][data-value="closed"]')
       await expect(pick).toHaveAttribute('data-recommended', 'true', { timeout: 30_000 })
-      // Every status row the card draws from the press until it is gone, outside the decision box: none.
+      // Every status row the card draws from the press until it is gone, outside the decision box: none but the stay's own label.
       await page.evaluate((thread) => {
         const seen: string[] = []
         ;(window as unknown as { __statusRows: string[] }).__statusRows = seen
@@ -794,15 +794,22 @@ test('a letter decision and a Board choice: one decision box each, its buttons a
           for (const card of document.querySelectorAll(`[data-testid="org-thread"][data-thread-id="${thread}"]`)) {
             for (const n of card.querySelectorAll('[role="status"], [data-testid$="-sent"]')) {
               const text = (n.textContent ?? '').trim()
-              if (text && !n.closest('[data-testid="org-thread-entry"][data-kind="decision"], [data-testid="org-thread-decision-bottom"]') && !seen.includes(text)) seen.push(text)
+              if (text && !n.closest('[data-testid="org-thread-entry"][data-kind="decision"], [data-testid="org-thread-decision-bottom"], [data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]') && !seen.includes(text)) seen.push(text)
             }
           }
         }
         new MutationObserver(scan).observe(document.body, { subtree: true, childList: true, characterData: true })
       }, id)
       await pick.click()
-      // The card leaves Needs you, by the leave rule.
+      // It greys where it stands, saying what he picked, its options in sight; since 2026-12-23 (only he clears) no clock
+      // takes it: it leaves Needs you at his Clear all.
       const view = panelOf(page, asker.sid).getByTestId('threads-only-view')
+      const greyed = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+      await expect(greyed).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
+      await expect(greyed.getByTestId('thread-ack-stay-label').first()).toContainText('Chose Keep it closed')
+      for (const label of ['Keep it closed', 'Open it']) await expect(greyed.getByTestId('org-answer-option').filter({ hasText: label })).toBeVisible()
+      await still(greyed, `${TAG}-${name}-picked`)
+      await greyed.getByTestId('thread-ack-stay-clear').first().click()
       await expect(view.locator(`[data-testid="org-thread"][data-thread-id="${id}"][data-state="needs"]`)).toHaveCount(0, { timeout: 30_000 })
       const statusRows = await page.evaluate(() => (window as unknown as { __statusRows: string[] }).__statusRows)
       console.log(`letter press: status rows outside the decision box while it left ${JSON.stringify(statusRows)}`)
