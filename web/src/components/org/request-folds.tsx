@@ -17,7 +17,7 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
-import { drawAnew } from './drawn-open';
+import { drawAnew, foldBoxes } from './drawn-open';
 
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
 interface Lines { note: (key: string, line: { open: boolean; set: (open: boolean) => void } | null) => void; /** Expand all was the last word on them: a line drawn since, inside one it opened, opens too. */ all: { open: boolean } }
@@ -88,11 +88,11 @@ export function requestsName(numbers: readonly number[], updates: number): strin
 }
 
 /** Messages he handled, side by side: one line, open in place. */
-export function RunFold({ id, name, span, says, as: As = 'div', children }: { id: string; name: string; /** When they were said. */ span?: string; /** The status they all have. */ says?: string; as?: 'div' | 'li'; children: ReactNode }) {
+export function RunFold({ id, name, span, says, from, as: As = 'div', children }: { id: string; name: string; /** The merged threads its messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined; /** When they were said. */ span?: string; /** The status they all have. */ says?: string; as?: 'div' | 'li'; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   const body = useId();
   return (
-    <As className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined}>
+    <As className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={says ? <span className="org-request-state">{says}</span> : span && <span className="org-request-when">{span}</span>}>
         <span className="org-request-fold-name">{ICON_MORE}{name}</span>
       </DisclosureButton>
@@ -106,16 +106,19 @@ const FIELDS = 'textarea, [contenteditable="true"]';
 const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIELDS) && card.contains(document.activeElement))
   || [...card.querySelectorAll<HTMLTextAreaElement>('textarea')].some((x) => !!x.value.trim()) || !!card.querySelector('[aria-pressed="true"][data-testid*="mic"], [data-recording]');
 
+/** Folds what `how` says of a card (none: all he is done with), what stands at `el` held where it is. */
+type Fold = (el: Element | null, how?: () => () => void) => void;
+
 /**
  * Folds the card of `ground` again once he does not see it. `rests`: how many of its messages a fold would take now that
  * stand open; none, nothing is done. The words in front of him are held (the list's keeper, or the scroll by their drift);
  * where they cannot be, the card stays as it was.
  */
-export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, on: boolean): void {
+export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, on: boolean): Fold {
   const [turn, redraw] = useState(0);
   const held = useRef<{ el: Element; at: Place; top: number; undo: () => void } | null>(null);
-  const fold = useLeanCallback((el: Element | null) => {
-    const undo = drawAnew(id);
+  const fold = useLeanCallback((el: Element | null, how: () => () => void = () => drawAnew(id)) => {
+    const undo = how();
     held.current = el && { el, at: placeInList(el), top: el.getBoundingClientRect().top, undo };
     redraw((n) => n + 1);
   }, [id]);
@@ -176,6 +179,33 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
     if (home) page?.observe(home, { attributes: true, attributeFilter: ['class'] });
     return () => { look.disconnect(); page?.disconnect(); };
   }, [id, on, ground, fold]);
+  return fold;
+}
+
+/**
+ * The messages of card `id` done with by no press of his while it stood open (`late`, each box's keys; `data-late`): each is a line once it
+ * is out of his sight, the card in view or not (2026-12-25: a page open for hours kept an old post of four parts open over
+ * the decision he was asked). Drawn after them, so it knows them all.
+ */
+export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefObject<HTMLElement | null>; late: string; fold: Fold }) {
+  useEffect(() => {
+    const card = ground.current?.closest<HTMLElement>('.org-thread');
+    if (!late || !card || typeof IntersectionObserver === 'undefined') return undefined;
+    const box = scrollerOf(card);
+    const look = new IntersectionObserver((entries) => {
+      const out = entries.filter((e) => !e.isIntersecting && e.target.isConnected).map((e) => e.target as HTMLElement);
+      if (!out.length || !card.getClientRects().length || busy(card)) return;
+      const view = (box ?? document.documentElement).getBoundingClientRect();
+      const inView = (x: Element) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; };
+      const top = [...document.querySelectorAll('.org-thread')].find((x) => scrollerOf(x) === box && inView(x));
+      const held = top && ([...top.querySelectorAll('[data-testid="org-thread-entry"], .org-thread-head')].find((x) => inView(x) && !out.includes(x as HTMLElement)) ?? top);
+      if (held && box) holdInBox(box, { el: held });
+      fold(held ?? null, () => foldBoxes(id, out.flatMap((x) => (x.dataset.late ?? '').split('\n'))));
+    }, { root: box, threshold: 0 });
+    card.querySelectorAll('[data-late]').forEach((x) => look.observe(x));
+    return () => look.disconnect();
+  }, [id, late, ground, fold]);
+  return null;
 }
 
 /** Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. */

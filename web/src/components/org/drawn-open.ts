@@ -59,6 +59,13 @@ export function drawAnew(id: string): () => void {
   return () => { d.first = was; };
 }
 
+/** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them. Returns the way back. */
+export function foldBoxes(id: string, keys: readonly string[]): () => void {
+  const { first } = of(id), added = keys.filter((k) => first && !first.lines.has(k));
+  for (const k of added) first!.lines.add(k);
+  return () => { for (const k of added) first!.lines.delete(k); };
+}
+
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
 

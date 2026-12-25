@@ -91,6 +91,8 @@ interface RequestCardProps {
   reply: BoxReplyTo | null;
   /** What its menu puts aside or brings back: every Response its Acknowledge reads; none: no such row. */
   snooze: BoxSnooze | null;
+  /** Its boxes, done with by no press of his while it stood open (request-folds.tsx FoldLate). */
+  late?: string;
 }
 
 /** A Request's name as the line that folds it and opens it again, its status at the end (`more`: his words, where it has no title). */
@@ -129,7 +131,7 @@ export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold }: RequestCardProps) {
+export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, late }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -193,7 +195,7 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
     {!done && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), mark!.id)}>{left.length > 1 ? `Acknowledge all ${left.length}` : 'Acknowledge'}</button>}
   </> : null;
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div className="org-request-title" data-open={fold ? '' : undefined}>
           {fold

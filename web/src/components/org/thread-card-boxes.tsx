@@ -101,7 +101,7 @@ import { holdsUnread, MessagesOver, RequestAsked, RequestRow, type Heads } from 
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
-import { RunFold, requestsName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
+import { RunFold, requestsName, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
@@ -493,7 +493,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // threads_request_response: what he is done with is one line in its place (request-folds.tsx), never behind Load earlier.
   const inPlace = folds && !!heads;
   const lines = useLines();
-  useFoldAway(t.id, groundRef, inPlace);
+  const foldThese = useFoldAway(t.id, groundRef, inPlace), late: string[] = [];
   usePinnedName(groundRef, !!heads);
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
@@ -532,7 +532,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
-    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} />;
+    // Done with by no press of his while it stood open: a line once he does not see it (useFoldAway).
+    const ended = inPlace && !stay && !rests && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
+    if (ended) late.push(ended);
+    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
@@ -552,7 +555,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       if (end - i > 1) {
         const those = runs.slice(i, end), first = those[0]![0]!.b.key;
         const numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n ?? []);
-        out.push(<RunFold as="li" key={`fold/${first}`} id={`thread-run\n${t.id}\n${first}`} name={requestsName(numbers, those.length - numbers.length)} says={STATUS5_WORDS.acknowledged}>{those.map(request)}</RunFold>);
+        out.push(<RunFold as="li" key={`fold/${first}`} id={`thread-run\n${t.id}\n${first}`} name={requestsName(numbers, those.length - numbers.length)} says={STATUS5_WORDS.acknowledged} from={fromThreads(those.flat().map((x) => x.b))}>{those.map(request)}</RunFold>);
         i = end;
         continue;
       }
@@ -650,6 +653,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       <ol className="org-thread-boxes" {...(whole && earlierOpen ? { id: earlierId } : {})}>
         {rows(inLine, merges)}
       </ol>
+      {late.length > 0 && <FoldLate id={t.id} ground={groundRef} late={late.join('\n\n')} fold={foldThese} />}
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {!atTop && earlierRow && (
