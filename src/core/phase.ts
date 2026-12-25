@@ -639,7 +639,9 @@ export async function applySessionPhase(
     const { updateTaskRaw } = await import('./task-manager.js')
     await updateTaskRaw(taskId, (cur) => ({ person_wrote: wroteLate(cur, at) }), { source })
       .catch((err: unknown) => log.session.warn('a message that waited for this server: its time was not kept', { taskId, source, error: err instanceof Error ? err.message : String(err) }))
-    opts = { ...opts, at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || !hisCloseStands(cur, at) }
+    // Nor does it reopen a lead that handed its project over since (org/retired-lead.ts).
+    const retired = !!(await (await import('./org/retired-lead.js')).retiredLead(taskId))
+    opts = { ...opts, at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || !(retired || hisCloseStands(cur, at)) }
   }
   const result = await movePhase(taskId, trigger, source, opts, (task) => { seen = task })
   // A message that would reopen a complete task, into one at work: no phase moves, so its time is kept

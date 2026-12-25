@@ -104,6 +104,37 @@ function expected(mix: Event[], program: boolean): boolean {
 beforeEach(() => { _resetOfflineHandoverForTesting() })
 afterAll(() => { _setHandoverBackoffForTesting(null); closeDb() })
 
+describe('a message that waited for the leader', () => {
+  const late = (t: { id: string; sid: string }, min: number) => applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: 'mobile', reopenTerminal: true, sentAt: Date.now() - min * MIN })
+
+  it('delivered beside an older one a host replays: both are kept, so a session\'s earlier close does not stand', async () => {
+    for (let i = 0; i < 5; i++) {
+      const t = await start({ program: true, stopped: false })
+      const at = Date.now()
+      await Promise.all([drainOne(message(t, 'wrote', at - 60 * MIN, false)), late(t, 50)])
+      const { person_wrote } = await getTask(t.id)
+      expect(Math.abs(Date.parse(person_wrote!.at) - (at - 50 * MIN)), `round ${i}`).toBeLessThan(5_000)
+      expect(Date.parse(person_wrote!.took!), `round ${i}`).toBeGreaterThanOrEqual(at)
+      expect(closeStands(await getTask(t.id), at - AWAY.agentClose * MIN, false), `round ${i}`).toBe(false)
+    }
+  })
+
+  it('never reopens a lead that handed its project over since', async () => {
+    const t = await start({ program: false, stopped: true })
+    const vp = (await addTask({ title: 'Orchard lead', project: 'Orchard' } as never)).task.id
+    const close = (id: string) => updateTaskRaw(id, { phase: 'COMPLETE' }, { fieldTimes: { at: new Date(Date.now() - 40 * MIN).toISOString() } })
+    await updateTaskRaw(t.id, { org_role: 'lead' } as never)
+    await close(t.id)
+    await updateTaskRaw(vp, { org_role: 'lead', org_leads: ['Garden'] } as never)
+    await late(t, 50)
+    expect((await getTask(t.id)).phase).toBe('COMPLETE')
+    // One that still leads its project is anybody's task: it reopens.
+    await updateTaskRaw(vp, { org_leads: [] } as never)
+    await late(t, 50)
+    expect((await getTask(t.id)).phase).toBe('IN_PROGRESS')
+  })
+})
+
 describe('the phase he picked on the phone while it already was that', () => {
   it('counts as asked for then, so a session\'s earlier close does not end it', async () => {
     const t = await start({ program: false, stopped: false })

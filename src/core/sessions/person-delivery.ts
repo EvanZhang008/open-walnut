@@ -107,20 +107,23 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
   const { adoptOnInput, applySessionPhase } = await import('../phase.js')
   const { latestEnd } = await import('./turn-ends.js')
-  const programs = isProgramRunTask(task)
   const phaseAt = phaseTimeOf(task)
   const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
   // At `at` itself: this message already moved it (its other record, or a drain run again).
   const movedSince = heardEnd || phaseAt >= at
-  // Answered before this record drained: a program's run was handed back read (phase.ts
-  // readMarkerForPhase), and what it told him is his to read.
-  const toRead = programs && movedSince && task.phase === 'NEED_ACTION' && !task.unread
-  // First: a close that drains from here on is judged against it, whatever stops this one half way.
-  const took = task.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
-  const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
-  if (toRead || newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
-    await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) }, ...(toRead ? { unread: true } : {}) }, { source: via })
-  }
+  // First: a close that drains from here on is judged against it, whatever stops this one half way. By the
+  // row as it is now: another message of his may land beside this one (wroteLate).
+  let took: string | undefined
+  await updateTaskRaw(taskId, (cur) => {
+    const programs = isProgramRunTask(cur)
+    took = cur.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
+    const newest = new Date(Math.max(at, Date.parse(cur.person_wrote?.at ?? '') || 0)).toISOString()
+    // Answered before this record drained: a program's run was handed back read (phase.ts
+    // readMarkerForPhase), and what it told him is his to read.
+    const toRead = programs && movedSince && cur.phase === 'NEED_ACTION' && !cur.unread
+    if (!toRead && newest === cur.person_wrote?.at && took === cur.person_wrote?.took) return null
+    return { person_wrote: { at: newest, ...(took ? { took } : {}) }, ...(toRead ? { unread: true } : {}) }
+  }, { source: via })
   const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
   const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
   const complete = task.phase === 'COMPLETE'
