@@ -61,7 +61,7 @@ describe('whether a note may tell a task the words of a card', () => {
   const PROJECTS = { Garden: { source: 'local' as const }, Orchard: { source: 'local' as const }, Allotment: { source: 'tracker' as never } }
   const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, project: 'Garden', source: 'local', ...over } as Task)
   const MARK = { sync_hold: { target: 'local', state: 'private', by: 'user', at } } as Partial<Task>
-  const told = (writer: Task, holder: Task | undefined, listed: Task[] = [], tasks = listed.map((t) => t.id)) =>
+  const told = (writer: Task, holder: Task | undefined, listed: Task[] = [], tasks: string[] | null = listed.map((t) => t.id)) =>
     mayBeToldIn(writer, 'holder', tasks, { byId: new Map([writer, ...(holder ? [holder] : []), ...listed].map((t) => [t.id, t] as const)), projects: PROJECTS })
 
   const HOLDERS: Array<[string, Partial<Task>, Partial<Task>, { plain: boolean; marked: boolean }]> = [
@@ -86,10 +86,24 @@ describe('whether a note may tell a task the words of a card', () => {
     expect(told(task('w'), lead)).toBe(false)
   })
 
-  it('the holder is gone from the store, or a task its card lists is: the holder decides, whatever the mark', () => {
+  it('the holder is gone from the store, or a task its card lists is: what that task was is not known, and it is not told', () => {
     for (const over of [{}, MARK]) expect(told(task('w', over), undefined)).toBe(false)
-    expect(told(task('w'), task('holder', MARK), [], ['gone'])).toBe(true)
-    expect(told(task('w'), task('holder', { project: 'Orchard' }), [], ['gone'])).toBe(false)
+    for (const over of [{}, MARK, { project: 'Orchard' }]) expect(told(task('w'), task('holder', over), [], ['gone'])).toBe(false)
+  })
+
+  it('one project, but the reader, the holder or a task the card lists is of another area: the words of one area never enter another\'s', () => {
+    const [mail, chat] = [{ router_area_id: 'area-mail' }, { router_area_id: 'area-chat' }] as Array<Partial<Task>>
+    // All of one area: told in full, whatever the mark.
+    for (const mark of [{}, MARK]) expect(told(task('w', mail), task('holder', { ...mail, ...mark }), [task('listed', { project: 'Orchard', ...mail, ...mark })])).toBe(true)
+    expect(told(task('w'), task('holder', mail))).toBe(false)
+    expect(told(task('w', mail), task('holder'))).toBe(false)
+    expect(told(task('w', mail), task('holder', chat))).toBe(false)
+    expect(told(task('w'), task('holder'), [task('listed', mail)])).toBe(false)
+    expect(told(task('w', mail), task('holder', mail), [task('listed')])).toBe(false)
+  })
+
+  it('nothing says which tasks the card listed: not told, in the same project and in another', () => {
+    for (const project of ['Garden', 'Orchard']) expect(told(task('w'), task('holder', { project }), [], null)).toBe(false)
   })
 
   it('the reader is gone from the store: no project is known to be theirs', () => {

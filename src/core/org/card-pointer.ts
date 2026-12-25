@@ -224,14 +224,12 @@ export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMe
 }
 
 /**
- * Whether one of those replies is to the pointed decision for certain: it names it, or it was written
- * on that card while the card still asks it. Else it may be about what the card is about by now: it names
- * none and the card was settled with no question of its own, or a merge brought it from another card.
+ * Whether one of those replies is to the pointed decision for certain: it names it. One that names none
+ * may be about what the card is about by then, and nothing on the card tells: an answered card keeps the
+ * id of what it asked while it goes on to another matter, and a merge brings words of another card.
  */
-export function repliesToPointed(card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean {
-  if (ref.decisionId && decisionNamedIn(m)?.toLowerCase() === ref.decisionId.toLowerCase()) return true;
-  return sameAsPointed(card, ref) && (!m.mergedFrom || m.mergedFrom === ref.thread);
-}
+export const repliesToPointed = (ref: DecisionPointer, m: ThreadMessage): boolean =>
+  !!ref.decisionId && decisionNamedIn(m)?.toLowerCase() === ref.decisionId.toLowerCase();
 
 /** hisRepliesSince as the words alone. */
 export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[] =>
