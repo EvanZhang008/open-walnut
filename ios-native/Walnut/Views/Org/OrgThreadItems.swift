@@ -205,7 +205,7 @@ enum OrgThreadItems {
             out.earlier += out.open.filter { $0.ack == nil }
             out.open.removeAll { $0.ack == nil }
         } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits }) {
-            // Nothing on it is open: the card draws its newest conversation from Earlier (`newestRead`).
+            // Nothing on it is open.
             out.earlier += out.open
             out.open = []
         }

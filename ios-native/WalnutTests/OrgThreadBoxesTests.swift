@@ -3,7 +3,7 @@ import XCTest
 
 /// A thread card as a stack of boxes on the phone (experiment threads_card_boxes): one box per
 /// follow-up, each answer once with its own Acknowledge, what he read behind Earlier
-/// (`OrgThreadBoxes`), and the grey box a leaving row leaves for a moment (`OrgLeaveBook`).
+/// (`OrgThreadBoxes`).
 /// The shapes are those of his 2026-12-05 screenshots.
 final class OrgThreadBoxesTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-05T21:00:00Z")!
@@ -249,59 +249,5 @@ final class OrgThreadBoxesTests: XCTestCase {
         for s in ["ok?", "ok but what about the roots", "\u{597D}\u{7684}\u{FF0C}\u{90A3}\u{6839}\u{5462}", "", "token", String(repeating: "ok ", count: 30)] {
             XCTAssertFalse(OrgPlainReaction.reads(s), s)
         }
-    }
-
-    // MARK: - The grey box a leaving row leaves (threads_close_motion)
-
-    private struct R: Identifiable, Equatable { let id: String }
-
-    func testALeavingRowKeepsItsPlaceInTheVeryDrawItGoesAndComesBackWhenItReturns() {
-        var book = OrgLeaveBook<R>()
-        let a = R(id: "a"), b = R(id: "b"), c = R(id: "c")
-        let label: (R) -> String = { "Acknowledged \u{00B7} \($0.id)" }
-        book.note(["needs": [a, b, c]], on: true, label: label)
-        // The draw in which b goes already draws its grey box there, before the book notes it.
-        let drawn = book.drawn(["needs": [a, c]], on: true, label: label)["needs"]!
-        XCTAssertEqual(drawn.map(\.id), ["a", "b", "c"], "the cards above and below never move")
-        XCTAssertEqual(drawn[1].leave?.label, "Acknowledged \u{00B7} b")
-        XCTAssertNil(drawn[0].leave)
-        book.note(["needs": [a, c]], on: true, label: label)
-        XCTAssertEqual(book.drawn(["needs": [a, c]], on: true, label: label)["needs"]!.map(\.id), ["a", "b", "c"])
-        // The first row leaving stands first.
-        var first = OrgLeaveBook<R>()
-        first.note(["needs": [a, b]], on: true, label: label)
-        XCTAssertEqual(first.drawn(["needs": [b]], on: true, label: label)["needs"]!.map(\.id), ["a", "b"])
-        // A refused write puts it back: the row, at once, and its grey box ends.
-        book.note(["needs": [a, b, c]], on: true, label: label)
-        XCTAssertTrue(book.isEmpty)
-        XCTAssertEqual(book.drawn(["needs": [a, b, c]], on: true, label: label)["needs"]!.map(\.id), ["a", "b", "c"])
-        // Off: nothing stands.
-        var off = OrgLeaveBook<R>()
-        off.note(["needs": [a, b]], on: false, label: label)
-        XCTAssertEqual(off.drawn(["needs": [b]], on: false, label: label)["needs"]!.map(\.id), ["b"])
-    }
-
-    func testARowThatMovedToAnotherListIsDrawnOnceUntilItsBoxHasGone() {
-        var book = OrgLeaveBook<R>()
-        let a = R(id: "a"), b = R(id: "b")
-        let label: (R) -> String = { _ in "x" }
-        book.note(["needs": [a, b], "read": []], on: true, label: label)
-        let now = ["needs": [b], "read": [a]]
-        XCTAssertEqual(book.drawn(now, on: true, label: label)["needs"]!.map(\.id), ["a", "b"])
-        XCTAssertEqual(book.drawn(now, on: true, label: label)["read"]!.map(\.id), [], "never drawn twice")
-        XCTAssertEqual(OrgLeaveBook<R>.leaving(book.drawn(now, on: true, label: label)), ["a"], "a fold leaves it out too")
-        book.note(now, on: true, label: label)
-        book.done("a")
-        XCTAssertEqual(book.drawn(now, on: true, label: label)["read"]!.map(\.id), ["a"])
-        XCTAssertEqual(book.drawn(now, on: true, label: label)["needs"]!.map(\.id), ["b"])
-    }
-
-    func testTheLabelSaysWhatHeDid() {
-        XCTAssertEqual(OrgLeaveMotion.label(OrgLeaveMotion.word(after: .acknowledge), title: "Rental plan"), "Acknowledged \u{00B7} Rental plan")
-        XCTAssertEqual(OrgLeaveMotion.word(after: .ackAnswers([])), "Acknowledged")
-        XCTAssertEqual(OrgLeaveMotion.word(after: .snooze("2026-12-06T09:00:00Z")), "Snoozed")
-        XCTAssertEqual(OrgLeaveMotion.word(after: nil), "Updated")
-        XCTAssertEqual(OrgLeaveMotion.label("Acknowledged", title: nil), "Acknowledged")
-        XCTAssertEqual(OrgLeaveMotion.holdSeconds, 3, "he asked for about three seconds")
     }
 }

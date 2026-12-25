@@ -109,7 +109,7 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
                 return (200, ["config": ["experimental": [
                     "threads_modes": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
-                    "threads_card_boxes": true, "threads_close_motion": true, "threads_ack_stays": true,
+                    "threads_card_boxes": true, "threads_ack_stays": true,
                 ]]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])

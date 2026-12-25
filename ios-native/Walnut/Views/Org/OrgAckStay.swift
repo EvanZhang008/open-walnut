@@ -1,5 +1,11 @@
 import Foundation
 
+/// How the greyed cards go together: they fade, then what is below glides up.
+enum OrgAckStayMotion {
+    static let fadeSeconds: Double = 0.23
+    static let glideSeconds: Double = 0.35
+}
+
 /// A card he acknowledges in a list stays where it is, greyed, until the list's one timer runs out,
 /// then every greyed card of that list leaves together (experiment `threads_ack_stays`; the web's
 /// rule for the phone, 2026-12-06: he picked "show it for three minutes, then it goes", over a card
@@ -555,7 +561,9 @@ enum OrgAckStay {
         var t = OrgThreadItems.unreading(live, ids: boxes)
         let boxes = boxes.filter { !OrgThreadItems.isReply($0) }
         let then = Dictionary(was.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for i in t.messages.indices where boxes.contains(t.messages[i].id) {
+        // One answer covers several of his messages: his press named the last and the server read them all.
+        let pressed = boxes.compactMap { then[$0]?.answer }
+        for i in t.messages.indices where boxes.contains(t.messages[i].id) || pressed.contains(where: { OrgThreadEntries.sameAnswer($0, t.messages[i].answer) }) {
             if let w = then[t.messages[i].id], w.readAt != t.messages[i].readAt { t.messages[i].readAt = w.readAt }
         }
         if !boxes.isSubset(of: Set(then.keys)) { t.entriesRead = was.entriesRead }

@@ -47,11 +47,20 @@ enum OrgKeysBelow {
         if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.
         if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return Status(rawValue: own) ?? .acknowledged }
-        if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }
+        if !writing, let s = servedWord(b, served) { return s }
         if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
         if writing { return .wip }
         if !earlier, b.ack != nil { return .read }
         return .acknowledged
+    }
+
+    /// The server's word for a box: the most urgent of its messages', for one answer covers several of his and
+    /// is filed under one of them (2026-12-25: "Needs you" on a card whose unread answer stood as one line,
+    /// Acknowledged, by its first message's word). Nil: it judged none of them. Pure.
+    private static func servedWord(_ b: OrgThreadBoxes.Box, _ served: [String: String]?) -> Status? {
+        guard let served else { return nil }
+        let said = Set(([b.key] + b.messages.map(\.id)).compactMap { served[$0].flatMap(Status.init(rawValue:)) })
+        return [.decide, .read, .wip, .wait].first(where: said.contains) ?? said.first
     }
 
     /// Words of his with no answer under them. Whether he still waits there is the server's to say (its

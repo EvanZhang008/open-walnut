@@ -527,6 +527,51 @@ final class OrgThreadsStore {
         draw {}
     }
 
+    /// The wait before a write goes again. A seam for WalnutTests.
+    @ObservationIgnored var pause: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    /// One thread as the server holds it now (node, thread). A seam for WalnutTests.
+    @ObservationIgnored var readOne: (String, String) async throws -> OrgThread = { try await WalnutAPI().orgThread(taskId: $0, threadId: $1) }
+    /// His newest change of each kind on a thread ("thread\nkind"): an older one still waiting is never sent over it.
+    @ObservationIgnored private var newest: [String: Int] = [:]
+
+    /// The write, sent again by itself while his Mac is out of reach for a moment: his press stays as he
+    /// made it meanwhile, with nothing for him to do (`SendRetryPolicy`'s ladder). 2026-12-25: his
+    /// Acknowledge met such a moment, went back to Needs you and said "Try again", five times. A refusal
+    /// is the server's word and never sent again; nor is an Undo whose answer never came (it may be done).
+    /// What goes again does what he pressed for and nothing else: a card's own Acknowledge, which names no
+    /// reply, only while the card holds what he saw; an older change never over his newer one of its kind.
+    /// Nil: his newer one stands, or an earlier try did it.
+    private func writeTillHeard(_ threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer? {
+        let began = Date()
+        var attempt = 1, mayBeDone = false
+        let saw = readThreads?.first { $0.id == threadId }
+        let kind = edit.kind.map { "\(threadId)\n\($0)" }
+        pendingSeq += 1
+        let mine = pendingSeq
+        if let kind { newest[kind] = mine }
+        while true {
+            do { return try await write(threadId, edit) } catch {
+                let api = error as? APIError
+                // An earlier try, whose answer never came, read them.
+                if mayBeDone, api?.code == "already_read" { return nil }
+                let untouched = api?.isLeaderUnreachableForNow == true
+                if !untouched { mayBeDone = true }
+                let isUndo = if case .unack = edit { true } else { false }
+                guard untouched || (!isUndo && (SendRetryPolicy.isRetryable(error) || api?.code == "primary_timeout")),
+                      SendRetryPolicy.shouldRetry(attempt: attempt, elapsed: Date().timeIntervalSince(began)) else { throw error }
+                AppLog.info("org", "thread edit goes again", ["taskId": taskId, "threadId": threadId, "attempt": String(attempt), "error": error.localizedDescription])
+                try await pause(SendRetryPolicy.delay(forAttempt: attempt))
+                attempt += 1
+                if let kind, newest[kind] != mine { return nil }
+                // Not read: the Mac is still away, and the write below says so.
+                if edit == .acknowledge, let saw, let now = try? await readOne(taskId, threadId) {
+                    if mayBeDone, OrgAckStay.acked(now, since: saw) { return nil }
+                    guard OrgAckStay.readBase(now) == OrgAckStay.readBase(saw) else { throw error }
+                }
+            }
+        }
+    }
+
     /// One action on a thread: the card and the node's count change on the tap, the write goes,
     /// and the threads are read again. A refusal puts the thread and the count back and says so.
     /// True when the server took it (the threads read again since).
@@ -539,9 +584,9 @@ final class OrgThreadsStore {
         let unpredict = predictNode()
         if tells, OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
         do {
-            let answer = try await write(threadId, edit)
-            filed?(answer)
-            settle(change, saved: true)
+            let answer = try await writeTillHeard(threadId, edit)
+            if let answer { filed?(answer) }
+            settle(change, saved: answer != nil)
             if error != nil { error = nil }
             await load()
             return true
@@ -573,8 +618,8 @@ final class OrgThreadsStore {
     func undo(_ threadId: String, at: String, boxes: [String]) async -> UndoOutcome {
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         do {
-            let answer = try await write(threadId, .unack(at: at, boxes: boxes))
-            if let t = answer.thread, var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) {
+            let answer = try await writeTillHeard(threadId, .unack(at: at, boxes: boxes))
+            if let t = answer?.thread, var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) {
                 // The fields a list read adds for his view, kept until the next read brings the server's own.
                 var drawn = Self.replacing(list[i], t)
                 drawn.shown = t.shown ?? list[i].shown

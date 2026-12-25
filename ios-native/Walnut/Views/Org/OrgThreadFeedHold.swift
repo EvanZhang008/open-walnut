@@ -45,7 +45,7 @@ final class OrgThreadFeedHold {
     private var logged: [String: OrgThreadFeed.Landing] = [:]
 
     /// One row as laid out, in the content's space, and the view that reported it (a card can be
-    /// drawn twice for a moment: its grey box leaving one group while it enters another).
+    /// drawn twice for a moment, as it leaves one group and enters another).
     private struct Row { let by: UUID; let frame: CGRect }
     /// Every row he reads by: each card under its id (a copy, under its own key), each group head
     /// under `headKey`.
@@ -187,11 +187,10 @@ final class OrgThreadFeedHold {
     /// cards are drawn), kept in this visit's order and with the cards that wait taken out. `live`:
     /// he sees this draw (the cards shown, a read in), else nothing waits and it is no first draw yet.
     /// `order`: every head the list draws, in its order (Watching and Pending triage too, which hold
-    /// no feed section), else the sections'. `held`: cards a grey box still stands for elsewhere, so
-    /// they are not drawn yet (judged as new when it has gone). `forHim`: a card the server shows him
+    /// no feed section), else the sections'. `forHim`: a card the server shows him
     /// (one landing above the view is marked by the top dot). `focus`: a card opened from elsewhere lands first.
     func arrange(_ lists: [(key: String, cards: [OrgThread])], open: Set<String>, live: Bool, focus: String?,
-                 order: [String]? = nil, held: Set<String> = [], forHim: (OrgThread) -> Bool) -> [String: [OrgThread]] {
+                 order: [String]? = nil, forHim: (OrgThread) -> Bool) -> [String: [OrgThread]] {
         if let focus { free.insert(focus) }
         readView()
         if live, showsNew {
@@ -239,7 +238,7 @@ final class OrgThreadFeedHold {
         // What he landed is drawn now: from here on it is a card like the rest (web useFeedHold).
         free = []
         var next: [String: Set<String>] = [:]
-        for key in open { next[key] = Set((out[key] ?? []).map(\.id)).subtracting(wait).subtracting(held) }
+        for key in open { next[key] = Set((out[key] ?? []).map(\.id)).subtracting(wait) }
         drawn = next
         return out.mapValues { $0.filter { !wait.contains($0.id) } }
     }
@@ -405,7 +404,7 @@ final class OrgThreadFeedHold {
         anchor = (id, r.by, r.frame.minY)
     }
 
-    /// The list glides for `seconds` (greyed cards leaving together, a grey box closing): the first
+    /// The list glides for `seconds` (greyed cards leaving together): the first
     /// correction meanwhile glides too.
     func gliding(_ seconds: TimeInterval) { glide = (Date().addingTimeInterval(seconds), seconds) }
 
@@ -540,25 +539,33 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
 struct OrgThreadFeedDot: View {
     let label: String
     var identifier = "org.threads.feedDot"
+    /// The card it tells of is above what he sees: an arrow says so, over the words it lies on. A bare dot
+    /// there read as a stain on them (his screenshots, 2026-12-25).
+    var above = false
     let onTap: () -> Void
 
     init(dot: OrgThreadFeed.Dot, onTap: @escaping () -> Void) {
         self.init(label: OrgThreadFeed.dotLabel(dot.ids.count), onTap: onTap)
     }
 
-    init(label: String, identifier: String = "org.threads.feedDot", onTap: @escaping () -> Void) {
+    init(label: String, identifier: String = "org.threads.feedDot", above: Bool = false, onTap: @escaping () -> Void) {
         self.label = label
         self.identifier = identifier
+        self.above = above
         self.onTap = onTap
     }
 
     var body: some View {
         Button(action: onTap) {
-            Circle()
-                .fill(Theme.needsText)
-                .frame(width: 10, height: 10)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                if above { Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(.primary) }
+                Circle().fill(Theme.needsText).frame(width: above ? 8 : 10, height: above ? 8 : 10)
+            }
+            .padding(.horizontal, above ? 12 : 0)
+            .frame(height: above ? 32 : nil)
+            .background { if above { Capsule().fill(.regularMaterial).overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)) } }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

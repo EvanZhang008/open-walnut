@@ -73,7 +73,7 @@ describe('the phone says a message still waits only by the server\'s mark', () =
   it('a write\'s answer drawn in place of the list\'s thread keeps the last read\'s marks', () => {
     // Every place a write's returned thread replaces the read one (today: Undo) carries the marks.
     const src = code(`${ORG}/OrgThreadsStore.swift`)
-    const replaced = src.match(/if let t = answer\.thread\b/g) ?? []
+    const replaced = src.match(/if let t = answer\??\.thread\b/g) ?? []
     expect(replaced.length).toBeGreaterThanOrEqual(1)
     expect((src.match(/drawn\.messages\[j\]\.result_since = true/g) ?? []).length).toBe(replaced.length)
   })

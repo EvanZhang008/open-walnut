@@ -155,9 +155,9 @@ final class OrgThreadFeedTests: XCTestCase {
         hold.laidOut(k, by: by(k), frame: CGRect(x: 0, y: y, width: 360, height: 30))
     }
     private func arrange(_ hold: OrgThreadFeedHold, _ lists: [(key: String, cards: [OrgThread])], open: Set<String>, live: Bool = true,
-                         focus: String? = nil, order: [String]? = nil, held: Set<String> = [],
+                         focus: String? = nil, order: [String]? = nil,
                          forHim: @escaping (OrgThread) -> Bool = { _ in true }) -> [String: [String]] {
-        hold.arrange(lists, open: open, live: live, focus: focus, order: order, held: held, forHim: forHim).mapValues { $0.map(\.id) }
+        hold.arrange(lists, open: open, live: live, focus: focus, order: order, forHim: forHim).mapValues { $0.map(\.id) }
     }
 
     /// The hold, laid out as a phone draws two cards of To review in view with more below them.
@@ -398,25 +398,6 @@ final class OrgThreadFeedTests: XCTestCase {
         let new = try thread("th-abcdg3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         _ = arrange(hold, [("needs", [needs]), ("read", [one, new])], open: ["needs", "read"])
         XCTAssertNotNil(hold.dot(after: "th-abcdg1"), "the place under the card as it stands now")
-    }
-
-    func testACardAGreyBoxStillStandsForIsJudgedWhenTheBoxHasGone() throws {
-        let one = try thread("th-abcdh1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
-        let moved = try thread("th-abcdh3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
-        let hold = OrgThreadFeedHold()
-        _ = arrange(hold, [("read", [one])], open: ["read"])
-        head(hold, "read", y: 0)
-        card(hold, "th-abcdh1", y: 42)
-        head(hold, "working", y: 1000)
-        _ = hold.scrolled(offset: 2, view: 2...600)
-        // It entered To review far below what he sees, while its grey box still stands in Needs you.
-        card(hold, "th-abcdh1", y: 800)
-        XCTAssertEqual(arrange(hold, [("read", [one, moved])], open: ["read"], held: ["th-abcdh3"])["read"]?.count, 2)
-        // The box has gone and the place is in view now: it waits, never drawn in under him unjudged.
-        card(hold, "th-abcdh1", y: 42)
-        head(hold, "working", y: 166)
-        XCTAssertEqual(arrange(hold, [("read", [one, moved])], open: ["read"])["read"], ["th-abcdh1"])
-        XCTAssertEqual(hold.waiting.map(\.id), ["th-abcdh3"])
     }
 
     func testASectionStartsAboveTheNextHeadDrawnWatchingIncluded() throws {

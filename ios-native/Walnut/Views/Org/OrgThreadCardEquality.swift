@@ -29,10 +29,10 @@ extension OrgThreadCard: Equatable {
         guard a.highlighted == b.highlighted, a.highlightFocus == b.highlightFocus, a.testMarked == b.testMarked,
               a.refused == b.refused, a.refusedWords == b.refusedWords, a.parent == b.parent,
               (a.onOpenParent == nil) == (b.onOpenParent == nil),
-              (a.onCardAck == nil) == (b.onCardAck == nil), (a.onClearAll == nil) == (b.onClearAll == nil), a.leaving == b.leaving, a.undoneChange == b.undoneChange
+              (a.onCardAck == nil) == (b.onCardAck == nil), (a.onClearAll == nil) == (b.onClearAll == nil), a.undoneChange == b.undoneChange
         else { return false }
         guard a.ackStayed == b.ackStayed, a.ackStayedBoxes == b.ackStayedBoxes, a.ackFadingBoxes == b.ackFadingBoxes,
-              a.ackQuietBoxes == b.ackQuietBoxes, a.ackFollowedBoxes == b.ackFollowedBoxes,
+              a.ackFollowedBoxes == b.ackFollowedBoxes,
               a.ackChoseWord == b.ackChoseWord, a.ackSnoozedWord == b.ackSnoozedWord, a.ackChoseBoxWord == b.ackChoseBoxWord,
               a.ackUndoCard == b.ackUndoCard, a.ackUndoBoxes == b.ackUndoBoxes
         else { return false }

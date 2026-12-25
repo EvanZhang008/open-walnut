@@ -1,10 +1,8 @@
 import XCTest
 
-/// The phone's thread cards as the user picked them on the web (experiments threads_card_boxes and
-/// threads_close_motion, 2026-12-04 and 12-05): one box per follow-up, his words and its answer,
-/// each answer once with its own Acknowledge and no "Acknowledge all"; one reply the list read cut
-/// is never drawn twice; and what he acknowledges turns into a striped grey box in its place for
-/// about three seconds, then fades, an answer inside its card and the whole card alike.
+/// The phone's thread cards as the user picked them on the web (experiment threads_card_boxes,
+/// 2026-12-04 and 12-05): one box per follow-up, his words and its answer, each answer once with its
+/// own Acknowledge and no "Acknowledge all"; one reply the list read cut is never drawn twice.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's
 /// data). The task is in Threads only, so its session page is its Threads view. The fixture keeps
@@ -173,7 +171,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
                 return (200, ["config": ["experimental": [
                     "threads_modes": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
-                    "threads_card_boxes": true, "threads_close_motion": true,
+                    "threads_card_boxes": true,
                 ]]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])
@@ -242,24 +240,6 @@ final class ThreadCardBoxesUITests: XCTestCase {
         add(attachment)
     }
 
-    /// The app at one moment while a grey box stands: the tree, the card `id` and the grey box, all
-    /// from one snapshot (OneMoment.swift). The grey box is a box's, inside the card; with
-    /// `cardLabel`, the whole card's, found by its label anywhere. Fails with `gone` when it has left.
-    private func standing(_ app: XCUIApplication, _ id: String, cardLabel: String? = nil,
-                          _ gone: String = "the grey box left at once",
-                          file: StaticString = #filePath, line: UInt = #line)
-        throws -> (root: XCUIElementSnapshot, card: XCUIElementSnapshot?, ghost: XCUIElementSnapshot) {
-        let root = try app.snapshot()
-        let card = root.first(id: "org.thread.\(id)")
-        let ghost: XCUIElementSnapshot?
-        if let cardLabel {
-            ghost = root.allNodes.first { $0.identifier == "org.thread.leaving" && $0.label.hasPrefix(cardLabel) && !$0.frame.isEmpty }
-        } else {
-            ghost = card?.first(id: "org.thread.leaving")
-        }
-        return (root, card, try XCTUnwrap(ghost, gone, file: file, line: line))
-    }
-
     private func poll(_ seconds: TimeInterval, _ ok: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
@@ -271,7 +251,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
     // MARK: - The test
 
-    func testBoxesDrawEachAnswerOnceAndWhatHeAcknowledgesTurnsGreyThenFades() throws {
+    func testBoxesDrawEachAnswerOnce() throws {
         try startFixture()
         let app = try launchPaired()
         let pair = element(app, "org.thread.\(Self.pairID)")
@@ -307,73 +287,13 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertEqual(inside(upd, "org.thread.box.ack").count, 2)
         shot(app, "3-answer-and-update")
 
-        // 4. One answer acknowledged: its box turns into the grey box, stays about three seconds, fades.
-        XCTAssertTrue(bringIntoSight(app, pair), "the two-answer card is not in sight")
-        let firstAck = inside(pair, "org.thread.box.ack").firstMatch
-        XCTAssertTrue(bringIntoSight(app, firstAck), "the first box's Acknowledge is not in sight")
-        // Read before the tap: the card's own height and the card below it.
-        let below = upd.frame
-        let cardBefore = pair.frame
-        let tapped = Date()
-        firstAck.tap()
-        let ghost = inside(pair, "org.thread.leaving").firstMatch
-        XCTAssertTrue(poll(1.5) { ghost.exists }, "no grey box where the answer was")
-        let seen = Date()
-        // The grey box leaves on its own clock, so what must hold while it stands is read from ONE
-        // snapshot that holds it (`standing`): a frame read in a query of its own on a slow runner (each
-        // query half a second) came after the box had gone and the card had closed up (CI run
-        // 47677519449: the card below read 96 pt higher, the height of the box that had just left).
-        let now = try standing(app, Self.pairID)
-        XCTAssertEqual(now.ghost.label, "Acknowledged")
-        XCTAssertNil(now.card?.first(id: "org.thread.boxes.earlier"), "the Earlier row came up under the grey box")
-        XCTAssertEqual(now.card?.frame.height ?? -1, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
-        XCTAssertEqual(now.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, below.minY, accuracy: 1,
-                       "a card below moved while the grey box stood")
-        Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
-        let later = try standing(app, Self.pairID, "the grey box left before about three seconds")
-        XCTAssertEqual(later.card?.frame.height ?? -1, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
-        XCTAssertEqual(later.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, below.minY, accuracy: 1,
-                       "a card below moved while the grey box stood")
-        XCTAssertTrue(poll(2.5) { !ghost.exists }, "the grey box stood much longer than about three seconds")
-        print("[evidence] box grey box stood \(Int(Date().timeIntervalSince(seen) * 1000)) ms after it was first seen")
-        shot(app, "4-box-grey-gone")
-        XCTAssertTrue(poll(5) { inside(pair, "org.thread.box.answer").count == 1 }, "the acknowledged box is still open")
-        XCTAssertTrue(inside(pair, "org.thread.boxes.earlier").firstMatch.exists, "no Earlier row for what he read")
-        let first = try XCTUnwrap(state.writes.first { $0["thread"] as? String == Self.pairID }, "the box's Acknowledge sent no write")
-        let items = try XCTUnwrap(first["ack_answers"] as? [[String: String]])
-        XCTAssertEqual(items.map { $0["id"] }, [Self.pairQuestions[0]], "the write names the box he acknowledged")
-        shot(app, "5-box-gone")
-
-        // 5. The last answer acknowledged: the whole card turns grey with its title, then leaves.
-        let lastAck = inside(pair, "org.thread.box.ack").firstMatch
-        XCTAssertTrue(bringIntoSight(app, lastAck), "the last box's Acknowledge is not in sight")
-        let under = upd.frame
-        let tapped2 = Date()
-        lastAck.tap()
-        let cardGhost = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
-                                                                              "org.thread.leaving", "Acknowledged \u{00B7} Rental plan")).firstMatch
-        XCTAssertTrue(poll(1.5) { cardGhost.exists }, "the card did not turn into the grey box")
-        let seen2 = Date()
-        Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped2)))
-        // As above: the card below, read in the one snapshot that still holds the card's grey box.
-        let held = try standing(app, Self.pairID, cardLabel: "Acknowledged \u{00B7} Rental plan",
-                                "the card's grey box left before about three seconds")
-        XCTAssertEqual(held.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, under.minY, accuracy: 1,
-                       "a card below moved while the card's grey box stood")
-        shot(app, "6-card-grey")
-        XCTAssertTrue(poll(3) { !cardGhost.exists }, "the card's grey box stood much longer than about three seconds")
-        XCTAssertTrue(poll(3) { !pair.exists }, "the acknowledged card is still on the list")
-        print("[evidence] card grey box stood \(Int(Date().timeIntervalSince(seen2) * 1000)) ms after it was first seen")
-        shot(app, "7-card-gone")
-        // The cards around it stayed: the other two are still there.
-        XCTAssertTrue(dup.exists && upd.exists, "a card that was not acknowledged left too")
     }
 
     /// The earlier note a write carried with the summary is never a box of its own (2026-12-06, one
     /// thing is one box): the card draws its two answers' boxes, and the note is one entry behind
     /// Earlier, "<name>'s earlier update" with "before <time>". While its summary is unread the folded
     /// Earlier row carries the one unread dot (its name says "1 unread"); opened, the entry carries it.
-    /// One press on the summary's box reads both: that box alone turns grey and leaves, and the dot goes.
+    /// One press on the summary's box reads both: that box alone leaves, and the dot goes.
     func testTheEarlierUpdateWaitsBehindEarlierWithTheUnreadDot() throws {
         try startFixture()
         let app = try launchPaired()
@@ -406,16 +326,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
         let ack = inside(card, "org.thread.box.ack").element(boundBy: 1)
         XCTAssertTrue(bringIntoSight(app, ack), "the summary box's Acknowledge is not in sight")
-        let tapped = Date()
         ack.tap()
-        let ghosts = inside(card, "org.thread.leaving")
-        XCTAssertTrue(poll(1.5) { ghosts.count == 1 }, "not one grey box: \(ghosts.count)")
-        XCTAssertEqual(ghosts.firstMatch.label, "Acknowledged")
-        shot(app, "3-one-grey")
-        Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
-        XCTAssertEqual(ghosts.count, 1, "the grey box left before about three seconds")
-        XCTAssertTrue(poll(2.5) { ghosts.count == 0 }, "the grey box stood much longer than about three seconds")
-        print("[evidence] the grey box left \(Int(Date().timeIntervalSince(tapped) * 1000)) ms after the tap")
+        XCTAssertTrue(poll(3) { inside(card, "org.thread.box.ack").count == 1 }, "the read box did not go behind Earlier")
         XCTAssertEqual(inside(card, "org.thread.box.ack").count, 1, "the other answer's box left too, or did not stay")
         XCTAssertTrue(poll(5) { row.exists && !row.label.contains("unread") }, "the dot stayed after the summary was read: \(row.label)")
         XCTAssertFalse(inside(card, "org.thread.box.unread").firstMatch.exists, "an entry still says unread")

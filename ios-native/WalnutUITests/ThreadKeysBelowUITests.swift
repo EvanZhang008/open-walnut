@@ -174,7 +174,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
                 return (200, ["config": ["experimental": [
                     "threads_modes": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
-                    "threads_card_boxes": true, "threads_close_motion": true, "threads_ack_stays": true,
+                    "threads_card_boxes": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
                     "threads_conversation_status": true, "threads_ack_clear": true,
                 ]], "sendCapabilities": ["thread-box-v1"]])
@@ -422,28 +422,24 @@ final class ThreadKeysBelowUITests: XCTestCase {
         }
     }
 
-    /// Opened at the end of a long answer, with the next card in sight, Earlier threw the page to the end of
-    /// what it held (2026-12-23).
+    /// What he is done with is one line in its place, and opens under his finger: the page went along with it
+    /// to the end of what it held (2026-12-23).
     func testWhatHeOpensOpensUnderHisFinger() throws {
         past = true
         let app = try launch(at: Self.gate)
-        let earlier = element(app, "org.thread.\(Self.gate)").buttons["org.thread.boxes.earlier"].firstMatch
-        let next = element(app, "org.thread.\(Self.hose)")
-        XCTAssertTrue(bringIntoSight(app, earlier), "Earlier is not in sight")
-        // Up a little more, so the card below shows its top.
-        let from = earlier.coordinate(withNormalizedOffset: CGVector(dx: 1.6, dy: 0.5))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260 - earlier.frame.minY)), withVelocity: .slow, thenHoldForDuration: 0.4)
-        let was = try XCTUnwrap(rest(earlier), "Earlier never came to rest"), below = next.frame.minY
-        let end = element(app, "chat.composer").exists ? element(app, "chat.composer").frame.minY : app.frame.maxY
-        XCTAssertLessThan(below, end, "the next card is not in sight")
+        let card = element(app, "org.thread.\(Self.gate)")
+        let done = card.buttons["org.thread.boxes.earlier"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, done), "the line of what he is done with is not in sight")
+        XCTAssertTrue(done.label.hasPrefix("Acknowledged"), "it says \(done.label)")
+        let was = try XCTUnwrap(rest(done), "the line never came to rest"), tall = card.frame.height
         shot(app, "1-before")
-        earlier.tap()
-        XCTAssertTrue(poll { next.frame.minY > below + 200 }, "nothing opened, or the page went along with it")
-        XCTAssertEqual(try XCTUnwrap(rest(earlier)), was, accuracy: 2, "the row he pressed moved")
+        done.tap()
+        XCTAssertTrue(poll { card.frame.height > tall + 40 }, "nothing opened")
+        XCTAssertEqual(try XCTUnwrap(rest(done)), was, accuracy: 2, "the row he pressed moved")
         shot(app, "2-opened")
-        earlier.tap()
-        XCTAssertTrue(poll { next.frame.minY < below + 40 }, "it did not fold")
-        XCTAssertEqual(try XCTUnwrap(rest(earlier)), was, accuracy: 2, "the row he pressed moved as it folded")
+        done.tap()
+        XCTAssertTrue(poll { abs(card.frame.height - tall) < 2 }, "it did not fold")
+        XCTAssertEqual(try XCTUnwrap(rest(done)), was, accuracy: 2, "the row he pressed moved as it folded")
         shot(app, "3-folded")
     }
 
@@ -529,15 +525,20 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "2-sent-as-one-answer")
     }
 
-    /// An opened card with everything read shows its newest conversation, never an Earlier row alone.
-    func testACardWithEverythingReadShowsItsNewestConversation() throws {
+    /// 2026-12-25, the user: "acknowledged, and you do not hide it". A card he opens with everything read shows
+    /// one line for it, which opens in place.
+    func testACardWithEverythingReadIsOneLineThatOpens() throws {
         let app = try launch(at: Self.shed)
-        XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.status") == ["Acknowledged"] },
-                      "the card shows \(labels(app, Self.shed, "org.thread.box.status"))")
-        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.line"), [], "the only one the card shows is whole")
+        let done = element(app, "org.thread.\(Self.shed)").buttons["org.thread.boxes.earlier"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "no line for what he is done with")
+        XCTAssertTrue(done.label.hasPrefix("Acknowledged"), "it says \(done.label)")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.text"), [], "words he acknowledged are open")
+        shot(app, "1-one-line")
+        XCTAssertTrue(bringIntoSight(app, done), "the line is not in sight")
+        done.tap()
+        XCTAssertTrue(poll { !self.labels(app, Self.shed, "org.thread.box.status").isEmpty }, "it did not open")
         XCTAssertEqual(labels(app, Self.shed, "org.thread.box.reply").count, 1, "its conversation takes a Reply")
-        XCTAssertEqual(labels(app, Self.shed, "org.thread.boxes.earlier"), [], "nothing older is left to fold")
-        shot(app, "1-newest-of-a-read-card")
+        shot(app, "2-opened")
     }
 
     /// Amid a long answer its card's name, its last row and the card's field are all in sight, and they work.

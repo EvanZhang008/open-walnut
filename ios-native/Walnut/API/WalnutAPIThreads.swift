@@ -412,6 +412,18 @@ enum OrgThreadEdit: Equatable {
     /// card's own Acknowledge). It goes alone; `409 undo_gone` when that press can no longer be taken back.
     case unack(at: String, boxes: [String])
 
+    /// What a newer change of his replaces: where the card stands, its watch, its place, its words. Nil: it
+    /// names what he read or took back, and stands beside every other.
+    var kind: String? {
+        switch self {
+        case .acknowledge, .reopen, .snooze: return "place"
+        case .watch: return "watch"
+        case .watchAt: return "watch_at"
+        case .describe: return "description"
+        case .ackAnswer, .ackHeld, .ackAnswers, .unack: return nil
+        }
+    }
+
     var body: [String: AnyEncodable] {
         switch self {
         case .acknowledge: return ["close": AnyEncodable("acked")]

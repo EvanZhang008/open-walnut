@@ -117,6 +117,17 @@ final class OrgKeysBelowTests: XCTestCase {
         }
     }
 
+    /// One answer to two of his messages is filed under one of them: the box says what the most urgent says (2026-12-25:
+    /// a card that said "Needs you" drew its unread answer as one line, Acknowledged).
+    func testABoxOfSeveralMessagesSaysTheMostUrgentOfThem() {
+        var b = asked(box("tm-aaaa01"))
+        b.messages.append(asked(box("tm-aaaa02")).messages[0])
+        let status = { (served: [String: String]) in OrgKeysBelow.status(b, earlier: false, closed: false, served: served) }
+        XCTAssertEqual(status(["tm-aaaa01": "acknowledged", "tm-aaaa02": "read"]), .read)
+        XCTAssertEqual(status(["tm-aaaa01": "acknowledged", "tm-aaaa02": "wip"]), .wip)
+        XCTAssertEqual(status(["tm-aaaa01": "acknowledged"]), .acknowledged)
+    }
+
     func testOnlyWhatAsksHimIsNotGrey() {
         XCTAssertEqual(OrgKeysBelow.Status.allCases.filter(\.asksHim), [.decide, .read])
     }
@@ -141,31 +152,43 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertFalse(d.isLine("th-4", folds: true, own: nil, asked: true), "a push asked for it")
         XCTAssertFalse(d.isLine("th-4", folds: true, own: nil), "and it stays once that is spent")
 
-        var b = d.draw("th-1", open: ["a", "b"], earlier: ["old"], newest: nil, quiet: ["b"])
+        var b = d.draw("th-1", open: ["a", "b"], quiet: ["b"])
         XCTAssertEqual(b, .init(lines: ["b"], shown: ["a", "b"]))
-        b = d.draw("th-1", open: ["b"], earlier: ["old", "a"], newest: nil, quiet: ["b"])
-        XCTAssertEqual(b.shown, ["a", "b"], "the one he read keeps its place, off Earlier")
-        b = d.draw("th-1", open: ["b", "c"], earlier: ["old", "a"], newest: nil, quiet: ["c"])
+        b = d.draw("th-1", open: ["b"], quiet: ["b"])
+        XCTAssertEqual(b.shown, ["a", "b"], "the one he read stays whole where it stands")
+        b = d.draw("th-1", open: ["b", "c"], quiet: ["c"])
         XCTAssertEqual(b.lines, [], "one with something for him again is whole, and one that joins is whole")
-        XCTAssertEqual(d.draw("th-3", open: [], earlier: ["x", "y"], newest: "y", quiet: []).shown, ["y"], "nothing open: its newest")
+        XCTAssertEqual(d.draw("th-3", open: ["y"], quiet: []).shown, ["y"])
 
         d.clear(["th-1"])
         XCTAssertEqual(d.putAway, ["th-1"])
         XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "his Clear all folds it")
-        XCTAssertEqual(d.draw("th-1", open: ["c"], earlier: ["a", "b"], newest: nil, quiet: []).shown, ["c"])
-        XCTAssertEqual(d.draw("th-3", open: ["z"], earlier: ["x", "y"], newest: nil, quiet: []).shown, ["y", "z"], "no other card's")
+        XCTAssertEqual(d.draw("th-1", open: ["c"], quiet: []).shown, ["c"])
+        XCTAssertEqual(d.draw("th-3", open: ["z"], quiet: []).shown, ["y", "z"], "no other card's")
         d.startOver(keeping: ["th-3"])
         XCTAssertTrue(d.isLine("th-4", folds: true, own: nil), "the page is drawn anew")
-        XCTAssertEqual(d.draw("th-3", open: ["z"], earlier: ["x", "y"], newest: nil, quiet: []).shown, ["y", "z"], "but for the one he acts on")
+        XCTAssertEqual(d.draw("th-3", open: ["z"], quiet: []).shown, ["y", "z"], "but for the one he acts on")
     }
 
     func testAReadConversationStandsWhereItsTimePutsIt() {
         let at = { (k: String, t: String) in OrgThreadBoxes.Box(key: k, kind: .answer, messages: [], text: "words", at: t) }
         let open = [at("b", "2026-12-23T02:00:00Z"), at("d", "2026-12-23T04:00:00Z")]
         let earlier = [at("a", "2026-12-23T01:00:00Z"), at("c", "2026-12-23T03:00:00Z"), at("e", "2026-12-23T05:00:00Z")]
-        XCTAssertEqual(OrgDrawnOpen.inPlace(open, earlier: earlier, shown: ["a", "c", "e"]).map(\.key), ["a", "b", "c", "d", "e"])
-        XCTAssertEqual(OrgDrawnOpen.inPlace(open, earlier: earlier, shown: ["c"]).map(\.key), ["b", "c", "d"])
-        XCTAssertEqual(OrgDrawnOpen.inPlace([], earlier: earlier, shown: ["a", "e"]).map(\.key), ["a", "e"])
+        XCTAssertEqual(OrgBoxRow.byTime(open, earlier: earlier).map(\.key), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(OrgBoxRow.byTime([], earlier: earlier).map(\.key), ["a", "c", "e"])
+    }
+
+    /// 2026-12-25, the user: "acknowledged, and you do not hide it"; "still Earlier". What he is done with is
+    /// one line in its place, and one he has not read stands between two such lines in full.
+    func testWhatHeIsDoneWithIsOneLineInItsPlaceAndAnUnreadOneNeverIs() {
+        let keys = { (rows: [OrgBoxRow]) in rows.map(\.id) }
+        let list = ["a", "b", "c", "d"].map { box($0) }
+        let rows = OrgBoxRow.rows(list, read: { $0.key != "c" }) { $0.key != "c" }
+        XCTAssertEqual(rows, [.run([list[0], list[1]]), .one(list[2], read: false), .run([list[3]])])
+        XCTAssertEqual(keys(OrgBoxRow.rows(list, read: { _ in false }) { _ in false }), ["a", "b", "c", "d"])
+        XCTAssertEqual(keys(OrgBoxRow.rows(list, read: { _ in true }) { _ in true }), ["run\na"])
+        XCTAssertEqual(OrgBoxRow.runName(2, acknowledged: true), "Acknowledged \u{00B7} 2")
+        XCTAssertEqual(OrgBoxRow.runName(1, acknowledged: false), "1 message")
     }
 
     func testACardThatAsksNothingOfHimIsOneLine() {
@@ -248,20 +271,6 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertNil(all(nil))
         XCTAssertEqual(OrgKeysBelow.ackAllLabel(1), "Acknowledge 1 reply")
         XCTAssertEqual(OrgKeysBelow.ackAllLabel(4), "Acknowledge 4 replies")
-    }
-
-    func testACardWithEverythingReadStillShowsItsNewestConversation() {
-        var b = boxes([])
-        b.earlier = [box("tm-aaaa01", ack: false), box("tm-aaaa02", ack: false)]
-        var note = box("h-1", .update, ack: false)
-        note.history = true
-        b.earlier.append(note)
-        XCTAssertEqual(b.newestRead?.key, "tm-aaaa02", "the newest conversation, never an older note")
-        b.open = [box("tm-aaaa03")]
-        XCTAssertNil(b.newestRead, "something is open: the read ones stay behind Earlier")
-        b.open = []
-        b.decision = box("decision", .decision, ack: false)
-        XCTAssertNil(b.newestRead)
     }
 
     func testAReplyNamesItsConversationAndNeverTheDecision() {

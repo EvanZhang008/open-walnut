@@ -329,7 +329,7 @@ TeamUnlinkUITests/testAWorkerLeavesItsLeaderFromItsOwnPage	0.1	1
 ThreadApprovalUITests	51.2	1
 ThreadApprovalUITests/testTheThreadsCardShowsItsWorksApprovalOpensItAndApprovesIt	51.2	1
 ThreadCardBoxesUITests	189.6	2
-ThreadCardBoxesUITests/testBoxesDrawEachAnswerOnceAndWhatHeAcknowledgesTurnsGreyThenFades	129.1	1
+ThreadCardBoxesUITests/testBoxesDrawEachAnswerOnce	129.1	1
 ThreadCardBoxesUITests/testTheEarlierUpdateWaitsBehindEarlierWithTheUnreadDot	60.5	1
 ThreadCardStreamUITests	155.0	3
 ThreadCardStreamUITests/testAPushTakenBeforeTheFlagsDrawsTheCardOnceUnderThreadsOnly	58.2	1

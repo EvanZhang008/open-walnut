@@ -176,7 +176,7 @@ enum OrgThreadEntries {
         return a.at
     }
 
-    private static func sameAnswer(_ a: OrgThreadMessage.Answer?, _ b: OrgThreadMessage.Answer?) -> Bool {
+    static func sameAnswer(_ a: OrgThreadMessage.Answer?, _ b: OrgThreadMessage.Answer?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
         return a.at == b.at && a.text == b.text
     }

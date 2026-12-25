@@ -140,10 +140,9 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(boxes(one).open.map { $0.ack?.id }, ["#1 A2"])
     }
 
-    func testAReadCardDrawsItsNewestAndAskedInATaskKeepsWhatHeHasNotRead() throws {
+    func testAReadCardHasNothingOpenAndAskedInATaskKeepsWhatHeHasNotRead() throws {
         let read = boxes(try several(read: true))
         XCTAssertEqual(read.open, [])
-        XCTAssertEqual(read.newestRead?.key, "tm-aaaa02")
         XCTAssertEqual(boxes(try several(), bodyless: true).open.count, 3)
     }
 

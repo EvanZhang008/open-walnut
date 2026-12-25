@@ -220,4 +220,92 @@ final class OrgAckStayUndoTests: XCTestCase {
         // (this read still brings the old copy).
         XCTAssertEqual(store.threads?.first?.state, "needs", "the Undo was told after a list read, not on the server's answer")
     }
+
+    /// An answer to two of his messages is read on both by one press; greyed in place, both stand as at that press.
+    func testAnAnswerToTwoMessagesStaysWhereHePressedIt() throws {
+        var was = try twoAnswers("th-u6")
+        was.messages[0].answer = was.messages[1].answer
+        var after = was
+        for i in after.messages.indices { after.messages[i].readAt = "2026-12-09T09:10:00.000Z" }
+        let drawn = OrgAckStay.asAtPress(after, was, boxes: [was.messages[1].id])
+        XCTAssertEqual(drawn.messages.map(\.readAt), was.messages.map(\.readAt))
+        XCTAssertEqual(OrgAckStay.asAtPress(after, was, boxes: ["tm-none"]).messages.map(\.readAt), after.messages.map(\.readAt))
+    }
+
+    /// 2026-12-25: his Acknowledge met a moment without the Mac, went back to Needs you and said "Try again".
+    func testAPressGoesAgainByItselfWhileTheMacIsAwayAndARefusalIsFinal() async throws {
+        let row = try twoAnswers("th-u7")
+        let away = APIError.server(status: 503, code: "primary_only", message: "x", serverHash: nil, serverContent: nil)
+        let lost = APIError.network(underlying: NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost))
+        let read = APIError.server(status: 409, code: "already_read", message: "x", serverHash: nil, serverContent: nil)
+        var errors: [Error] = []
+        var sent = 0
+        var waits: [TimeInterval] = []
+        let store = OrgThreadsStore(taskId: "node-again", threads: [row], cache: nil,
+                                    read: { OrgThreadsRead(threads: [row], shownCount: 1, closedCount: 0) },
+                                    answered: { _, _ in
+                                        sent += 1
+                                        if !errors.isEmpty { throw errors.removeFirst() }
+                                        return OrgThreadWriteAnswer()
+                                    })
+        store.pause = { waits.append($0) }
+        let press = OrgThreadEdit.ackAnswers([OrgThreadAckSeen(id: "tm-1", at: "2026-12-09T09:01:00.000Z")])
+        func go(_ e: [Error], _ edit: OrgThreadEdit) async -> (ok: Bool, sent: Int) {
+            errors = e; sent = 0; waits = []
+            let ok = await store.edit(row.id, edit)
+            return (ok, sent)
+        }
+        var r = await go([away, away], press)
+        XCTAssertTrue(r.ok); XCTAssertEqual(r.sent, 3); XCTAssertEqual(waits, [2, 4])
+        XCTAssertNil(store.refusedThreadId, "it said a failure for a press that went through")
+        r = await go([lost, read], press)
+        XCTAssertTrue(r.ok, "the try whose answer was lost had read them")
+        r = await go([read], press)
+        XCTAssertFalse(r.ok); XCTAssertEqual(r.sent, 1, "a refusal is not sent again")
+        XCTAssertEqual(store.refusedThreadId, row.id)
+        // An Undo whose answer never came may be done: it is not sent twice.
+        errors = [lost]; sent = 0
+        let undone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(undone, .failed); XCTAssertEqual(sent, 1)
+        r = await go(Array(repeating: away, count: 9), press)
+        XCTAssertFalse(r.ok); XCTAssertEqual(r.sent, SendRetryPolicy.maxAttempts + 1)
+    }
+
+    /// A press that goes again does what he pressed for and nothing else: a card's own Acknowledge names no
+    /// reply, so words filed while it waited are never read by it; an older change is not sent over a newer one.
+    func testAPressThatGoesAgainReadsNothingNewAndUndoesNothingNewer() async throws {
+        let row = try twoAnswers("th-u8")
+        let away = APIError.server(status: 503, code: "primary_only", message: "x", serverHash: nil, serverContent: nil)
+        var errors: [Error] = []
+        var sent: [OrgThreadEdit] = []
+        let store = OrgThreadsStore(taskId: "node-later", threads: [row], cache: nil,
+                                    read: { OrgThreadsRead(threads: [row], shownCount: 1, closedCount: 0) },
+                                    answered: { _, edit in
+                                        sent.append(edit)
+                                        if !errors.isEmpty { throw errors.removeFirst() }
+                                        return OrgThreadWriteAnswer()
+                                    })
+        store.pause = { _ in }
+        store.readOne = { _, _ in row }
+        errors = [away]
+        var ok = await store.edit(row.id, .acknowledge)
+        XCTAssertTrue(ok); XCTAssertEqual(sent, [.acknowledge, .acknowledge], "the card holds what he saw: it goes again")
+
+        var newer = row
+        newer.replyAt = "2026-12-24T09:00:00.000Z"
+        store.readOne = { [newer] _, _ in newer }
+        errors = [away]; sent = []
+        ok = await store.edit(row.id, .acknowledge)
+        XCTAssertFalse(ok); XCTAssertEqual(sent, [.acknowledge], "it would have read words he never saw")
+
+        // Watch on waits, he takes it off meanwhile: the older "on" is not sent after it.
+        errors = [away]; sent = []
+        store.pause = { [weak store] _ in
+            store?.pause = { _ in }
+            _ = await store?.edit(row.id, .watch(false))
+        }
+        ok = await store.edit(row.id, .watch(true))
+        XCTAssertTrue(ok); XCTAssertEqual(sent, [.watch(true), .watch(false)])
+        XCTAssertNil(store.refusedThreadId)
+    }
 }
