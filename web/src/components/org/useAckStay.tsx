@@ -28,7 +28,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 export { pressRecordOf };
@@ -288,6 +288,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now(), was) }));
       snoozedTo.current.set(threadId, patch.snooze!);
     }
+    // One message put aside, or brought back: the card keeps its place, whatever group that puts its thread in.
+    const aside = every && !!row && !opts?.quiet && !!patch.snooze_replies && !stay;
+    if (aside) setHeld((h) => ({ key: h.key, m: stayAside(h.m, row!, Date.now()) }));
     if (whole || boxes) {
       // A box's press, the last box's too, keeps the focus in the card (QA round 2, 2026-12-20); the card's own press moves it on.
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS, onward, !whole);
@@ -321,6 +324,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
         if (wasTo) snoozedTo.current.set(threadId, wasTo); else snoozedTo.current.delete(threadId);
         setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
       }
+      if (aside && !ok) setHeld((h) => { const s = h.m.stays.get(threadId); return s && placeOnly(s) ? { key: h.key, m: dropStay(h.m, threadId) } : h; });
       if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
       else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
       else if (oneBox && moved && !none) {

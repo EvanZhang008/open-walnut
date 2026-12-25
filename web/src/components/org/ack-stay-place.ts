@@ -120,6 +120,17 @@ export function placeOf(row: OrgThread, s: Stay): Stay {
   return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
 }
 
+/**
+ * He put one message of the card aside for a while, or brought it back (thread-card-boxes.tsx snoozeOf): with the last one
+ * aside its thread waits, and the card went to that group from under his hand (2026-12-25, a card of two messages). It
+ * keeps its place, drawn live, as after news; one a press of his holds already is held. Pure.
+ */
+export function stayAside(m: AckStays, row: OrgThread, now: number): AckStays {
+  if (m.stays.has(row.id)) return m;
+  const place = placeOf(row, { row, base: readBase(row), filed: false, done: false, whole: false, boxes: NO_BOXES });
+  return { ...m, stays: new Map(m.stays).set(row.id, place), deadline: m.deadline ?? now + ACK_STAY_MS };
+}
+
 /** The `pressWords` of `s` that no message of `row` holds yet. Pure. */
 function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } {
   const filed = new Set(row.messages.map((x) => x.text.trim()));

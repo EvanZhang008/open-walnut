@@ -59,11 +59,13 @@ let shown: Record<string, string[]> = {}
 let out: { state: State; greyed: import('../../web/src/components/org/ack-stay').AckStays } | null = null
 const update = vi.fn(async () => true)
 const stateOf = (threads: Thread[]): State => ({ threads, error: null, update, split: async () => true, heard: vi.fn() }) as unknown as State
+/** Every message of it is put aside: the server says it waits, and files it so. */
+const waits = (t: Thread) => (t as { status5?: { thread: string } }).status5?.thread === 'wait'
 function List({ given }: { given: State }) {
   const list = useAckStay(given, NODE, { every: true, placeTillInput: true })
   out = list
   const rows = list.state.threads ?? []
-  const groups = { needs: rows.filter((t) => t.state === 'needs'), read: rows.filter((t) => t.state === 'answered'), working: [], waiting: [], known: [], finished: [], done: [], archived: [] }
+  const groups = { needs: rows.filter((t) => t.state === 'needs'), read: rows.filter((t) => t.state === 'answered' && !waits(t)), working: [], waiting: rows.filter(waits), known: [], finished: [], done: [], archived: [] }
   // Every card a stay holds, greyed or live (as OrgThreads reads them from the list's stays).
   const placed = new Set(heldIds(list.greyed))
   const kept = useTurnGroups(groups as never, rows, placed) as unknown as Record<string, Thread[]>
@@ -222,5 +224,37 @@ describe('keepTurnGroups: a card held exactly keeps its index too', () => {
     // A card in a turn, not held exactly: only its group is kept (main's rule).
     const now = g(['mulch', 'chives', 'leeks'])
     expect(keepTurnGroups(now, was, new Set(['mulch']))).toBe(now)
+  })
+})
+
+describe('he puts the last message of a card aside, from its own menu', () => {
+  const ASIDE = { ...PEAS, id: PEAS.id, status5: { thread: 'wait', messages: {}, boxes: {} } } as unknown as Thread
+  const put = (how: '10m' | null) => act(async () => { await out!.state.update(PEAS.id, { snooze_replies: [{ id: 'rp-peas00000011', for: how }] } as never) })
+
+  it('holds the card where it stands, live, while its thread waits, and through the end of the snooze', async () => {
+    expect(await draw([ASKS, CHIVES, PEAS])).toEqual(SAME)
+    await put('10m')
+    expect(await draw([ASKS, CHIVES, ASIDE]), 'the list files it under Waiting, the card stays').toEqual(SAME)
+    expect(cardGreyed(out!.greyed, PEAS.id), 'the message greys, never the card').toBe(false)
+    await put(null)
+    expect(await draw([ASKS, CHIVES, PEAS]), 'back').toEqual(SAME)
+  })
+
+  it('goes where its state puts it at his next input elsewhere, without the Clear all key', async () => {
+    const keys = cardsOf(ASKS.id, CHIVES.id, PEAS.id)
+    await draw([ASKS, CHIVES, PEAS])
+    await put('10m')
+    await draw([ASKS, CHIVES, ASIDE])
+    await pressOn(keys[PEAS.id]!)
+    expect(shown, 'a press inside it keeps it').toEqual(SAME)
+    await pressOn(keys[CHIVES.id]!)
+    expect(shown).toEqual({ needs: SAME.needs, waiting: [PEAS.id] })
+  })
+
+  it('holds nothing when the server refused it', async () => {
+    await draw([ASKS, CHIVES, PEAS])
+    update.mockResolvedValueOnce(false)
+    await put('10m')
+    expect(heldIds(out!.greyed)).toEqual([])
   })
 })
