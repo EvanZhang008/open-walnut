@@ -65,8 +65,8 @@ const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(
  * thread_create refused because an open card holds its matter (experiment threads_card_check,
  * thread-one-matter-check.ts): which card, the check's reason, the one call that writes it there
  * (a decision is asked on that card), and the way to open it apart anyway. The call named never
- * loses his unread result there: a decision keeps it under the new question, and an answered
- * summary over one he has not read keeps it under the new one (threads-model.ts updateThread). A
+ * loses his unread result there: a decision or a new summary
+ * over it leaves it on the thread as a reply of its own (thread-requests-replies.ts replacedWords). A
  * card that asked him a decision before, and that he wrote on since, takes no new one
  * (thread-return.ts) and is never named here for a decision (thread-one-matter.ts takesNewCard).
  * The agent reads it.
@@ -76,8 +76,8 @@ export function sameMatterWords(c: NamedCard, why: string, decision: boolean, un
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const call = decision
     ? `thread_update {${task}"id":"${c.id}","needs":"you","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
-      + '(its earlier result stays under the new question)'
-    : `thread_update {${task}"id":"${c.id}","state":"done","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
+      + '(its earlier result stays there, a message of its own)'
+    : `thread_update {${task}"id":"${c.id}","state":"done","reply":"<the result, latest first>"} (a result there he has not read stays, a message of its own)`;
   // threads_layers (`under`): another question of that card's matter hangs under it, on this node only (a branch is node-local).
   const branch = under && !c.taskId ? ` If it is a separate question of it (a second decision or piece of work), send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
   return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `

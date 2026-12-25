@@ -1,12 +1,13 @@
 /**
- * A stored reply holds its new words alone, never the card's earlier note under them
- * (src/core/org/thread-requests-replies.ts withoutNote, fileOlder; 2026-12-23), through the store's
- * one write and the writers that compose the note: a task's update over a result he has not read, a
- * decision over one, a status line's words above one, a merge. The older words are on the thread once,
- * with their own time and his read mark; the summary keeps the note for older builds and the phone.
+ * A result he has not read is never copied under the words that take its place on the card
+ * (2026-12-25: 95 replies stood on their cards twice), through the store's one write and each door
+ * that did it: a task's update, a decision, a chat reply's part, a status line. It is on the thread
+ * once, a reply of its own with its own time and his read mark (src/core/org/thread-requests-replies.ts
+ * replacedWords, fileOlder), also where no reply held it yet. A note in a text written before, by a
+ * merge or by a node goes into no stored reply either (withoutNote).
  * Invented garden data.
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -18,8 +19,14 @@ import { setExperimentConfigReader } from '../../../src/core/experimental-cache.
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { withEarlierWhole } from '../../../src/core/org/thread-one-matter.js'
+import { shownToHim } from '../../../src/core/org/thread-view.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setStatusReads } from '../../../src/core/org/reads-nothing.js'
 import { descriptionOf, EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 
 const RESULT = 'The new seal is in the pump and it holds water since this morning.'
@@ -48,6 +55,9 @@ beforeEach(async () => {
   setExperimentConfigReader(async () => ({ experimental: { threads_requests: true, threads_one_matter: true, threads_reply_tag: true, threads_card_check: true } }) as never)
   setThreadsRequests(true)
 })
+/** The reply as the card: a line's place is read only with it. */
+const asCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
+afterEach(() => asCard(false))
 afterAll(async () => {
   setThreadsRequests(false)
   setExperimentConfigReader(undefined as never)
@@ -55,32 +65,73 @@ afterAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('the earlier note never goes into a stored reply', () => {
-  it('another task\'s update over a result he has not read', async () => {
-    const id = await answered()
-    const before = replies(await read(id))[0]!
-    await store.patchThread(NODE, id, { state: 'answered', reply: NEWS }, 'task:node-shed')
-    const t = await read(id)
-    expect(t.reply).toBe(`${NEWS}\n\n${EARLIER_LABEL.en} ${RESULT}`)
-    expect(texts(t)).toEqual([RESULT, NEWS])
-    expect(replies(t)[0]).toMatchObject({ at: before.at, name: before.name })
-    expect(replies(t).map((r) => !!r.acted)).toEqual([false, false])
-  })
+/** The doors that write over a result he has not read: what each writes, and whether as a status line. */
+const DOORS: ReadonlyArray<[string, Record<string, unknown>, `task:${string}` | null, boolean]> = [
+  ['the node\'s own update', { state: 'answered', reply: NEWS }, null, false],
+  ['another task\'s update', { state: 'answered', reply: NEWS }, 'task:node-shed', false],
+  ['a decision', { state: 'needs', ask: NEWS, reply: NEWS, user_kind: 'user_own', user_kind_why: 'It is his own garden.', options: [{ label: 'Larger washer', description: 'I fit it today.', recommended: true }, { label: 'New hose', description: 'I buy one.' }] }, null, false],
+  ['a chat reply\'s part', { state: 'answered', reply: NEWS, reply_is: 'reply' }, null, true],
+  ['a status line', { state: 'answered', reply: NEWS, words_over: true }, null, true],
+]
 
+describe('new words over a result he has not read', () => {
+  afterEach(() => setStatusReads(() => false))
+  for (const [door, patch, from, line] of DOORS) for (const held of [true, false]) it(`${door}, the result ${held ? 'a reply already' : 'held by no reply yet'}: each stands once, both his to read`, async () => {
+    setThreadsRequests(held)
+    const id = await answered()
+    const was = await read(id)
+    expect(texts(was)).toEqual(held ? [RESULT] : [])
+    await new Promise((r) => setTimeout(r, 5))
+    setThreadsRequests(true)
+    if (line) await store.writeOwnThreads(NODE, () => ({ writes: [{ id, patch: patch as never }], opens: [] }), by())
+    else await store.patchThread(NODE, id, patch as never, from ?? by())
+    const t = await read(id)
+    expect([t.reply, t.replyEarlier]).toEqual([NEWS, undefined])
+    expect(texts(t)).toEqual([RESULT, NEWS])
+    expect(replies(t)[0]!.at).toBe(was.replyAt)
+    expect(replies(t).map((r) => !!r.acted)).toEqual([false, false])
+    // He reads the new one alone: the older one keeps the card in his sight.
+    if (patch.state === 'needs') return
+    await store.patchThread(NODE, id, { ack_replies: [{ req: 1, name: replies(t)[1]!.name }] }, 'human')
+    const after = await read(id)
+    expect(replies(after).map((r) => !!r.acted)).toEqual([false, true])
+    // Set here: the store's first write loads the module that sets it from the config.
+    setStatusReads(() => true)
+    expect([status5Of(after as never, Date.now()).thread, shownToHim(after), !!after.closed]).toEqual(['read', true, false])
+  })
+})
+
+describe('new words placed on another request than the newest', () => {
+  it('the older words no reply holds stand unread under the newest, and the turn\'s own words never go over them', async () => {
+    const { thread } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.patchThread(NODE, thread.id, { state: 'answered', reply: 'It leaks at the seal.' }, by())
+    await store.fileThreadMessage(NODE, { text: 'And the bed?', via: 'threads', threadId: thread.id, at: new Date().toISOString() } as never)
+    // Written while the switch was off: no reply holds the result yet.
+    setThreadsRequests(false)
+    await store.patchThread(NODE, thread.id, { state: 'answered', reply: RESULT }, by())
+    await new Promise((r) => setTimeout(r, 5))
+    setThreadsRequests(true)
+    asCard(true)
+    const began = new Date().toISOString()
+    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: thread.id, patch: { state: 'answered', reply: NEWS } as never }], opens: [] }), by(), undefined, undefined, undefined, [{ thread: thread.id, kind: 'answer', reqs: [1] }] as never)
+    const under = (t: OrgThread) => t.messages.map((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).map((r) => [r.text, !!r.acted]))
+    expect(under(await read(thread.id))).toEqual([[['It leaks at the seal.', false], [NEWS, false]], [[RESULT, false]]])
+    // The end of the turn gives the reply its line filed its own words: that reply, never the older one filed in the same write.
+    const file = await store.readThreads(NODE), said = 'The hose leaks at its joint.'
+    const asked = { sid: 'garden', began, since: began, replies: new Map([[thread.id, { ask: false, text: said, under: [] }]]) }
+    const t = file.threads.find((x) => x.id === thread.id)!
+    const end = withRequests(file, { ...file, threads: file.threads.map((x) => (x === t ? { ...t, updatedAt: new Date().toISOString() } : x)) }, { node: NODE, marks: FIRST_MARKS, at: new Date().toISOString(), asked }).file
+    expect(under(end.threads.find((x) => x.id === thread.id)!)).toEqual([[['It leaks at the seal.', false], [said, false]], [[RESULT, false]]])
+  })
+})
+
+describe('the earlier note never goes into a stored reply', () => {
   it('a decision asked over a result he has not read', async () => {
     const id = await answered()
     await store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: `${ASK}\n\n${EARLIER_LABEL.en} ${RESULT}`, user_kind: 'user_own', user_kind_why: 'It is his own garden.', options: [{ label: 'Larger washer', description: 'I fit it today.', recommended: true }, { label: 'New hose', description: 'I order it today.' }] } as never, by())
     const t = await read(id)
     expect(texts(t)).toEqual([RESULT, ASK])
     expect(replies(t)[1]!.kind).toBe('ask')
-  })
-
-  it('a status line\'s words above the whole result', async () => {
-    const id = await answered()
-    const reply = withEarlierWhole(NEWS, RESULT, 2000)!
-    expect(reply).toContain(EARLIER_LABEL.en)
-    await store.patchThread(NODE, id, { state: 'answered', reply, words_over: RESULT } as never, by())
-    expect(texts(await read(id))).toEqual([RESULT, NEWS])
   })
 
   it('a merge, then new words above the carried note', async () => {

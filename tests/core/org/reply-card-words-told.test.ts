@@ -55,7 +55,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   needs: () => [refusal.needs(card, new Error('a card that waits on him needs options'))],
   yielded: () => [refusal.yielded(card), refusal.yielded(card, true)],
   nothing: () => [refusal.nothing(T, 'Posts in.', 'passed on'), refusal.nothing(T, 'Posts in.', 'passed on', true)],
-  unwritten: () => (['kept_result', 'acked', 'store_refused', 'picture_lost'] as const).map((why) => refusal.unwritten(T, why)),
+  unwritten: () => (['kept_result', 'acked', 'store_refused'] as const).map((why) => refusal.unwritten(T, why)),
   thin: () => [refusal.thin(T, 'it names a page and does not say what it holds')],
   asks: () => [refusal.asks(T, 'it asks him to pick a day, and its work waits on that')],
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],

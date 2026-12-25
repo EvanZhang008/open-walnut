@@ -2218,9 +2218,9 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   with `latest_at`, when it was written, and `replyIs: "reply"` when `reply` is the node's chat
   reply itself rather than a summary written apart. `reply` stays at most 2,000 characters: a
   reply longer than that is its head there (cut at a line or sentence end, with an ellipsis), and
-  `replyWhole` carries it whole (up to 16,000). A result the reply replaced before he saw it rides
-  beside it as `replyEarlier` (its head, at most 400 characters), and `reply` ends with it as the
-  "Earlier on this card" note it always had. `replyKey` is a short digest of the `reply` those two
+  `replyWhole` carries it whole (up to 16,000). `replyEarlier` is an
+  older text of the card kept beside it (a merge's, or a write's before 2026-12-26: since then a result
+  the reply replaced is a reply of its own in `replies`, and no copy of it is sent). `replyKey` is a short digest of the `reply` those two
   were written beside: when it does not match `reply` (a write by an older version), read them as
   absent. A new description, or a new state, with no `latest` of its own removes the old one. A
   read with `answer_max` (the phone's) leaves `replyWhole` out of every row it lists. An older

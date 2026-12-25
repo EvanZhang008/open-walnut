@@ -1,18 +1,13 @@
 /**
- * Every rule that keeps a card's earlier result reads a card a status line composed by its result,
- * never by the line's progress words (src/core/org/thread-words-over.ts heldResult,
- * thread-one-matter.ts cardSummaryOf / earlierResultOf / withEarlierOf; experiment
- * threads_line_words_current). The card: the line's words above the result he has not read, the
- * result kept as `wordsOver`. The rules:
- *   - a node's thread_update with a new summary over it (threads_card_check): the result is the note;
- *   - Walnut's merge carrying a summary (thread-merge-carry.ts), either way round;
- * A valid mark is read whatever the switch says (only a line composing needs it, review r1): a card
- * composed while it was on keeps its result after it goes off. With no mark (a user who never turned
- * it on has none), each is today's, byte for byte. Invented garden data.
+ * A card a status line composed before 2026-12-26 (its words above the result he has not read, the
+ * result kept as `wordsOver`) is read by its result, never by the line's progress words
+ * (src/core/org/thread-words-over.ts heldResult, thread-one-matter.ts cardSummaryOf), whatever the
+ * switch says: a merge carrying it (thread-merge-carry.ts) either way round. A node's thread_update
+ * over it writes its own words alone. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { cardSummaryOf, setCardCheck, withEarlier } from '../../../src/core/org/thread-one-matter.js'
+import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { setLineWordsCurrent } from '../../../src/core/org/thread-words-over.js'
 import { losesNothing } from '../../../src/core/org/thread-audit-merge.js'
 
@@ -24,7 +19,7 @@ const RESULT = 'The balcony gets six hours of sun: basil and thyme go on the rai
 const WORDS = 'Waiting on the rail planter, due on Friday.'
 const NEWER = 'The rail planter is up; basil and thyme are in it.'
 
-afterEach(() => { setLineWordsCurrent(false); setCardCheck(false); })
+afterEach(() => setLineWordsCurrent(false))
 
 /** His question answered on a card he has not read; `composed`: then a waiting line's words went above the result. */
 function card(composed: boolean, text = 'what grows on the balcony?', minute = 0): { f: ThreadsFile; id: string } {
@@ -32,41 +27,21 @@ function card(composed: boolean, text = 'what grows on the balcony?', minute = 0
   const id = f.threads[f.threads.length - 1].id
   f = setAnswers(f, new Map([[f.threads.find((t) => t.id === id)!.messages[0].id, { text: 'Herbs that like sun.', at: at(minute + 1) }]])).file
   f = updateThread(f, id, { title: `Balcony ${minute}`, state: 'answered', reply: RESULT }, BY, at(minute + 2)).file
-  if (composed) f = updateThread(f, id, { state: 'answered', reply: `${WORDS}\n\n${HEAD} ${RESULT}`, words_over: RESULT }, BY, at(minute + 3), undefined, { line: true }).file
+  if (composed) {
+    const when = at(minute + 3)
+    f = updateThread(f, id, { state: 'answered', reply: `${WORDS}\n\n${HEAD} ${RESULT}`, words_over: true }, BY, when, undefined, { line: true }).file
+    f = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, wordsOver: { ...t.wordsOver!, result: RESULT } } : t)) }
+  }
   return { f, id }
 }
 const of = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
 
 describe('a node\'s thread_update over a composed card', () => {
-  it('keeps the true result as the note, never the line\'s words', () => {
-    setLineWordsCurrent(true)
-    setCardCheck(true)
+  it('writes its own words alone, and the mark goes: the write is the node\'s, not a line\'s', () => {
     const { f, id } = card(true)
     const t = of(updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file, id)
-    expect(t.reply).toBe(`${NEWER}\n\n${HEAD} ${RESULT}`)
-    expect(t.reply).not.toContain(WORDS)
-    // The write is the node's, not a line's: the mark goes.
+    expect(t.reply).toBe(NEWER)
     expect(t.wordsOver).toBeUndefined()
-  })
-
-  it('the switch turned off after the card was composed: the mark still reads, the result is kept (review r1)', () => {
-    setCardCheck(true)
-    const { f, id } = card(true)
-    const t = of(updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file, id)
-    expect(t.reply).toBe(`${NEWER}\n\n${HEAD} ${RESULT}`)
-    expect(t.reply).not.toBe(withEarlier(NEWER, WORDS, 2000))
-  })
-
-  it('no mark: the same with the switch on or off, byte for byte', () => {
-    setCardCheck(true)
-    const { f, id } = card(false)
-    // One time for both writes: `at` reads the clock.
-    const when = at(10)
-    const off = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, when).file
-    setLineWordsCurrent(true)
-    const on = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, when).file
-    expect(JSON.stringify(on)).toBe(JSON.stringify(off))
-    expect(of(on, id).reply).toBe(`${NEWER}\n\n${HEAD} ${RESULT}`)
   })
 })
 

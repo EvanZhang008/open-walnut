@@ -5,16 +5,15 @@
  *
  * 2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written
  * nor refused; 91 of them were one rule (words over a result he has not read). So:
- *  (a) every reason a line can come to is classified once: WRITTEN, TOLD (the session hears it),
- *      WRITTEN_TOLD (written, and the session hears what it cost) or QUIET (with why it may stay
- *      so), and a new reason fails here until it is;
+ *  (a) every reason a line can come to is classified once: WRITTEN, TOLD (the session hears it) or
+ *      QUIET (with why it may stay so), and a new reason fails here until it is;
  *  (b) every thread state x the facts that matter x every line state, each with NEW words, through
  *      the real cardLines and then the real store write, as writeCards makes it (applyThreadLines:
  *      planThreadWrites, threads-store.ts writeOwnThreads, withStoreRefusals), with the switch on:
  *      the words end on the card read back from disk, or a refusal of the turn end tells the session
  *      (cardLines' own, or the TOLD outcome as writeCards hands it on), or the reason is QUIET. A
  *      working or waiting line written on a card that held a result he had not read leaves all of
- *      that result on the card (review r1: the words alone were checked, and a lost result passed);
+ *      that result on the thread, as replies of its own (review r1: the words alone were checked, and a lost result passed);
  *      an answered or done line is itself the newer result, written over it as before;
  *  (c) no path of the planner returns without an outcome: by the type, and every line given comes back.
  * A new thread state is caught by the type check (STATES is a Record of the model's union), not by
@@ -35,6 +34,7 @@ import { readThreads } from '../../../src/core/org/threads-store.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { heldResult } from '../../../src/core/org/thread-words-over.js'
 import { earlierInline } from '../../../src/core/org/thread-one-matter.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
@@ -44,12 +44,10 @@ import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js
 import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, type LineOutcome, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
-afterEach(() => setLineWordsCurrent(false))
+afterEach(() => { setLineWordsCurrent(false); setThreadsRequests(false) })
 
 const WRITTEN: readonly LineReason[] = ['written']
 const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'store_refused', 'nothing_to_read']
-/** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
-const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
 /** Told by a refusal of their own (refusal.yielded, refusal.unwritten answer_in_reply), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
 const YIELDED: readonly LineReason[] = ['yielded', 'answer_in_reply']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
@@ -63,14 +61,14 @@ const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
 
 describe('(a) every reason is classified once', () => {
   it('each reason of the union is WRITTEN, TOLD or QUIET, exactly once, and QUIET says why', () => {
-    const all = [...WRITTEN, ...WRITTEN_TOLD, ...TOLD, ...YIELDED, ...Object.keys(QUIET)]
+    const all = [...WRITTEN, ...TOLD, ...YIELDED, ...Object.keys(QUIET)]
     expect([...all].sort()).toEqual([...LINE_REASONS].sort())
     expect(new Set(all).size).toBe(all.length)
     for (const [why, because] of Object.entries(QUIET)) expect(because!.length, why).toBeGreaterThan(20)
   })
 
   it('the code tells exactly the TOLD reasons', () => {
-    expect([...LINE_TOLD].sort()).toEqual([...TOLD, ...WRITTEN_TOLD].sort())
+    expect([...LINE_TOLD].sort()).toEqual([...TOLD].sort())
   })
 
   it('a yielded line is told as refusal.yielded by the status answer\'s write', () => {
@@ -139,6 +137,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   it.each(cases)('$state, $fact, a $line line', async ({ state, fact, toState, toFact, line, task }) => {
     setLineWordsCurrent(true)
+    setThreadsRequests(true)
     const b = base()
     const f = toFact(toState(b.f, b.id), b.id)
     await seed(task, f)
@@ -168,10 +167,12 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     if (fact === 'closed by Walnut as settled' && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
     if (o.why === 'written') {
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
-      // Words alone over the node's own picture: the session hears that picture is gone.
-      if (o.lost) expect(unwrittenRefusals(outcomes).map((r) => [r.thread, r.why])).toEqual([[b.id, 'picture_lost']])
       // A progress line never takes off what he has not read.
-      if (unread && (line === 'working' || line === 'waiting')) expect(flat(t.reply), 'the unread result stays on the card').toContain(flat(unread))
+      if (unread && (line === 'working' || line === 'waiting')) {
+        const replies = [t.opener, ...t.messages].flatMap((m) => (m as { replies?: Array<{ text: string; acted?: unknown }> } | undefined)?.replies ?? [])
+        for (const was of [OLD, R1].filter((x) => unread.includes(x))) expect(replies.filter((r) => flat(r.text).includes(flat(was)) && !r.acted), 'the unread result stands as a reply of its own').toHaveLength(1)
+        expect(flat(t.reply), 'and never under the new words').not.toContain(flat(OLD))
+      }
       return
     }
     // Nothing written: the card is as it was.
@@ -184,7 +185,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     expect(QUIET[o.why], `${o.why} is neither written, told nor quiet`).toBeTruthy()
   })
 
-  // kept_result (a result too long to keep whole) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
+  // kept_result (the switch off) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
   it('the matrix reaches every kind of end: written, told by the plan, refused by cardLines, quiet', () => {
     expect(seen.size, 'the matrix ran').toBeGreaterThan(0)
     expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'written']))
@@ -230,19 +231,9 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
   afterEach(() => { clearRiding(); resetLineAsks(); resetToldRefusals() })
 
   it('each told reason says what to do instead', async () => {
-    // kept_result says how many characters the words may take, and that the result stays whole (review r1, item 4).
-    const kept = await refusalText(refusal.unwritten(T, 'kept_result', undefined, 312))
-    expect(kept).toContain('at most 312 characters')
-    expect(kept).toMatch(/whole and unshortened/)
-    expect(kept).not.toMatch(/thread_update/)
-    const full = await refusalText(refusal.unwritten(T, 'kept_result', undefined, 0))
-    // No room at all: the session writes the whole card itself, never waits for him (review 2026-12-02).
-    expect(full).toContain('no room for words above it (0 characters)')
-    expect(full).toContain(`thread_update {"id":"${T}","state":"done"`)
-    expect(full).not.toMatch(/once he has read/)
+    expect(await refusalText(refusal.unwritten(T, 'kept_result'))).toContain(`thread_update {"id":"${T}","reply":`)
     expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('needs="nothing" closes it')
     for (const why of TOLD) expect(unwrittenText(T, why as never)).toMatch(new RegExp(`^${T}: the words of this card line were not written: `))
-    expect(await refusalText(refusal.unwritten(T, 'picture_lost'))).toMatch(new RegExp(`^${T}: its line's state and words were written, .*no longer on the card.*thread_update \\{"id":"${T}","reply":`))
   })
 
   it('told at the first turn end, not at the next ones while it stands, and again once a line wrote the thread', async () => {

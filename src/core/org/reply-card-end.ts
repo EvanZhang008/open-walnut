@@ -26,7 +26,7 @@ export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> 
 
 /**
  * A line whose words were not written still stands when its thread says what it said
- * (status-thread-line.ts LINE_STANDS: `same`, `kept_result`, `picture_lost`), or when it is a decision
+ * (status-thread-line.ts LINE_STANDS: `same`, `kept_result`), or when it is a decision
  * already up with the same question, only reworded (ASK_UP). Pure.
  */
 export function lineStands(u: { why?: string | undefined; store?: string | { code: string } | undefined }): boolean {

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { marked } from 'marked'
 import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS, MATTER_READ_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
-import { earlierResultOf, setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
+import { setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { returnLack } from '../../../src/core/org/thread-return.js'
 import { updateThread, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -203,7 +203,7 @@ describe('which cards it reads', () => {
   })
 })
 
-describe('the earlier result under a new decision', () => {
+describe('the earlier note a merge writes', () => {
   it('a table in it stays a table: its lines are kept, whole or cut, in one note, and what comes after it is no row of it', () => {
     const table = 'Two motors were tried.\n\n| Motor | Hours |\n| --- | --- |\n| Old | 12 |\n| New | 90 |\n\nThe new one runs cooler.'
     const note = (w: string) => w.split('**Earlier on this card:** ')[1]!
@@ -224,38 +224,16 @@ describe('the earlier result under a new decision', () => {
     expect(long.length).toBeLessThanOrEqual(100 + 40 + EARLIER_MAX)
     expect(withEarlier('z'.repeat(THREAD_REPLY_MAX - 10), 'kept?', THREAD_REPLY_MAX)).toBe('z'.repeat(THREAD_REPLY_MAX - 10))
   })
-  it('a summary an answer under the card still says is not repeated', () => {
-    expect(earlierResultOf(card('th-i1', { reply: 'The motor was replaced.' }))).toBeUndefined()
-    expect(earlierResultOf(card('th-i2'))).toBe('The greenhouse vents open again since the new motor went in.')
-  })
-  it('with the switch on, a decision asked on a card with a result keeps that result under it', () => {
-    setCardCheck(true)
-    const f = file([card('th-j1')])
-    const r = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true, detail: 'I order motor A from the supplier today' }, { label: 'Motor B', detail: 'I order motor B; it arrives in May' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.', since_you_wrote: 'Checked both motors with the supplier.', decision: 'new' } as never, 'task:node-garden', at(0))
-    expect(r.thread.state).toBe('needs')
-    expect(r.thread.reply).toContain('Order motor A')
-    expect(r.thread.reply).toContain('**Earlier on this card:** The greenhouse vents open again since the new motor went in.')
-    // threads_one_matter alone (as production runs it): as today.
-    setCardCheck(false)
-    setOneMatter(true)
-    const off = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true, detail: 'I order motor A from the supplier today' }, { label: 'Motor B', detail: 'I order motor B; it arrives in May' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.' } as never, 'task:node-garden', at(0))
-    expect(off.thread.reply).not.toContain('Earlier on this card')
-  })
 })
 
-describe('a node\'s result over one he has not read', () => {
-  const unread = () => card('th-u1', { messages: [], reply: 'The greenhouse vents open again since the new motor went in.', replyAt: at(H) })
-  it('switch on: the result he has not read stays under the new one (the same-matter refusal sends results here)', () => {
+describe('new words over a result he has not read', () => {
+  it('a decision or a new result is written alone: the older one stands as a reply of its own (thread-reply-note-store.test.ts)', () => {
     setCardCheck(true)
-    const r = updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0))
-    expect(r.thread.reply).toMatch(/^The vent timer is set to open at 11:00\./)
-    expect(r.thread.reply).toContain('**Earlier on this card:** The greenhouse vents open again since the new motor went in.')
-    // A card line keeps its own rules (status-threads.ts patchForLine).
-    expect(updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0), undefined, { line: true }).thread.reply).not.toContain('Earlier on this card')
-  })
-  it('switch off: as today, the new summary replaces it', () => {
-    const r = updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0))
-    expect(r.thread.reply).toBe('The vent timer is set to open at 11:00.')
+    const unread = () => card('th-u1', { messages: [], reply: 'The greenhouse vents open again since the new motor went in.', replyAt: at(H) })
+    const words = 'The vent timer is set to open at 11:00.'
+    for (const by of ['task:node-garden', 'task:node-shed'] as const) expect(updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: words }, by, at(0)).thread.reply).toBe(words)
+    const ask = { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock.', options: [{ label: 'Motor A', recommended: true, detail: 'I order motor A from the supplier today' }, { label: 'Motor B', detail: 'I order motor B; it arrives in May' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.' } as const
+    expect(updateThread(file([unread()]), 'th-u1', ask as never, 'task:node-garden', at(0)).thread).toMatchObject({ state: 'needs', reply: ask.reply })
   })
 })
 

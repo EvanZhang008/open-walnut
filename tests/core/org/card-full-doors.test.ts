@@ -29,7 +29,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['core/org/reply-card-decision.ts: patchThread({ state: \'answered\', reply: card.since ?? \'\' })', READ_HERE],
       // 2026-12-02 review round 2: the session's chat reply kept as the answer under his message.
       ['core/org/thread-answers.ts: setThreadAnswers(found)', 'Walnut keeps the chat reply he read in the chat as the answer under his message: no summary of the session\'s'],
-      ['core/org/thread-snooze-wake.ts: patchThread({ state: \'answered\', reply: before.trim() ? withEarlierCut(w)', 'Walnut\'s own fixed words when a snooze ended with no session to wake, over what the card said already: no new summary of a session'],
+      ['core/org/thread-snooze-wake.ts: patchThread({ state: \'answered\', reply: words })', 'Walnut\'s own fixed words when a snooze ended with no session to wake: no new summary of a session'],
       ['core/org/thread-handed-settle.ts: setThreadAnswers(fills)', 'the answer already on the card under his later message, filed again under the handed question it answers: nothing new comes into his sight'],
       ['core/org/thread-merge-left.ts: patchThread(write.patch)', 'what a merge leaves open: work that goes on, so the card is working or pending; one that still holds an unread result stays answered with that result under it, read when it was written'],
       ['core/sessions/status-threads.ts: writeOwnThreads((cur) => ...)', READ_HERE],

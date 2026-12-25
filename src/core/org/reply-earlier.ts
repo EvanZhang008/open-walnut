@@ -1,34 +1,18 @@
 /**
- * A result he has not seen stays on the card when a new reply part replaces it (experiment
- * threads_reply_is_card, fix pass 2 of the build, 2026-12-02). With the switch off a line's new words
- * go above an unread result and the result stays under them as the earlier note (sessions/
- * status-thread-line.ts composeAbove, "Earlier on this card"). A reply part is the reply he read, so
- * it is never composed; but a result reported in a turn he did not start (a trigger, a notice) or
- * written by thread_update lives only in the description, and the next part would overwrite it unseen.
+ * What `reply` holds beside a text kept whole (`replyWhole`): its head, and under it the one note a
+ * merge still writes (thread-merge-carry.ts: the other card's words) or the caller made
+ * (threads-model.ts UpdateOpts.noteMade).
  *
- * So the store (threads-model.ts updateThread, the one writer of a part, every door) keeps that
- * earlier description beside the part as one note (`replyEarlier`), one level only: an earlier part
- * (words he could read in the chat) by its head (EARLIER_MAX); a summary no chat said (the session's
- * own thread_update, of this turn or an earlier one) WHOLE, up to the summary's own cap (review
- * round 3, S6: a result cut to its head lost its tail, its total, for good). Kept when:
- *  - he has not seen it (thread-view.ts summaryUnread, the summary half of hasThreadNews), or the
- *    write hands a decision to him on a card that held a result (threads_card_check, as withEarlierOf);
- *  - it is not the same words (the part says it already);
- *  - it is not an answer under a message of his in that thread, nor the thread's first post (the view
- *    lists those among his unread answers: thread-one-matter.ts earlierResultOf's rule).
- * The description stays the part exactly (thread-reply-view.ts descriptionOf); `reply` carries the
- * note the way it does today (withEarlier), within THREAD_REPLY_MAX. The view draws the note while
- * the summary is unread (cardView); any write of the description that is not a part drops it (setReply).
+ * A write over a result he has not read keeps no copy of it under the new words (2026-12-25, the user:
+ * each message is its own card, so no text twice; 95 replies stood on their cards a second time as
+ * "Earlier on this card"). That result is a reply of its own on the thread, unread until he reads it
+ * (thread-requests-replies.ts fileReplies, replacedWords).
  */
 import { EARLIER_MAX, withEarlier } from './thread-one-matter.js';
 import { replyHead } from './thread-latest-write.js';
-import { replyEarlierOf } from './reply-earlier-of.js';
 
 /** How much of `reply` the note may take: its head, its label and the paragraph break. */
 const NOTE_ROOM = EARLIER_MAX + 40;
-
-// Its pure body, with light imports the web's live card reads too (reply-earlier-of.ts).
-export { replyEarlierOf };
 
 /** What `reply` holds for a part: its head within `max`, and the earlier note under it the way a kept result reads today. Pure. */
 export function replyWithEarlier(part: string, earlier: string | undefined, max: number): string {

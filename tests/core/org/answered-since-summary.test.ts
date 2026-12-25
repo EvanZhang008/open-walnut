@@ -69,13 +69,11 @@ describe('F2: the reply part that answered one message leaves a question held be
     owed(t)
   })
 
-  it('a part that carried an earlier note into the summary', () => {
-    // An unread summary of the node's before: the reply's part keeps it as the earlier note (reply-earlier.ts).
+  it('a part that took the place of an unread summary', () => {
     const before = updateThread(start(), ID, { state: 'answered', reply: 'The fence posts are set in concrete.' }, NODE, day(10, 0)).file
     const part = 'The gate is green, and the hinges are oiled.'
     const t = th(replyTurn(before, part, day(11, 0, 5), { under: 'tm-b', upTo: day(11, 0) }))
-    expect(t.reply).toContain('The fence posts are set in concrete.')
-    expect(t.reply).not.toBe(part)
+    expect(t.reply).toBe(part)
     owed(t)
   })
 

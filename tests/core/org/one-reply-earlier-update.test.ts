@@ -17,9 +17,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, hasThreadNews, heldOpen, holdReplaced, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { carriedNote, drawnSummary, flat, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
+import { carriedNote, drawnSummary, EARLIER_LABEL, flat, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
-import { replyEarlierOf } from '../../../src/core/org/reply-earlier.js'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread } from '../../../src/core/org/threads-model.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -72,10 +71,6 @@ describe('M1: an update of the node\'s own that no answer holds stays unread unt
     expect(summaryUnread({ ...t, known: { by: 'human', at: '2026-12-05T12:30:00.000Z', through: 'tm-m1a' } } as T)).toBe(false)
     expect(summaryUnread({ ...t, reactedAt: '2026-12-05T12:30:00.000Z' } as T)).toBe(false)
   })
-  it('the store keeps it as the earlier note when a part replaces it unread', () => {
-    expect(replyEarlierOf(own('2026-12-05T11:30:00.000Z') as unknown as OrgThread, 'The fleece is on the beds now.')).toBe(FROST)
-    expect(replyEarlierOf({ ...own('2026-12-05T11:30:00.000Z'), reactedAt: '2026-12-05T12:30:00.000Z' } as unknown as OrgThread, 'The fleece is on the beds now.')).toBeUndefined()
-  })
 })
 
 describe('M2: the earlier note a write carried is read exactly when its summary is, through the store too', () => {
@@ -94,9 +89,12 @@ describe('M2: the earlier note a write carried is read exactly when its summary 
     f = updateThread(f, id, { known: 'all' }, 'human', at(9, 2)).file
     f = updateThread(f, id, { state: 'answered', reply: FROST }, BY, at(10)).file
     f = updateThread(f, id, { state: 'answered', reply: P2, reply_is: 'reply' }, BY, at(11), undefined, { line: true }).file
+    // As a build before 2026-12-26 wrote it: the replaced update kept under the part.
+    const reply = `${P2}\n\n${EARLIER_LABEL.en} ${FROST}`
+    f = { ...f, threads: f.threads.map((t) => ({ ...t, reply, replyWhole: P2, replyEarlier: FROST, replyKey: replyKeyOf(reply) })) }
     return { f, id }
   }
-  it('the store keeps the replaced update as the note; the summary unread, the card listed for it as on main', () => {
+  it('a note an older write kept: the summary unread, the card listed for it as on main', () => {
     const { f } = start()
     const t = th(f)
     expect(holds(t, FROST)).toBe(true)

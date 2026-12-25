@@ -77,8 +77,8 @@ const DESCRIPTIONS: Record<string, string> = {
   'src/core/org/reply-card-decision.ts closeReply': 'a close on his words: an older-rule line\'s own summary, or, on a line that also held an answer of the reply (CardTag close files), its part marked as the reply; the words above a close alone are the chat about it, never its description',
   'src/core/org/reply-card-decision.ts openNewDecision': 'the new decision takes the patch needsPatch made; the one it leaves takes since="..." (what you did about his message), the line\'s own words for it',
   'src/core/sessions/status-thread-line.ts linePatch': 'a status line\'s words: written as given',
-  'src/core/sessions/status-thread-line.ts lineSummary': 'a status line\'s words as the summary (the switch off), or composed above a result',
-  'src/core/sessions/status-thread-line.ts composeAbove': 'a status line\'s words composed above the card\'s result (aboveResult, lineSummary: never a part); found by its `{ reply }` shorthand',
+  'src/core/sessions/status-thread-line.ts lineSummary': 'a status line\'s words as the summary',
+  'src/core/sessions/status-thread-line.ts overResult': 'a status line\'s words over a result he has not read (never a part)',
   'src/core/sessions/status-thread-line.ts readablePlan': 'an answered or done line\'s own words on a card with nothing to read (thread-answered-readable.ts): written as given',
   'src/core/sessions/status-thread-line.ts planThreadWrites': 'a status answer\'s lines after statusLineWords: a part marked as the reply, a close\'s words, any other through lineSummary',
 }

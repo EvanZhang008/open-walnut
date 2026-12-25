@@ -287,9 +287,10 @@ describe('one join: the card and his question hold the same words', () => {
   it.each([['an answered line', 'answered', false], ['a working line', 'working', false], ['an answered line, the decision asked before', 'answered', true]] as const)('a background result on %s, then a wordless decision: the words are what he reads under it, once', async (_how, state, asked) => {
     const { t, all, out } = await run({ once: [], before: async (node, h) => { if (asked) await waits('other')(node, h) }, msgs: (h) => [`${READY}\n\n${own(h, state)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs')
     expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
-    // The description it had stays under the new words.
-    expect([t.state, t.reply, t.options?.map((o) => o.label)]).toEqual(['needs', asked ? `${READY}\n\n**Earlier on this card:** ${STOOD}` : READY, ['Cold frame under glass', 'Open bed']])
+    expect([t.state, t.reply, t.options?.map((o) => o.label)]).toEqual(['needs', READY, ['Cold frame under glass', 'Open bed']])
     expect(times(all, READY), textsOf(all)).toBe(1)
+    // The decision it had been asked stands once, a reply of its own.
+    if (asked) expect(times(all, STOOD), textsOf(all)).toBe(1)
   })
 
   it('a wordless decision, then the words of two merge lines, one done already, in one message: both are filed, once', async () => {

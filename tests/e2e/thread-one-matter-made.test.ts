@@ -128,13 +128,14 @@ describe('one matter, one card', () => {
     expect(entry).toMatchObject({ verdict: 'same', by: 'made', outcome: { how: 'left', code: 'kept_apart' } })
 
 
-    // The call the refusal named loses nothing he has not read: his unread result stays under the node's.
-    expect(words).toContain('a result there he has not read stays under yours')
+    // The call the refusal named loses nothing he has not read: his unread result stays a message of its own.
+    expect(words).toContain('a result there he has not read stays, a message of its own')
     const wrote = await op(lead, 'thread_update', { id: card, state: 'answered', reply: RESULT.reply })
     expect(wrote.ok, JSON.stringify(wrote)).toBe(true)
     const after = (await open(lead)).find((t) => t.id === card)!
     expect(after.reply).toMatch(/^A new vent motor is in/)
-    expect(after.reply).toContain('The vent motor burned out; a new one is fitted')
+    expect(after.reply).not.toContain('The vent motor burned out')
+    expect(JSON.stringify([after.opener, ...after.messages]).split('The vent motor burned out; a new one is fitted')).toHaveLength(2)
   })
 
   it('no answer in time: the card is made as before', async () => {
@@ -194,7 +195,9 @@ describe('one matter, one card', () => {
     expect(t.state).toBe('needs')
     expect(t.options?.map((o) => o.label)).toEqual(['Motor A', 'Motor B'])
     expect(t.reply).toContain('Keep motor A in stock')
-    expect(t.reply).toContain('**Earlier on this card:** The vent motor burned out')
+    // The result it held stands once, as a reply of its own.
+    expect(t.reply).not.toContain('The vent motor burned out')
+    expect(JSON.stringify([t.opener, ...t.messages]).split('The vent motor burned out')).toHaveLength(2)
     expect((await open(lead))).toHaveLength(1)
   })
 

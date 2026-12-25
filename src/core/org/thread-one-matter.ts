@@ -12,8 +12,7 @@
  * Its second part: a card a node opens is checked against the cards of its matter as it is made
  * (thread-one-matter-check.ts; measured on 7 days of real use: of 33 pairs of open cards on one
  * matter whose records were whole, 19 second cards were opened by the node while the first was
- * open), and a decision about a matter that has a card is asked ON that card, its earlier result
- * kept under the new question (withEarlier).
+ * open), and a decision about a matter that has a card is asked ON that card.
  *
  * Pure but for the switch, which the status sync and the prompt inputs set (experimental-cache.ts).
  * No store import here: the model and the stores import this.
@@ -26,7 +25,6 @@ import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
-import { cutEnd } from '../text-cut.js';
 import { cardSummaryOf, earlierLines, withoutEarlier } from './reply-earlier-of.js';
 import { EARLIER_MAX } from './thread-answer-max.js';
 
@@ -37,7 +35,6 @@ export { setOneMatter, oneMatterNow, oneMatterOn } from './one-matter-switch.js'
 /** threads_card_check: a card a node opens is read against its matter's open cards first (thread-one-matter-check.ts), and a new decision about a card's matter is asked on it. Its own switch. */
 const cardCheck = experimentCache('threads_card_check');
 export const setCardCheck = cardCheck.set;
-export const cardCheckNow = cardCheck.now;
 export const cardCheckOn = cardCheck.on;
 /**
  * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
@@ -186,49 +183,4 @@ export function withEarlierWhole(summary: string, earlier: string | undefined, m
   return out.length <= max ? out : null;
 }
 
-/**
- * `summary` with `earlier` under it as one note: whole when it fits within `max` (withEarlierWhole),
- * else cut at the room left with a visible mark, never capped at EARLIER_MAX first nor dropped while
- * a character fits (a merge he made himself keeps as much of the other card as the card holds). Pure.
- */
-export function withEarlierCut(summary: string, earlier: string | undefined, max: number): string {
-  const whole = withEarlierWhole(summary, earlier, max);
-  if (whole !== null) return whole;
-  const main = withoutEarlier(summary);
-  const before = withoutEarlier(earlier ?? '');
-  const head = headFor(main, before);
-  const room = max - main.length - head.length - 3;
-  if (room < 2) return main.slice(0, cutEnd(main, max));
-  return `${main}\n\n${head} ${before.slice(0, cutEnd(before, room - 1)).trimEnd()}\u2026`;
-}
-
-/** How many characters `summary` may take above `earlier` kept whole (withEarlierWhole), 0 when none. Pure. */
-export function earlierWholeRoom(summary: string, earlier: string, max: number): number {
-  const main = withoutEarlier(summary);
-  const before = withoutEarlier(earlier);
-  return Math.max(0, max - before.length - headFor(main, before).length - 3);
-}
-
 const headFor = earlierHeadFor;
-
-
-/**
- * The earlier result a write would take off the card, when no answer under it still says it: the
- * card's summary (cardSummaryOf: the result under a line's words, never those words), unless one of
- * the node's answers there (or its first post) holds those words. Pure.
- */
-export function earlierResultOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver' | 'messages' | 'opener'>): string | undefined {
-  const said = cardSummaryOf(t);
-  if (!said) return undefined;
-  const key = flat(said);
-  const shown = [t.opener?.text, ...t.messages.map((m) => m.answer?.text)].some((x) => !!x && flat(x).includes(key));
-  return shown ? undefined : said;
-}
-
-/**
- * `summary` with `earlier` (earlierResultOf `t`) under it as withEarlier writes it; the result a
- * status line's words went above (heldResult) is kept whole when it fits, as that card showed it. Pure.
- */
-export function withEarlierOf(summary: string, t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>, earlier: string, max: number): string {
-  return (heldResult(t) === earlier ? withEarlierWhole(summary, earlier, max) : null) ?? withEarlier(summary, earlier, max);
-}

@@ -113,7 +113,7 @@ describe('with the switch on, the reply is the card', () => {
     expect(t.replyIs).toBeUndefined()
   })
 
-  it('a working or waiting line whose words say more than that it is on it: they are the description, the earlier one kept; bare words leave it', () => {
+  it('a working or waiting line whose words say more than that it is on it: they are the description; bare words leave it', () => {
     // 2026-12-03: replies of 321 to 543 characters above working and waiting lines, in turns with no
     // message of his there, went on no card while the card kept an older, shorter text.
     setThreadsKept(true); replyIsCard()
@@ -126,7 +126,7 @@ describe('with the switch on, the reply is the card', () => {
     const out = lines(f, `${SUBSTANCE}\n<walnut-card thread="${fence}" state="working" latest="Posts: the north shop, Thursday"/>`)
     expect(out.fields.threads?.[0]).toMatchObject({ id: fence, state: 'working', progress: SUBSTANCE, part: true })
     const t = writeLines(f, out).threads.find((x) => x.id === fence)!
-    expect(t).toMatchObject({ state: 'working', replyIs: 'reply', latest: 'Posts: the north shop, Thursday', replyEarlier: 'Pricing the posts at four shops.' })
+    expect(t).toMatchObject({ state: 'working', replyIs: 'reply', latest: 'Posts: the north shop, Thursday' })
     expect(descriptionOf(t)).toBe(SUBSTANCE)
     // It answers no message of his: the card stays out of his sight, as its state puts it.
     expect(hasUnreadReply(t)).toBe(false)
@@ -213,14 +213,10 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
     expect(t.latest).toBe('Ordered, ships Friday')
   })
 
-  it('the op\'s summary is kept whole under the part, never cut to its head or its first sentence (review round 3, S6)', () => {
-    const RES = `Result: Larch Seeds delivers in a week. ${'Details of the order: lot 4471, 12 packs of larch, 3 packs of oak, shipped Friday from the north depot, invoice due in 30 days. '.repeat(6)}FINAL: total 412 EUR.`
-    expect(RES.length).toBeGreaterThan(400)
-    const { t } = opThenLine(RES, (id) => `Done, ordered.\n<walnut-card thread="${id}" state="answered"/>`)
-    // The description stays the part; the op's result is the earlier note the card draws under it, whole.
-    expect(t.replyIs).toBe('reply')
-    expect(t.replyEarlier?.replace(/\s+/g, ' ')).toBe(RES.replace(/\s+/g, ' '))
-    expect(t.replyEarlier).toContain('FINAL: total 412 EUR.')
+  it('the op\'s summary is not copied under the part, whatever its length: it is a reply of its own (thread-reply-note-store.test.ts)', () => {
+    const { t } = opThenLine('Result: Larch Seeds delivers in a week.', (id) => `Done, ordered.\n<walnut-card thread="${id}" state="answered"/>`)
+    expect(t).toMatchObject({ replyIs: 'reply', reply: 'Done, ordered.' })
+    expect(t.replyEarlier).toBeUndefined()
   })
 })
 

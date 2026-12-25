@@ -32,9 +32,9 @@ export interface ReplyCardThreadFields {
    */
   replyWhole?: string;
   /**
-   * The result a reply's part replaced while he had not seen it, its head (reply-earlier.ts): drawn as
-   * one earlier note under the part while the summary is unread; `reply` carries it too. Any other
-   * write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.
+   * An older text of the card kept beside `reply`, whole or its head: the other card's words a merge brought
+   * (thread-merge-carry.ts), or, on a card written before 2026-12-26, the result a reply's part replaced.
+   * Drawn as one earlier note while the summary is unread. Any other write of `reply` drops it (setReply).
    */
   replyEarlier?: string;
   /**

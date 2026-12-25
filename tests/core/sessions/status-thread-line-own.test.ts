@@ -4,23 +4,20 @@
  * written: how to use the feature, what was left, the path of its proof video).
  * src/core/sessions/status-thread-line.ts lineSummary, with threads_line_words_current on:
  *
- *   an answered or done line over an answered card that holds the node's own result puts its words
- *   ABOVE that result, kept whole (the `words_over` mark), and the next line replaces only the words;
- *   words the card says already are `same`; no room for both is `kept_result`, with the room;
- *   a done line's kind is judged on the card as it will stand (a kept proof is something to see).
+ *   an answered or done line over an answered card that holds the node's own result he has not read
+ *   writes its words alone and marks the card (`words_over`): that result stands as a reply of its own;
+ *   words the card says already are `same`; a done line over such a result is never the finished kind.
  *   As before: the switch off, a line's own summary, a message of his newer than the summary, a card
  *   Walnut closed on his own word.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { lineOutcome, planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
-import { refusal, refusalText } from '../../../src/core/org/reply-card-told.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 7, min)).toISOString()
 const NODE = 'task:bike-1' as const
 const OP = 'The bike rack is up. Use: lift the front wheel into the hook, then lock the frame to the rail. Left: the second hook, due Thursday. Proof video: /tmp/bike/rack-demo.mp4'
 const WORDS = 'Rack is up and in use.'
-const HEAD = '**Earlier on this card:**'
 
 afterEach(() => { setLineWordsCurrent(false); })
 
@@ -42,37 +39,34 @@ function write(f: ThreadsFile, id: string, state: StatusThreadLine['state'], wor
 }
 
 describe('with the switch on, an answered or done line over the node\'s own result', () => {
-  it('an answered line puts its words above the whole result; a second one replaces only the words', () => {
+  it('an answered line writes its words, marked as over a result; so does a second one', () => {
     setLineWordsCurrent(true)
     const { f, id } = byOp()
-    expect(lineOutcome(of(f, id), line(of(f, id), 'answered', WORDS))).toEqual({ patch: { state: 'answered', reply: `${WORDS}\n\n${HEAD} ${OP}`, words_over: OP }, why: 'written' })
+    expect(lineOutcome(of(f, id), line(of(f, id), 'answered', WORDS))).toEqual({ patch: { state: 'answered', reply: WORDS, words_over: true }, why: 'written' })
     let g = write(f, id, 'answered', WORDS, at(10))
-    expect(of(g, id).reply).toBe(`${WORDS}\n\n${HEAD} ${OP}`)
+    expect(of(g, id)).toMatchObject({ reply: WORDS, wordsOver: { at: at(10), resultAt: at(2) } })
     g = write(g, id, 'answered', 'The second hook came early; both are up.', at(12))
-    expect(of(g, id).reply).toBe(`The second hook came early; both are up.\n\n${HEAD} ${OP}`)
-    expect(of(g, id).reply!.split(HEAD)).toHaveLength(2)
+    expect(of(g, id)).toMatchObject({ reply: 'The second hook came early; both are up.', wordsOver: { at: at(12), resultAt: at(2) } })
   })
 
-  it('a done line does the same, and a kept proof makes it something to see, never the finished kind', () => {
+  it('a done line does the same, and a result he has not read under it makes it never the finished kind', () => {
     setLineWordsCurrent(true)
     const { f, id } = byOp()
     const plan = lineOutcome(of(f, id), line(of(f, id), 'done', 'All done.'))
-    expect(plan).toEqual({ patch: { state: 'answered', reply: `All done.\n\n${HEAD} ${OP}`, words_over: OP }, why: 'written' })
+    expect(plan).toEqual({ patch: { state: 'answered', reply: 'All done.', words_over: true }, why: 'written' })
     expect(plan.patch).not.toHaveProperty('line_done', true)
   })
 
-  it('words the card says already are same; words that do not fit with the whole result are kept_result, with their room', () => {
+  it('words the card says already are same; a result that fills the card takes no words off a line', () => {
     setLineWordsCurrent(true)
     const { f, id } = byOp()
     expect(lineOutcome(of(f, id), line(of(f, id), 'answered', 'The bike rack is up.'))).toEqual({ patch: null, why: 'same' })
     const big = byOp('x'.repeat(THREAD_REPLY_MAX - 20))
-    const out = lineOutcome(of(big.f, big.id), line(of(big.f, big.id), 'answered', WORDS))
-    expect(out).toMatchObject({ patch: null, why: 'kept_result' })
-    expect((out as { room?: number }).room).toBeLessThan(WORDS.length)
+    expect(lineOutcome(of(big.f, big.id), line(of(big.f, big.id), 'answered', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS, words_over: true })
   })
 })
 
-describe('a result he has read, or one too long for words above it', () => {
+describe('a result he has read', () => {
   it('once he has read the result the words are the summary, however long that result is', () => {
     setLineWordsCurrent(true)
     for (const reply of [OP, 'y'.repeat(THREAD_REPLY_MAX - 20)]) {
@@ -81,17 +75,6 @@ describe('a result he has read, or one too long for words above it', () => {
       expect(lineOutcome(of(read, id), line(of(read, id), 'answered', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS })
       expect(lineOutcome(of(read, id), line(of(read, id), 'done', WORDS)).patch).toMatchObject({ state: 'answered', reply: WORDS })
     }
-  })
-
-  it('unread and filling the card: kept_result with room 0, told to write the whole card with thread_update', async () => {
-    setLineWordsCurrent(true)
-    const { f, id } = byOp('z'.repeat(THREAD_REPLY_MAX - 5))
-    const out = lineOutcome(of(f, id), line(of(f, id), 'answered', WORDS))
-    expect(out).toEqual({ patch: null, why: 'kept_result', room: 0 })
-    const told = await refusalText(refusal.unwritten(id, 'kept_result', undefined, 0))
-    expect(told).toContain('(0 characters)')
-    expect(told).toContain(`thread_update {"id":"${id}","state":"done"`)
-    expect(told).toContain('within 2,000 characters')
   })
 })
 

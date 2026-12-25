@@ -3,7 +3,7 @@
  * acceptedLines): every refusal kind (reply-card-told.ts, classified in LISTED_AFTER, which the
  * compiler holds complete) and every reason a line's words were not written
  * (sessions/status-thread-line.ts LINE_REASONS). A line is listed unless what was refused or left
- * unwritten means it wrote nothing it stands for: `same`, `kept_result`, `picture_lost` and a
+ * unwritten means it wrote nothing it stands for: `same`, `kept_result` and a
  * decision already up, only reworded (ASK_UP), stand. Pure.
  */
 import { describe, expect, it } from 'vitest'
@@ -35,7 +35,7 @@ describe('acceptedLines', () => {
       expect(acceptedLines([A, B], [refusal.unwritten(A, why)]), `refusal ${why}`).toEqual(stands ? [A, B] : [B])
       expect(acceptedLines([A, B], [], [{ thread: A, why }]), `outcome ${why}`).toEqual(stands ? [A, B] : [B])
     }
-    expect([...LINE_STANDS].sort()).toEqual(['kept_result', 'picture_lost', 'same', 'written'])
+    expect([...LINE_STANDS].sort()).toEqual(['kept_result', 'same', 'written'])
   })
 
   it('a decision already up, only reworded, is listed; a store refusal of another kind is not', () => {

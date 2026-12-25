@@ -11,20 +11,17 @@
  *           `turnEnds` (only a turn's end writes it; never the stored report, which moves mid-turn)
  *   item 2  the status question leaves that thread's row out, unless something is told on it
  *   item 3  (the reply's own card lines, `side` false: the status answer writes no words)
- *           a later line over the node's own picture on a card he has not read puts its words above
- *           it (threads_line_words_current; off: as before). Words that do not fit: a line that keeps
- *           the card's state leaves them off (kept_result, with their room); one that moves the state
- *           writes them alone and is told the picture is gone (picture_lost)
- *   item 4  a repeated decision with other words is found (sameAskNewWords); a refused close whose
- *           words do not fit gets no wordless fallback (a reply's own line)
+ *           a later line over the node's own picture writes its words, marked as over it
+ *           (threads_line_words_current): the picture stands as a reply of its own
+ *   item 4  a repeated decision with other words is found (sameAskNewWords)
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
-import { emptyThreads, fileMessage, setAnswers, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { answerBound } from '../../../src/core/org/reply-card-op.js'
 import { noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
-import { planThreadWrites, setLineWordsCurrent, toldReason, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
-import { lostPictureText, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
+import { planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
+import { unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
 import { sameAskNewWords } from '../../../src/core/org/reply-card-decision.js'
 
@@ -33,7 +30,6 @@ const ms = (min: number) => Date.parse(at(min))
 const SID = 'kitchen-node-session'
 const NODE = 'task:kitchen-9' as const
 const PICTURE = 'Kitchen shelves: the wall is plasterboard, so the brackets go into the two studs at 40 cm and 80 cm. Left: the third shelf, waiting on longer screws. Drawing at /tmp/kitchen/shelves.png'
-const HEAD = '**Earlier on this card:**'
 
 afterEach(() => { setLineWordsCurrent(false); resetTurnEnds() })
 
@@ -170,15 +166,15 @@ describe('item 2: the question leaves out a thread the op spoke for', () => {
 })
 
 describe('item 3: a later line over the node\'s own picture on a working card', () => {
-  it('with the switch on, its words go above the picture, kept whole; the next line replaces only the words', () => {
+  it('with the switch on, its words are the summary, marked as over the node\'s own; so are the next line\'s', () => {
     setLineWordsCurrent(true)
     const { f, id } = byOp(3)
     const p = own(f, id, 'working', 'Screws came; mounting the third shelf.')
-    expect(p.writes[0].patch).toEqual({ state: 'working', reply: `Screws came; mounting the third shelf.\n\n${HEAD} ${PICTURE}`, words_over: PICTURE })
+    expect(p.writes[0].patch).toEqual({ state: 'working', reply: 'Screws came; mounting the third shelf.', words_over: true })
     let g = updateThread(f, id, p.writes[0].patch, NODE, at(12), undefined, { line: true }).file
     const q = own(g, id, 'waiting', 'Waiting on the wall plugs.')
     g = updateThread(g, id, q.writes[0].patch, NODE, at(14), undefined, { line: true }).file
-    expect(of(g, id).reply).toBe(`Waiting on the wall plugs.\n\n${HEAD} ${PICTURE}`)
+    expect(of(g, id)).toMatchObject({ reply: 'Waiting on the wall plugs.', wordsOver: { at: at(14), resultAt: at(3) } })
   })
 
   it('with the switch off, or over a line\'s own summary, the words replace it as before', () => {
@@ -191,8 +187,7 @@ describe('item 3: a later line over the node\'s own picture on a working card', 
 })
 
 describe('item 3: a line that moves the card\'s state always has its words on the card', () => {
-  // The node's own op wrote a working card's picture near the cap (the review's case: 1,924
-  // characters, room for 49); the turn after, the status answer's lines.
+  // The node's own op wrote a working card's picture near the cap; the turn after, the status answer's lines.
   const BIG = 'Still building: step 3 of 5, the test run is going. '.repeat(37).trim()
   const big = (state: 'working' | 'answered' = 'working'): { f: ThreadsFile; id: string } => {
     const { f, id } = byOp(3, state)
@@ -200,54 +195,19 @@ describe('item 3: a line that moves the card\'s state always has its words on th
   }
   const words = 'Result is in: the build passed, proof video at /tmp/build/run.mp4, numbers 12 and 14 for the two runs.'
 
-  it('switch on: waiting, answered and done over the working card move it, write their words alone, and tell the picture is gone', () => {
-    setLineWordsCurrent(true)
-    const { f, id } = big()
-    for (const [state, to] of [['waiting', 'pending'], ['answered', 'answered'], ['done', 'answered']] as const) {
-      const p = own(f, id, state, words)
-      expect(p.writes, state).toHaveLength(1)
-      expect(p.writes[0].patch.state, state).toBe(to)
-      expect(p.writes[0].patch.reply, state).toBe(words)
-      expect(p.writes[0].patch.words_over, state).toBeUndefined()
-      expect(p.outcomes[0], state).toEqual({ id, why: 'written', news: true, lost: true })
-      expect(toldReason(p.outcomes[0]), state).toBe('picture_lost')
-      const told = unwrittenRefusals(p.outcomes)
-      expect(told.map((r) => r.why), state).toEqual(['picture_lost'])
-      expect(unwrittenText(id, told[0].why, told[0].store, told[0].room), state).toBe(lostPictureText(id))
-      const g = updateThread(f, id, p.writes[0].patch, NODE, at(12), undefined, { line: true }).file
-      expect(of(g, id), state).toMatchObject({ state: to, reply: words })
-    }
-    expect(lostPictureText(id)).toContain(`thread_update {"id":"${id}","reply":`)
-  })
-
-  it('switch on: a line that keeps the card\'s state may lose its words, the picture kept, told kept_result with its room', () => {
-    setLineWordsCurrent(true)
-    const w = big()
-    const p = own(w.f, w.id, 'working', words)
-    expect(p.writes).toEqual([])
-    expect(p.outcomes[0]).toMatchObject({ why: 'kept_result', room: expect.any(Number) })
-    // An answered card whose own picture he has not read: an answered or done line keeps it answered.
-    const a = big('answered')
-    for (const state of ['answered', 'done'] as const) {
-      const q = own(a.f, a.id, state, words)
-      expect(q.writes.every((x) => x.patch.reply === undefined), state).toBe(true)
-      expect(toldReason(q.outcomes[0]), state).toBe('kept_result')
-      expect(q.outcomes[0].room, state).toEqual(expect.any(Number))
-    }
-  })
-
-  it('a done line on a subject the node opened still closes it, its fallback left off', () => {
+  it('a done line on a subject the node opened still closes it, its words the fallback', () => {
     setLineWordsCurrent(true)
     const { f, id } = big()
     const opened: OrgThread = { ...of(f, id), opener: { text: 'shelves', at: at(0), from: 'node', by: NODE } }
     const p = planThreadWrites({ ...f, threads: [opened] }, [line(opened, 'done', words)], [], {}, false)
     expect(p.writes[0].patch).toMatchObject({ close: 'dropped' })
-    expect(p.writes[0].fallback).toBeUndefined()
+    expect(p.writes[0].fallback).toMatchObject({ state: 'answered', reply: words })
   })
 
-  it('switch off: the words replace the picture as before, nothing told', () => {
+  it('the words are written and nothing is told, whatever the picture\'s length, with the switch on and off', () => {
     const { f, id } = big()
-    for (const state of ['waiting', 'answered', 'done'] as const) {
+    for (const on of [false, true]) for (const state of ['waiting', 'answered', 'done'] as const) {
+      setLineWordsCurrent(on)
       const p = own(f, id, state, words)
       expect(p.writes[0].patch.reply, state).toBe(words)
       expect(p.outcomes[0], state).toEqual({ id, why: 'written', news: true })
@@ -256,7 +216,7 @@ describe('item 3: a line that moves the card\'s state always has its words on th
   })
 })
 
-describe('item 4: the two silent drops', () => {
+describe('item 4: a silent drop', () => {
   it('a decision asked again with other words is found; the same words, or none, are not', () => {
     const { f, id } = byOp(3)
     const t: OrgThread = { ...of(f, id), state: 'needs', ask: 'Oak or pine shelves?', options: [{ id: 'o1', label: 'Oak', recommended: true }, { id: 'o2', label: 'Pine' }] }
@@ -267,16 +227,5 @@ describe('item 4: the two silent drops', () => {
     // The turn's end tells it, with the switch on (its words are a line's words, LINE_TOLD's store_refused).
     const src = fs.readFileSync('src/core/org/reply-card.ts', 'utf8')
     expect(src).toMatch(/upAlready\(current, c\)\) \{[\s\S]{0,400}lineWordsCurrentNow\(\)\) \{ const up = sameAskNewWords\(current, c\); if \(up\) refuse\(refusal\.unwritten\(up, 'store_refused', ASK_UP\)\)/)
-  })
-
-  it('a refused close whose words do not fit above the picture gets no fallback (store_refused, told)', () => {
-    setLineWordsCurrent(true)
-    const big = byOp(3)
-    // A subject the node opened, closed on a done line: the close is planned, its fallback holds no room.
-    const opened: OrgThread = { ...of(big.f, big.id), opener: { text: 'shelves', at: at(0), from: 'node', by: NODE }, reply: 'y'.repeat(THREAD_REPLY_MAX - 5) }
-    const f: ThreadsFile = { ...big.f, threads: [opened] }
-    const p = planThreadWrites(f, [line(opened, 'done', 'All three shelves are up.')], [], {}, false)
-    expect(p.writes[0].patch).toMatchObject({ close: 'dropped' })
-    expect(p.writes[0].fallback).toBeUndefined()
   })
 })

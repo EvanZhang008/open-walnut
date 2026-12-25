@@ -13,6 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-line
 
 import { belowPatch, belowRefusal, holderOf, linesForBelow } from '../../../src/core/org/card-line-below.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { emptyThreads, fileMessage, updateThread } from '../../../src/core/org/threads-model.js'
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
 import type { CardTag } from '../../../src/lib/card-tag-types.js'
@@ -233,11 +234,13 @@ describe('what the holder hears and reads after another task wrote its thread', 
     expect(closedWhy(closed, LEAD)).toBe('th-0a1d00000077 is closed: a new ask about it is a new thread, which Walnut files and names to you')
   })
 
-  it('another task\'s words over an answer he has not read go above it: the answer stays on the card', () => {
+  it('another task\'s words over an answer he has not read: the answer stays on the thread, a reply of its own, unread', () => {
     const f = { version: 1, taskId: CHILD, threads: [{ id: 'th-0a1d00000079', title: 'Pond pump check', titled: true, state: 'answered', reply: 'The pump runs again after the filter clean.', replyAt: at(2), createdAt: at(0), updatedAt: at(2), by: `task:${CHILD}`,
       messages: [{ id: 'tm-0a1d00000079', at: at(0), text: 'is the pond pump running?', via: 'chat', answer: { text: 'On it.', at: at(1), interim: true } }] }] } as never
     const r = updateThread(f, 'th-0a1d00000079', { reply: 'The flow is back to full too.' }, `task:${LEAD}`, at(4))
-    expect(r.thread.reply).toContain('The flow is back to full too.')
-    expect(r.thread.reply).toContain('The pump runs again after the filter clean.')
+    expect(r.thread.reply).toBe('The flow is back to full too.')
+    const { file } = withRequests(f, r.file, { node: CHILD, at: at(4), marks: { thread: 1, req: 1 }, by: `task:${LEAD}` } as never)
+    const replies = (file.threads[0]!.messages as unknown as Array<{ replies?: Array<{ text: string; acted?: unknown }> }>).flatMap((m) => m.replies ?? [])
+    expect(replies.filter((x) => !x.acted).map((x) => x.text)).toEqual(expect.arrayContaining(['The pump runs again after the filter clean.', 'The flow is back to full too.']))
   })
 })

@@ -44,7 +44,7 @@ import { underNow } from './thread-under.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import type { GoesOnRefusal } from './thread-goes-on.js';
-import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
+import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
 export type RefusalKind = 'asksOn' | 'stands' | 'beside' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
@@ -64,8 +64,6 @@ export interface LineRefusal {
   /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why, and (store_refused) the store's words. */
   why?: LineUnwrittenReason;
   store?: { code: string; text: string };
-  /** kept_result: how many characters the new words may take above the whole result. */
-  room?: number;
   /** yielded with no earlier turn end known (reply-card-op.ts): the op may be older than this turn. */
   unbounded?: true;
   /** yielded, but the op gave the card no question, so it asks this line's now (reply-card-decision.ts giveLineQuestion). */
@@ -158,7 +156,7 @@ export const refusal = {
   /** The Done check read the line's words as only handing the work on (done-turn-end.ts): they are not on the card. `undone`: they were, and were taken off again. */
   nothing: (thread: string, summary: string, why = '', undone = false): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as handed on${why ? ` (${why})` : ''}; ${undone ? 'its words and state were taken off the card again' : 'its words were not written'}`, ...(undone ? { undone: true as const } : {}) }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
-  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
+  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
   /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
@@ -180,14 +178,10 @@ export const refusal = {
 
 
 /** What a state line whose new words wrote nothing is told, by why: what stands, and what to do instead. */
-export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }, room?: number): string {
-  if (why === 'picture_lost') return lostPictureText(thread);
+export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }): string {
   const head = `${thread}: the words of this card line were not written`;
   switch (why) {
-    // The numbers make it followable: a whole over the card's size is clipped, cutting the result's tail.
-    case 'kept_result': return room !== undefined && room < 1
-      ? `${head}: the result he has not read fills its card by itself, with no room for words above it (0 characters). Write the whole card yourself with thread_update {"id":"${thread}","state":"done","reply":"<your new words and what of the result still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`
-      : `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Give its line again with words of at most ${room ?? 'a few hundred'} characters: Walnut keeps the result under them itself, whole and unshortened.`;
+    case 'kept_result': return `${head}: its card holds a result he has not read. Write what changed with thread_update {"id":"${thread}","reply":"<your new words>"}.`;
     case 'acked': return `${head}: he acknowledged its result. A line with state="done" needs="nothing" closes it; real news for him goes on with thread_update {"id":"${thread}","state":"done","reply":"..."}.`;
     case 'nothing_to_read': return `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
@@ -198,10 +192,6 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     default: return `${head}${why ? ` (${why})` : ''}.`;
   }
 }
-
-/** A line moved its card's state with words that do not fit above the node's own picture (sessions/status-thread-line.ts picture_lost). */
-export const lostPictureText = (thread: string): string =>
-  `${thread}: its line's state and words were written, but they did not fit above the fuller summary your thread_update had written there, so that summary is no longer on the card. To keep what of it still holds, write the whole card again with thread_update {"id":"${thread}","reply":"<your new words and what of that summary still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`;
 
 /** A line whose words the Done check read as only handing the work on: they are on no card, and what to give instead. */
 export const nothingText = (thread: string, undone: boolean): string =>
@@ -268,8 +258,7 @@ export const lostResultText = (thread: string): string =>
  */
 export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal[] {
   const told = lineWordsCurrentNow() ? LINE_TOLD : LINE_TOLD_ALWAYS;
-  // A write whose words did not fit is told by its words (toldReason: kept_result, with the room).
-  return outcomes.flatMap((o) => { const why = toldReason(o); return o.news && why !== 'written' && told.has(why) ? [refusal.unwritten(o.id, why, o.store, o.room)] : []; });
+  return outcomes.flatMap((o) => { const why = o.why; return o.news && why !== 'written' && told.has(why) ? [refusal.unwritten(o.id, why, o.store)] : []; });
 }
 
 /** The words told for a refusal. */
@@ -286,7 +275,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'needs': return L.needs(t, r.reason);
     case 'yielded': return r.question ? yieldedQuestionText(t, r.question) : r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return nothingText(t, !!r.undone);
-    case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
+    case 'unwritten': return unwrittenText(t, r.why, r.store);
     case 'opening':
     case 'asksOn':
     case 'stands':

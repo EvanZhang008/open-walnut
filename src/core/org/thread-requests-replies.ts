@@ -42,7 +42,7 @@
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { endedMoot } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
-import { descriptionOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
@@ -241,6 +241,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
       else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? grownIn(e, latest, ev) ?? latest, ev);
+      if (put && !carried) for (const old of replacedWords(before, words)) notes.set(latest, [...(notes.get(latest) ?? []), old]);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -252,10 +253,12 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       push(latest, { at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') });
     }
   }
+  // The replaced words stand on the newest request whatever request the new ones are placed on.
+  for (const [key, older] of notes) if (!events.has(key) && e.head(key)) for (const words of new Set(older)) fileOlder(e, key, words, at, at, were);
   for (const [key, evs] of events) {
     const head = e.head(key);
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
-    if (head) for (const words of notes.get(key) ?? []) fileOlder(e, key, words, evs[0]!.at, at, were);
+    if (head) for (const words of new Set(notes.get(key) ?? [])) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) {
       fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
@@ -387,7 +390,7 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   const its = (r: ThreadReply): boolean => (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
     && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
   let was: { key: string; i: number; r: ThreadReply } | undefined;
-  for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r, i) => { if (its(r) && (!was || r.filedAt >= was.r.filedAt)) was = { key, i, r }; });
+  for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r, i) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, i, r }; });
   if (!was) return;
   const from = e.head(was.key)!;
   const on = written.filter((m) => mine.under.includes(m.id));
@@ -441,6 +444,19 @@ function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
   const { head, note } = splitEarlier(whole.text);
   if (!head || !note) return { ev: whole, older: [] };
   return { ev: { ...whole, text: head }, older: notesIn(whole.text).reverse() };
+}
+
+/**
+ * The words this write took off the card before he read them, oldest first: a reply of their own each
+ * when none says them (fileOlder), as on a thread written before its replies were kept. A card never
+ * holds a copy of them under the new ones (2026-12-25: 95 replies stood on their cards twice). The words of
+ * a decision that waits are its question, put otherwise now: that reply says it.
+ */
+function replacedWords(before: OrgThread | undefined, now: string): string[] {
+  const was = before && descriptionOf(before)?.trim();
+  if (!was || before.state === 'needs' || !summaryUnread(before as unknown as ViewThread)) return [];
+  const { head } = splitEarlier(was), note = earlierNoteOf(before) ?? '';
+  return [...notesIn(was).reverse(), note, head].filter((w) => w && !standsIn(w, now));
 }
 
 /** `text` says the words of a note: they stand in it, or the note is its beginning, cut to the room the card had. */

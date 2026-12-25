@@ -19,7 +19,7 @@ import { liveBoxes, liveHeadOf, liveRow, liveRows, liveRowsThread, liveWordsOf }
 import { fileMessage } from '../../src/core/org/threads-model'
 import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
-import { replyEarlierOf } from '../../src/core/org/reply-earlier'
+import { replyEarlierOf } from '../../src/core/org/reply-earlier-of'
 import { earlierNoteOf } from '../../src/core/org/thread-reply-view'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker'

@@ -40,11 +40,8 @@ import { agoWords } from '../user-status.js';
 import type { ByLang } from '../human-inbox/walnut-letters/language-types.js';
 import { isRecoverableSessionError } from '../session-error-kind.js';
 import { keepsThreads } from './keeps-threads.js';
-import { carriedWordsOf } from './thread-merge-carry.js';
-import { withEarlierCut } from './thread-one-matter.js';
 import { backToHim } from './thread-back-to-him.js';
-import { threadsRequestsNow } from './thread-requests-switch.js';
-import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
+import { type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
 import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, SNOOZE_RETRY_MS, snoozeDueAt, snoozesDueAt, takeUnsettled, unsettle } from './thread-snooze-times.js';
 import { parkClock, settleDefaultWaits } from './thread-wait-settle.js';
@@ -166,12 +163,11 @@ async function wokenFor(node: string, t: OrgThread, all: readonly Task[], stoppe
   return 'why' in found && setter !== node && !t.snoozed!.byDefault ? { taskId: node, found: await sessionOf(node, all, stoppedTeams) } : { taskId: setter, found };
 }
 
-/** The card says, in a message of its own, that its time came and nobody goes on with it. What it said before stays: a reply of its own when each is kept by itself, else under these words. */
+/** The card says, in a message of its own, that its time came and nobody goes on with it. What it said before stays, a reply of its own. */
 async function sayNobody(node: string, t: OrgThread, why: NoWake): Promise<void> {
   const [{ patchThread }, { walnutLetterLanguage }] = await Promise.all([import('./threads-store.js'), import('../human-inbox/walnut-letters/languages.js')]);
   const words = NO_WAKE_WORDS[await walnutLetterLanguage()][why];
-  const before = threadsRequestsNow() ? '' : carriedWordsOf(t);
-  await patchThread(node, t.id, { state: 'answered', reply: before.trim() ? withEarlierCut(words, before, THREAD_REPLY_MAX) : words }, 'agent', undefined, { said: [{ thread: t.id, kind: 'update' }] });
+  await patchThread(node, t.id, { state: 'answered', reply: words }, 'agent', undefined, { said: [{ thread: t.id, kind: 'update' }] });
   log.task.info('org threads: a snooze ended with no session to wake, the card is back', { taskId: node, threadId: t.id, why });
 }
 

@@ -516,7 +516,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
-    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before.',
+    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before.',
     summary: 'A card an agent opens is first read against its matter\'s open cards; one on the same matter is written there instead.',
     default: false,
     inThreadsSet: true,
@@ -532,9 +532,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_line_words_current',
-    name: 'A card shows where its work stands now, its fuller summary kept',
-    description: 'When a card holds something its agent wrote in full (a result you have not read yet, or the whole picture of work still running or waiting) and a later status line of that agent says where the work stands in other words, those words go on the card above it, which stays there whole under "Earlier on this card". When its words and the whole summary do not fit, a line that leaves the card\'s state as it is has its words left out, the summary kept; a line that moves the state has its words put on the card alone, as with this switch off. Either way the agent is told to write the card itself. The card stays in your view as before, and nothing buzzes your phone. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: as before, a line\'s words replace the summary of a running card and are left out over a result you have not read.',
-    summary: 'A card shows the newest word on its work, its fuller summary kept whole under it while both fit.',
+    name: 'A card shows where its work stands now, its fuller result kept',
+    description: 'When a card holds something its agent wrote in full (a result you have not read yet, or the whole picture of work still running or waiting) and a later status line of that agent says where the work stands in other words, those words go on the card, and what it held stays above them as a message of its own. The card stays in your view as before, and nothing buzzes your phone. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: as before, a line\'s words replace the summary of a running card and are left out over a result you have not read.',
+    summary: 'A card shows the newest word on its work, its fuller result kept as a message of its own.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,

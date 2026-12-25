@@ -295,7 +295,6 @@ describe('one reply left on his word (keep-one)', () => {
 
   // One reply that holds the older ones, in one thread_update (2026-12-24: the full reply was written, and
   // the one it replaced was put under it again, whole).
-  const NOTE = 'Earlier on this card'
   const update = async (args: Record<string, unknown>) => await getOp('thread_update')!.handler!({ task: allotment, ...args } as never, async (method, url, data) => {
     const res = await call(method, `/api/v1${url}`, data, 'sweep-agent-session')
     const out = await res.json() as { error?: { code?: string; message?: string } }
@@ -308,13 +307,13 @@ describe('one reply left on his word (keep-one)', () => {
 
   it('thread_update with covers writes the one reply alone, and the older ones are no longer his to read', async () => {
     await experiments({ threads_card_check: true, threads_requests: true })
-    await vi.waitFor(async () => {
-      const id = `th-0000b5f${Date.now().toString(16).slice(-5)}`
-      await put(summary(id, 'The rest of the poles go up on Friday.'))
-      await update({ id, reply: HOLDS, state: 'answered' })
-      // What it does without covers: the one it replaced goes under it.
-      expect((await one(allotment, id)).reply).toContain(NOTE)
-    }, { timeout: 10_000, interval: 500 })
+    // Without covers the one it replaced is not copied under it: it stands as a reply of its own, unread.
+    const both = 'th-0000b5e0f7'
+    await put(summary(both, 'The rest of the poles go up on Friday.'))
+    await update({ id: both, reply: HOLDS, state: 'answered' })
+    const two = await one(allotment, both)
+    expect(two.reply).toBe(HOLDS)
+    expect(two.messages.flatMap((m) => (m as { replies?: Array<{ text: string; acted?: unknown }> }).replies ?? []).filter((r) => !r.acted).map((r) => r.text)).toEqual(expect.arrayContaining(['The rest of the poles go up on Friday.', HOLDS]))
     const plain = 'th-0000b5e0f8', his = 'th-0000b5e0f9'
     await put(summary(plain, 'The rest of the poles go up on Friday.'))
     // A time before the newest unread one: nothing is written.
@@ -351,8 +350,9 @@ describe('one reply left on his word (keep-one)', () => {
     const id = 'th-0000b5e0fa'
     await put(summary(id, 'The rest of the poles go up on Friday.'))
     await update({ id, reply: HOLDS, state: 'answered' })
+    // As a build before 2026-12-26 left it.
+    await store.writeThreadsFor(allotment, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, reply: `${HOLDS}\n\n**Earlier on this card:** The rest of the poles go up on Friday.` } : t)) }, out: null }))
     const was = await one(allotment, id)
-    expect(was.reply).toContain(NOTE)
     await update({ id, reply: HOLDS, covers: was.replyAt })
     const now = await one(allotment, id)
     expect(now.reply).toBe(HOLDS)

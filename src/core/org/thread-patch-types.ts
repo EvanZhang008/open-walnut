@@ -99,8 +99,8 @@ export interface ThreadPatch {
   line_done?: boolean;
   /** From the node, with state answered: finished with nothing new for him (thread_update state done). Stores `doneAt`, its words acknowledged (reply-said.ts saidOfPatch); ignored from him. */
   done?: true;
-  /** A status line's words written above a result he has not read: that result, stored as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
-  words_over?: string;
+  /** A status line's words go over a result of the node's, a reply of its own on the thread: marked as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
+  words_over?: true;
   /** The thread (th-...) or named parent (tp-...) it branched from, "" takes it out: stored as `branchOf` by threads-store.ts (thread-layers.ts), never by updateThread. */
   branch_of?: string;
   /** With branch_of a named parent no thread carries any more (an Undo of the last one taken out): its name. */

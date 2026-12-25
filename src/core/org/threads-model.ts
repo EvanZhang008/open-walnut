@@ -59,7 +59,7 @@ import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { choiceShapes, noSummaryRefusal } from './ask-card.js';
 import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { forNowMark, joinRefusal, waitsOnHisDecision, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
 import { tookOf, validTook } from './thread-take-back.js';
@@ -124,7 +124,7 @@ import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
-import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
+import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
 import { questionRefusal } from './thread-owed.js';
@@ -1450,9 +1450,6 @@ export function closeAskOf(t: OrgThread, words: string | undefined): ThreadMessa
   return t.messages.find((m) => quotes(m.text, quote) && afterAllSaid(t, m)) ?? null;
 }
 
-/** A task's write on a thread of another node's Threads (any task writes any thread, 2026-12-19). Pure. */
-export const otherNodeWrites = (file: Pick<ThreadsFile, 'taskId'>, by: ThreadWriter): boolean => by.startsWith('task:') && by !== `task:${file.taskId}`;
-
 /** Whether `text` (a message of his) holds his words `words` as a close or merge quotes them. Pure. */
 export const quotesHim = (text: string, words: string | undefined): boolean => {
   const quote = wordsKey(words ?? '');
@@ -1750,22 +1747,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
   }
-  // One matter, one card (threads_card_check): a decision asked on a card that held a result keeps
-  // that result under the new question, unless an answer there still says it (thread-one-matter.ts).
-  // A reply's part keeps the earlier result beside it instead, never inside it (reply-earlier.ts).
   const part = patch.reply_is === 'reply';
-  if (handing && !part && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
-    const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
-  } else if (!handing && !part && opts.noteMade === undefined && by !== 'human' && !opts.line && !patch.close && (cardCheckNow() || otherNodeWrites(file, by)) && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
-    // ...and a node's new summary over a result he has not read keeps that result under it: the
-    // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
-    // and a wrong "same" must never replace what he has not read. Another node's words on this
-    // node's card (any task writes any thread, 2026-12-19) always go above the unread result as an
-    // update, whatever the switch says: they never replace the holder's answer he has not read.
-    const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
-  }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
@@ -1801,8 +1783,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const whole = patch.reply_is === 'reply';
     // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
     const full = patch.reply.trim() ? clip(patch.reply, THREAD_ANSWER_MAX) : undefined;
-    // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
-    const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : (full && opts.noteMade?.text) || undefined;
+    // What it replaces is a reply of its own on the thread (thread-requests-replies.ts replacedWords), never copied under it.
+    const earlier = (full && opts.noteMade?.text) || undefined;
     const text = full && (whole || earlier) ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
     // A part compares with the whole it would replace; any other write with `reply`, as before the
     // experiment. Either way the summary's own words without the earlier note a write carried in are
@@ -1828,7 +1810,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       // The chat reply's own words after his Acknowledge are news, as its thread_update's are.
       next.lineReplyAt = opts.line && text && !(whole && ackHoldsResult(cur)) ? at : NO_LINE_REPLY;
       // The result a line's words went above, for the next line (sessions/status-thread-line.ts); any other summary leaves none.
-      if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = wordsOverMark(cur, patch.words_over, at); else delete next.wordsOver;
+      if (opts.line && text && patch.words_over) next.wordsOver = wordsOverMark(cur, at); else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
   // A whole or a note written beside another `reply` (an older version's write, a rollback) goes now.

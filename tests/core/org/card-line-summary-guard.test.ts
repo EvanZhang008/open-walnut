@@ -25,7 +25,7 @@
  *      planners' calls inside status-thread-line.ts itself are skipped by design: they are the
  *      planner's own steps, after planThreadWrites asked opWroteThisTurn (checked below).
  * What it cannot see: a summary built in one of those modules as a whole object and spread into a
- * patch (`...own.patch`: lineSummary's and composeAbove's, checked by the functions RULE trusts),
+ * patch (`...own.patch`: lineSummary's, checked by the functions RULE trusts),
  * and a module outside these that is handed a line's words to write.
  * The rule itself: a state line is held by cardLines' opWroteThisTurn before it is planned; a
  * decision line by applyNeedsCard's, before needsPatch; a later line's words by lineSummary.
@@ -76,15 +76,14 @@ const STORE_WRITES: Record<string, string> = {
 
 /** (b) Each `reply` a line's patch sets, `file fn: expression`: through the rule, or why not. */
 const RULE: Record<string, string> = {
-  'src/core/sessions/status-thread-line.ts linePatch: reply: words': 'an answered line\'s words come from lineSummary',
   'src/core/sessions/status-thread-line.ts lineSummary: reply: words': 'the rule itself: no own result holds, so the words are the summary as before',
   'src/core/sessions/status-thread-line.ts lineSummary: reply: t.reply': 'the card\'s own words, said again: the summary stays as it is',
-  'src/core/sessions/status-thread-line.ts composeAbove: reply#1': 'the rule itself: the words above the result kept whole',
+  'src/core/sessions/status-thread-line.ts overResult: reply: words': 'the rule itself: the words over a result he has not read, which stands as a reply of its own',
   'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: part': 'threads_reply_is_card: the reply\'s words above a decision line with no summary; built only by applyNeedsCard, after its opWroteThisTurn check',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#4': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#5': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#4': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts openNewDecision: reply: patch.reply': 'reached only from applyNeedsCard, after its check; a new thread holds no op\'s summary',
   'src/core/org/reply-card-decision.ts openNewDecision: reply: card.since ?? \'\'': 'reached only from applyNeedsCard, after its check',
 }
@@ -92,7 +91,6 @@ const EXEMPT: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts readablePlan: reply: verdict.fill': 'a card with nothing to read (thread-answered-readable.ts): no fuller word of the op stands on it, so an answered or done line\'s own words (through lineWords) become its description',
   'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'he acknowledged its result: a done line closes it under his Acknowledge, nothing he has not read is lost',
   'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'a done line that moves the card to answered with words that do not fit above the node\'s picture: the words go on alone and the session is told the picture is gone (picture_lost, reply-card-told.ts lostPictureText)',
   'src/core/sessions/status-thread-line.ts planThreadWrites: reply: words': 'he reacted to its answer in his own words: the done line closes it as acknowledged',
   'src/core/org/reply-card-decision.ts closeReply: reply: c.summary': 'he asked to close it in his own words (user_words): the card closes on his word',
   'src/core/org/reply-card-decision.ts closeReply: reply: words': 'the same close, on a line that also held an answer of the reply (CardTag close files): that answer is filed as the card closes on his word',
@@ -243,7 +241,7 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
   it('the functions RULE trusts reach the rule', () => {
     const line = read(`${SESSIONS}/status-thread-line.ts`)
     expect(body(line, 'linePatch')).toMatch(/lineSummary\(t, reply, settled\)/)
-    expect(body(line, 'lineSummary')).toMatch(/ownResult\(t\)[\s\S]*composeAbove\(t, words\)/)
+    expect(body(line, 'lineSummary')).toMatch(/ownResult\(t\)[\s\S]*words_over: true/)
     // The fallback of a refused close keeps the result too.
     expect(body(line, 'planThreadWrites')).toMatch(/lineSummary\(t, words\)/)
     const decision = read(`${ORG}/reply-card-decision.ts`)

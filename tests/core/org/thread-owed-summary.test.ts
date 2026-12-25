@@ -109,12 +109,12 @@ describe('what still protects him stays refused', () => {
 
   it('a working line\'s words above a result he has not read: the result is from before his question, so it stays owed', () => {
     // The result at -60, his question at 0 with holding words at 10, then a working line on the
-    // answered card: its words go above the result, the card stays answered (status-thread-line.ts
-    // aboveResult), written through the real writer with the mark it leaves.
+    // answered card: its words go over the result, the card stays answered (status-thread-line.ts
+    // overResult), written through the real writer with the mark it leaves.
     const f0 = file(thread([Q(), heldQ('tm-0d0d0d000043', 5, 'And the leaf mould?')], { replyAt: at(-60), lineReplyAt: undefined }))
     const words = 'Turning the heap: 2 of 3 bays done.'
-    const t = model.updateThread(f0, ID, { state: 'answered', reply: `${words}\n\nEarlier: ${RESULT}`, words_over: RESULT }, by, at(400), undefined, { line: true }).file.threads[0]!
-    expect(t.wordsOver).toMatchObject({ result: RESULT, at: at(400), resultAt: at(-60) })
+    const t = model.updateThread(f0, ID, { state: 'answered', reply: words, words_over: true }, by, at(400), undefined, { line: true }).file.threads[0]!
+    expect(t.wordsOver).toEqual({ at: at(400), resultAt: at(-60) })
     expect(summaryAnswers(t, t.messages[0]!)).toBe(false)
     expect(owedQuestions(t).map((q) => q.id)).toContain('tm-0d0d0d000041')
     expect(read(t).refused).toBe('no_answer')

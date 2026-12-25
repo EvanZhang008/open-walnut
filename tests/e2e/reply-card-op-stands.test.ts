@@ -75,7 +75,7 @@ afterAll(stopFlow)
 describe('a card line never replaces the op\'s fuller summary', () => {
   let id = ''
 
-  it('the op writes the whole summary in its turn; the reply above the line stands over it, the op\'s text whole', async () => {
+  it('the op writes the whole summary in its turn; the reply above the line is the card\'s, the op\'s text whole beside it', async () => {
     await say('Can you put up the bike rack and tell me how to use it?')
     const rows = await cliTakes()
     id = await cardOf(rows[0])
@@ -83,17 +83,18 @@ describe('a card line never replaces the op\'s fuller summary', () => {
     await questionAfter(await turnEnds(rows, line(id, 'It is up.')))
     const t = await rack(id)
     expect(t.state).toBe('answered')
-    expect(t.reply!.startsWith('It is up.')).toBe(true)
-    expect(t.reply).toContain(LONG)
+    expect(t.reply).toBe('It is up.')
+    // A reply of its own, not a copy under the line's words.
+    expect(repliesOf(t).filter((x) => x.includes(LONG))).toHaveLength(1)
   }, 40_000)
 
-  it('a later turn\'s answered line with other words goes above the op\'s summary, which stays whole (switch on)', async () => {
+  it('a later turn\'s answered line with other words goes on the card, the op\'s summary a reply of its own, whole (switch on)', async () => {
     await setTag(true, { threads_line_words_current: true })
     await vi.waitFor(() => { expect(lineWordsCurrentNow()).toBe(true) }, { timeout: 5000 })
     await questionAfter(await noticeTurnEnds(NOTICE, line(id, SHORT)))
     const t = await rack(id)
     expect(t.state).toBe('answered')
-    expect(t.reply!.startsWith(SHORT)).toBe(true)
+    expect(t.reply).toBe(SHORT)
     expect(repliesOf(t).join('\n')).toContain(LONG)
   }, 40_000)
 
@@ -107,7 +108,7 @@ describe('a card line never replaces the op\'s fuller summary', () => {
     expect(Date.parse((await getTask(flow.taskId)).status_report!.turn_ended_at!)).toBeGreaterThan(Date.parse((await rack(id)).replyAt!))
     restart()
     await questionAfter(await turnEnds(rows, line(id, 'Manual in the garage drawer.')))
-    expect((await rack(id)).reply).toContain(LONG2)
+    expect(repliesOf(await rack(id)).filter((x) => x.includes(LONG2))).toHaveLength(1)
   }, 40_000)
 
   it('with no turn end known at all (a record an older build wrote has none), the op stands', async () => {
@@ -118,7 +119,7 @@ describe('a card line never replaces the op\'s fuller summary', () => {
     const rows = await cliTakes()
     await op({ id, state: 'answered', reply: LONG3 })
     await questionAfter(await turnEnds(rows, line(id, 'Pump on the hook.')))
-    expect((await rack(id)).reply).toContain(LONG3)
+    expect(repliesOf(await rack(id)).filter((x) => x.includes(LONG3))).toHaveLength(1)
   }, 40_000)
 
   it('after a restart, a line in the turn after the op\'s writes as usual: the bound came from the record', async () => {
