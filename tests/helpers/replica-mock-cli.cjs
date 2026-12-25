@@ -58,6 +58,11 @@
  * runs no turn: it is one line in `$HOME/mock-cron-fires.log` ({at, slot, id, sid, pid, cwd}), so a
  * rehearsal can tell on which machine each occurrence ran, and whether one ran twice.
  *
+ * A mode change (`set_permission_mode`) is answered as the real CLI answers it (2.1.170 on): the
+ * answer echoes the new mode, and every init after it names that mode. Until one is set the init
+ * says `default`, whatever mode the CLI was started in. Answered with no mode, Walnut reads the
+ * change as one this CLI did not take and puts the session's record back to the mode it runs in.
+ *
  * Copied into the cluster's own bin dir, so its command line names that dir.
  */
 'use strict'
@@ -74,6 +79,8 @@ if (argv.includes('--version')) { process.stdout.write(`${process.env.MOCK_CLI_V
 const flag = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null }
 const sid = flag('--session-id') || flag('--resume') || crypto.randomUUID()
 const THINK_MS = Math.max(0, Number(process.env.MOCK_THINK_MS || 300))
+// The mode the last mode change set (see the header); each turn's init names it.
+let permissionMode = 'default'
 const out = (o) => process.stdout.write(JSON.stringify(Object.assign({}, o, { session_id: sid })) + '\n')
 // One line per run, start and end, in the run's own HOME (a cluster's throwaway home): what a
 // kept cluster (cluster-keep.ts) shows of each CLI the host started.
@@ -175,7 +182,7 @@ function runNext() {
   if (msg.uuid) out({ type: 'command_lifecycle', command_uuid: msg.uuid, state: 'started' })
   out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
   // Each turn's init, after it says it runs, as the real CLI prints them (never at boot).
-  out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
+  out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: [], mcp_servers: [], permissionMode })
   file({ type: 'user', uuid: userUuid, parentUuid: parent, message: { role: 'user', content: raw } })
   parent = userUuid
   // "please run <command>": the turn asks for the Bash tool first (a can_use_tool prompt,
@@ -440,6 +447,11 @@ process.stdin.on('data', (chunk) => {
         for (const uuid of cancelled) out({ type: 'command_lifecycle', command_uuid: uuid, state: 'cancelled' })
         out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { still_queued: queue.map((m) => m.uuid).filter(Boolean), cancelled } } })
         if (stopHeld) stopHeld()
+        continue
+      }
+      if (msg.request && msg.request.subtype === 'set_permission_mode') {
+        if (typeof msg.request.mode === 'string') permissionMode = msg.request.mode
+        out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { mode: msg.request.mode } } })
         continue
       }
       out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } })

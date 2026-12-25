@@ -225,3 +225,22 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
     expect(all.filter((f) => f.id === 'c-one' && f.slot >= firstTwo)).toEqual([])
   })
 })
+
+describe('a mode change of the replica cluster\'s mock CLI', () => {
+  it('is answered as the real CLI answers it: the answer names the mode, and so does every init after it', async () => {
+    const m = start({ MOCK_THINK_MS: '0' })
+    const inits = () => m.lines.filter((l) => l.o.subtype === 'init').map((l) => l.o.permissionMode)
+    m.send(user('u-1', 'first'))
+    await m.until((ls) => idles(ls).length === 1)
+    expect(inits()).toEqual(['default'])
+    m.send({ type: 'control_request', request_id: 'r-mode', request: { subtype: 'set_permission_mode', mode: 'plan' } })
+    const answered = (ls: Line[]) => ls.find((l) => l.o.type === 'control_response' && l.o.response?.request_id === 'r-mode')
+    await m.until((ls) => !!answered(ls))
+    // With no mode in the answer Walnut reads the change as one the CLI did not take, and puts the
+    // session's record back to the mode it runs in (src/providers/claude-code-session.ts askPermissionMode).
+    expect(answered(m.lines)!.o.response).toMatchObject({ subtype: 'success', response: { mode: 'plan' } })
+    m.send(user('u-2', 'second'))
+    await m.until((ls) => idles(ls).length === 2)
+    expect(inits()).toEqual(['default', 'plan'])
+  })
+})
