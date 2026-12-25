@@ -46,7 +46,7 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
  *  `within`: how many code lines before it its notice may be (1 when left out: the line before). */
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
   'web/src/components/org/keep-reading.tsx: if (held) keepAt(held.el, held.at);': { role: 'told', why: 'another task\'s write changed what is above the line he reads in a long card: that line stays where it was, in the same commit' },
-  'web/src/components/org/request-folds.tsx: keepAt(h.el, h.at);': { role: 'told', why: 'what he is done with folds to one line as he comes back to the card: the line he sees first stays where it is, in the same commit' },
+  'web/src/components/org/request-folds.tsx: keepAt(stands.el, stands.at);': { role: 'told', why: 'what he is done with folds to one line as he comes back to the card: the line he sees first stays where it is, in the same commit' },
   'web/src/components/org/thread-card-boxes.tsx: if (k?.el.isConnected) keepAt(k.el, k.at);': { role: 'told', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one' },
   'web/src/components/org/ThreadTimeList.tsx: if (el) keepAt(el, p!.at);': { role: 'told', why: 'what he opens or folds in the Time view stays where he pressed it' },
   'web/src/components/org/keep-past-clear.ts: requestAnimationFrame(() => { const now = el.isConnected ? el : root?.querySelector(`:is(${CARD_ROWS})[data-thread-id="${CSS.escape(id)}"]`); if (now) keepAt(now, at); });': { role: 'told', why: 'his Clear all in the Time view: what he pressed it on, or the one before it, stands where it stood once the folds are drawn' },
