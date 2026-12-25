@@ -28,6 +28,7 @@ import { requestsOf, TOLD } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { shaped, takenBack, type Raw } from '../../../src/core/org/thread-one-shape.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
 let NODE = 'garden', n = 0
@@ -57,7 +58,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await cards(true)
   })
   type Asked = Awaited<ReturnType<typeof store.fileThreadMessage>>
-  const ask = (text: string, at: string, thread?: string) => store.fileThreadMessage(NODE, { text, via: 'chat', at, ...(thread ? { thread } : {}) } as never)
+  const ask = (text: string, at: string, thread?: string) => store.fileThreadMessage(NODE, { text, via: 'chat', at, ...(thread ? { threadId: thread } : {}) } as never)
   const now = async (id: string) => {
     const t = (await store.readThreads(NODE)).threads.find((x) => x.id === id)!
     return { status: status5Of(t, Date.now()).thread, says: requestsOf(t).flatMap((r) => r.replies.map((x) => [x.text, x.told ? 'told' : x.kind, x.acted?.how ?? 'unread'])) }
@@ -87,7 +88,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const after = await read(id), { told: _t, acted: _a, ...words } = told
     expect(await now(id)).toEqual({ status: 'read', says: [[SAID, 'update', 'unread']] })
     const mark = (await reply(id)).unread!
-    expect(await reply(id)).toEqual({ ...words, unread: { at: mark.at, by: by(), was: { told: true, acted: told.acted } } })
+    expect(await reply(id)).toEqual({ ...words, unread: { at: mark.at, by: by(), was: { told: true, acted: told.acted, words: expect.any(String) } } })
     expect(Math.abs(Date.now() - Date.parse(mark.at))).toBeLessThan(60_000)
     // Nothing else on the thread moved.
     const but = (t: typeof after) => ({ ...t, messages: t.messages.map(({ replies: _r, ...m }: { replies?: unknown }) => m) })
@@ -174,5 +175,95 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       if (sure) { await putBack(id, box!); expect((await reply(id)).acted).toEqual(acted) }
       else { await expect(putBack(id, box!)).rejects.toMatchObject({ code: 'undo_gone', message: expect.stringContaining('does not keep what the reply was') }); expect((await reply(id)).acted).toBeUndefined() }
     }
+  })
+
+  const say = (q: Asked, text: string, min: number) => store.setThreadAnswers(NODE, new Map([[q.message.id, { text, at: ago(min), part: true }]]), line(q.thread.id, false))
+  const ack = async (id: string, r: { name: string }) => store.patchThread(NODE, id, { ack_replies: [{ req: requestsOf(await read(id)).find((x) => x.replies.some((y) => y.name === r.name))!.no!, name: r.name }] }, 'human')
+
+  it('words written longer after the mark are not made read with it', async () => {
+    const q = await ask('How are the pears?', ago(40)), id = q.thread.id
+    const at = ago(30)
+    const write = (text: string, again?: string) => store.setThreadAnswers(NODE, new Map([[q.message.id, { text, at, part: true }]]), { ...line(id, false), ...(again ? { again } : {}) })
+    await write(SAID)
+    const r = await reply(id)
+    await ack(id, r)
+    await unread(id, r.id!)
+    await write(`${SAID} Two of them are ill and need a spray this week.`, at)
+    const longer = requestsOf(await read(id)).flatMap((x) => x.replies).find((x) => x.id === r.id)!
+    expect(longer.text).toContain('need a spray')
+    expect(longer.unread).toBeTruthy()
+    await expect(putBack(id, r.id!)).rejects.toMatchObject({ code: 'undo_gone', status: 409, message: expect.stringContaining('other words now') })
+    expect((await now(id)).status).toBe('read')
+  })
+
+  it('a card a mark opened ends again only once nothing on it is his: two marks, and an answer that landed since', async () => {
+    const q = await ask('How are the pears?', ago(60)), id = q.thread.id
+    await say(q, SAID, 50)
+    const q2 = await ask('And the plums?', ago(40), id)
+    await say(q2, 'The plums are pruned too.', 30)
+    await store.patchThread(NODE, id, { close: 'acked' }, 'human')
+    const [a, b] = [await reply(id), await reply(id, 'The plums are pruned too.')], closed = (await read(id)).closed!
+    for (const [first, last] of [[a, b], [b, a]] as const) {
+      await unread(id, a.id!)
+      await unread(id, b.id!)
+      await putBack(id, first.id!)
+      expect((await read(id)).closed).toBeUndefined()
+      expect((await now(id)).status).toBe('read')
+      await putBack(id, last.id!)
+      expect((await read(id)).closed).toEqual(closed)
+    }
+
+    await unread(id, a.id!)
+    const q3 = await ask('And the figs?', ago(20), id)
+    await say(q3, 'The figs froze.', 10)
+    await putBack(id, a.id!)
+    expect((await read(id)).closed).toBeUndefined()
+    expect((await now(id)).status).toBe('read')
+  })
+
+  it('an answer read from the chat after the mark keeps the card open, though it moves no clock of the thread', async () => {
+    const q = await ask('How are the pears?', ago(60)), id = q.thread.id
+    await say(q, SAID, 50)
+    const q2 = await ask('And the plums?', ago(40), id)
+    await store.patchThread(NODE, id, { close: 'acked' }, 'human')
+    const r = await reply(id)
+    await unread(id, r.id!)
+    const clock = (await read(id)).updatedAt
+    await say(q2, 'The plums froze.', 5)
+    // The clock as it stood: the case is one the record alone does not tell.
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, updatedAt: clock } : t)) } }))
+    await putBack(id, r.id!)
+    expect((await read(id)).closed).toBeUndefined()
+    expect((await now(id)).status).toBe('read')
+  })
+
+  it('a thread that moved to another task keeps the mark and gives the same back there', async () => {
+    const q = await ask('How are the pears?', ago(40)), id = q.thread.id, from = NODE
+    await say(q, SAID, 30)
+    await ack(id, await reply(id))
+    const was = await reply(id)
+    await unread(id, was.id!)
+    const writer = by()
+    NODE = `${from}-east`
+    await store.moveThread({ from: { task: from, title: from }, to: { task: NODE, title: NODE }, threadId: id, by: 'human' })
+    const there = (await store.readThreads(NODE)).threads.find((t) => requestsOf(t).some((x) => x.replies.some((y) => y.text === SAID)))!.id
+    expect((await reply(there)).unread).toMatchObject({ by: writer })
+    await store.patchThread(NODE, there, { unack: { boxes: [(await reply(there)).id!], undo: true } }, writer)
+    expect((await reply(there)).acted).toEqual(was.acted)
+    expect((await reply(there)).unread).toBeUndefined()
+  })
+
+  it('the step that brought older threads to one shape, taken back, leaves a marked reply as it is, and one put back as it was before', async () => {
+    const q = await ask('How are the pears?', ago(40)), id = q.thread.id
+    await DOORS['the answer under his message']!(q, true, 30)
+    const made = await read(id) as unknown as Raw, r = await reply(id)
+    const old = JSON.parse(JSON.stringify(made)) as Raw
+    for (const m of old.messages as Array<{ replies?: Raw[] }>) for (const x of m.replies ?? []) { x.kind = 'working'; delete x.told; delete x.acted }
+    expect(shaped(old).made).toEqual(made)
+    await unread(id, r.id!)
+    const marked = await read(id) as unknown as Raw
+    expect(takenBack(marked, old, made)).toEqual({ thread: marked, back: 0, kept: 1 })
+    await putBack(id, r.id!)
+    expect(takenBack(await read(id) as unknown as Raw, old, made)).toMatchObject({ back: 1, kept: 0 })
   })
 })

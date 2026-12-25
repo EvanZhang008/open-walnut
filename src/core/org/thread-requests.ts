@@ -48,10 +48,12 @@ export type ReplySource = typeof REPLY_SOURCES[number];
 export interface UnreadWas {
   acted?: ThreadReply['acted'];
   told?: true;
+  /** The words he had before him, as a digest (thread-reply-view.ts replyKeyOf): other words now, and nothing was read of them. */
+  words: string;
   /** The read mark its message held for the same words, and the entries of the card read at them. */
   readAt?: string;
   entries?: string[];
-  /** The thread had ended: each field of its end, put back while nothing wrote on it since. */
+  /** The thread had ended: each field of its end, put back while nothing on it is his and nothing wrote on it since. */
   ended?: Record<string, unknown>;
 }
 

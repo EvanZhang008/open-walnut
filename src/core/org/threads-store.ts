@@ -1259,6 +1259,13 @@ function recordOn(id: string, at: string, boxes: readonly string[]): NonNullable
 /** The refusal of an Undo whose press has no record left (out of reach, taken back already, never filed) or nothing left to take back. */
 export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be taken back (it was taken back already, or everything it changed changed since).';
 
+/** Why an unread mark is not taken back. */
+const MARK_STAYS = {
+  not_yours: 'Another marked it unread: only the user, or the one that set the mark, takes it back.',
+  new_words: 'Its words are other words now, which the user has not read: it stays unread.',
+  no_was: 'The mark does not keep what the reply was, and no words of the user name that reply: nothing changed.',
+} as const;
+
 /**
  * His Undo of one press (thread-ack-undo.ts undoPress): only what that press changed goes back, as
  * it was, where it still stands as the press left it. It goes alone. Whoever sends it for him (his
@@ -1304,7 +1311,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
     const r = undoPress(t, target, ms, by);
     // Unread already: what was asked for stands, and nothing changes.
     result.already = !!r.already && target.at === undefined;
-    if (r.refused) throw new ThreadError('undo_gone', 409, r.refused === 'not_yours' ? 'Another marked it unread: only the user, or the one that set the mark, takes it back.' : 'The mark does not keep what the reply was, and no words of the user to that reply tell it: nothing changed.');
+    if (r.refused) throw new ThreadError('undo_gone', 409, MARK_STAYS[r.refused]);
     if (!r.undone && !result.already) throw new ThreadError('undo_gone', 409, UNDO_GONE);
     return { file: cur, out: t };
   }, { last, heard: false });
