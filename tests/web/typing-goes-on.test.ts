@@ -4,10 +4,8 @@
  * third in a tier). The rule on a small model of the page; Quick sort itself runs in
  * tests/e2e/browser/home-board-sort.spec.ts.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Rule = typeof import('../../web/src/utils/typing-goes-on')
-let rule: Rule
 const heard: Record<string, Array<(e: unknown) => void>> = {}
 const on = { addEventListener: (type: string, fn: (e: unknown) => void) => { (heard[type] ??= []).push(fn) } }
 const body = { tagName: 'BODY', closest: () => null }
@@ -17,12 +15,11 @@ const stop = { ...send, closest: () => stop, matches: () => true }
 const other = { tagName: 'BUTTON', closest: () => null }
 const page: { active: unknown } = { active: body }
 
-beforeAll(async () => {
-  vi.useFakeTimers()
-  vi.stubGlobal('window', { ...on })
-  vi.stubGlobal('document', { ...on, get activeElement() { return page.active } })
-  rule = await import('../../web/src/utils/typing-goes-on')
-})
+// The rule listens as it is loaded, so the page stands first.
+vi.useFakeTimers()
+vi.stubGlobal('window', { ...on })
+vi.stubGlobal('document', { ...on, get activeElement() { return page.active } })
+const rule = await import('../../web/src/utils/typing-goes-on')
 const tell = (type: string, e: unknown) => heard[type]!.forEach((fn) => fn(e))
 /** A key where the caret is; true when it is a word he is still typing. */
 function press(key: string, mods: Partial<KeyboardEvent> = {}): boolean {

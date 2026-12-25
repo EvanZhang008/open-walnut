@@ -9,7 +9,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 const WEB = path.join(path.dirname(new URL(import.meta.url).pathname), '../../web/src');
 function sources(dir: string): string[] {
@@ -162,19 +162,16 @@ function dom(f: Fake) {
   });
 }
 
-let mod: typeof import('../../web/src/utils/page-shortcut');
 const listeners: Record<string, (e: { target: unknown }) => void> = {};
 const page: { active: unknown; sheets: Fake[]; dialogs: Fake[] } = { active: null, sheets: [], dialogs: [] };
-beforeAll(async () => {
-  const g = globalThis as Record<string, unknown>;
-  g.Element = function Element() {};
-  g.document = {
-    addEventListener: (t: string, l: (e: { target: unknown }) => void) => { listeners[t] = l; },
-    get activeElement() { return page.active; },
-    querySelectorAll: (sel: string) => (sel.includes('fullscreen') ? page.sheets : sel.includes('role=') ? page.dialogs : []),
-  };
-  mod = await import('../../web/src/utils/page-shortcut');
-});
+const g = globalThis as Record<string, unknown>;
+g.Element = function Element() {};
+g.document = {
+  addEventListener: (t: string, l: (e: { target: unknown }) => void) => { listeners[t] = l; },
+  get activeElement() { return page.active; },
+  querySelectorAll: (sel: string) => (sel.includes('fullscreen') ? page.sheets : sel.includes('role=') ? page.dialogs : []),
+};
+const mod = await import('../../web/src/utils/page-shortcut');
 beforeEach(() => { page.active = null; page.sheets = []; page.dialogs = []; mod.resetLastPress(); });
 
 const key = (target: unknown = null, extra: Partial<KeyboardEvent> = {}) => ({ key: 'f', target, metaKey: false, ctrlKey: false, altKey: false, defaultPrevented: false, isComposing: false, ...extra }) as unknown as KeyboardEvent;
