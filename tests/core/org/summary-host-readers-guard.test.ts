@@ -44,6 +44,7 @@ const OWN_COMPARES: Record<string, [number, string]> = {
   'src/core/org/thread-card-entries.ts': [1, 'the host it is handed: whether its answer holds more than the description (the part of a whole reply)'],
   'src/core/org/thread-one-record.ts': [1, 'readByReply: whether a stored reply\'s words stand in the answer he replied from, so his Reply there read them ("summary" on that line is the door a reply was filed by); it asks nothing about which answer the summary is'],
   'src/core/org/thread-reply-view.ts': [1, 'replyDescription: whether the newest answer is the stored words, its note left out (splitEarlier)'],
+  'src/core/org/thread-requests-write.ts': [1, 'actOnKnown: the messages that share the one answer a seen="yes" read (an answer against an answer; "reply" on that line is the way it was read); no summary is compared'],
   'web/src/components/org/OrgThreads.tsx': [1, 'summaryShown: Walnut\'s stand-in reads the words of the exchange cardView took it from, to take its title block out before it is made one line; it compares no summary with an answer'],
 }
 const SUMMARY_WORDS = /\b(reply|descriptionOf\(|description|summary|stored|desc)\b/
