@@ -45,6 +45,9 @@ type Mods = {
   db: typeof import('../../../src/core/org/threads-db.js')
 }
 
+/** Whether the group goes by the thread's status (threads_conversation_status), as it does live: set before an instance is made. */
+let byStatus = false
+
 /** A fresh instance of the read path (a restart, or a second server reading the same store), its switches as the config says. */
 async function instance(): Promise<Mods> {
   const read = await import('../../../src/core/org/thread-entry-read.js')
@@ -56,6 +59,7 @@ async function instance(): Promise<Mods> {
   // His choice's boxes with the card's boxes on (choice-reads-switch.ts registers its reader first).
   await import('../../../src/core/org/choice-reads-switch.js')
   ;(await import('../../../src/core/org/reads-nothing.js')).setChoiceReadsRead(() => true)
+  ;(await import('../../../src/core/org/conversation-status-switch.js')).setConversationStatus(byStatus)
   // The finished kind follows the close switch on the server (thread-settle.ts).
   ;(await import('../../../src/core/org/thread-settle.js')).setSettle(true)
   return {
@@ -94,6 +98,9 @@ const choseLeft = (typedIn?: string) => ({
 })
 const onItsWay = () => ({ id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-4), text: 'Use the finer net.', via: 'follow-up', delivery: { state: 'pending', at: at(-4) } })
 
+// His question with only holding words under it, on a thread the node calls answered.
+const held = () => ({ ...exchange(-10, false), answer: { text: 'Checking the net sizes.', at: at(-9), interim: true } })
+
 type Fixture = () => { t: Record<string, unknown>; working: string[] }
 
 /** The node's own threads: one fixture per branch. */
@@ -119,6 +126,7 @@ const FIXTURES: Record<string, Fixture> = {
   'waits:pending': () => ({ t: base('pending'), working: [] }),
   'works:node_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [NODE] }),
   'works:own_word': () => ({ t: base('working'), working: [] }),
+  'works:still_owed': () => ({ t: base('answered', { messages: [held()] }), working: [] }),
   'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart()] }), working: [] }),
   'reads:chose_unread': () => ({ t: base('working', choseLeft()), working: [] }),
 }
@@ -147,6 +155,7 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   // His Follow up typed on its card in this node's list: what a reply there stores (thread-reply.ts replyOnThread, `delivery.via`).
   'reads:unread_reply': () => ({ t: base('working', { messages: [{ ...unreadPart('follow-up'), delivery: { state: 'delivered', at: at(-6), via: NODE, seen: at(-6) } }] }), working: [] }),
   'reads:chose_unread': () => ({ t: base('working', choseLeft(NODE)), working: [] }),
+  'works:still_owed': () => ({ t: base('answered', { messages: [held()] }), working: [] }),
 }
 /** Branches no thread of a task below reaches, with why (read from threadGroupWhy's order of tests). */
 const NOT_BELOW: Record<string, string> = {
@@ -155,6 +164,9 @@ const NOT_BELOW: Record<string, string> = {
   'works:node_working': 'the node backing its own threads works (thread-at-work.ts nodeWorks): never a thread with an owner, whose only backer is its task',
   'works:own_word': 'the node\'s own word on a thread with no task to check it against (thread-at-work.ts withTasks): a thread with an owner always has its task (with threads_working_by_task off its word is the group, from data that moves only with a change of its state)',
 }
+
+/** Branches only a group read by the thread's status takes (thread-groups.ts statusGroupWhy). */
+const ONLY_BY_STATUS = new Set(['works:still_owed'])
 
 /** The branches of the group function, from its source. */
 function branches(): string[] {
@@ -183,13 +195,18 @@ function writeFile(node: string, threads: unknown[]): void {
 }
 
 let mods: Mods
+/** Fresh modules, with the group read by the thread's status or by its stored state. */
+async function restart(status: boolean): Promise<void> {
+  byStatus = status
+  vi.resetModules()
+  mods = await instance()
+}
 beforeEach(async () => {
   mods?.db.closeThreadsDb()
   fs.rmSync(path.join(String((H.constants ??= (await import('../../helpers/mock-constants.js')).createMockConstants('walnut-entry-stable')).WALNUT_HOME), 'org'), { recursive: true, force: true })
   // The switches the read takes, as his config says them (the routes read it fresh).
   fs.writeFileSync(String(H.constants!.CONFIG_FILE), 'experimental:\n  threads_working_by_task: true\n  threads_feed_stable: true\n  threads_reply_is_card: true\n  threads_close_settled: true\n')
-  vi.resetModules()
-  mods = await instance()
+  await restart(false)
 })
 afterAll(() => { mods?.db.closeThreadsDb() })
 
@@ -228,6 +245,7 @@ const SELF_WRITES: Array<[string, (t: Record<string, unknown>, now: number) => R
 
 /** One fixture on one path, stamped on its own node in its group or in another: the same entry over every perturbation. */
 async function holds(p: ListPath, fixture: Fixture, b: string, stamped: 'in its group' | 'in another group'): Promise<void> {
+  if (ONLY_BY_STATUS.has(b)) await restart(true)
   const { t, working } = fixture()
   H.tasks = tasksOf(working, at(-120))
   const g = groupOn(mods, p.row(t), working, NOW)
@@ -274,12 +292,14 @@ describe('every branch of the group function keeps its entry time while its grou
     expect([...Object.keys(BELOW_FIXTURES), ...Object.keys(NOT_BELOW)].sort()).toEqual(found)
   })
 
-  it('each fixture lands in its branch, on its path', () => {
-    for (const [b, make] of Object.entries(FIXTURES)) {
+  it.each([false, true])('each fixture lands in its branch, on its path (group by status: %s)', async (status) => {
+    await restart(status)
+    const mine = (all: Record<string, Fixture>) => Object.entries(all).filter(([b]) => ONLY_BY_STATUS.has(b) === status)
+    for (const [b, make] of mine(FIXTURES)) {
       const { t, working } = make()
       expect(label(mods.groups.threadGroupWhy(t as never, listed(mods, t, NOW), NOW, new Set(working), NODE)), b).toBe(b)
     }
-    for (const [b, make] of Object.entries(BELOW_FIXTURES)) {
+    for (const [b, make] of mine(BELOW_FIXTURES)) {
       const { t, working } = make()
       const row = BELOW_PATH.row(t)
       expect(label(mods.groups.threadGroupWhy(row as never, listed(mods, row, NOW), NOW, new Set(working), NODE)), `below ${b}`).toBe(b)

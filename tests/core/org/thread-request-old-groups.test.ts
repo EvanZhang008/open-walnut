@@ -18,7 +18,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { READ_REASONS, THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, setDoneKindRead, setWorkingByTaskRead, threadGroupWhy, type ReadReason, type ThreadGroup, type WaitReason, type WorkReason, type WorkingTasks } from '../../../src/core/org/thread-groups.js'
+import { READ_REASONS, THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, setDoneKindRead, setStatusReads, setWorkingByTaskRead, threadGroupWhy, type ReadReason, type ThreadGroup, type WaitReason, type WorkReason, type WorkingTasks } from '../../../src/core/org/thread-groups.js'
 import { listedForHim, setChoiceReadsRead, snoozedNow } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -59,7 +59,7 @@ const BY_WAIT: Record<WaitReason, Where> = {
   pending: 'shown',
   no_one_working: 'shown',
 }
-const BY_WORK: Record<WorkReason, Where> = { task_working: 'as idle', node_working: 'shown', placed_working: 'shown', own_word: 'shown' }
+const BY_WORK: Record<WorkReason, Where> = { task_working: 'as idle', node_working: 'shown', placed_working: 'shown', still_owed: 'shown', own_word: 'shown' }
 const BY_READ: Record<ReadReason, Where> = { unread_reply: 'shown', result_in: 'shown', chose_unread: 'shown' }
 
 function tableOf(group: ThreadGroup, why: string | undefined): Where {
@@ -131,11 +131,13 @@ const WORK: Record<string, WorkingTasks | undefined> = {
   'its node working': new Set([NODE]),
 }
 
+/** A reason only the group read by the thread's status gives (thread-groups.ts statusGroupWhy), never the old list: walked on its own below. */
+const ONLY_BY_STATUS = 'still_owed'
 /** Every (group, reason) pair the old list can give. */
 const ALL_PAIRS = [
   ...THREAD_GROUPS.filter((g) => g !== 'waiting' && g !== 'working' && g !== 'read').map((g) => `${g}/`),
   ...Object.keys(WAIT_REASONS).map((w) => `waiting/${w}`),
-  ...Object.keys(WORK_REASONS).map((w) => `working/${w}`),
+  ...Object.keys(WORK_REASONS).filter((w) => w !== ONLY_BY_STATUS).map((w) => `working/${w}`),
   ...Object.keys(READ_REASONS).map((w) => `read/${w}`),
 ].sort()
 
@@ -237,6 +239,22 @@ describe('every old group, reason and state says where it goes on the new screen
     expect([...reached].sort()).toEqual(ALL_PAIRS)
     // Every state the store can hold was walked (a new state joins THREAD_STATES and so this sweep).
     expect([...states].sort()).toEqual([...THREAD_STATES].sort())
+  })
+})
+
+describe('the reason only a group by status gives', () => {
+  beforeAll(() => { allWaysIn(true); setStatusReads(() => true) })
+  afterAll(() => { allWaysIn(false); setStatusReads(() => false) })
+
+  it('a thread the node calls answered over a question of his with only holding words is WIP, and its request is not Done', () => {
+    const owed = threadShapes().filter((x) => !x.listed && x.t.state === 'answered').flatMap(({ t: shape, name }) => Object.entries(VARIANTS).map(([variant, v]) => ({ t: numbered(shape, v), label: `${name}, ${variant}` })))
+      .filter(({ t }) => threadGroupWhy(t, false, NOW, new Set(), NODE).why === ONLY_BY_STATUS)
+    expect(owed.length).toBeGreaterThan(0)
+    for (const { t, label } of owed) {
+      expect(threadGroupWhy(t, false, NOW, new Set(), NODE).group, label).toBe('working')
+      expect(BY_WORK[ONLY_BY_STATUS]).toBe('shown')
+      expect(newestStatus(t), label).not.toBe('done')
+    }
   })
 })
 
