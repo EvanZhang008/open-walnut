@@ -32,8 +32,8 @@ import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { HearAhead, type Heard } from '../voice/hear-ahead';
 import type { Take } from '../voice/take-recorder';
-import { VoiceAnswer, type RunningTexts } from '../voice/voice-answer';
-import { liveTexts, sentWords, transcriptTexts, type SentWords } from '../voice/running-texts';
+import { VoiceAnswer } from '../voice/voice-answer';
+import { runningTexts, sentWords, type SentWords } from '../voice/running-texts';
 import { QuickAck } from '../voice/quick-ack';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
@@ -42,9 +42,6 @@ import { deadlineSignal } from '../utils/deadline-signal';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
 import { experimentalOn } from './useExperimental';
-import { wsClient } from '../api/ws';
-import { fetchSessionHistory } from '../api/sessions';
-import type { StreamSnapshot } from '../cache/session-cache';
 
 /** How often the mic's loudness is read. setInterval, not rAF: rAF stops in a background tab. */
 const SAMPLE_MS = 50;
@@ -114,22 +111,8 @@ export interface VoiceConversation {
 
 type Box<T> = { readonly current: T };
 
-/** The session's messages as they stand now (running-texts.ts). */
-async function runningTexts(sessionId: string, sent: SentWords | null): Promise<RunningTexts> {
-  const snapshot = await inTime(wsClient.sendRpc<StreamSnapshot | null>('session:stream-subscribe', { sessionId }));
-  return liveTexts(snapshot)
-    ?? transcriptTexts(snapshot, (await inTime(fetchSessionHistory(sessionId, { tail: HISTORY_TAIL, raw: true, interactive: true }))).messages, sent);
-}
-
-function inTime<T>(work: Promise<T>): Promise<T> {
-  return Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no answer in time')), RUNNING_TEXTS_MS))]);
-}
-
 const VOICE_SURFACE = 'voice-conversation';
 const KEEP_AGAIN_MS = 10_000;
-/** What was missed is asked for this long; what arrives meanwhile waits for it. */
-const RUNNING_TEXTS_MS = 3_000;
-const HISTORY_TAIL = 40;
 
 /** The words of a take heard ahead of its end, by the pass that hears a finished one. */
 async function hearTake(clip: Take, signal: AbortSignal): Promise<Heard | null> {
