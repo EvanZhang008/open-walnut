@@ -189,6 +189,8 @@ export const systemToolOf = (p: { program: string; cmd: string }): string | null
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
 const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
+/** The binary's own `mcp`, by its first arguments. */
+const ownMcp = (a: string[]) => a[0] === 'mcp' || (/^\/\$bunfs\/root\/[^/]+$/.test(a[0] ?? '') && a[1] === 'mcp')
 const SERVER_BINARY = /\/walnut-(darwin|linux)-(arm64|x64)$/
 /**
  * A helper the server's binary runs, by its first arguments only: a script of the runtime as argv[1] (its embed worker,
@@ -201,7 +203,19 @@ const serverHelper = (p: SnapProc) => {
   const a = p.cmd.trim().split(/\s+/).slice(1)
   if (/^\/\S*\/runtime\/[^/]+\/dist\/\S+$/.test(a[0] ?? '')) return true
   if (/^(?:\/\$bunfs\/root\/[^/ ]+ )?(?:--version|--json store-formats)$/.test(a.join(' '))) return true
-  return a[0] === 'mcp' || (/^\/\$bunfs\/root\/[^/]+$/.test(a[0] ?? '') && a[1] === 'mcp')
+  return ownMcp(a)
+}
+/**
+ * A program of the server's own binary (or its cli.js) that no production is, whatever is above it, or null: a session's tool process
+ * (`mcp`, below the agent that asked), and the throwaway server of a test (`web --ephemeral` and its child, a copy of the data in a temp
+ * folder, a port of its own). Both came by themselves on the person's Mac with no deploy (2026-12-25). A port given makes it a server.
+ */
+const TEST_SERVER = /^\S+(?: \S+)? web(?: \S+)* --(?:_ephemeral-child|ephemeral)(?: |$)/
+export const sideProgram = (p: { program: string; cmd: string }): string | null => {
+  const a = p.cmd.trim().split(/\s+/).slice(1)
+  if (SERVER_BINARY.test(p.program) && ownMcp(a)) return "an agent session's `walnut mcp`"
+  const server = SERVER_BINARY.test(p.program) || /^\S*(?:bun|node)$/.test(p.cmd.split(' ')[0]!) && /\/cli\.js$/.test(a[0] ?? '')
+  return server && TEST_SERVER.test(p.cmd) && !/ --port(?: |=)/.test(p.cmd) ? "a test's throwaway server (web --ephemeral)" : null
 }
 /**
  * The production's own resident components, which never count as a holder's short-lived child: walnut-net (any version),
@@ -210,14 +224,14 @@ const serverHelper = (p: SnapProc) => {
 export const PRODUCTION_RESIDENT = (p: SnapProc): boolean =>
   /(^|\/)walnut-net(-[0-9][0-9.]*)?$/.test(p.program) || /(^|\/)walnut-activity[^/]*$/.test(p.program) ||
   (baseOf(p.program) === 'walnut-core' && / plugin-job( |$)/.test(` ${p.cmd} `)) || / --session-host( |$)/.test(` ${p.cmd} `) ||
-  (SERVER_BINARY.test(p.program) && !serverHelper(p))
+  (SERVER_BINARY.test(p.program) && !serverHelper(p) && sideProgram(p) === null)
 /**
  * Below a holder or the production daemon, what stays the production (`service`: a change ABORTs): its resident components
  * (PRODUCTION_RESIDENT, a second server among them) and any process of the production's own shape but the server's helpers. All
  * else it runs is logged only (production-child): the reverse of a list of known short-lived kinds, which missed the server's own
  * git (its data sync's fetch and push, git http-backend: review r3 #1).
  */
-const productionBelow = (p: SnapProc) => PRODUCTION_RESIDENT(p) || (isProductionShaped(p) && !serverHelper(p))
+const productionBelow = (p: SnapProc) => PRODUCTION_RESIDENT(p) || (isProductionShaped(p) && !serverHelper(p) && sideProgram(p) === null)
 /** A process of Claude Code's own program (its versions folder): it runs its tools under that name (run c7a0ba: ugrep). */
 const isClaudeCode = (p: SnapProc) => /\/claude\/versions\/[^/]+$/.test(p.program)
 
@@ -253,6 +267,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
     else if (core.size && p.kind === 'service' && !isProductionShaped(p) && (otherWork(p) || systemToolOf(p) !== null)) out.set(p.pid, 'other-work')
+    else if (core.size && sideProgram(p) !== null) out.set(p.pid, 'other-work')
     else if (core.size && o.first !== undefined && p.kind === 'service' && !isProductionShaped(p) && !PRODUCTION_RESIDENT(p) && !LEADS_TO_PRODUCTION.test(p.cmd) && !o.first.listening.has(p.pid) && Number(p.tick) > o.first.seconds - LASTING_S) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }

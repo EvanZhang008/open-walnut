@@ -3,7 +3,7 @@
  * the pids that hold a production port at a gate (the production is known by them), and every process of other work that came or
  * went, with what it is, for the judge's NOTEs. Split out of mac-judge.ts, which re-exports these.
  */
-import { classifyProcs, otherWorkKind, parseSnapshot, systemToolOf, type FirstGate } from './production-watch.js'
+import { classifyProcs, otherWorkKind, parseSnapshot, sideProgram, systemToolOf, type FirstGate } from './production-watch.js'
 import { NEVER_PORTS, sessionPids, withoutTurns, type GateFacts } from './mac-judge.js'
 
 /** The pids that hold a production port (NEVER_PORTS) in these gates: the production server (and whatever else holds one). */
@@ -19,7 +19,7 @@ export function productionPids(...gates: Array<Pick<GateFacts, 'listeners'>>): S
  * holder above it, with its own kind when it has one (this run's own S2 to S7 jobs, a Walnut CLI call).
  */
 export function describeOtherWork(p: { cmd: string; chain: number[]; program?: string }, procs: ReadonlyArray<{ pid: number; cmd: string }>, runTask?: string, holders?: ReadonlySet<number>, sessions?: ReadonlySet<number>): string {
-  const own = otherWorkKind(p.cmd, runTask)
+  const own = otherWorkKind(p.cmd, runTask) ?? (p.program ? sideProgram({ program: p.program, cmd: p.cmd }) : null)
   const holder = holders ? p.chain.find((a) => holders.has(a)) : undefined
   if (holder !== undefined) return `a child of the production server (pid ${holder})${own ? `: ${own}` : ''}`
   // Below the production daemon (classifyProcs: the same rule as below a holder, review r3 #8).

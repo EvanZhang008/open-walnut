@@ -284,6 +284,20 @@ describe('the production verdict judges the production server and its daemons, n
     for (const cmd of [`${BIN} --version`, `${BIN} /$bunfs/root/walnut --version`, `${BIN} --json store-formats`]) expect(came(cmd), cmd).toBe(true)
     for (const cmd of [`${BIN} --json store-formats web --port 4000`, `${BIN} web --version`, `${BIN} --json`]) expect(came(cmd), cmd).toBe(false)
   })
+  it('a session\'s `walnut mcp` and a test\'s throwaway server come and go with no deploy, wherever they hang; a server with a port of its own, or that names none, is still a change', () => {
+    const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'
+    const late = 'Mon Dec  7 19:50:00 2026'
+    const side = [`${BIN} /$bunfs/root/walnut mcp`, `${BIN} web --ephemeral`, `${BIN} /$bunfs/root/walnut web --_ephemeral-child`, '/opt/homebrew/bin/bun /x/open-walnut/dist/cli.js web --ephemeral']
+    for (const cmd of side) for (const ppid of [1, 110]) {
+      const p = row(131, ppid, late, cmd)
+      const came = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, p], { tz: TZ_LA }))
+      expect(prodCheck(came).ok, `came below ${ppid}: ${cmd}`).toBe(true)
+      expect(prodCheck(judge(gate([...PROD, p], { tz: TZ_LA }), gate([...PROD], { tz: TZ_LA }))).ok, `went below ${ppid}: ${cmd}`).toBe(true)
+      if (ppid === 1) expect(otherNote(came)!.files!.join(' ')).toMatch(/pid 131 .*(walnut mcp|throwaway server)/)
+    }
+    for (const cmd of [`${BIN} web`, `${BIN} web --port 3456`, `${BIN} web --ephemeral --port 3456`, `${BIN} web --port=3456 --ephemeral`, `${BIN} web --log /x/--ephemeral`, `${BIN} serve mcp`, '/opt/homebrew/bin/bun /x/open-walnut/dist/cli.js web'])
+      expect(prodCheck(judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(131, 1, late, cmd)], { tz: TZ_LA }))).ok, cmd).toBe(false)
+  })
   it('red: a second server whose other arguments name a runtime folder or the word mcp is no server helper: only argv[1] under runtime/<v>/dist/ (the embed worker), or the binary\'s own `mcp` (review r2)', () => {
     const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'
     for (const cmd of [`${BIN} web --port 4000 --log ${H}/.open-walnut/runtime/0.0.1/dist/x.log`, `${BIN} web --port 4001 --profile mcp`, `${BIN} /var/folders/xx/T/stage-1/runtime/0.0.1/lib/x.js`, `${BIN} /$bunfs/root/walnut web mcp`]) {
