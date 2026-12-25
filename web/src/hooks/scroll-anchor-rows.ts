@@ -244,6 +244,9 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     // above it first, never his empty field, which the whole answer pushed down (2026-12-24: 185 to 365 px at 390).
     for (let k = words - 1; k >= 0; k--) add(k);
     for (let k = words + 1; k < list.length; k++) add(k);
+    // None of them in view, or all drawn anew: the row's own words over his field hold, the nearest first (2026-12-25, a card at
+    // 390 px with its messages folded: its summary, cut by the top edge, got a line longer and pushed all he read down 20 px).
+    holds.push(...ownLines(row, look.parts, edge, Math.min(part.getBoundingClientRect().top, edge + view), r.top));
     if (fieldOf(part, look.parts)!.value) holds.unshift(...typed);
     else holds.push(...typed);
   }
@@ -253,6 +256,27 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const mid = (Math.max(edge, r.top) + Math.min(edge + view, r.bottom)) / 2;
   const f = foot.getBoundingClientRect();
   return { part, foot: f.top <= mid && mid < f.bottom, holds };
+}
+
+/**
+ * The lines of `row` itself in view between `edge` and `end` (on screen), in none of its `parts`, the lowest first: a card's
+ * id, its description, its Load earlier. Not what is pinned or laid over it, which stands where the box puts it.
+ */
+function ownLines(row: Element, parts: string, edge: number, end: number, top: number): PartHold[] {
+  const out: PartHold[] = [];
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      const b = (n as Element).getBoundingClientRect();
+      if ((n as Element).matches(parts) || (b.height > 0 && (b.bottom <= edge || b.top >= end))) return NodeFilter.FILTER_REJECT;
+      return ['sticky', 'fixed', 'absolute'].includes(getComputedStyle(n as Element).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    },
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const at = lineTopOf(n, 0);
+    if (at !== null && at >= edge && at < end) out.unshift({ node: n, offset: 0, top: at - top });
+  }
+  return out;
 }
 
 /**

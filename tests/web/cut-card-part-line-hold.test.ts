@@ -277,6 +277,27 @@ describe('the field at a card\'s end, the card ending in view', () => {
     grow(300)
     expect(partSeen(held)?.moved).toBe(0)
   })
+  it('its messages folded: the card\'s own words over the field hold, the nearest first, as its summary above the view grows', () => {
+    const card = el('div', 'org-thread', -71, 380)
+    const summary = el('div', null, -17, 20), id = el('div', null, 20, 20), earlier = el('div', null, 98, 20)
+    const pinned = el('div', null, 0, 20), field = el('div', 'reply-composer', 144, 58)
+    pinned.setAttribute('data-position', 'sticky')
+    for (const [e, text, top] of [[summary, 'The pears', -17], [pinned, 'Pears', 2], [id, 'th-1', 20], [earlier, 'Earlier 1', 98]] as const) {
+      const t = document.createTextNode(text)
+      lineTops.set(t, top)
+      e.appendChild(t)
+    }
+    field.appendChild(Object.assign(el('textarea', null, 150, 24) as unknown as HTMLTextAreaElement, { value: '' }))
+    card.append(summary, pinned, id, earlier, field)
+    const held = readAnchor(list(card, 339), ROWS, card, { parts: PARTS, pressed: [field] })!
+    expect(held.holds!.slice(0, 2).map((h) => h.node.textContent)).toEqual(['Earlier 1', 'th-1'])
+    expect(held.holds!.some((h) => ['Pears', 'The pears'].includes(h.node.textContent!)), 'never what is pinned, nor what is over the edge').toBe(false)
+    // The summary gets one line more: all under it goes down in the card by it, and the card goes up by as much.
+    for (const t of [id.firstChild!, earlier.firstChild!]) lineTops.set(t, lineTops.get(t)! + 20)
+    expect(partSeen(held)?.moved).toBe(20)
+    earlier.remove()
+    expect(partSeen(held)?.moved, 'the nearest one gone, the next holds').toBe(20)
+  })
 })
 
 // 2026-12-25, the user, again and again: he types in the field at a card's foot, the agent writes an answer to that
