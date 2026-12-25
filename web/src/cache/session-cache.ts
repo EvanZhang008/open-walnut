@@ -201,6 +201,8 @@ export interface StreamSnapshot {
    *  (0 = no buffer). Seq-based adoption compares this against the
    *  last-applied seq instead of guessing freshness from block lengths. */
   seq?: number;
+  /** The server heard the last turn end and nothing since (src/web/session-stream-buffer.ts). */
+  turnOver?: true;
 }
 
 const streamStates = new Map<string, StreamState>();

@@ -148,3 +148,28 @@ describe('sessionStreamBuffer turn boundaries', () => {
     expect(snap.completedLen).toBe(1) // still a finished turn
   })
 })
+
+describe('sessionStreamBuffer turnOver: a page that was away when the turn ended', () => {
+  beforeEach(() => { sessionStreamBuffer.clear(SID); sessionStreamBuffer.appendTextDelta(SID, 'x', 'm0'); sessionStreamBuffer.clear(SID) })
+
+  it('is set by a turn end this server heard, with no words of it here (a restart), and stays through a late running', () => {
+    expect(sessionStreamBuffer.getSnapshot(SID).turnOver).toBeUndefined()
+    sessionStreamBuffer.markDone(SID)
+    expect(sessionStreamBuffer.getSnapshot(SID)).toMatchObject({ blocks: [], isStreaming: false, turnOver: true })
+    sessionStreamBuffer.markStreaming(SID)
+    expect(sessionStreamBuffer.getSnapshot(SID).turnOver).toBe(true)
+  })
+
+  it.each([
+    ['text', () => sessionStreamBuffer.appendTextDelta(SID, 'y', 'm1')],
+    ['thinking', () => sessionStreamBuffer.appendThinkingDelta(SID, 'y', 'm1')],
+    ['a tool call', () => sessionStreamBuffer.appendToolUse(SID, 't1', 'Bash')],
+    ['the line that opens it', () => sessionStreamBuffer.appendUserLine(SID, 'u1')],
+  ])('the first of another turn takes it away: %s', (_name, append) => {
+    sessionStreamBuffer.markDone(SID)
+    append()
+    expect(sessionStreamBuffer.getSnapshot(SID).turnOver).toBeUndefined()
+    sessionStreamBuffer.markDone(SID)
+    expect(sessionStreamBuffer.getSnapshot(SID).turnOver).toBe(true)
+  })
+})

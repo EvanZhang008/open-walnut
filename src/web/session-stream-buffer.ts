@@ -130,6 +130,10 @@ export interface StreamSnapshot {
    * by any copy that does not keep the blocks in step: the browser then matches as before.
    */
   births?: Array<number | null>
+  /** This server heard the session's last turn end and nothing of another turn since. A page that was
+   *  away then never got `session:result`; the record may still say `running` for half a minute after a
+   *  restart (2026-12-25: voice mode listened again only 23 to 27 s after it). Absent: not known. */
+  turnOver?: true
 }
 
 // ── Buffer implementation ──
@@ -188,6 +192,8 @@ class SessionStreamBuffer {
   /** A clear markStreaming called off for a turn that has written nothing yet (its delay): still owed
    *  when that turn ends without a word (markDone). */
   private owedClears = new Map<string, number>()
+  /** Sessions whose last turn ended here with nothing written since (StreamSnapshot.turnOver). */
+  private over = new Set<string>()
 
   constructor() {
     this.pruneTimer = setInterval(() => this.pruneStale(), PRUNE_INTERVAL_MS)
@@ -522,6 +528,7 @@ class SessionStreamBuffer {
     const had = this.streaming.has(sessionId)
     this.streaming.delete(sessionId)
     this.markedStreamingAt.delete(sessionId)
+    this.over.add(sessionId)
     const entry = this.buffers.get(sessionId)
     // Blocks are retained for cross-turn viewing but stamped as finished — the
     // next turn's first data append drops them, and getSnapshot never serves
@@ -712,11 +719,12 @@ class SessionStreamBuffer {
   }
 
   getSnapshot(sessionId: string): StreamSnapshot {
+    const over = this.over.has(sessionId) ? { turnOver: true as const } : {}
     const entry = this.buffers.get(sessionId)
     if (!entry) {
       const isStr = this.streaming.has(sessionId)
       log.ws.info('getSnapshot (no buffer)', { sessionId, isStreaming: isStr })
-      return { blocks: [], isStreaming: isStr, completedLen: 0, seq: 0 }
+      return { blocks: [], isStreaming: isStr, completedLen: 0, seq: 0, ...over }
     }
     const isStr = this.streaming.has(sessionId)
     // turnEnded ⇒ every held block belongs to a finished turn, even when the
@@ -731,6 +739,7 @@ class SessionStreamBuffer {
       completedLen,
       seq: entry.seq,
       births: entry.blocks.map((b) => births.get(b) ?? null),
+      ...over,
     }
   }
 
@@ -745,7 +754,9 @@ class SessionStreamBuffer {
     }
   }
 
+  /** Every append comes here: something was written, so the turn that ended is not the last one. */
   private getOrCreate(sessionId: string): BufferEntry {
+    this.over.delete(sessionId)
     let entry = this.buffers.get(sessionId)
     if (!entry) {
       entry = { blocks: [], textAccumulator: '', thinkingAccumulator: '', lastActivity: Date.now(), seq: 1 }
@@ -767,6 +778,7 @@ class SessionStreamBuffer {
     this.buffers.clear()
     this.streaming.clear()
     this.markedStreamingAt.clear()
+    this.over.clear()
   }
 }
 
