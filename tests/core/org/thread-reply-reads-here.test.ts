@@ -65,3 +65,11 @@ it('they still read the answer he wrote under, in every item it stands in', asyn
   expect(its.length).toBeGreaterThan(0)
   expect(its.map((r) => r.acted?.how)).toEqual(its.map(() => 'reply'))
 })
+
+it('nor does the one answer as the card summary read the other item\'s updates written by thread_update', async () => {
+  const { id, plums, ladder, answer } = await twoItems()
+  await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== id ? t : { ...t, reply: answer.text, replyAt: answer.at, state: 'answered',
+    messages: t.messages.map((m) => (m.id !== plums ? m : { ...m, replies: m.replies!.map((r) => (r.text === answer.text ? r : { ...r, from: 'summary' })) })) })) as OrgThread[] } }))
+  await hisWords(id, 'And please cut the hedge tomorrow.', ladder, answer.at)
+  expect((await repliesOf(id, plums)).filter((r) => r.text !== answer.text).map((r) => r.acted?.how)).toEqual([undefined, undefined, undefined])
+})

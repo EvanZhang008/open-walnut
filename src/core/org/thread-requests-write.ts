@@ -869,7 +869,7 @@ function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (
   // The answer that is the card's summary reads what that one's Acknowledge does: the note it carries has no key of its own.
   const summary = !summaryUnread(t) && says(own.text, splitEarlier(descriptionOf(t) ?? '').head);
   return (r, away) => {
-    if (r.from === 'summary' && summary) return true;
+    if (r.from === 'summary' && summary && !away) return true;
     const its = says(r.text, own.text) || says(own.text, r.text) || (r.from === from && same(r.text, own.text));
     return its ? read && !ofOther(r) : !away && r.from === from && r.at <= own.at && !inOther(r.text);
   };
