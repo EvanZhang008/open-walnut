@@ -106,6 +106,7 @@ final class SessionOpenClock {
     /// page's; `titles` rows whose task titles moved since; `unmade` a layout not finished yet;
     /// `none` nothing.
     func laidOut(_ session: String, _ found: String) { layouts[session] = found }
+    func layoutForTesting(_ session: String) -> String? { layouts[session] }
 
     /// The page went away: an open it had not finished ends with it, unreported (a page that
     /// comes back starts a new open).

@@ -239,7 +239,9 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         window.layoutIfNeeded()
         XCTAssertFalse(MainWork.recent().contains { $0.label == "timeline.apply" }, "the first rows came in slices")
         let list = try XCTUnwrap(Self.timeline(in: host), "no timeline in the page")
-        XCTAssertGreaterThanOrEqual(list.rows.count, copy.messages.count, "the page's first layout pass drew no rows")
+        XCTAssertGreaterThanOrEqual(list.rows.count, copy.messages.count,
+                                    "the page's first layout pass drew no rows (list \(list.view.bounds.width) pt, found \(SessionOpenClock.shared.layoutForTesting(id) ?? "-"))")
+        list.collectionView.layoutIfNeeded()
         let end = IndexPath(item: list.rows.count - 1, section: 0)
         XCTAssertNotNil(list.collectionView.cellForItem(at: end), "the first frame shows another part of the conversation than its end")
     }
@@ -372,6 +374,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         controller.apply(try XCTUnwrap(snapshots.last))
         XCTAssertFalse(MainWork.recent().contains { $0.label == "timeline.apply" }, "the page came in slices")
         XCTAssertEqual(controller.rows.count, snapshots.last?.rows.count, "the page came in slices")
+        controller.collectionView.layoutIfNeeded()
         let bottom = IndexPath(item: controller.rows.count - 1, section: 0)
         XCTAssertEqual(controller.rows.last?.id, last)
         XCTAssertNotNil(controller.collectionView.cellForItem(at: bottom), "the list left its end")

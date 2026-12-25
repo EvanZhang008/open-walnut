@@ -208,7 +208,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         /// came 226 ms after the page appeared: each way of the trip waited for the main thread,
         /// which was building the rest of the page.
         func laidOut() {
-            if actor == nil, let input = stampedInput() {
+            if controller?.rows.isEmpty == true, let input = stampedInput() {
                 _ = layoutActor(for: input, session: controller?.openClockSession)
                 let snapshot = ready?.snapshot(for: input)
                 if let snapshot { controller?.apply(snapshot) }

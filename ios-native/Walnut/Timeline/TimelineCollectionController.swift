@@ -140,7 +140,9 @@ final class TimelineCollectionController: UIViewController {
     }
 
     /// Content width rows must be measured at (0 until the view has laid out).
-    var contentWidth: CGFloat { collectionView?.bounds.width ?? 0 }
+    /// The list is made at the size a view starts with, not the page's: rows measured at that
+    /// would be measured again, and the page's first update would use up its first build.
+    var contentWidth: CGFloat { lastReportedWidth > 0 ? collectionView.bounds.width : 0 }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
