@@ -18,9 +18,14 @@ export function liveHeld(t: Marks, kind: HeldKind): boolean {
   return !!m && !m.done && !m.off;
 }
 
-/** This write ended the thread's item with nobody needing to answer it (settled, withdrawn, archived, off the Board): the words it left are Walnut's own, never his to read. Pure. */
-export const endedMoot = (before: Marks, t: Marks): boolean =>
-  (['letter', 'choice'] as const).some((kind) => liveHeld(before, kind) && !!markOf(t, kind)?.done && !!markOf(t, kind)?.moot);
+const walnutClosed = (c: unknown): boolean => { const x = c as { how?: string; by?: string; told?: boolean } | undefined; return x?.how === 'dropped' && x.by === 'agent' && !!x.told; };
+
+/**
+ * This write ended what the thread asked with nobody needing to answer it: its item (settled, withdrawn, archived, off the
+ * Board), or the card itself, closed by Walnut (the last sign-in done). The words it left are Walnut's own, never his to read. Pure.
+ */
+export const endedMoot = (before: Holding, t: Holding): boolean =>
+  (!before.closed && walnutClosed(t.closed)) || (['letter', 'choice'] as const).some((kind) => liveHeld(before, kind) && !!markOf(t, kind)?.done && !!markOf(t, kind)?.moot);
 
 /** The thread still waits on him for its item: open, in needs, holding a live item. */
 export function holdsHeld(t: Holding, kind: HeldKind): boolean {

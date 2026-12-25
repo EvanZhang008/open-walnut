@@ -99,17 +99,16 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   } else {
     const reply = clip(outcome.words, REPLY_MAX);
     const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
-    const { snoozed: _s, ...rest } = cur;
+    // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
+    const { replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latest_at: _l, reply_sid: _sid, reply_host: _h, ...bare } = cur;
+    const { snoozed: _s, ...rest } = bare;
     next = {
-      ...(outcome.kind === 'for_him' ? cur : rest), state: 'answered', reply, replyAt: at, reply_by: by, updatedAt: at, by,
+      ...(outcome.kind === 'for_him' ? bare : rest), state: 'answered', reply, reply_by: by, replyAt: at, updatedAt: at, by,
       // Ended: a later ask on this thread is the node's own, never this item's again.
       [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
       ...(outcome.kind === 'his' ? { closed: { how: 'acked' as const, at, by, reacted: true, told: true }, reactedAt: at } : {}),
       ...(outcome.kind === 'moot' && (!his || by === 'human') ? { closed: { how: 'dropped' as const, at, by, told: true } } : {}),
     } as OrgThread;
-    // Walnut wrote this summary from the item: no session's words, so no session to open paths on.
-    delete next.reply_sid;
-    delete next.reply_host;
   }
   // Found on the thread as it asked: ended, it asks nothing.
   if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome, at, outcome.words); next = { ...next, ...(opener ? { opener } : {}), messages }; }

@@ -95,10 +95,12 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     await syncSignInCard();
     [card] = await open()
     expect(card!.reply).toMatch(/\n\*\*Cloud workstation\*\*/)
+    const said = posts(card!)
     await setLetterState(letter.id, 'archived', true)
     await syncSignInCard()
     expect(await open()).toHaveLength(0)
-    expect(posts((await cards())[0]!)).toEqual(['Every machine is signed in again, or its letter was closed.'])
+    // Its end stands beside what it said, never in its place.
+    expect(posts((await cards())[0]!)).toEqual([...said, 'Every machine is signed in again, or its letter was closed.'])
     expect((await cards())[0]!.closed).toMatchObject({ how: 'dropped', by: 'agent', told: true })
     expect(push.entered).toEqual([])
   })

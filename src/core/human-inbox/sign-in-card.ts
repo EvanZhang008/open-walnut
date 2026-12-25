@@ -18,6 +18,7 @@
 import crypto from 'node:crypto';
 import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
 import { descriptionOf } from '../org/thread-reply-view.js';
+import { validReplies } from '../org/thread-requests.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { credentialAfterFold, credentialScopes, signInAskOpen, type CredentialAsk } from './credential-ask.js';
@@ -113,26 +114,34 @@ export function shownCard(t: OrgThread, words: CardWords, letters: readonly stri
   // The whole words: past the store's length `reply` holds them cut (setReply), and each sync would write them again.
   if (live && t.title === words.title && descriptionOf(t) === words.reply && shows(t).join() === letters.join()) return null;
   const { closed: _c, snoozed, ackedAt: _a, ackedResult: _r, ackDone: _d, ackPlaced: _p, ...rest } = t;
-  // Its one post says what is owed now, never beside what it said before.
-  const { replies: _old, ...opener } = t.opener!;
   const next: OrgThread = {
     ...rest, ...(live && snoozed ? { snoozed } : {}), title: words.title, ask: words.title, state: 'needs', signInLetters: [...letters],
     // Rewritten, it is no news: its time stays the one it was asked at.
-    opener: { ...opener, text: words.title }, ...(live ? {} : { replyAt: at, by: 'agent' as const }), updatedAt: at,
+    opener: { ...(live ? askedNow(t.opener!, words) : t.opener!), text: words.title }, ...(live ? {} : { replyAt: at, by: 'agent' as const }), updatedAt: at,
   };
   setReply(next, words.reply, 'agent', undefined);
   return next;
 }
 
-/** The card closed: by his own press, or saying `last`. Pure. */
+/**
+ * The first post of a card that waits on him, asking in `words` now: Walnut's own standing question is written over, so
+ * it says what is owed now and never beside what it said before. Every other reply stays, the main agent's too
+ * (2026-12-25: each write here took them all off, and what a card had said was gone once it ended). Pure.
+ */
+function askedNow(opener: NonNullable<OrgThread['opener']>, words: CardWords): NonNullable<OrgThread['opener']> {
+  const { replies } = opener as { replies?: unknown };
+  const own = [...validReplies(replies)].reverse().find((r) => r.kind === 'ask' && !r.acted && !r.sid && !r.write && !r.msgId);
+  return own ? { ...opener, replies: validReplies(replies).map((r) => (r.name === own.name ? { ...r, text: words.reply, ask: words.title } : r)) } as typeof opener : opener;
+}
+
+/** The card closed: by his own press, or saying `last` beside what it said before. Pure. */
 export function endedCard(t: OrgThread, last: CardWords, at: string): OrgThread {
   const his = hisClose(t);
   const { snoozed: _s, ...rest } = t;
   if (his) return { ...rest, updatedAt: at, closed: { how: 'acked', at: new Date(his).toISOString(), by: 'human', told: true } };
   const { ask: _ask, ...said } = rest;
-  const { replies: _old, ...opener } = t.opener!;
   const next: OrgThread = {
-    ...said, title: last.title, state: 'answered', replyAt: at, opener: { ...opener, text: last.title },
+    ...said, title: last.title, state: 'answered', replyAt: at, opener: { ...t.opener!, text: last.title },
     updatedAt: at, by: 'agent', closed: { how: 'dropped', at, by: 'agent', told: true },
   };
   setReply(next, last.reply, 'agent', undefined);
