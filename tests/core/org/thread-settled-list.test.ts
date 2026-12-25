@@ -3,7 +3,7 @@
  * run of thread-one-shape-run.ts, step settled): the dry run keeps the list and writes no thread, the write marks those alone,
  * and the way back leaves the file as it was. A temp home; invented words.
  */
-import { afterAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -11,7 +11,10 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-settled-list'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { fileThreadMessage, patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
@@ -30,8 +33,8 @@ const said = (t: Raw): Raw[] => t.messages.flatMap((m: Raw) => m.replies ?? [])
 const dry = (settle: Raw[]) => runOneShape({ dryRun: true, step: 'settled', settle: settle as never })
 const step = async (settle: Raw[]) => { const plan = await dry(settle); return { plan, wrote: await runOneShape({ dryRun: false, dryRunAt: plan.at, step: 'settled' }) } }
 
-beforeEach(async () => { _resetThreadsBackendForTesting(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true }) })
-afterAll(async () => { _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+beforeEach(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true }) })
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 it('marks the named replies alone, no act of his, with the newer one that says it again; words, decisions and the rest stay, and it goes back', async () => {
   await put([thread(A, [reply(2, 'Four of the six are tied.'), reply(3, 'The wire is here.'), reply(4, 'All six are tied.')]), thread(B, [reply(5, 'The hedge is cut.')])])
@@ -106,6 +109,76 @@ it('said again by a decision that waits: the words before it are handled, the de
   expect(said((await stored())[0]!).map((r) => [r.acted?.how, r.acted?.in])).toEqual([['done', at(3)], [undefined, undefined]])
 })
 
+/** A reply an old rule marked read: with the words he wrote on another matter later, or with none of his at all. */
+const OLD = (n: number, how: string): Raw => ({ acted: { at: at(n + 10), how } })
+describe.each([['the JSON files', false], ['the Threads database', true]] as const)('unread again, on %s', (_name, onDb) => {
+  const lay = async (threads: Raw[]) => { await put(threads); _resetThreadsBackendForTesting(onDb); expect(await useThreadsDb()).toBe(onDb) }
+  const now = async (): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads('bed-a')).stored)).threads
+  const says = async (tid = A) => { const s = status5Of((await readThreads('bed-a')).threads.find((t) => t.id === tid)! as never, Date.now()); return { thread: s.thread, ...s.messages } as Raw }
+  const undo = async () => takeOneShapeBack('all', { step: 'settled', dryRunAt: (await takeOneShapeBack('all', { step: 'settled', dryRun: true })).at })
+
+  it('one an old rule marked read is his to read again, with every record that says he read it; and it goes back', async () => {
+    const [a, b] = [thread(A, [reply(2, 'Four are tied.', OLD(2, 'reply')), reply(3, 'All six are tied.', OLD(3, 'legacy')), reply(4, 'The hedge is cut.', OLD(4, 'ack'))], { entriesRead: { description: at(3) } }), thread(B, [reply(5, 'The gate is shut.', OLD(5, 'reply'))], { state: 'pending', ackedAt: at(15) })]
+    Object.assign(a.messages[0], { readAt: at(13), answer: { text: 'All six are tied.', at: at(3) } })
+    await lay([a, b])
+    const was = await now()
+    expect([await says(), (await says(B))[id(5)]]).toMatchObject([{ thread: 'done', [id(2)]: 'acknowledged', [id(3)]: 'acknowledged' }, 'acknowledged'])
+    const { plan, wrote } = await step([{ thread: A, reply: id(3), unread: true }, { thread: B, reply: id(5), unread: true }])
+    expect(plan.settled).toMatchObject({ marked: [], folded: [], refused: [], unread: [{ node: 'bed-a', thread: A, reply: id(3) }, { thread: B, reply: id(5) }] })
+    expect([wrote.settled, wrote.not_adding_up.count, wrote.after]).toEqual([plan.settled, 0, { ...plan.before, unread: plan.before.unread + 2, requests_wip: wrote.after.requests_wip }])
+    expect([await says(), await says(B)]).toMatchObject([{ thread: 'read', [id(2)]: 'acknowledged', [id(3)]: 'read', [id(4)]: 'acknowledged' }, { thread: 'read', [id(5)]: 'read' }])
+    const t = (await now())[0]!, r = said(t)[1]!
+    expect([r.acted, r.unread.by, t.messages[0].readAt, t.entriesRead, t.updatedAt]).toEqual([undefined, 'agent', undefined, undefined, was[0]!.updatedAt])
+    expect(said(t).map(({ acted: _a, unread: _u, ...x }) => x)).toEqual(said(was[0]!).map(({ acted: _a, ...x }) => x))
+    // The next thing anybody writes there does not mark it read again.
+    await fileThreadMessage('bed-a', { text: 'Are the plums next?', via: 'chat', at: new Date().toISOString(), threadId: B })
+    expect((await says())[id(3)]).toBe('read')
+    await undo()
+    expect((await now())[0]).toEqual(was[0])
+  })
+
+  it('taken back after the node wrote a new result: the thread stands where that write put it, never back under his old Acknowledge', async () => {
+    await lay([thread(B, [reply(5, 'The gate is shut.', OLD(5, 'reply'))], { state: 'pending', ackedAt: at(15) })])
+    await step([{ thread: B, reply: id(5), unread: true }])
+    expect((await now())[0]).toMatchObject({ state: 'answered' })
+    await patchThread('bed-a', B, { state: 'answered', reply: 'The gate is painted too.' } as never, 'task:bed-a')
+    const wrote = (await now())[0]!
+    await undo()
+    const t = (await now())[0]!
+    expect([t.state, t.ackedAt, t.reply, t.updatedAt]).toEqual(['answered', undefined, wrote.reply, wrote.updatedAt])
+    expect(said(t)[0]!.acted, 'the one reply goes back').toEqual(OLD(5, 'reply').acted)
+  })
+
+  it('refuses, by name, a press of his, a mark of the node, a decision, a closed thread and one unread already', async () => {
+    await lay([thread(A, [reply(2, 'One.', OLD(2, 'ack')), reply(3, 'Two.', OLD(3, 'choice')), reply(4, 'Three.', OLD(4, 'reaction')), reply(5, 'Four.', OLD(5, 'done')), reply(6, 'Five?', { kind: 'ask', ask: 'Five?', ...OLD(6, 'reply') }), reply(7, 'Six.'), reply(8, 'Seven.', OLD(8, 'reply'))]),
+      thread(C, [reply(9, 'Eight.', OLD(9, 'reply'))], { closed: { at: new Date().toISOString(), by: 'human', how: 'acked' }, updatedAt: new Date().toISOString() })])
+    const { wrote } = await step([...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ thread: A, reply: id(n), unread: true })), { thread: C, reply: id(9), unread: true }])
+    expect(wrote.settled!.refused.map((x) => [x.reply, x.why])).toEqual([[id(2), 'his_press'], [id(3), 'his_press'], [id(4), 'his_press'], [id(5), 'other_mark'], [id(6), 'a_decision'], [id(7), 'unread_already'], [id(9), 'closed']])
+    expect(wrote.settled!.unread.map((x) => x.reply)).toEqual([id(8)])
+    expect(wrote.after.unread).toBe(wrote.before.unread + 1)
+  })
+
+  it('on a card he acknowledged whole, no other reply comes back with it, and one that would is refused with its name', async () => {
+    const acked = (tid: string, first: number, more: Raw = {}): Raw => {
+      const [a, b] = [reply(first, 'The gate is shut.', OLD(first, 'reply')), reply(first + 1, 'The net is up.', OLD(first + 1, 'ack'))]
+      const his = (n: number, req: number, r: Raw): Raw => ({ id: `tm-${String(n).padStart(12, '0')}`, at: at(n), text: 'Is it ready?', via: 'chat', n: req, req, round: String.fromCharCode(64 + req), replies: [r], answer: { text: r.text, at: r.at } })
+      return thread(tid, [a], { state: 'pending', ackedAt: at(first + 20), messages: [his(first - 1, 1, a), his(first, 2, b)], ...more })
+    }
+    const old = acked(B, 7)
+    for (const k of ['req', 'round', 'replies']) delete old.messages[1][k]
+    await lay([acked(A, 5), old])
+    const before = await says()
+    const { plan, wrote } = await step([{ thread: A, reply: id(5), unread: true }])
+    expect([plan.settled!.refused, wrote.settled!.unread.map((x) => x.reply)]).toEqual([[], [id(5)]])
+    const after = await says()
+    expect(Object.keys(before).filter((k) => k !== 'thread' && before[k] !== after[k])).toEqual([id(5)])
+    // Its second question was never numbered, so that answer is read by the Acknowledge alone: it would come back too.
+    const was = await now(), no = await step([{ thread: B, reply: id(7), unread: true }])
+    expect(no.plan.settled!.refused).toEqual([{ node: 'bed-a', thread: B, reply: id(7), why: 'also_unread', also_unread: ['tm-000000000007'] }])
+    expect([no.wrote.settled!.unread, await now()]).toEqual([[], was])
+  })
+})
+
 it('made-up threads: any list adds up, and only what it names is changed', () => {
   const random = seeded(11), read = (t: unknown) => normalizeThreads({ version: 1, taskId: 'orchard', threads: [structuredClone(t)] } as never, 'orchard').threads[0]
   let marked = 0, folded = 0
@@ -123,4 +196,20 @@ it('made-up threads: any list adds up, and only what it names is changed', () =>
     marked += x.settled?.marked.length ?? 0; folded += x.settled?.joined.length ?? 0
   }
   expect([marked > 100, folded > 10]).toEqual([true, true])
+})
+
+it('made-up threads: any that an old rule marked read come back unread, and nothing else is asked of him', () => {
+  const random = seeded(12), read = (t: unknown) => normalizeThreads({ version: 1, taskId: 'orchard', threads: [structuredClone(t)] } as never, 'orchard').threads[0]
+  let back = 0
+  for (let i = 0; i < 1500; i++) {
+    const kept: Raw = JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 === 0))), was = JSON.stringify(kept)
+    const list = storedReplies(kept).filter((r) => String(r.id).startsWith('rp-') && random() < 0.6).map((r) => ({ thread: kept.id, reply: String(r.id), unread: true as const }))
+    const x = inShape(kept, read, MADE_UP_NOW, ['settled'], { named: new Set(), settle: { [kept.id]: list } }), unread = x.settled?.unread ?? []
+    expect([x.faults, JSON.stringify(kept), x.after.unread], String(i)).toEqual([[], was, x.before.unread + unread.length])
+    const before = new Map(storedReplies(kept).map((r) => [String(r.id), r as Raw]))
+    for (const r of storedReplies(x.made)) expect(JSON.stringify(r) !== JSON.stringify(before.get(String(r.id))), String(i)).toBe(unread.includes(String(r.id)))
+    for (const id of unread) expect(['reply', 'legacy'], String(i)).toContain(before.get(id)!.acted.how)
+    back += unread.length
+  }
+  expect(back, String(back)).toBeGreaterThan(50)
 })

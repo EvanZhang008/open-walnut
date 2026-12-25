@@ -17,7 +17,9 @@
  *                                                place of the folder's own, inside the data folder or a task directory
  *     { step: "settled", dry_run: true, settle: [{ thread, reply, in?, same? }] }   replies he has nothing left to read in,
  *                                                by id (`in`: the newer reply that says it again; `same`: one of the same
- *                                                words to be made one with), then with dry_run_at marked handled
+ *                                                words to be made one with), then with dry_run_at marked handled. An item
+ *                                                { thread, reply, unread: true } is his to read again: one an old rule
+ *                                                marked read, never one he pressed on
  *     { step: "questions", dry_run: true, history?: path }   what is gone of the decisions he settled: the question his pick
  *                                                was on, the detail of its choices; looked for and counted (minutes), then
  *                                                with dry_run_at added. `history` as above
@@ -64,7 +66,9 @@ const named = (v: unknown, must: readonly string[], may: readonly string[] = [])
 /** What a step's dry run is given beside its name: for that dry run alone, and there it must be. */
 function badList(b: Record<string, unknown>): string | null {
   const dryOf = (step: string): boolean => b.step === step && b.dry_run === true && b.restore === undefined
-  if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(b.settle, ['thread', 'reply'], ['in', 'same']))) return 'settle'
+  // One that is to be unread again names nothing beside the reply.
+  const plain = Array.isArray(b.settle) ? b.settle.map((x: unknown) => { const { unread, ...rest } = (x ?? {}) as Record<string, unknown>; return unread === undefined || (unread === true && !('in' in rest) && !('same' in rest)) ? rest : null }) : b.settle
+  if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(plain, ['thread', 'reply'], ['in', 'same']))) return 'settle'
   if (b.answers === undefined && b.no_answer === undefined) return dryOf('answered_by') ? 'answers' : null
   if (b.answers !== undefined && !(dryOf('answered_by') && named(b.answers, ['thread', 'message', 'reply']))) return 'answers'
   return b.no_answer !== undefined && !(dryOf('answered_by') && named(b.no_answer, ['thread', 'message'])) ? 'no_answer' : null

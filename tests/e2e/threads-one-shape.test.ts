@@ -70,10 +70,10 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const lost = await call('POST', SHAPE, { dry_run: true, step: 'merged_replies' })
   expect([lost.status, lost.body.steps, lost.body.lost.merges.all, lost.body.back.replies]).toEqual([200, ['merged_replies'], 0, 0])
   expect((await call('POST', SHAPE, { dry_run_at: lost.body.at, step: 'merged_replies' })).body.nodes.written).toBe(0)
-  for (const settle of [undefined, [], [{ thread: 'th-1' }], [{ thread: 'th-1', reply: 'rp-1', word: 'x' }]]) expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle })).body.error.code).toBe('bad_input')
+  for (const settle of [undefined, [], [{ thread: 'th-1' }], [{ thread: 'th-1', reply: 'rp-1', word: 'x' }], [{ thread: 'th-1', reply: 'rp-1', unread: 'yes' }], [{ thread: 'th-1', reply: 'rp-1', unread: true, in: 'rp-2' }]]) expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'said_once', settle: [{ thread: 'th-1', reply: 'rp-1' }] })).body.error.code).toBe('bad_input')
-  const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1' }] })
-  expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
+  const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1', unread: true }] })
+  expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], unread: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
   for (const o of [{}, { answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })

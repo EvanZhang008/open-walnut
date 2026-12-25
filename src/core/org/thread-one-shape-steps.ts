@@ -91,8 +91,8 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   const list = steps.includes('settled') && itself ? settle?.[String(kept.id)] : undefined;
   if (list) {
     const s = out.settled = settleList(out.made, list, read, now, named), was = out.after;
-    if (s.marked.length) {
-      const want = { ...was, messages: was.messages - s.joined.length, characters: was.characters - s.twice, unread: was.unread - s.marked.length - s.joined.filter((x) => x.unread).length };
+    if (s.marked.length || s.unread.length) {
+      const want = { ...was, messages: was.messages - s.joined.length, characters: was.characters - s.twice, unread: was.unread - s.marked.length + s.unread.length - s.joined.filter((x) => x.unread).length };
       took('settled', s.made, (after) => unlike(want, after, ['requests_wip']), s.joined);
       out.joined.push(...s.joined);
     }

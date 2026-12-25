@@ -14,7 +14,8 @@
  * - What merges took from him is put back by a step of its own, named alone (`merged_replies`): its dry run looks for it
  *   (thread-merged-lost.ts) and keeps what it found, words too, beside the copies; the write puts back that and nothing else.
  * - `settled` is named alone too: its dry run is given a list of replies, by id, he has nothing left to read in, and keeps it
- *   there with a mark of their words; the write marks those and nothing else, and none whose words changed since.
+ *   there with a mark of their words; the write marks those and nothing else, and none whose words changed since. An item may
+ *   say `unread` instead: an old rule marked it read, and it is his to read again.
  * - `questions` is named alone too: its dry run looks for what is gone of the decisions he settled (thread-questions-lost.ts) and
  *   keeps it there; the write adds those questions and choices and changes nothing that stands.
  * - `answered_by` is named alone too: its dry run is given a list of his messages, by id, that read as answered by nobody and are
@@ -102,8 +103,8 @@ export interface ShapeReport {
   by_step: Partial<Record<ShapeStep, StepCounts>>;
   /** What was lost by merges, as this run looked for it (the dry run of `merged_replies` alone), and what of it is put back. */
   lost?: LostReport; back?: BackPut;
-  /** Of the list given to `settled`: those handled now, those made one with another, and those refused with why; of a thread no node has, too. */
-  settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; refused: Array<Partial<ThreadRef> & { reply: string; why: string }> };
+  /** Of the list given to `settled`: those handled now, those made one with another, those his to read again, and those refused with why; of a thread no node has, too. */
+  settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
   /** Of the list given to `answered_by`: his messages a reply under another request answers, those that asked for nothing, and those refused with why. */
   answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
   /** The waiting questions `asked_time` put the time right of. */
@@ -373,6 +374,7 @@ async function onTheirNodes<T extends { thread: string }>(list: readonly T[], no
 const settledOf = (threads: Worked['made'], nowhere: readonly SettleItem[]): NonNullable<ShapeReport['settled']> => ({
   marked: threads.flatMap(({ at, is }) => (is.settled?.marked ?? []).map((reply) => ({ reply, ...at }))),
   folded: threads.flatMap(({ at, is }) => (is.settled?.joined ?? []).map((j) => ({ reply: j.into, gone: j.gone, ...at }))),
+  unread: threads.flatMap(({ at, is }) => (is.settled?.unread ?? []).map((reply) => ({ reply, ...at }))),
   refused: [...nowhere.map((x) => ({ thread: x.thread, reply: x.reply, why: 'no_thread' })), ...threads.flatMap(({ at, is }) => (is.settled?.refused ?? []).map((x) => ({ ...at, ...x })))],
 });
 

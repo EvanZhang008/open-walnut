@@ -3,25 +3,35 @@
  * thread-one-shape-run.ts): he acted on the matter, or a newer reply says it again. Each is stored handled by the node's
  * word, never as an act of his (`acted.how` done), with the time of the newer reply that holds it (`in`), as a reply
  * written with `covers` leaves the ones before it (thread-covered.ts, which takes all up to a time and so fits no list).
+ * One with `unread` goes the other way: his to read again, for an old rule marked it read and he pressed nothing
+ * (`acted.how` reply, or legacy). It is marked as a reply marked unread by name is (thread-ack-undo.ts undoPress), so every
+ * record that says he read these words goes with the act, and no later write makes the act anew.
  * Every word stays. Two of the same words may be made one, by the rule of older threads (thread-one-shape-once.ts). Pure.
  *
  * Refused, and named with why: one not on the thread, one that is a decision, one he need not read already or has put
  * aside, a closed thread, and an `in` that is not there, not newer or nothing he still has before him (this list's own included);
+ * for `unread`, one with an act of his own (`his_press`) or a mark the node or the store put there (`other_mark`), one that is unread
+ * already, one that would then not read as his to read, one that would make any other message of the thread read otherwise
+ * (`also_unread`, each by id: the mark ends his Acknowledge of the whole card), and one that would change what else he is asked;
  * and one whose words, or those of its `in`, are not the ones that were read: a reply may grow in place and keep its id.
  */
 import { createHash } from 'node:crypto';
-import type { ThreadReply } from './thread-requests.js';
-import { status5Of, type Status5Thread } from './thread-status5.js';
-import { isRaw, repliesIn, storedReplies, withHeads, type Joined, type Raw } from './thread-one-shape.js';
+import { hisOwnAct, type ThreadReply } from './thread-requests.js';
+import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { undoPress } from './thread-ack-undo.js';
+import { unreadReplyOf } from './thread-answer-facts.js';
+import { exchangesOf } from './thread-view.js';
+import type { OrgThread } from './threads-model.js';
+import { countThread, isRaw, movedAs, repliesIn, storedReplies, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { saidOnce, type ReadBy } from './thread-one-shape-once.js';
 
-/** `in`: the newer reply that says it again. `same`: a reply of the same words it is made one with, when that is safe. */
-export interface SettleItem { thread: string; reply: string; in?: string; same?: string; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
-export const REFUSED = ['not_found', 'closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two'] as const;
+/** `in`: the newer reply that says it again. `same`: a reply of the same words it is made one with, when that is safe. `unread`: his to read again, with neither of them. */
+export interface SettleItem { thread: string; reply: string; in?: string; same?: string; unread?: true; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
+export const REFUSED = ['not_found', 'closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two', 'his_press', 'other_mark', 'unread_already', 'would_not_read', 'also_unread', 'would_change_more'] as const;
 export interface Settled {
-  made: Raw; marked: string[]; joined: readonly Joined[]; twice: number;
+  made: Raw; marked: string[]; /** His to read again. */ unread: string[]; joined: readonly Joined[]; twice: number;
   /** `stays_two`: it is handled as the others are, only not made one. */
-  refused: Array<{ reply: string; why: (typeof REFUSED)[number] }>;
+  refused: Array<{ reply: string; why: (typeof REFUSED)[number]; /** The other messages that would read otherwise with it. */ also_unread?: string[] }>;
 }
 
 type Said = Raw & ThreadReply;
@@ -35,24 +45,26 @@ export function wordsAt(kept: Raw, x: SettleItem): SettleItem {
 const newer = (a: Said, b: Said): boolean => (a.at === b.at ? a.filedAt > b.filedAt : a.at > b.at);
 
 export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy, now: number, named: ReadonlySet<string>): Settled {
-  const out: Settled = { made: kept, marked: [], joined: [], twice: 0, refused: [] };
+  const out: Settled = { made: kept, marked: [], unread: [], joined: [], twice: 0, refused: [] };
   const byId = new Map<string, Said>(), listed = new Set(items.map((x) => x.reply));
   withHeads(kept, (h) => { for (const r of repliesIn(h)) if (typeof r.id === 'string') byId.set(r.id, r as Said); return h; });
   // What the page says of each is what decides: a mark no reader takes as one to read is none of his.
   const t = read(kept), is = t && !t.closed ? status5Of(t as unknown as Status5Thread, now).messages : {};
-  const why = ({ reply, in: by, words }: SettleItem): Settled['refused'][number]['why'] | null => {
+  const why = ({ reply, in: by, words, unread }: SettleItem): Settled['refused'][number]['why'] | null => {
     const r = byId.get(reply);
     if (!r) return 'not_found';
     if (isRaw(kept.closed)) return 'closed';
     if (r.kind === 'ask') return 'a_decision';
     if (words && [reply, by].some((id) => id !== undefined && byId.has(id) && words[id] !== markOf(byId.get(id)!))) return 'words_changed';
+    if (unread) return !r.acted ? 'unread_already' : r.acted.how === 'reply' || r.acted.how === 'legacy' ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
     if (is[reply] !== 'read') return is[reply] === 'wait' ? 'put_aside' : 'not_unread';
     if (by === undefined) return null;
     const holds = byId.get(by);
     return !holds ? 'in_not_found' : !newer(holds, r) ? 'in_not_newer' : !['read', 'decide'].includes(is[by] ?? '') || listed.has(by) ? 'in_not_before_him' : null;
   };
   const go = new Map<string, SettleItem>();
-  for (const x of items) { const no = why(x); if (no) out.refused.push({ reply: x.reply, why: no }); else go.set(x.reply, x); }
+  const again: string[] = [];
+  for (const x of items) { const no = why(x); if (no) out.refused.push({ reply: x.reply, why: no }); else if (x.unread) again.push(x.reply); else go.set(x.reply, x); }
   for (const x of go.values()) {
     if (x.same === undefined) continue;
     const once = go.has(x.same) ? saidOnce(out.made, read, now, named, new Set([x.reply, x.same])) : null;
@@ -66,5 +78,27 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     out.marked.push(x.reply);
     return { ...(r as Raw), acted: { at, how: 'done', ...(x.in ? { in: byId.get(x.in)!.at } : {}) } };
   }) } : h));
+  for (const reply of again) {
+    const made = unreadAgain(out.made, reply, read, now), was = countThread(out.made, read(out.made), now), after = countThread(made, read(made), now);
+    const others = alsoMoved(read(out.made) as OrgThread, read(made) as OrgThread, reply, now);
+    if (others.length) { out.refused.push({ reply, why: 'also_unread', also_unread: others }); continue; }
+    const no = status5Of(read(made) as unknown as Status5Thread, now).messages[reply] !== 'read' ? 'would_not_read' : after.unread !== was.unread + 1 || after.decisions !== was.decisions || after.unanswered !== was.unanswered ? 'would_change_more' : null;
+    if (no) out.refused.push({ reply, why: no }); else { out.made = made; out.unread.push(reply); }
+  }
   return out;
+}
+
+/** The messages of the thread, but for the reply `id`, that read otherwise on `to` than on `from`: by their own status (one with no id by the message of his it is under), and as the list's older reading has an answer unread (thread-view.ts exchangesOf). */
+function alsoMoved(from: OrgThread, to: OrgThread, id: string, now: number): string[] {
+  const [was, is] = [from, to].map((t) => Object.fromEntries(statusItemsOf(t as unknown as Status5Thread).filter((x) => x.item.author === 'node').map((x) => [x.key ?? x.boxes?.at(-1) ?? '', messageStatus(x.item, now)]))) as [Record<string, string>, Record<string, string>];
+  const its = storedReplies(from).find((r) => r.id === id)?.at;
+  const unread = (t: OrgThread): string[] => exchangesOf(t).filter((x) => unreadReplyOf(x) && x.answer!.at !== its).map((x) => String(x.messages.at(-1)!.id));
+  const before = new Set(unread(from));
+  return [...new Set([...Object.keys({ ...was, ...is }).filter((k) => k !== id && was[k] !== is[k]), ...unread(to).filter((k) => !before.has(k))])];
+}
+
+/** `kept` with the reply `id` marked unread, by the one rule for it: only what that rule changes is put on the stored thread. */
+function unreadAgain(kept: Raw, id: string, read: ReadBy, now: number): Raw {
+  const from = read(kept) as OrgThread, to = undoPress(from, { boxes: [id] }, now, 'agent').thread;
+  return movedAs(kept, from as unknown as Raw, to as unknown as Raw);
 }

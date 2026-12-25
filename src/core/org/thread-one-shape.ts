@@ -71,6 +71,25 @@ export function shaped(kept: unknown): { made: Raw; changes: boolean } {
 const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted((x as Raw)[k])])) : x);
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
+const headsBy = (x: Raw): Map<unknown, Raw> => { const out = new Map<unknown, Raw>(); withHeads(x, (h) => { out.set(h.id ?? null, h); return h; }); return out; };
+/** What holds the messages, each put back by itself, and the number the next one gets, which never goes back. */
+const NOT_FIELDS: ReadonlySet<string> = new Set(['opener', 'messages', 'replies', 'nextN']);
+/** The fields of a thread or of a message that are otherwise in `to` than in `from`. */
+const fieldsMoved = (from: Raw, to: Raw): string[] => [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !NOT_FIELDS.has(k) && !same(from[k], to[k]));
+/** `x` with the fields `ks` as `to` has them: one it has not is gone. */
+const putFields = (x: Raw, to: Raw, ks: readonly string[]): Raw => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => !ks.includes(k))), ...Object.fromEntries(ks.filter((k) => to[k] !== undefined).map((k) => [k, to[k]])) });
+
+/** The stored thread `kept` with what a rule changed on it as read (`from` into `to`): the fields that rule moved, of the thread, his messages and the node's, and nothing a reader makes of the rest. */
+export function movedAs(kept: Raw, from: Raw, to: Raw): Raw {
+  const [was, is] = [headsBy(from), headsBy(to)], one = (x: Raw, a: Raw | undefined, b: Raw | undefined): Raw => (a && b ? putFields(x, b, fieldsMoved(a, b)) : x);
+  return withHeads(one(kept, from, to), (h) => {
+    const [a, b] = [was.get(h.id ?? null), is.get(h.id ?? null)];
+    if (!a || !b) return h;
+    const by = (x: Raw) => new Map(repliesIn(x).map((r) => [refOf(r), r])), [mine, theirs] = [by(a), by(b)];
+    return { ...one(h, a, b), ...(Array.isArray(h.replies) ? { replies: h.replies.map((r: unknown) => (isRaw(r) ? one(r, mine.get(refOf(r)), theirs.get(refOf(r))) : r)) } : {}) };
+  });
+}
+
 /** Something that does not add up, in fixed words and numbers, never one of the thread's. */
 export interface ShapeFault { what: string; before?: number; after?: number }
 
@@ -95,7 +114,7 @@ export function faultsOf(kept: unknown, made: Raw, before: ShapeCounts, now: Sha
 
 /**
  * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
- * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. A mark the change put on a message of his goes too. No other field was the change's.
+ * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. So is each other field of his message that the change moved, and of the thread while nobody wrote on it since.
  */
 export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[] = []): { thread: Raw; back: number; kept: number } {
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };
@@ -108,17 +127,18 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   const free = away.filter((j) => !!stays(is, j) && same(stays(is, j), stays(left, j)));
   // One that stays as it was stored tells of no change itself, so its copy that does not come back is told here.
   let back = free.length, kept = away.filter((j) => !free.includes(j) && same(stays(old, j), stays(left, j))).length;
-  const headsBy = (x: Raw): Map<unknown, Raw> => { const out = new Map<unknown, Raw>(); withHeads(x, (h) => { out.set(h.id ?? null, h); return h; }); return out; };
   const oldHeads = headsBy(was), leftHeads = headsBy(made);
-  const unmarked = (h: Raw): Raw => {
-    const o = oldHeads.get(h.id ?? null), m = leftHeads.get(h.id ?? null);
-    const marks = o && m ? Object.keys(m).filter((k) => k !== 'replies' && !(k in o)) : [];
-    const mine = marks.filter((k) => same(h[k], m![k]));
-    if (mine.length) back++; else if (marks.some((k) => k in h)) kept++;
-    return mine.length ? Object.fromEntries(Object.entries(h).filter(([k]) => !mine.includes(k))) : h;
+  // Its other fields, his message's and the thread's own: each that is as the change left it, as it was.
+  const fields = (h: Raw, o: Raw | undefined, m: Raw | undefined): Raw => {
+    const moved = o && m ? fieldsMoved(o, m) : [], mine = moved.filter((k) => same(h[k], m![k]));
+    if (mine.length) back++; else if (moved.some((k) => !same(h[k], o![k]))) kept++;
+    return mine.length ? putFields(h, o!, mine) : h;
   };
-  const thread = withHeads(t, (now) => {
-    const h = unmarked(now);
+  // The thread's own say where it stands: once anybody wrote on it, that is the newer write's to say.
+  const own = same(t.updatedAt, made.updatedAt) ? fields(t, was, made) : t;
+  if (own === t && fieldsMoved(was, made).length) kept++;
+  const thread = withHeads(own, (now) => {
+    const h = fields(now, oldHeads.get(now.id ?? null), leftHeads.get(now.id ?? null));
     if (!Array.isArray(h.replies)) return h;
     const replies: unknown[] = h.replies.flatMap((r: unknown): unknown[] => {
       if (!isRaw(r)) return [r];
