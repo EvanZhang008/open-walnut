@@ -42,8 +42,15 @@ export class HoldNews {
   }
 }
 
-/** Log a hold at warn when it is news, else at info. `reason` is what makes two holds differ. */
-export function holdLog(news: HoldNews, expected: string, reason: string, message: string, fields: Record<string, unknown>): void {
-  if (news.isNews(expected, reason)) log.session.warn(message, fields)
+/**
+ * Log a hold at warn when it is news, else at info. `reason` is what makes two holds differ.
+ *
+ * `until`: when the wait ends by itself (the gap between two updates of a host, daemon-update-gap.ts).
+ * Such a wait is the designed rate, never a problem, so it is always info. "Once" would not do: what
+ * was said is kept in memory, and every deploy is a new server that says it again for every host
+ * (2026-12-25: 7 deploys in an hour times 4 hosts raised the log-spike alarm).
+ */
+export function holdLog(news: HoldNews, expected: string, reason: string, message: string, fields: Record<string, unknown>, until?: number): void {
+  if (until === undefined && news.isNews(expected, reason)) log.session.warn(message, fields)
   else log.session.info(message, fields)
 }

@@ -7418,7 +7418,7 @@ export class DaemonConnection {
       host: this.hostKey, reason, expected, remoteVersion: remoteVersion || '(missing)',
       attempt: opts.attempt !== undefined ? opts.attempt + 1 : this._upgradeRecheckAttempt, retryInMs: delayMs,
     }
-    holdLog(this._postponeNews, expected, reason, 'DaemonConnection: daemon update postponed; checking again', fields)
+    holdLog(this._postponeNews, expected, reason, 'DaemonConnection: daemon update postponed; checking again', fields, opts.until)
     // Behind past the bound for a late update: one warn line now and then names why, and when it goes over the work.
     // The gap's own wait (opts.until) is the designed rate, said by its own line, never late.
     if (opts.until === undefined) noteUpdateLate(this.updateServer, { host: this.hostKey, behindMs: this._behindMs, forces: this._behindForces, overdue: this._overdueMs > 0, reason, expected, running: remoteVersion })

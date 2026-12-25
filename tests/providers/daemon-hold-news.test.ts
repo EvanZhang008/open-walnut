@@ -38,6 +38,16 @@ describe('HoldNews', () => {
     expect(warn).toHaveBeenCalledTimes(1)
     expect(info).toHaveBeenCalledTimes(29)
   })
+
+  // 2026-12-25: every deploy is a new server with nothing said yet, so a wait of the designed
+  // length was "news" again for every host at each of 7 deploys in an hour.
+  it('a wait that ends by itself is info, also for a server that has said nothing yet', () => {
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(log.session, 'info').mockImplementation(() => {})
+    for (let i = 0; i < 7; i += 1) holdLog(new HoldNews(), 'b2', 'its Walnut server started 54 min ago', 'update postponed', { i }, 1_000_000)
+    expect(warn).not.toHaveBeenCalled()
+    expect(info).toHaveBeenCalledTimes(7)
+  })
 })
 
 describe('HoldNews.forget', () => {

@@ -190,6 +190,32 @@ describe('daemon update holds', () => {
     expect(viaHoldLog.length, viaHoldLog.join('\n')).toBeGreaterThanOrEqual(8)
   })
 
+  // 2026-12-25: the 2 h gap between two updates of a host was a warning once per server, and with
+  // 7 deploys in an hour each new server said it for each of 4 hosts: the log-spike alarm again.
+  it('a method that knows when the wait ends says so to holdLog, which then never warns', () => {
+    const missing: string[] = []
+    let seen = 0
+    for (const file of Object.keys(SITES)) {
+      const lines = read(file).split('\n')
+      for (const m of methodsOf(lines)) {
+        const body = stripComments(lines.slice(m.start, m.end).join('\n'))
+        if (!/\b(?:d|opts|gap)\.until\b/.test(body)) continue
+        for (const at of body.matchAll(/log\.session\.warn\(|\bholdLog\(/g)) {
+          const rest = body.slice(at.index)
+          // The call: to the end of its line, or to the line that closes it.
+          const first = rest.slice(0, rest.indexOf('\n'))
+          const call = /[{(]\s*$/.test(first) ? rest.slice(0, rest.search(/\n\s*\}.*\)/) + 1) + (/\n(\s*\}.*\))/.exec(rest)?.[1] ?? '') : first
+          if (!/postponed|not updated/.test(call)) continue
+          seen += 1
+          if (!at[0].startsWith('holdLog') || !/\.until\)$/.test(call.trim())) missing.push(`${file} ${m.name}: ${first.trim().slice(0, 160)}`)
+        }
+      }
+    }
+    expect(missing, 'a wait that ends by itself is logged as a warning at every server start: pass its end (until) to holdLog (src/providers/daemon-hold-news.ts)').toEqual([])
+    // Both update paths: the managed one (postponeUpgrade) and the host network one (skipped).
+    expect(seen).toBe(2)
+  })
+
   it('a bounded wait names a limit defined where it says', () => {
     for (const h of DAEMON_UPDATE_HOLDS.filter((x) => x.kind === 'bounded')) {
       expect(h.bound && h.boundFile, `${h.method} "${h.near}" is bounded but names no limit`).toBeTruthy()

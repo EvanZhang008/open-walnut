@@ -214,6 +214,8 @@ describe('NetDaemonUpdater', () => {
   // The update gap (daemon-update-gap.ts): 2 h at most, decided again every 15 min so the 3 h bound stays seen.
   it('a young daemon waits out the gap with its end said, asked again within 15 min; a capability needed lets it go', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
     const conn = link({ daemonStartedAt: Date.now() - 10 * 60_000 })
     // The host's one gap state (hostUpdateGap), which the updater reads.
     const gap = hostUpdateGap(conn.host)
@@ -226,6 +228,10 @@ describe('NetDaemonUpdater', () => {
     expect(u.wait).toMatchObject({ kind: 'recent', until: u.state.until })
     expect(gap.holds).toBe(true)
     expect(update).not.toHaveBeenCalled()
+    // The designed wait is no warning: each deploy would say it again for every host.
+    const isWait = ([m]: unknown[]) => m === 'DaemonConnection: host network daemon not updated'
+    expect(warn.mock.calls.filter(isWait)).toEqual([])
+    expect(info.mock.calls.filter(isWait)).toHaveLength(1)
     // Asked again at 15 min, still held (the clock behind the 3 h bound was seen).
     const at = u.state.at
     await vi.advanceTimersByTimeAsync(15 * 60_000 + 10)

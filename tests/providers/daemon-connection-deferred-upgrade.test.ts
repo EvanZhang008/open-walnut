@@ -1087,6 +1087,11 @@ describe('a held update says so once, not every minute', () => {
     // The same hold still going after 30 minutes is said again.
     vi.advanceTimersByTime(30 * 60_000)
     expect(level('a connect was in progress', 'walnut-daemon-newer')).toBe('warn')
+    // The gap between two updates ends by itself: never a warning, not even the first time.
+    warn.mockClear(); info.mockClear()
+    priv(c).postponeUpgrade('its Walnut server started 54 min ago', EXPECTED, OLD, { delayMs: 60_000, until: Date.now() + 60_000 })
+    expect(warn.mock.calls.filter(([m]) => m === MSG)).toEqual([])
+    expect(info.mock.calls.filter(([m]) => m === MSG)).toHaveLength(1)
     priv(c).clearUpgradeRecheck()
   })
 })

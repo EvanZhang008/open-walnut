@@ -221,7 +221,8 @@ export class NetDaemonUpdater {
   private retryAt = 0
   /** A build that stopped the host's daemon and did not stay serving: a day off, kept across restarts (undefined until read). */
   private notServing: BuildBackoffEntry | null | undefined = undefined
-  private skipNoted: string | null = null
+  /** What a skip already said: once per reason and build at warn, however long it lasts. */
+  private readonly skipNews = new HoldNews(Number.POSITIVE_INFINITY)
   private overdueNoted: string | null = null
   /** The overdue clock as the last check read it (daemon-update-behind.ts): a late postponement names it (noteUpdateLate). */
   private behindNow: { overdue: boolean; behindMs: number; forces: boolean } = { overdue: false, behindMs: 0, forces: false }
@@ -779,13 +780,13 @@ export class NetDaemonUpdater {
       // A gap is decided again at least every DAEMON_UPDATE_GAP_RECHECK_MS, so the 3 h bound's clock stays seen.
       this.later(d.skip === 'recent' ? Math.min(d.retryInMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS) : d.retryInMs + 5_000)
     }
-    // Said once per reason and build: a link that comes back every few minutes would say it every time.
-    const noted = `${d.skip}:${this.d.expectedVersion()}`
-    if (!QUIET_SKIPS.has(d.skip) && (trigger === 'request' || this.skipNoted !== noted)) {
-      this.skipNoted = noted
-      log.session.warn('DaemonConnection: host network daemon not updated', {
-        host: c.host, running: c.daemonVersion, expected: this.d.expectedVersion(), skip: d.skip, why: d.why, trigger,
-      })
+    // A warning once per reason and build (a link that comes back every few minutes would say it every
+    // time), each time for one asked for, and never for a wait that ends by itself (d.until: the update gap).
+    if (!QUIET_SKIPS.has(d.skip)) {
+      const expected = this.d.expectedVersion()
+      holdLog(trigger === 'request' ? new HoldNews() : this.skipNews, expected ?? '', d.skip, 'DaemonConnection: host network daemon not updated', {
+        host: c.host, running: c.daemonVersion, expected, skip: d.skip, why: d.why, trigger,
+      }, d.until)
     }
     return this.set('skipped', d.why, { skip: d.skip, ...(d.until ? { until: d.until } : {}) })
   }
