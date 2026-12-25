@@ -614,6 +614,8 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       expect(workflow('ios-app.yml').jobs['ios-build']).toMatchObject({ name: IOS_BUILD_JOB })
       expect(iosRetryPlan([build, passed(2, 'iOS app (unit)')], 1).action).toBe('none')
       expect(iosRetryPlan([build, passed(2, 'iOS app (unit)'), never(3, 'iOS app (ui 1/9)'), never(4, 'iOS app (ui 2/9)')], 1)).toMatchObject({ action: 'job', ids: [3] })
+      // The one GitHub gave up on longest ago, not the first in the list each time.
+      expect(iosRetryPlan([build, passed(2, 'iOS app (unit)'), { ...never(3, 'iOS app (ui 1/9)'), completed_at: '2026-12-24T22:00:00Z' }, { ...never(4, 'iOS app (ui 2/9)'), completed_at: '2026-12-24T20:00:00Z' }], 2)).toMatchObject({ action: 'job', ids: [4] })
       // Nothing ran: the build and all its legs go again. A build that ran is no matter here.
       expect(iosRetryPlan([build, never(2, 'iOS app (unit)')], 1).action).toBe('failed')
       expect(iosRetryPlan([passed(1, IOS_BUILD_JOB), never(3, 'iOS app (ui 1/9)'), never(4, 'iOS app (ui 2/9)')], 1).action).toBe('failed')

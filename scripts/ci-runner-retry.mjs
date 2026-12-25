@@ -90,6 +90,16 @@ export function neverRan(job) {
 }
 
 /**
+ * The legs that never got a machine, the one GitHub gave up on longest ago first, so each attempt
+ * takes the next one. A leg an attempt did not run keeps the times of the attempt that did
+ * (2026-12-24, CI run 51645084293: four attempts all took the rehearsal, and three more legs that
+ * waited beside it had no second try).
+ */
+export function neverRanInTurn(jobs) {
+  return jobs.filter(neverRan).sort((a, b) => String(a.completed_at ?? '').localeCompare(String(b.completed_at ?? '')))
+}
+
+/**
  * What to do about one finished run, from its jobs (the latest attempt) and the required patterns:
  * `none`, `job` (run this one again, with what needs it: one at a time is all GitHub takes) or
  * `failed` (several legs never ran and no job that ran is red: run every failed or cancelled job
@@ -101,7 +111,7 @@ export function planRetry(jobs, patterns, attempt) {
   const gate = jobs.find((j) => j.name === GATE_JOB)
   const isRequired = (j) => j.name !== GATE_JOB && patterns.some((p) => p.test(j.name))
   const required = jobs.filter(isRequired)
-  const never = jobs.filter((j) => j.name !== GATE_JOB && neverRan(j)).sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)))
+  const never = neverRanInTurn(jobs.filter((j) => j.name !== GATE_JOB)).sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)))
   if (never.length) {
     const ranRed = jobs.some((j) => j.name !== GATE_JOB && !never.includes(j) && !neverRan(j) && isRed(j))
     if (never.length === 1 || ranRed) {

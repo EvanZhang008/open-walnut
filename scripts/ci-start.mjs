@@ -36,7 +36,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MAX_ATTEMPT, neverRan, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
+import { MAX_ATTEMPT, neverRan, neverRanInTurn, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { isMainRun } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
@@ -156,7 +156,7 @@ export function iosRetryPlan(legs, attempt) {
   if (rest.length === legs.length || !legs.some((j) => j.name === IOS_BUILD_JOB && neverRan(j)) || rest.every(neverRan)) return planRetry(legs, [], attempt)
   const plan = planRetry(rest, [], attempt)
   if (plan.action !== 'failed') return plan
-  const leg = rest.find(neverRan)
+  const leg = neverRanInTurn(rest)[0]
   return { action: 'job', ids: [leg.id], names: [leg.name], why: `${plan.names.length} legs never got a runner and neither did the build; one per attempt` }
 }
 

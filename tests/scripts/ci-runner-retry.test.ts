@@ -111,6 +111,29 @@ describe('planRetry', () => {
     expect(planRetry(green, patterns, 1)).toMatchObject({ action: 'job', ids: [143324192544] })
   })
 
+  it('takes the legs in turn: four starved beside a red one each get an attempt, the 2026-12-24 run', () => {
+    // CI run 51645084293: attempts 2 to 5 all took the first of these, and GitHub had no machine each time.
+    const at = (id: number, name: string, completed_at: string) => ({ ...dropped(id, name), completed_at })
+    let jobs = [
+      ran(1, 'Test (quick 1/8)', 'failure'),
+      at(2, 'Release rehearsal (macos-26)', '2026-12-24T19:37:53Z'),
+      at(3, 'Release rehearsal, field update (macos-26, 1 of 1)', '2026-12-24T20:03:29Z'),
+      at(4, 'Release rehearsal, live update (macos-26)', '2026-12-24T19:40:33Z'),
+      at(5, 'Binary matrix / macos-26 (walnut-darwin-arm64)', '2026-12-24T20:19:05Z'),
+      ran(9, 'CI OK', 'failure'),
+    ]
+    const taken: string[] = []
+    for (let attempt = 1; attempt < MAX_ATTEMPT; attempt++) {
+      const plan = planRetry(jobs, patterns, attempt)
+      expect(plan.action).toBe('job')
+      taken.push(plan.names![0])
+      // A machine never comes: the leg ends again, now the latest.
+      jobs = jobs.map((j) => (j.id === plan.ids![0] ? at(j.id, j.name, `2026-12-24T2${attempt}:30:00Z`) : j))
+    }
+    expect(new Set(taken).size).toBe(4)
+    expect(taken[0]).toBe('Release rehearsal (macos-26)')
+  })
+
   it('takes a required leg that got no runner before a report-only one', () => {
     const jobs = [...run42851742614(), dropped(5, 'iOS app (ui 1/9)')].sort((a, b) => a.id - b.id)
     expect(planRetry(jobs, patterns, 1)).toMatchObject({ action: 'job', ids: [130007400115] })
