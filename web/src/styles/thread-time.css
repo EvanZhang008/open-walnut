@@ -56,8 +56,10 @@
 /* What he did, beside its keys: on the narrowest list its check mark says it, and no key leaves the item. A decision's foot
    too, which a card's own rule names for its keys (thread-ack-stay.css stay-foot). */
 .thread-time-item .org-thread-entry-meta { container: time-foot / inline-size !important; }
-/* The red dot before its name says it waits on him, and the head says when: neither is said again at its foot. A greyed message keeps its status word there. */
-.thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { display: none; }
+/* A decision says at its foot that it needs him and when it asked, as on its card. One he answered says what he chose in the
+   status's place (thread-keys-below.css): hidden, it still kept 115 px. A greyed message keeps its status word there. */
+.thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* The red dot before a message's name says it is not read: said again at its foot it ran into the keys at 320 px. */
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
 /* One he put aside says until when: on two lines where one has no room, never over his keys. */
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='wait'] { flex: 0 1 auto; min-width: 0; line-height: 14px; }
