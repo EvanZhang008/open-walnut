@@ -30,6 +30,16 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { cardView } from '../../../src/core/org/thread-view.js'
+import { namingReplies } from '../../../web/src/api/org-threads'
+import { conversationsOf } from '../../../web/src/components/org/conversation-status'
+import { eachOf } from '../../../web/src/components/org/request-each'
+import { acksOf, requestBoxes } from '../../../web/src/components/org/request-one-answer'
+import { ackAnswersPatch, everyBoxAck } from '../../../web/src/components/org/thread-card-ack'
+import { boxesOfCard } from '../../../web/src/components/org/thread-card-boxes-model'
+import { messageRowsOf } from '../../../web/src/components/org/thread-message-rows'
+import { requestSwitches } from '../../helpers/request-page'
 import type { AckSkipped } from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -160,6 +170,56 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.patchThread(NODE, id, { unack: { at: press.at, boxes: press.boxes } }, 'human')
     expect((await read(id)).closed).toBeUndefined()
     expect(await acts()).toEqual([['A1', null], ['A2', null], ['A3', 'ack']])
+  })
+
+  // 2026-12-25, a review: the session wrote its last words longer while his page showed them as they were; his press read what he never saw.
+  describe('words written longer under the same name since his card drew them', () => {
+    const GREW = 'The wire is up on all posts. One tree is dead: tell me if it goes.'
+    async function drawnThenGrown() {
+      await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: true, threads_conversation_status: true } })
+      requestSwitches(true)
+      onTestFinished(() => requestSwitches(false))
+      const q = await store.fileThreadMessage(NODE, { text: 'How are the pears?', via: 'chat', at: ago(30) })
+      const id = q.thread.id
+      const says = (reply: string, min: number) => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, state: 'answered' as const, reply, reply_sid: 'sess-garden', replyAt: ago(min), by: 'agent' as const, updatedAt: ago(min) } : x)) }, out: true }))
+      await says('The pears are pruned.', 20)
+      await says('The wire is up on all posts.', 10)
+      const seen = await read(id)
+      await says(GREW, 1)
+      expect(requestsOf(await read(id))[0]!.replies.map((r) => [r.name, r.text])).toEqual([['A1', 'The pears are pruned.'], ['A2', GREW]])
+      const t = { ...seen, status5: status5Of(seen as never, Date.now()) } as never as Parameters<typeof conversationsOf>[0]
+      const drawn = requestBoxes(messageRowsOf(everyBoxAck(boxesOfCard(t as never, cardView(t as never, new Set(), { reply: true }) as never, new Set(), false, Date.now())), { title: seen.title }, false), t, conversationsOf(t)!)
+      const box = drawn.open.find((b) => b.ack)!
+      return { id, t, box, acts: async () => requestsOf(await read(id))[0]!.replies.map((r) => [r.name, r.acted?.how ?? null]) }
+    }
+    const press = async (id: string, keys: Parameters<typeof ackAnswersPatch>[0]) => {
+      let told: AckSkipped = []
+      const thread = await store.patchThread(NODE, id, namingReplies(ackAnswersPatch(keys)) as never, 'human', undefined, { told: (s) => { told = s } })
+      return { thread, told }
+    }
+
+    it('the key of the box reads what stood there as he saw it; the grown one stays his, told as changed', async () => {
+      const { id, box, acts } = await drawnThenGrown()
+      const { thread, told } = await press(id, acksOf(box))
+      expect(await acts()).toEqual([['A1', 'ack'], ['A2', null]])
+      expect(thread.closed).toBeUndefined()
+      expect(told).toContainEqual({ id: '#1 A2', code: 'thread_changed' })
+      expect(status5Of(await read(id) as never, Date.now()).thread).toBe('read')
+    })
+
+    it('so does the Acknowledge of that one message: nothing is read', async () => {
+      const { id, t, box, acts } = await drawnThenGrown()
+      const own = [{ text: box.text, at: box.at }, ...(box.more ?? [])].find((x) => x.text === 'The wire is up on all posts.')!
+      const { told } = await press(id, eachOf(t as never, box as never, own as never).acks)
+      expect(await acts()).toEqual([['A1', null], ['A2', null]])
+      expect(told).toEqual([{ id: '#1 A2', code: 'thread_changed' }])
+    })
+
+    it('a page from before, which sends no words, reads them as it did', async () => {
+      const { id, acts } = await drawnThenGrown()
+      await store.patchThread(NODE, id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 1, name: 'A2' }] }, 'human')
+      expect(await acts()).toEqual([['A1', 'ack'], ['A2', 'ack']])
+    })
   })
 
   it('the Undo of an earlier press on one reply opens the card a later one closed: that reply is unread, the later one stays read', async () => {

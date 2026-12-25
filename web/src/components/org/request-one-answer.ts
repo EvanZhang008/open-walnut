@@ -107,4 +107,4 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */
-export const acksOf = (b: Pick<Box, 'ack' | 'also'>): Array<{ id: string; at: string }> => (b.ack ? [...(b.also ?? []), b.ack] : []);
+export const acksOf = (b: Pick<Box, 'ack' | 'also'>): Array<NonNullable<Box['ack']>> => (b.ack ? [...(b.also ?? []), b.ack] : []);

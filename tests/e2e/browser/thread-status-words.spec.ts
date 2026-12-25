@@ -235,7 +235,7 @@ test('in the List, an option picked beside news he has not read: at once, later 
   await expect(head).toHaveText(STATUS5_WORDS.wip)
 })
 
-test('a letter that asks him to choose: its words stand whole above its two choices, in one box, in the List, the Tree and both Time views', async ({ page, request }) => {
+test('a letter that asks him to choose: its words stand whole above its two choices, in one box, in the List and both Time views (the Tree lists names alone)', async ({ page, request }) => {
   const words = 'The north bed gets the most rain. Mulch holds it, a drain carries it off.'
   const subject = `What do we do with the north bed? ${STAMP}`
   const res = await request.post('/api/v1/human-inbox', {
@@ -257,7 +257,7 @@ test('a letter that asks him to choose: its words stand whole above its two choi
   const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   fs.mkdirSync(STILLS, { recursive: true })
-  for (const [name, ...path] of [['list', 'org-threads-view-list'], ['tree', 'org-threads-view-tree'], ['time-thread', 'org-threads-view-time', 'org-threads-time-thread'], ['time-conversation', 'org-threads-view-time', 'org-threads-time-conversation']] as const) {
+  for (const [name, ...path] of [['list', 'org-threads-view-list'], ['time-thread', 'org-threads-view-time', 'org-threads-time-thread'], ['time-conversation', 'org-threads-view-time', 'org-threads-time-conversation']] as const) {
     for (const step of path) await view.getByTestId(step).click()
     // Its first sentence may stand in the card's own line, under the title; nothing of it is behind a fold.
     await expect(view.getByText('The north bed gets the most rain.').filter({ visible: true }).first(), `${name}: its first sentence`).toBeVisible()

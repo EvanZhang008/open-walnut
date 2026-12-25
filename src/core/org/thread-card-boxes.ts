@@ -62,7 +62,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** When he asked (his first message's time); none on a node box. */
   asked?: string;
   /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. */
-  ack: { id: string; at: string } | null;
+  ack: { id: string; at: string; /** Of one that names one reply: its words as drawn. */ words?: string } | null;
   /** Holding words for him he has not read: marked seen once the box was on his screen. */
   seen?: { id: string; at: string; text: string };
   /** The tasks a reply handed his request to (its chips under the answer). */
@@ -94,7 +94,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** The node's update, drawn as the Response of the question it is stored under (web request-runs.ts withUpdatesUnder). */
   fromUpdate?: true;
   /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
-  also?: Array<{ id: string; at: string }>;
+  also?: Array<{ id: string; at: string; words?: string }>;
   /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
   more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string; chose?: Chose }>;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */

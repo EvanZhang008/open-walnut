@@ -21,7 +21,7 @@ export interface Each {
   /** What it says of itself; none: the thread keeps no such reply, or serves no status. */
   status?: MessageStatus5;
   /** What its Acknowledge names: the replies of it he has not read. */
-  acks: Array<{ id: string; at: string }>;
+  acks: Array<{ id: string; at: string; words: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
   own?: { id: string; at: string };
 }
@@ -44,7 +44,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const statuses = base.map(({ r }) => served[r.id!]).filter((s): s is MessageStatus5 => !!s);
   const unread = all.filter(({ m, r }) => m.req !== undefined && served[r.id!] === 'read');
   const status = unread.length ? 'read' : statuses[0];
-  const name = ({ m, r }: (typeof of)[number]) => ({ id: replyBox({ req: m.req!, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at });
+  const name = ({ m, r }: (typeof of)[number]) => ({ id: replyBox({ req: m.req!, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text });
   // Named by itself first, then by its copies.
   const own = base.find(({ m }) => m.req !== undefined);
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);

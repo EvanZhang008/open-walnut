@@ -102,6 +102,12 @@ function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
   return { node, his: new Set(t.messages.map((m) => m.id)) };
 }
 
+/** The message `r` no longer says the words his card drew (`words`; none named: not asked): his act on it was on other words. One rule for his Snooze and his Acknowledge by name. A write can change a message in place and keep its name and time. Pure. */
+export const reworded = (words: string | undefined, r: { text?: unknown } | undefined): boolean => {
+  const flat = (x: unknown): string => (isStr(x) ? x.replace(/\s+/g, ' ').trim() : '');
+  return words !== undefined && flat(r?.text) !== flat(words);
+};
+
 /** Why a door's fields by id cannot go on this thread now, or null: read under the lock, on the file the write holds. */
 export interface ItemsRefusal { status: 400 | 404 | 409; code: 'no_thread' | 'no_message' | 'thread_changed' | 'bad_input'; message: string }
 
@@ -121,9 +127,8 @@ export function itemsRefusal(threads: readonly OrgThread[], s: ItemStamps): Item
   const { node, his } = idsOf(t);
   const missing = [...(s.replies ?? []).filter((r) => !node.has(r.id)), ...(s.messages ?? []).filter((m) => !his.has(m.id))].map((x) => x.id);
   if (missing.length) return { status: 404, code: 'no_message', message: `Not in thread ${s.thread}: ${missing.join(', ')} (thread_get lists its message ids and each reply's id).` };
-  const flat = (x: unknown): string => (isStr(x) ? x.replace(/\s+/g, ' ').trim() : '');
-  const reworded = (s.replies ?? []).find((r) => r.words !== undefined && flat((node.get(r.id) as { text?: unknown }).text) !== flat(r.words));
-  if (reworded) return { status: 409, code: 'thread_changed', message: `The message ${reworded.id} in thread ${s.thread} changed after he saw it: nothing was set on it, it stays on his card for him to read.` };
+  const other = (s.replies ?? []).find((r) => reworded(r.words, node.get(r.id) as { text?: unknown }));
+  if (other) return { status: 409, code: 'thread_changed', message: `The message ${other.id} in thread ${s.thread} changed after he saw it: nothing was set on it, it stays on his card for him to read.` };
   const refs = [...(s.replies ?? []), ...(s.messages ?? [])].map((x) => x.replyTo).filter((r): r is ItemRef => !!r);
   const nowhere = refs.filter((r) => !holds(threads, r));
   return nowhere.length ? { status: 400, code: 'bad_input', message: `reply_to names a message no thread of this node holds: ${nowhere.map((r) => `${r.id} in ${r.thread}`).join(', ')} (thread_get lists each thread's message ids and each reply's id).` } : null;

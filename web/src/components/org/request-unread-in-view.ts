@@ -43,7 +43,7 @@ function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
     if (copy && hisOpener(opener)) return [];
     const id = r.id ?? (copy ? opener?.id : undefined);
     return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
-      ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at } } : {}),
+      ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at, words: r.text } } : {}),
       status: held.of?.status5.messages[id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, acted: !!r.acted }, 0) }];
   }));
 }
@@ -96,8 +96,8 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     // Drawn beside others of its message, the summary is named with them: one press reads every one of them.
     const readsHere = (k: Key, x: Said): boolean => reads(k, x) && !(k.id === SUMMARY && !!b.more?.length && holds(was, x));
     const had = [...(b.ack ? [b.ack] : []), ...(b.also ?? [])].filter((k) => !beyond(k));
-    const rest = its.length > 1 ? its : its.filter((x) => !had.some((k) => readsHere(k, x)));
-    // Several, or one its key does not read, are named each by itself, its own words first; a thread from before numbers names the message they are stored under.
+    const rest = its.every((x) => x.name) ? its : its.filter((x) => !had.some((k) => readsHere(k, x)));
+    // Each is named by itself, with its words as drawn, its own first: the server reads none that says others by then; a thread from before numbers names the message they are stored under.
     const last = [...rest].reverse().find((x) => x.words === own(b.text)) ?? rest[rest.length - 1];
     const named = rest.every((x) => x.name) ? [...(last ? [last] : []), ...rest.filter((x) => x !== last)].map((x) => x.name!)
       : [...new Set(rest.map((x) => x.under))].map((id): Key => ({ id, at: upTo(id, rest.filter((x) => x.under === id).map((x) => x.r.at).sort().pop()!) }));
@@ -116,7 +116,7 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   const open = acted.open.map((b, i) => one(b, boxes.open[i]!)).filter((b) => !again(b));
   // A message that asks him and stands in no box of the card gets one of its own.
   const drawn = [...boxes.open, ...boxes.earlier];
-  for (const x of all) if (x.status === 'read' && x.r.kind !== 'ask' && x.words && !saidBy.has(x) && !drawn.some((b) => holds(b, x))) back.push({ key: x.under === OPENER && !drawn.some((b) => b.key === OPENER) ? OPENER : `${x.under}:${x.r.at}`, ackId: x.under, kind: x.under === OPENER ? 'opener' : 'update', messages: [], text: ownPart(isOpenerCopy(x.r) ? t.opener?.text ?? x.r.text : x.r.text), at: x.r.at, ack: { id: x.under, at: x.r.at }, unread: true });
+  for (const x of all) if (x.status === 'read' && x.r.kind !== 'ask' && x.words && !saidBy.has(x) && !drawn.some((b) => holds(b, x))) back.push({ key: x.under === OPENER && !drawn.some((b) => b.key === OPENER) ? OPENER : `${x.under}:${x.r.at}`, ackId: x.name?.id ?? x.under, kind: x.under === OPENER ? 'opener' : 'update', messages: [], text: ownPart(isOpenerCopy(x.r) ? t.opener?.text ?? x.r.text : x.r.text), at: x.r.at, ack: x.name ?? { id: x.under, at: x.r.at }, unread: true });
   if (!back.length && open.length === boxes.open.length && earlier.length === boxes.earlier.length && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i])) return boxes;
   // In its place by time: the card's one field files under the newest box, and that stays the newest.
   for (const b of back) { const i = open.findIndex((x) => (x.asked ?? x.at) > (b.asked ?? b.at)); open.splice(i < 0 ? open.length : i, 0, b); }

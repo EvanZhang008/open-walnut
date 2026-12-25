@@ -149,7 +149,7 @@ describe('each Response of a Request', () => {
   it('its key names that reply alone; the Request\'s names every one still unread', async () => {
     await draw(ELEVEN)
     await press(host.querySelectorAll('[data-testid="org-response-ack"]')[1]!)
-    expect(patches.pop()!.ack_answers).toEqual([{ id: '#17 E4', at: at(230) }])
+    expect(patches.pop()!.ack_answers).toEqual([{ id: '#17 E4', at: at(230), words: replies.find((r) => r.name === 'E4')!.text }])
     await press(host.querySelector('[data-testid="org-thread-entry-ack"]')!)
     expect((patches.pop()!.ack_answers as Array<{ id: string }>).map((x) => x.id)).toEqual(['#17 E2', '#17 E4', '#17 E6', '#17 E7', '#17 E10', '#17 E11', his.id])
   })

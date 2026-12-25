@@ -201,7 +201,7 @@ export function compactOwnKey(parts: readonly CompactPartRef[], cardReads: reado
   const left = parts.filter((a) => !greyed(a));
   if (!left.length) return null;
   if (cardReads && cardReads.length === left.length && new Set(cardReads.map(refKey)).size === left.length && left.every((a) => cardReads.some((c) => refKey(c) === refKey(a)))) return null;
-  return { n: left.length, acks: left.map(({ id, at }) => ({ id, at })) };
+  return { n: left.length, acks: left.map(({ id, at, words }) => ({ id, at, ...(words !== undefined ? { words } : {}) })) };
 }
 
 /**

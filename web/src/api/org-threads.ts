@@ -294,13 +294,13 @@ export interface OrgThreadPatch {
   /** With ack_answer: the answer's time as the card drew it, so an answer filed in its place since is refused (409 thread_changed), never read unseen. */
   ack_answer_at?: string;
   /** "Acknowledge all": exactly the entries drawn, each his message (tm-...) or "opener"/"description" with its time as drawn. */
-  ack_answers?: Array<{ id: string; at: string }>;
+  ack_answers?: Array<{ id: string; at: string; words?: string }>;
   /** With ack_answers naming his one box: an entry filed anew since is taken, reads nothing and is named in the answer's `skipped`. */
   ack_skip_stale?: boolean;
   /** His Undo of one press of his: its time and the boxes it named (left out: the card's own); goes alone. */
   unack?: { at: string; boxes?: string[] };
   /** Replies acknowledged by name: only these are read (core/org/thread-requests-write.ts actOnNamed). */
-  ack_replies?: Array<{ req: number; node?: string; name: string }>;
+  ack_replies?: Array<{ req: number; node?: string; name: string; words?: string }>;
   /** The tasks attached to it, all of them (replaces the list); `add_tasks`: these beside the ones it has. */
   tasks?: string[];
   add_tasks?: string[];
@@ -332,7 +332,7 @@ export interface OrgThreadSkip { id: string; code: string }
 /** The thread as saved, and what his press named that was not read (absent: everything was). */
 /** What his press names, as the server takes it: one reply by its own name (thread-requests.ts replyBox) goes in `ack_replies`, the rest stay. */
 export function namingReplies(patch: OrgThreadPatch): OrgThreadPatch {
-  const named = (patch.ack_answers ?? []).flatMap((a) => { const r = replyOfBox(a.id); return r ? [r] : []; });
+  const named = (patch.ack_answers ?? []).flatMap((a) => { const r = replyOfBox(a.id); return r ? [{ ...r, ...(a.words !== undefined ? { words: a.words } : {}) }] : []; });
   if (!named.length) return patch;
   const marks = (patch.ack_answers ?? []).filter((a) => !replyOfBox(a.id));
   const out: OrgThreadPatch = { ...patch, ...ackAnswersPatch(marks), ack_replies: named };

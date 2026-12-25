@@ -14,10 +14,10 @@ import { ackEveryCard } from './ack-every-card';
 import { acksOf } from './request-one-answer';
 
 /**
- * The one patch that reads several answers as he saw them (`{ id, at }` each, as drawn): the card's
+ * The one patch that reads several answers as he saw them (`{ id, at }` each, as drawn, and the `words` of one named by itself: the server skips it once it says others): the card's
  * Acknowledge of its entries (cardAckPatch) and the boxed card's "Acknowledge n replies" (boxesAckAll).
  */
-export const ackAnswersPatch = (seen: readonly { id: string; at: string }[]): OrgThreadPatch => ({ ack_answers: seen.map(({ id, at }) => ({ id, at })) });
+export const ackAnswersPatch = (seen: readonly { id: string; at: string; words?: string }[]): OrgThreadPatch => ({ ack_answers: seen.map(({ id, at, words }) => ({ id, at, ...(words !== undefined ? { words } : {}) })) });
 
 /** A patch that only reads replies (a box's or a card's Acknowledge, nothing else). */
 export const readsOnly = (p: OrgThreadPatch): boolean => !!p.ack_answers?.length && Object.keys(p).every((k) => k === 'ack_answers');

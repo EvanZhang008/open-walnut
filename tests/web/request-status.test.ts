@@ -264,9 +264,9 @@ describe('any thread', () => {
           else for (const x of decisionWords(t)) if (!wordsOf(box).some((y) => y.includes(x))) wrong.set(`${where}: the choices without the decision's words`, t)
           for (const { b } of boxes) if (b && b !== box && decisionWords(t).some((x) => x.length > 30 && b.text === x) && !askingOf(t).includes(b.text!)) wrong.set(`${where}: the decision's words in a box of their own (${b.kind})`, t)
         }
-        // What was said on the way to the decision stands over it, each with its key (RequestCard.tsx MessagesOver).
+        // What was said on the way to the decision stands over it, each with its key (RequestCard.tsx MessagesOver); in Time it is an item of its own.
         const box = where === 'List' ? d.decision : boxes.find((x) => x.b?.kind === 'decision')?.b
-        const over = (box?.more ?? []).filter((m) => eachOf({ ...t, status5: status5Of(t as never, NOW) } as never, box!, m as never).acks.length).map((m) => m.text)
+        const over = (where === 'List' ? box?.more ?? [] : []).filter((m) => eachOf({ ...t, status5: status5Of(t as never, NOW) } as never, box!, m as never).acks.length).map((m) => m.text)
         for (const { b, says, open, dot } of boxes) {
           if (b?.kind === 'decision') continue
           // One he put aside keeps its Acknowledge and says Snoozed.

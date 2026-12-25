@@ -35,7 +35,7 @@ import { choseOn, pickedIn } from './thread-picked.js';
 import { personsReply } from './thread-answer-facts.js';
 import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
-import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
+import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
@@ -56,9 +56,10 @@ export const FIRST_MARKS: NumberMarks = { req: 1, thread: 1 };
 /**
  * One reply he acknowledged by its name (`ack_replies`): its request's number, the node that gave it, the
  * name. `ask`: a question in words his Acknowledge reads (thread-requests-ack.ts namedRepliesRead); no
- * other decision is ever marked by an Acknowledge.
+ * other decision is ever marked by an Acknowledge. `words`: the reply as his card drew it; one that says others now is not
+ * read (thread-message-fields.ts reworded), asked again here under the lock.
  */
-export interface NamedReply { req: number; node?: string; name: string; ask?: true }
+export interface NamedReply { req: number; node?: string; name: string; words?: string; ask?: true }
 
 /**
  * His press on a card the door knows (an Acknowledge of some replies, or of the whole card). `replies`:
@@ -875,6 +876,7 @@ function actOnNamed(e: Edit, named: readonly NamedReply[], at: string, pressed: 
   const byKey = new Map<string, { names: Set<string>; asks: Set<string> }>();
   for (const n of named) {
     const k = requestKey(n.req, n.node);
+    if (reworded(n.words, e.head(k)?.replies()?.find((r) => r.name === n.name))) continue;
     const g = byKey.get(k) ?? byKey.set(k, { names: new Set(), asks: new Set() }).get(k)!;
     g.names.add(n.name);
     if (n.ask) g.asks.add(n.name);

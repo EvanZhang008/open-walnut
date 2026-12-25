@@ -17,6 +17,7 @@
 import type { OrgThread } from './threads-model.js';
 import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
+import { reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
 import type { NamedReply } from './thread-requests-write.js';
@@ -35,6 +36,8 @@ export interface NamedRead {
   held?: boolean;
   /** A question in words his Acknowledge reads (`asksInWords`). */
   ask?: true;
+  /** It says other words than his card drew: not read. */
+  other?: true;
 }
 
 export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>, opts: { asksInWords?: boolean } = {}): NamedRead[] {
@@ -44,6 +47,8 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     const r = requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined));
     const x = r?.replies.find((y) => y.name === n.name);
     if (!r || !x) return { n, box, code: 'no_message' };
+    // Written anew under the same name since his card drew it: it stays his to read.
+    if (reworded(n.words, x)) return { n, box, reply: x, code: 'thread_changed', other: true };
     // The words a decision with choices came with are read by it as any answer is; the decision waits on.
     const words = carriesWords(x) && !askInWords(x, t);
     if (x.kind === 'ask' && !words) {

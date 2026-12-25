@@ -337,7 +337,7 @@ describe('the boxes of a card drawn as Requests', () => {
       const t = { ...(thread({ ...msg('m1', 1, [r('rp-000000000001', 'Old.', 2)]), req: 1 }, { ...msg('m2', 3, [r('rp-000000000002', 'New.', 4)]), req: 2 }) as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'read' }, boxes: {} } } as never
       const out = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), t, conversationsOf(t))
       expect(said(out)).toEqual([['m1', 'Old.'], ['m2', 'New.']])
-      expect((open(out) as Array<B & { unread?: true }>).map((b) => [b.key, b.unread, b.ack])).toEqual([['m2', true, { id: '#2 A1', at: at(4) }]])
+      expect((open(out) as Array<B & { unread?: true }>).map((b) => [b.key, b.unread, b.ack])).toEqual([['m2', true, { id: '#2 A1', at: at(4), words: 'New.' }]])
       const seen = { ...(t as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'acknowledged' }, boxes: {} } } as never
       const quiet = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), seen, conversationsOf(seen))
       expect(open(quiet)).toEqual([])
