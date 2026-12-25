@@ -437,6 +437,9 @@ describe('inFlight marks the running turn, and only it', () => {
       [AGENT, [[{}, '409 turn_active'], [AGENT, '409 turn_active']]],
     ] as Array<[Record<string, string>, Array<[Record<string, string>, string]>]>) {
       started = []
+      // A line the fake CLI took late for a turn before this one (its drain is not awaited by that
+      // turn's end) is not this turn's: let those land first, and count only this turn's text below.
+      await Promise.all([...inFlightDrains])
       taken = []
       const acceptedIds: string[] = []
       holdNextTurn()
@@ -468,7 +471,7 @@ describe('inFlight marks the running turn, and only it', () => {
             expect(kept.includes(id), `the chat-history copy of ${id}`).toBe(true)
           }, { timeout: 10_000 })
         }
-        expect(taken).toHaveLength(acceptedIds.length)
+        expect(taken.filter((m) => m === 'and check the logs')).toHaveLength(acceptedIds.length)
         releaseTurn?.()
         await sse.waitFor((e) => e.event === 'message-end', 30_000)
       } finally {
