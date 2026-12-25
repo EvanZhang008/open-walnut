@@ -20,6 +20,7 @@ import path from 'node:path'
 
 import { guardedPath } from '../../setup/exec-guard.js'
 import { walnutUserShimText } from '../../helpers/walnut-user-shim-text.js'
+import { RESTART_MARK_FRESH_SECS } from '../../../src/providers/daemon-restart-mark.js'
 
 const walnutShimText = walnutUserShimText
 
@@ -189,7 +190,7 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
       child.on('close', (code) => { clearTimeout(timer); resolve({ out, err, code, ms: Date.now() - t0 }) })
     })
   }
-  const WAIT = 'walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 45s)'
+  const WAIT = `walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to ${RESTART_MARK_FRESH_SECS}s)`
   /**
    * The shim run with a `sleep` first on PATH that leaves a mark, then sleeps: whether it waited at
    * all (each round of its wait sleeps), whatever the clock says.
@@ -243,7 +244,7 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
 
   it('a stale, garbled or absent mark fails at once with the old message', async () => {
     // '08' and a leading-zero second read as octal in sh arithmetic and once killed the shim.
-    for (const m of [60, 'abc', null, '08', '0' + String(Math.floor(Date.now() / 1000)), '1'.repeat(13)] as const) {
+    for (const m of [RESTART_MARK_FRESH_SECS + 15, 'abc', null, '08', '0' + String(Math.floor(Date.now() / 1000)), '1'.repeat(13)] as const) {
       const dir = daemonDir('env-stale')
       if (m !== null) mark(dir, m)
       const r = await startNoting({ WALNUT_DAEMON_DIR: dir })
@@ -254,10 +255,10 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
     }
   }, 30_000)
 
-  it('a fresh mark and no successor: it waits only until the mark is 45s old, then fails', async () => {
+  it('a fresh mark and no successor: it waits only until the mark is RESTART_MARK_FRESH_SECS old, then fails', async () => {
     const dir = daemonDir('env-none')
-    mark(dir, 43)
-    // Its wait by rounds alone (120 of 0.5 s) would run past start()'s 20 s kill (code null): exit 6
+    mark(dir, RESTART_MARK_FRESH_SECS - 2)
+    // Its wait by rounds alone (180 of 0.5 s) would run past start()'s 20 s kill (code null): exit 6
     // is the mark's age ending it.
     const r = await startNoting({ WALNUT_DAEMON_DIR: dir })
     expect(r.code).toBe(6)
