@@ -63,8 +63,8 @@
 }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
-   thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,
-   thread-list-bar-model.ts barKeptAtTop), on the pane's own ground so no card shows through it. The ground reaches
+   thread-focus.ts LIST_BAR; in a pane with no room for its keys the row is not marked and scrolls with
+   the cards, thread-list-bar-model.ts barStays), on the pane's own ground so no card shows through it. The ground reaches
    a little above it too: a scroller with a top padding of its own keeps a sticky row inside that
    padding. Under a header drawn over the scroller's top (Threads only: threads-only.css says how much
    it covers, as the view's `scroll-padding-top`) it stays below that header with no word of its own:
@@ -74,6 +74,19 @@
   position: sticky; top: 0; z-index: 1;
   background: var(--bg); box-shadow: 0 -12px 0 var(--bg);
 }
+/* A row with more lines than its share of the view (a phone, a short pane: barStays): the ones that go
+   keep their place in the row, and the row stands that much (--bar-tucks) above the view's top. The
+   lines that stay stick inside it, so as the cards scroll the others slide under them, and at the
+   list's start every line is where it is in a row kept whole: nothing moves when a line starts or
+   stops staying. The ground under the count's line covers what slides there, edge to edge. */
+.thread-list-bar[data-tucks] { top: calc(-1 * var(--bar-tucks)); }
+.thread-list-bar[data-tucks]::before {
+  content: ''; grid-area: 1 / 1 / 2 / -1; align-self: start; position: sticky; top: var(--bar-pad); z-index: 1;
+  height: var(--bar-head); margin-bottom: calc(-1 * var(--bar-head)); background: var(--bg); box-shadow: 0 -12px 0 var(--bg); pointer-events: none;
+}
+.thread-list-bar[data-tucks] > .thread-sweep > .thread-sweep-top { position: sticky; top: var(--bar-pad); z-index: 1; }
+.thread-list-bar[data-tucks] > .thread-list-bar-keys { position: sticky; top: var(--bar-keys); z-index: 1; }
+.thread-list-bar[data-tucks]:not([data-tucks-line]) > .thread-list-bar-line { position: sticky; top: calc(var(--bar-pad) + var(--bar-head) + var(--bar-gap)); z-index: 1; background: var(--bg); box-shadow: 0 calc(-1 * var(--bar-gap)) 0 var(--bg); }
 /* Nothing of the list paints over it: each list of cards keeps the layers its cards raise to itself
    (org-threads.css, the rule under the dots'), so the bar's one layer is above them all. The dots of
    the list's own layer (the one at the view's top edge) are written before the bar (OrgThreads.tsx),

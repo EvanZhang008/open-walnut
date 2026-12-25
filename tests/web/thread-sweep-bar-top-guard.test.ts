@@ -6,7 +6,10 @@
  * counted from the scroller's top less that scroll padding (measured in Chromium and in WebKit), so:
  *
  *  - the bar says `top: 0` and nothing else: an offset of its own is added to the scroll padding and
- *    leaves a strip of cards showing between the header and the bar (the first build of this did);
+ *    leaves a strip of cards showing between the header and the bar (the first build of this did). The
+ *    one other place is a row whose lines do not all fit (`data-tucks`): it stands higher by exactly the
+ *    lines that go, and the lines that stay stick inside it from its own padding down, one under the
+ *    other, so they start where the bar would and leave no strip;
  *  - every rule that pushes a Threads scroller's content down under a header (`padding-top`) says the
  *    same in `scroll-padding-top`, or the bar slides under that header.
  *
@@ -57,11 +60,19 @@ describe('the bar of a Threads list under a covered top', () => {
   it('the bar keeps to the scroller\'s own top: no offset of its own, in any sheet', () => {
     // The row, and the sweep's own content in it (which had the place before the row was its own element).
     const bars = rules.filter((r) => /\.thread-(?:sweep|list-bar)(?![\w-])/.test(r.sel) && valueOf(r.body, 'top') !== undefined)
-    expect(bars.map((r) => `${r.file}: ${r.sel} { top: ${valueOf(r.body, 'top')} }`)).toEqual([`thread-list-bar.css: ${STICKY} { top: 0 }`])
+    const TUCKED = '.thread-list-bar[data-tucks]'
+    expect(bars.map((r) => `${r.file}: ${r.sel} { top: ${valueOf(r.body, 'top')} }`)).toEqual([
+      `thread-list-bar.css: ${STICKY} { top: 0 }`,
+      `thread-list-bar.css: ${TUCKED} { top: calc(-1 * var(--bar-tucks)) }`,
+      `thread-list-bar.css: ${TUCKED}::before { top: var(--bar-pad) }`,
+      `thread-list-bar.css: ${TUCKED} > .thread-sweep > .thread-sweep-top { top: var(--bar-pad) }`,
+      `thread-list-bar.css: ${TUCKED} > .thread-list-bar-keys { top: var(--bar-keys) }`,
+      `thread-list-bar.css: ${TUCKED}:not([data-tucks-line]) > .thread-list-bar-line { top: calc(var(--bar-pad) + var(--bar-head) + var(--bar-gap)) }`,
+    ])
     expect(rules.find((r) => r.sel === STICKY)?.body).toMatch(/position:\s*sticky/)
     // Nothing else of the row or of what is drawn in it takes a place of its own.
     const placed = rules.filter((r) => /\.thread-(?:sweep|list-bar)(?![\w-])/.test(r.sel) && /position:\s*(?:sticky|fixed)/.test(r.body)).map((r) => r.sel)
-    expect(placed).toEqual([STICKY])
+    expect(placed).toEqual([STICKY, ...bars.slice(2).map((r) => r.sel)])
   })
 
   /** The one rule that keeps the cards' layers to the parts that hold them (org-threads.css). */

@@ -12,6 +12,7 @@ import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
 import { decisionPastEnd } from './land-on-decision';
+import { barPinnedPx } from './thread-list-bar-model';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -133,8 +134,10 @@ export const THREAD_ITEM = 'data-thread-item';
  * a card of this one keeps its bar to itself.
  */
 export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.hasAttribute(LIST_BAR)) ?? null;
+/** What of the view that row covers once the list is scrolled: the lines of it that stay (thread-list-bar-model.ts barStays). */
+const barRoomOf = (root: Element): number => { const bar = listBarOf(root); return (bar && barPinnedPx(bar)) || 0; };
 /** The room a row brought to the top of the list `root` keeps above itself: the gap, below the bar row the list keeps there (whatever that row holds). */
-export const headRoomOf = (root: Element): number => HEAD_GAP + (listBarOf(root)?.offsetHeight || 0);
+export const headRoomOf = (root: Element): number => HEAD_GAP + barRoomOf(root);
 
 /**
  * Bring a card's top into view (2026-11-21, a review on his data: Show all scrolled to the middle
@@ -258,7 +261,7 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
   return whileSettling(root, (his) => {
     const card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
     if (!card) return;
-    const bar = listBarOf(root)?.offsetHeight || 0, view = viewOf(card), list = scrollerOf(card);
+    const bar = barRoomOf(root), view = viewOf(card), list = scrollerOf(card);
     const pad = list ? parseFloat(getComputedStyle(list).scrollPaddingTop) || 0 : 0;
     const at = ownTop ? null : decisionPastEnd(card, view.bottom - view.top - pad - bar - HEAD_GAP);
     moved.add(at?.decision ?? card);

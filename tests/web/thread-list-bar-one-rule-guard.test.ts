@@ -93,11 +93,16 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(keys[0]!).toBeLessThanOrEqual(442 - 8)
   })
 
-  it('the row measures nothing to lay out its keys: its one state is whether it is kept at the list\'s top', () => {
+  it('the row measures nothing to lay out its keys: its one state is which of its lines are kept at the list\'s top', () => {
     // A layout picked in script from a measured width comes a frame after the width, by any name: the row grew and shrank under his press.
     const code = read('components/org/ThreadListBar.tsx')
-    expect(code.match(/\buse(State|Reducer)\b(?=[<(])/g) ?? []).toEqual(['useState'])
-    expect(code).toMatch(/const \[atTop, setAtTop\] = useState\(true\)/)
+    expect(code.match(/\buse(State|HeldState|Reducer)\b(?=[<(])/g) ?? []).toEqual(['useHeldState'])
+    expect(code).toMatch(/const \[stands, , setStands\] = useHeldState<Stands>\(WHOLE, keepEqual\)/)
+    // That state moves no line in the row: its rules say where a line sticks and what covers the ones that go, never a size, a column or a wrap.
+    const tucked = rulesOf(BAR).filter(([sel]) => sel.includes('[data-tucks]'))
+    expect(tucked.length).toBeGreaterThan(3)
+    const laid = tucked.filter(([sel, body]) => !sel.endsWith('::before') && /(?:^|[;\s])(?:display|grid[\w-]*|flex[\w-]*|(?:min-|max-)?(?:width|height)|margin[\w-]*|padding[\w-]*|(?:row-|column-)?gap|order|visibility)\s*:/.test(body)).map(([sel]) => sel)
+    expect(laid).toEqual([])
   })
 
   it('the row holds no Clear all and keeps no room for one', () => {

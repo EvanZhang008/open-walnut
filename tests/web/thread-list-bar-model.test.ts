@@ -3,13 +3,14 @@
  *  - barRow: the row is the list's bar with something in it (the sweep's count, a key) and is not
  *    drawn otherwise: no room is kept for a key that may come (Clear all is not a key of the row);
  *  - barKeptAtTop: kept at the top of the list's view only within its share of it;
+ *  - barStays: which of its lines stay there when the whole row is past that share, the keys of the views last;
  *  - listRowOf: the row as drawn, kept at the top or not.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { BAR_KEPT_SHARE_NARROW, barRow, barKeptAtTop, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
+const { BAR_KEPT_SHARE_NARROW, barPinnedPx, barRow, barKeptAtTop, barStays, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
 
 describe('barRow: how the row is drawn', () => {
   it.each([
@@ -51,6 +52,54 @@ describe('barKeptAtTop: the row is kept at the top of the list\'s view only whil
     ['scrolling away, the row shrinks past the band: kept', 90, 460, false, true],
   ] as const)('only the row changed size: %s', (_name, row, view, was, kept) => {
     expect(barKeptAtTop(row, view, was)).toBe(kept)
+  })
+})
+
+describe('barStays: the lines there is no room for scroll away, and the keys of the views stay', () => {
+  const NARROW = BAR_KEPT_SHARE_NARROW
+  it.each([
+    // the row, its older cards' line, its By thread / By conversation line, the view, what scrolls away
+    ['a phone, the count and the keys alone: all of it stays', 52, 0, 0, 676, 0, 0],
+    ['a phone, the older cards\' line in the List: still room for it', 114, 62, 0, 676, 0, 0],
+    ['a phone, Time with both switches: all of it stays', 98, 0, 46, 676, 0, 0],
+    ['a phone, Time with the older cards\' line: that line goes, both switches stay', 160, 62, 46, 676, 1, 62],
+    ['a shorter phone: the ways of Time go too, the keys of the views stay', 160, 62, 46, 532, 2, 108],
+    ['a shorter phone with no older cards: only the ways of Time go', 98, 0, 46, 532, 2, 46],
+    ['a very short pane, the keys a quarter of it: they stay', 114, 62, 0, 207, 1, 62],
+    ['a view with no room for the keys either: the whole row goes', 160, 62, 46, 130, 3, 0],
+  ] as const)('%s', (_name, row, older, way, view, level, tucks) => {
+    expect(barStays(row, older, way, view, undefined, true, NARROW)).toEqual({ level, tucks })
+  })
+
+  it('a wider list keeps its larger share: the whole row at 1440, the older line gone in a short pane', () => {
+    expect(barStays(72, 34, 0, 673, undefined, false)).toEqual({ level: 0, tucks: 0 })
+    expect(barStays(140, 78, 0, 385, undefined, false)).toEqual({ level: 1, tucks: 78 })
+  })
+
+  it.each([
+    ['all of it stood: a line that comes within the band stays', 0, 115, 62, { level: 0, tucks: 0 }],
+    ['all of it stood: past the band that line goes, the keys stand still', 0, 130, 78, { level: 1, tucks: 78 }],
+    ['the line had gone: it is back only well under the share', 1, 114, 62, { level: 1, tucks: 62 }],
+    ['the line had gone, and the row is short again: whole', 1, 44, 0, { level: 0, tucks: 0 }],
+  ] as const)('only the row changed size: %s', (_name, was, row, older, stay) => {
+    expect(barStays(row, older, 0, 690, was, true, NARROW)).toEqual(stay)
+  })
+
+  it.each([[52, 0, 0], [114, 62, 0], [160, 62, 46], [98, 0, 46], [220, 122, 46]] as const)('on every phone size the 52 px of the view keys stay (a row of %i px)', (row, older, way) => {
+    for (let view = 160; view <= 900; view += 10) {
+      const { level, tucks } = barStays(row, older, way, view, undefined, true, NARROW)
+      expect(level, `a view ${view} px tall`).toBeLessThan(3)
+      expect(row - tucks, `a view ${view} px tall`).toBeGreaterThanOrEqual(52)
+    }
+  })
+})
+
+describe('barPinnedPx: how much of the view the kept row covers', () => {
+  it.each([['', 160], ['data-tucks="62"', 98]] as const)('%s', (attr, px) => {
+    const { document } = parseHTML(`<div id="row" ${attr}></div>`)
+    const row = document.getElementById('row') as unknown as HTMLElement
+    Object.defineProperty(row, 'offsetHeight', { value: 160 })
+    expect(barPinnedPx(row)).toBe(px)
   })
 })
 
