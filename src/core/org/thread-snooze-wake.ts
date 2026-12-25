@@ -42,7 +42,7 @@ import { isRecoverableSessionError } from '../session-error-kind.js';
 import { keepsThreads } from './keeps-threads.js';
 import { carriedWordsOf } from './thread-merge-carry.js';
 import { withEarlierCut } from './thread-one-matter.js';
-import { stillHis, validReplies } from './thread-requests.js';
+import { backToHim } from './thread-back-to-him.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
@@ -166,24 +166,6 @@ async function wokenFor(node: string, t: OrgThread, all: readonly Task[], stoppe
   return 'why' in found && setter !== node && !t.snoozed!.byDefault ? { taskId: node, found: await sessionOf(node, all, stoppedTeams) } : { taskId: setter, found };
 }
 
-/**
- * His own snooze is over: he set the time to see the card again (2026-12-25), so its newest reply is unread again, as his
- * "Mark unread" would leave it, and the card stands in Needs you. Once for one snooze. As it is when he put nothing
- * aside, something there is his already, or it holds no reply: then its session is woken and answers.
- */
-async function backToHim(node: string, t: OrgThread): Promise<OrgThread> {
-  if (t.snoozed!.by !== 'human' || stillHis(t)) return t;
-  const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
-  const newest = heads.flatMap((h) => validReplies(h?.replies)).filter((r) => r.id && (r.kind === 'answer' || r.kind === 'update')).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-  if (!newest || (newest.unread && newest.unread.at >= t.snoozed!.until)) return t;
-  const { patchThread, readThreads } = await import('./threads-store.js');
-  try { await patchThread(node, t.id, { unack: { boxes: [newest.id!] } }, 'agent'); } catch (err) {
-    log.task.warn('org threads: the card of his ended snooze not put back in his sight', { taskId: node, threadId: t.id, error: err instanceof Error ? err.message : String(err) });
-    return t;
-  }
-  return (await readThreads(node)).threads.find((x) => x.id === t.id) ?? t;
-}
-
 /** The card says, in a message of its own, that its time came and nobody goes on with it. What it said before stays: a reply of its own when each is kept by itself, else under these words. */
 async function sayNobody(node: string, t: OrgThread, why: NoWake): Promise<void> {
   const [{ patchThread }, { walnutLetterLanguage }] = await Promise.all([import('./threads-store.js'), import('../human-inbox/walnut-letters/languages.js')]);
@@ -235,7 +217,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         const dueAt = snoozeDueAt(was);
         if (dueAt === null || dueAt > nowMs) continue;
         if (Date.parse(was.snoozed!.until) < tooOld) { done.push(was); continue; }
-        const t = shownToHim(was, shared, nowMs) ? was : await backToHim(node, was);
+        // His own snooze is over: he set the time to see the card again.
+        const t = was.snoozed!.by !== 'human' || shownToHim(was, shared, nowMs) ? was : await backToHim(node, was, was.snoozed!.until);
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);
         // Its task's own clock wakes the session at this time: this one goes on after it, with no wake of its own.
         if (t.snoozed!.clock && !('why' in found)) onward.set(taskId, [...(onward.get(taskId) ?? []), t]);

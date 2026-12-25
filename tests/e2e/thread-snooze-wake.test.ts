@@ -412,3 +412,29 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   expect((await bare.thread()).messages).toHaveLength(1)
   expect(await wakesOf(bare.sid)).toHaveLength(1)
 })
+
+it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on it, it is its session\'s to answer', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const unsnooze = async (task: string, id: string) => {
+    const res = await fetch(`${root}/api/v1/tasks/${task}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snooze: '' }) })
+    expect(res.status).toBe(200)
+    await runThreadRecheck()
+  }
+  const { task, sid, id, thread } = await newTask(56)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
+  await patchThread(task, id, { known: 'all' }, 'human')
+  expect(snoozedNow(await thread())).toBe(true)
+  await unsnooze(task, id)
+  expect(shownToHim(await thread())).toBe(true)
+  expect(snoozedNow(await thread())).toBe(false)
+  // Read again, it waits again, with a time.
+  await patchThread(task, id, { known: 'all' }, 'human')
+  await runThreadRecheck()
+  expect(snoozedNow(await thread())).toBe(true)
+  const bare = await newTask(57)
+  await patchThread(bare.task, bare.id, { state: 'pending', snooze: '3d' }, 'human')
+  await unsnooze(bare.task, bare.id)
+  expect(await bare.thread()).toMatchObject({ state: 'working' })
+  expect((await bare.thread()).snoozed).toBeUndefined()
+})

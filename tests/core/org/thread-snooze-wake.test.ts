@@ -128,11 +128,10 @@ describe('a snooze that ends', () => {
   })
 
   it.each([
-    ['closed', (id: string) => patchThread('garden', id, { close: 'dropped' }, 'human'), null],
-    // It waits all the same, so it has the first time nobody chose, from the next step on.
-    ['unsnoozed', (id: string) => patchThread('garden', id, { snooze: '' }, 'human'), T0 + (31 + 240) * MIN],
-    ['written in by him', (id: string) => fileThreadMessage('garden', { text: 'and the tulips?', via: 'thread', threadId: id, at: new Date().toISOString() }), null],
-  ])('wakes nobody when the thread was %s in between', async (_name, act, next) => {
+    ['closed', (id: string) => patchThread('garden', id, { close: 'dropped' }, 'human')],
+    ['unsnoozed', (id: string) => patchThread('garden', id, { snooze: '' }, 'human')],
+    ['written in by him', (id: string) => fileThreadMessage('garden', { text: 'and the tulips?', via: 'thread', threadId: id, at: new Date().toISOString() })],
+  ])('wakes nobody when the thread was %s in between', async (_name, act) => {
     const id = await working('garden', 'roses')
     now(1)
     await snooze('garden', id, 30)
@@ -141,7 +140,7 @@ describe('a snooze that ends', () => {
     expect(await run(31)).toEqual([])
     expect(await run(32)).toEqual([])
     expect(sends).toEqual([])
-    expect(nextSnoozeEnd()).toBe(next)
+    expect(nextSnoozeEnd()).toBeNull()
   })
 
   it('several due at once are one note', async () => {

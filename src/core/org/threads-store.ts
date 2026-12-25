@@ -755,6 +755,8 @@ export interface ThreadDoor {
   withAnswer?: boolean;
   /** The note under these words (threads-model.ts UpdateOpts.noteMade). */
   noteMade?: UpdateOpts['noteMade'];
+  /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
+  unsnoozed?: true;
   /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
   openOnly?: boolean;
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
@@ -1006,6 +1008,7 @@ export type AckSkipped = NonNullable<AckPlan['skipped']>;
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
   if (patch.unack !== undefined) return undoAckPress(taskId, id, patch, by);
+  if (by === 'human' && patch.snooze !== undefined && !patch.snooze.trim() && !door.unsnoozed) return unsnoozed(taskId, id, patch, source, door);
   // His press (an Acknowledge alone, whichever way it is filed below), while greyed cards stay: what it
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
@@ -1258,6 +1261,14 @@ function recordOn(id: string, at: string, boxes: readonly string[]): NonNullable
 
 /** The refusal of an Undo whose press has no record left (out of reach, taken back already, never filed) or nothing left to take back. */
 export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be taken back (it was taken back already, or everything it changed changed since).';
+
+/** His Unsnooze, with what it makes of the card (thread-back-to-him.ts). */
+async function unsnoozed(taskId: string, id: string, patch: ThreadPatch, source: ThreadTextSource | undefined, door: ThreadDoor): Promise<OrgThread> {
+  const had = (await readThreads(taskId)).threads.find((t) => t.id === id)?.snoozed;
+  const off = await patchThread(taskId, id, patch, 'human', source, { ...door, unsnoozed: true });
+  if (!had || off.closed) return off;
+  return (await import('./thread-back-to-him.js')).unsnoozedByHim(taskId, off);
+}
 
 /** Why an unread mark is not taken back. */
 const MARK_STAYS = {
