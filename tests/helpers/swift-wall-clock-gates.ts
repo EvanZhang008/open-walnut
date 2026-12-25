@@ -140,7 +140,9 @@ function withoutJudgedCalls(text: string): string {
 // entry is one batch's wall-clock time (`MainWork.recent`, a ledger's `worstBatchMs`):
 // TimelinePerfGateTests bounds the worst of ~1,150 such batches, and this scan read
 // none of them as a duration until 2026-11-29.
-const TIMED = /\bms\s*\{|\bms\s*\(\s*\{|PerfGate\s*\.\s*(?:ms|passes)\b|uptimeNanoseconds|CFAbsoluteTimeGetCurrent\s*\(\s*\)\s*-|\.measure\s*\{|MainWork\s*\.\s*recent\b|\.worstBatchMs\b/
+// Whether the ledger holds a batch of one name at all (`.contains { $0.label == "x" }`, the name and
+// nothing else) reads no time: every batch is kept, however short.
+const TIMED = /\bms\s*\{|\bms\s*\(\s*\{|PerfGate\s*\.\s*(?:ms|passes)\b|uptimeNanoseconds|CFAbsoluteTimeGetCurrent\s*\(\s*\)\s*-|\.measure\s*\{|MainWork\s*\.\s*recent\b(?!\s*\([^()]*\)\s*\.contains\s*\{\s*\$0\.label\s*==\s*"[^"]*"\s*\})|\.worstBatchMs\b/
 // A reading of the machine's own clock (never the app's AppClock or a test's fake clock).
 const NOW_SRC = String.raw`\bDate\s*\(\s*\)|\bDate\.now\b|DispatchTime\.now\s*\(\s*\)|CFAbsoluteTimeGetCurrent\s*\(\s*\)|\.systemUptime\b|CACurrentMediaTime\s*\(\s*\)|(?:Continuous|Suspending)Clock\s*(?:\(\s*\))?\s*\.now\b`
 const NOW = new RegExp(NOW_SRC)

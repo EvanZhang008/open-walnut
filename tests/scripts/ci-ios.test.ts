@@ -420,6 +420,7 @@ describe('the iOS job in ios-app.yml', () => {
       method('testOneLineNestedHelper', ['func timeOnce() -> Double { let t0 = Date(); work(); return Date().timeIntervalSince(t0) }', 'XCTAssertLessThan(timeOnce(), 0.1)']),
       // The main-work ledger: each entry is one batch's wall-clock time.
       method('testLedgerWorstBatch', ['apply()', 'let worst = MainWork.recent(64).map(\\.ms).max() ?? 0', 'XCTAssertLessThan(worst, 50.0)']),
+      method('testLedgerAnySlow', ['apply()', 'XCTAssertFalse(MainWork.recent().contains { $0.ms > 50 })']),
       method('testLedgerSinkWorst', ['let sink = LedgerSink()', 'storm(sink)', 'XCTAssertLessThan(sink.worstBatchMs, 50.0)']),
     ]
     const through = [
@@ -437,6 +438,8 @@ describe('the iOS job in ios-app.yml', () => {
       method('testTupleIndex', ['let passes = PerfGate.passes(3) { _ in ms { work() } }', 'for (i, p) in passes.enumerated() { XCTAssertLessThan(i, 3); print(p) }', 'passes.enumerated().forEach { XCTAssertLessThan($0.offset, 3) }', 'for i in passes.indices { XCTAssertLessThan(i, 3) }', 'for (p, b) in zip(passes, budgets) { XCTAssertLessThan(b, 200); print(p) }']),
       method('testCountOfSlowPasses', ['let passes = PerfGate.passes(3) { _ in ms { work() } }', 'XCTAssertLessThan(passes.filter { $0 > 100 }.count, 2)', 'if passes.isEmpty { XCTFail("no passes") }']),
       method('testPollWait', ['let deadline = Date().addingTimeInterval(5)', 'while !done() { guard Date() < deadline else { return XCTFail("timed out") }; try await Task.sleep(for: .milliseconds(5)) }', 'repeat {', '    if Date() > deadline { XCTFail("timed out"); break }', '    await Task.yield()', '} while !done()']),
+      // Whether a batch of that name ran at all, which no stall changes (2026-12-25: two such lines were refused).
+      method('testLedgerHoldsNoBatch', ['apply()', 'XCTAssertFalse(MainWork.recent().contains { $0.label == "timeline.apply" }, "the page came in slices")']),
       method('testLedgerMedian', ['var passWorsts: [Double] = []', 'for _ in 0..<3 { let sink = LedgerSink(); storm(sink); passWorsts.append(sink.worstBatchMs) }', 'XCTAssertLessThan(PerfGate.median(passWorsts), 50.0)', 'XCTAssertGreaterThan(sink.count, 64)', 'XCTAssertLessThan(MainWork.recent(64).filter { $0.count > 20 }.count, 1)']),
       method('testInAComment', ['// XCTAssertLessThan(Date().timeIntervalSince(started), 0.1)', 'XCTAssertEqual(name, "XCTAssertLessThan(Date().timeIntervalSince(started), 0.1)")']),
     ]
