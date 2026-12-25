@@ -35,6 +35,26 @@ function inUse(dataDir: string, env: Record<string, string> = {}): string {
 }
 
 describe('Walnut in use holds restarts apart', () => {
+  it('counts the phone and a remote page from their last call, and reads the newer of that and time tracking', () => {
+    const h = home()
+    const now = Date.now()
+    const mark = (ago: number) => { fs.mkdirSync(path.join(h, 'local'), { recursive: true }); fs.writeFileSync(path.join(h, 'local', 'remote-use'), `${Math.floor(now / 1000) - ago}\n`) }
+    mark(45)
+    expect(inUse(h)).toBe('use from a phone or a remote page, 0 min ago')
+    mark(11 * 60)
+    expect(inUse(h)).toBe('')
+    // The Mac's own input is newer than the phone's last call, then older.
+    const file = path.join(h, 'time-tracking', `${day(now - 200_000)}.jsonl`)
+    fs.writeFileSync(file, line({ date: day(now), ts: new Date(now - 200_000).toISOString(), durationMs: 1000, kind: 'session' }))
+    mark(8 * 60)
+    expect(inUse(h)).toMatch(/^input in the web console or the Mac app, 3 min ago$/)
+    mark(20)
+    expect(inUse(h)).toBe('use from a phone or a remote page, 0 min ago')
+    // A mark that is no time says nothing.
+    fs.writeFileSync(path.join(h, 'local', 'remote-use'), 'x\n')
+    expect(inUse(h)).toMatch(/^input in the web console/)
+  })
+
   it('reads a person\'s input of the last 10 minutes from time tracking; an agent\'s turn, an old window or a folded day is nobody\'s', () => {
     const h = home()
     const now = Date.now()

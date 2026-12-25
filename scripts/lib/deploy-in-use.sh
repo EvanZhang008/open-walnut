@@ -50,10 +50,12 @@ DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
 # a click earns) reads 0. The server writes it, so it reads the same while production restarts.
 # WALNUT_DEPLOY_IN_USE_TEST stands in for the reading in tests: "idle" (nobody), "<seconds> <source>",
 # any other text (input just now), or a file holding one of those.
+# The phone and a remote page also leave the time of their last call (<data home>/local/remote-use,
+# src/core/remote-use.ts): the newer of the two is read, as the phone posts its windows a minute late.
 # Someone dictating is at it now, though no key moves ("0 dictation": dq_moving names its marker). Before
 # (2026-12-23) a dictation held the stop within DQ_STOP_MAX alone, so a restart cut one of over 3 minutes.
 dq_input_age() {
-  local t="${WALNUT_DEPLOY_IN_USE_TEST-}" dir today yday line ts dur src at end now
+  local t="${WALNUT_DEPLOY_IN_USE_TEST-}"
   if declare -F dq_is_take >/dev/null && [[ -n "$(dq_moving take)" ]]; then printf '0 dictation\n'; return 0; fi
   if [[ -n "$t" ]]; then
     [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
@@ -61,6 +63,22 @@ dq_input_age() {
     if [[ "$t" =~ ^[0-9]+\ [a-z]+$ ]]; then printf '%s\n' "$t"; else printf '0 test\n'; fi
     return 0
   fi
+  dq_newer_age "$(dq_tracked_age)" "$(dq_remote_age)"
+}
+# The newer of two "<seconds> <source>" readings; either may be nothing.
+dq_newer_age() {
+  if [[ -z "$1" ]] || { [[ -n "$2" ]] && (( ${2%% *} < ${1%% *} )); }; then [[ -z "$2" ]] || printf '%s\n' "$2"
+  else printf '%s\n' "$1"; fi
+}
+dq_remote_age() {
+  local at="" now
+  { read -r at < "$(dq_data_dir)/local/remote-use"; } 2>/dev/null || true
+  [[ "$at" =~ ^[0-9]{9,11}$ ]] || return 0
+  now="$(date +%s)"; (( at <= now )) || at=$now
+  printf '%s remote\n' $(( now - at ))
+}
+dq_tracked_age() {
+  local dir today yday line ts dur src at end now
   dir="$(dq_data_dir)/time-tracking"
   [[ -d "$dir" ]] || return 0
   today="$(date +%Y-%m-%d)"
@@ -89,7 +107,7 @@ dq_input_age() {
 
 # Where a person's input reached Walnut in the last DQ_USE_IDLE seconds, "<where>, <n> min ago", else
 # nothing (dq_input_age).
-dq_input_where() { if [[ "$1" == dictation ]]; then printf 'a dictation'; elif [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
+dq_input_where() { if [[ "$1" == dictation ]]; then printf 'a dictation'; elif [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == remote ]]; then printf 'use from a phone or a remote page'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
 dq_in_use() {
   local t="${WALNUT_DEPLOY_IN_USE_TEST-}" r age src
   if [[ -n "$t" ]]; then

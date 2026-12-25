@@ -2684,9 +2684,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // A person's own request is marked for the work it runs, until its response ends: on a revoked
   // host only such a call runs a process or hands it data (core/session-channel/person-call.ts).
   {
-    const [{ markPersonRequest }, { isPersonCaller }, { stampUnproven, takeForwardProof, noteRemoteClaim }, { requestOrigin }, { classifyLocalRequest }] = await Promise.all([
+    const [{ markPersonRequest }, { isPersonCaller }, { stampUnproven, takeForwardProof, noteRemoteClaim }, { requestOrigin }, { classifyLocalRequest }, { noteRemoteUse }, { sendClientOf }] = await Promise.all([
       import('../core/session-channel/person-call.js'), import('./routes/person-caller.js'),
       import('./routes/local-person-proof.js'), import('./middleware/request-origin.js'), import('./middleware/local-trust.js'),
+      import('../core/remote-use.js'), import('../core/sessions/sent-from.js'),
     ])
     app.use('/api', (req, res, next) => {
       // This server's own forward proof is read here once and never reaches a route or plugin.
@@ -2697,7 +2698,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       noteRemoteClaim(req, origin, loopback)
       stampUnproven(req, origin, loopback)
       // Quiet: only a label for the work it runs; the routes that decide on it log what they refuse.
-      if (isPersonCaller(req, { quiet: true })) markPersonRequest(res, next); else next()
+      if (!isPersonCaller(req, { quiet: true })) { next(); return }
+      noteRemoteUse(origin, sendClientOf(req.headers), req.method, req.path)
+      markPersonRequest(res, next)
     })
   }
   app.use('/api', (await import('./middleware/router-area-access.js')).routerAreaAccess)
