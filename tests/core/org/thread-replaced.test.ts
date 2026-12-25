@@ -125,7 +125,7 @@ describe('a second card for one task\'s decision', () => {
     // Its own letter, settled just before, holds it no more.
     const lettered = his({ letter: { id: 'lt-1', task: LEAD } } as never)
     expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0)).out).toBe('aside')
-    expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0), true).out).toBe('closed')
+    expect(closeReplaced(file(lettered, own()), 'th-his00001', 'x', BY, ago(0), new Set(['letter'] as const)).out).toBe('closed')
   })
 
   it('a card replaced once that asks another question since: the old mark says nothing of the new one, ended or not', () => {

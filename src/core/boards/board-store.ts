@@ -189,6 +189,8 @@ export interface BoardChoice {
    * again instead of answering `unchanged`. Cleared once one goes out.
    */
   undelivered?: true;
+  /** Another question took its place (core/org/held-over.ts): `text` says so, and nobody answers it any more. */
+  over?: true;
   /** Pictures sent with the answer (file names, core/answer-pictures.ts); every delivery of it names them. */
   images?: string[];
 }
@@ -304,6 +306,7 @@ const DEFAULT_MESSAGES: Record<string, string> = {
   check_not_found: 'No <walnut-check> with that id on the board',
   check_changed: 'That point changed since it was shown: read it again',
   choice_not_found: 'No <walnut-choice> with that id on the board',
+  choice_over: 'This choice asks nothing any more',
   bad_option: 'That option is not one of the choice\'s options',
   target_not_found: 'No <walnut-choice> or <walnut-thread> with that id on the board',
   bad_time: '`at` must be an ISO-8601 time in the future, at most 90 days out',

@@ -59,6 +59,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
+import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
 import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
@@ -258,6 +259,8 @@ interface WriteOpts {
   spoke?: ReadonlySet<string>;
   /** Whose turn ends with this write (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy;
+  /** What the write says of the decision it puts on a thread: the same as before or another (held-over.ts). */
+  decides?: Decides;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
   items?: ItemStamps | null;
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
@@ -305,6 +308,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // boot and on every config change, like threads_feed_stable); the marks as the process holds them,
   // advanced inside the step (under the node's lock), kept on disk after.
   const requests = threadsRequestsNow();
+  const itemsEnded = new Set<string>();
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
   // An op's done, and what a merge leaves open, are words of their own, on whatever the switch: with it off only those pass.
@@ -406,6 +410,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // A summary from before replyAt gets its time before anything else moves (stampLegacyReplyAt).
     const cur = stampLegacyReplyAt(view);
     const res = mutate(cur);
+    const made = withoutItems(res.file, itemsEnded);
+    const over = itemsOver(cur, made, opts.decides);
+    if (over.length) throw new ItemsOver(over);
+    if (made !== res.file) { res.file = made; res.out = freshOut(res.out, made) as R; }
     out = res.out;
     entered = enteredNeeds(cur, res.file);
     // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts),
@@ -419,19 +427,22 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     return back(feed ? enteredStamped(cur, asked, entryInputs) : asked);
   };
   const file = threadsFile(taskId);
-  // false: the experiment went off before the database write began, so the file takes it.
-  if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow)))) {
-    await jsonReady(taskId);
-    let same = false;
-    try {
-      await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
-      if (!same) noteThreadsWrite();
-    } finally {
-      // The shared read goes now, not at the next stamp check. A write that changed no byte left the
-      // file as it was, so readers keep their one object, and every view of it stands (the sweep writes every node).
-      if (!same) forgetKeptJson(file);
+  // A question of the card's own takes the place of the item it holds (held-over.ts): the write stops at it with nothing written, the item is ended, and it goes on.
+  await endingItems(taskId, itemsEnded, (words) => new ThreadError('bad_input', 409, words), async () => {
+    // false: the experiment went off before the database write began, so the file takes it.
+    if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow)))) {
+      await jsonReady(taskId);
+      let same = false;
+      try {
+        await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
+        if (!same) noteThreadsWrite();
+      } finally {
+        // The shared read goes now, not at the next stamp check. A write that changed no byte left the
+        // file as it was, so readers keep their one object, and every view of it stands (the sweep writes every node).
+        if (!same) forgetKeptJson(file);
+      }
     }
-  }
+  });
   // And once they changed: a read while the write ran kept the copy from before it, and a kept view
   // checked against that copy would hold over the write for as long as it is kept.
   forgetPointerThreads(taskId);
@@ -1142,6 +1153,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const out = by !== 'human' && now?.branchOf ? takenOut(why, id, now.branchOf, by, at) : why;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
+    ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).

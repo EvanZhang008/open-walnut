@@ -91,6 +91,7 @@ import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
 import { threadsPopUpNow } from './thread-popup-rules.js';
+import { liveHeld } from './held-marks.js';
 import { normalizeThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice } from './choice-thread-model.js';
 import { heldResult, normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
@@ -1605,7 +1606,9 @@ function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter):
   if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim()) return patch;
   // His reply took the choices off with the decision it ended: new ones are a new question too.
   if (answerBeforeAskNow() && Array.isArray(patch.options) && patch.options.length && t.state !== 'needs' && wroteSinceNeeds(t)) return { ...patch, ask: '' };
-  return !t.options?.length || !Array.isArray(patch.options) || !patch.options.length || sameOptions(patch.options, t.options) ? patch : { ...patch, ask: '' };
+  // The choices he sees: the card's own, else its live letter's or Board choice's.
+  const shown = t.options?.length ? t.options : liveHeld(t, 'letter') ? t.letter!.options : liveHeld(t, 'choice') ? t.choice!.options.map((o) => ({ id: o.value, label: o.label })) : [];
+  return !shown.length || !Array.isArray(patch.options) || !patch.options.length || sameOptions(patch.options, shown) ? patch : { ...patch, ask: '' };
 }
 
 /**

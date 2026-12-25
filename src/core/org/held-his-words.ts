@@ -11,6 +11,7 @@
  * Pure but for the switch. Runs under the threads file lock (held-threads.ts writeHeldThread).
  */
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { hasOtherChoices } from './held-over.js';
 import { holdsHeld, settleHeldThread, type HeldKind, type HeldOutcome } from './held-thread-model.js';
 import { fileMessage, newThreadId, type OrgThread, type ThreadsFile } from './threads-model.js';
 
@@ -30,12 +31,12 @@ export interface HisHeldWords {
 /**
  * The item ended with `outcome`: settleHeldThread, his `words` filed first when they are how it ended.
  * A sync reads a record that may be old, so it files them only while the thread still waits on him for
- * the item: one that left needs has them already (the session's row, a drained send), or is history.
+ * the item, and for nothing of its own (held-over.ts): one that left needs has them already (the session's row, a drained send), or is history.
  * `fresh`: he wrote them just now, so they are filed wherever the thread stands (choice-threads.ts fileChoiceWords).
  */
 export function settleHeldInWords(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, words: HisHeldWords | undefined, at: string, fresh = false): { file: ThreadsFile; thread: OrgThread } | null {
   const cur = file.threads.find((t) => t.id === threadId);
-  const files = !!words && outcome.kind === 'his' && answerBeforeAskNow() && !!cur && (fresh || holdsHeld(cur, kind));
+  const files = !!words && outcome.kind === 'his' && answerBeforeAskNow() && !!cur && (fresh || (holdsHeld(cur, kind) && !hasOtherChoices(cur, kind)));
   if (!files) return settleHeldThread(file, threadId, kind, outcome, at);
   const { text, images, at: sent, key, letter, about } = words;
   const filed = fileMessage(file, {

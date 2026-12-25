@@ -32,6 +32,7 @@ import {
   checkItemId,
   emitChanged,
   getBoard,
+  hasBoard,
   isUsers,
   reminderIsDue,
   requireBoard,
@@ -353,6 +354,7 @@ export async function setBoardChoice(
     if (!spec) throw new BoardError('choice_not_found', 404, { choice: id });
     const prev = own(current.choices, id);
     const picked = option ? spec.options.find((o) => o.value === option) : undefined;
+    if (prev?.over) throw new BoardError('choice_over', 409, { choice: id }, `This choice asks nothing any more: ${prev.text} A new choice, under another id, asks again.`);
     if (option && !picked) {
       throw new BoardError('bad_option', 400, { choice: id, option, options: spec.options.map((o) => o.value) });
     }
@@ -404,6 +406,24 @@ export async function setBoardChoice(
   });
   if (out!.changed || clearedReminder || tookOver) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version });
   return out!;
+}
+
+/**
+ * Another question took the choice's place (org/held-over.ts): it stays on the page with `why` and takes no answer any
+ * more. Told to nobody yet: answers what tells it, for the caller to run once its own write is down. One over
+ * already, or gone with its page, is left as it is; one answered by now throws, so its answer is read first.
+ */
+export async function endChoiceQuietly(taskId: string, id: string, why: string): Promise<() => void> {
+  if (!(await hasBoard(taskId))) return () => {};
+  let ended = false;
+  const next = await updateBoard(taskId, (raw) => {
+    const current = requireBoard(raw);
+    const answer = own(current.choices, id);
+    if (answer && !answer.over) throw new BoardError('choice_answered', 409, { choice: id }, 'it was answered a moment ago: read the answer first');
+    ended = !!own(choiceSpecs(current.html), id) && !answer;
+    return ended ? { ...current, choices: { ...current.choices, [id]: { option: '', text: why, at: new Date().toISOString(), text_by: 'agent', over: true } } } : current;
+  });
+  return () => { if (ended) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version }); };
 }
 
 /**

@@ -80,7 +80,7 @@ export class LetterError extends Error {
   constructor(
     message: string,
     readonly code: 'invalid' | 'not_found' | 'already_answered' | 'human_approval' | 'user_words' | 'task_snoozed' | 'user_kind'
-      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'not_on_card',
+      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'not_on_card' | 'settled',
     readonly status: number,
   ) {
     super(message);
@@ -1621,6 +1621,23 @@ export async function settleLetter(id: string, input: { reason: string; by?: Let
 }
 
 /**
+ * settleLetter for a letter another question took the place of (org/held-over.ts), told to nobody yet: answers what
+ * tells it, for the caller to run once its own write is down. One settled, withdrawn or gone
+ * is left as it is; one answered by now throws, so its answer is read first.
+ */
+export async function endLetterQuietly(id: string, input: { reason: string; by?: LetterAnsweredBy }): Promise<() => void> {
+  const reason = settleReason(input.reason);
+  // Archived or written back on too: its buttons still take a press.
+  const open = (letter: LetterRecord) => letter.id === id && letter.type === 'action_required' && !letter.answered && !letter.settled;
+  const its = (letter: LetterRecord) => letter.id === id;
+  const ended = await withStoreWhere(its, (store) => {
+    if (store.letters.some((l) => its(l) && l.answered && l.answered.actionId !== WITHDRAWN_ACTION_ID)) throw new LetterError('it was answered a moment ago: read the answer first', 'already_answered', 409);
+    return store.letters.filter(open).map((letter) => { settleOne(letter, reason, input.by); return letter.id; });
+  });
+  return () => announceSettled(ended);
+}
+
+/**
  * Settle, in one write, the open letters `pick` gives a reason for (null = leave it). Same signals
  * as archiveLettersWhere. Returns what it settled.
  */
@@ -1674,6 +1691,8 @@ export async function answerLetter(
         409,
       );
     }
+    // An old page or phone may still show its buttons: brought back to the inbox it asks again (setArchivedFlag).
+    if (letter.settled) throw new LetterError(`Letter ${id} asks nothing any more: ${letter.settled.reason}`, 'settled', 409);
     const action = letter.actions?.find(a => a.id === actionId);
     if (!action) throw invalid(`Unknown actionId: ${actionId}`);
     const at = Date.now();

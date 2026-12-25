@@ -10,6 +10,7 @@
  */
 import crypto from 'node:crypto';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { hasOtherChoices } from './held-over.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
@@ -82,7 +83,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   if (cur && markOf(cur, kind)?.done && itemPickMoved(cur, kind, outcome)) return swap(itemPicked(cur, kind, outcome, at));
   if (!cur || !liveHeld(cur, kind)) return null;
   const mark = markOf(cur, kind)!;
-  if (!holdsHeld(cur, kind)) {
+  // It asks a question of its own by now (held-over.ts): only the item ends.
+  if (!holdsHeld(cur, kind) || hasOtherChoices(cur, kind)) {
     if (outcome.kind === 'off') return null;
     const ended = { ...cur, [kind]: { ...mark, done: true } } as OrgThread;
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);
@@ -101,7 +103,7 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     next = {
       ...(outcome.kind === 'for_him' ? cur : rest), state: 'answered', reply, replyAt: at, reply_by: by, updatedAt: at, by,
       // Ended: a later ask on this thread is the node's own, never this item's again.
-      [kind]: { ...mark, done: true },
+      [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
       ...(outcome.kind === 'his' ? { closed: { how: 'acked' as const, at, by, reacted: true, told: true }, reactedAt: at } : {}),
       ...(outcome.kind === 'moot' && (!his || by === 'human') ? { closed: { how: 'dropped' as const, at, by, told: true } } : {}),
     } as OrgThread;

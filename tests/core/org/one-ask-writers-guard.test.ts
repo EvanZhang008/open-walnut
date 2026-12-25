@@ -1,0 +1,66 @@
+/**
+ * Guard: a card asks him one thing at a time (src/core/org/held-over.ts), whoever writes the question.
+ *
+ * The rule runs in the one step every write of a threads file goes through (threads-store.ts mutateThreads), so no
+ * writer needs a check of its own. Fails when a write goes round that step, when the rule no longer runs in it before
+ * anything is kept, when an item is ended anywhere but in endItem, or when a new place puts a decision on a card: add it
+ * to WRITERS with how it reaches the step, and a case to tests/core/org/one-ask-on-a-card.test.ts if it is a new way in.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const SRC = path.resolve(import.meta.dirname, '../../../src')
+const files = (fs.readdirSync(SRC, { recursive: true }) as string[]).map((f) => f.split(path.sep).join('/')).filter((f) => f.endsWith('.ts'))
+const code = (f: string): string[] => fs.readFileSync(path.join(SRC, f), 'utf-8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).map((l) => l.split(' // ')[0]!)
+const all = new Map(files.map((f) => [f, code(f)] as const))
+const count = (lines: readonly string[], re: RegExp): number => lines.filter((l) => re.test(l)).length
+const filesWith = (re: RegExp): Record<string, number> => Object.fromEntries([...all].map(([f, lines]) => [f, count(lines, re)] as const).filter(([, n]) => n > 0).sort())
+
+/** A decision put on a thread: it waits on him, or it takes the task's own question, a question or choices. */
+const PUTS = /\bstate: 'needs'|\breportAsk: (?!_|undefined)[a-z{(]|\bnext\.(?:options|reportAsk|ask) = /
+
+/** Every place that does, how many lines, and how it reaches the store's step. */
+const WRITERS: Record<string, { lines: number; how: string }> = {
+  'core/org/threads-model.ts': { lines: 3, how: 'updateThread: thread_update, a card line, his own writes (patchThread); and the read of a stored thread' },
+  'core/org/reply-card-decision.ts': { lines: 2, how: 'a card line: patchThread, or openNodeThread for a card of its own' },
+  'core/org/thread-report-ask.ts': { lines: 3, how: 'the task\'s own question: placeTaskAsk and the turn\'s end write (askThreadsPlaced); withHeldAsk only draws it' },
+  'core/org/threads-store.ts': { lines: 1, how: 'a card opened for the task\'s own question (askThreadsPlaced): new, it holds no item' },
+  'core/org/ask-thread-open.ts': { lines: 1, how: 'the words of that new card' },
+  'core/org/thread-merge-way.ts': { lines: 2, how: 'mergeThread: the decision a merged card brings' },
+  'core/org/one-decision-answered.ts': { lines: 1, how: 'the task\'s question moved to the card that keeps it, inside a write of the store' },
+  'core/org/held-thread-model.ts': { lines: 1, how: 'the item itself, back on its card (writeHeldThread)' },
+  'core/org/letter-thread-model.ts': { lines: 1, how: 'the letter\'s own card (writeHeldThread)' },
+  'core/org/choice-thread-model.ts': { lines: 1, how: 'the Board choice\'s own card (writeHeldThread)' },
+  'core/human-inbox/sign-in-card.ts': { lines: 2, how: 'the one sign-in card (writeThreadsFor): no letter or choice of its own' },
+  'core/org/ask-taken-report.ts': { lines: 1, how: 'a status report, not a thread' },
+  'core/sessions/status-thread-question.ts': { lines: 1, how: 'a read for the status' },
+}
+
+describe('one thing at a time on a card, for every writer', () => {
+  it('every place that puts a decision on a thread is known', () => {
+    const found = Object.fromEntries(Object.entries(filesWith(PUTS)).filter(([f]) => /\bOrgThread\b|\bThreadPatch\b/.test(all.get(f)!.join('\n'))))
+    expect(found).toEqual(Object.fromEntries(Object.entries(WRITERS).map(([f, w]) => [f, w.lines] as const).sort()))
+  })
+
+  it('the rule runs in the store\'s one step, on what the write made and before anything is kept', () => {
+    const store = all.get('core/org/threads-store.ts')!
+    const text = store.join('\n')
+    expect(filesWith(/\bendingItems\(/), 'the one write that ends the items it stands over').toEqual({ 'core/org/held-over.ts': 1, 'core/org/threads-store.ts': 1 })
+    expect(count(store, /\bitemsOver\(/)).toBe(1)
+    const step = text.slice(text.indexOf('const res = mutate(cur);'))
+    expect(step.indexOf('const over = itemsOver(cur, made'), 'read of what the write made').toBeGreaterThan(0)
+    expect(step.indexOf('throw new ItemsOver(over)')).toBeLessThan(step.indexOf('out = res.out;'))
+    expect(filesWith(/\bdbMutateThreads\(/)).toEqual({ 'core/org/threads-store.ts': 1, 'core/org/threads-sync.ts': 1 })
+  })
+
+  it('an item is ended by a question in one place', () => {
+    expect(filesWith(/\bendLetterQuietly\(/)).toEqual({ 'core/human-inbox/store.ts': 1, 'core/org/held-over.ts': 1 })
+    expect(filesWith(/\bendChoiceQuietly\(/)).toEqual({ 'core/boards/board-items.ts': 1, 'core/org/held-over.ts': 1 })
+    expect(filesWith(/\bendItem\(/)).toEqual({ 'core/org/held-over.ts': 2, 'core/org/thread-supersede.ts': 1 })
+  })
+
+  it('a planted writer is seen', () => {
+    for (const line of ["  return { ...t, state: 'needs' };", '  next.options = given;', '  const put = { ...t, reportAsk: place };']) expect(PUTS.test(line), line).toBe(true)
+  })
+})

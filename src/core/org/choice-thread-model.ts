@@ -49,6 +49,7 @@ export function normalizeThreadChoice(v: unknown): ThreadChoice | undefined {
     ...(isStr(x.recommended) && options.some((o) => o.value === x.recommended) ? { recommended: x.recommended } : {}),
     ...(x.off === true ? { off: true as const } : {}),
     ...(x.done === true ? { done: true as const } : {}),
+    ...(x.moot === true ? { moot: true as const } : {}),
   };
 }
 
@@ -89,7 +90,8 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
 export type ChoiceOutcome = HeldOutcome;
 
 /** The Board's answer record, in the words its thread says it with. `asks`: what the Board asks there now (choiceAsks). Pure. */
-export function choiceOutcome(answer: { option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: ReturnType<typeof choiceAsks>): ChoiceOutcome {
+export function choiceOutcome(answer: { over?: true; option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: ReturnType<typeof choiceAsks>): ChoiceOutcome {
+  if (answer.over) return { kind: 'moot', words: answer.text ?? '' };
   const said = [answer.option ? (answer.label || answer.option) : '', answer.text?.trim() ? `“${clip(answer.text, 300)}”` : ''].filter(Boolean).join(' ');
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;

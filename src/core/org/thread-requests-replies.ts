@@ -39,6 +39,7 @@
  *   request. A place refused there, or none, is the rule as before.
  * Pure.
  */
+import { endedMoot } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
@@ -228,7 +229,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const prev = descriptionOf(base);
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     if (words && (put || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
-      const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
+      // How an item nobody answers any more ended, in Walnut's own words, only tells.
+      const guess: ReplySays = t.reply_by !== 'human' && endedMoot(base, t) ? TOLD : t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
       // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).

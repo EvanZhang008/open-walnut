@@ -35,6 +35,8 @@ export interface ThreadChoice {
   off?: true;
   /** The choice ended (answered, removed from the Board): the thread no longer holds it. */
   done?: true;
+  /** It ended with nobody needing to answer it: Walnut's own line on that is no news (held-marks.ts endedMoot). */
+  moot?: true;
 }
 
 // letter-thread-model.ts
@@ -51,6 +53,8 @@ export interface ThreadLetter {
   off?: true;
   /** The letter ended (answered, settled, archived): the thread no longer holds it, whatever it asks later. */
   done?: true;
+  /** It ended with nobody needing to answer it: Walnut's own line on that is no news (held-marks.ts endedMoot). */
+  moot?: true;
 }
 
 // thread-ack-undo.ts

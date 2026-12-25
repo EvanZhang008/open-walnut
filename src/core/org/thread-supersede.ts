@@ -28,12 +28,14 @@ import { pointsElsewhere, type DecisionWords } from '../ask-decision.js';
 import { sameDecisionExactly, threadWords } from './ask-alike.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, ThreadError } from './threads-model.js';
-import { heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
+import { heldWhy, replacedLine, type HeldWhy } from './thread-ended.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { answerFirstWords, endedUnanswered } from './thread-return.js';
 import { oneDecision } from '../ask-decision.js';
+import type { HeldKind } from './held-marks.js';
+import { endItem, itemKey } from './held-over.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
 
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
@@ -336,42 +338,52 @@ export async function applyElsewhere(asks: readonly ElsewhereAsk[], now: { id: s
 
 /**
  * Take the replaced asks off his Needs you: a thread's question ends, marked with the card that asks it now
- * (closeReplaced), after the letter it holds, if any, is settled; a letter is settled with a line naming that card.
+ * (closeReplaced), after the letter or Board choice it holds, if any, is ended (held-over.ts); a letter is settled with a line naming that card.
  */
 export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk[], now: { id: string; title: string }, by: ThreadWriter): Promise<void> {
   if (!asks.length) return;
   // In the language the cards are written in (the new card's title).
   const line = replacedLine(now);
   const { readThreads, writeThreadsFor } = await import('./threads-store.js');
-  const { settleLetter } = await import('../human-inbox/store.js');
   const taskId = writerTask(by) ?? undefined;
-  const settle = (id: string) => settleLetter(id, { reason: line, by: { sessionId: 'walnut', ...(taskId ? { taskId } : {}) } }).catch(() => null);
+  // Told once the cards are closed: an item's own thread is synced on it.
+  const ends: Array<() => void> = [];
+  const settle = (key: string): Promise<boolean> => endItem(key, line, taskId).then((announce) => { ends.push(announce); return true; }, (err: unknown) => {
+    log.task.warn('supersedes: an item was not ended', { taskId: nodeTaskId, item: key, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  });
   const file = await readThreads(nodeTaskId);
   for (const a of asks) {
-    if (a.kind === 'letter') { await settle(a.id); continue; }
-    // Its letter first: a letter still waiting would hold its thread in needs.
+    if (a.kind === 'letter') { await settle(`letter:${a.id}`); continue; }
+    // Its letter or Board choice first: one still waiting would hold its thread in needs. One that could not be ended keeps its card open.
     const t = file.threads.find((x) => x.id === a.id);
-    if (t?.letter && !t.letter.done && t.letter.task === taskId) await settle(t.letter.id);
+    const over = new Set<HeldKind>();
+    for (const kind of ['letter', 'choice'] as const) {
+      if (!t?.[kind] || (kind === 'letter' ? t.letter!.task : t.choice!.board) !== taskId) continue;
+      if (t[kind]!.done || await settle(itemKey(t, kind))) over.add(kind);
+    }
     // A thread whose answer is his to read keeps it: only one still waiting on him steps aside.
     if (t?.state !== 'needs') continue;
     // Judged again inside the lock: a reply of his may have come while the letter was settled (review 2026-11-24).
-    const ownLetter = !!t.letter && t.letter.task === taskId;
     await writeThreadsFor(nodeTaskId, (cur) => {
-      const r = closeReplaced(cur, a.id, now.id, by, new Date().toISOString(), ownLetter);
+      const r = closeReplaced(cur, a.id, now.id, by, new Date().toISOString(), over);
       return { file: r.file, out: r.out, ...(r.changed ? { changed: r.changed } : {}) };
     })
       .catch((err) => log.task.warn('org threads: a replaced card still asks', { taskId: nodeTaskId, threadId: a.id, by: now.id, error: String(err) }));
   }
+  for (const announce of ends) announce();
 }
 
 /**
  * The file with the node's own card `id` asking him nothing any more (askElsewhere), or 'gone' and left as it is
  * once it waits on him no more (he answered, it closed or moved meanwhile). It stays open with something of his
- * on it (holdsHim: a word of his unanswered, his pin, a reply on its way). `letterSettled`: its letter was the
- * writer's, settled just before. Pure.
+ * on it (heldWhy: a word of his unanswered, his pin, a reply on its way). `over`: the letter or Board choice of the
+ * writer's it held, ended just before: off the card with it. Pure.
  */
-export function closeReplaced(file: ThreadsFile, id: string, now: string, by: ThreadWriter, at: string, letterSettled = false): Replaced {
+export function closeReplaced(file: ThreadsFile, id: string, now: string, by: ThreadWriter, at: string, over: ReadonlySet<HeldKind> = new Set()): Replaced {
   const t = file.threads.find((x) => x.id === id);
   if (!t || t.closed || t.movedTo || t.state !== 'needs') return { file, out: 'gone' };
-  return replaced(file, askElsewhere(t, now, by, at, holdsHim(t, Date.parse(at), letterSettled ? 'letter' : undefined)));
+  const without = { ...t };
+  for (const kind of over) if (without[kind]) Object.assign(without, { [kind]: { ...without[kind], done: true } });
+  return replaced(file, askElsewhere(without, now, by, at, heldWhy(t, Date.parse(at), over) !== null));
 }

@@ -48,6 +48,7 @@ import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, report
 export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
 import { personsReply } from './thread-answer-facts.js';
+import { notItsItem } from './held-over.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
 import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
@@ -180,6 +181,9 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
 /** The task's question may be put on it: never on a card where his words ended a decision and have no answer yet, whatever the question says (thread-return.ts). */
 const takesAsk = (t: OrgThread): boolean => openNotWaiting(t) && !endedUnanswered(t);
 
+/** The card is another decision's: Walnut opened it for that one, or its letter or Board choice still waits on him. */
+const notForIt = (t: OrgThread, words: DecisionWords): boolean => askThreadOfAnother(t, words) || notItsItem(t, words);
+
 /**
  * The thread an ask goes on, or null: the one named (if it can take it), else the open thread his
  * newest message was filed to, else the only open thread. `since` (when the decision began to be
@@ -188,13 +192,13 @@ const takesAsk = (t: OrgThread): boolean => openNotWaiting(t) && !endedUnanswere
  * was put on each thread he then opened, and every answered card read Needs you). So his newest
  * message is the newest one not after it, and the only open thread takes it unless every message
  * of his there came after it. A thread named takes it whatever the times. `decision`: the ask being
- * placed; a thread Walnut opened for another decision never takes it, nor counts as the only open
- * one (askThreadOfAnother). Pure.
+ * placed; a thread that is another decision's never takes it, nor counts as the only open
+ * one (notForIt). Pure.
  */
 export function askThreadFor(threads: readonly OrgThread[], named?: string, since?: string, decision?: DecisionWords): string | null {
   const began = since ? Date.parse(since) : NaN;
   const before = (at: string) => !Number.isFinite(began) || Date.parse(at) <= began;
-  const open = threads.filter((t) => takesAsk(t) && !(decision && askThreadOfAnother(t, decision)));
+  const open = threads.filter((t) => takesAsk(t) && !(decision && notForIt(t, decision)));
   if (named && open.some((t) => t.id === named)) return named;
   let newest: { id: string; at: string } | null = null;
   for (const t of threads) {
@@ -225,8 +229,8 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   // A decision a thread already carries in needs is that thread's: no place beside it (needsThreadOf).
   if (ask && needsThreadOf(file.threads, taskAskWords(ask))) ask = null;
   const words = ask ? taskAskWords(ask) : null;
-  // A thread Walnut opened for another decision never takes this one, the experiment on or off.
-  const other = (t: OrgThread) => !!words && askThreadOfAnother(t, words);
+  // A thread that is another decision's never takes this one, the experiment on or off.
+  const other = (t: OrgThread) => !!words && notForIt(t, words);
   const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) : undefined;
   const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t) && !other(t));
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);

@@ -160,7 +160,7 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
   if (lack === 'answer') return `Not handed to the user: ${answerFirstWords(cur)} In your chat reply, answer him in words, then the card line of ${cur.id} with needs="you" and its options when a decision is still needed (by thread_update: state "done" with the answer in reply, then the decision).`;
   if (lack === 'decision') {
     return `Not written: this card holds the live buttons of ${liveHeld(cur, 'letter') ? `its letter (${cur.letter!.id})` : 'its Board choice'}, and its words or choices changed. `
-      + 'Say decision "same" when it still asks that decision, or "new" when it is another one, so what they press answers what they read.';
+      + 'Say decision "same" when it still asks that decision, or "new" when it is another one (the one before is over then), so what they press answers what they read.';
   }
   if (lack === 'new' && liveButtons(cur)) {
     return 'Not handed to the user: a new decision is its own card, never a rewrite of this one. Answer their message here '

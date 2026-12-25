@@ -40,7 +40,7 @@ export function normalizeThreadLetter(v: unknown): ThreadLetter | undefined {
     .filter((o): o is ThreadLetter['options'][number] => !!o && typeof o === 'object' && isStr(o.id) && isStr(o.label))
     .slice(0, OPTIONS_MAX)
     .map((o) => ({ id: o.id, label: o.label, ...(isStr(o.description) && o.description ? { description: o.description } : {}), ...(o.recommended === true ? { recommended: true as const } : {}) }));
-  return { id: x.id, task: x.task, options, ...(x.off === true ? { off: true as const } : {}), ...(x.done === true ? { done: true as const } : {}) };
+  return { id: x.id, task: x.task, options, ...(x.off === true ? { off: true as const } : {}), ...(x.done === true ? { done: true as const } : {}), ...(x.moot === true ? { moot: true as const } : {}) };
 }
 
 /** A letter the thread still stands for: not ended, not set aside by the experiment going off. */

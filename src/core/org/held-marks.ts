@@ -5,7 +5,7 @@
  */
 export type HeldKind = 'letter' | 'choice';
 /** What every held item carries on its thread. */
-export interface HeldMark { done?: true; off?: true }
+export interface HeldMark { done?: true; off?: true; moot?: true }
 export interface Marks { letter?: HeldMark; choice?: HeldMark }
 /** What the reads take of a thread. */
 export type Holding = { closed?: unknown; state?: string } & Marks;
@@ -17,6 +17,10 @@ export function liveHeld(t: Marks, kind: HeldKind): boolean {
   const m = markOf(t, kind);
   return !!m && !m.done && !m.off;
 }
+
+/** This write ended the thread's item with nobody needing to answer it (settled, withdrawn, archived, off the Board): the words it left are Walnut's own, never his to read. Pure. */
+export const endedMoot = (before: Marks, t: Marks): boolean =>
+  (['letter', 'choice'] as const).some((kind) => liveHeld(before, kind) && !!markOf(t, kind)?.done && !!markOf(t, kind)?.moot);
 
 /** The thread still waits on him for its item: open, in needs, holding a live item. */
 export function holdsHeld(t: Holding, kind: HeldKind): boolean {
