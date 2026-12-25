@@ -106,15 +106,15 @@ describe('4. his later "ok, thanks" and such held replies', () => {
   const M = { req: 2, thread: 2 }
   const write = (before: ThreadsFile, change: (f: ThreadsFile) => ThreadsFile, min: number) => withRequests(before, change(before), { node: TASK, marks: M, at: at(min) }).file
   const get = (f: ThreadsFile) => f.threads[0]!
-  const answered = () => {
+  const answered = (more: object = {}) => {
     let f = withRequests(file(), file(thread([msg('tm-bed000000031', 1, 'where do the tomatoes go?', { readsNothing: undefined })])), { node: TASK, marks: FIRST_MARKS, at: at(1) }).file
-    f = write(f, (x) => file({ ...get(x), messages: get(x).messages.map((m) => ({ ...m, answer: held(5) })) }), 5)
+    f = write(f, (x) => file({ ...get(x), messages: get(x).messages.map((m) => ({ ...m, answer: { ...held(5), ...more } })) }), 5)
     return f
   }
   const thanks = (extra: Partial<ThreadMessage> = {}) => (x: ThreadsFile) => file({ ...get(x), messages: [...get(x).messages, msg('tm-bed000000032', 9, 'ok, thanks', { readsNothing: undefined, ...extra })] })
 
-  it('typed elsewhere in the thread: the held reply stays unacted', () => {
-    const f = write(answered(), thanks(), 9)
+  it.each([['long', LONG], ['short', 'The shed has it now.']])('typed elsewhere in the thread: a reply he is to read, %s, stays unacted', (_, text) => {
+    const f = write(answered({ text, handedTo: [] }), thanks(), 9)
     const reply = requestsOf(get(f))[0]!.replies[0]!
     expect(reply.kind).toBe('update')
     expect(reply.acted).toBeUndefined()

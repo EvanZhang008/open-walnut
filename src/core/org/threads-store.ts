@@ -1830,6 +1830,8 @@ export async function writeOwnThreads(
 ): Promise<string[]> {
   const at = new Date().toISOString();
   const spoke = new Set<string>();
+  // With no line's own word, each line says by its state whether its words only tell (reply-said.ts saidOfPatch).
+  const saidNow: SaidLine[] | undefined = said ? undefined : [];
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
   // threads_line_words_current: a line with news opens again a thread Walnut closed by itself within the day (thread-closed-by.ts opensForLine), as a
   // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
@@ -1847,7 +1849,7 @@ export async function writeOwnThreads(
     const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
-  }, { spoke, ...(said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {}) });
+  }, { spoke, said: said ?? saidNow, ...(said && out?.said ? { saidOut: out.said } : {}) });
   /** A line that says it waits has a time (thread-wait-time.ts). */
   function waitTimed(file: ThreadsFile, id: string, was?: OrgThread): ThreadsFile {
     return { ...file, threads: file.threads.map((t) => (t.id === id ? withWaitTime(t, by, at, { was }) : t)) };
@@ -1855,6 +1857,7 @@ export async function writeOwnThreads(
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
     spoke.clear();
+    if (saidNow) saidNow.length = 0;
     let file = cur;
     const done: string[] = [];
     // Each write its thread refuses (or a needs or reopen a line never makes) is left out, and said in `out`.
@@ -1872,7 +1875,7 @@ export async function writeOwnThreads(
           file = waitTimed(updateThread(file, w.id, p, by, at, undefined, { line: true }).file, w.id, was);
           const now = file.threads.find((t) => t.id === w.id);
           if (out?.made && was && now) out.made.set(w.id, { before: was, after: now });
-          if (p.reply?.trim()) spoke.add(w.id);
+          if (p.reply?.trim()) { spoke.add(w.id); saidNow?.push(...saidOfPatch(w.id, p) ?? []); }
           done.push(w.id); made = true; break;
         } catch (err) {
           if (!(err instanceof ThreadError)) throw err;

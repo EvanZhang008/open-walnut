@@ -1,15 +1,16 @@
 /**
  * What a card line says of its reply (experiment threads_reply_said, reply-said-switch.ts): the kind
  * the agent gave it and the requests it names, so the requests layer (thread-requests-replies.ts
- * fileReplies) takes the agent's word in place of its guess (answerSays: interim words over 120
- * characters are news, under it holding words).
+ * fileReplies) takes the agent's word: plain wip or snoozed only tells how the work goes, everything
+ * else is his to read. A write that says nothing of its words is his to read too, however short
+ * (2026-12-25: not pressed means not read, so no length decides what he sees).
  *
  * Built once per line when a turn's lines are read (reply-card.ts, reply-card-decision.ts) and passed
  * with every write the line makes, through each door's own options (threads-store.ts WriteOpts.said:
  * setThreadAnswers, writeOwnThreads, patchThread), so a door that does not pass it files by today's
  * rule, never by a stale word (tests/core/org/reply-said-doors-guard.test.ts). The store reads it only
  * with the switch on; a write that carries none (a status question's line, the switch off) files exactly
- * as before. A thread_update op says done or pending of its words the same way (saidOfPatch).
+ * as before. A thread_update op, and a status question's line, say it by their state the same way (saidOfPatch).
  *
  * A line's state="update" (news for him, the work goes on) is read as working by the parser itself
  * (lib/card-tag.ts, CardTag `update`), so every older consumer of a line (the status lines, the held
@@ -72,14 +73,17 @@ export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<strin
   return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
 }
 
+/** The states that only tell how the work goes (wip, snoozed). */
+export const TELLS: ReadonlySet<string> = new Set(['working', 'pending']);
+
 /**
  * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:
- * done is finished with nothing new for him; pending (someone else has it) is hidden from him, as a
- * waiting line is. Any other state says nothing here, and the kind is the rule's. Pure.
+ * done is finished with nothing new for him; working, or pending (someone else has it), only tells, as a
+ * wip or snoozed line does. Any other state says nothing here, and the kind is the rule's. Pure.
  */
 export function saidOfPatch(thread: string, p: { state?: string; done?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true }];
-  return p.state === 'pending' ? [{ thread, ...TOLD }] : undefined;
+  return p.state !== undefined && TELLS.has(p.state) ? [{ thread, ...TOLD }] : undefined;
 }
 
 /** The word one thread's line gave, of the words a write carries. Pure. */

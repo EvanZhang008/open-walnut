@@ -43,9 +43,9 @@ import type { OrgThread } from './threads-model.js';
 import { descriptionOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { actedOn, answerMark, answerSays, actSettlesDecision, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
+import { actedOn, answerMark, answerSays, oldAnswerSays, actSettlesDecision, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
-import type { SaidLine } from './reply-said.js';
+import { TELLS, type SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
@@ -187,7 +187,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // Said for another message of his is not said for this one, but by one write.
     const forThis = (r: ThreadReply) => key !== own || !r.placed || !head?.replies().includes(r) || head.home(r) === i || sameWrite(r, { at: a.at, msgId: a.msgId, ...(wroteSlot(m) ? { write: wrote.write } : {}) });
     // Told before, and now the answer: a told word never holds one back (fileOne makes it the result).
-    const itSays = kindSaid(wroteSlot(m) ? said : null, answerSays(a), at, !!a.interim);
+    // Held by no line's word: the line said wip or snoozed (`interim`), but for a hand-off's row, whose turn said nothing (`handedTo`).
+    const itSays = kindSaid(wroteSlot(m) ? said : null, !wroteSlot(m) ? oldAnswerSays(a) : !said && a.interim && a.handedTo === undefined ? TOLD : answerSays(a), at, !!a.interim);
     const held = have.find((r) => says(r.text, a.text) && forThis(r) && !(wroteSlot(m) && isTold(r) && !isTold(itSays)));
     if (held || (old && have.some((r) => norm(r.text).includes(norm(a.text))))) {
       e.setMessage(i, { answerFiled: mark });
@@ -227,7 +228,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const prev = descriptionOf(base);
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     if (words && (put || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
-      const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : answerSays({ interim: true, text: words });
+      const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
       // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).

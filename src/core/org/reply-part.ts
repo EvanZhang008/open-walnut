@@ -8,7 +8,7 @@
  *  - the turn answered a message of his in that thread (hisInTurn), or
  *  - the line says the matter's result is in (answered, done), or
  *  - a working or waiting line's part says more than that someone is on it (thread-answer-facts.ts
- *    bareHold, the same measured rule that decides whether held words are for him; 2026-12-03, three
+ *    bareHold, a measured cut of what goes on the card, never of what is his to read: reply-said.ts; 2026-12-03, three
  *    replies of 321 to 543 characters above such lines went on no card, which kept an older and much
  *    shorter text than the chat);
  * a decision line's part is its description when it gives no summary (reply-card.ts withPartSummary).
@@ -137,7 +137,7 @@ export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'repl
 }
 
 /**
- * His message's newest reply is news (state="update", or working words long enough to be read as news: thread-requests.ts answerSays): the work on it goes on, and he has words to
+ * His message's newest reply is news (state="update", or words that say nothing of themselves: thread-requests.ts answerSays): the work on it goes on, and he has words to
  * read under it. With a newer message of his answered since, words that name no message are that newer one's, never
  * filed here too (2026-12-23, production: one reply stood under two of his questions). Pure.
  */

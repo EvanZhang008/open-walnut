@@ -66,14 +66,14 @@ const lineSaid = (state: string) => saidOfLines(readCardTags(`<walnut-card threa
 const part = (text: string) => (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', text, 5, { part: true, interim: true }))
 
 describe('C1 and C2 as the layer sees them: the line, read, then the write it makes', () => {
-  it('C1: 160 characters of holding words with state working are no card: #1 stays in progress (today: an update card)', () => {
+  it('C1: 160 characters of holding words with state working are no card: #1 stays in progress, by the wip its slot keeps as by the word of its line', () => {
     const words = 'OK, I\'ll check the soil pH in beds 1 to 3 this afternoon with the new test kit, and once the readings are in I will tell you which beds need lime.'.padEnd(160, '.')
     expect(words.length).toBe(160)
     expect(replies(write(asked(), part(words), 5, lineSaid('working')))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
-    expect(replies(write(asked(), part(words), 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
+    expect(replies(write(asked(), part(words), 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
-  it('C2: "Bed 3 planted." with state update is an update card (today: hidden, under 120 characters)', () => {
+  it('C2: "Bed 3 planted." with state update is an update card; held by a wip line it only tells', () => {
     expect(replies(write(asked(), part('Bed 3 planted.'), 5, lineSaid('update')))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
     expect(replies(write(asked(), part('Bed 3 planted.'), 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
@@ -83,26 +83,27 @@ describe('C1 and C2 as the layer sees them: the line, read, then the write it ma
     const f = write(asked(), change, 5, lineSaid('update'))
     expect(replies(f)).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
     expect(get(f, T).state).toBe('working')
-    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
+    // A write that says nothing of its words: his to read, however short.
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 })
 
 describe('the kind a write files (C1 as the layer sees it)', () => {
-  it('long holding words the line called working are holding words, marked said; unsaid they are news, as before', () => {
+  it('long words held as working only tell, marked said when the line said it', () => {
     const change = (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true }))
     expect(replies(write(asked(), change, 5, [said('told')]))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
-    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
   it('a summary the line wrote takes its word: a done line\'s short summary is the result', () => {
     const change = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'done', reply: 'Bed 3 planted.', replyAt: at(5) } as OrgThread)
     expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'answer', said: true }])
-    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 
-  it('holding words a result line could not place (fate unsure) keep the rule\'s kind', () => {
+  it('holding words a result line could not place (fate unsure) are his to read', () => {
     const change = (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', 'Maybe this was about the tulips.', 5, { part: true, interim: true }))
-    expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
+    expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 
   it('a decision is always the rule\'s: an ask reply with its fields, never the line\'s other word', () => {

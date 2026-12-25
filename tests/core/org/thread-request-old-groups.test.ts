@@ -79,7 +79,7 @@ function whereOf(t: OrgThread, group: ThreadGroup, why: string | undefined): Whe
   return tableOf(group, why)
 }
 
-/** Interim words with news for him (over BARE_HOLDING_MAX characters), and a result. */
+/** Interim words with news for him (the write did not say they only tell), and a result. */
 const NEWS = 'The small seed trays hold forty cells and the large ones twenty; the potting bench fits six of either, so pick a size before Friday.'
 const RESULT = 'The seed trays are on the potting bench.'
 const HOLD = 'On it.'

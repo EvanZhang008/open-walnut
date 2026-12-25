@@ -126,7 +126,7 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
       if (often(0.2)) r.acted = { at: [at(pick([1, 40, 150, 300])), r.at].sort().pop(), how: pick(['ack', 'reply', 'legacy']) }
       else if (often(0.2)) delete r.acted
       if (often(0.1) && r.from !== 'opener') r.text = say()
-      // Holding words are few (thread-requests.ts BARE_HOLDING_MAX).
+      // As a store of before 2026-12-25 kept them: holding words of up to 120 characters only told.
       if (often(0.1)) r.kind = pick(long && String(r.text).length > 120 ? ['update', 'answer'] : ['working', 'update', 'answer'])
       if (often(0.05)) r.snoozed = { until: at(-60), at: at(5), by: 'human' }
     }

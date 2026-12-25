@@ -84,7 +84,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it('setThreadAnswers: the line\'s part', async () => {
       const q = await asked()
       await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: working(q.thread.id) })
-      expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
+      // The answer slot itself says it was held (`interim`), with the switch off too.
+      expect(await kinds(q.thread.id)).toEqual([['A1', 'told', marked]])
     })
 
     it('writeOwnThreads: the line\'s state and summary', async () => {
@@ -230,7 +231,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it('pending never hides an update he has not read, also when it says its words again', async () => {
       const q = await asked()
-      await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by())
+      await store.patchThread(NODE, q.thread.id, { reply: LONG_HOLDING }, by())
       expect((await status(q.thread.id)).thread).toBe('read')
       await store.patchThread(NODE, q.thread.id, { state: 'pending', reply: `${LONG_HOLDING} Rowan has it now.` }, by())
       expect((await status(q.thread.id)).thread).toBe('read')
@@ -269,16 +270,29 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const q = await asked()
     const saidOut: SaidRefusal[] = []
     await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: [{ thread: q.thread.id, ...TOLD, reqs: [9] }], saidOut })
-    expect(await kinds(q.thread.id)).toEqual([['A1', 'update', false]])
+    expect(await kinds(q.thread.id)).toEqual([['A1', 'told', false]])
     expect(saidOut).toEqual([])
     await replyIsCard(true)
     expect(replySaidNow()).toBe(true)
   })
 
-  it('a door that hands no word files by the rule as before, with the switch on', async () => {
-    const q = await asked()
-    await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by())
-    expect(await kinds(q.thread.id)).toEqual([['A1', 'update', false]])
+  // His rule (2026-12-25): not pressed means not read, and no length decides what he sees.
+  it.each([['short', 'On it.'], ['long', LONG_HOLDING]])('%s words by each door: plain wip or snoozed only tells, a write that says nothing is his to read', async (_, reply) => {
+    const slot = (more: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: reply, at: ago(29), part: true, interim: true, ...more }]])) }
+    const op = (patch: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.patchThread(NODE, q.thread.id, { ...patch, reply }, by()) }
+    const line = (patch: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { ...patch, reply } }], opens: [] }), by()) }
+    const got: Record<string, unknown> = {}
+    for (const [name, write] of Object.entries({
+      'the turn end, a wip line': slot({}), 'the turn end, a hand-off': slot({ handedTo: [] }),
+      'thread_update wip': op({ state: 'working' }), 'thread_update snoozed': op({ state: 'pending' }), 'thread_update, no state': op({}),
+      'a status line wip': line({ state: 'working' }), 'a status line snoozed': line({ state: 'pending' }), 'a status line, no state': line({}),
+    })) { const q = await asked(); await write(q); got[name] = (await kinds(q.thread.id))[0]!.slice(0, 2)[1] }
+    // An `answer` and an `update` are both unread, his to read; `told` never is.
+    expect(got).toEqual({
+      'the turn end, a wip line': 'told', 'the turn end, a hand-off': 'update',
+      'thread_update wip': 'told', 'thread_update snoozed': 'told', 'thread_update, no state': 'answer',
+      'a status line wip': 'told', 'a status line snoozed': 'told', 'a status line, no state': 'answer',
+    })
   })
 
   it('with requests off nothing is numbered, the word or not', async () => {

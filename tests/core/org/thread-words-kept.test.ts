@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TurnWrite } from '../../../src/core/org/turn-write-mark.js'
 import { clipTo } from '../../../src/core/org/thread-answer-max.js'
-import { requestCounts, requestsOf, standingAsk } from '../../../src/core/org/thread-requests.js'
+import { requestCounts, requestsOf, standingAsk, TOLD } from '../../../src/core/org/thread-requests.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 
@@ -21,9 +21,9 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const msg = (id: string, min: number, text: string): ThreadMessage => ({ id, at: at(min), text, via: 'chat' })
 const start = (messages: ThreadMessage[]): ThreadsFile => write({ version: 1, taskId: NODE, threads: [] }, () => ({ id: T, title: 'Bed 3', state: 'working', messages, createdAt: at(1), updatedAt: at(1) } as OrgThread), 1)
 const get = (f: ThreadsFile) => f.threads.find((t) => t.id === T)!
-function write(f: ThreadsFile, change: (t: OrgThread) => OrgThread, min: number, turn?: Partial<TurnWrite>): ThreadsFile {
+function write(f: ThreadsFile, change: (t: OrgThread) => OrgThread, min: number, turn?: Partial<TurnWrite>, tells = false): ThreadsFile {
   const t = change(get(f) as OrgThread)
-  return withRequests(f, { ...f, threads: [t] }, { node: NODE, marks: { req: 9, thread: 9 }, at: at(min), ...(turn ? { turn: { sid: S, at: at(min), ...turn } } : {}) }).file
+  return withRequests(f, { ...f, threads: [t] }, { node: NODE, marks: { req: 9, thread: 9 }, at: at(min), ...(turn ? { turn: { sid: S, at: at(min), ...turn } } : {}), ...(tells ? { said: [{ thread: T, ...TOLD }] } : {}) }).file
 }
 const summary = (text: string, min: number, state: 'working' | 'answered' = 'working') => (t: OrgThread): OrgThread => ({ ...t, state, reply: text, replyAt: at(min), reply_sid: S } as OrgThread)
 const answer = (id: string, text: string, min: number, extra: Record<string, unknown> = {}) => (t: OrgThread): OrgThread => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, answer: { text, at: at(min), sid: S, ...extra } } : m)) })
@@ -141,7 +141,7 @@ describe('one reply stays one', () => {
   })
 
   it('holding words and the result of one write are both kept, the held ones told, nothing to press', () => {
-    let f = write(asked(), summary('On it.', 5), 5, { row: 'msg-1' })
+    let f = write(asked(), summary('On it.', 5), 5, { row: 'msg-1' }, true)
     f = write(f, answer('tm-a00001', SECOND, 5.1), 5.1, { row: 'msg-1' })
     expect(requestsOf(get(f))[0]!.replies.map((r) => [r.name, r.kind, r.told === true, r.text])).toEqual([['A1', 'update', true, 'On it.'], ['A2', 'answer', false, SECOND]])
   })

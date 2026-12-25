@@ -119,7 +119,7 @@ export interface ThreadReply extends ReplyItemFields {
   corrects?: true;
   /**
    * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
-   * the length guess (answerSays): a later write that only guesses never changes it between holding
+   * the rule's guess (answerSays): a later write that only guesses never changes it between holding
    * words and news (thread-requests-replies.ts mergedSays).
    */
   said?: true;
@@ -569,22 +569,15 @@ function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: M
   return { opener, byMessage };
 }
 
-/** What an answer slot's words say: holding words, news, or the result. */
-export function answerSays(a: { interim?: boolean; text: string }): ReplySays {
-  if (!a.interim) return { kind: 'answer' };
-  return a.text.trim().length > BARE_HOLDING_MAX ? { kind: 'update' } : TOLD;
-}
+/** What an answer slot says of its words: the result, or news while the work goes on. Both are his to read: words that only tell are told by the write that says so (reply-said.ts), never by how long they are. */
+export const answerSays = (a: { interim?: boolean }): ReplySays => ({ kind: a.interim ? 'update' : 'answer' });
 
-/**
- * Holding words up to this length only say the node is on it ("OK, understood"): no card for him.
- * Longer ones carry news. Stage 1 reads it from the length; the agent's own word on its reply's kind
- * replaces it (stage 3).
- */
-export const BARE_HOLDING_MAX = 120;
+/** The same for a slot stored before replies had numbers: no write said what its words were, so they stay what the rule of then made them (up to 120 characters only told), and nothing old changes. */
+export const oldAnswerSays = (a: { interim?: boolean; text: string }): ReplySays => (a.interim && a.text.trim().length <= 120 ? TOLD : answerSays(a));
 
-/** A reply made from an answer slot, as a request numbered now or read from before numbers holds it. */
+/** A reply made from a slot stored before numbers, as its request numbered now or read from there holds it. */
 export function answerReply(a: { text: string; at: string; interim?: boolean; filedAt?: string; sid?: string; host?: string; msgId?: string }, round: string, read: boolean, readAt?: string, place = 1): ThreadReply {
-  const says = answerSays(a);
+  const says = oldAnswerSays(a);
   return sayingNow({
     name: `${round}${place}`, at: a.at, filedAt: a.filedAt ?? a.at, kind: says.kind, text: a.text, from: 'answer',
     ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}),

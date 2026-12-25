@@ -76,13 +76,26 @@ describe('what a write stores', () => {
   const asked = write(thread({ messages: [] }), thread(), 1)
   const answer = (t: Thread, a: object, min: number, o?: object) => write(t, { ...t, messages: t.messages.map((m: Thread) => ({ ...m, answer: { at: at(min), part: true, sid: 's-1', ...a } })) }, min, o)
 
-  it('short words said while at work: told; long ones: news; a result: unread', () => {
+  it('words a line held as wip only tell, short or long; a hand-off whose turn said nothing is news, and a result is unread', () => {
     expect(says(answer(asked, { text: 'OK, on it.', interim: true }, 2))).toEqual([['update', true, 'told']])
-    expect(says(answer(asked, { text: 'The bed is half dug. '.repeat(8).trim(), interim: true }, 2))).toEqual([['update', undefined, undefined]])
+    expect(says(answer(asked, { text: 'The bed is half dug. '.repeat(8).trim(), interim: true }, 2))).toEqual([['update', true, 'told']])
+    expect(says(answer(asked, { text: 'OK, on it.', interim: true, handedTo: [] }, 2))).toEqual([['update', undefined, undefined]])
     expect(says(answer(asked, { text: 'It is dug.' }, 2))).toEqual([['answer', undefined, undefined]])
   })
-  it('a summary written while at work', () => {
-    expect(says(write(asked, { ...asked, reply: 'Digging now.', replyAt: at(2), reply_by: 'agent' }, 2))).toEqual([['update', true, 'told']])
+  it('a slot stored before replies had numbers stays as it was read; one written by the write that numbers it is told or news by its own word', () => {
+    const slot = (text: string, more = {}) => ({ answer: { text, at: at(1), interim: true, part: true, ...more } })
+    const put = (s: object) => thread({ messages: [{ ...thread().messages[0], ...s }] })
+    const LONG = 'The north bed is dug and the soil is black down to the clay; '.repeat(3)
+    const was = (s: object) => says(write(put(s), put(s), 5))
+    expect([was(slot('On it.')), was(slot(LONG))]).toEqual([[['update', true, 'told']], [['update', undefined, undefined]]])
+    // The old cut to the character: 120 told, 119 signs with three emoji (122 in length) did not.
+    expect([was(slot('a'.repeat(120))), was(slot('\u{1F331}'.repeat(3) + 'a'.repeat(116)))]).toEqual([[['update', true, 'told']], [['update', undefined, undefined]]])
+    const now = (s: object) => says(write(thread(), put(s), 5))
+    expect([now(slot('On it.')), now(slot(LONG))]).toEqual([[['update', true, 'told']], [['update', true, 'told']]])
+    expect([now(slot('It is dug.', { handedTo: [] })), now({ answer: { text: 'Yes.', at: at(1) } })]).toEqual([[['update', undefined, undefined]], [['answer', undefined, undefined]]])
+  })
+  it('a summary whose write says nothing of it is his to read, however short', () => {
+    expect(says(write(asked, { ...asked, reply: 'Digging now.', replyAt: at(2), reply_by: 'agent' }, 2))).toEqual([['update', undefined, undefined]])
   })
   it("a line's working and waiting, and a thread handed to someone: told; its state update: news", () => {
     switches(true)

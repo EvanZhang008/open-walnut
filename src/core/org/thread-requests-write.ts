@@ -35,7 +35,7 @@ import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
-import { answerMark, answerReply, actSettlesDecision, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { isTold, answerMark, answerReply, actSettlesDecision, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
@@ -105,7 +105,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const curThreadOf = new Map<string, string>();
   for (const t of cur.threads) if (liveRecord(t)) for (const m of t.messages) curThreadOf.set(m.id, t.id);
   const curMsgs = new Set<string>();
-  for (const t of cur.threads) for (const m of t.messages) curMsgs.add(m.id);
+  const curAnswers = new Set<string>();
+  for (const t of cur.threads) for (const m of t.messages) { curMsgs.add(m.id); if (m.answer) curAnswers.add(`${m.id} ${answerMark(m.answer)}`); }
   const nextThreadOf = new Map<string, string>();
   for (const t of next.threads) if (liveRecord(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
   const edits = next.threads.map((t) => new Edit(t));
@@ -173,9 +174,11 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   }
   for (const e of [...live].filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
 
-  const reactions = numberRequests(live, marks, curThreads);
   // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
+  // An answer this write put under a message that was here is filed below by what the write says (fileReplies), never as an old one.
+  const heldBefore = (e: Edit, m: Msg) => !acting(e) || !curMsgs.has(m.id) || (!!m.answer && curAnswers.has(`${m.id} ${answerMark(m.answer)}`));
+  const reactions = numberRequests(live, marks, curThreads, heldBefore);
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared);
@@ -446,7 +449,7 @@ function sameAnswer(a: Msg['answer'], b: Msg['answer']): boolean {
   return a.at === b.at && a.text === b.text;
 }
 
-function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMap<string, OrgThread>): Reaction[] {
+function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMap<string, OrgThread>, heldBefore: (e: Edit, m: Msg) => boolean): Reaction[] {
   const groups: NewGroup[] = [];
   const reactions: Reaction[] = [];
   for (const e of live) {
@@ -511,10 +514,10 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
     }
     g.msgs.forEach((i, k) => {
       const m = g.e.msgs[i]!;
-      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
+      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && heldBefore(g.e, m) && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
       // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
       const x = xs.byMsg.get(m.id);
-      const replies = m.answer ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
+      const replies = m.answer && heldBefore(g.e, m) ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
       g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
     });
   }
@@ -824,9 +827,9 @@ export function exchangeKeys(e: Edit, box: string): string[] {
   return [...keys];
 }
 
-/** A reply of holding words with real words (thread-answer-facts.ts heldForHisAct), read from what the reply keeps. Pure but for the switch. */
+/** News while the work goes on (thread-answer-facts.ts heldForHisAct), read from what the reply keeps: words that only tell are none. Pure but for the switch. */
 function heldReply(r: ThreadReply): boolean {
-  return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
+  return r.from === 'answer' && r.kind === 'update' && !isTold(r) && heldForHisAct({ interim: true, news: true, text: r.text, at: r.at, filedAt: r.filedAt });
 }
 
 /** An act that answers no decision still reads the words this one came with. One with no choices is one with its words: an Acknowledge alone reads it, whole. */

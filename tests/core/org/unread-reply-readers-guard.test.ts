@@ -77,6 +77,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/one-reply.ts > oneReplyOf': 'which answers are one reply (exchangesOf joins them): holding words and a result are never one reply; whether the joined exchange is unread for him stays the view\'s (exchangesOf known, unreadReplyOf)',
   'src/web/routes/org-threads-v1.ts > replacedHolds': 'the v1 mark of answers that are history (hold_replaced): a corrected answer that is holding words is left unmarked so the phone keeps its question owed, as heldOpen does; what is unread for him stays the view\'s',
   'src/core/org/thread-requests.ts > answerSays': 'threads_requests storage: the kind a reply is stored with (holding words or the result); what he sees is the request status rule, which reads acts, never this fact',
+  'src/core/org/thread-requests.ts > oldAnswerSays': 'the same for a slot stored before replies had numbers: the kind it is stored with, as answerSays',
   'src/core/org/thread-requests-replies.ts > fileReplies': 'threads_reply_said storage: holding words a result line could not place keep the rule\'s kind (answerSays); the kind a reply is stored with, as answerSays',
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part.ts > partMessageIds': 'the writer\'s rule (partAnswers) and the live card\'s (liveAnswers): which messages a turn\'s part is filed under',

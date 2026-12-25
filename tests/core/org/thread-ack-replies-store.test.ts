@@ -39,7 +39,7 @@ let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
-/** News the node adds under a request: past BARE_HOLDING_MAX, as shorter words only say it is on it and are nothing for him to read. */
+/** News the node adds under a request. */
 const NEWS = 'I also ordered a lid for the bin: the wind took the last one off twice this month, and the rain washes the good part of the compost out. It comes on Friday, in green, with two hinges.'
 
 afterAll(async () => {
@@ -305,7 +305,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     setHoldingAckRead(() => '2020-01-01T00:00:00.000Z')
     setHeldReadRecorded(() => '2020-01-01T00:00:00.000Z')
     const q1 = await store.fileThreadMessage(NODE, { text: 'Which bed for the tomatoes?', via: 'chat', at: ago(30) })
-    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: LONG, at: ago(29), interim: true, part: true } as never]]))
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: LONG, at: ago(29), interim: true, part: true, handedTo: [] } as never]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the beans?', via: 'chat', at: ago(20), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside them, on the same canes.', at: ago(19) }]]))
     // He wrote to the node since (on another thread): a session may acknowledge on his word.

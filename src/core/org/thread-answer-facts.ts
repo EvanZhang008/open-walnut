@@ -219,10 +219,10 @@ export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMess
 export const BARE_HOLD_MAX = 120;
 
 /**
- * Words above a working or waiting line that only say someone is on it (BARE_HOLD_MAX). The one
- * reading of "bare holding words" for both its readers: whether an answer under his message is words
- * for him (answerForHim), and whether a part becomes its thread's description when the turn answered
- * no message of his there (reply-part.ts partWords). Pure.
+ * Words above a working or waiting line that only say someone is on it (BARE_HOLD_MAX): what of such a line goes on its
+ * card (reply-part.ts partWords, thread-closed-by.ts, card-line-below.ts), and the older read marks of words filed in an
+ * answer slot (heldForHisAct, answerForHim). Never what a message of the node is: that is said by the write, or it is
+ * his to read (reply-said.ts, 2026-12-25). Pure.
  */
 export function bareHold(text: string | undefined): boolean {
   return Array.from((text ?? '').trim()).length < BARE_HOLD_MAX;
@@ -314,7 +314,8 @@ export function setHeldReadRecorded(fn: () => string | undefined): void {
 }
 
 /**
- * Holding words that carry real words (not bareHold), threads_holding_ack in force, filed after the
+ * Holding words he is to read (`news`: a reply that says so; a hand-off's row, whose turn said nothing; else, of words
+ * filed in the older slot alone, not bareHold), threads_holding_ack in force, filed after the
  * switch came on (heldBeforeSwitch) and from heldReadMoment on: read ONLY by his own act on their box
  * (2026-12-08, the user, paraphrased: every reply is read by him, each with its own Acknowledge). His
  * Acknowledge of it (alone, or with the card's "Acknowledge n replies"), his reply typed in that box,
@@ -325,8 +326,8 @@ export function setHeldReadRecorded(fn: () => string | undefined): void {
  * ack_answers, threads-model.ts ackSeenFor) and of an act on a reply (thread-requests-write.ts heldReply).
  * Pure but for the switch.
  */
-export function heldForHisAct(a: { interim?: boolean; text?: string; at: string; filedAt?: string } | undefined): boolean {
-  if (!a || a.interim !== true || !holdingAckRead() || bareHold(a.text) || heldBeforeSwitch(a)) return false;
+export function heldForHisAct(a: { interim?: boolean; news?: boolean; handedTo?: readonly string[]; text?: string; at: string; filedAt?: string } | undefined): boolean {
+  if (!a || a.interim !== true || !holdingAckRead() || (!a.news && a.handedTo === undefined && bareHold(a.text)) || heldBeforeSwitch(a)) return false;
   const from = Date.parse(heldReadMoment(heldReadIn(), holdingAckIn()) ?? '');
   if (!Number.isFinite(from)) return false;
   const filed = a.filedAt ? Date.parse(a.filedAt) : NaN;
