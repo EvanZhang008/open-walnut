@@ -103,15 +103,14 @@ describe('the order and the defaults', () => {
     } finally { setReplyIsCard(false); setReadsNothingRead(() => false) }
   })
   it('a finished thread counts for nothing by the old marks alone: with his acts as the record its status says whether it is his', async () => {
-    const { setDoneKindRead, setStatusReads } = await import('../../src/core/org/thread-groups')
+    const { setStatusReads } = await import('../../src/core/org/thread-groups')
     const t = { id: 'th-0a0000000003', state: 'answered', doneAt: '2026-12-14T09:05:00.000Z', messages: [] } as never
-    setDoneKindRead(() => ({ counts: true, group: true }))
     try {
       expect(serverShows(t, true)).toBe(false)
       setStatusReads(() => true)
       expect(serverShows(t, true), 'listed: its status asks him').toBe(true)
       expect(serverShows(t, false)).toBe(false)
-    } finally { setStatusReads(() => false); setDoneKindRead(() => ({ counts: false, group: false })) }
+    } finally { setStatusReads(() => false) }
   })
 
   it('a folded group has news when it holds a card the server shows him: any in the two for him, an unread reply elsewhere', () => {

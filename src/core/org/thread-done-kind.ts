@@ -15,9 +15,10 @@
  *             DONE_DAY_MS after its newest answer when he did nothing (thread-settle.ts doneDayFile).
  *             His message in it, or any later answer, makes it the ordinary kind again.
  *
- * Two switches: `threads_close_settled` (it stops counting, and its clock) and `threads_done_group`
- * (the look: what he has read goes to Done, not Acknowledged). Each side hands its own reader of
- * them in (setDoneKindRead): the server's switch sync, the web's experiment flags. Pure and web-safe.
+ * One switch, `threads_close_settled` (it stops counting, and its clock). Each side hands its own reader
+ * of it in (setDoneKindRead): the server's switch sync, the web's experiment flags; and says whether
+ * it draws the Done group (what he has read goes to Done, not Acknowledged): the web does, the server
+ * writes `known` on the wire. Pure and web-safe.
  */
 import type { ViewThread } from './thread-view.js';
 import { heldOpen } from './thread-answer-facts.js';

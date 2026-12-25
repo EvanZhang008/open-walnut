@@ -44,7 +44,7 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(r.thread.reactedAt).toBeUndefined();
     expect(r.thread.messages).toEqual(before.threads[0]!.messages);
     expect(closedAsFinished(r.thread)).toBe(true);
-    // In Done while that group is drawn (threads_close_settled and threads_done_group).
+    // In Done while that group is drawn (the web, with threads_close_settled).
     setDoneKindRead(() => ({ counts: true, group: true }));
     expect(threadGroupOf(r.thread, true, Date.parse(at(80)))).toBe('finished');
     // An ordinary close of the node still reads Closed.

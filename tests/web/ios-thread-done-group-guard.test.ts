@@ -11,11 +11,12 @@
  *  - a word of a thread's status (STATUS5_WORDS, the phone's one table OrgStatusWords.swift, and its UI test), the phone
  *    draws a second group for him beside Needs you, or the two experiment ids of the finished kind, the Done fold's kept-choice key
  *    or the "Acknowledge all · N" words drift between the web and the phone;
- *  - an experiment id the phone reads is no longer in src/core/experimental.ts.
+ *  - an experiment id the phone reads is no longer told on with Threads (src/core/experimental.ts).
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { effectiveExperimentalFlags } from '../../src/core/experimental.js'
 import { THREAD_GROUPS, THREAD_GROUP_LABELS } from '../../src/core/org/thread-groups.js'
 import { STATUS5_WORDS } from '../../src/core/org/thread-status5.js'
 
@@ -56,13 +57,11 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     // The UI test's copy of the word (it cannot import the app) reads the same.
     const ui = /enum OrgWord \{[^}]*static let toRead = "([^"]*)"/.exec(read('ios-native/WalnutUITests/ThreadsDoneGroupUITests.swift'))
     expect(ui?.[1], 'ThreadsDoneGroupUITests OrgWord.toRead').toBe(STATUS5_WORDS.read)
-    // The web's reader of the two switches (done-kind-switch.ts) and the phone's read the same ids.
-    const web = read('web/src/components/org/done-kind-switch.ts')
+    // The phone reads the two switches by id. A graduated one is told on with Threads, so the phone keeps its rule.
     const ids = { closeSettledID: 'threads_close_settled', doneGroupID: 'threads_done_group' }
     for (const [name, id] of Object.entries(ids)) {
       expect(swiftString(DONE_KIND, name)).toBe(id)
-      expect(web).toContain(`experimentalOn('${id}')`)
-      expect(read('src/core/experimental.ts')).toContain(`id: '${id}'`)
+      expect(effectiveExperimentalFlags({ threads: true })[id], id).toBe(true)
     }
     // groupLabel: only Done changes its word, and only with both switches on (doneGroupShown).
     expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.toReadLabel : label/)

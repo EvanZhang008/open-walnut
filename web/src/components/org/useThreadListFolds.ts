@@ -59,7 +59,7 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
   const [keptClosed, setKeptClosed] = usePageView('org', 'threads.showClosed', false, isBoolean);
   const [keptHidden, setKeptHidden] = usePageView('org', 'threads.showInProgress', false, isBoolean);
   const [keptSnoozed, setKeptSnoozed] = usePageView('org', 'threads.showSnoozed', false, isBoolean);
-  // The finished threads' own Done group (threads_done_group) keeps whether he opened it, folded at first.
+  // The finished threads' own Done group keeps whether he opened it, folded at first.
   const [keptDone, setKeptDone] = usePageView('org', 'threads.showDone', false, isBoolean);
   // Pending triage, folded at first like In progress (ThreadTriageGroup); his click is kept.
   const [keptTriage, setKeptTriage] = usePageView('org', 'threads.showTriage', false, isBoolean);

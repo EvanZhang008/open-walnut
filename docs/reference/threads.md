@@ -941,8 +941,8 @@ carries one hidden line and is the thread's reply) ended on (above); `threads_re
 `threads_one_id` were removed on 2026-12-20 (below), and the
 thread check `threads_audit` was removed on 2026-12-18 with `threads_auto_merge` (below, under
 threads_audit). More, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
-`threads_close_settled` (a thread with nothing left for him closes by itself; below), and
-`threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
+`threads_close_settled` (a thread with nothing left for him closes by itself; below).
+`threads_done_group` (finished threads in their own folded group) graduated on 2026-12-25.
 `threads_working_by_task` (2026-12-03: a thread whose task is working is Working, not Waiting; below).
 `threads_one_matter` (2026-11-30, ended on, above): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
@@ -1466,9 +1466,8 @@ pass (`thread-recheck.ts`, `thread-settle-run.ts` `closeDoneDays`), as `closed.s
 "Done, a day passed" on its row. His message in it, or a newer answer, makes it the ordinary kind
 again and its day counts from that answer. An `answered` thread never closes by a clock. What
 the two kinds mean is said to a node in the Threads rules (`LINE_FACTS`) and in the status question
-(`DONE_KINDS_CLAUSE`), whatever the switch (`tests/core/org/thread-done-words-guard.test.ts`). All of that is
-this switch. How it looks is a second switch of its own, `threads_done_group`
-(`ownSwitchOnly`): on, a result he has read goes to the same Done group (off: Acknowledged).
+(`DONE_KINDS_CLAUSE`), whatever the switch (`tests/core/org/thread-done-words-guard.test.ts`). A result
+he has read goes to the same Done group.
 The finished threads are drawn in a Done group folded by default above Closed (its fold kept with
 `usePageView`, `org` `threads.showDone`), never with what needs him. What he decides (`needs`) and what he
 reads (`read`) are one group on the web, Needs you, newest change first (`headOf`, `drawnGroups`): each
@@ -2163,7 +2162,7 @@ what carries it:
 |---|---|
 | `unread_reply`: a reply to his words he has not read, whatever the state (the card still says where the work stands on each box's foot) | the box's own Acknowledge (words are words) |
 | `result_in`: an answered card listed for him | the unread box's Acknowledge (the guard pins it to a box over every generated shape; the card's own, `cardAckDrawn`, `cardAckKept`, is only the fallback) |
-| the finished kind drawn inside it (`drawnGroups`, `threads_done_group` off) | the same as `result_in`: a box |
+| the finished kind drawn inside it (`drawnGroups`, as the server groups it) | the same as `result_in`: a box |
 | a reply after his Acknowledge | `unread_reply`: its box |
 | the overdue "no reply" notice | not a reason: listed (shown) but never counted, drawn where the work stands (Working or Waiting); it has no words of the node, so no Acknowledge; its card offers his reply field |
 | words from before the recorded moment | not a reason: read as read (`heldBeforeSwitch`), the card goes by its state |

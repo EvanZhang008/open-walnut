@@ -549,15 +549,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_done_group',
-    name: 'Done threads in a folded group',
-    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review), or whose result you have read, goes to a Done group, folded until you open it, above Closed; a thread whose result you still have to read stays in Needs you. Off: a result you have read reads Acknowledged instead.',
-    summary: 'Done threads move to a folded Done group; results to look at stay in Needs you.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_layers',
     name: 'Say which thread a thread belongs to',
     description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested in the list and nothing else of the parent shows. A parent may have a parent, at any depth; in the Tree it says the most urgent of everything below it. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored.',
@@ -1322,12 +1313,17 @@ const alwaysWithThreads: ReadonlySet<string> = new Set(THREADS_ALWAYS_PARTS);
  * Experiments of Threads that ended on (2026-12-19, the simpler Threads design): the agent alone files
  * his messages (threads_agent_files), his chat message stays chat until the agent opens or joins a
  * thread for it (threads_chat_first), and a thread for his chat is opened by one call
- * (threads_explicit_open). The behavior of each one on is everyone's with Threads on. A stored choice
+ * (threads_explicit_open); and the parts named below with their day. The behavior of each one on is everyone's with Threads on. A stored choice
  * stays in the config and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told each is on exactly when Threads are
  * (effectiveExperimentalFlags), so an older phone or page that reads one by id keeps applying its rule.
  */
-export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = ['threads_agent_files', 'threads_chat_first', 'threads_explicit_open', ...THREADS_ALWAYS_PARTS];
+export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
+  'threads_agent_files', 'threads_chat_first', 'threads_explicit_open',
+  // 2026-12-25: every install with Threads on had these on; the behavior without each is gone.
+  'threads_done_group',
+  ...THREADS_ALWAYS_PARTS,
+];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'] | typeof THREADS_ALWAYS_PARTS[number];
 

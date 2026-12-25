@@ -1,13 +1,13 @@
 /**
- * Two kinds of finished thread on a lead's Threads (src/core/org/thread-done-kind.ts, experiments
- * threads_close_settled and threads_done_group, web/src/components/org/OrgThreadsByState.tsx).
+ * Two kinds of finished thread on a lead's Threads (src/core/org/thread-done-kind.ts, experiment
+ * threads_close_settled, web/src/components/org/OrgThreadsByState.tsx).
  *
  * The lead keeps one thread waiting on his answer, one answered (a result for him to look at), two
  * done (finished, nothing to look at), one in progress and two closed by Walnut: one answered in the
  * chat, one done a day after its answer.
- *  1. Both switches off: the list and its counts as today: the done threads sit in Done with the
+ *  1. Switch off: the list and its counts as today: the done threads sit in Done with the
  *     answered one, and count.
- *  2. Group switch on: the done threads leave it for their own Done group, folded and counted, above
+ *  2. Switch on: the done threads leave it for their own Done group, folded and counted, above
  *     Closed; the answered one stays in Needs you, its tag Needs you; nothing done counts on the node.
  *  3. Opened, the group shows both, and it stays open across a reload.
  *  4. Closed rows name why Walnut closed them: answered in the chat, and done a day after.
@@ -136,8 +136,8 @@ test.afterAll(async ({ request }) => {
   for (const id of made.reverse()) await removeTask(request, id)
 })
 
-test('both switches off: done threads are his to read with the answered one, and count', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: false, threads_done_group: false })
+test('switch off: done threads are his to read with the answered one, and count', async ({ page, request }) => {
+  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: false })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -157,8 +157,8 @@ test('both switches off: done threads are his to read with the answered one, and
   await shots(page, '1-today', LIST_WIDE, LIST_NARROW)
 })
 
-test('group switch on: done threads fold into their own group above Closed, Needs you keeps the answered one; it stays open across a reload', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true })
+test('switch on: done threads fold into their own group above Closed, Needs you keeps the answered one; it stays open across a reload', async ({ page, request }) => {
+  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -193,7 +193,7 @@ test('group switch on: done threads fold into their own group above Closed, Need
 })
 
 test('closed rows say why Walnut closed them', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true })
+  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -206,7 +206,7 @@ test('closed rows say why Walnut closed them', async ({ page, request }) => {
 })
 
 test('an opened done card asks nothing of him: its Acknowledge is the quiet button', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true })
+  await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)

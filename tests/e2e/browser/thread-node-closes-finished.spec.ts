@@ -9,14 +9,12 @@
  *     no Acknowledge.
  *  2. The lead's close of the decision card and of the card with his open question are refused, and
  *     both stay where they were.
- *  3. With the Done group not drawn (threads_done_group off on the page), a card the lead closes
- *     leaves Needs you for Closed with its reason, never back in the list it left.
- *  4. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
+ *  3. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
  *     in its place saying who closed it, why and where it went, with Reopen, and no other card moves;
  *     at the stay's end (the list's one timer) they leave one "5 moved to Done" line with its Show.
- *  5. Reopen on such a greyed card brings it back open where it stood.
- *  6. Three such closes leave three "Moved to Done" lines.
- *  7. With threads_ack_stays off, five closes back to back leave their lines at once, folded to one.
+ *  4. Reopen on such a greyed card brings it back open where it stood.
+ *  5. Three such closes leave three "Moved to Done" lines.
+ *  6. With threads_ack_stays off, five closes back to back leave their lines at once, folded to one.
  * The page's reads are never held back. Pictured at 1280x800. This file makes its own project and
  * tasks and puts its switches back.
  */
@@ -33,7 +31,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Herb beds ${STAMP}`
 const SHOTS = process.env.NODE_CLOSES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/node-closes`
-const FLAGS = { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true, threads_node_closes_finished: true }
+const FLAGS = { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_node_closes_finished: true }
 /** The page's switches: the stays off unless a test turns them on (STAYS), whatever another spec left on the server. */
 const PAGE = { ...FLAGS, threads_ack_stays: false }
 const STAYS = { ...FLAGS, threads_ack_stays: true, threads_close_motion: true }
@@ -177,27 +175,6 @@ test('a decision card and a card with his open question are refused and stay', a
   expect(listed.threads.find((t) => t.id === th(2))?.closed).toBeUndefined()
   expect(listed.threads.find((t) => t.id === th(3))?.closed).toBeUndefined()
   await shot(page, '3-refused-stay', cardOf(page, 2))
-})
-
-test('with the Done group not drawn, the closed card goes to Closed with its reason, never back in Needs you', async ({ page, request }) => {
-  await pinPageFlags(page, { ...PAGE, threads_done_group: false })
-  await isolateUiPrefs(page)
-  await loadHome(page)
-  await openLead(page)
-  const read = group(page, 'needs')
-  await expect(read.locator(`[data-thread-id="${th(4)}"]`)).toHaveCount(1, { timeout: 15_000 })
-  const closed = await nodeClose(request, 4, { close: 'acked', close_why: 'The mint bed is mulched and watered in.' })
-  expect(closed.status(), await closed.text()).toBe(200)
-  await expect(read.locator(`[data-thread-id="${th(4)}"]`)).toHaveCount(0, { timeout: 20_000 })
-  // No Done group is drawn: the card is in Closed (a folded group), its closed line saying why.
-  await expect(group(page, 'finished')).toHaveCount(0)
-  const shut = group(page, 'done')
-  if ((await shut.getAttribute('data-open')) !== 'true') await shut.getByTestId('org-thread-group-head').click()
-  const card = shut.locator(`[data-testid="org-thread"][data-thread-id="${th(4)}"]`)
-  await expect(card).toHaveCount(1)
-  await expect(card.getByTestId('org-thread-closed')).toContainText('The mint bed is mulched and watered in.')
-  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
-  await shot(page, '4-no-done-group-closed', shut)
 })
 
 /** Where each card of Needs you stands in the list (its top less the list's), by thread id. */
