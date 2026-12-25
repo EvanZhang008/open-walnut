@@ -203,9 +203,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     if (held || (old && have.some((r) => norm(r.text).includes(norm(a.text))))) {
       e.setMessage(i, { answerFiled: mark });
       if (held?.placed && key === own && head!.replies().includes(held) && i > head!.home(held)) head!.set({ replies: head!.replies() }, new Map([[held.name, i]]));
-      // Filed first by the same turn's write that said nothing of them: the line's word counts whichever of the two came first.
-      // The same words of an older turn stay what they were: news he has not read is not quieted by a later line.
-      if (held && itSays.said && sameEnd(held.at, a.at)) saidLater(e, held, itSays);
+      // A hand-off's words, filed first by the same turn's write that said nothing of them: the line's word counts whichever
+      // of the two came first. The same words of an older turn stay what they were (news he has not read is not quieted by a
+      // later line), and so do words that hand nothing on: what those say is the rule of the write that filed them.
+      if (held && a.handedTo !== undefined && itSays.said && sameEnd(held.at, a.at)) saidLater(e, held, itSays);
       return;
     }
     const sig = `${a.at}\u0001${a.text}`;

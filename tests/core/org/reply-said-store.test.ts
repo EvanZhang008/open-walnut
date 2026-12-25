@@ -310,6 +310,16 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await kinds(q.thread.id))[0]!.slice(0, 2)).toEqual(['A1', 'update'])
   })
 
+  it('words that hand nothing on keep what the write that filed them said: a waiting line on the same words later quiets no news', async () => {
+    const q = await asked()
+    const news = { text: LONG_HOLDING, at: ago(29), part: true as const, interim: true as const }
+    // Filed as news by a write that says nothing of them, as a hand-off's row is; then the same words with no hand-off, and a line.
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { ...news, handedTo: ['task-shed'] }]]))
+    expect((await kinds(q.thread.id))[0]!.slice(0, 2)).toEqual(['A1', 'update'])
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { ...news, at: ago(28.9) }]]), { said: working(q.thread.id) })
+    expect((await kinds(q.thread.id))[0]!.slice(0, 2)).toEqual(['A1', 'update'])
+  })
+
   it('a word that comes after he read the hand-off changes nothing of his act', async () => {
     const q = await asked()
     const slot = { text: LONG_HOLDING, at: ago(29), part: true as const, interim: true as const, handedTo: ['task-shed'] }
