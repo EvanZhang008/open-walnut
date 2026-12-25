@@ -1677,6 +1677,8 @@ async function derivePass(
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
     }
+    // One whose card was the sign-in card is told as if it had named the letter, once that card is over.
+    if (pointed?.thread && !pointed.told_at && next.state === 'needs') void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
     // Into Needs you: the line `walnut-logs.sh flips` pairs with the phase moves.
     if (next.state === 'needs' && prior?.state !== 'needs') {
       log.task.info('user-status: now needs you', { taskId: task.id, source: next.source });

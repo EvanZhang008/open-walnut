@@ -7,7 +7,7 @@
  *  - a card in needs on a node's Threads (openOn): open, here, with the question it asks
  *    (thread-view.ts threadAskText; a card with none is known by its title, read by the model only:
  *    `byTitle`); a card he snoozed still holds its decision (he put it off, he is not asked it again
- *    elsewhere); never a letter's, a sign-in's or a Board choice's card (their own doors hold those), a pointer to
+ *    elsewhere); never a letter's or a Board choice's card (their own doors hold those), a pointer to
  *    another task's ask or a card holding a task's own question (that task's status is read), or a
  *    card moved or merged away;
  *  - a task's own question on his Needs you (openStatusAsks): its report's ask while its status
@@ -22,6 +22,7 @@
 import type { Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
+import { isSignInCard, shows } from './human-inbox/sign-in-card.js';
 import { cardStillAsks } from './org/card-pointer.js';
 import { snoozedNow, threadAskText } from './org/thread-view.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
@@ -46,6 +47,7 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
       ...(asked ? {} : { byTitle: true as const }),
       ...(t.reply?.trim() ? { more: t.reply } : {}),
       ...(snoozedNow(t) ? { snoozed: true as const } : {}),
+      ...(isSignInCard(t) ? { signIn: shows(t) } : {}),
     });
   }
   return out;

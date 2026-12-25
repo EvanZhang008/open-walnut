@@ -6,6 +6,8 @@
  * send, taken back when the send fails, tried when the task's status changes (user-status-sync.ts)
  * and by the needs re-check clock (runLetterEnds). An answer another task gave in his place is told as
  * that task's, never as his, and his own, when he answers after it, is told too (tellHisAnswers).
+ * A pointer that names the sign-in card ends the same way, with the letter it showed (letterOfEndedCard):
+ * he has signed in, and without this note the task's own ask was back on him with no word to the task.
  */
 import { log } from '../../logging/index.js';
 import { letterOutsideSource } from '../human-inbox/letter-outside.js';
@@ -15,7 +17,7 @@ import type { DecisionPointer } from '../org/card-pointer.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell, wordsOf } from './card-answered.js';
 import { quoted } from './card-end.js';
-import { hisAnswerAt, letterAnswers, letterEnd, mayPointAt, readPointedLetters, withdrawn, type LetterAnswer, type LetterEnd } from './letter-pointer.js';
+import { hisAnswerAt, letterAnswers, letterEnd, letterOfEndedCard, mayPointAt, readPointedLetters, withdrawn, type LetterAnswer, type LetterEnd } from './letter-pointer.js';
 
 /** The letter as this task may be told of it: `plain` false: by its id alone (its words are a stranger's, or of work this task may not hear of now). */
 const named = (id: string, l: LetterRecord | null, plain: boolean): string => `letter ${id}${l && plain ? ` "${quoted(l.subject, 80)}"` : ''}`;
@@ -137,9 +139,11 @@ export async function tellLetterEnded(taskId: string): Promise<boolean> {
   const { getTask, taskStoreSnapshot } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   const ref = task?.status_report?.decision_owner;
-  if (!task || !ref?.letter || ref.told_at || finished(task) || task.plugin_only) return false;
-  const read = await endedLetter(ref);
-  if (!read) return false;
+  if (!task || !ref || ref.told_at || finished(task) || task.plugin_only) return false;
+  const letter = ref.letter ?? await letterOfEndedCard(task, ref);
+  const read = letter ? await endedLetter({ ...ref, letter }) : null;
+  if (!letter || !read) return false;
+  const place = ref.letter ?? ref.thread!;
   const { l, end } = read;
   const all = await taskStoreSnapshot();
   const to = await sessionToTell(task, all);
@@ -149,17 +153,17 @@ export async function tellLetterEnded(taskId: string): Promise<boolean> {
   const { markCardAnswerTold } = await import('./report-set.js');
   const toldAt = new Date().toISOString();
   // Marked first: two passes never send two notes.
-  if (!(await markCardAnswerTold(taskId, ref.letter, toldAt))) return false;
+  if (!(await markCardAnswerTold(taskId, place, toldAt))) return false;
   if (end.how === 'answered' && l && bringsItItself(task, l)) return false;
-  if (!(await sendPointerNote(task, to.sid, noteOf(ref.letter, l, end, telling), { letterId: ref.letter, end: end.how }))) {
-    await markCardAnswerTold(taskId, ref.letter, toldAt, true);
+  if (!(await sendPointerNote(task, to.sid, noteOf(letter, l, end, telling), { letterId: letter, end: end.how }))) {
+    await markCardAnswerTold(taskId, place, toldAt, true);
     return false;
   }
   // An answer a task gave in his place is his to change: his own is brought too, once.
   if (end.how === 'answered' && l && hisAnswerAt(l) === undefined) {
-    await followLetter(taskId, ref.letter, true);
+    await followLetter(taskId, letter, true);
     // He may have answered while this note was on its way.
-    void tellHisAnswers(ref.letter).catch(() => {});
+    void tellHisAnswers(letter).catch(() => {});
   }
   return true;
 }
@@ -225,11 +229,12 @@ export async function runLetterEnds(): Promise<string[]> {
   const told: string[] = [];
   for (const t of await taskStoreSnapshot()) {
     const ref = t.status_report?.decision_owner;
-    if (!ref?.letter || ref.told_at) continue;
+    // A pointer to a card counts once its own ask is on him again: that card may be the sign-in card, over.
+    if (!ref || ref.told_at || !(ref.letter || (ref.thread && t.user_status?.state === 'needs'))) continue;
     try {
       if (await tellLetterEnded(t.id)) told.push(t.id);
     } catch (err) {
-      log.task.warn('letter ends: a pointed letter was not read', { taskId: t.id, letterId: ref.letter, error: err instanceof Error ? err.message : String(err) });
+      log.task.warn('letter ends: a pointed letter was not read', { taskId: t.id, letterId: ref.letter ?? null, error: err instanceof Error ? err.message : String(err) });
     }
   }
   told.push(...await tellHisAnswers());

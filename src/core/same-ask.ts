@@ -746,6 +746,8 @@ export interface TreeAsk {
    *  or a card of an Org node's Threads waiting on him (read by the meaning check only, same-ask-meaning.ts). */
   where: 'status' | 'letter' | 'thread';
   letterId?: string;
+  /** where 'letter': an open sign-in letter, which any task may point its status at (sessions/letter-pointer.ts). */
+  signIn?: true;
   /** where 'thread': the card's id and title. */
   threadId?: string;
   threadTitle?: string;
@@ -821,8 +823,8 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
       + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
       + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
-  const instead = hit.where === 'thread' && what !== 'thread'
-    ? `Do not ask it again: the user answers it on that card. Point your status at it (task_report_set, needs, same_as "${hit.threadId}") and you are told his answer.`
+  const instead = (hit.where === 'thread' || hit.signIn) && what !== 'thread'
+    ? `Do not ask it again: the user answers it on that ${hit.signIn ? 'letter' : 'card'}. Point your status at it (task_report_set, needs, same_as "${hit.signIn ? hit.letterId : hit.threadId}") and you are told his answer.`
     : what === 'thread'
     ? 'Keep this thread working or pending and name that task in it (tasks, or ask_owner when it asks him in its status); its answer reaches you through that task.'
     : what === 'choice'

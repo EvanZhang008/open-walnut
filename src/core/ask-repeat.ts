@@ -132,6 +132,8 @@ export interface HisAnswer {
   more?: string;
   /** An open card he put aside for now (thread-view.ts snoozedNow): it still holds its decision against another task's ask, and is no second card of its own task in front of him (ask-standing.ts sameTaskKeepers). */
   snoozed?: true;
+  /** The main agent's sign-in card (human-inbox/sign-in-card.ts), with the letters it shows: a place a mark can follow, which a letter is not, so it stands here for them. Walnut writes it: it never gives way (ask-standing.ts keepersFor). */
+  signIn?: readonly string[];
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';

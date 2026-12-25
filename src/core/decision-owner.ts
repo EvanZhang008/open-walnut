@@ -16,7 +16,7 @@ import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
 import { cardAsk, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
-import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
+import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { replyTagNow } from './org/reply-card-switch.js';
 import { standingPassKnownOff } from './sessions/standing-asks.js';
 import { passReader } from './sessions/standing-reads.js';
@@ -286,7 +286,8 @@ const pointedThreads = (tasks: readonly Task[]) => holderThreadsOf(tasks, undefi
 
 /**
  * The one way a report's same_as becomes a stored pointer (tests/core/decision-pointer-doors.test.ts).
- * It names a task (its shown ask, or a card of its), a card (`th-...`) or a letter (`lt-...`); what the
+ * It names a task (its shown ask, or a card of its), a card (`th-...`) or a letter (`lt-...`); the
+ * sign-in card's id is another name for its letter, which is what is stored (bindSignInCard); what the
  * named tasks' threads carry is read at any hop. `task.status_report` is the report before this one. Null: no
  * pointer (unboundReason says why).
  */
@@ -320,12 +321,15 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   // asks him the same decision now: a fresh one, never the told one carried over, so the pick he makes
   // now is one it waits for.
   const prev = task.status_report?.decision_owner;
+  const card = THREAD_ID_RE.test(named) ? named : prev?.thread && report.same_as === prev.taskId ? prev.thread : undefined;
+  const signIn = card ? await bindSignInCard(task, report, card, all) : null;
+  if (signIn) return signIn;
   if (prev?.thread && (named === prev.thread || report.same_as === prev.taskId)) {
     const owners = await pointedThreads(all.filter((t) => t.id === prev.taskId));
     const now = resolveDecisionOwner(task, prev.taskId, all, prev, (id) => owners.get(id));
     const carried = report.decision_owner?.thread === prev.thread;
-    const card = owners.get(prev.taskId)?.threads.find((t) => t.id === prev.thread);
-    if (carried && prev.told_at && card && cardStillAsks(card) && !goneOn(card, prev)) named = prev.thread;
+    const there = owners.get(prev.taskId)?.threads.find((t) => t.id === prev.thread);
+    if (carried && prev.told_at && there && cardStillAsks(there) && !goneOn(there, prev)) named = prev.thread;
     else if (now && (carried || (!prev.told_at && (named === prev.thread || now.answered)))) return { ...report, same_as: prev.taskId, decision_owner: prev };
   }
   if (THREAD_ID_RE.test(named)) {
@@ -336,7 +340,19 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   }
   const chain = ownerChain(report.same_as, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);
-  return bindDecisionOwner(task, report, all, (id) => held.get(id), lettersOf);
+  const bound = bindDecisionOwner(task, report, all, (id) => held.get(id), lettersOf);
+  // Found by its words on the Threads of the task it named.
+  const onCard = bound?.decision_owner?.thread;
+  return (onCard && await bindSignInCard(task, report, onCard, all)) || bound;
+}
+
+/** The pointer to the letter the sign-in card `cardId` shows: of several, the first in the card's order (the oldest) that this task could have named itself. Null: no such card before him now, or no such letter, and the card itself is the place. */
+async function bindSignInCard(task: Task, report: StatusReport, cardId: string, all: readonly Task[]): Promise<StatusReport | null> {
+  for (const letter of await lettersOnCard(cardId)) {
+    const bound = await bindLetter(task, report, letter, all);
+    if (bound) return bound;
+  }
+  return null;
 }
 
 /** The stored pointers of `tasks` that name a letter. */

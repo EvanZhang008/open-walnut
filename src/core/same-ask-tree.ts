@@ -99,6 +99,32 @@ export function treeAsksOf(
   return out.sort((a, b) => rank[a.relation] - rank[b.relation]);
 }
 
+/**
+ * The open sign-in letters that ask for the sign-in of `self`'s machine now, whoever sent them, as places
+ * of the write check by meaning: he signs in once, whatever asks it. A letter stands under the task that
+ * sent it; one of no other task (Walnut's own, a script's) under the main agent, whose card shows it.
+ */
+export async function signInAsksOf(self: Task, everything: readonly Task[]): Promise<TreeAsk[]> {
+  const { lettersToName } = await import('./sessions/letter-pointer.js');
+  const named = (await lettersToName(self, everything)).filter((n) => n.signIn);
+  if (!named.length) return [];
+  const byId = tasksByIdOf(everything);
+  const main = everything.find((t) => t.org_role === 'main' && open(t));
+  const relationOf = new Map(treeAround(self.id, everything).map((r) => [r.task.id, r.relation] as const));
+  return named.flatMap(({ letter, words, card }): TreeAsk[] => {
+    const from = letter.sender.taskId;
+    const holder = (from && from !== self.id ? byId.get(from) : undefined) ?? main;
+    // Its own list is not read against it, as with its own cards (treeThreadAsksOf).
+    if (holder?.id === self.id) return [];
+    return [{
+      taskId: holder?.id ?? letter.id, title: holder?.title ?? 'Walnut', ask: words, where: 'letter', letterId: letter.id, signIn: true,
+      relation: (holder && relationOf.get(holder.id)) ?? 'elsewhere', at: card?.updatedAt ?? new Date(letter.createdAt).toISOString(),
+      // The machine by the name he sees.
+      ...(card && card.title !== words ? { detail: card.title } : {}),
+    }];
+  });
+}
+
 async function readOpenLetters(): Promise<OpenLetter[]> {
   const { openLettersShared } = await import('./human-inbox/store.js');
   const { awaitsUserDecision } = await import('./human-inbox/open-decision.js');
@@ -366,7 +392,7 @@ function restatesStanding(self: Task | undefined, text: string, decision?: Answe
 
 /**
  * The tree's open asks in front of him (every relation: by meaning, the one that asked first keeps
- * it) and the cards waiting on him on the Threads above, judged once by the fast model. Null when
+ * it), the open sign-in letters and the cards waiting on him on the Threads above, judged once by the fast model. Null when
  * the experiment is off or it finds none. Only refuseSameAsk calls it (same-ask-paths-guard.test.ts).
  */
 async function sameDecisionByMeaning(taskId: string, words: string, everything: readonly Task[], letters: readonly OpenLetter[], supersedes?: unknown): Promise<TreeAsk | null> {
@@ -375,7 +401,10 @@ async function sameDecisionByMeaning(taskId: string, words: string, everything: 
   // An ask the write says it replaces (supersedes) is the same decision on purpose: the write's own
   // rules settle what becomes of it (thread-supersede.ts), so it is never judged against it.
   const replaced = new Set(Array.isArray(supersedes) ? supersedes.filter((x): x is string => typeof x === 'string') : []);
-  const asks = [...treeAsksOf(taskId, everything, letters, false), ...await treeThreadAsksOf(taskId, everything)]
+  const self = everything.find((t) => t.id === taskId);
+  const signIns = self ? await signInAsksOf(self, everything).catch(() => []) : [];
+  const inTree = treeAsksOf(taskId, everything, letters, false).filter((a) => !signIns.some((s) => s.letterId === a.letterId));
+  const asks = [...inTree, ...signIns, ...await treeThreadAsksOf(taskId, everything)]
     .filter((a) => !(a.threadId && replaced.has(a.threadId)) && !(a.letterId && replaced.has(a.letterId)));
   return sameAskByMeaning(taskId, words, asks);
 }
@@ -409,10 +438,10 @@ export async function refuseSignInLetter(
 
 /** The part on the open letters that may already ask what it asks (sessions/letter-pointer.ts lettersToName); '' when none. */
 async function letterQuestion(self: Task, everything: readonly Task[]): Promise<string> {
-  const { letterTitle, lettersToName } = await import('./sessions/letter-pointer.js');
-  const letters = (await lettersToName(self, everything)).slice(0, 3);
+  const { lettersToName } = await import('./sessions/letter-pointer.js');
+  const letters = await lettersToName(self, everything);
   if (!letters.length) return '';
-  return `\n\nOpen letters to the user that may already ask what you ask:\n${letters.map(({ letter, signIn }) => `- ${letter.id} "${letterTitle(letter).slice(0, 80)}"${signIn ? ' (a sign-in on your machine)' : ' (you left your ask to it)'}`).join('\n')}\n`
+  return `\n\nOpen letters to the user that may already ask what you ask:\n${letters.map(({ letter, signIn, words }) => `- ${letter.id} "${words.slice(0, 80)}"${signIn ? ' (a sign-in on your machine)' : ' (you left your ask to it)'}`).join('\n')}\n`
     + 'If one asks your FOR_USER_ASK, answer needs-you with its id in FOR_USER_ASK_SAME: he is asked once, and you are told when that letter ends.';
 }
 

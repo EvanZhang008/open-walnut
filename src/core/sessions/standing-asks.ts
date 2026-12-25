@@ -65,6 +65,7 @@ import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
 import { pressedOnThread } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
+import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
 import { cardEnd, endWords, threadsReader } from './card-end.js';
 import { followedPlace } from './standing-follow.js';
 import { passReader } from './standing-reads.js';
@@ -417,8 +418,7 @@ export interface Reasked { how: 'reasked'; now: string; id?: string; more?: stri
 export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnswer[]): Ended | Reasked | null {
   if (!m.node || m.ended) return null;
   const here = (a: HisAnswer) => a.node === m.node && (a.threadId || '') === (m.threadId ?? '');
-  // The same decision waits on him at another place (the same id on its own node, else the same words
-  // anywhere): it is not over, and the mark stays as it is. Only whether one exists is used, never its words.
+  // The same decision waits on him at another place (the same id on its own node, else the same words anywhere): not over. Only whether one exists is used.
   const elsewhere = open.some((a) => !here(a) && ((a.node === m.node && !!m.decision && a.statusId === m.decision) || sameWords(m, a.ask)));
   const t = place.task;
   // His answer to that task's own question, recorded since the mark (same-ask.ts): it counts for a
@@ -452,16 +452,15 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
         return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };
       }
     }
-    // His words on the card since the mark: whatever ended it, and wherever else it is asked, the
-    // follower reads them before anything (its own card may be the other place).
+    // His words on the card since the mark: the follower reads them before anything (its own card may be the other place).
     const ends = (e: Ended): Ended | null => answered() ?? (spoke ? { how: 'spoke', at: spoke } : over(e));
     if (card.movedTo || card.mergedInto) return null;
     // A card that only points at a task's own ask (askOwner) asks him nothing: the decision shows there.
     if (!card.closed && card.askOwner) return ends({ how: 'gone' });
     if (!card.closed && card.state === 'needs') {
       const asked = threadAskText(card)?.trim() || card.title;
-      // The same decision by its id, in whatever words; with no id on either side, by the words.
-      if ((m.decision && holdsDecisionId(card, m.decision)) || sameWords(m, asked)) return null;
+      // The same decision by its id, in whatever words (the sign-in card's are written again as time passes); with no id on either side, by the words.
+      if (isSignInCard(card) || (m.decision && holdsDecisionId(card, m.decision)) || sameWords(m, asked)) return null;
       const id = shownAskId(card);
       if (m.decision && !id) return null;
       if (m.apart) return ends({ how: 'changed', now: asked });
@@ -532,13 +531,14 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
 /**
  * `task` follows the place of `m` no more: it asks the decision itself by now, at another place than
  * the one it was told to give way at (it said how its own differs, or asked again); or its pointer is
- * this very card, whose own note is its one note (card-answered.ts). Its ask that the note was about,
+ * this very card, or a letter it shows, whose own note is its one note (card-answered.ts, letter-answered.ts). Its ask that the note was about,
  * still open, is a task that has not acted on the note yet, and one that is before him again since the
  * mark is `apart` waits for its note: both keep following. Pure.
  */
 export function followsNothing(task: Task, m: StandingAsk, now: { open: readonly HisAnswer[] }): boolean {
   const pointed = task.status_report?.decision_owner;
   if (m.threadId && pointed?.thread === m.threadId && pointed.taskId === m.node) return true;
+  if (m.threadId && pointed?.letter && (signInCardId(pointed.letter) === m.threadId || now.open.some((a) => a.threadId === m.threadId && a.signIn?.includes(pointed.letter!)))) return true;
   return !m.apart && now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask));
 }
 
@@ -613,8 +613,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         // A task with no session to tell keeps following: it is told once it has one.
         const target = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []));
         if (!target) break;
-        // Every mark on that place is closed with it: one note for a place, however many of the task's asks followed it.
-        // Recorded first, and sent only once recorded: a failed wake never repeats, and a failed write never sends every pass.
+        // Every mark on that place is closed with it: one note for a place. Recorded first, as above.
         const card = threads?.find((x) => x.id === there.threadId);
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const words = privacyAllows(task, { tasks: [...new Set([m.node, node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);

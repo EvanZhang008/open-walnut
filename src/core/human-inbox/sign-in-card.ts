@@ -50,7 +50,7 @@ export function owesSignIn(l: LetterRecord, now: number, cardAt?: number): boole
 }
 
 /** The letters a card shows. */
-const shows = (t: OrgThread): readonly string[] => t.signInLetters ?? (t.opener?.ref ? [t.opener.ref] : []);
+export const shows = (t: OrgThread): readonly string[] => t.signInLetters ?? (t.opener?.ref ? [t.opener.ref] : []);
 /** Walnut's to write: it waits on him, and he and the main agent said nothing on it. */
 const isLive = (t: OrgThread): boolean => !t.closed && t.state === 'needs' && !t.messages.length;
 
@@ -184,6 +184,26 @@ export const isSeenSignInCard = (threadId: string | undefined): boolean => !!thr
 /** A card moved to a VP leaves a pointer on the main agent's list, followed this long. */
 const MOVED_FOLLOW_MS = 48 * 3_600_000;
 
+/** The sign-in cards of the main agent's list, each where it lives now (`node`), and the ids on that list that are no card any more. */
+async function readCards(main: string, now: number): Promise<{ cards: OrgThread[]; node: Map<string, string>; taken: Set<string> }> {
+  const store = await import('../org/threads-store.js');
+  const node = new Map<string, string>();
+  const cards: OrgThread[] = [];
+  const taken = new Set<string>();
+  for (const t of (await store.readThreads(main)).threads) {
+    let at = { node: main, thread: t };
+    if (movedAway(t) && now - Date.parse(t.updatedAt) < MOVED_FOLLOW_MS) at = (await store.threadHolder(main, t.id)) ?? at;
+    if (isSignInCard(at.thread) && !movedAway(at.thread) && !at.thread.mergedInto) { cards.push(at.thread); node.set(t.id, at.node); } else taken.add(t.id);
+  }
+  return { cards, node, taken };
+}
+
+/** The sign-in cards that stand before him now: the letters each `shows` ask him while it does (sessions/letter-pointer.ts). */
+export async function standingSignInCards(): Promise<OrgThread[]> {
+  const main = await (await import('../org/org-store.js')).findMainTask();
+  return main ? (await readCards(main.id, Date.now())).cards.filter(isLive) : [];
+}
+
 async function syncNow(clock: LetterClock): Promise<void> {
   if ((await import('../server-role.js')).isFollower()) return;
   const [{ findMainTask }, store, inbox] = await Promise.all([import('../org/org-store.js'), import('../org/threads-store.js'), import('./store.js')]);
@@ -193,14 +213,7 @@ async function syncNow(clock: LetterClock): Promise<void> {
   // An inbox that cannot be read owes nobody an answer: it throws, and the card stays as it is.
   const inboxNow = on ? await inbox.openLettersShared({ readErrors: 'throw' }) : [];
 
-  const node = new Map<string, string>();
-  const cards: OrgThread[] = [];
-  const taken = new Set<string>();
-  for (const t of (await store.readThreads(main.id)).threads) {
-    let at = { node: main.id, thread: t };
-    if (movedAway(t) && clock.now - Date.parse(t.updatedAt) < MOVED_FOLLOW_MS) at = (await store.threadHolder(main.id, t.id)) ?? at;
-    if (isSignInCard(at.thread) && !movedAway(at.thread) && !at.thread.mergedInto) { cards.push(at.thread); node.set(t.id, at.node); } else taken.add(t.id);
-  }
+  const { cards, node, taken } = await readCards(main.id, clock.now);
   const since = (l: LetterRecord) => cards.filter((t) => isLive(t) && shows(t).includes(l.id)).map((t) => Date.parse(t.replyAt ?? t.createdAt))[0];
   const letters = inboxNow.filter((l) => owesSignIn(l, clock.now, since(l))).sort((a, b) => a.createdAt - b.createdAt);
   const plan = signInCardPlan(cards, letters, taken);

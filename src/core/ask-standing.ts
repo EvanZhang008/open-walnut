@@ -68,7 +68,8 @@ export function keepersFor(
 ): HisAnswer[] {
   const writer = ctx.byId.get(gives.node);
   const at = order.indexOf(gives);
-  if (!writer || at <= 0) return [];
+  // The sign-in card is Walnut's own: its node is never told to take it off him.
+  if (!writer || at <= 0 || gives.signIn) return [];
   let near: Set<string> | null = null;
   const inTree = (id: string) => (near ??= new Set(treeAround(gives.node, ctx.everything).map((r) => r.task.id))).has(id);
   return order.slice(0, at).filter((k) => {

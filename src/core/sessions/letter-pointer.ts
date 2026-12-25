@@ -7,6 +7,11 @@
  * the same expired sign-in named "another place" at its turn's end. A letter could not be named, so
  * the same ask went on his Needs you a second time.
  *
+ * A sign-in letter and the card that shows it (human-inbox/sign-in-card.ts) are one place: the letter's
+ * id is the one a task is offered and stores, the card's is another name for it, and while the card
+ * stands the letter asks him now. The card is named itself only where a letter of it cannot be: one for
+ * another machine, or of work this task may not be told of.
+ *
  * Read from the letter's fields alone, never from its words or the ask's.
  */
 import { credentialScopes, signInAskedNow, signInAskOpen } from '../human-inbox/credential-ask.js';
@@ -15,7 +20,9 @@ import { letterOutsideSource } from '../human-inbox/letter-outside.js';
 import type { LetterAnsweredBy, LetterRecord } from '../human-inbox/types.js';
 import { awaitsUserDecision, decisionAnswered, userWroteBack } from '../human-inbox/open-decision.js';
 import { LETTER_ID_SRC } from '../../lib/letter-id-shape.js';
-import type { DecisionPointer, PointedAsk } from '../org/card-pointer.js';
+import { asksHim } from '../org/ask-alike.js';
+import { hisRepliesSince, type DecisionPointer, type PointedAsk } from '../org/card-pointer.js';
+import type { OrgThread } from '../org/threads-model.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 
@@ -80,9 +87,12 @@ export function letterEnd(l: LetterRecord | null, ref: DecisionPointer, proper?:
   return null;
 }
 
-/** The letter's name for a status line. Words from outside (letter-outside.ts) are never copied onto a task. */
+const originOf = (l: LetterRecord) => l.origin ?? letterOriginOf(l, false);
+
+/** The letter's name for a status line. Words from outside (letter-outside.ts), or of a session whose matter nobody can say, are never copied onto a task. */
 export function letterTitle(l: LetterRecord): string {
-  return letterOutsideSource(l) ? `from ${letterOriginLine(l.origin ?? letterOriginOf(l, false), 60)}` : l.subject.replace(/\s+/g, ' ').trim();
+  if (originOf(l).kind === 'session') return 'from a session with no task';
+  return letterOutsideSource(l) ? `from ${letterOriginLine(originOf(l), 60)}` : l.subject.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -151,16 +161,26 @@ async function machineOf(sessionId: string | undefined): Promise<string> {
   return (await holderOf())((rec && execHostOf(rec)) || '__local__');
 }
 
+/** The sign-in cards before him now, by each letter they show. */
+async function cardsByLetter(): Promise<ReadonlyMap<string, OrgThread>> {
+  const { shows, standingSignInCards } = await import('../human-inbox/sign-in-card.js');
+  return new Map((await standingSignInCards().catch(() => [])).flatMap((t) => shows(t).map((id) => [id, t] as const)));
+}
+
+/** The letters the sign-in card `cardId` shows him now, in its order (the oldest first); none: it is no such card, or it asks him nothing. */
+export const lettersOnCard = async (cardId: string): Promise<string[]> => [...await cardsByLetter()].filter(([, t]) => t.id === cardId).map(([id]) => id);
+
 /**
- * Whether a sign-in letter asks for the sign-in of `mine` in the round that goes on. An open letter
- * does not prove that (sign-in-round.ts): he read one weeks ago, and nothing brings it up again.
+ * Whether a sign-in letter asks for the sign-in of `mine` now: in the round that goes on, or while a
+ * card shows it to him (`onCard`). An open letter alone does not prove that (sign-in-round.ts): he read
+ * one weeks ago, and nothing brings it up again.
  */
-async function asksSignInOf(l: LetterRecord, mine: string): Promise<'now' | 'long_ago' | 'never'> {
+async function asksSignInOf(l: LetterRecord, mine: string, onCard: boolean): Promise<'now' | 'long_ago' | 'never'> {
   const holder = await holderOf();
   let asks: 'long_ago' | 'never' = 'never';
   for (const { host } of credentialScopes(l.credentialAsk!)) {
     if (await holder(host) !== mine) continue;
-    if (signInAskedNow(l, host, Date.now())) return 'now';
+    if (onCard || signInAskedNow(l, host, Date.now())) return 'now';
     asks = 'long_ago';
   }
   return asks;
@@ -169,11 +189,12 @@ async function asksSignInOf(l: LetterRecord, mine: string): Promise<'now' | 'lon
 /**
  * Whether `task` may be told of the letter: Walnut's or a plugin's own, or another task's, and every
  * task it is from or names within the privacy rule (ask-repeat.ts privacyAllows). Never a letter of a
- * script or of a session with no task: nobody can say whose matter it is.
+ * script or of a session with no task: nobody can say whose matter it is, unless the main agent's
+ * sign-in card shows it (`onCard`), where it is the user's own sign-in, told without its words (letterTitle).
  */
-export async function mayPointAt(task: Task, l: LetterRecord, all: readonly Task[]): Promise<boolean> {
-  const kind = (l.origin ?? letterOriginOf(l, false)).kind;
-  if (kind === 'script' || kind === 'session') return false;
+export async function mayPointAt(task: Task, l: LetterRecord, all: readonly Task[], onCard = false): Promise<boolean> {
+  const { kind } = originOf(l);
+  if (!onCard && (kind === 'script' || kind === 'session')) return false;
   const tasks = [...new Set([...(l.sender.taskId ? [l.sender.taskId] : []), ...(l.taskRefs ?? [])])].filter((id) => id !== task.id);
   if (!tasks.length) return true;
   const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
@@ -187,32 +208,69 @@ export async function mayPointAt(task: Task, l: LetterRecord, all: readonly Task
 export async function letterFor(task: Task, id: string, sessionId: string | undefined, all: readonly Task[]): Promise<{ machine?: string } | { why: LetterRefusal }> {
   const l = (await readPointedLetters([{ letter: id }]))(id);
   if (!l) return { why: 'letter_unknown' };
-  if (!(await mayPointAt(task, l, all))) return { why: 'letter_not_told' };
+  const onCard = !!l.credentialAsk && (await cardsByLetter()).has(id);
+  if (!(await mayPointAt(task, l, all, onCard))) return { why: 'letter_not_told' };
   if (!letterStillAsks(l)) return { why: l.archived || l.settled || decisionAnswered(l) ? 'letter_ended' : 'letter_asks_nothing' };
   if (!l.credentialAsk) return {};
   const machine = await machineOf(sessionId);
-  const asks = await asksSignInOf(l, machine);
+  const asks = await asksSignInOf(l, machine, onCard);
   return asks === 'now' ? { machine } : { why: asks === 'never' ? 'letter_other_host' : 'letter_old_round' };
 }
 
+/** A letter a task may name. `words`: what it asks, in words this task may read; `card`: the sign-in card that shows it. */
+export interface NamedLetter { letter: LetterRecord; signIn: boolean; words: string; card?: OrgThread }
+/** How many letters a list names. */
+const NAMED_MAX = 3;
+
 /**
- * The letters a task's status question names, so its answer can: the open sign-in letters for the
- * machine of its session, and the one it points at already, whose wait no round ends. None open:
- * nothing more is read.
+ * The letters a list of the places that ask him names for `task` (its status question, and the write
+ * check: same-ask-tree.ts signInAsksOf), so its answer can: the open sign-in letters for the machine of
+ * its session, and the one it points at already, whose wait no round ends. None open: nothing more is read.
  */
-export async function lettersToName(task: Task, all: readonly Task[]): Promise<Array<{ letter: LetterRecord; signIn: boolean }>> {
+export async function lettersToName(task: Task, all: readonly Task[]): Promise<NamedLetter[]> {
   const { openLettersShared } = await import('../human-inbox/store.js');
   const ref = task.status_report?.state === 'needs' ? task.status_report.decision_owner : undefined;
   const asking = (await openLettersShared()).filter((l) => letterStillAsks(l) && (!!l.credentialAsk || l.id === ref?.letter));
   if (!asking.length) return [];
-  const mine = await machineOf(task.session_id);
-  const out: Array<{ letter: LetterRecord; signIn: boolean }> = [];
+  const [mine, cards] = await Promise.all([machineOf(task.session_id), cardsByLetter()]);
+  const out: NamedLetter[] = [];
   for (const letter of asking) {
+    if (out.length >= NAMED_MAX) break;
+    const card = cards.get(letter.id);
     if (letter.credentialAsk) {
-      const asks = await asksSignInOf(letter, mine);
+      const asks = await asksSignInOf(letter, mine, !!card);
       if (asks === 'never' || (asks === 'long_ago' && (letter.id !== ref?.letter || ref.told_at))) continue;
     }
-    if (await mayPointAt(task, letter, all)) out.push({ letter, signIn: !!letter.credentialAsk });
+    if (!(await mayPointAt(task, letter, all, !!card))) continue;
+    // Walnut's own words where the letter's may not be told: they say which machine.
+    const words = card && (originOf(letter).kind === 'session' || letterOutsideSource(letter)) ? card.title : letterTitle(letter);
+    out.push({ letter, signIn: !!letter.credentialAsk, words, ...(card ? { card } : {}) });
   }
   return out;
+}
+
+/** Whether a list that names letters for `task` (lettersToName) names each letter the sign-in card `card` shows: only then may it leave that card out. */
+export async function signInLettersNamed(task: Task, card: OrgThread, all: readonly Task[]): Promise<boolean> {
+  const { shows } = await import('../human-inbox/sign-in-card.js');
+  const named = new Set((await lettersToName(task, all)).map((n) => n.letter.id));
+  return shows(card).every((id) => named.has(id));
+}
+
+/**
+ * The letter whose end is the end of a pointer to the sign-in card (one stored before 2026-12-25, or one
+ * to a card whose letters this task cannot name): of those the card showed, the one for this task's
+ * machine, else the first. Undefined while the card asks him, once he wrote on it (that note is
+ * card-answered.ts's), and for any other card.
+ */
+export async function letterOfEndedCard(task: Task, ref: DecisionPointer): Promise<string | undefined> {
+  const [{ threadHolder }, { isSignInCard, shows }] = await Promise.all([import('../org/threads-store.js'), import('../human-inbox/sign-in-card.js')]);
+  const card = ref.thread ? (await threadHolder(ref.taskId, ref.thread).catch(() => null))?.thread : undefined;
+  if (!card || !isSignInCard(card) || asksHim(card) || hisRepliesSince(card, ref).length) return undefined;
+  const lettersOf = await readPointedLetters(shows(card).map((letter) => ({ letter })));
+  const mine = await machineOf(task.session_id);
+  for (const id of shows(card)) {
+    const l = lettersOf(id);
+    if (l?.credentialAsk && await asksSignInOf(l, mine, true) === 'now') return id;
+  }
+  return shows(card)[0];
 }

@@ -9,7 +9,9 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HisAnswer } from '../../src/core/ask-repeat.js'
 import { keepersFor, pairKey, placeKey, retells, sameTaskKeepers, standingOrder } from '../../src/core/ask-standing.js'
-import { standingBody } from '../../src/core/sessions/standing-asks.js'
+import { signInCardId } from '../../src/core/human-inbox/sign-in-card.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { endedHow, followsNothing, standingBody, type StandingAsk } from '../../src/core/sessions/standing-asks.js'
 import type { Task } from '../../src/core/types.js'
 
 const NOW = Date.parse('2026-06-10T12:00:00.000Z')
@@ -234,5 +236,35 @@ describe('guard: the pass reads the places the write check reads', () => {
     const list = clock.lastIndexOf('...(ephemeral ? [] : [', at)
     expect(list).toBeGreaterThan(0)
     expect(clock.slice(list, at)).not.toContain('])')
+  })
+})
+
+describe('the main agent\'s sign-in card as a place', () => {
+  const LETTER = 'lt-g4rd3n-5h3d01'
+  const id = signInCardId(LETTER)
+  const place = (over: Partial<HisAnswer> = {}) => open('1ead', { threadId: id, title: 'Sign in again on this computer', ask: 'Sign in again on this computer', signIn: [LETTER], ...over })
+  const mark: StandingAsk = { ask: 'a1:status', with: `1ead:${id}`, at: ago(5), node: '1ead', threadId: id, said: 'Sign in again on this computer' }
+
+  it('gives way to no other ask, whoever asked first; a later ask gives way to it', () => {
+    const c = ctx(task('1ead'), task('a1'))
+    const early = open('a1', { at: ago(40) })
+    const late = open('a1', { at: ago(2) })
+    expect(keepersFor(place(), standingOrder([early, place()]), c)).toEqual([])
+    const all = [place(), late]
+    expect(keepersFor(late, standingOrder(all), c)).toEqual([all[0]])
+  })
+
+  it('written again as the time passes and machines join, it asks the same still', () => {
+    const WORDS = 'Sign-in runs out as early as 23:40 tonight: sign in again on the potting shed and this computer before bed'
+    const card = { id, title: WORDS, ask: WORDS, state: 'needs', createdAt: ago(9), updatedAt: ago(1), messages: [], opener: { text: '', at: ago(9), from: 'letter', ref: LETTER } } as unknown as OrgThread
+    expect(endedHow(mark, { task: task('1ead'), threads: [card] }, [])).toBeNull()
+    expect(endedHow(mark, { task: task('1ead'), threads: [{ ...card, opener: { ...card.opener!, ref: 'lt-g4rd3n-5h3d02' } }] }, [])).toMatchObject({ how: 'reasked' })
+  })
+
+  it('a task that points at a letter the card shows follows the card no more: the letter\'s note is its one note', () => {
+    const pointing = (letter: string) => task('a1', { status_report: { state: 'needs', ask: 'x', at: ago(1), decision_owner: { taskId: letter, letter, askKey: 'x' } } } as never)
+    expect(followsNothing(pointing(LETTER), mark, { open: [] })).toBe(true)
+    expect(followsNothing(pointing('lt-g4rd3n-5h3d02'), mark, { open: [place()] })).toBe(false)
+    expect(followsNothing(pointing('lt-g4rd3n-5h3d02'), mark, { open: [place({ signIn: [LETTER, 'lt-g4rd3n-5h3d02'] })] })).toBe(true)
   })
 })

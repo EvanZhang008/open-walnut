@@ -26,10 +26,10 @@ const cardDecisionIdOf = (t: OrgThread): string | undefined => { const id = show
 /**
  * The card is a place that asks him now: a pointer may be bound to it, and every list of such cards
  * takes this rule. Once he replied there, that decision is over (2026-12-23, his words: a reply ends
- * it, a new ask is a new one). Never the sign-in card: it shows its letters, and a letter is the place
- * (tests/core/sign-in-card-lists-guard.test.ts).
+ * it, a new ask is a new one). The sign-in card is one too: a list may leave it out only where it names
+ * the letters that card shows (sessions/letter-pointer.ts, tests/core/sign-in-card-lists-guard.test.ts).
  */
-export const cardStillAsks = (card: OrgThread): boolean => asksHim(card) && !isSignInCard(card);
+export const cardStillAsks = (card: OrgThread): boolean => asksHim(card);
 
 /** The cards of `owner` that wait on him (never one of its threads he does not see). */
 export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[] {
@@ -61,9 +61,11 @@ export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString
 /**
  * Whether the card asks the very decision the pointer was set on: the same id, or the same words. A
  * card he wrote on that asks the same thing again gets a new id (thread-popup-rules.ts
- * keepThreadDecisions), so another id under the same words is that decision asked again.
+ * keepThreadDecisions), so another id under the same words is that decision asked again. The sign-in
+ * card's words are Walnut's, written again as the time passes: one question all along.
  */
 function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
+  if (isSignInCard(card)) return true;
   const id = cardDecisionIdOf(card);
   return (!!ref.decisionId && id?.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(cardWords(card)) === ref.askKey;
 }
@@ -109,7 +111,9 @@ export function cardPointed(owner: Task, rows: readonly OrgThread[], ref: Decisi
   const now = cardAsk(owner, card);
   if (!hisAnswersSince(card, ref).length) {
     const live = owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
-    return live && sameAsPointed(card, ref) && asksHim(card) ? now : undefined;
+    // Told that the sign-in card was over: nothing tells it the next end, though the card opens again.
+    const over = !!ref.told_at && isSignInCard(card);
+    return live && !over && sameAsPointed(card, ref) && asksHim(card) ? now : undefined;
   }
   // The decision the pointer was set on, never the card's next one.
   const { decision: _next, ...rest } = now;
