@@ -309,6 +309,59 @@ describe('the leader', () => {
     expect(compared).toBe(3)
   })
 
+  it('keeps over a restart that a follower\'s vectors differ, for a day and for the machine and model it was', async () => {
+    let compared = 0
+    let cpus = 2
+    let kept: string | null = null
+    const other = target('companion', async (body) => {
+      if ((body.texts as string[])[0] === KNOWN.text) compared++
+      return { ok: true, reply: { ok: true, vectors: (body.texts as string[]).map(() => Buffer.from([127, 0, 0, 0]).toString('base64')) } }
+    })
+    // Each call is a new process: only `kept` is left of the one before.
+    const start = (space = SPACE, verdicts: SearchEmbedLeaderDeps['verdicts'] = { read: () => kept, write: (v) => { kept = v } }) =>
+      leader([other], { statusOf: () => ({ cpus }), verdicts }).passages(['x'], doc(PUBLIC), space)
+    expect(await start()).toBeNull()
+    clock += 23 * 60 * 60_000
+    expect(await start()).toBeNull()
+    expect(compared).toBe(1)
+    // The day runs from the comparison, not from the last start.
+    clock += 60 * 60_000
+    await start()
+    expect(compared).toBe(2)
+    cpus = 8
+    await start()
+    expect(compared).toBe(3)
+    await start(embedSpaceOf({ ...MODEL, modelId: 'fake/other:{}' }))
+    expect(compared).toBe(4)
+    // What cannot be read or written costs a comparison, never the batch.
+    for (const read of [() => 'not json', () => 'null', () => '{"companion":null}', () => { throw new Error('index closed') }]) {
+      const before = compared
+      expect(await start(SPACE, { read, write: () => { throw new Error('index closed') } })).toBeNull()
+      expect(compared).toBe(before + 1)
+    }
+  })
+
+  it('keeps each follower\'s own verdict, and rests only for what is left of its day', async () => {
+    const compared: string[] = []
+    let kept: string | null = null
+    const other = (id: string) => target(id, async (body) => {
+      if ((body.texts as string[])[0] === KNOWN.text) compared.push(id)
+      return { ok: true, reply: { ok: true, vectors: (body.texts as string[]).map(() => Buffer.from([127, 0, 0, 0]).toString('base64')) } }
+    })
+    const both = [other('companion'), other('host:server')]
+    const start = () => leader(both, { verdicts: { read: () => kept, write: (v) => { kept = v } } })
+    await start().passages(['x'], doc(PUBLIC), SPACE)
+    expect([...compared].sort()).toEqual(['companion', 'host:server'])
+    clock += 23 * 60 * 60_000
+    const later = start()
+    await later.passages(['x'], doc(PUBLIC), SPACE)
+    expect(compared).toHaveLength(2)
+    // The same process goes past the end of the day: compared again then, not a day after its own start.
+    clock += 60 * 60_000
+    await later.passages(['x'], doc(PUBLIC), SPACE)
+    expect(compared).toHaveLength(4)
+  })
+
   it('goes on to the next follower when the first has no room, and is busy only when all are', async () => {
     const full = async (): Promise<CloudReplicaReply> => ({ ok: false, outcome: 'failed', status: 409, error: 'embed_busy', body: { retryMs: 60_000 } })
     const size = { statusOf: (t: ReplicaTarget) => ({ cpus: t.id === 'companion' ? 2 : 48 }) }

@@ -13,7 +13,8 @@
  *  - Before a follower's first passages are kept, it embeds a few this index already has vectors for,
  *    and they must agree: int8 inference rounds differently on different CPU families, and vectors of
  *    another space beside this index's would rank wrong without a word. Asked again every day, and of a
- *    follower that is another machine now. An index with no vectors yet has nothing to compare with:
+ *    follower that is another machine now. A no is kept in the index (`verdicts`), so it outlives a
+ *    restart: with some 100 starts a day each one compared again, 60 s before the first passage (2026-12-25). An index with no vectors yet has nothing to compare with:
  *    its first ones are made here.
  *  - A text that ends the follower's worker rests its passages alone, and the worker proves itself on
  *    the same known passages before the next one, so a failure after that is the text's: a doc that
@@ -86,6 +87,8 @@ export interface SearchEmbedLeaderDeps {
   storedPassages: (limit: number, allow: (doc: { kind: string; ref: string }) => boolean) => Promise<StoredPassage[]>
   /** The follower may be given background work: the companion, or a host that stays on. Not known: false. */
   takesBackground: (target: ReplicaTarget) => Promise<boolean>
+  /** Where the followers whose vectors differ are kept for the next process (the index's host meta). */
+  verdicts?: { read: () => string | null; write: (value: string) => void }
   home: string
   now?: () => number
   sleep?: (ms: number) => Promise<void>
@@ -262,6 +265,22 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     }
   }
 
+  /** Followers whose vectors differed, by id: what was compared (`as`), and until when that stands. */
+  function differing(): Record<string, { as: string; until: number }> {
+    try {
+      const read = JSON.parse(deps.verdicts?.read() ?? '{}') as Record<string, { as: string; until: number }> | null
+      return Object.fromEntries(Object.entries(read ?? {}).filter(([, v]) => typeof v?.as === 'string' && v.until > now() && v.until <= now() + DIFFERENT_REST_MS))
+    } catch { return {} } // Not readable: compared again.
+  }
+
+  function keepDiffering(id: string, as: string): void {
+    try {
+      deps.verdicts?.write(JSON.stringify({ ...differing(), [id]: { as, until: now() + DIFFERENT_REST_MS } }))
+    } catch (err) {
+      log.memory.warn('search embed: a comparison could not be kept; the next start makes it again', { target: id, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
   /** `target` makes this index's vectors: compared with a few it already has (the module comment). */
   async function proven(target: ReplicaTarget, space: EmbedSpace): Promise<'yes' | 'no' | 'busy'> {
     const f = stateOf(target.id)
@@ -269,6 +288,8 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     const as = JSON.stringify([space, box?.cpus, box?.totalMb])
     const known = now() < f.provenUntil && f.provenAs === as
     if (known && !f.recheck) return 'yes'
+    const no = differing()[target.id]
+    if (no?.as === as) { rest(target, ['passage'], no.until - now(), 'other vectors'); return 'no' }
     let sample = await deps.storedPassages(PROOF_TEXTS, await readerOf(target))
     let compared = 0
     let least = 1
@@ -299,7 +320,11 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       target: target.id, texts: compared, leastCosine: Math.round(least * 10_000) / 10_000,
     })
     // Its queries go on: they are stored nowhere, and it searches its own copy of these vectors with them.
-    if (!same) { rest(target, ['passage'], DIFFERENT_REST_MS, 'other vectors'); return 'no' }
+    if (!same) {
+      keepDiffering(target.id, as)
+      rest(target, ['passage'], DIFFERENT_REST_MS, 'other vectors')
+      return 'no'
+    }
     f.recheck = false
     f.provenUntil = now() + PROVEN_FOR_MS
     f.provenAs = as

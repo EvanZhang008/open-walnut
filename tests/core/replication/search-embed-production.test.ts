@@ -27,7 +27,7 @@ const PUBLIC = '22222222-2222-4222-8222-222222222222'
 let stop: () => void = () => {}
 afterEach(() => { stop(); fs.rmSync(WALNUT_HOME, { recursive: true, force: true }) })
 
-it('gives it the rounds\' filter and the always-on tag', async () => {
+it('gives it the rounds\' filter, the always-on tag, and the index to keep its comparisons in', async () => {
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true })
   fs.writeFileSync(CONFIG_FILE, [
     'version: 1', 'user:', '  name: Tester', 'hosts:',
@@ -38,10 +38,12 @@ it('gives it the rounds\' filter and the always-on tag', async () => {
     id, kind: id === 'companion' ? 'companion' : 'host', label: id, available: async () => false, post: async () => ({ ok: false, outcome: 'unsupported' }),
   })
   const [companion, server, laptop] = ['companion', 'host:server', 'host:laptop'].map(target)
+  const meta = new Map<string, string | null>()
+  let index: unknown = null
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   try {
     stop = startSearchReplicaSync({
-      index: () => null, model: () => null, home: WALNUT_HOME, mode: async () => 'auto', targets: () => [companion!, server!, laptop!],
+      index: () => index as never, model: () => null, home: WALNUT_HOME, mode: async () => 'auto', targets: () => [companion!, server!, laptop!],
       privacy: async () => hostPrivacyOf([{ id: PRIVATE, sync_hold: 'local' } as never, { id: PUBLIC } as never], []),
       keep: async () => ({ notes: true, memory: true, skills: true, notesExclude: ['diary'] }), notePrefix: 'note:~/notes/',
     }).stop
@@ -51,6 +53,13 @@ it('gives it the rounds\' filter and the always-on tag', async () => {
     vi.useRealTimers()
   }
   await expect.poll(() => given).not.toBeNull()
+  // No index open: nothing is kept, and nothing throws.
+  given!.verdicts!.write('lost')
+  expect(given!.verdicts!.read()).toBeNull()
+  index = { readHostMeta: (k: string) => meta.get(k) ?? null, writeHostMeta: (k: string, v: string | null) => { meta.set(k, v) } }
+  given!.verdicts!.write('kept')
+  expect(given!.verdicts!.read()).toBe('kept')
+  expect([...meta.values()]).toEqual(['kept'])
   const holds = async (t: ReplicaTarget, key: string) => (await given!.filterFor(t)).mayHold(key)
   expect(await holds(companion!, `task:${PRIVATE}`)).toBe(true)
   expect(await holds(server!, `task:${PRIVATE}`)).toBe(false)

@@ -783,11 +783,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
    * Host meta writes refused for another connection's lock (writeHostMeta): the latest value of
    * each meta key (null: delete it), written in one transaction once the lock frees. In memory
    * only: a process that stops while one is held loses it. That happens only when a stop meets
-   * the lock, in practice a late index build (about 10 s once per index file), and the two keys
+   * the lock, in practice a late index build (about 10 s once per index file), and the keys
    * written outside a transaction then cost work, never a doc: without the vector pass's floor
    * (wiring.ts saveVectorPassSnapshot) the next start walks every doc for missing vectors once;
    * without his words' catch-up record (wiring.ts PERSON_WORDS_SEEN_META_KEY) it requeues the tasks
-   * whose words changed since the record before. A file kept beside the index for them was
+   * whose words changed since the record before; without the followers' verdicts (search-replica.ts
+   * EMBED_VERDICTS_META_KEY) it compares their vectors once more. A file kept beside the index for them was
    * dropped: it sat in the data home, where git sync commits it, and a stale one wrote an older
    * value over a newer one (review of 2026-12-16).
    */

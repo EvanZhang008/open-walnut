@@ -540,6 +540,9 @@ async function defaultDeps(): Promise<SearchReplicaDeps> {
   }
 }
 
+/** The followers whose vectors differ from this index's (search-embed-leader.ts `verdicts`), kept over a restart. */
+const EMBED_VERDICTS_META_KEY = 'walnut.embed-verdicts.v1'
+
 /**
  * The leader only: a first round a minute after boot, one every 2 minutes (a host
  * follower that synced rests HOST_REST_MS), one a few seconds after the setting
@@ -562,6 +565,10 @@ export function startSearchReplicaSync(given?: SearchReplicaDeps): { stop: () =>
       storedPassages: async (limit, allow) => (await d.index()?.storedPassages(limit, allow)) ?? [],
       takesBackground: async (target) => target.kind === 'companion'
         || (await import('../hosts/capability-reader.js')).hostStaysOn(target.id.replace(/^host:/, '')),
+      verdicts: {
+        read: () => d.index()?.readHostMeta(EMBED_VERDICTS_META_KEY) ?? null,
+        write: (value) => d.index()?.writeHostMeta(EMBED_VERDICTS_META_KEY, value),
+      },
       home: d.home,
     })))
   }
