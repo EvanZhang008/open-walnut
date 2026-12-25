@@ -574,6 +574,26 @@ describe('titleMatchScore — title-paraphrase lane (2026-08-20 eval)', () => {
     expect(titleMatchScore('walnut anything', 'walnut')).toBe(0);
   });
 
+  // 2026-12-25: one-digit numbers were in no count, so "Orbit Nova 5" named "orbit-nova-4-8" in full.
+  it.each([
+    ['orbit-nova-4-8', 'Orbit Nova 4.8 rollout', 'Orbit Nova 5'],
+    ['nova-4-8', 'Nova 4.8 \u5347\u7ea7', 'Nova 5 \u5347\u7ea7'],
+    ['orbit v 2 setup', 'Orbit v2 setup', 'Orbit v3 setup'],
+    ['orbit nova 12', 'Orbit Nova 12', 'Orbit Nova 11'],
+  ])('%s: the title with its number beats the one with another', async (query, right, wrong) => {
+    const { titleMatchScore } = await import('../../src/core/search.js');
+    const { numberChecker } = await import('../../src/core/search/title-numbers.js');
+    expect(titleMatchScore(right, query)).toBeGreaterThan(titleMatchScore(wrong, query));
+    expect([right, wrong].map(numberChecker(query))).toEqual([true, false]);
+  });
+
+  it('a query with no number reads a title with one as before', async () => {
+    const { titleMatchScore } = await import('../../src/core/search.js');
+    const { numberChecker } = await import('../../src/core/search/title-numbers.js');
+    expect(titleMatchScore('Orbit Nova 5', 'orbit nova')).toBe(1);
+    expect(numberChecker('orbit nova v2x')('Orbit Nova')).toBe(true);
+  });
+
   it('stopword glue in agent phrasing does not dilute the match', async () => {
     const { titleMatchScore } = await import('../../src/core/search.js');
     const glued = titleMatchScore('Star system removal', 'which task removed the star system from tasks');
@@ -825,6 +845,12 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Dock Hub KB sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
     expect((await order('dock hub kb sync'))[0]).toBe('/notes/log.md');
+  });
+
+  it('a title without the number the query names earns no bonus', async () => {
+    mockBoard();
+    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
+    expect((await order('dock hub kb sync 4'))[0]).toBe('/notes/log.md');
   });
 
   it('a task sorts with the full tier only when it holds every query word somewhere', async () => {

@@ -16,6 +16,7 @@ import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
 import { mergedSnippet, threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
 import { mergedLanes } from './search/merged-lanes.js';
+import { numberChecker, singleDigits, singleDigitsIn } from './search/title-numbers.js';
 import type { SearchV2Hit } from './search/search-lane.js';
 import { onThreadIndexWritten } from './search/thread-index-written.js';
 
@@ -246,12 +247,18 @@ export function titleScorer(query: string): (title: string | undefined) => numbe
   // side fraction below the threshold for exactly the paraphrase shape this
   // lane exists to catch.
   const terms = contentQueryTerms(query);
-  if (terms.length < TITLE_LANE_MIN_MATCHED) return () => 0;
+  // A one-digit number is a word of the query too: "4-8" tells one version from the next.
+  const digits = terms.length > 0 ? singleDigits(query) : [];
+  if (terms.length + digits.length < TITLE_LANE_MIN_MATCHED) return () => 0;
   const unitsIn = termUnitsReader(terms);
   return (title) => {
     if (!title) return 0;
     const hay = title.toLowerCase();
-    const { units, matched } = unitsIn(hay);
+    const words = unitsIn(hay);
+    const held = digits.length > 0 ? singleDigitsIn(hay) : undefined;
+    const units = words.units + digits.length;
+    const matched = words.matched + digits.filter((d) => held?.has(d)).length;
+    if (words.matched === 0) return 0;
     if (matched < TITLE_LANE_MIN_MATCHED) return 0;
     // Bidirectional F1, not one-way query coverage. One-way breaks the
     // cross-language paraphrase: an English query against the Chinese title
@@ -261,7 +268,7 @@ export function titleScorer(query: string): (title: string | undefined) => numbe
     // tells those apart from a long title that happens to contain two common
     // words (2/20 title coverage → F1 0.16, stays out).
     const fq = matched / units;
-    const titleTermCount = Math.max(1, contentQueryTerms(title).length);
+    const titleTermCount = Math.max(1, contentQueryTerms(title).length + (held?.size ?? 0));
     const ft = Math.min(1, matched / titleTermCount);
     const f1 = (2 * fq * ft) / (fq + ft);
     if (f1 < TITLE_LANE_MIN_F1) return 0;
@@ -1498,12 +1505,15 @@ async function searchInner(
   // What the title says of every row, whichever lane found it: the title lanes read tasks and sessions
   // alone, at most TITLE_LANE_MAX_ROWS of each, and a note named by the query earns as much.
   const titleScoreOf = titleScorer(normalizedQuery);
+  const holdsNumbers = numberChecker(normalizedQuery);
   const taskById = results.some((r) => r.type === 'task') ? new Map((await getTasks()).map((t) => [t.id, t])) : undefined;
   for (const row of results) {
     const titled = titleScoreOf(row.title);
     if (titled > 0) {
       const cosine = cosineOf.get(row) ?? 0;
-      row.score = Math.max(row.score - cosine, titled) + cosine + TITLE_MATCH_BONUS;
+      // A title without a number the query names is about another one: no bonus.
+      const bonus = holdsNumbers(row.title) ? TITLE_MATCH_BONUS : 0;
+      row.score = Math.max(row.score - cosine, titled) + cosine + bonus;
     }
     // Liveness: a stale completed task sinks within its coverage tier. References are untouched in
     // practice: isReference sorts above score.
