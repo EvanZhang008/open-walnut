@@ -104,7 +104,8 @@ describe('only the AI merges, splits and moves threads', () => {
   it('the Undo is there: the one write on where threads are', () => {
     const src = blankComments(fs.readFileSync(path.join(WEB, 'api/org-threads.ts'), 'utf8'))
     expect(writeCalls(src).some((c) => /\}\/undo`/.test(c))).toBe(true)
-    expect(writeCalls(blankComments(fs.readFileSync(path.join(WEB, 'api/org-organize.ts'), 'utf8'))).some((c) => c.includes('merges/split-back'))).toBe(true)
+    // The Organize panel presses the same one (useThreadOrganizeMerges.ts): no undo of its own.
+    expect(writeCalls(blankComments(fs.readFileSync(path.join(WEB, 'api/org-organize.ts'), 'utf8'))).some((c) => c.includes('merges/'))).toBe(false)
   })
 
   it('finds a new control of each kind', () => {

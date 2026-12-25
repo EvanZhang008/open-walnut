@@ -51,9 +51,11 @@ const page = vi.hoisted(() => ({
 vi.mock('../../web/src/api/org-organize', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   fetchOrganizeActions: page.actions, fetchOrganizePreview: page.preview, runOrganizeAction: page.runAction,
-  fetchOrganizeMerges: page.merges, undoOrganizeMerge: page.undoMerge,
+  fetchOrganizeMerges: page.merges,
   saveOrganizePrompt: page.save, resetOrganizePrompt: page.reset, reopenOrganizeClose: page.reopen,
 }))
+// A merge is undone by the card's one door (ThreadUndoLine.tsx), never by a call of Organize's own.
+vi.mock('../../web/src/api/org-threads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), undoOrgThreadChange: page.undoMerge }))
 vi.mock('../../web/src/api/org-threads-compact', async (orig) => ({ ...(await orig<Record<string, unknown>>()), undoThreadsCompact: page.undoCompact }))
 // The socket is never reached: every method of it a no-op (one that subscribes hands back its own undo).
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
@@ -1164,7 +1166,7 @@ describe('the merges', () => {
   beforeEach(() => {
     server.merged = [applied(0), applied(1)]
     page.merges.mockImplementation(async () => [...server.merged])
-    page.undoMerge.mockImplementation(async (_node: string, from: string, into: string) => { server.merged = server.merged.filter((x) => !(x.from === from && x.into === into)) })
+    page.undoMerge.mockImplementation(async (_node: string, from: string, c: { kind: string; at: string }) => { server.merged = server.merged.filter((x) => !(c.kind === 'merge' && x.from === from && x.at === c.at)) })
   })
 
   it('a run of the merge step alone opens them: each with both titles and one Undo, and no key that merges', async () => {
@@ -1188,7 +1190,7 @@ describe('the merges', () => {
     await draw(panel())
     await click(all(tid('thread-organize-merge-undo'))[0]!)
     expect(page.undoMerge).toHaveBeenCalledTimes(1)
-    expect(page.undoMerge).toHaveBeenCalledWith(NODE, 'th-heater-0a', 'th-heater-0b')
+    expect(page.undoMerge).toHaveBeenCalledWith(NODE, 'th-heater-0a', { kind: 'merge', at: applied(0).at, thread: 'th-heater-0a' })
     // The list was read again: what is left is the server's, not a copy the page kept.
     expect(page.merges).toHaveBeenCalledTimes(2)
     expect(pairs().map((li) => li.getAttribute('data-from'))).toEqual(['th-heater-1a'])
@@ -1200,7 +1202,7 @@ describe('the merges', () => {
     await draw(panel(runOf([{ type: 'review' }])))
     expect(pairs().map((li) => li.getAttribute('data-from'))).toEqual(['th-compost-0a', 'th-compost-1a'])
     await click(all(tid('thread-organize-merge-undo'))[1]!)
-    expect(page.undoMerge).toHaveBeenCalledWith(NODE, 'th-compost-1a', 'th-compost-1b')
+    expect(page.undoMerge).toHaveBeenCalledWith(NODE, 'th-compost-1a', { kind: 'merge', at: merged(1).at, thread: 'th-compost-1a' })
     expect(pairs().map((li) => li.getAttribute('data-from'))).toEqual(['th-compost-0a'])
     // A panel opened again reads the server: no row of an earlier panel comes back.
     await act(async () => { root!.unmount() })

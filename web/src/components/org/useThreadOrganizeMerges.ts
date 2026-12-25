@@ -9,7 +9,8 @@
  * merge, in the server's words, and which merges he undid since the run started (`undone`).
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import { fetchOrganizeMerges, organizeServerWords, organizeUnreached, undoOrganizeMerge, type OrganizeMerged } from '@/api/org-organize';
+import { fetchOrganizeMerges, organizeServerWords, organizeUnreached, type OrganizeMerged } from '@/api/org-organize';
+import { undoOrgThreadChange } from '@/api/org-threads';
 import { log } from '@/utils/log';
 import { UNREACHED_WORDS } from './thread-write-failure';
 
@@ -98,7 +99,8 @@ export async function undoMerge(node: string, key: string): Promise<void> {
   if (!row || row.busy) return;
   putRow(node, key, { busy: true, why: undefined });
   try {
-    await undoOrganizeMerge(node, row.pair.from, row.pair.into);
+    // The card's own door (ThreadUndoLine.tsx), on the merged thread's record: it goes whatever became of the kept one.
+    await undoOrgThreadChange(node, row.pair.from, { kind: 'merge', at: row.m.at, thread: row.pair.from });
     put(node, { rows: stateOf(node).rows.filter((r) => pairKey(r.pair) !== key), undone: [...stateOf(node).undone.filter((k) => k !== key), key] });
     await load(node);
   } catch (err) {

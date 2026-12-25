@@ -124,11 +124,6 @@ export async function fetchOrganizeMerges(node: string): Promise<OrganizeMerged[
   return (await apiGet<{ merged?: OrganizeMerged[] }>(`${BASE}merges`, { node }, QUIET)).merged ?? [];
 }
 
-/** Undo a merge: what `from` brought into `into` goes out again, into a thread of its own. */
-export async function undoOrganizeMerge(node: string, from: string, into: string): Promise<void> {
-  await apiPost(`${BASE}merges/split-back`, { node, from, into }, QUIET);
-}
-
 /**
  * Reopen a thread a run of Organize closed, through the server's own check: it reopens only while the
  * thread is still closed by Organize at `at` (the close's time, as the run's result holds it). Closed
