@@ -23,6 +23,8 @@
  * tests/e2e/browser/host-judged-session-parity.spec.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
@@ -32,7 +34,7 @@ const m = vi.hoisted(() => ({
   patches: [] as Array<{ sessionId: string; patch: Record<string, unknown> }>,
   judge: 'host' as 'host' | 'here',
   ownOnThisHost: false,
-  history: [] as Array<{ msgId: string; role: string; text: string }>,
+  history: [] as Array<{ msgId: string; role: string; text: string; lineUuid?: string }>,
   order: [] as string[],
   probe: null as null | { hasCapability(cap: string): boolean; send: (...args: unknown[]) => Promise<Record<string, unknown>> },
   /** The daemon links the probe asked the pool for, in order. */
@@ -80,7 +82,7 @@ vi.mock('../../src/core/session-history.js', async (importOriginal) => ({
   invalidateSessionHistoryCaches: history.invalidateSessionHistoryCaches,
 }))
 
-import { probeRewindViaDaemon, rewindSessionToMessage } from '../../src/core/sessions/session-rewind.js'
+import { previewSessionRewind, probeRewindViaDaemon, rewindSessionToMessage } from '../../src/core/sessions/session-rewind.js'
 import { _resetRewoundWordsOwedForTesting, REWOUND_WORDS_OWED_MS, settleRewoundWords } from '../../src/core/sessions/rewind-words-owed.js'
 import { SessionControlError } from '../../src/core/sessions/session-controls.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -347,5 +349,92 @@ describe('the daemon asked about a transcript is the one on the machine that hol
     process.env.WALNUT_HOST_KEY = 'devbox'
     await probeRewindViaDaemon({ sessionId: SID, host: 'otherbox' }, { cuts })
     expect(m.links).toEqual(['__local__', 'devbox', 'otherbox'])
+  })
+})
+
+/**
+ * 2026-12-24: after a rewind the input box held `<walnut-message kind="notification" …>` beside what
+ * he wrote: the line of his message also held a notice Walnut sent with it, and the whole line went
+ * back. Sent again from the box, Walnut's words would go out as his. And a line the CLI drained from
+ * several sends is one row per send, the rewind's id on its last row: when that was the notice, the
+ * box got the notice alone, and a second message of his in the line never came back.
+ * The class is every answer of a rewind that carries `restoredPrompt`: the preview, in place here,
+ * in place on its host, a copy (tests/core/session-rewind-pending-resume.test.ts).
+ */
+describe('what a rewind gives back to the input box is his words alone', () => {
+  const NOTICE = '<walnut-message kind="notification" from="Walnut" outcome="moved" note="a task of yours moved, not a work request">\nThe task "Prune the roses" moved to the Garden project.\n</walnut-message>'
+  const HIS = 'water the ferns twice a week'
+  const SEND_1 = '0199bb01-0000-4000-8000-0000000000a1'
+  const hostResult = { status: 'rewound', mode: 'in-place', sourceSessionId: SID, sessionId: SID, title: 'A session', host: 'devbox', sourceArchived: false }
+  /** The rows of the line U2 was written on, in place of the one row the history holds for it. */
+  const lineOfU2 = (...rows: Array<{ msgId: string; text: string; lineUuid?: string }>): void => {
+    m.history = m.history.flatMap((r) => (r.msgId === U2 ? rows.map((row) => ({ role: 'user', ...row })) : [r]))
+  }
+  /** What each answer of a rewind to U2 gives back: the preview, the leader of a host's session, the host itself. */
+  const givenBack = async (): Promise<Array<string | undefined>> => {
+    const preview = await previewSessionRewind(SID, U2)
+    onHost.rewindInPlaceOnHost.mockResolvedValue(hostResult)
+    const leader = await rewindSessionToMessage(SID, { messageUuid: U2 })
+    m.judge = 'here'
+    m.ownOnThisHost = true
+    const host = await rewindSessionToMessage(SID, { messageUuid: U2, mode: 'in-place' }, 'host-lifecycle')
+    return [preview.restoredPrompt, leader.restoredPrompt, host.restoredPrompt]
+  }
+
+  it('a notice in the same row as his words, in front of them or after, stays out of the box', async () => {
+    lineOfU2({ msgId: U2, text: `${NOTICE}\n\n${HIS}` })
+    expect(await givenBack()).toEqual([HIS, HIS, HIS])
+  })
+
+  it('a notice the CLI drained into his line as its last send: his message comes back, not the notice', async () => {
+    lineOfU2({ msgId: SEND_1, lineUuid: U2, text: HIS }, { msgId: U2, text: NOTICE })
+    expect(await givenBack()).toEqual([HIS, HIS, HIS])
+  })
+
+  it('two messages of his drained into one line both come back, and both count as leaving', async () => {
+    lineOfU2({ msgId: SEND_1, lineUuid: U2, text: HIS }, { msgId: U2, text: 'and mist the orchid' })
+    const both = `${HIS}\n\nand mist the orchid`
+    // first, HIS, its second send, third: the line's two rows and the one after it go.
+    expect(await previewSessionRewind(SID, U2)).toMatchObject({ restoredPrompt: both, droppedMessages: 3 })
+    expect(await givenBack()).toEqual([both, both, both])
+  })
+
+  it('a line Walnut wrote with no envelope, or one with no words of his, gives nothing back and the preview does not say it will', async () => {
+    for (const text of [NOTICE, '[Walnut auto-retry \u2014 automated message, not from the user] The last turn ended early. Go on.']) {
+      m.judge = 'host'
+      m.ownOnThisHost = false
+      m.history = m.history.map((r) => (r.msgId === U2 ? { msgId: U2, role: 'user', text } : r))
+      expect(await previewSessionRewind(SID, U2)).not.toHaveProperty('restoredPrompt')
+      expect(await givenBack()).toEqual([undefined, undefined, undefined])
+    }
+  })
+
+  it('a host on an older version answers with the whole row: the leader hands on his words alone', async () => {
+    lineOfU2({ msgId: U2, text: `${HIS}\n\n${NOTICE}` })
+    onHost.rewindInPlaceOnHost.mockResolvedValue({ ...hostResult, restoredPrompt: `${HIS}\n\n${NOTICE}` })
+    expect((await rewindSessionToMessage(SID, { messageUuid: U2 })).restoredPrompt).toBe(HIS)
+    // The leader's own copy of the rows may be behind: the host's answer is read by the same rule.
+    lineOfU2({ msgId: U2, text: NOTICE })
+    expect((await rewindSessionToMessage(SID, { messageUuid: U2 })).restoredPrompt).toBe(HIS)
+    onHost.rewindInPlaceOnHost.mockResolvedValue({ ...hostResult, restoredPrompt: NOTICE })
+    expect(await rewindSessionToMessage(SID, { messageUuid: U2 })).not.toHaveProperty('restoredPrompt')
+  })
+
+  it('a line that is his whole goes back as it is', async () => {
+    expect(await givenBack()).toEqual(['second', 'second', 'second'])
+  })
+
+  it('every restoredPrompt a rewind answers with is made by the one function that reads his part', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/sessions/session-rewind.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    // The one function reads each row by the sender rule.
+    expect(src).toMatch(/function promptOf\([^)]*\)[^{]*\{\s*const his = line\.map\(\(m\) => personWordsOf\(m\)\)/)
+    // Each value written under that key is promptOf(...) itself, or the one name bound to nothing else.
+    const values = [...src.matchAll(/\brestoredPrompt:\s*([^,}\n]+)/g)].map((v) => v[1]!.trim()).filter((v) => v !== 'fromHost')
+    expect(values.length).toBeGreaterThanOrEqual(4)
+    expect(values.filter((v) => v !== 'promptOf(line)' && v !== 'back'), 'answer restoredPrompt with promptOf(line): his words alone').toEqual([])
+    expect(src).toMatch(/const back = promptOf\(line\) \?\? promptOf\(fromHost === undefined \? \[\] : \[\{ role: 'user', text: fromHost, timestamp: '' \}\]\);/)
+    // A host's answer is never handed on as it came: its restoredPrompt is taken out before the rest is spread.
+    expect(src).not.toMatch(/\.\.\.result\b/)
   })
 })

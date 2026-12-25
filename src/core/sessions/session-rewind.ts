@@ -128,6 +128,7 @@ import { engineCaps } from '../agents/engine-registry.js';
 import { isByteCeilingError } from '../byte-ceiling.js';
 import { cliHostOf, cliLinkOfReadName } from './session-row-owner.js';
 import { judgeOf, taskSideOnLeader } from './judge-of.js';
+import { personWordsOf } from './transcript-sent-by.js';
 
 /** File-rewind outcome as the CLI reports it (SDKControlRewindFilesResponse). */
 export interface RewindFilesReport {
@@ -282,18 +283,31 @@ export function isRewindableMessageId(msgId: string | undefined): boolean {
  * wrapper tags into their readable form (`<command-name>` → `/model sonnet`,
  * `<bash-input>` → `! cmd`), which is the same normalization textForResubmit
  * applies, so the displayed text IS the resubmit text.
+ *
+ * His words alone, of every row of the line the rewind takes back (`line`:
+ * user-asks.ts lineRowsOf). A line can hold more than the message he pressed
+ * Rewind on: a notice Walnut sent with it, another session's note, a second
+ * message of his the CLI drained into the same line. The whole line leaves
+ * the conversation, so each message of his in it comes back, one below the
+ * other, and nothing he did not type does: sent again from the input box it
+ * would go out as his own words (2026-12-24: the box held
+ * `<walnut-message kind="notification" …>` beside what he wrote; and a line
+ * whose last send was a notice gave back the notice alone). Who typed a row is
+ * the sender rule's word (transcript-sent-by.ts personWordsOf, which the
+ * composer's own recall reads by). A line with no words of his gives nothing
+ * back. Every `restoredPrompt` is made here.
  */
-function promptOf(message: SessionHistoryMessage | undefined): string | undefined {
-  const text = message?.text?.trim();
-  return text ? text : undefined;
+function promptOf(line: readonly SessionHistoryMessage[]): string | undefined {
+  const his = line.map((m) => personWordsOf(m)).filter((words) => words !== '').join('\n\n');
+  return his ? his : undefined;
 }
 
-/** First line of a message, trimmed to a label length. */
-function labelOf(message: SessionHistoryMessage | undefined): string | undefined {
+/** First line of the message a rewind goes back to, trimmed to a label length: of his words when its line holds any. */
+function labelOf(line: readonly SessionHistoryMessage[]): string | undefined {
   // A code or a password never becomes the label (credential-text.ts).
-  const line = withoutCredentials(message?.text ?? '').split('\n').find((l) => l.trim());
-  if (!line) return undefined;
-  const trimmed = line.trim();
+  const first = withoutCredentials(promptOf(line) ?? line.at(-1)?.text ?? '').split('\n').find((l) => l.trim());
+  if (!first) return undefined;
+  const trimmed = first.trim();
   return trimmed.length > 120 ? `${trimmed.slice(0, 120)}…` : trimmed;
 }
 
@@ -302,8 +316,11 @@ interface ResolvedTarget {
   messages: SessionHistoryMessage[];
   /** `messages` are a window of a long history, not all of it. */
   windowed: boolean;
+  /** Where the first row of the target's line stands in `messages`: that row and all after it leave the conversation. */
   index: number;
   target: SessionHistoryMessage;
+  /** The rows of the line `target` was written on, in order (one per send the CLI drained into it; `target` is its last). */
+  line: SessionHistoryMessage[];
   /** The uuid handed to `--resume-session-at`: the chain message just BEFORE the
    *  target, so the conversation resumes without the message being taken back
    *  (the flag is inclusive; see resumeAnchorBefore). */
@@ -535,7 +552,12 @@ async function resolveRewindTarget(sessionId: string, messageUuid: string): Prom
   }
   if (!resumeAnchorUuid) throw new SessionControlError(NO_ANCHOR, 409);
 
-  return { record, messages, windowed: windowed === true, index, target, resumeAnchorUuid };
+  // A line the CLI drained from several sends is one row per send, the line's id on its last row
+  // (history-parse.ts emitJoinedSends): the rewind takes the whole line back.
+  const { lineRowsOf } = await import('./user-asks.js');
+  const line = lineRowsOf(messages, target);
+  const first = messages.indexOf(line[0]!);
+  return { record, messages, windowed: windowed === true, index: first >= 0 ? first : index, target, line, resumeAnchorUuid };
 }
 
 /** Live CLI handle, or null when nothing is attached/attachable. */
@@ -556,15 +578,15 @@ async function liveSession(sessionId: string) {
  * asked with `dry_run:true`, and the conversation half is a count.
  */
 export async function previewSessionRewind(sessionId: string, messageUuid: string): Promise<RewindPreview> {
-  const { messages, index, target } = await resolveRewindTarget(sessionId, messageUuid);
-  // The target leaves the conversation too — it goes back to the input box.
+  const { messages, index, line } = await resolveRewindTarget(sessionId, messageUuid);
+  // The target's line leaves the conversation too — his words in it go back to the input box.
   const droppedMessages = Math.max(0, messages.length - index);
   const base: RewindPreview = {
     canRewind: false,
     messageUuid,
-    ...(labelOf(target) ? { messageLabel: labelOf(target) } : {}),
+    ...(labelOf(line) ? { messageLabel: labelOf(line) } : {}),
     droppedMessages,
-    ...(promptOf(target) ? { restoredPrompt: promptOf(target) } : {}),
+    ...(promptOf(line) ? { restoredPrompt: promptOf(line) } : {}),
   };
 
   const session = await liveSession(sessionId);
@@ -630,7 +652,7 @@ async function rewindNow(
   input: RewindInput,
   source: string,
 ): Promise<RewindResult> {
-  const { record, messages, windowed, index, target, resumeAnchorUuid } = await resolveRewindTarget(
+  const { record, messages, windowed, index, target, line, resumeAnchorUuid } = await resolveRewindTarget(
     sessionId, input.messageUuid,
   );
   const droppedMessages = Math.max(0, messages.length - index);
@@ -646,7 +668,7 @@ async function rewindNow(
   // host's own rewind, on its own live CLI.
   if (inPlace && judgeOf(sessionId) === 'host') {
     const { rowOfHis } = await import('./user-asks.js');
-    return rewindInPlaceOnItsHost(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, rowOfHis(messages, target));
+    return rewindInPlaceOnItsHost(sessionId, input, record, line, resumeAnchorUuid, droppedMessages, rowOfHis(messages, target));
   }
 
   // ── 1. Files first, while the source CLI is still alive ──
@@ -675,7 +697,7 @@ async function rewindNow(
 
   if (inPlace) {
     const { rowOfHis } = await import('./user-asks.js');
-    return rewindInPlace(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, files, rowOfHis(messages, target));
+    return rewindInPlace(sessionId, input, record, line, resumeAnchorUuid, droppedMessages, files, rowOfHis(messages, target));
   }
 
   // ── FORK MODE ──
@@ -804,7 +826,7 @@ async function rewindNow(
     sessionId, rewoundId, taskId: record.taskId, messageUuid: input.messageUuid,
     resumeAnchorUuid,
     droppedMessages, restoredFiles: files?.canRewind ?? null, sourceArchived,
-    targetLabel: labelOf(target)?.slice(0, 60),
+    targetLabel: labelOf(line)?.slice(0, 60),
   });
 
   return {
@@ -816,7 +838,7 @@ async function rewindNow(
     title,
     ...(record.host ? { host: record.host } : {}),
     ...(files ? { files } : {}),
-    ...(promptOf(target) ? { restoredPrompt: promptOf(target) } : {}),
+    ...(promptOf(line) ? { restoredPrompt: promptOf(line) } : {}),
     sourceArchived,
   };
 }
@@ -841,7 +863,7 @@ async function rewindInPlaceOnItsHost(
   sessionId: string,
   input: RewindInput,
   record: import('../types.js').SessionRecord,
-  target: SessionHistoryMessage,
+  line: readonly SessionHistoryMessage[],
   resumeAnchorUuid: string,
   droppedMessages: number,
   hisRow: import('./user-asks.js').RowOfHis,
@@ -873,12 +895,15 @@ async function rewindInPlaceOnItsHost(
   log.session.info('session rewound in place by its host', {
     sessionId, taskId: record.taskId, host: record.host, messageUuid: input.messageUuid,
     droppedMessages, restoredFiles: result.files?.canRewind ?? null,
-    targetLabel: labelOf(target)?.slice(0, 60),
+    targetLabel: labelOf(line)?.slice(0, 60),
   });
+  // His words as this server read them, in the same line the host cut at; else the host's own
+  // answer, read by the same rule (a host on an older version answers with the whole row).
+  const { restoredPrompt: fromHost, ...rest } = result;
+  const back = promptOf(line) ?? promptOf(fromHost === undefined ? [] : [{ role: 'user', text: fromHost, timestamp: '' }]);
   return {
-    ...result,
-    // The words this server read of the message: the same row the host cut at.
-    ...(result.restoredPrompt === undefined && promptOf(target) ? { restoredPrompt: promptOf(target) } : {}),
+    ...rest,
+    ...(back ? { restoredPrompt: back } : {}),
     ...(record.taskId ? { taskId: record.taskId } : {}),
   };
 }
@@ -900,7 +925,7 @@ async function rewindInPlace(
   sessionId: string,
   input: RewindInput,
   record: import('../types.js').SessionRecord,
-  target: SessionHistoryMessage,
+  line: readonly SessionHistoryMessage[],
   resumeAnchorUuid: string,
   droppedMessages: number,
   files: RewindResult['files'],
@@ -1032,7 +1057,7 @@ async function rewindInPlace(
     sessionId, taskId: record.taskId, messageUuid: input.messageUuid,
     resumeAnchorUuid, lastUuidAtCommit, droppedMessages,
     restoredFiles: files?.canRewind ?? null,
-    targetLabel: labelOf(target)?.slice(0, 60),
+    targetLabel: labelOf(line)?.slice(0, 60),
   });
 
   return {
@@ -1044,7 +1069,7 @@ async function rewindInPlace(
     title: record.title ?? sessionId.slice(0, 16),
     ...(record.host ? { host: record.host } : {}),
     ...(files ? { files } : {}),
-    ...(promptOf(target) ? { restoredPrompt: promptOf(target) } : {}),
+    ...(promptOf(line) ? { restoredPrompt: promptOf(line) } : {}),
     sourceArchived: false,
   };
 }

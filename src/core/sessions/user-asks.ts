@@ -171,11 +171,16 @@ export async function fileLaunchWords(input: { taskId: string; message: string; 
 /** The line of a transcript a rewind goes back to: every message it holds, their ids, and when it was written. */
 export interface RowOfHis { text?: string; timestamp?: string; ids?: readonly string[] }
 
-/** That line, from the rows a reader made of it: several messages he sent together are one line (history-parse.ts `lineUuid`). Pure. */
-export function rowOfHis(messages: ReadonlyArray<{ msgId?: string; lineUuid?: string; text?: string; timestamp?: string }>, target: { msgId?: string; lineUuid?: string; text?: string; timestamp?: string }): RowOfHis {
+/** The rows a reader made of the line `target` is of, in order: several messages sent together are one line, the line's id on its last row (history-parse.ts `lineUuid`). Pure. */
+export function lineRowsOf<R extends { msgId?: string; lineUuid?: string }>(messages: ReadonlyArray<R>, target: R): R[] {
   const line = target.lineUuid ?? target.msgId;
   const rows = line ? messages.filter((m) => m.lineUuid === line || m.msgId === line) : [];
-  const all = rows.length ? rows : [target];
+  return rows.length ? rows : [target];
+}
+
+/** That line, from the rows a reader made of it: several messages he sent together are one line (history-parse.ts `lineUuid`). Pure. */
+export function rowOfHis(messages: ReadonlyArray<{ msgId?: string; lineUuid?: string; text?: string; timestamp?: string }>, target: { msgId?: string; lineUuid?: string; text?: string; timestamp?: string }): RowOfHis {
+  const all = lineRowsOf(messages, target);
   return { text: all.map((m) => m.text ?? '').join('\n'), timestamp: target.timestamp, ids: all.flatMap((m) => (m.msgId ? [m.msgId] : [])) };
 }
 

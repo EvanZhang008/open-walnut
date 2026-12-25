@@ -65,3 +65,16 @@ export function personTextOf(text: string): string | undefined {
   const own = segments.flatMap((s) => (s.kind === 'text' ? [s.text] : [])).join('\n\n').trim()
   return own || undefined
 }
+
+/**
+ * The words a person typed in this row: '' when the row is not a person's (a delivery from another
+ * task, a Walnut notice, a line the CLI or Walnut wrote) or holds none of theirs. For a reader that
+ * hands a past message back to be sent again (the composer's ArrowUp recall, a rewind): sent again
+ * it goes out as the person's own, so nothing of Walnut's may ride in it. Text a person typed that
+ * reads as a Walnut block (a pasted envelope, a `[Name]…[/Name]` banner in front) is taken for one
+ * and left out: the row's text alone cannot tell the two apart.
+ */
+export function personWordsOf(row: { role: string; text: string; injected?: boolean; agentOrigin?: boolean }): string {
+  if (row.role !== 'user' || transcriptSentBy(row) !== 'person') return ''
+  return (personTextOf(row.text) ?? typedUserText(row.text)).trim()
+}

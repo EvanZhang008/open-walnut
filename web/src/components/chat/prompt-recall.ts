@@ -14,15 +14,13 @@
  * line for ArrowUp or its last for ArrowDown. Anywhere else the arrows move the
  * caret as always; editing a recalled message makes it an ordinary draft.
  */
-import { transcriptSentBy, personTextOf } from '@open-walnut/transcript-sent-by';
-import { typedUserText } from '@open-walnut/history-injected-banner';
+import { personWordsOf } from '@open-walnut/transcript-sent-by';
 
 interface RecallRow { role: string; text: string; injected?: boolean; agentOrigin?: boolean }
 
-/** The words a person typed in this row, or '' when it is not theirs. */
+/** The words a person typed in this row, or '' when it is not theirs (the rule a rewind reads by too). */
 export function sentPromptOf(row: RecallRow): string {
-  if (row.role !== 'user' || transcriptSentBy(row) !== 'person') return '';
-  return (personTextOf(row.text) ?? typedUserText(row.text)).trim();
+  return personWordsOf(row);
 }
 
 /** Prompts in the order they were sent, every send its own stop, except that

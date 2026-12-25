@@ -99,7 +99,7 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }));
 
 /** Only the history lookup of resolveRewindTarget is faked; the rest is real. */
-let historyMessages: Array<{ msgId: string; role: string; text: string }> = [];
+let historyMessages: Array<{ msgId: string; role: string; text: string; lineUuid?: string }> = [];
 /** patchSession calls (the archive of a fork's source lands here). */
 const { lifecyclePatches } = vi.hoisted(() => ({
   lifecyclePatches: [] as Array<{ sessionId: string; patch: Record<string, unknown> }>,
@@ -684,6 +684,23 @@ describe('fork mode rewinds to the same point as in-place', () => {
     expect(created[0].taskId).toBe(result.taskId);
     // A fork records no in-place cut: its own transcript starts truncated.
     expect(patches.some((p) => 'inPlaceRewinds' in p.patch)).toBe(false);
+  });
+
+  it('a copy gets his words alone back: not a notice in his row, nor one drained into his line', async () => {
+    const NOTICE = '<walnut-message kind="notification" from="Walnut" outcome="moved" note="a task of yours moved, not a work request">\nThe task "Prune the roses" moved to the Garden project.\n</walnut-message>';
+    const SEND_1 = '0199aa01-0000-4000-8000-0000000000a1';
+    const { task: source } = await addTask({ title: 'Forkable task with a notice', project: 'Demo' });
+    for (const [sid, line] of [
+      ['rw-fork-notice-row', [{ msgId: U2, role: 'user', text: `${NOTICE}\n\nthe ask being taken back` }]],
+      ['rw-fork-notice-line', [{ msgId: SEND_1, lineUuid: U2, role: 'user', text: 'the ask being taken back' }, { msgId: U2, role: 'user', text: NOTICE }]],
+    ] as const) {
+      records.set(sid, { sessionId: sid, cwd: CWD, engine: 'claude', taskId: source.id, title: 'Forkable' });
+      historyMessages = [{ msgId: U1, role: 'user', text: 'first' }, ...line, { msgId: U3, role: 'user', text: 'third' }];
+      await writeTranscript(sid, [U1, U2, U3]);
+      const result = await rewindSessionToMessage(sid, { messageUuid: U2, mode: 'fork', keepSource: true });
+      expect(result.mode).toBe('fork');
+      expect(result.restoredPrompt).toBe('the ask being taken back');
+    }
   });
 
   it('after an answer, the copy records the row its inherited history ends at beside the line it resumes at', async () => {
