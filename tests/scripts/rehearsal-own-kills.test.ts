@@ -21,7 +21,7 @@ const STOPS = ['scripts/leader-switch-rehearsal.ts', 'scripts/leader-switch/mach
 /** The programs that stop none, and the servers under test, which stop what a Walnut server stops itself. */
 const STOPS_NONE = [
   'scripts/leader-switch/machine-server.ts', 'scripts/leader-switch/rehearsal-server.ts', 'scripts/leader-switch/measure-home-scale.ts',
-  ...['gate-facts', 'judge-evidence', 'make-mac-stage', 'pref-probe', 'ps-broker', 'ps-client', 'step-report'].map((n) => `scripts/leader-switch/real/mac/${n}.ts`),
+  ...['gate-facts', 'home-processes-check', 'judge-evidence', 'make-mac-stage', 'pref-probe', 'ps-broker', 'ps-client', 'step-report'].map((n) => `scripts/leader-switch/real/mac/${n}.ts`),
 ]
 
 describe('every program of the rehearsal that stops a process says it checks it', () => {
