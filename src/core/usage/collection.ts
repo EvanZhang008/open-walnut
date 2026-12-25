@@ -6,7 +6,7 @@ import { PluginDatabaseClient } from '../plugins/plugin-storage.js';
 import { ResponseUsageStore, type OverviewPart, type UsageEvidence, type UsageOwner, type UsageReader, type SourceCheck } from './response-store.js';
 import { getConfig } from '../config-manager.js';
 import { sessionRowsWhere, sessionStoreView } from '../session-tracker.js';
-import { link } from '../hosts/link.js';
+import { link, reachableHosts } from '../hosts/link.js';
 import type { UsageFilter } from './types.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import type { DayBucket } from './cost-rollup.js';
@@ -317,7 +317,7 @@ async function collect(since: string | undefined, until: string) {
   // Every host Walnut knows, whatever engine its sessions use: a host with only terminal Codex runs counts too. One machine once.
   const outsideList = outsideHosts(hosts.keys(), sessions.map(s => s.host ?? '__local__'), pickableHosts(config.hosts ?? {}, config.net, config).map(([alias]) => alias))
     .map(host => machineOf(host));
-  const outside = await collectOutside(sessions, [...new Set(outsideList)], machineOf).catch((error) => {
+  const outside = await collectOutside(sessions, await reachableHosts(outsideList, config), machineOf).catch((error) => {
     log.usage.warn('outside codex collection failed', { error: String(error) });
     return undefined;
   });

@@ -85,6 +85,21 @@ function isLocal(host: string | undefined | null): boolean {
   return !host || host === LOCAL_LINK || host === 'local'
 }
 
+/**
+ * The names `link(name)` would dial: this machine, its own row, and each row of config that is on and not reached only
+ * through its door. A background pass that takes host names from session records asks this first: a record outlives its
+ * host, so a host removed in Settings came back from its old sessions and failed as unknown on every pass (2026-12-24).
+ */
+export async function reachableHosts(names: Iterable<string>, config: Config): Promise<string[]> {
+  const { isSelfHost } = await import('../../replica/self-host.js')
+  const rows = config.hosts ?? {}
+  return [...new Set(names)].filter((name) => {
+    if (isLocal(name) || isSelfHost(name)) return true
+    const def = Object.hasOwn(rows, name) ? rows[name] : undefined
+    return !!def && (isOwnHostRow(config, name) || (!dialRefusal(def) && !reachedOnlyThroughDoor(def)))
+  })
+}
+
 /** The transport target for a host, from config: the only place one is built. */
 export function linkTarget(host: string, config: Pick<Config, 'hosts'>): SshTarget {
   if (isLocal(host)) return { hostname: LOCAL_LINK }

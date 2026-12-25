@@ -426,16 +426,10 @@ async function maySweepDtachDir(host: string | undefined, owner: string | null, 
 export async function reapOrphanDtach(opts: { remoteHosts?: boolean } = {}): Promise<void> {
   const remoteHosts = opts.remoteHosts ?? !process.env.VITEST
   let liveIds: Set<string>
-  /** The hosts of the store's sessions, collected in the same pass (the store's own rows, never copied). */
-  const sessionHosts = new Set<string>()
   try {
-    // One synchronous pass over the store's rows: a sweep copied all ~8.5k of them to read two fields.
-    const view = await sessionStoreView()
+    // One synchronous pass over the store's rows: a sweep copied all ~8.5k of them to read one field.
     liveIds = new Set<string>()
-    for (const s of view) {
-      liveIds.add(s.claudeSessionId)
-      if (s.host) sessionHosts.add(s.host)
-    }
+    for (const s of await sessionStoreView()) liveIds.add(s.claudeSessionId)
   } catch (err) {
     log.web.warn('reapOrphanDtach: failed to list sessions', { error: String(err) })
     return
@@ -452,10 +446,10 @@ export async function reapOrphanDtach(opts: { remoteHosts?: boolean } = {}): Pro
   // Determine hosts to sweep. Orphans are by definition on hosts that may no
   // longer have a live session (the last session was deleted), so sweeping only
   // live-session hosts would leak their sockets forever. Sweep local + EVERY
-  // configured host, unioned with hosts of live sessions.
+  // configured host, and only those: a session record outlives its host, and one
+  // removed in Settings has no route left to sweep it over.
   const hosts = new Set<string | undefined>([undefined])
   if (remoteHosts) {
-    for (const h of sessionHosts) hosts.add(h)
     try {
       const config = await getConfig()
       for (const h of Object.keys(config.hosts ?? {})) hosts.add(h)

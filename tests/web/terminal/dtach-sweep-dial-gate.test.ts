@@ -45,6 +45,14 @@ describe('terminal orphan sweep: no ssh to a host Walnut does not reach', () => 
     expect(state.reached).not.toContain('gone-box')
   })
 
+  it('leaves out a host no longer in config, whatever session records still name it', async () => {
+    // 2026-12-24: two removed hosts, each still named by old sessions, failed as "Unknown host" on every pass.
+    state.hosts = { 'on-box': { hostname: 'on-box.invalid', enabled: true } }
+    state.sessions = [{ claudeSessionId: 's-removed', host: 'removed-box', process_status: 'stopped' }]
+    await reapOrphanDtach({ remoteHosts: true })
+    expect(state.reached.sort()).toEqual(['__local__', 'on-box'])
+  })
+
   it('never sweeps the leading machine\'s own row over ssh, whatever session still names it: this machine is swept as local', async () => {
     // hosts/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
     state.hosts = { 'on-box': { hostname: 'on-box.invalid' }, 'cloud-box': { hostname: 'cloud-box.invalid' } }
