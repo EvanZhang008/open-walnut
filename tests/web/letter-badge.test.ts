@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isAwaitingDecision, letterBadge, type LetterEnvelope } from '../../web/src/api/human-inbox'
+import { isAwaitingDecision, letterBadge, takesDecision, type LetterEnvelope } from '../../web/src/api/human-inbox'
 
 const letter = (over: Partial<LetterEnvelope> & Record<string, unknown> = {}) =>
   ({ id: 'lt-basil-1', type: 'action_required', subject: 'Which hedge?', createdAt: 1, ...over }) as unknown as LetterEnvelope
@@ -30,4 +30,19 @@ describe('letterBadge', () => {
     const reads = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && fs.readFileSync(path.join(dir, f), 'utf8').includes('LETTER_TYPE_LABEL'))
     expect(reads).toEqual([])
   })
+})
+
+describe('takesDecision: the reader offers a choice only where a press is taken', () => {
+  const asks = { actions: [{ id: 'a', label: 'Hornbeam' }, { id: 'b', label: 'Yew' }] }
+  it.each([
+    ['waiting', letter(asks), true],
+    ['put in the archive with no answer', letter({ ...asks, archived: true }), true],
+    ['answered by a task in his place: his to change', letter({ ...asks, answered: { actionId: 'a', label: 'Hornbeam', at: 2, by: { taskId: 't-1' } } }), true],
+    ['settled: another question took its place', letter({ ...asks, archived: true, archivedReason: 'settled', settled: { reason: 'Another question took its place', at: 2 } }), false],
+    ['answered', letter({ ...asks, answered: { actionId: 'a', label: 'Hornbeam', at: 2 } }), false],
+    ['written back on', letter({ ...asks, thread: said() }), false],
+    ['with no choices', letter({ actions: [] }), false],
+    ['no decision', letter({ ...asks, type: 'review' }), false],
+  ])('%s', (_name, l, takes) => { expect(takesDecision(l, true)).toBe(takes) })
+  it('words written back leave them while the answer-first switch is off', () => { expect(takesDecision(letter({ ...asks, thread: said() }), false)).toBe(true) })
 })

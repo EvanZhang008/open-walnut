@@ -29,7 +29,7 @@ import { formatRelative } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import {
   answerLetter, deliveryText, getLetter, humanReplyToLetter, isDecisionWithoutOptions,
-  letterBadge, type LetterDetail, type LetterEnvelope,
+  letterBadge, takesDecision, type LetterDetail, type LetterEnvelope,
   answeredByName, letterOriginOf,
 } from '@/api/human-inbox';
 import { LetterBody } from './LetterBody';
@@ -49,7 +49,6 @@ import { useLetterEnvelope } from './letter-store';
 import { sessionInboxLetterHref } from './session-inbox-link';
 import { useThreadPane } from './useThreadPane';
 import { useExperimental } from '@/hooks/useExperimental';
-import { userWroteBack } from '../../../../src/core/human-inbox/open-decision';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import '@/styles/human-inbox.css';
@@ -303,12 +302,8 @@ export function LetterView({
   const answered = shown?.answered;
   const badge = shown && letterBadge(shown);
   const actions = shown?.actions ?? [];
-  // A task's answer for the user stays theirs to change.
-  const canDecide = shown?.type === 'action_required' && actions.length > 0 && (!answered || !!answered.by)
-    // His words written back ended it (threads_answer_before_ask, the server's rule): a new decision comes as a new one.
-    && !(replyEnds && userWroteBack(shown));
-  // A decision nobody needs to answer any more (its task completed, or its sender said why). The
-  // user may still answer it, which brings it back.
+  const canDecide = !!shown && takesDecision(shown, replyEnds);
+  // Why nobody needs to answer it any more, as the one who settled it said.
   const settledNote = shown?.archived && shown.archivedReason === 'settled' ? shown.settled : undefined;
   // A letter that says it needs a decision but carries no options. The store now
   // rejects that at send time, so this is only ever a letter ALREADY on disk —

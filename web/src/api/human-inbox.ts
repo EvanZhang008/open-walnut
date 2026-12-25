@@ -16,7 +16,7 @@ import { apiGet, apiPost } from './client';
 import type { InboxLetterItem } from './human-inbox-items';
 import type { ImageAttachment } from './chat';
 import { buildImageRefsPayload } from './image-upload';
-import { awaitsUserDecision, decisionAnswered } from '../../../src/core/human-inbox/open-decision';
+import { awaitsUserDecision, decisionAnswered, userWroteBack } from '../../../src/core/human-inbox/open-decision';
 
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
 export type LetterBodyFormat = 'html' | 'markdown';
@@ -449,6 +449,15 @@ const LETTER_TYPE_LABEL: Record<LetterType, string> = {
   review: 'Review',
   info: 'Info',
 };
+
+/**
+ * The reader offers the letter's choices. A task's answer for the user stays theirs to change. One settled asks nothing
+ * any more (its task completed, its sender said why, another question took its place): its choices stood there lit and a
+ * press was refused (2026-12-25), so none is offered; Unarchive makes it ask again. With `replyEnds`
+ * (threads_answer_before_ask, the server's rule) his words written back ended it: a new decision comes as a new one.
+ */
+export const takesDecision = (l: LetterEnvelope, replyEnds: boolean): boolean =>
+  l.type === 'action_required' && !!l.actions?.length && !l.settled && (!l.answered || !!l.answered.by) && !(replyEnds && userWroteBack(l));
 
 /**
  * What a letter's badge says, and the kind its colour is of: its kind, or, for a decision that no longer
