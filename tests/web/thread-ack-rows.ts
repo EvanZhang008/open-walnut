@@ -196,7 +196,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LiveWhen: card('when a message was said, or that it is being written: by the message and the stream'),
     EachResponse: card('one message to him: by the stored reply'),
     'org-request-response': card('the place of a reply nobody wrote yet'),
-    MoreResponses: card('what else he was answered that time, before or after its Response: by his message\'s stored replies, never by an acknowledge'),
     'org-request-asks': card('what he asks, in the agent\'s plain line: by the message\'s stored words'),
     EmptyState: card('"No reply yet": while that time has no answer'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
