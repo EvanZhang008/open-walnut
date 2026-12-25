@@ -605,7 +605,7 @@ final class ThreadsModesUITests: XCTestCase {
         let light = element(app, "org.thread.\(Self.lightID)")
         let words = light.descendants(matching: .any)["org.thread.change.words"]
         XCTAssertTrue(words.waitForExistence(timeout: 5) && bringIntoSight(app, words), "the merge is not said on the card")
-        XCTAssertEqual(words.label, "\u{201C}Lamp timer\u{201D} merged in by Walnut")
+        XCTAssertEqual(words.label, "Walnut merged in \u{201C}Lamp timer\u{201D}")
         shot(app, "15-merge-said")
         let tall = light.frame.height
         light.buttons["org.thread.change.undo"].tap()

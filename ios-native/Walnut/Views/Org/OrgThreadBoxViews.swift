@@ -391,14 +391,15 @@ struct OrgThreadBoxRow: View {
     /// He opened its one line.
     @State private var opened = false
 
+    /// Whose words a box with none of his above it holds. The page's AI by that word: its name is the page's own.
     private var label: String? {
         switch box.kind {
         // A summary a newer one replaced: the node's earlier update, never a part of another box.
-        case .update where box.history: return "\(name)\u{2019}s earlier update"
-        case .update: return "\(name)\u{2019}s update"
+        case .update where box.history: return "AI\u{2019}s earlier update"
+        case .update: return "AI\u{2019}s update"
         case .opener: return OrgThreadModel.openedThis(thread.opener, by: name)
-        case .answer where box.messages.isEmpty && box.named != nil: return "\(name)\u{2019}s reply"
-        case .decision where box.messages.isEmpty: return "\(name) asks"
+        case .answer where box.messages.isEmpty && box.named != nil: return "AI\u{2019}s reply"
+        case .decision where box.messages.isEmpty: return "AI asks"
         default: return nil
         }
     }

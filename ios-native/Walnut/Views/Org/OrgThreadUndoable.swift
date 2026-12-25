@@ -51,47 +51,51 @@ enum OrgThreadUndoable {
         t.closed == nil ? nil : t.undoable?.first { $0.kind == "merge" && $0 != undone }
     }
 
-    /// The words before "by <who>", and those once it is taken back. Pure.
+    /// The words after who did it, and those once it is taken back. Pure.
     static func words(_ c: OrgThread.Undoable) -> (did: String, undone: String) {
         let title = c.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = !title.isEmpty ? "\u{201C}\(title)\u{201D}" : c.kind == "out" || c.kind == "group" ? "a parent" : "another thread"
         let n = c.count ?? 1
         switch c.kind {
-        case "merge": return ("\(name) merged in", "\(name) is its own thread again")
-        case "split": return ("Split out of \(name)", "Back in \(name)")
-        case "take": return ("\(n > 1 ? "\(n) messages" : "1 message") moved here from \(name)", "\(n > 1 ? "Those messages are" : "That message is") back in \(name)")
-        case "move": return ("Moved here from \(title)", "Back on \(title)")
-        case "group": return ("Grouped", "No longer under \(name)")
-        default: return ("Taken out from under \(name)", "Back under \(name)")
+        case "merge": return ("merged in \(name)", "\(name) is its own thread again")
+        case "split": return ("split this out of \(name)", "Back in \(name)")
+        case "take": return ("moved \(n > 1 ? "\(n) messages" : "1 message") here from \(name)", "\(n > 1 ? "Those messages are" : "That message is") back in \(name)")
+        case "move": return ("moved this here from \(title)", "Back on \(title)")
+        case "group": return ("grouped this", "No longer under \(name)")
+        default: return ("took this out from under \(name)", "Back under \(name)")
         }
     }
 
-    /// Who did it: him, Walnut, or the task whose session did, by its title when the phone knows it (`title`). Pure.
+    /// Who did it: him, Walnut, the AI whose page this is (its name stands on the page already: a task's whole
+    /// title on every card was three grey lines), or another task by its title, its opening when long. Pure.
     static func who(_ by: String, nodeTaskId: String?, title: (String) -> String?) -> String {
         if by == "human" { return "you" }
         if by == OrgThreadLayers.walnutWriter { return "Walnut" }
-        guard by.hasPrefix("task:") else { return nodeTaskId.flatMap(title) ?? "its agent" }
-        let id = String(by.dropFirst("task:".count))
-        return title(id) ?? (id == nodeTaskId ? "its agent" : "another task")
+        guard by.hasPrefix("task:"), by != "task:\(nodeTaskId ?? "")" else { return "AI" }
+        guard let name = title(String(by.dropFirst("task:".count))) else { return "another task" }
+        return name.count > 24 ? name.prefix(23).trimmingCharacters(in: .whitespaces) + "\u{2026}" : name
     }
 }
 
 /// The writer's name, read from the task list by this small view alone, so a change of the list never
 /// draws a card again for it.
 private struct OrgThreadChangeText: View {
-    let prefix: String
+    var prefix = ""
     let by: String
+    /// What follows the name, which then opens the line.
+    var did: String? = nil
     let nodeTaskId: String?
     @Environment(TasksStore.self) private var tasks
 
     var body: some View {
-        Text(prefix + OrgThreadUndoable.who(by, nodeTaskId: nodeTaskId) { id in
+        let who = OrgThreadUndoable.who(by, nodeTaskId: nodeTaskId) { id in
             tasks.taskRows.row(id).map { AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole) }
-        })
+        }
+        Text(did.map { "\(who == "you" ? "You" : who) \($0)" } ?? prefix + who)
     }
 }
 
-/// The card's own line: what was done, by whom, and Undo. Taken back, the line stays where it is and says
+/// The card's own line, one line however long the other thread's title is: who did what, and Undo. Taken back, the line stays where it is and says
 /// what the thread is now; the next change follows under it. (A split or a move taken back leaves no thread
 /// here: its card goes, its grey box saying the same.)
 struct OrgThreadChangeSaid: View {
@@ -102,6 +106,7 @@ struct OrgThreadChangeSaid: View {
     /// The Parent line's keys stand above it: a touch reaches half the way to them.
     var underParent = false
     let onUndo: (OrgThread.Undoable) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -109,10 +114,14 @@ struct OrgThreadChangeSaid: View {
                 Text(OrgThreadUndoable.words(undone).undone).accessibilityIdentifier("org.thread.change.undone")
             }
             if let change {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) { words(change).lineLimit(1); OrgThreadChangeUndo(change: change, busy: busy, onUndo: onUndo) }
+                if typeSize.isAccessibilitySize {
                     // The words wrap whole, and the key goes under them.
                     VStack(alignment: .leading, spacing: 10) { words(change); OrgThreadChangeUndo(change: change, busy: busy, dot: false, onUndo: onUndo) }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        words(change).lineLimit(1)
+                        OrgThreadChangeUndo(change: change, busy: busy, onUndo: onUndo).layoutPriority(1)
+                    }
                 }
             }
         }
@@ -125,7 +134,7 @@ struct OrgThreadChangeSaid: View {
     }
 
     private func words(_ c: OrgThread.Undoable) -> some View {
-        OrgThreadChangeText(prefix: "\(OrgThreadUndoable.words(c).did) by ", by: c.by, nodeTaskId: nodeTaskId)
+        OrgThreadChangeText(by: c.by, did: OrgThreadUndoable.words(c).did, nodeTaskId: nodeTaskId)
             .accessibilityIdentifier("org.thread.change.words")
     }
 }

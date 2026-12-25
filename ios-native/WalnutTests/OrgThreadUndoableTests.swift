@@ -82,21 +82,21 @@ final class OrgThreadUndoableTests: XCTestCase {
     /// The web's words (ThreadUndoLine.tsx changeWords, closed-reason.ts whoDid).
     func testWhoAndWhat() throws {
         func who(_ by: String) -> String { OrgThreadUndoable.who(by, nodeTaskId: "t1") { ["t1": "Garden VP", "t2": "Seeds"][$0] } }
-        XCTAssertEqual([who("agent"), who("human"), who("node"), who("task:t1"), who("task:t2"), who("task:t9")], ["Walnut", "you", "Garden VP", "Garden VP", "Seeds", "another task"])
-        XCTAssertEqual(OrgThreadUndoable.who("task:t1", nodeTaskId: "t1") { _ in nil }, "its agent")
+        XCTAssertEqual([who("agent"), who("human"), who("node"), who("task:t1"), who("task:t2"), who("task:t9")], ["Walnut", "you", "AI", "AI", "Seeds", "another task"])
+        XCTAssertEqual(OrgThreadUndoable.who("task:t2", nodeTaskId: "t1") { _ in "Seeds for the long bed by the fence" }, "Seeds for the long bed\u{2026}")
         func said(_ json: String) throws -> [String] {
             let w = OrgThreadUndoable.words(try JSONDecoder().decode(OrgThread.Undoable.self, from: Data(json.utf8)))
             return [w.did, w.undone]
         }
         let slugs = "\u{201C}Slugs\u{201D}"
-        XCTAssertEqual(try said(change("merge")), ["\(slugs) merged in", "\(slugs) is its own thread again"])
-        XCTAssertEqual(try said(change("split")), ["Split out of \(slugs)", "Back in \(slugs)"])
-        XCTAssertEqual(try said(change("take", more: #","count":1"#)), ["1 message moved here from \(slugs)", "That message is back in \(slugs)"])
-        XCTAssertEqual(try said(change("take", more: #","count":3"#)), ["3 messages moved here from \(slugs)", "Those messages are back in \(slugs)"])
-        XCTAssertEqual(try said(change("move")), ["Moved here from Slugs", "Back on Slugs"])
-        XCTAssertEqual(try said(change("out")), ["Taken out from under \(slugs)", "Back under \(slugs)"])
+        XCTAssertEqual(try said(change("merge")), ["merged in \(slugs)", "\(slugs) is its own thread again"])
+        XCTAssertEqual(try said(change("split")), ["split this out of \(slugs)", "Back in \(slugs)"])
+        XCTAssertEqual(try said(change("take", more: #","count":1"#)), ["moved 1 message here from \(slugs)", "That message is back in \(slugs)"])
+        XCTAssertEqual(try said(change("take", more: #","count":3"#)), ["moved 3 messages here from \(slugs)", "Those messages are back in \(slugs)"])
+        XCTAssertEqual(try said(change("move")), ["moved this here from Slugs", "Back on Slugs"])
+        XCTAssertEqual(try said(change("out")), ["took this out from under \(slugs)", "Back under \(slugs)"])
         XCTAssertEqual(try said(change("group", title: ""))[1], "No longer under a parent")
-        XCTAssertEqual(try said(change("merge", title: ""))[0], "another thread merged in")
+        XCTAssertEqual(try said(change("merge", title: ""))[0], "merged in another thread")
     }
 
     /// A thread that lives on another task names it in the Undo; an older cache kept only that there was one.
