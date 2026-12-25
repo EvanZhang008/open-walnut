@@ -47,6 +47,7 @@ const KINDS: Record<string, { stays: () => AckStays; live?: OrgThread; line: boo
   stayChose: { stays: () => model.stayChose(S, PRESSED, now, 'Chose Wire', false), line: false, why: 'his choice greys it whole' },
   staySnoozed: { stays: () => model.staySnoozed(S, PRESSED, now), line: false, why: 'his Snooze greys it whole' },
   stayFolded: { stays: () => model.stayFolded(S, PRESSED, now), line: false, why: 'his \u00d7 greys it whole till its fold' },
+  stayAside: { stays: () => model.stayAside(S, PRESSED, now), line: false, why: 'he put one message aside: the place of its card alone is held, drawn live' },
   placeAfterUndo: { stays: () => model.placeAfterUndo(model.stayAcked(S, PRESSED, now), S, ID), line: false, why: 'his Undo took the stay away: its place alone is held, drawn live' },
   undoAtOnce: { stays: () => model.undoAtOnce(model.stayAcked(S, PRESSED, now), S, ID), line: false, why: 'his Undo ends the grey at once: its place alone is held, drawn as before his press while the write is out' },
   undoAnswered: { stays: () => model.undoAnswered(model.undoAtOnce(model.stayAcked(S, PRESSED, now), S, ID), ID, now), line: false, why: 'the server took his Undo: its place alone is held, drawn live' },
