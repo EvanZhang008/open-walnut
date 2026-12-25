@@ -62,6 +62,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/held-through-box.ts': [1, ORG],
   'src/core/org/org-node-edit.ts': [1, ORG],
   'src/core/org/org-tree.ts': [2, ORG],
+  'src/core/org/reflection/follow-up.ts': [1, CLOCK],
   'src/core/org/reply-card-stop.ts': [1, TURN_END],
   'src/core/org/team-asks.ts': [2, ORG],
   'src/core/org/thread-follow.ts': [1, ORG],
