@@ -1280,8 +1280,8 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
   const target = unack as AckUndoTarget;
   const boxesOk = target?.boxes === undefined || (Array.isArray(target.boxes) && target.boxes.every((b) => typeof b === 'string'));
   const named = target?.at === undefined ? !!target?.boxes?.length : typeof target.at === 'string' && Number.isFinite(Date.parse(target.at));
-  if (!boxesOk || !named) {
-    throw new ThreadError('bad_input', 400, 'unack must be { "at": "<the press\'s time>", "boxes": ["tm-...", ...] } (boxes left out: the card\'s own Acknowledge), or { "boxes": ["rp-..." or "#3 A1", ...] } to mark those replies unread, whatever read them.');
+  if (!boxesOk || !named || (target.undo !== undefined && (target.undo !== true || target.at !== undefined))) {
+    throw new ThreadError('bad_input', 400, 'unack must be { "at": "<the press\'s time>", "boxes": ["tm-...", ...] } (boxes left out: the card\'s own Acknowledge), or { "boxes": ["rp-..." or "#3 A1", ...] } to mark those replies unread, whatever read them (with "undo": true, that mark taken back).');
   }
   const result = { undone: false, told: false, changed: false, already: false };
   const ms = Date.now();
@@ -1304,6 +1304,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
     const r = undoPress(t, target, ms, by);
     // Unread already: what was asked for stands, and nothing changes.
     result.already = !!r.already && target.at === undefined;
+    if (r.refused) throw new ThreadError('undo_gone', 409, r.refused === 'not_yours' ? 'Another marked it unread: only the user, or the one that set the mark, takes it back.' : 'The mark does not keep what the reply was, and no words of the user to that reply tell it: nothing changed.');
     if (!r.undone && !result.already) throw new ThreadError('undo_gone', 409, UNDO_GONE);
     return { file: cur, out: t };
   }, { last, heard: false });

@@ -44,6 +44,17 @@ export type ReplyAct = typeof REPLY_ACTS[number];
 export const REPLY_SOURCES = ['answer', 'summary', 'ask', 'opener'] as const;
 export type ReplySource = typeof REPLY_SOURCES[number];
 
+/** What a reply marked unread was, given back exactly when the mark is taken back (thread-ack-undo.ts markBack). */
+export interface UnreadWas {
+  acted?: ThreadReply['acted'];
+  told?: true;
+  /** The read mark its message held for the same words, and the entries of the card read at them. */
+  readAt?: string;
+  entries?: string[];
+  /** The thread had ended: each field of its end, put back while nothing wrote on it since. */
+  ended?: Record<string, unknown>;
+}
+
 /** Its number in its thread, id, author, reply-to, TL;DR and snooze: thread-message-fields.ts. */
 export interface ThreadReply extends ReplyItemFields {
   /** Round letter and place: A1, A2, B1. Given once, never changed or reused. */
@@ -59,7 +70,7 @@ export interface ThreadReply extends ReplyItemFields {
    */
   told?: true;
   /** Marked unread again by name or id (thread-ack-undo.ts unreadAgain), when and by whom: from then on nothing counts it as `told`; only an act on it reads it. */
-  unread?: { at: string; by: ThreadWriter };
+  unread?: { at: string; by: ThreadWriter; was?: UnreadWas };
   /** The node's words, whole (capped like an answer). */
   text: string;
   from: ReplySource;
@@ -318,7 +329,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
-  if (x.unread !== undefined && !(x.unread && isTime(x.unread.at) && validWriter(x.unread.by))) { const { unread: _bad, ...rest } = out; out = rest; }
+  if (x.unread !== undefined && !(x.unread && isTime(x.unread.at) && validWriter(x.unread.by) && (x.unread.was === undefined || (!!x.unread.was && typeof x.unread.was === 'object')))) { const { unread: _bad, ...rest } = out; out = rest; }
   return sayingNow(out, says as ReplySays);
 }
 

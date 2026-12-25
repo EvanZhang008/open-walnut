@@ -456,7 +456,8 @@ yet. "Every experiment on" turns it on.
   with no time takes off exactly those replies whatever read them: his Acknowledge however old, his words to it, or
   their place among words that only tell how the work goes (`told`). Each keeps when and by whom (`unread`), and no
   later write counts it as `told` again (`thread-ack-undo.ts` unreadAgain, `thread-requests.ts` sayingNow). Its status
-  is his to read, so the thread's follows, and a card that had ended opens. Never a decision.
+  is his to read, so the thread's follows, and a card that had ended opens. Never a decision. The mark keeps what the
+  reply was (`was`): the same call with `undo: true`, by him or by the one that set it, gives exactly that back (`markBack`).
   The options of a decision he picked on are his to change until the agent wrote anything on the thread after his pick
   (`thread-repick.ts` wroteSince): another one goes as his words to that decision's own box (`threadRe` with
   `threadReplies`), his message keeps what it changed (`repick`), and the session reads once "The user changed their

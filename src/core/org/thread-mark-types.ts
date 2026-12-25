@@ -69,9 +69,10 @@ export interface AckUndo {
 
 /**
  * What an Undo names: the press's time, and the boxes it named (left out: whichever press has that time). With no
- * time, `boxes` are replies by id (`rp-...`) or name (thread-requests.ts replyBox) to mark unread, whatever read them, and whenever.
+ * time, `boxes` are replies by id (`rp-...`) or name (thread-requests.ts replyBox) to mark unread, whatever read them, and whenever;
+ * with `undo` that mark is taken back: each is again what it was.
  */
-export interface AckUndoTarget { at?: string; boxes?: readonly string[] }
+export interface AckUndoTarget { at?: string; boxes?: readonly string[]; undo?: true }
 
 // thread-complete-close.ts
 

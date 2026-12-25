@@ -1,7 +1,7 @@
 /**
  * One reply marked unread by its id (PATCH `unack: { boxes: ["rp-..."] }`, src/core/org/thread-ack-undo.ts
  * unreadAgain), whatever read it: counted as progress when it was written (`told`), his Acknowledge, his words to it.
- * Only its mark changes, with when and by whom; the thread's status follows; again, nothing changes; and no later
+ * Only its mark changes, with when, by whom and what it was (`undo: true` gives exactly that back); the thread's status follows; again, nothing changes; and no later
  * write of the agent, by each of the store's three doors, counts it as progress again. Both backends, a temp home,
  * invented garden data.
  */
@@ -71,6 +71,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   }
   const read = async (id: string) => (await store.readThreads(NODE)).threads.find((x) => x.id === id)!
   const reply = async (id: string, text = SAID) => requestsOf(await read(id)).flatMap((r) => r.replies).find((r) => r.text === text)!
+  const putBack = (id: string, box: string, writer: 'human' | `task:${string}` = by()) => store.patchThread(NODE, id, { unack: { boxes: [box], undo: true } }, writer)
+  /** His own words to the reply, sent from its box. */
+  const answers = async (q: Asked, name: string) => (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Which ones?', inChat: true, threadId: q.thread.id, key: `qm-${NODE}`, box: { re: q.message.id, replies: [name] } }))!.commit({ told: false })
   const unread = (id: string, box: string) => store.patchThread(NODE, id, { unack: { boxes: [box] } }, by())
 
   it.each(Object.keys(DOORS))('told by %s: unread once, only its mark, and no later write takes it back', async (door) => {
@@ -84,7 +87,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const after = await read(id), { told: _t, acted: _a, ...words } = told
     expect(await now(id)).toEqual({ status: 'read', says: [[SAID, 'update', 'unread']] })
     const mark = (await reply(id)).unread!
-    expect(await reply(id)).toEqual({ ...words, unread: { at: mark.at, by: by() } })
+    expect(await reply(id)).toEqual({ ...words, unread: { at: mark.at, by: by(), was: { told: true, acted: told.acted } } })
     expect(Math.abs(Date.now() - Date.parse(mark.at))).toBeLessThan(60_000)
     // Nothing else on the thread moved.
     const but = (t: typeof after) => ({ ...t, messages: t.messages.map(({ replies: _r, ...m }: { replies?: unknown }) => m) })
@@ -109,8 +112,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const q = await ask('How are the pears?', ago(40)), id = q.thread.id
     await DOORS['the answer under his message']!(q, false, 30)
     const r = await reply(id)
-    const his = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Which ones?', inChat: true, threadId: id, key: `qm-${NODE}`, box: { re: q.message.id, replies: [r.name] } })
-    await his!.commit({ told: false })
+    await answers(q, r.name)
     expect((await reply(id)).acted?.how).toBe('reply')
     await unread(id, r.id!)
     expect((await reply(id)).acted).toBeUndefined()
@@ -131,6 +133,46 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(rides).toEqual([expect.stringContaining(`${says} thread ${id}`)])
       expect(rides[0]).not.toContain(never)
       expect((await reply(id)).unread?.by).toBe(writer)
+    }
+  })
+
+  const READS: Record<string, (q: Asked, r: { name: string }) => Promise<unknown>> = {
+    'progress when it was written': async () => {},
+    'his Acknowledge': async (q, r) => store.patchThread(NODE, q.thread.id, { ack_replies: [{ req: requestsOf(await read(q.thread.id))[0]!.no!, name: r.name }] }, 'human'),
+    'his words to it': (q, r) => answers(q, r.name),
+    'his close of the card': (q) => store.patchThread(NODE, q.thread.id, { close: 'acked' }, 'human'),
+  }
+  it.each(Object.keys(READS))('read by %s: the mark taken back gives exactly that back, by its writer or by him', async (how) => {
+    const q = await ask('How are the pears?', ago(40)), id = q.thread.id
+    await DOORS['the answer under his message']!(q, how.startsWith('progress'), 30)
+    await READS[how]!(q, await reply(id))
+    const before = await read(id), was = await reply(id)
+    expect(was.acted).toBeTruthy()
+    for (const writer of [by(), 'human'] as const) {
+      await unread(id, was.id!)
+      expect((await now(id)).status).toBe('read')
+      await expect(putBack(id, was.id!, 'task:orchard-2')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+      await putBack(id, was.id!, writer)
+      const after = await read(id)
+      expect(await reply(id)).toEqual(was)
+      // All of the thread but the short record of the press for its own Undo.
+      expect({ ...after, ackUndo: undefined }).toEqual({ ...before, ackUndo: undefined })
+      await putBack(id, was.id!, writer)
+      expect(await read(id)).toEqual(after)
+    }
+  })
+
+  it('a mark that keeps no word of what the reply was gives back his own reply to it, and nothing it is not sure of', async () => {
+    const forget = (id: string) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: Array<{ unread?: object }> }).replies?.map((r) => (r.unread ? { ...r, unread: { ...r.unread, was: undefined } } : r)) })) } as typeof t)) } }))
+    for (const [how, sure] of [['his words to it', true], ['his Acknowledge', false]] as const) {
+      const q = await ask(`How are the pears, ${how}?`, ago(40)), id = q.thread.id
+      await DOORS['the answer under his message']!(q, false, 30)
+      await READS[how]!(q, await reply(id))
+      const { acted, id: box } = await reply(id)
+      await unread(id, box!)
+      await forget(id)
+      if (sure) { await putBack(id, box!); expect((await reply(id)).acted).toEqual(acted) }
+      else { await expect(putBack(id, box!)).rejects.toMatchObject({ code: 'undo_gone', message: expect.stringContaining('does not keep what the reply was') }); expect((await reply(id)).acted).toBeUndefined() }
     }
   })
 })
