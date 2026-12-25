@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const CLOUD = path.join(import.meta.dirname, '../../scripts/cloud')
 const SCRIPT = path.join(CLOUD, 'small-packets.sh')
@@ -44,7 +45,7 @@ function box() {
   made.push(root)
   for (const d of ['bin', 'etc', 'run']) fs.mkdirSync(path.join(root, d))
   for (const [name, body] of Object.entries(STUBS)) fs.writeFileSync(path.join(root, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-  const env = { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, STUB: root, WALNUT_NET_ETC: `${root}/etc`, WALNUT_NET_RUN: `${root}/run`, WALNUT_NET_TRIES: '2' }
+  const env = { PATH: guardedPath([path.join(root, 'bin')], '/usr/bin:/bin:/usr/sbin:/sbin'), STUB: root, WALNUT_NET_ETC: `${root}/etc`, WALNUT_NET_RUN: `${root}/run`, WALNUT_NET_TRIES: '2' }
   const sh = (args: string[], over: Record<string, string> = {}) => {
     const r = spawnSync('/bin/bash', args, { env: { ...env, ...over }, encoding: 'utf8' })
     return { code: r.status, out: r.stdout + r.stderr }
