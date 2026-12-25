@@ -23,7 +23,7 @@ import path from 'node:path'
 import type { Request } from 'express'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 import { withTestRun } from '../../../src/core/test-run.js'
-import { routeIsPerson, routeSource, socketIsPerson, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
+import { routeIsPerson, routeSource, socketIsPerson, socketSource, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
 import { requestCaller } from '../../../src/core/sessions/request-caller.js'
 import { callerSidOrOutside, changedBy, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
 import { isPersonCaller, isPersonInOwnWindow, isPersonWriting, noSessionIsPerson, noSessionReaches } from '../../../src/web/routes/person-caller.js'
@@ -74,6 +74,7 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   startRouteSource: (r) => startRouteSource('quick-start', r) === 'quick-start',
   rpcCallerIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => rpcCallerIsPerson()),
   socketIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => socketIsPerson()),
+  socketSource: (r) => withRpcCaller(isPersonCaller(r), () => socketSource('ui') === 'ui'),
   isPersonAtThisMachine: (r) => isPersonAtThisMachine(r),
   isPersonAtLeaderMachine: (r) => isPersonAtLeaderMachine(r),
   modelChoiceOf: async (r) => (await modelChoiceOf(r, { model: 'sonnet' }, 'no-such-session')) === 'person',
@@ -111,6 +112,7 @@ const NOT_A_FORM: Record<string, string> = {
   sendSourceOf: 'reads a source; the source came from a form above',
   isPersonSendSource: 'reads a source; the source came from a form above',
   isPersonSource: 'reads a source; the source came from a form above',
+  resendSource: 'names a Retry or a Send now from a person flag a form above already read; told no person, it names the stand-in or a task (session-send-socket-person.test.ts)',
   // this-machine.ts
   isOnThisMachine: 'this machine, person or session: for a button that grants nothing (a Retry)',
   isOnLeaderMachine: 'a machine of the leader set, person or session: for a button that grants nothing (a Retry)',
