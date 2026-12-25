@@ -552,7 +552,6 @@ const PASSED_IN = new Map<string, { count: number; reason: string }>([
  */
 const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
   ['src/core/hints/hint-send.ts > writeHintState', { args: ['patch'], reason: 'a patch the caller\'s change function built before the write: a value, run by nothing' }],
-  ['src/core/session-snapshot-apply.ts > applySnapshot', { args: ['updatesasParameters<typeofupdateSessionRecordConditionally>[1]'], reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
   ['src/core/sessions/instruction-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
   ['src/core/sessions/place-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
   ['src/core/sessions/session-binding.ts > bindHere', { args: ['patch'], reason: 'the binding\'s fields (lane, task, project), built before the write: a value, run by nothing' }],
@@ -570,8 +569,10 @@ const JUDGED_CLEAN = new Map<string, string>([
   ['src/providers/claude-code-session.ts > ClaudeCodeSession > _handleStreamLine', 'the patch is the mode the CLI\'s line names, no status; its predicate only looks the session up in the set of records whose mode no CLI answered for (untold-mode.ts), and a null answer keeps the saved pick, which this CLI is told next'],
 ])
 
-/** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
-const CHECKED = 91 + JUDGED_CLEAN.size
+/** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it.
+ *  92: applySnapshot's patch is a function since 2026-12-25 (the patch built before the write, with or without its
+ *  time by what the row reads); its predicate is one of CHANGES_OUTSIDE. */
+const CHECKED = 92 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

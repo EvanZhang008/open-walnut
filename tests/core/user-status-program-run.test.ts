@@ -48,8 +48,10 @@ const ASKS_NOTHING: Record<UserState, { report: StatusReport }> = {
 const WAITS: Record<WaitKind, 'the program' | 'the user'> = {
   task: 'the program', time: 'the program', machine: 'the program', outside: 'the program', own: 'the program',
   'not-started': 'the program', stuck: 'the program', other: 'the program',
-  // The session itself said it waits on the user, or on a lead where none is above it: a real ask.
-  you: 'the user', lead: 'the user',
+  // A lead where none is above it is another task's (user-status.ts reportWaitKind).
+  lead: 'the program',
+  // The session itself said it waits on the user: a real ask.
+  you: 'the user',
 }
 
 /** An ask Walnut took no kind of the user's own for: no ask of theirs, in any report state. */

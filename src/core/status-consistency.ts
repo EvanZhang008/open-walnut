@@ -113,7 +113,7 @@ async function hasOutsideWait(t: Task): Promise<boolean> {
   const { reportNamesOutsideWait, outsideWaitEvidence, OUTSIDE_WAIT_KINDS } = await import('./sessions/outside-wait.js');
   // What the status already names: another task, its lead (a done worker), the machine, an outside thing.
   const kind = t.user_status?.kind;
-  if (kind && OUTSIDE_WAIT_KINDS.has(kind) && (kind !== 'lead' || !!t.parent_task_id)) return true;
+  if (kind && OUTSIDE_WAIT_KINDS.has(kind)) return true;
   const report = t.status_report && reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at }) ? t.status_report : null;
   if (report && reportNamesOutsideWait(report, t)) return true;
   return !!(await outsideWaitEvidence(t));

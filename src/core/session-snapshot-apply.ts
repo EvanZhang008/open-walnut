@@ -774,9 +774,19 @@ export async function applySnapshot(
     return live?.outlivingWork?.length ?? 0
   }
   let statusChanged = false
+  // An idle session whose stream only gained lines (a side question's own, a tool server that came back
+  // after a restart) changed no status: its time stays. Dated anew, the row looked like a new turn's end,
+  // so its status was asked for again and stored over what the task had set itself (2026-12-25: 252 of
+  // 443 such asks in two days came with no turn since). A result past the watermark is a turn that ended
+  // unheard (this server was down): that one is dated.
+  const noTurnEnded = (current: SessionRecord): boolean => projected === 'idle' && current.process_status === 'idle'
+    && !epochChanged && !recoveringConnection && !!snapshot.lastResult && typeof current.consumedOffset === 'number'
+    && snapshot.lastResult.endOffset <= current.consumedOffset
+  const patch = updates as Partial<SessionRecord>
+  const { last_status_change: _dated, ...undated } = patch
   const updated = await updateSessionRecordConditionally(
     sessionId,
-    updates as Parameters<typeof updateSessionRecordConditionally>[1],
+    (current) => (noTurnEnded(current) ? undated : patch),
     (current) => {
       if (!sameTurn() || current.archived) return false
       if (recoveringConnection && (!connectionError(current) || !canRecoverConnection?.(current)

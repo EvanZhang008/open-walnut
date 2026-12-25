@@ -2561,3 +2561,33 @@ describe('applySnapshot — a disproven unreachability claim is dropped', () => 
     expect((await getSessionByClaudeId(sid))?.errorMessage).toBe('Error getting AWS credentials')
   })
 })
+
+describe('when an idle row is dated', () => {
+  const THEN = '2026-12-25T16:05:40.000Z'
+  const idleSnap = (v: number, over: Partial<SessionSnapshot> = {}) => snap({ v, cliState: 'idle', turnActive: false, pid: process.pid, lastResult: { isError: false, endOffset: 1_000 }, ...over })
+  const dated = async (sid: string, row: Record<string, unknown>, s: SessionSnapshot) => {
+    setSnapshotModeForTests('enforce')
+    await seedSession(sid, { process_status: 'idle', consumedOffset: 1_000, ...row })
+    await updateSessionRecord(sid, { last_status_change: THEN })
+    expect((await applySnapshot(sid, s, 'test')).outcome).toBe('applied')
+    const rec = (await getSessionByClaudeId(sid))!
+    expect(rec.process_status).toBe('idle')
+    expect(rec.consumedOffset).toBe(s.v)
+    return rec.last_status_change !== THEN
+  }
+
+  // 2026-12-25: a side question's own lines (or a tool server that came back) dated the row, the status
+  // reconcile read a turn end, asked again and wrote over what the task had set itself.
+  it('lines after its last result keep the time: no turn ended', async () => {
+    expect(await dated('idle-lines', {}, idleSnap(1_400))).toBe(false)
+  })
+
+  it('a result past the watermark is a turn that ended unheard, and a real change of status: dated', async () => {
+    expect(await dated('idle-unheard', {}, idleSnap(3_000, { lastResult: { isError: false, endOffset: 2_900 } }))).toBe(true)
+    expect(await dated('idle-from-running', { process_status: 'running' }, idleSnap(1_400))).toBe(true)
+  })
+
+  it('what the snapshot cannot tell is dated as before: no result known', async () => {
+    expect(await dated('idle-unknown', {}, idleSnap(1_400, { lastResult: null }))).toBe(true)
+  })
+})

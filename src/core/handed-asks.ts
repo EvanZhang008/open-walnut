@@ -117,8 +117,7 @@ export function handedReport(report: StatusReport, handed: readonly HandedAsk[])
   const kept = Object.fromEntries(Object.entries(rest).filter(([k]) => !ASK_FIELD.test(k))) as unknown as StatusReport;
   return {
     ...kept, state: 'waiting',
-    // 'task', never 'lead': a wait on its lead by a task with no parent reads as the user's own
-    // (user-status.ts reportWaitsOnUser), and would show on his Needs you after all.
+    // The request says which task has it: its lead or any other.
     waiting_kind: 'task',
     waiting_on: `${h.toTitle.replace(/\s+/g, ' ').slice(0, 80)} [${h.toTaskId}] has it (${h.id})`,
     handed_ask: { request: h.id, taskId: h.toTaskId, ...(report.ask ? { ask: report.ask } : {}) },

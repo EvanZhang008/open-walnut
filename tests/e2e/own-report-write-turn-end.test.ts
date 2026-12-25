@@ -75,4 +75,40 @@ describe('a line the task wrote itself in its turn', () => {
     expect(status.state).toBe('waiting')
     expect(JSON.stringify(status)).toContain('The nursery calls back')
   })
+
+  // 2026-12-25, a top-level task: after its turn its idle session's stream gained a few lines, which dated
+  // the row; the reconcile took that for a new turn, asked, and stored "lead: ..." over its own words. With
+  // no lead above it that read as an ask of the user, which the re-check and its VP reminded it of all day.
+  it('stands while no turn ends, and its next turn\'s "lead" answer is a wait on another task, never Needs you', async () => {
+    const { runStatusReconcile, __resetStatusReconcile } = await import('../../src/core/sessions/status-reconcile.js')
+    const { syncUserStatuses } = await import('../../src/core/user-status-sync.js')
+    const { applySnapshot, setSnapshotModeForTests } = await import('../../src/core/session-snapshot-apply.js')
+    const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
+    const answer = vi.fn(async () => 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: lead: the platform lead swaps the plugin, nothing for you to do')
+    ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(SID, { sessionId: SID, askSideQuestion: answer, detach: () => {}, kill: () => {}, get active() { return false }, setProcessStatusFromReconciler: () => {} })
+    setSnapshotModeForTests('enforce')
+    await __resetStatusReconcile()
+    const about = (await getTask(taskId)).status_report!.turn_ended_at!
+    await updateSessionRecord(SID, { process_status: 'idle', last_status_change: about, consumedOffset: 1_000, pid: process.pid })
+    const read = (v: number, endOffset: number) => applySnapshot(SID, { v, cliState: 'idle', turnActive: false, pendingPermission: null, gatingBgCount: 0, teamActive: false, lastResult: { isError: false, endOffset }, pid: process.pid, exitCode: null }, 'test')
+    const later = Date.now() + 70 * 60_000
+
+    expect((await read(1_400, 1_000)).outcome).toBe('applied')
+    expect((await getSessionByClaudeId(SID))?.last_status_change).toBe(about)
+    expect(await runStatusReconcile(later)).toEqual([])
+    expect(answer).not.toHaveBeenCalled()
+    expect((await getTask(taskId)).status_report?.waiting_on).toBe(WAITING_ON)
+
+    // A turn that ended while nobody listened (the server was down) is still asked for.
+    await updateTaskRaw(taskId, (cur) => ({ status_report: { ...cur.status_report!, turn_ended_at: new Date(Date.now() - 60 * 60_000).toISOString(), at: new Date(Date.now() - 60 * 60_000).toISOString(), own_write_at: new Date(Date.now() - 61 * 60_000).toISOString() } }), { source: 'test' })
+    expect((await read(3_000, 2_900)).outcome).toBe('applied')
+    expect(await runStatusReconcile(later)).toEqual([taskId])
+    expect(answer).toHaveBeenCalled()
+    await syncUserStatuses(new Set([taskId]))
+    const t = await getTask(taskId)
+    expect(t.status_report).toMatchObject({ state: 'waiting', waiting_kind: 'lead' })
+    expect(t.phase).toBe('WAITING')
+    expect(t.user_status).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'the platform lead swaps the plugin, nothing for you to do' })
+    expect(t.user_status?.ask).toBeUndefined()
+  })
 })

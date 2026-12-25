@@ -200,7 +200,9 @@ describe('the gates', () => {
   it('a named wait is outside only when it is not the user', () => {
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the PR review' }, {})).toBe(true)
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'other', waiting_on: 'the PR review' }, {})).toBe(false)
-    expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, {})).toBe(false)
+    // With no lead above it, `lead` names another task's lead (2026-12-25), but not an ask it gave no kind of the user's own.
+    expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, {})).toBe(true)
+    expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead', kindless_ask: true }, {})).toBe(false)
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, { parent_task_id: 'l' })).toBe(true)
     expect(waitWordsNameUser('you: paste the meeting notes')).toBe(true)
     expect(waitWordsNameUser('User\uff1a a decision')).toBe(true)

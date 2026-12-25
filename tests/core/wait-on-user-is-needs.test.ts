@@ -86,6 +86,44 @@ describe('a wait on its lead or another task is Waiting on it', () => {
   })
 })
 
+describe('a task with no lead above it that waits on "lead" waits on another task', () => {
+  // 2026-12-25: a top-level task said "waiting, lead: the platform lead swaps the plugin, nothing for you
+  // to do". It stood in Needs you, and the re-check and its VP reminded it five times that day.
+  const said = (over: Partial<StatusReport> = {}): StatusReport => ({ state: 'waiting', at: iso(NOW - 60_000), waiting_kind: 'lead', waiting_on: 'the platform lead swaps the plugin; nothing for you to do', ...over })
+
+  it('never the user, in any phase, whatever wakes it', () => {
+    for (const input of inputs()) {
+      if (input.hasLeader || input.report?.waiting_kind !== 'lead') continue
+      const s = deriveUserStatus({ ...input, report: said() }, NOW)
+      expect(s.state, JSON.stringify({ input, s })).not.toBe('needs')
+      if (input.phase === 'WAITING') expect(s, JSON.stringify(input)).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: said().waiting_on })
+      // As a wait it names as another task's is read, nothing else.
+      expect(s).toEqual(deriveUserStatus({ ...input, report: said({ waiting_kind: 'task' }) }, NOW))
+    }
+    expect(phaseForReport(said(), {}, true)).toBe('WAITING')
+  })
+
+  it('what asks the user still does: needs with an ask, a wait on you, words that name them', () => {
+    const asks: StatusReport[] = [
+      { state: 'needs', at: iso(NOW - 60_000), ask: 'Pick A or B?' },
+      said({ waiting_kind: 'you', waiting_on: 'your pick of A or B' }),
+      said({ waiting_on: 'you: paste the meeting notes' }),
+    ]
+    for (const report of asks) {
+      for (const phase of ['IN_PROGRESS', 'NEED_ACTION', 'WAITING']) {
+        expect(deriveUserStatus({ phase, report, hasSession: true, processStatus: 'idle', triggers: ['CR watch'], phaseChangedAt: iso(NOW - 120_000) }, NOW).state, JSON.stringify({ phase, report })).toBe('needs')
+      }
+      expect(phaseForReport(report, {}, true)).toBe('NEED_ACTION')
+    }
+  })
+
+  it('an ask that named no kind of the user\'s own is still handed back to read', () => {
+    const report = said({ kindless_ask: true })
+    expect(phaseForReport(report, {}, true)).toBe('NEED_ACTION')
+    expect(deriveUserStatus({ phase: 'NEED_ACTION', report, hasSession: true, processStatus: 'idle', phaseChangedAt: iso(NOW - 120_000) }, NOW).state).toBe('read')
+  })
+})
+
 describe('guard: every Waiting on the user the derive can return', () => {
   // Each `kind: 'you'` (or a kind that can be 'you') in user-status.ts, by the words beside it.
   const ALLOWED: Record<string, string> = {

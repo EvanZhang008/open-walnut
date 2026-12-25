@@ -71,16 +71,15 @@ describe('readStatusReport', () => {
     // An ask of the user stays one, also "you:".
     expect(readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: you: approve the merge?\nFOR_USER_ASK_OWN: outward: it publishes the merge', AT)).toMatchObject({ state: 'needs', ask: 'you: approve the merge?' })
     expect(FOR_USER_PROMPT).toMatch(/Never a step for your lead or another task/)
-    // A task with no lead: the one above it is the user, so the same words still ask them.
+    // A task with no lead above it: another task's step all the same, never his (2026-12-25: "the platform
+    // lead swaps the plugin, nothing for you to do" stood in Needs you and was reminded five times in a day).
     const r = readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: lead: merge it', AT)!
-    expect(phaseForReport(r, {}, true)).toBe('NEED_ACTION')
-    expect(deriveUserStatus({ phase: 'NEED_ACTION', report: r, hasSession: true, processStatus: 'idle', phaseChangedAt: new Date(AT.getTime() - 60_000).toISOString() }, AT.getTime() + 1_000))
-      .toMatchObject({ state: 'needs', ask: 'merge it' })
-    expect(phaseForReport(r, { parent_task_id: 'p' }, true)).toBe('WAITING')
-    // Parked anyway (an unrelated armed trigger): still the user's ask, never Waiting on a lead it lacks.
-    expect(phaseForReport(r, {}, true, true)).toBe('WAITING')
+    for (const task of [{}, { parent_task_id: 'p' }]) expect(phaseForReport(r, task, true)).toBe('WAITING')
+    for (const phase of ['NEED_ACTION', 'WAITING']) {
+      expect(deriveUserStatus({ phase, report: r, hasSession: true, processStatus: 'idle', phaseChangedAt: new Date(AT.getTime() - 60_000).toISOString() }, AT.getTime() + 1_000).state, phase).not.toBe('needs')
+    }
     expect(deriveUserStatus({ phase: 'WAITING', report: r, hasSession: true, processStatus: 'idle', phaseChangedAt: new Date(AT.getTime() - 60_000).toISOString() }, AT.getTime() + 1_000))
-      .toMatchObject({ state: 'needs', ask: 'merge it' })
+      .toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'merge it' })
     // A lead's own "lead:" wait is no question to the user in its chat.
     expect(deriveUserStatus({ phase: 'NEED_ACTION', isLead: true, report: r, hasSession: true, processStatus: 'idle', phaseChangedAt: new Date(AT.getTime() - 60_000).toISOString() }, AT.getTime() + 1_000))
       .toMatchObject({ state: 'waiting', waitingOn: 'Your next message, or news from its teams' })

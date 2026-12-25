@@ -51,7 +51,7 @@ const STORED_REPORT_WINDOW_MS = 10 * 60_000;
  * writing (applyReportPhase).
  */
 export function phaseForReport(
-  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'answered_person'>, task: Pick<Task, 'parent_task_id' | 'org_role'> & Partial<Pick<Task, 'result_report'>>, alive: boolean,
+  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'answered_person' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id' | 'org_role'> & Partial<Pick<Task, 'result_report'>>, alive: boolean,
   armed: boolean | 'unknown' = false,
 ): TaskPhase | null {
   const onUser = report.state === 'needs' || (report.state === 'waiting' && (report.waiting_kind === 'you'
@@ -71,7 +71,7 @@ export function phaseForReport(
 }
 
 function individualPhase(
-  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'answered_person'>, task: Pick<Task, 'parent_task_id' | 'org_role'>, alive: boolean,
+  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'answered_person' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id' | 'org_role'>, alive: boolean,
   armed: boolean | 'unknown', onUser: boolean,
 ): TaskPhase | null {
   if (onUser) return 'NEED_ACTION';
@@ -114,7 +114,7 @@ export function turnAnsweredPerson(
 }
 
 /** Whether a report's WAITING rests on facts the task must have (the caller looks them up). */
-export function reportNeedsEvidence(report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on'>, task: Pick<Task, 'parent_task_id'> & Partial<Pick<Task, 'org_role'>>): boolean {
+export function reportNeedsEvidence(report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id'> & Partial<Pick<Task, 'org_role'>>): boolean {
   // A lead's park always rests on its own trigger, whatever its report names (parksOnlyOnTrigger).
   if (parksOnlyOnTrigger(task)) return report.state === 'waiting' || report.state === 'done';
   return report.state === 'waiting' && !reportNamesOutsideWait(report, task);

@@ -94,27 +94,32 @@ export function hasAbove(input: Pick<UserStatusInput, 'hasLeader' | 'isMain' | '
   return !!(input.hasLeader || input.isMain || input.isLead);
 }
 
-/** A waiting report whose wait is the user's to end: on them, or on nothing it names outside. A
- *  wait on its lead by a task with none is the user's too (they are the one above it). */
 /**
- * A waiting report that waits on the user in any phase: it names them as the kind ('you', or 'lead'
- * with no lead above), or its words start with "you:". The phase rule of a
- * report (sessions/report-phase.ts onUser) reads it the same way. A wait on a clock, a check or
- * anything else ("next check at 21:00") is no ask of theirs.
+ * On whom a waiting report waits. A task with no lead above it that says `lead` means another task (the
+ * lead of the work it waits for, its VP), never the user: the status question keeps a wait on them for
+ * needs-you. Read as theirs, "the platform lead swaps the plugin, nothing for you to do" stood in Needs
+ * you and was re-checked and reminded five times in a day (2026-12-25).
  */
-export function reportWaitsOnUser(report: StatusReport, hasLeader: boolean): boolean {
-  if (report.state !== 'waiting' || report.kindless_ask) return false;
-  const kind = report.waiting_kind;
-  if (kind === 'you' || (kind === 'lead' && !hasLeader)) return true;
-  return waitWordsNameUser(report.waiting_on);
+export function reportWaitKind(report: Pick<StatusReport, 'waiting_kind'>, hasLeader: boolean): WaitKind | undefined {
+  return report.waiting_kind === 'lead' && !hasLeader ? 'task' : report.waiting_kind;
 }
 
-function waitIsUsers(report: StatusReport | null | undefined, hasLeader: boolean): boolean {
+/**
+ * A waiting report that waits on the user in any phase: it names them as the kind ('you'), or its
+ * words start with "you:". The phase rule of a report (sessions/report-phase.ts onUser) reads it the
+ * same way. A wait on a clock, a check or anything else ("next check at 21:00") is no ask of theirs.
+ */
+export function reportWaitsOnUser(report: StatusReport): boolean {
+  if (report.state !== 'waiting' || report.kindless_ask) return false;
+  return report.waiting_kind === 'you' || waitWordsNameUser(report.waiting_on);
+}
+
+/** A waiting report whose wait is the user's to end: on them, or on nothing it names outside. */
+function waitIsUsers(report: StatusReport | null | undefined): boolean {
   if (report?.state !== 'waiting') return false;
   // An ask that named no kind of the user's own is no ask of theirs (readStatusReport).
   if (report.kindless_ask) return false;
   const kind = report.waiting_kind;
-  if (kind === 'lead' && !hasLeader) return true;
   if (kind && OUTSIDE_WAIT_KINDS.has(kind)) return waitWordsNameUser(report.waiting_on);
   return true;
 }
@@ -1103,7 +1108,7 @@ export function deriveUserStatus(raw: UserStatusInput, nowMs: number = Date.now(
   if (out.state === 'waiting' && !out.until && input.waitUntil && Date.parse(input.waitUntil) > nowMs) out.until = input.waitUntil;
   // Only an ask the session itself wrote can be checked again; Walnut's own "its turn ended and
   // handed it back" is no claim about the world.
-  if (out.state === 'needs' && out.source === 'session' && out.ask && out.ask === reportAsk(input.report, hasAbove(input))) stampChecked(out, input, nowMs);
+  if (out.state === 'needs' && out.source === 'session' && out.ask && out.ask === reportAsk(input.report)) stampChecked(out, input, nowMs);
   if (out.state === 'needs' && out.source === 'choice') stampChoiceChecked(out, input, nowMs);
   // A review letter names what to do with a result or the session's own ask, never with a prompt,
   // a choice or a decision letter (those are decisions).
@@ -1280,8 +1285,8 @@ function lineOf(input: UserStatusInput, s: UserStatus): StatusLine | undefined {
   const r = reportIsCurrent(input) ? input.report : null;
   if (!r || s.state === 'done') return undefined;
   const text = s.state === 'needs'
-    ? (r.state === 'needs' ? r.ask : waitIsUsers(r, hasAbove(input)) ? r.waiting_on : undefined)
-    : s.state === 'waiting' ? (r.state === 'waiting' && !waitIsUsers(r, hasAbove(input)) ? r.waiting_on : undefined)
+    ? (r.state === 'needs' ? r.ask : waitIsUsers(r) ? r.waiting_on : undefined)
+    : s.state === 'waiting' ? (r.state === 'waiting' && !waitIsUsers(r) ? r.waiting_on : undefined)
       : r.state === 'working' ? (r.next ?? r.now) : undefined;
   if (none(text)) return undefined;
   const sid = typeof r.session_id === 'string' ? r.session_id.trim() : '';
@@ -1329,9 +1334,9 @@ function snoozeOf(input: UserStatusInput, s: UserStatus, nowMs: number): UserSta
 }
 
 /** The ask a report makes of the user, in the words derive() shows. */
-function reportAsk(report: StatusReport | null | undefined, hasLeader: boolean): string | undefined {
+function reportAsk(report: StatusReport | null | undefined): string | undefined {
   if (reportAsksUser(report)) return clean(report.ask);
-  if (waitIsUsers(report, hasLeader) && !none(report!.waiting_on)) return clean(report!.waiting_on);
+  if (waitIsUsers(report) && !none(report!.waiting_on)) return clean(report!.waiting_on);
   return undefined;
 }
 
@@ -1528,7 +1533,7 @@ function openAskOf(input: UserStatusInput, current: StatusReport | null, anyRepo
   // program's run is on NEED_ACTION after every turn, asked for by no one: there too only a wait
   // that names the user is theirs, and one on a clock or a check is its program's.
   const anyWaitIsUsers = input.phase === 'NEED_ACTION' && !input.programRun;
-  if (report && !none(report.waiting_on) && (anyWaitIsUsers ? waitIsUsers(report, hasAbove(input)) : reportWaitsOnUser(report, hasAbove(input)))) {
+  if (report && !none(report.waiting_on) && (anyWaitIsUsers ? waitIsUsers(report) : reportWaitsOnUser(report))) {
     return strip<UserStatus>({ state: 'needs', source: 'session', ask: clean(report!.waiting_on), ...w, ...src });
   }
   if (!none(input.openLetter)) return strip<UserStatus>({ state: 'needs', source: 'letter', ask: clean(input.openLetter), ...w });
@@ -1541,7 +1546,7 @@ function openAskOf(input: UserStatusInput, current: StatusReport | null, anyRepo
 /** Whether an ask of the user in a report from before the phase's last move still stands: no person
  *  wrote to the task since (their message answers it, and its turn speaks next). */
 function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusReport {
-  if (!r || !(reportAsksUser(r) || reportWaitsOnUser(r, hasAbove(input)))) return false;
+  if (!r || !(reportAsksUser(r) || reportWaitsOnUser(r))) return false;
   const spoke = Date.parse(input.personSpokeAt ?? '');
   return !(Number.isFinite(spoke) && spoke >= Date.parse(r.at));
 }
@@ -1750,7 +1755,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   const tasks = (input.waitingOnTasks ?? []).map(clean).filter(Boolean);
   const until = input.waitUntil && Date.parse(input.waitUntil) > nowMs ? input.waitUntil : null;
   const reported = report?.state === 'waiting' && !none(report.waiting_on) ? clean(report.waiting_on) : '';
-  const reportedKind = report?.state === 'waiting' ? report.waiting_kind : undefined;
+  const reportedKind = report?.state === 'waiting' ? reportWaitKind(report, hasAbove(input)) : undefined;
   if (machine) return machine;
   // Parked on its own work (its build, its test run, a deploy of its change): that is Working, not a
   // wait (2026-11-02, the user: "wait is not waintg wait is just acutally waitng").

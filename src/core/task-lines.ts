@@ -18,7 +18,7 @@
  * Pure: the server derives it (user-status-sync.ts), the web and the phone read user_status.lines.
  */
 import { OUTLIVING_SOURCES } from './sessions/outliving-work.js';
-import { hasAbove, reportIsCurrent, reportWaitsOnUser, type UserStatus, type UserStatusInput } from './user-status.js';
+import { reportIsCurrent, reportWaitsOnUser, type UserStatus, type UserStatusInput } from './user-status.js';
 
 /** The states a line can be in, strongest first: the task's state is its strongest line's. */
 export const LINE_STATES = ['needs', 'working', 'read', 'waiting'] as const;
@@ -95,7 +95,7 @@ export function taskLines(input: UserStatusInput, status: UserStatus, nowMs = Da
   for (const t of input.waitingOnTasks ?? []) add({ id: `reply:${clean(t)}`, kind: 'reply', state: 'waiting', what: `A reply from ${clean(t)}` });
   for (const t of input.workersAtWork ?? []) add({ id: `subtask:${clean(t)}`, kind: 'subtask', state: 'waiting', what: `Its subtask at work: ${clean(t)}` });
   const report = reportIsCurrent(input) ? input.report : null;
-  if (report?.state === 'waiting' && clean(report.waiting_on) && !reportWaitsOnUser(report, hasAbove(input))) {
+  if (report?.state === 'waiting' && clean(report.waiting_on) && !reportWaitsOnUser(report)) {
     add({ id: 'wait:report', kind: 'wait', state: 'waiting', what: clean(report.waiting_on) });
   }
   // The status's own reason, when no line above says its state (a failure, a prompt, a machine

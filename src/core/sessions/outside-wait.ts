@@ -19,12 +19,13 @@ import { OUTSIDE_WAIT_KINDS, waitWordsNameUser, type StatusReport } from '../use
 
 export { OUTSIDE_WAIT_KINDS, waitWordsNameUser };
 
-/** Whether a waiting report names an outside wait in its own words. Pure. A lead wait needs a lead. */
+/** Whether a waiting report names an outside wait in its own words. Pure. An ask that named no kind of the
+ *  user's own (kindless_ask) waits on a lead only where there is one. */
 export function reportNamesOutsideWait(
-  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on'>, task: Pick<Task, 'parent_task_id'>,
+  report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id'>,
 ): boolean {
   if (report.state !== 'waiting' || !report.waiting_kind || !OUTSIDE_WAIT_KINDS.has(report.waiting_kind)) return false;
-  if (report.waiting_kind === 'lead' && !task.parent_task_id) return false;
+  if (report.kindless_ask && !task.parent_task_id) return false;
   return !waitWordsNameUser(report.waiting_on);
 }
 
