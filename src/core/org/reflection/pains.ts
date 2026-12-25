@@ -68,11 +68,11 @@ export interface PainEntry {
   /** Where the guard lives when it is not a test of this repo (PainGuard). */
   guard?: PainGuard;
   /**
-   * Read by a model: only about how an agent told or asked him something, which no test can check, so with a rule and
+   * Read by a model: only about how an agent went about it (what it told or asked him, how it checked or judged), which no test can check, so with a rule and
    * neither test nor guard it reads rule only (statusOf). Nothing is written into `guard` for it: a test written later,
    * or a complaint about the product, makes it an ordinary pain again. Left out: not read yet (pain-coverage.ts reads it once).
    */
-  talk?: boolean;
+  habit?: boolean;
   /** As written; statusOf gives the one shown (no rule or no test: unowned). */
   status: PainStatus;
   note?: string;
@@ -111,11 +111,11 @@ export function lacksGenericDefault(e: Pick<PainEntry, 'scope' | 'rule'>): boole
   return e.scope === 'all_users' && !!e.rule && !/(?:^|[\s(;,'/])(?:src|web\/src)\/(?![\w/.-]*AGENTS\.md)/.test(e.rule.where);
 }
 
-/** No test is asked: a person said the audit guards it, or it is only about talk and nothing else guards it. Pure. */
-export const auditGuards = (e: Pick<PainEntry, 'test' | 'guard' | 'talk'>): boolean => e.guard?.kind === 'audit' || (e.talk === true && !e.test && !e.guard);
+/** No test is asked: a person said the audit guards it, or it is only about how an agent went about it and nothing else guards it. Pure. */
+export const auditGuards = (e: Pick<PainEntry, 'test' | 'guard' | 'habit'>): boolean => e.guard?.kind === 'audit' || (e.habit === true && !e.test && !e.guard);
 
 /** The status shown: what was written, unless no rule or no test covers it yet; a rule the audit guards is rule only. Pure. */
-export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test' | 'guard' | 'talk'>): PainStatus {
+export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test' | 'guard' | 'habit'>): PainStatus {
   if (!e.rule?.where) return 'unowned';
   if (auditGuards(e)) return 'rule_only';
   if (!e.test?.file || !e.test?.name) return 'unowned';
@@ -132,8 +132,8 @@ export function guardOf(raw: unknown): PainGuard | undefined {
   return { kind: 'external', ...(host ? { host } : {}), ...(repo ? { repo } : {}), ...(how ? { how } : {}) };
 }
 
-/** The fields this release reads; any other field of an entry is kept as written (pains-store.ts). */
-export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'ruleFound', 'lesson', 'test', 'owner', 'guard', 'talk', 'status', 'note', 'changedBy']);
+/** The fields this release reads (`talk`: an hour's earlier name of `habit`, narrower, dropped so it is read again); any other field of an entry is kept as written (pains-store.ts). */
+export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'ruleFound', 'lesson', 'test', 'owner', 'guard', 'habit', 'talk', 'status', 'note', 'changedBy']);
 
 
 /** One entry read back, hand-edited ones included: what is malformed is left out. Pure. */
@@ -160,7 +160,7 @@ export function normalizePain(raw: unknown): PainEntry | null {
     ...(str(e.lesson) ? { lesson: e.lesson } : {}),
     ...(test && str(test.file) && str(test.name) ? { test: { file: test.file, name: test.name } } : {}),
     ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
-    ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}), ...(typeof e.talk === 'boolean' ? { talk: e.talk } : {}),
+    ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}), ...(typeof e.habit === 'boolean' ? { habit: e.habit } : {}),
     status: (PAIN_STATUSES as readonly unknown[]).includes(e.status) ? e.status as PainStatus : 'unowned',
     ...(str(e.note) ? { note: e.note } : {}), ...(str(e.changedBy) ? { changedBy: e.changedBy } : {}),
   };
@@ -249,8 +249,8 @@ export interface PainReport {
   quote: PainQuote;
   rootCause: string;
   rule?: { where: string; text: string };
-  /** Whether it is only about how an agent talks; left out when the judge did not say. */
-  talk?: boolean;
+  /** Whether it is only about how an agent went about it; left out when the judge did not say. */
+  habit?: boolean;
   /** Its lesson, when no rule holds it yet. */
   lesson?: string;
   owner: { taskId: string; title: string };
@@ -268,8 +268,9 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
       quotes: [...hit.quotes, quote].sort((a, b) => a.at.localeCompare(b.at)).slice(-PAIN_QUOTES_MAX),
       // Its own lesson waits for a place: this complaint's rule may be about another point (pain-rule.ts).
       ...((!hit.rule || (hit.ruleFound && !hit.changedBy)) && !hit.lesson && r.rule ? { rule: r.rule, ruleFound: undefined } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
-      // One complaint about what the product did makes it more than talk, whatever was read before.
-      ...(r.talk === undefined || hit.talk === false ? {} : { talk: r.talk }),
+      // One complaint about what the product did makes it more than a habit, whatever was read before. One about a habit
+      // says nothing of the complaints before it: the evening reads the pain itself (pain-coverage.ts).
+      ...(r.habit === false ? { habit: false } : {}),
     };
     return { entries: entries.map((e) => (e.id === hit.id ? next : e)), id: hit.id, isNew: false };
   }
@@ -277,7 +278,7 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
   while (entries.some((e) => e.id === id)) id = painId(`${id}|again`);
   const entry: PainEntry = {
     id, title: r.title.slice(0, 160), kind: r.kind, scope: r.scope, firstAt: quote.at, lastAt: quote.at, count: 1, quotes: [quote],
-    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, ...(r.talk === undefined ? {} : { talk: r.talk }), status: 'unowned',
+    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, ...(r.habit === undefined ? {} : { habit: r.habit }), status: 'unowned',
   };
   return { entries: [...entries, entry], id, isNew: true };
 }
@@ -305,8 +306,8 @@ export function painsNightlyText(file: string, r: PainsReport, run: GuardRun | n
   if (!r.unowned.length && !r.guards.length) return '';
   const lines = [`Pain registry (${r.total} pains, ${file}):`, ...(ran ? [ran] : [])];
   if (r.unowned.length) {
-    lines.push(`- ${r.unowned.length} with no rule or no guard test yet: hand each to the task that owns its area, and write the rule and the test into the entry when they land. One about how an agent talks gets the rule only, with guard { kind: "audit" }: write no test for it and no check that scans for words.`);
-    for (const e of r.unowned.slice(0, 12)) lines.push(`  - ${e.id} ${e.title}${e.owner ? ` (owner: ${e.owner.title}, ${e.owner.taskId})` : ' (no owner)'}`);
+    lines.push(`- ${r.unowned.length} with no rule or no guard test yet: hand each to the task that owns its area, and write the rule and the test into the entry when they land. One about how an agent went about it (what it told or asked, how it checked or judged) gets the rule only, with guard { kind: "audit" }: write no test for it and no check that scans for words.`);
+    for (const e of r.unowned.slice(0, 12)) lines.push(`  - ${e.id} ${e.title}${e.habit ? ' [the rule only, no test]' : ''}${e.owner ? ` (owner: ${e.owner.title}, ${e.owner.taskId})` : ' (no owner)'}`);
     if (r.unowned.length > 12) lines.push(`  - ... and ${r.unowned.length - 12} more, in the file`);
   }
   const stale = r.guards.filter((g) => g.result === 'stale');

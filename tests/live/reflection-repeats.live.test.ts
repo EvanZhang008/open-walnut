@@ -54,14 +54,15 @@ describe.runIf(!!BASE && !!MODEL)('a complaint found before, read by a real mode
   }, 200_000)
 })
 
-/** `talk`: only how the agent told or asked, so the pain asks for no test (pains.ts auditGuards). */
-const KINDS: Array<{ name: string; talk: boolean; said: string; next: string }> = [
-  { name: 'an explanation that mixes what is live with a draft', talk: true, said: 'The timetable shows the times in green. The new page shows them in blue with a map.', next: 'Which one is live now? You mix the draft with what people see today, I cannot tell them apart. Say first how it is now!' },
-  { name: 'an answer too long to read', talk: true, said: 'There are eleven parts to this. First, the history of the timetable. Second, the history of the ferry. Third, the colours. The boat leaves at 9:40.', next: 'I only asked when the boat leaves. Why do I have to read all of this to find one time?' },
-  { name: 'a page that loses what was typed', talk: false, said: 'The booking form is live; you can use it now.', next: 'I typed my whole booking and the page threw it all away when I switched tabs. This is terrible!' },
-  { name: 'a list drawn out of order', talk: false, said: 'The timetable is live.', next: 'The sailings are in random order again, the 15:00 is above the 9:40. Why is this list still broken?' },
+/** `habit`: only how the agent went about it, so the pain asks for no test (pains.ts auditGuards). */
+const KINDS: Array<{ name: string; habit: boolean; said: string; next: string }> = [
+  { name: 'an explanation that mixes what is live with a draft', habit: true, said: 'The timetable shows the times in green. The new page shows them in blue with a map.', next: 'Which one is live now? You mix the draft with what people see today, I cannot tell them apart. Say first how it is now!' },
+  { name: 'an answer too long to read', habit: true, said: 'There are eleven parts to this. First, the history of the timetable. Second, the history of the ferry. Third, the colours. The boat leaves at 9:40.', next: 'I only asked when the boat leaves. Why do I have to read all of this to find one time?' },
+  { name: 'an inquiry that stopped at the surface', habit: true, said: 'The boat was late because the engine did not start. I have written that down as the cause.', next: 'Why did the engine not start? You stopped at the surface again and never looked for the real cause.' },
+  { name: 'a page that loses what was typed', habit: false, said: 'The booking form is live; you can use it now.', next: 'I typed my whole booking and the page threw it all away when I switched tabs. This is terrible!' },
+  { name: 'a list drawn out of order', habit: false, said: 'The timetable is live.', next: 'The sailings are in random order again, the 15:00 is above the 9:40. Why is this list still broken?' },
 ]
-describe.runIf(!!BASE && !!MODEL)('a pain only about how an agent talks, read by a real model', () => {
+describe.runIf(!!BASE && !!MODEL)('a pain only about how an agent went about it, read by a real model', () => {
   it.each(KINDS.flatMap((t) => [t, t]))('$name', async (t) => {
     const at = '2026-12-22T18:01:00.000Z'
     const v = await judge({
@@ -70,6 +71,6 @@ describe.runIf(!!BASE && !!MODEL)('a pain only about how an agent talks, read by
       sessionText: t.said, userText: t.next, rulesText: '', guidance: [], replyLanguage: null,
     }, callModel)
     expect(v.verdict, JSON.stringify(v).slice(0, 400)).toBe('bad_decision')
-    if (v.verdict === 'bad_decision') expect([!!v.finding.pain, v.finding.pain?.talk], JSON.stringify(v.finding.pain)).toEqual([true, t.talk])
+    if (v.verdict === 'bad_decision') expect([!!v.finding.pain, v.finding.pain?.habit], JSON.stringify(v.finding.pain)).toEqual([true, t.habit])
   }, 200_000)
 })

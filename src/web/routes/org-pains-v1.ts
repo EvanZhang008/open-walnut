@@ -115,8 +115,8 @@ orgPainsV1Router.patch('/org/nodes/:id/pains/:painId', async (req: Request, res:
       set('test', b.test, (o) => (textOr(o.file, 300) && textOr(o.name, 300) ? { file: textOr(o.file, 300)!, name: textOr(o.name, 300)! } : undefined))
       set('owner', b.owner, (o) => (textOr(o.taskId, 128) ? { taskId: textOr(o.taskId, 128)!, title: textOr(o.title, 200) ?? '' } : undefined))
       // Where a guard outside this repo lives, or that the daily audit guards a rule no code can (pains.ts PainGuard).
-      // Taking the guard away asks for a test again, of one read as being about talk too.
-      if (b.guard === null) { delete next.guard; if (next.talk) next.talk = false }
+      // Taking the guard away asks for a test: the evening's reading does not say otherwise (pain-coverage.ts).
+      if (b.guard === null) { delete next.guard; next.habit = false }
       else if (b.guard !== undefined) {
         const g = p.guardOf(b.guard)
         if (!g) throw new OrgError('bad_input', 400, 'guard is { kind: "external", host?, repo?, how? } or { kind: "audit", by? }')

@@ -10,7 +10,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('reflection-pain-coverage'))
 
 import type { Task } from '../../../src/core/types.js'
-import { WALNUT_HOME } from '../../../src/constants.js'
+import { USER_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { coverPains, readCoverage } from '../../../src/core/org/reflection/pain-coverage.js'
 import { addComplaint, renderPain, statusOf, type PainEntry } from '../../../src/core/org/reflection/pains.js'
 import { readPains, updatePains } from '../../../src/core/org/reflection/pains-store.js'
@@ -37,7 +37,7 @@ describe('the rule of a pain that shows none', () => {
       pain('pn-d', 'Waits', { lesson: 'A lesson.', guard: { kind: 'audit' } }), pain('pn-e', 'By hand', { changedBy: 'someone' } as Partial<PainEntry>),
     ], evening())
     const asked: string[] = []
-    const model = async (_s: string, user: string) => { asked.push(user); return '{"covered":[{"pain":"P1","rule":2},{"pain":"P9","rule":1},{"pain":"P2","rule":77}],"talk":["P1","P77"]}' }
+    const model = async (_s: string, user: string) => { asked.push(user); return '{"covered":[{"pain":"P1","rule":2},{"pain":"P9","rule":1},{"pain":"P2","rule":77}],"habit":["P1","P77"]}' }
     const noon = new Date(evening()); noon.setHours(12)
     expect(await coverPains(vp, vp.title, model, noon.getTime())).toBe(0)
     expect(asked).toHaveLength(0)
@@ -47,8 +47,8 @@ describe('the rule of a pain that shows none', () => {
     expect(asked[0]).not.toMatch(/Has one|Waits/)
     const now = Object.fromEntries((await readPains(vp.id)).map((e) => [e.id, e.rule]))
     expect(now).toEqual({ 'pn-a': { where: 'guidance.md', text: RULES[1] }, 'pn-b': undefined, 'pn-c': own, 'pn-d': undefined, 'pn-e': undefined })
-    // One about how an agent talks asks for no test of anyone; what was read is kept, so it is read once.
-    expect(Object.fromEntries((await readPains(vp.id)).map((e) => [e.id, [e.talk, statusOf(e)]]))).toEqual({
+    // One about how an agent went about it asks for no test of anyone; what was read is kept, so it is read once.
+    expect(Object.fromEntries((await readPains(vp.id)).map((e) => [e.id, [e.habit, statusOf(e)]]))).toEqual({
       'pn-a': [true, 'rule_only'], 'pn-b': [false, 'unowned'], 'pn-c': [undefined, 'unowned'], 'pn-d': [undefined, 'unowned'], 'pn-e': [false, 'unowned'],
     })
     expect(await coverPains(vp, vp.title, model, evening(1))).toBe(0)
@@ -84,27 +84,46 @@ describe('the rule of a pain that shows none', () => {
     expect((await readPains(vp.id))[0]!.rule).toBeUndefined()
   })
 
-  it('a lesson still waiting is read for talk only: once it is dropped, the rule is looked for at once', async () => {
+  it('a lesson still waiting is read for habit only: once it is dropped, the rule is looked for at once', async () => {
     await updatePains(vp.id, vp.title, () => [pain('pn-a', 'Two questions on one card', { lesson: 'A lesson.' })], evening())
-    const both = async () => '{"covered":[{"pain":"P1","rule":2}],"talk":["P1"]}'
+    const both = async () => '{"covered":[{"pain":"P1","rule":2}],"habit":["P1"]}'
     expect(await coverPains(vp, vp.title, both, evening())).toBe(0)
-    expect((await readPains(vp.id))[0]).toMatchObject({ talk: true, lesson: 'A lesson.' })
+    expect((await readPains(vp.id))[0]).toMatchObject({ habit: true, lesson: 'A lesson.' })
     await updatePains(vp.id, vp.title, (all) => all.map(({ lesson: _, ...e }) => e), evening(1))
     expect(await coverPains(vp, vp.title, both, evening(1))).toBe(1)
   })
 
-  it('a pain about how an agent talks asks for no test, until a test or a complaint about the product says otherwise', () => {
+  it('a lead with no guidance file yet is read beside the user\'s own rules', async () => {
+    await fs.rm(guidanceFileOf(vp.id))
+    await fs.mkdir(path.dirname(USER_FILE), { recursive: true })
+    await fs.writeFile(USER_FILE, '- Say the source of a number.\n')
+    await updatePains(vp.id, vp.title, () => [pain('pn-a', 'A number came from nowhere')], evening())
+    expect(await coverPains(vp, vp.title, async () => '{"covered":[{"pain":"P1","rule":1}],"habit":["P1"]}', evening())).toBe(1)
+    expect(statusOf((await readPains(vp.id))[0]!)).toBe('rule_only')
+  })
+
+  it('a pain about how an agent went about it asks for no test, until a test or a complaint about the product says otherwise', () => {
     const r = { sameAs: '', title: 'It mixed the draft with what is live', scope: 'all_users' as const, kind: 'other', quote: { at: '2026-12-19T10:00:00Z', text: 'x', taskId: 'w-1' }, rule: { where: 'guidance.md', text: RULES[0]! } }
-    const talk = addComplaint([], { ...r, talk: true }).entries[0]!
-    expect(statusOf(talk)).toBe('rule_only')
-    expect(renderPain(talk)).toContain('no test is asked')
+    const habit = addComplaint([], { ...r, habit: true }).entries[0]!
+    expect(statusOf(habit)).toBe('rule_only')
+    expect(renderPain(habit)).toContain('no test is asked')
     expect(statusOf(addComplaint([], r).entries[0]!)).toBe('unowned')
-    expect(statusOf({ ...talk, status: 'live', test: { file: 'a.test.ts', name: 'x' } })).toBe('live')
-    const again = (of: PainEntry, about: boolean | undefined, text: string) => addComplaint([of], { ...r, sameAs: of.id, quote: { ...r.quote, text }, talk: about }).entries[0]!
-    expect(statusOf(again(talk, undefined, 'y'))).toBe('rule_only')
-    const product = again(talk, false, 'the page lost it')
+    expect(statusOf({ ...habit, status: 'live', test: { file: 'a.test.ts', name: 'x' } })).toBe('live')
+    const again = (of: PainEntry, about: boolean | undefined, text: string) => addComplaint([of], { ...r, sameAs: of.id, quote: { ...r.quote, text }, habit: about }).entries[0]!
+    expect(statusOf(again(habit, undefined, 'y'))).toBe('rule_only')
+    // A habit complaint filed under a pain not read yet leaves it to be read.
+    expect(again(addComplaint([], r).entries[0]!, true, 'y').habit).toBeUndefined()
+    const product = again(habit, false, 'the page lost it')
     expect(statusOf(product)).toBe('unowned')
     expect(statusOf(again(product, true, 'z'))).toBe('unowned')
+  })
+
+  it('an answer that cannot be read holds up no other pain, and one with no habit list says nothing of any', async () => {
+    await updatePains(vp.id, vp.title, () => Array.from({ length: 45 }, (_, i) => pain(`pn-${i}`, `Pain ${i}`)), evening())
+    await expect(coverPains(vp, vp.title, async (_s, user) => (user.includes('P1 Pain 0\n') || user.includes('P1 Pain 0 ') ? 'no' : '{"covered":[{"pain":"P1","rule":1}]}'), evening())).rejects.toThrow('could not be read')
+    const all = await readPains(vp.id)
+    expect(all.filter((e) => e.rule).map((e) => e.id)).toEqual(['pn-40'])
+    expect(all.every((e) => e.habit === undefined)).toBe(true)
   })
 
   it('an answer that cannot be read changes nothing, and is asked again the next pass', async () => {
