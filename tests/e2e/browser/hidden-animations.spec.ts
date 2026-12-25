@@ -357,7 +357,14 @@ const watchFrames = (page: Page) => page.evaluate(({ HELD, OUT, sel }) => {
 }, { HELD, OUT, sel: CHAT })
 const framesSeen = (page: Page) => page.evaluate(() => { const w = window as unknown as { __stoppedInView: string[]; __framesLooked: number }; return { frames: w.__framesLooked, stopped: w.__stoppedInView } })
 
-test('no animation without end runs scrolled out of view, and none he can see stands still, whichever way the chat is scrolled', async ({ page }) => {
+/**
+ * A chat with dots all along it, at its end, every frame looked at from here on, and what each case
+ * does with it: `settled` reads the rule at rest, `ended` what the frames showed. Null in an engine
+ * that holds nothing out of view, once that is seen.
+ * A case for each way of scrolling, not one for all: WebKit draws few frames here, so the turns of
+ * the wheel take most of the time a case has.
+ */
+async function chatOfDots(page: Page): Promise<{ dots: () => Promise<Array<{ state: string; past: number }>>; turn: (dy: number, turns: number) => Promise<void>; settled: (where: string) => Promise<void>; ended: () => Promise<void> } | null> {
   await watchAnimationWrites(page)
   await serveProductionBundle(page)
   await openWorkingHome(page)
@@ -371,7 +378,7 @@ test('no animation without end runs scrolled out of view, and none he can see st
   if (!holds) {
     await observersTold(page)
     expect((await dots()).filter((d) => d.state !== 'running'), 'an engine that cannot tell in time holds nothing').toEqual([])
-    return
+    return null
   }
   const settled = async (where: string) => {
     await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${WELL_OUT} px out of view` }).toBe(0)
@@ -382,11 +389,38 @@ test('no animation without end runs scrolled out of view, and none he can see st
   await watchFrames(page)
   const box = (await page.locator(CHAT).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  for (const [dy, turns] of [[-120, 60], [120, 30], [-400, 15]] as const) {
+  const turn = async (dy: number, turns: number) => {
     for (let i = 0; i < turns; i++) await page.mouse.wheel(0, dy)
     await page.waitForTimeout(300)
   }
-  await settled('after the wheel')
+  const ended = async () => {
+    const { frames, stopped } = await framesSeen(page)
+    console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20) })}`)
+    expect(frames, 'frames looked at').toBeGreaterThan(20)
+    expect(stopped, `dots on show that stood still, in ${frames} frames`).toEqual([])
+    expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
+  }
+  return { dots, turn, settled, ended }
+}
+
+for (const { way, wheel } of [
+  { way: 'the wheel turned up', wheel: [[-120, 45]] },
+  { way: 'the wheel turned up hard, then back down', wheel: [[-400, 15], [120, 30]] },
+]) {
+  test(`no animation without end runs scrolled out of view, and none he can see stands still: ${way}`, async ({ page }) => {
+    const chat = await chatOfDots(page)
+    if (!chat) return
+    for (const [dy, turns] of wheel) await chat.turn(dy!, turns!)
+    await chat.settled('after the wheel')
+    await chat.ended()
+  })
+}
+
+test('no animation without end runs scrolled out of view, and none he can see stands still: jumps', async ({ page }) => {
+  const chat = await chatOfDots(page)
+  if (!chat) return
+  // The reader leaves the end first: a chat that follows its end takes a script's scroll back.
+  await chat.turn(-120, 15)
   // Jumps farther in one frame than the observer looks: to the first dot, to where it is just past the edge, to the end, half way.
   for (const where of ['the first dot', 'just past the first dot', 'its end', 'half way'] as const) {
     await page.evaluate(({ sel, where }) => {
@@ -396,15 +430,11 @@ test('no animation without end runs scrolled out of view, and none he can see st
       else chat.scrollTop = where === 'its end' ? chat.scrollHeight : chat.scrollHeight / 2
     }, { sel: CHAT, where })
     await threeFrames(page)
-    await settled(`after a jump to ${where}`)
+    await chat.settled(`after a jump to ${where}`)
     // A member of the margin: out of view, and playing.
-    if (where === 'just past the first dot') expect((await dots()).filter((d) => d.past > 0 && d.past < JUST_OUT).map((d) => d.state), 'dots just past the edge').toContain('running')
+    if (where === 'just past the first dot') expect((await chat.dots()).filter((d) => d.past > 0 && d.past < JUST_OUT).map((d) => d.state), 'dots just past the edge').toContain('running')
   }
-  const { frames, stopped } = await framesSeen(page)
-  console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20) })}`)
-  expect(frames, 'frames looked at').toBeGreaterThan(20)
-  expect(stopped, `dots on show that stood still, in ${frames} frames`).toEqual([])
-  expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
+  await chat.ended()
 })
 
 /**
