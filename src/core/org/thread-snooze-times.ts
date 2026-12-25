@@ -17,8 +17,13 @@ const setters = new Map<string, ReadonlyMap<string, number>>();
 const defaults = new Map<string, ReadonlyMap<string, string>>();
 /** task -> when its defaults are to be looked at together (thread-wait-settle.ts). */
 const unsettled = new Map<string, number>();
-/** No step has anything to do before this, whatever is due (holdSnoozes). */
-let heldUntil = 0;
+/**
+ * No step has anything to do in this time, whatever is due (holdSnoozes). By both its ends: a clock set back
+ * leaves it, or the wakes would stop until the clock is there again (2026-12-25). It begins as long before the
+ * step as it lasts after it, so a clock put right by a second or two leaves the steps apart.
+ */
+let held = { from: 0, until: 0 };
+const heldAt = (nowMs: number): boolean => nowMs >= held.from && nowMs < held.until;
 let sooner: (() => void) | null = null;
 
 /** What `file` still holds to do, kept by node: called on every write of a node's threads, and on the first read. */
@@ -68,13 +73,13 @@ export function unsettle(taskId: string, at: number): void {
 export function takeUnsettled(nowMs: number): string[] {
   const due = [...unsettled].filter(([, at]) => at <= nowMs).map(([task]) => task);
   for (const task of due) unsettled.delete(task);
-  if (nowMs >= heldUntil) for (const node of snoozesDueAt(nowMs)) for (const task of defaults.get(node)?.keys() ?? []) if (!due.includes(task)) due.push(task);
+  for (const node of snoozesDueAt(nowMs)) for (const task of defaults.get(node)?.keys() ?? []) if (!due.includes(task)) due.push(task);
   return due;
 }
 
 /** The soonest time a pass has something to do here, or null. */
 export const nextSnoozeEnd = (): number | null => {
-  const all = [...(ends.size ? [Math.max(heldUntil, Math.min(...ends.values()))] : []), ...unsettled.values()];
+  const all = [...(ends.size ? [Math.max(heldAt(Date.now()) ? held.until : 0, Math.min(...ends.values()))] : []), ...unsettled.values()];
   return all.length ? Math.min(...all) : null;
 };
 /** Called when a write set a time: the pass plans its next run again. */
@@ -91,10 +96,10 @@ export function snoozeWakesTask(taskId: string): string | null {
 }
 
 /** The nodes with something due at `nowMs`. */
-export const snoozesDueAt = (nowMs: number): string[] => (nowMs < heldUntil ? [] : [...ends].filter(([, at]) => at <= nowMs).map(([node]) => node));
+export const snoozesDueAt = (nowMs: number): string[] => (heldAt(nowMs) ? [] : [...ends].filter(([, at]) => at <= nowMs).map(([node]) => node));
 
-/** Nothing more is due before `until`: a step started as many sessions as one step may (thread-snooze-wake.ts), and the rest are not a crowd. */
-export function holdSnoozes(until: number): void { heldUntil = until; }
+/** Nothing more is due for `ms` after `nowMs`: a step started as many sessions as one step may (thread-snooze-wake.ts), and the rest are not a crowd. */
+export function holdSnoozes(nowMs: number, ms: number): void { held = { from: nowMs - ms, until: nowMs + ms }; }
 
 /** `node` could not be dealt with now: looked at again after `ms`. */
 export function putOffSnooze(node: string, nowMs: number, ms = SNOOZE_RETRY_MS): void { ends.set(node, nowMs + ms); }
@@ -119,4 +124,4 @@ export function hisSnoozeNote(t: OrgThread, asked: string | undefined, by: strin
 }
 
 /** For tests: forget the times of this process. */
-export function _resetSnoozesForTesting(): void { ends.clear(); setters.clear(); defaults.clear(); unsettled.clear(); heldUntil = 0; sooner = null; }
+export function _resetSnoozesForTesting(): void { ends.clear(); setters.clear(); defaults.clear(); unsettled.clear(); held = { from: 0, until: 0 }; sooner = null; }

@@ -310,6 +310,20 @@ describe('a snooze that ends', () => {
     for (const name of names) tasks.delete(name)
   })
 
+  it('the wait after a full step stands through a clock put right by seconds, and holds back nothing once it is set back by hours', async () => {
+    const names = Array.from({ length: WAKES_PER_STEP + 1 }, (_, i) => `row${i}`)
+    for (const name of names) tasks.set(name, { id: name, title: name, phase: 'IN_PROGRESS', threads_on: true } as Task)
+    now(1)
+    for (const name of names) await snooze(name, await working(name, 'roses'), 30)
+    // The clock of the machine was hours ahead as a full step ran, and is right again.
+    expect(await run(48 * 60)).toHaveLength(WAKES_PER_STEP)
+    expect(await run(48 * 60 - 2 / 60)).toEqual([])
+    now(60)
+    expect(nextSnoozeEnd()).toBe(T0 + 30 * MIN)
+    expect(await run(60)).toHaveLength(1)
+    for (const name of names) tasks.delete(name)
+  })
+
   it('one a session sets lasts five minutes at least and it is told so; his own lasts what he says', async () => {
     const id = await working('garden', 'roses')
     const set = await patchThread('garden', id, { snooze: '1m' }, 'task:garden')

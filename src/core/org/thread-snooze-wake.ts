@@ -251,7 +251,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
   let started = 0;
   for (const wake of [...wakes.values()].sort((a, b) => dueSince(a) - dueSince(b))) {
     // The rest are due still: a later step finds them, judged again.
-    if (started >= WAKES_PER_STEP) { holdSnoozes(nowMs + WAKE_GAP_MS); break; }
+    if (started >= WAKES_PER_STEP) { holdSnoozes(nowMs, WAKE_GAP_MS); break; }
     const task = all.find((t) => t.id === wake.taskId), clock = task && parkClock(task);
     const sent = await sendWake(clock && Date.parse(clock) <= nowMs + SAME_TIME_MS ? { ...wake, endsWait: true } : wake, nowMs);
     if (sent !== 'in_turn') started++;
