@@ -62,6 +62,7 @@ const OWN_CUTS: Record<string, string> = {
   'organize/stale.action.ts': 'a task\'s title as a name in the Organize preview\'s answer (whoTitle, WHO_TITLE_MAX): said in a confirm and never written on a thread, so no stored words carry this cut',
   'reply-earlier-of.ts': 'the earlier note (oneNote), by code points: cut at EARLIER_MAX it is replayed by cutFormsOf; cut to the room left under a summary (thread-one-matter.ts) it is a length no cap fixes, so never a part\'s whole box',
   'threads-held.ts': 'a title or task name cut for a session hint about held threads: never stored on a card',
+  'own-card-asks.ts': 'the titles and asks of the agent\'s own cards, cut for the question that names them to it: never stored on a card',
   'recent-work.ts': 'a line of recent work cut for the node\'s prompt: never a box\'s words',
   'team-news.ts': 'a title cut for a team news line (shortTitle): never a box\'s words',
   'thread-view.ts': 'the summary\'s stand-in headline (STAND_IN_MAX), drawn only where a card has no summary: markup stripped, so never a part\'s words',
