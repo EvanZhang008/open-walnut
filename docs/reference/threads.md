@@ -2783,7 +2783,9 @@ unread stayed under Waiting with nobody told.
   tried again every 10 minutes; for one that failed for good the holder is asked, then the card says so.
 - **Not at all**: a thread closed, unsnoozed, written in by him or answered since (`newsSince`, the rule that
   ends a snooze early).
-- **His own snooze** wakes the session too. When the card is back in front of him, the note asks it only to check
+- **His own snooze** brings the card back to Needs you: he set the time to see it again, so its newest reply is
+  unread again (`backToHim`, the door of his "Mark unread"). Nothing is added where something is his already; with no
+  reply on it, its session answers. The session is woken too, and where the card is back the note asks it only to check
   that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
@@ -2810,7 +2812,7 @@ unread stayed under Waiting with nobody told.
   session). Such a time is a default (`snoozed.byDefault`, how many in a row). It goes on: its wake leaves the next
   one on the thread, 12 hours, then 24 each, so a session with nothing new writes nothing, and one that said nothing
   of the thread forgets nothing. The wake of a time a session chose leaves the first one (4 hours) on a thread
-  that still waits; the end of his own snooze leaves none, for the card is back where he had it. It is 4 again once he wrote or there are words for him. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
+  that still waits; the end of his own snooze leaves none, for the card is his then. It is 4 again once he wrote or there are words for him. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
   of the snoozes finds and gives 4 hours (`waitsUntimed`), and each pass looks again at one whose session could not be woken.
   A wip line after its own snoozed line ends that wait.
 - **A default wakes nothing that has its own clock** (`thread-wait-settle.ts`): the defaults of one session end

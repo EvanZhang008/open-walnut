@@ -64,7 +64,7 @@ export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | 
 /**
  * What waiting `t` goes on with when its time came and the session `by` is woken at `nowMs`: a longer default after a
  * default, the first one after a time a session chose, so a wake left without a word is not the last. None after a
- * snooze of his, which puts the card back where he had it, nor once it is closed, no longer waits, or something came. Pure.
+ * snooze of his, whose end puts the card back in Needs you, nor once it is closed, no longer waits, or something came. Pure.
  */
 export function nextWait(t: OrgThread, by: ThreadWriter, nowMs: number): ThreadSnoozed | undefined {
   const s = t.snoozed;

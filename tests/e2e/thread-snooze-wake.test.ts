@@ -21,7 +21,7 @@ import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { SNOOZE_RETRY_MS, unsettle } from '../../src/core/org/thread-snooze-times.js'
 import { sweepWaitUntil } from '../../src/core/task-wait-until.js'
 import { IN_TURN_MS } from '../../src/core/org/thread-snooze-wake.js'
-import { snoozedNow } from '../../src/core/org/thread-view.js'
+import { shownToHim, snoozedNow } from '../../src/core/org/thread-view.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { recordTold } from '../helpers/session-told.js'
 
@@ -382,4 +382,33 @@ it('a snoozed line on a card with an answer he has not read: it waits with a tim
   expect(snoozedNow(t)).toBe(false)
   await patchThread(task, id, { known: 'all' }, 'human')
   expect(snoozedNow(await thread())).toBe(true)
+})
+
+it('when his snooze ends the card is his to read again, once: its newest reply is unread; with nothing on it, the session is woken and nothing is added', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const { task, sid, id, thread } = await newTask(54)
+  const inSight = async () => shownToHim(await thread(), undefined, Date.now() + 4 * 86_400_000)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
+  await patchThread(task, id, { known: 'all' }, 'human')
+  expect(await inSight()).toBe(false)
+  await patchThread(task, id, { snooze: '3d' }, 'human')
+  const until = Date.parse((await thread()).snoozed!.until), messages = (await thread()).messages.length
+  await runThreadRecheck(until - 1)
+  expect(await inSight()).toBe(false)
+  expect(await runThreadRecheck(until)).toContain(task)
+  expect(await inSight()).toBe(true)
+  expect((await thread()).messages).toHaveLength(messages)
+  expect((await wakesOf(sid))[0].message).toContain('It is in front of him again')
+  // He reads it: his again no more, whatever steps come.
+  await patchThread(task, id, { known: 'all' }, 'human')
+  await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+  await runThreadRecheck(until + 60_000)
+  expect(await inSight()).toBe(false)
+  const bare = await newTask(55)
+  await patchThread(bare.task, bare.id, { snooze: '3d' }, 'human')
+  const end = Date.parse((await bare.thread()).snoozed!.until)
+  expect(await runThreadRecheck(end)).toContain(bare.task)
+  expect((await bare.thread()).messages).toHaveLength(1)
+  expect(await wakesOf(bare.sid)).toHaveLength(1)
 })

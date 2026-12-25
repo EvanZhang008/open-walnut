@@ -86,7 +86,7 @@ describe('every door that hands him a card reads it', () => {
       'core/org/thread-handoff-run.ts': { author: 0, own: 3, why: 'a task listed on a thread (a hand-off, and the thread his quoted words are on: threads_hand_quoted)' },
       'core/org/reply-card.ts': { author: 0, own: 1, why: 'a line\'s under="..." (threads_layers): branch_of alone, a row under a parent, no card handed to him' },
       'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
-      'core/org/thread-snooze-wake.ts': { author: 0, own: 1, why: 'Walnut\'s own fixed line on a card whose snooze ended with no session to go on (answered): no ask, no agent words' },
+      'core/org/thread-snooze-wake.ts': { author: 0, own: 2, why: 'Walnut\'s own fixed line on a card whose snooze ended with no session to go on (answered), and a reply marked unread again when his own snooze ended: no ask, no agent words' },
       'core/org/reply-card-until.ts': { author: 0, own: 1, why: 'the time a snoozed line waits until, set alone on its thread: it hands him nothing' },
       'core/org/card-line-below.ts': { author: 1, own: 1, why: 'a card line for a thread another node holds, written as its thread_update would be; its close on his words hands him nothing' },
       'core/org/thread-merge-left.ts': { author: 0, own: 1, why: 'what a merge leaves open, on the kept card (left_open): never a needs state; on a card in needs its own question, read at its own door, stays first with these words under it' },
