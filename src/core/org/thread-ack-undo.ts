@@ -405,7 +405,8 @@ function pressBack(t: OrgThread, rec: AckUndo): Undone {
   return { thread: out as unknown as OrgThread, undone: true, reopened, told };
 }
 
-/** The line the node hears when he took back an Acknowledge it was told of. */
-export function undoLine(t: Pick<OrgThread, 'id' | 'title'>): string {
+/** The line the node hears when an Acknowledge it was told of is taken back: by him, or by the agent or task that did it, named (never told as his act). Pure. */
+export function undoLine(t: Pick<OrgThread, 'id' | 'title'>, by: ThreadWriter = 'human'): string {
+  if (by !== 'human') return `- ${by === 'agent' ? 'An agent' : `Task ${by.slice('task:'.length)}`}, not he himself, marked words of thread ${t.id} ${JSON.stringify(t.title)} unread: it is open for him again; there is nothing to place.`;
   return `- He took back his Acknowledge of thread ${t.id} ${JSON.stringify(t.title)}: it is open for him again, as it was before; there is nothing to place.`;
 }

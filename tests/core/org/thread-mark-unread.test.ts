@@ -11,6 +11,9 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-mark-unread'))
 
+const rides = vi.hoisted(() => [] as string[])
+vi.mock('../../../src/core/org/thread-ack.js', async (real) => ({ ...(await real<object>()), rideToNode: async (_task: string, _thread: string, line: string) => { rides.push(line); return true } }))
+
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
@@ -114,5 +117,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await now(id)).status).toBe('read')
     await expect(unread(id, 'rp-000000000000')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
 
+  })
+
+  it('the node, told of an end that this takes back, hears who did it: a task by its id, never as his act', async () => {
+    const q = await ask('How are the pears?', ago(40)), id = q.thread.id
+    await DOORS['the answer under his message']!(q, false, 30)
+    const r = await reply(id)
+    for (const [writer, says, never] of [['task:orchard-2', 'Task orchard-2, not he himself, marked words of', 'He took back'], ['human', 'He took back his Acknowledge of', 'Task ']] as const) {
+      rides.length = 0
+      await store.patchThread(NODE, id, { close: 'acked' }, 'human')
+      await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, closed: { ...t.closed!, told: true } } : t)) } }))
+      await store.patchThread(NODE, id, { unack: { boxes: [r.id!] } }, writer)
+      expect(rides).toEqual([expect.stringContaining(`${says} thread ${id}`)])
+      expect(rides[0]).not.toContain(never)
+      expect((await reply(id)).unread?.by).toBe(writer)
+    }
   })
 })

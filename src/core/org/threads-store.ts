@@ -1311,7 +1311,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
   emit({ taskId, kind: 'updated', threadId: id });
   if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
   log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at, boxes: target.boxes });
-  if (result.told) await (await import('./thread-ack.js')).rideToNode(taskId, id, undoLine(thread));
+  if (result.told) await (await import('./thread-ack.js')).rideToNode(taskId, id, undoLine(thread, by));
   return thread;
 }
 
