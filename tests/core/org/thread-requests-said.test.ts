@@ -44,7 +44,7 @@ describe('a line\'s word, built from the line', () => {
   it('each state says its kind; a merge alone says none', () => {
     const read = readCardTags([
       `<walnut-card thread="${T}" state="waiting" continues="#1"/>`,
-      `<walnut-card thread="${OTHER}" state="done" replaces="#2 A1"/>`,
+      `<walnut-card thread="${OTHER}" state="done" needs="nothing" replaces="#2 A1"/>`,
     ].join('\n'), { said: true })
     expect(saidOfLines(read.cards)).toEqual([{ thread: T, ...TOLD, reqs: [1] }, { thread: OTHER, kind: 'answer', done: true, replaces: { req: 2, name: 'A1' } }])
     expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, ...TOLD })
