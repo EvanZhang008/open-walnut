@@ -15,11 +15,11 @@
  *    (standing-pointer.ts standingHeld), and the ended pass of the same clock tells it, once.
  */
 import { log } from '../../logging/index.js';
-import { privacyAllows, type OpenNow } from '../ask-repeat.js';
+import type { OpenNow } from '../ask-repeat.js';
 import { askKey } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { threadsReader } from './card-end.js';
-import { finished, placeOf, readChanged, type ReadSame } from './owner-reask.js';
+import { finished, placeOf, readableOf, readChanged, type ReadSame } from './owner-reask.js';
 import { endedHow, followsNothing } from './standing-asks.js';
 import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
@@ -47,16 +47,15 @@ export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame
         const e = endedHow(there, { task: keeper, ...(threads ? { threads } : {}) }, now.open);
         // In its turn too: the question stands meanwhile, and a turn may take hours (owner-reask.ts).
         if (e?.how !== 'reasked' || !keeper) continue;
-        // The card itself in other words, or each card filed instead of it, the newest first.
-        const asks = [e, ...(e.also ?? [])];
         const at = there.threadId ?? '';
-        const listed = threads?.filter((t) => t.id === at || asks.some((a) => a.card === t.id)).flatMap((t) => t.tasks ?? []) ?? [];
+        const listed = (id: string): readonly string[] => threads?.find((t) => t.id === id)?.tasks ?? [];
+        // The card itself in other words, or each card filed instead of it, the newest first: those whose words the task may be told.
+        const { asks, may } = readableOf(task, [e, ...(e.also ?? [])], (a) => [m.node!, keeper.id, ...listed(at), ...listed(a.card ?? at)], now);
         const places = asks.map((a) => placeOf(keeper, a.now, `${a.card ?? at}${a.id ?? askKey(a.now)}`, a.more, nowMs));
         const found = await readChanged({
           task, now, same,
           mine: placeOf(keeper, m.said ?? '', `${at}${m.decision ?? m.key ?? ''}`, undefined, nowMs),
-          places,
-          may: privacyAllows(task, { tasks: [...new Set([m.node!, keeper.id, ...listed])] }, now.byId, now.projects),
+          places, may, left: `${m.with}|${m.at}`,
         });
         if (!found) continue;
         const to = typeof found === 'object' ? asks[places.indexOf(found)]! : null;

@@ -32,7 +32,7 @@ export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
 export type PointedAsk = RelativeAsk & { card?: string; since?: string; choices?: PointedAsk[] };
 
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
-const cardDecisionIdOf = (t: OrgThread): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
+const cardDecisionIdOf = (t: Omit<OrgThread, 'messages'>): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
 
 /**
  * The card is a place that asks him now: a pointer may be bound to it, and every list of such cards
@@ -66,10 +66,49 @@ export function pointsAtCard(ref: DecisionPointer | undefined, node: string, thr
   return !!ref?.thread && ref.taskId === node && threadIdNow({ threads: rows as OrgThread[] }, ref.thread) === threadIdNow({ threads: rows as OrgThread[] }, threadId);
 }
 
+type MergeRecord = OrgThread & { mergedInto: NonNullable<OrgThread['mergedInto']> };
+/** The record a merge left of the card `id`, with where that went and when. */
+const recordOf = (rows: readonly OrgThread[], id: string): MergeRecord | undefined => rows.find((t): t is MergeRecord => t.id === id && !!t.mergedInto);
+
+/** Whether the card `threadId` was merged on, and each card it was by then still asked him as it went (`until`: the merges made up to that time). */
+function askedAsItWent(rows: readonly OrgThread[], threadId: string, until: string): boolean {
+  const seen = new Set<string>();
+  for (let left = recordOf(rows, threadId); left && !seen.has(left.id) && left.mergedInto.at <= until; left = recordOf(rows, left.mergedInto.id)) {
+    if (left.state !== 'needs') return false;
+    seen.add(left.id);
+  }
+  return seen.size > 0;
+}
+
+/**
+ * Whether `card`, which `threadId` names now (cardNow), asks him what the card of that id asked: it is that
+ * card, or each card on the way still asked him when it was merged on and the one it went into asked nothing
+ * anew since. A question put in place of another on a card that waits all along moves no time but
+ * `updatedAt`, so a card written since counts only by the decision id both have. What no record tells
+ * is no (2026-12-25, a review: a settled card was merged into one that asks another matter, and a task that
+ * named the old id was told his answer to that one).
+ */
+export function askedOnThrough(rows: readonly OrgThread[], threadId: string, card: OrgThread): boolean {
+  const seen = new Set<string>();
+  for (let id = threadId; id !== card.id;) {
+    const left = recordOf(rows, id);
+    if (!left || left.state !== 'needs' || seen.has(id)) return false;
+    seen.add(id);
+    const { id: to, at } = left.mergedInto;
+    // As it stood when it went on itself, which only a merge that can be taken back keeps.
+    const into = to === card.id ? card : recordOf(rows, to)?.mergeKept?.from;
+    if (!into) return false;
+    const was = left.mergeKept && cardDecisionIdOf(left.mergeKept.from);
+    if (!(was && was === cardDecisionIdOf(into)) && (into.updatedAt > at || (into.needsAt ?? '') > at)) return false;
+    id = to;
+  }
+  return true;
+}
+
 /**
  * The pointer by the id its card has now, when the card it was merged into carries the pointed decision on:
  * it asks him that, or he replied to that there since the merge (words that name no decision only when the
- * old card still asked as it went, which its record keeps). Else as it is stored: the words from
+ * old card, and each it was by then, still asked as it went, which their records keep). Else as it is stored: the words from
  * before the merge are read from what the old card left (sessions/card-end.ts), and another question of
  * the kept card is read by meaning first (askedInstead).
  */
@@ -77,9 +116,8 @@ export function pointerNow(ref: DecisionPointer, rows: readonly OrgThread[]): De
   const card = ref.thread ? cardNow(rows, ref.thread) : undefined;
   if (!card || card.id === ref.thread) return ref;
   const joined = card.wasBy?.[ref.thread!]?.at;
-  const asked = rows.find((t) => t.id === ref.thread)?.state === 'needs';
   const replied = (): boolean => !!joined && hisRepliesSince(card, { ...ref, at: ref.at && ref.at > joined ? ref.at : joined })
-    .some((m) => asked || (!!ref.decisionId && m.answers?.ask_id?.toLowerCase() === ref.decisionId.toLowerCase()));
+    .some((m) => askedAsItWent(rows, ref.thread!, m.at) || (!!ref.decisionId && m.answers?.ask_id?.toLowerCase() === ref.decisionId.toLowerCase()));
   return (asksHim(card) && sameAsPointed(card, ref)) || replied() ? { ...ref, thread: card.id } : ref;
 }
 
@@ -88,13 +126,38 @@ const SAME_TURN_MS = 10 * 60_000;
 /** A card filed later than this after the old one ended is another matter: the ask that is his by then stays, and two asks of one decision are the standing pass's (sessions/standing-asks.ts). */
 const REFILED_MS = 60 * 60_000;
 
-/** The open cards that may be `card` filed again: those written as it ended or soon after, the newest first. None while it asks him, or while its task has his words. */
-export function filedInstead(rows: readonly OrgThread[], card: OrgThread): OrgThread[] {
+/**
+ * When `card`, which asks him no more, stopped waiting on him. No write keeps that time, so it is the first
+ * thing the card shows since it last asked: his reply, a state its status line moved, the words it was settled
+ * with. A close is the end of one that asked till then, and of one that shows nothing else (2026-12-25,
+ * a review: a card settled for days was closed, and a question long back on him was hidden again).
+ */
+function stoppedAskingAt(card: OrgThread): string {
+  const closed = card.closed?.at;
+  if (closed && card.state === 'needs') return closed;
+  const asked = card.needsAt ?? card.createdAt;
+  const shown = [card.messages.find((m) => decisionReply(m) && m.at > asked)?.at, card.lineState, card.replyAt]
+    .filter((x): x is string => !!x && x > asked && (!closed || x <= closed)).sort();
+  return shown[0] ?? closed ?? card.updatedAt;
+}
+
+/** Every card put before him as `card` ended or soon after, whatever it is now, the newest first. None while `card` asks him, or while its task has his words. */
+function filedAfter(rows: readonly OrgThread[], card: OrgThread): OrgThread[] {
   if (card.movedTo || card.mergedInto || (!card.closed && (asksHim(card) || card.state === 'new' || card.state === 'working'))) return [];
-  const end = Date.parse(card.closed?.at ?? card.updatedAt);
+  const end = Date.parse(stoppedAskingAt(card));
   const since = (t: OrgThread): number => Date.parse(t.needsAt ?? t.createdAt);
-  return rows.filter((t) => t.id !== card.id && asksHim(t) && since(t) >= end - SAME_TURN_MS && since(t) <= end + REFILED_MS)
+  return rows.filter((t) => t.id !== card.id && since(t) >= end - SAME_TURN_MS && since(t) <= end + REFILED_MS)
     .sort((a, b) => since(b) - since(a));
+}
+
+/** The open cards that may be `card` filed again (filedAfter). */
+export const filedInstead = (rows: readonly OrgThread[], card: OrgThread): OrgThread[] => filedAfter(rows, card).filter(asksHim);
+
+/** The cards that may have been the pointed one filed again and ask him no more: he may have answered the decision there. */
+export function endedInstead(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): OrgThread[] {
+  const served = askThreadsServed(owner, rows);
+  const card = ref.thread ? cardNow(served, ref.thread) : undefined;
+  return card ? filedAfter(served, card).filter((t) => !!t.needsAt && !asksHim(t) && !t.movedTo && !t.mergedInto && !t.askOwner) : [];
 }
 
 /** What an Org node may ask now in place of the pointed decision, read by nobody yet: the card itself in other words, else the cards filed instead of it. */

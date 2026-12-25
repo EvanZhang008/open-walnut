@@ -537,7 +537,8 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
  * mark is `apart` waits for its note: both keep following. Pure.
  */
 export function followsNothing(task: Task, m: StandingAsk, now: { open: readonly HisAnswer[] }, threads: readonly OrgThread[] = []): boolean {
-  if (m.threadId && pointsAtCard(task.status_report?.decision_owner, m.node!, m.threadId, threads)) return true;
+  const pointed = task.status_report?.decision_owner;
+  if (m.threadId && pointsAtCard(pointed, m.node!, m.threadId, threads)) return true;
   if (m.threadId && pointed?.letter && (signInCardId(pointed.letter) === m.threadId || now.open.some((a) => a.threadId === m.threadId && a.signIn?.includes(pointed.letter!)))) return true;
   return !m.apart && now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask));
 }

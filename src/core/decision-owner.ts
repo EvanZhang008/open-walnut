@@ -14,7 +14,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
 import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
-import { askedInstead, cardAsk, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
+import { askedInstead, askedOnThrough, cardAsk, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { replyTagNow } from './org/reply-card-switch.js';
@@ -274,8 +274,8 @@ export function ownerChain(id: string, byId: ReadonlyMap<string, Task>): Task[] 
   return out;
 }
 
-/** The card `threadId` names now (cardNow) on a Threads list in the asker's reach, and the task that holds it. */
-async function cardInReach(task: Task, threadId: string, all: readonly Task[]): Promise<{ owner: Task; card: OrgThread } | null> {
+/** The card `threadId` names now (cardNow) on a Threads list in the asker's reach, and the task that holds it. `goesOn`: it asks what the card of that id asked (askedOnThrough). */
+async function cardInReach(task: Task, threadId: string, all: readonly Task[]): Promise<{ owner: Task; card: OrgThread; goesOn: boolean } | null> {
   const { readThreads, threadTaskIds } = await import('./org/threads-store.js');
   const reach = reachOf(task, all);
   const byId = tasksByIdOf(all);
@@ -284,7 +284,7 @@ async function cardInReach(task: Task, threadId: string, all: readonly Task[]): 
     if (!owner || !sameTaskArea(task, owner)) continue;
     const rows = await readThreads(id).then((f) => f.threads, () => []);
     const card = cardNow(askThreadsServed(owner, rows), threadId);
-    if (card && !card.movedTo) return { owner, card };
+    if (card && !card.movedTo) return { owner, card, goesOn: askedOnThrough(rows, threadId, card) };
   }
   return null;
 }
@@ -305,13 +305,22 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   // to another ask here (sessions/owner-reask.ts reads that), nor bound again once it was found apart.
   const kept = report.decision_owner;
   if (kept?.apart || (isTaskPointer(kept) && kept.told_at)) return null;
-  if (kept?.thread && await movedOwner(task, all)) return { ...report, same_as: kept.taskId };
+  const named = report.same_as.toLowerCase();
+  const prev = task.status_report?.decision_owner;
+  const owners = prev?.thread ? await pointedThreads(all.filter((t) => t.id === prev.taskId)) : new Map<string, HolderThreads>();
+  const rows = prev ? owners.get(prev.taskId)?.threads ?? [] : [];
+  /** The card its pointer names, named once more by an id of it. */
+  const again = !!prev && THREAD_ID_RE.test(named) && pointsAtCard(prev, prev.taskId, named, rows);
+  // The card asks another question than the pointed one, and nobody read yet whether it is the same decision:
+  // the pointer stays as it is, carried over or named again, and the pass judges (sessions/owner-reask.ts).
+  // One found apart is named anew: that is what its note says to do.
+  const still = kept?.thread ? kept : again && !prev.apart ? prev : undefined;
+  if (still && await movedOwner(task, all)) return { ...report, same_as: still.taskId, decision_owner: still };
   if (isTaskPointer(kept)) {
     const chain = ownerChain(kept.taskId, tasksByIdOf(all));
     const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);
     if (resolveDecisionOwner(task, kept.taskId, all, kept, (id) => held.get(id), report.ask, undefined, lettersOf, true)) return { ...report, same_as: kept.taskId };
   }
-  let named = report.same_as.toLowerCase();
   const letter = letterIdOf(named);
   if (letter) return bindLetter(task, report, letter, all);
   // The place the standing pass told it to leave its decision to, first: one note tells it how that ends.
@@ -328,25 +337,21 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   // and while his answer there has not reached it (sessions/card-answered.ts). Told, and that card
   // asks him the same decision now: a fresh one, never the told one carried over, so the pick he makes
   // now is one it waits for.
-  const prev = task.status_report?.decision_owner;
   const card = THREAD_ID_RE.test(named) ? named : prev?.thread && report.same_as === prev.taskId ? prev.thread : undefined;
   const signIn = card ? await bindSignInCard(task, report, card, all) : null;
   if (signIn) return signIn;
-  if (prev?.thread && (THREAD_ID_RE.test(named) || report.same_as === prev.taskId)) {
-    const owners = await pointedThreads(all.filter((t) => t.id === prev.taskId));
-    const rows = owners.get(prev.taskId)?.threads ?? [];
-    const again = pointsAtCard(prev, prev.taskId, named, rows);
-    if (again || report.same_as === prev.taskId) {
-      const now = resolveDecisionOwner(task, prev.taskId, all, prev, (id) => owners.get(id));
-      const carried = pointsAtCard(report.decision_owner, prev.taskId, prev.thread, rows);
-      const there = cardNow(rows, prev.thread);
-      if (carried && prev.told_at && there && cardStillAsks(there) && !goneOn(there, prev)) named = there.id;
-      else if (now && (carried || (!prev.told_at && (again || now.answered)))) return { ...report, same_as: prev.taskId, decision_owner: prev };
-    }
+  let anew = THREAD_ID_RE.test(named) ? named : undefined;
+  if (prev?.thread && (again || report.same_as === prev.taskId)) {
+    const now = resolveDecisionOwner(task, prev.taskId, all, prev, (id) => owners.get(id));
+    const carried = pointsAtCard(report.decision_owner, prev.taskId, prev.thread, rows);
+    const there = cardNow(rows, prev.thread);
+    if (prev.told_at && (carried || again) && there && cardStillAsks(there) && !goneOn(there, prev)) anew = there.id;
+    else if (now && (carried || (!prev.told_at && (again || now.answered)))) return { ...report, same_as: prev.taskId, decision_owner: prev };
   }
-  if (THREAD_ID_RE.test(named)) {
-    const found = await cardInReach(task, named, all);
-    if (!found || finished(found.owner) || !cardStillAsks(found.card)) return null;
+  if (anew) {
+    const found = await cardInReach(task, anew, all);
+    // An id its card had before a merge, and that card asks another matter now: read by nobody, so no place.
+    if (!found || !found.goesOn || finished(found.owner) || !cardStillAsks(found.card)) return null;
     const ask = cardAsk(found.owner, found.card);
     return { ...report, same_as: found.owner.id, decision_owner: pointerTo(ask) };
   }

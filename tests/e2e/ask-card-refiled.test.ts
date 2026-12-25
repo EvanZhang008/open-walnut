@@ -385,6 +385,112 @@ describe('a lead files its card again, and nothing links the new one to the old'
     expect(sentTo(follower)).toEqual([])
   })
 
+  for (const [how, refile] of Object.entries(REFILED)) {
+    it(`${how}: its turn ends naming the old id before the pass, and it stays off him and unjudged`, async () => {
+      const { th, follower, since } = await pair('Named again')
+      const before = await pointerOf(follower)
+      const now = await refile(th)
+      await settle()
+      await turnEnd(follower, MINE, th)
+      expect(await pointerOf(follower)).toEqual(before)
+      expect(unbound).toEqual([])
+      await behind(follower, lead, since)
+      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ unread: true, ask: AGAIN })
+      await answers(lead, now.th, 'Yes, do it', now.askId)
+      await settle()
+      await tick()
+      await onHim(follower)
+      expect(sentTo(follower).join('\n')).not.toMatch(/Yes, do it|your decision was answered/)
+    })
+  }
+
+  for (const closes of [true, false]) {
+    it(`settled days ago, its question his since; the card is ${closes ? 'closed' : 'touched'} today and another matter filed: the question stays his and nobody is told`, async () => {
+      const { th, follower } = await pair('Settled long ago')
+      const days = 3 * 24 * 60
+      await putCard(lead, { ...(await rowOf(lead, th))!, state: 'answered', reply: 'Dropped.', needsAt: at(-days - 60), createdAt: at(-days - 60), replyAt: at(-days), updatedAt: at(-days) } as OrgThread)
+      await settle()
+      await onHim(follower)
+      if (closes) await closeCard(lead, th)
+      else await putCard(lead, { ...(await rowOf(lead, th))!, title: 'Water permit, dropped', updatedAt: at(0) } as OrgThread)
+      const since = cameUp.length
+      await putCard(lead, card(lead, cardId(), OTHER, { needsAt: at(0), createdAt: at(0) }))
+      await settle()
+      await onHim(follower)
+      expect(await tick()).toEqual([])
+      expect(sentTo(follower)).toEqual([])
+      expect(cameUp.slice(since)).not.toContain(follower.id)
+    })
+  }
+
+  it('no model, and the lead writes a new card between the passes: three passes still give the question back', async () => {
+    const { th, follower, since } = await pair('New card each pass')
+    setMeaningJudgeOverride(noModel)
+    await closeCard(lead, th)
+    for (let i = 0; i < 3; i++) {
+      await pause()
+      await putCard(lead, card(lead, cardId(), `Which fence is painted first, number ${i} or the one by the pond?`, { needsAt: at(0), createdAt: at(0) }))
+      await settle()
+      await behind(follower, lead, since)
+      expect(await tick()).toEqual(i < 2 ? [] : [follower.id])
+    }
+    await onHim(follower)
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('it could not be read whether that is still yours')
+  })
+
+  it('the task in between is snoozed, and a new card comes between the passes: the last one is read by the second pass all the same', async () => {
+    const th = cardId()
+    await putCard(lead, card(lead, th, FIRST))
+    const [middle, last] = [await worker('Snoozed middle'), await worker('Nets')]
+    // The last one left it to the middle one first, which then left it to the card.
+    await turnEnd(middle, MINE)
+    await turnEnd(last, 'The nets go up only once the beds are wet.', middle.id)
+    expect(await pointerOf(last)).toMatchObject({ taskId: middle.id })
+    await turnEnd(middle, MINE, th)
+    const since = cameUp.length
+    await updateTaskRaw(middle.id, { start_date: '2099-01-01' } as never, { source: 'test' })
+    await closeCard(lead, th)
+    for (let i = 0; i < 2; i++) {
+      await pause()
+      await putCard(lead, card(lead, cardId(), `Which fence is painted first, number ${i} or the one by the pond?`, { needsAt: at(0), createdAt: at(0) }))
+      await settle()
+      await behind(last, lead, since)
+      expect(sentTo(last)).toEqual([])
+      expect(await tick()).toEqual(i ? [last.id] : [])
+    }
+    expect(sentTo(last)).toHaveLength(1)
+    expect(sentTo(last)[0]).toContain('It asks him another decision now')
+  })
+
+  for (const hides of [false, true]) {
+    it(`of two new cards he answers one before the pass, which reads the other: the note says that one ended unread${hides ? ', by no id when it lists a private task' : ''}`, async () => {
+      const { th, follower } = await pair('Answered unread')
+      const hidden = await worker('Surprise bed')
+      await updateTaskRaw(hidden.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
+      await closeCard(lead, th)
+      await pause()
+      const [again, other] = [cardId(), cardId()]
+      await putCard(lead, card(lead, again, AGAIN, { needsAt: at(0), createdAt: at(0), ...(hides ? { tasks: [hidden.id] } : {}) }))
+      await pause()
+      await putCard(lead, card(lead, other, OTHER, { needsAt: at(0), createdAt: at(0) }))
+      await settle()
+      await answers(lead, again, 'Signed this morning', `ask-${again.slice(3)}`)
+      await settle()
+      setMeaningJudgeOverride(sameIs(AGAIN))
+      expect(await tick()).toEqual([follower.id])
+      await onHim(follower)
+      expect(sentTo(follower)).toHaveLength(1)
+      const [note] = sentTo(follower)
+      expect(note).toContain(`It asks him another decision now: "${OTHER}".`)
+      expect(note).toContain(`A newer card there${hides ? '' : ` (${again})`} ended before Walnut read whether it was your decision.`)
+      expect(note).toContain(`Read what he wrote there (task_history ${lead})`)
+      expect(note).toContain(`same_as ${other} once more`)
+      expect(note).not.toMatch(/Signed this morning|Both beds stand dry/)
+      if (hides) expect(note).not.toContain(again)
+    })
+  }
+
   it('one that waits on a task whose own pointer names the card stays behind with it', async () => {
     const { th, follower: middle } = await pair('Middle')
     const last = await worker('Nets')
@@ -471,6 +577,34 @@ describe('the card was merged into another card of the lead', () => {
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
+  for (const renamed of [false, true]) {
+    it(`he asked back there and the follower was told, then the card was merged${renamed ? ' and named again' : ''}: his words on the kept card reach it once, with no pass`, async () => {
+      const { th, follower } = await pair('Later words')
+      await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
+      await settle()
+      await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
+      await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
+      await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', needsAt: at(0) } as OrgThread)
+      const into = await merged(th)
+      await settle()
+      if (renamed) {
+        // Written since the merge, and still the decision the pointer keeps.
+        await putCard(lead, { ...(await rowOf(lead, into))!, title: 'Water permit, both plots', updatedAt: at(0) } as OrgThread)
+        await turnEnd(follower, MINE, th)
+        expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into })
+        expect((await pointerOf(follower))!.told_at).toBeUndefined()
+      }
+      await answers(lead, into, 'Signed this morning', `ask-${th.slice(3)}`)
+      await settle()
+      await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(2), { timeout: 5000 })
+      expect(sentTo(follower)[1]).toContain('Signed this morning')
+      await tick()
+      await tick()
+      expect(sentTo(follower)).toHaveLength(2)
+      expect((await getTask(follower.id)).card_follows).toHaveLength(1)
+    })
+  }
+
   it('merged twice: the pointer to the first id is one to the last card', async () => {
     const { th, follower, since } = await pair('Twice')
     const second = await merged(th)
@@ -495,6 +629,83 @@ describe('the card was merged into another card of the lead', () => {
     expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into, decisionId: 'ask-90189001' })
     await behind(follower, lead, since)
     expect(sentTo(follower)).toEqual([])
+  })
+
+  /** The permit card, settled by its lead, then merged into a card that asks him another decision. */
+  async function settledInto(th: string): Promise<string> {
+    await putCard(lead, { ...(await rowOf(lead, th))!, state: 'answered', reply: 'The office renewed it.' } as OrgThread)
+    const roof = cardId()
+    await putCard(lead, card(lead, roof, OTHER, { needsAt: at(-5), createdAt: at(-6) }))
+    await mergeThread(lead, th, roof, `task:${lead}`)
+    expect(await rowOf(lead, roof)).toMatchObject({ state: 'needs', ask: OTHER })
+    expect((await rowOf(lead, roof))!.was).toContain(th)
+    await pause()
+    return roof
+  }
+  /** He answers the other question there: no note says that this was the follower's answer. */
+  async function neverItsAnswer(t: Worker, th: string): Promise<void> {
+    await answers(lead, th, 'No, leave the roof', (await rowOf(lead, th))!.askId!)
+    await settle()
+    await tick()
+    await tick()
+    expect(sentTo(t).join('\n')).not.toMatch(/leave the roof|your decision was answered/)
+    await onHim(t)
+  }
+
+  it('settled, then merged into a card that asks something else: its old id, named for the first time, is no pointer to that', async () => {
+    const th = cardId()
+    await putCard(lead, card(lead, th, FIRST))
+    const roof = await settledInto(th)
+    const follower = await worker('Settled first')
+    await turnEnd(follower, MINE, th)
+    expect(await pointerOf(follower)).toBeUndefined()
+    expect(unbound).toEqual(['card_ended'])
+    await onHim(follower)
+    await neverItsAnswer(follower, roof)
+  })
+
+  it('settled and merged so while the follower points at it: the old id named again before the pass keeps the question unjudged', async () => {
+    const { th, follower, since } = await pair('Settled later')
+    const before = await pointerOf(follower)
+    const roof = await settledInto(th)
+    await settle()
+    for (const id of [th, roof]) {
+      await turnEnd(follower, MINE, id)
+      expect(await pointerOf(follower)).toEqual(before)
+      await behind(follower, lead, since)
+      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ unread: true, ask: OTHER })
+    }
+    await neverItsAnswer(follower, roof)
+  })
+
+  for (const [how, over] of [
+    ['put before him again', () => ({ needsAt: at(0) })],
+    ['in words of another decision while it waits', () => ({ updatedAt: at(0) })],
+  ] as Array<[string, () => Partial<OrgThread>]>) {
+    it(`merged as one decision, and the kept card asks something else later (${how}): the old id is no pointer to that`, async () => {
+      const th = cardId()
+      await putCard(lead, card(lead, th, FIRST))
+      const into = await merged(th)
+      await putCard(lead, { ...(await rowOf(lead, into))!, ask: OTHER, askId: 'ask-90187777', ...over() } as OrgThread)
+      const follower = await worker('Kept asks anew')
+      await turnEnd(follower, MINE, th)
+      expect(await pointerOf(follower)).toBeUndefined()
+      expect(unbound).toEqual(['card_ended'])
+      await onHim(follower)
+      await neverItsAnswer(follower, into)
+    })
+  }
+
+  it('merged twice, settled in between: the first id is no pointer to what the last card asks', async () => {
+    const th = cardId()
+    await putCard(lead, card(lead, th, FIRST))
+    const second = await merged(th)
+    const roof = await settledInto(second)
+    expect((await rowOf(lead, roof))!.was).toEqual(expect.arrayContaining([th, second]))
+    const follower = await worker('Settled between')
+    await turnEnd(follower, MINE, th)
+    expect(await pointerOf(follower)).toBeUndefined()
+    await onHim(follower)
   })
 
   it('the kept card asks him nothing: the pointer ends as before, and the old id names no open card', async () => {
@@ -568,6 +779,25 @@ describe('a place of another team that the standing pass follows', () => {
     expect(sentTo(follower)[0]).toContain('It no longer waits on him there: that card was closed')
     await onHim(follower, FIRST)
     expect(await tick()).toEqual([])
+  })
+
+  it('of two new cards one lists a private task: the other is read all the same, and the private words reach no model and no note', async () => {
+    const hidden = await worker('Surprise bed')
+    await updateTaskRaw(hidden.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
+    const { keeper, follower, th, since } = await marked()
+    await closeCard(keeper.id, th)
+    await pause()
+    const again = cardId()
+    await putCard(keeper.id, card(keeper.id, again, AGAIN, { needsAt: at(0), createdAt: at(0) }))
+    await putCard(keeper.id, card(keeper.id, cardId(), OTHER, { needsAt: at(0), createdAt: at(0), tasks: [hidden.id] }))
+    await settle()
+    const inputs: string[] = []
+    setMeaningJudgeOverride(async (input) => { inputs.push(input); return sameIs(AGAIN)(input) })
+    expect(await tick()).toEqual([])
+    expect(await markOf(follower)).toMatchObject({ node: keeper.id, threadId: again })
+    await behind(follower, keeper.id, since)
+    expect(inputs.filter((x) => x.includes(FIRST) && x.includes(OTHER))).toEqual([])
+    expect(sentTo(follower)).toEqual([])
   })
 
   it('merged into another card of that task, which asks the same decision: nothing changed, so nothing is told', async () => {

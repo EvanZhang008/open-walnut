@@ -17,7 +17,7 @@
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
-import { goneOn, hisRepliesSince, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
+import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
 import { cardName, endWords, endsForGood, pointedCard, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
@@ -36,6 +36,10 @@ const newestAt = (replies: readonly ThreadMessage[]): string => replies.reduce((
 const pointerOf = (f: CardFollow): DecisionPointer => ({
   taskId: f.node, thread: f.threadId, ...(f.decision ? { decisionId: f.decision } : {}), askKey: f.key, at: f.at,
 });
+
+/** Whether `f` is read on the card `threadId` of `node`: the very one, or the card that carries its decision on since a merge (pointerNow). */
+const readsOn = (f: CardFollow, node: string, threadId: string, rows: readonly OrgThread[]): boolean =>
+  f.node === node && (f.threadId === threadId || pointerNow(pointerOf(f), rows).thread === threadId);
 
 /** The card asks him another decision now, or did since the task was last told. The same one asked again is no end. */
 const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointerOf(f)) && (asksHim(card) || (card.needsAt ?? '') > f.at);
@@ -143,17 +147,17 @@ async function swapFollow(taskId: string, node: string, threadId: string, from: 
 
 /**
  * The task follows the card from the words it was just told (`on` false: it holds another decision by
- * now, so nothing there is left to follow): its older follow of it ends, and so does every open
- * standing mark there (standing-asks.ts), whose end note would tell it the same words.
+ * now, so nothing there is left to follow): its older follow of it ends, by an id from before a merge
+ * too (`rows`: that node's Threads), and so does every open standing mark there (standing-asks.ts), whose end note would tell it the same words.
  */
-async function follow(taskId: string, to: CardFollow, on: boolean): Promise<void> {
+async function follow(taskId: string, to: CardFollow, on: boolean, rows: readonly OrgThread[]): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const ended = new Date().toISOString();
   await updateTaskRaw(taskId, (cur) => {
     const marks = cur.standing_asks ?? [];
     const there = (m: (typeof marks)[number]) => !m.ended && m.node === to.node && m.threadId === to.threadId;
     return {
-      card_follows: [...(cur.card_follows ?? []).filter((f) => !isOn(f, to.node, to.threadId)), ...(on ? [to] : [])].slice(-KEPT_MAX),
+      card_follows: [...(cur.card_follows ?? []).filter((f) => !readsOn(f, to.node, to.threadId, rows)), ...(on ? [to] : [])].slice(-KEPT_MAX),
       ...(marks.some(there) ? { standing_asks: marks.map((m) => (there(m) ? { ...m, ended } : m)) } : {}),
     };
   }, { push: false, source: 'card-answered' });
@@ -168,12 +172,14 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   const all = await taskStoreSnapshot();
   const followOf = (at: string, threadId = ref.thread!): CardFollow => ({ node: ref.taskId, threadId, at, ...(ref.decisionId ? { decision: ref.decisionId } : {}), key: ref.askKey });
   // A card that moved or was merged before this note is read by his words from before it left.
-  const read = await pointedCard(task, ref, all, threadsReader(readThreads), (c) => wentOn(c, followOf(newestAt(hisRepliesSince(c, ref)) || (ref.at ?? ''))));
+  const threadsOf = threadsReader(readThreads);
+  const read = await pointedCard(task, ref, all, threadsOf, (c) => wentOn(c, followOf(newestAt(hisRepliesSince(c, ref)) || (ref.at ?? ''))));
   if (!read) return false;
   const { card, end } = read;
+  const rows = (await threadsOf(ref.taskId)) ?? [];
   // It may follow this card from an earlier pointer: nothing told then is told again, and what is
   // still owed of that decision goes in this one note.
-  const before = task.card_follows?.find((f) => isOn(f, ref.taskId, card.id) || isOn(f, ref.taskId, ref.thread!));
+  const before = task.card_follows?.find((f) => readsOn(f, ref.taskId, card.id, rows) || isOn(f, ref.taskId, ref.thread!));
   const answers = hisRepliesSince(card, ref).filter((m) => !before || m.at > before.at);
   if (!answers.length) return false;
   const owed = before ? untold(card, before).filter((m) => !answers.includes(m)) : [];
@@ -190,7 +196,7 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
     await markCardAnswerTold(taskId, ref.thread, toldAt, true);
     return false;
   }
-  await follow(taskId, followOf(newestAt(replies), card.id), !over).catch((err) => log.task.warn('card answered: the card is not followed', { taskId, threadId: card.id, error: err instanceof Error ? err.message : String(err) }));
+  await follow(taskId, followOf(newestAt(replies), card.id), !over, rows).catch((err) => log.task.warn('card answered: the card is not followed', { taskId, threadId: card.id, error: err instanceof Error ? err.message : String(err) }));
   // What he wrote while this note was on its way changed the card before the follow was there.
   void tellCardFollowers(ref.taskId, card.id).catch(() => {});
   return true;
@@ -240,7 +246,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
 let line: Promise<unknown> = Promise.resolve();
 
 /** His later words on the followed cards `wanted` names, each to the tasks that follow it. The tasks told now. */
-function tellFollowers(wanted: (f: CardFollow) => boolean, begun?: () => void): Promise<string[]> {
+function tellFollowers(wanted: (f: CardFollow, threadsOf: ThreadsOf) => boolean | Promise<boolean>, begun?: () => void): Promise<string[]> {
   const run = async (): Promise<string[]> => {
     begun?.();
     const { taskStoreSnapshot } = await import('../task-manager.js');
@@ -250,8 +256,8 @@ function tellFollowers(wanted: (f: CardFollow) => boolean, begun?: () => void): 
     const told: string[] = [];
     for (const task of all) {
       for (const f of task.card_follows ?? []) {
-        if (!wanted(f)) continue;
         try {
+          if (!(await wanted(f, threadsOf))) continue;
           if (await tellFollowed(task, f, all, threadsOf)) told.push(task.id);
         } catch (err) {
           log.task.warn('card answered: a followed card was not read', { taskId: task.id, threadId: f.threadId, error: err instanceof Error ? err.message : String(err) });
@@ -271,13 +277,14 @@ const waiting = new Set<string>();
 /**
  * The Threads of `node` changed, on `threadId` when the change names one: its followers are told his
  * new words now, while the card still holds the decision they answer. Reads the node's Threads only
- * when a task follows a card there.
+ * when a task follows a card there. A follow made before a merge names the card by its old id.
  */
 export async function tellCardFollowers(node: string, threadId?: string): Promise<void> {
   const key = `${node} ${threadId ?? ''}`;
   if (waiting.has(key)) return;
   waiting.add(key);
-  await tellFollowers((f) => f.node === node && (!threadId || f.threadId === threadId), () => waiting.delete(key));
+  await tellFollowers(async (f, threadsOf) => f.node === node
+    && (!threadId || f.threadId === threadId || pointsAtCard(pointerOf(f), node, threadId, (await threadsOf(node)) ?? [])), () => waiting.delete(key));
 }
 
 /**

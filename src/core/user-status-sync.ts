@@ -1127,9 +1127,10 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   // threads_reply_tag: a decision on a needs thread of a task is still that task's, and a teammate's
   // same ask folds under it (org/thread-held-decision.ts): the holders folds and pointers name, at
   // every hop, and every task waiting on him that may carry one. Empty with the experiment off.
-  // A task a pointer to a card names is read whatever the experiment (org/card-pointer.ts).
-  const carded = new Set(targets.flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
+  // A task a pointer to a card names is read whatever the experiment (org/card-pointer.ts), at every hop:
+  // a pass over the last task of a chain alone has none of those in between among its targets.
   const holders = foldHolders(facts, targets, ids);
+  const carded = new Set([...targets, ...holders].flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
   facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? holders : holders.filter((t) => carded.has(t.id)), nodeThreadRows, carded));
   facts.pointedLetters = await timedRead(took, 'pointed-letters', () => safely('pointed-letters', () => readPointedLetters(pointedLettersOf([...targets, ...holders])), undefined));
   if (!ids.size) return;
