@@ -67,4 +67,8 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-25', meaning: '401eb1e60950', why: 'a snoozed thread with no time was looked at by nobody again; now you are woken at its time' },
   { on: '2026-12-25', meaning: 'b04204bf2ad5', why: 'a snoozed thread with no time was looked at by nobody again; now you are woken at its time' },
   { on: '2026-12-25', wording: ['2a4e188b80b6', 'b8bc934939ed'] },
+  // The hidden lines draw the card (thread-rules.ts EACH_WORDS); a handed ask keeping one is said at the hand-off (thread-handoff-line.ts handOffLine).
+  { on: '2026-12-25', meaning: '5f283b573060', why: 'without the two lines his chat draws no card, and he cannot find what was answered on the thread' },
+  { on: '2026-12-25', wording: ['cbdcc2dc7584', 'e2c7ada5ad0b'] },
+  { on: '2026-12-25', wording: ['3da61521e6b2', '7cff930c1092'] },
 ];

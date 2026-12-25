@@ -62,7 +62,8 @@
  * is served only the threads Walnut opened for its questions (`askThread`): GET lists only those, GET
  * of one reads one of them, POST files his words only on one of them (with `thread`), and POST open
  * with state needs stores its ask as the task's report and answers the thread opened for it (any
- * other state 409 threads_off). Every other route refuses it as before.
+ * other state 409 threads_off). A session of a task that keeps no Threads also reads and writes by id a thread
+ * another task holds (threadTask: it was handed one). Every other route refuses it as before.
  *
  * The caller comes from `x-walnut-caller-sid`: none = the user, only for his own request (person-caller.ts;
  * any other caller with none is an agent). Writes answer 501 on every replica.
@@ -217,6 +218,19 @@ async function enteredOne(taskId: string, t: OrgThread, listed: () => boolean, n
 
 export async function nodeTask(req: Request): Promise<Task> {
   return keeperOnly(await resolveTask(param(req.params.id)))
+}
+
+/**
+ * The task a thread by id is read or changed for. A session's write of a thread another task holds is that task's
+ * matter: its own Threads turned off keep no thread of its own, never the one a hand-off told it to write
+ * (2026-12-25: such a task was handed a thread and every way to answer on it was refused).
+ */
+async function threadTask(req: Request): Promise<Task> {
+  const task = await resolveTask(param(req.params.id))
+  if (!threadsOnNow() || keepsThreads(task) || !header(req, 'x-walnut-caller-sid')) return keeperOnly(task)
+  const there = await threadWhereItLives(task.id, threadIdOf(req))
+  const holder = there && there.node !== task.id ? there.task ?? (await (await import('../../core/task-manager.js')).listTasksByIds([there.node]))[0] : undefined
+  return holder && keepsThreads(holder) ? task : keeperOnly(task)
 }
 
 /**
@@ -663,11 +677,12 @@ const replyOfField = (t: OrgThread): { reply_of?: string } => { const id = reply
 
 /** One thread whole: what a phone opens a thread's Conversation with after a cut list read. */
 orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
-  const { task, askOnly } = await nodeOrAskTask(req)
+  const asked = await resolveTask(param(req.params.id))
   if (isFollower()) throw primaryOnly('get the threads from')
   const raw = param(req.params.thread)
-  // A task that keeps no Threads of its own is served a thread opened for its question, and no other.
-  if (askOnly && !(await readThreads(task.id)).threads.some((t) => t.id === raw && isAskThread(t))) keeperOnly(task)
+  // A task that keeps no Threads of its own is served a thread opened for its question, and one another task holds.
+  const askOnly = holdsAskThreadsOnly(asked, await askThreadsOn()) && (await readThreads(asked.id)).threads.some((t) => t.id === raw && isAskThread(t))
+  const task = askOnly ? asked : isLineThreadId(raw) ? keeperOnly(asked) : await threadTask(req)
   if (isLineThreadId(raw)) {
     const line = ownLineThreads(task, (await nodeThreadsView(task.id, { reader: 'web' })).threads).find((t) => t.id === raw)
     if (!line) throw new RouteError(404, 'no_thread', `No line ${raw} on this task now.`)
@@ -688,7 +703,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     // A task's thread below, or one that moved on (threads_pop_up): the one record, read where it lives,
     // with the thread of this node whose subject it carries, as the list reads it. A merge's record here
     // by the same id is not it (thread-popup.ts elsewhereThread).
-    const there = named ?? (named === null ? null : await elsewhereThread(task.id, id))
+    // A session reads any thread it may write (threadTask).
+    const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
@@ -997,7 +1013,7 @@ async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> 
 }
 
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
-  const task = await nodeTask(req)
+  const task = await threadTask(req)
   const b = body(req)
   const { by, source } = await callerOf(req)
   if (by === 'human' && (b.title !== undefined || b.description !== undefined)) await refuseMergedWords(task.id, threadIdOf(req), b.owner)

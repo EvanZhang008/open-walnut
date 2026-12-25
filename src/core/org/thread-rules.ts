@@ -103,7 +103,7 @@ const CARD_REST = CARD_ID + CARD_SEEN
   + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read. '
   + 'Write each line bare. '
   + 'thread_update: split, move or tidy. ';
-const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; `;
+const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line (hidden; they draw its card); `;
 /**
  * One thing is said once, in the reply (2026-12-23, the user of a card with his answer on it twice, translated:
  * "it is repeating again"). A session answered in its reply, then wrote the same by thread_update to "reword the summary": the op's
@@ -186,10 +186,10 @@ export function withCardRead(text: string, on: boolean): string {
   return out;
 }
 /** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint, a decision as action_required too). */
-export const TASK_LAST = 'Hand his ask to a task with its thread (thread on task_create, task_send, task_start).';
+export const TASK_LAST = 'Hand his ask on with its thread (thread on task_create, task_send, task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
-export const ORG_LAST = 'Hand his ask on with its thread (task_send, org_send, task_start, task_create naming thread): '
-  + 'it stays yours; the task writes its result.';
+export const ORG_LAST = 'Hand his ask on with its thread (task_send, org_send, task_start, task_create with thread): '
+  + 'it stays yours; the task answers there.';
 /** The Threads rules of a node, whole: `where` he reads them, `last` what to do with an ask handed on. */
 export const threadsRules = (where: string, last: string): string => `${HEAD(where)}${AGENT_OPENS_TAG_RULE}. ${CARD_RULES}${last}`;
 

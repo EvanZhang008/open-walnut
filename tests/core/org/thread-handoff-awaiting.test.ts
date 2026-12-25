@@ -83,7 +83,7 @@ describe('what the op\'s outcome says', () => {
   })
 
   it('a thread the node named reads as before', () => {
-    expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning' }] })).toBe('Thread th-aaaa1111 "Apple pruning" lists this task now.')
+    expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning' }] })).toBe('Thread th-aaaa1111 "Apple pruning" lists this task now and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.')
   })
 
   it('threads that wait and were not linked are named, with the call that lists the task on one', () => {

@@ -215,7 +215,7 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
 
   it('the op outcome of a hand-off says the thread lists the task: it never moved', () => {
     expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaaaaaaaaaa', title: 'Bot lessons' }] }))
-      .toBe('Thread th-aaaaaaaaaaaa "Bot lessons" lists this task now.')
+      .toBe('Thread th-aaaaaaaaaaaa "Bot lessons" lists this task now and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.')
     expect(handOffLine(null)).toBe('')
   })
 })

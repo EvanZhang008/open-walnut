@@ -13,6 +13,7 @@ import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './thread
 import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties } from './thread-handoff.js';
 import { handedTaskLine, type HandOffResult } from './thread-handoff-line.js';
 import { handOffTo, isNode, type FollowTask } from './thread-follow.js';
+import { asksThreads } from '../sessions/status-threads.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */
 export const HANDOFF_ROUTES = [
@@ -228,6 +229,9 @@ export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: read
  */
 const listsTask = (target: FollowTask): boolean => !isNode(target);
 
+/** Walnut reads no card line of such a task, so the thread it is handed is written by the tool alone. */
+const byToolOnly = (target: FollowTask): { byTool?: true } => (asksThreads(target) ? {} : { byTool: true });
+
 /**
  * The named path for one thread: it stays on the caller's Threads and lists the target, whatever
  * team the target works in (2026-12-22, the user: a thread is global, anyone may look it up and
@@ -242,7 +246,7 @@ export async function handOne(c: HandOneContext, t: OrgThread, out: HandOffResul
     // The task's own list shows it from its next message, not after its 30 s read (threads-held.ts handedToTask).
     (await import('./threads-held.js')).forgetOthersOf(target.id);
   }
-  out.linked.push({ id: t.id, title: t.title });
+  out.linked.push({ id: t.id, title: t.title, ...byToolOnly(target) });
 }
 
 /**
@@ -259,7 +263,7 @@ export async function handedLineBeforeSend(input: { callerSid?: string; target: 
     const mine = (await (await import('./threads-store.js')).readThreads(parties.from.id)).threads;
     const id = threadIdNow({ threads: mine }, input.threadId);
     const t = mine.find((x) => x.id === id && isOpen(x));
-    return t ? handedTaskLine(t) : '';
+    return t ? handedTaskLine({ id: t.id, title: t.title, ...byToolOnly(parties.target) }) : '';
   } catch {
     return '';
   }

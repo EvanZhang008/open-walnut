@@ -102,6 +102,8 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 
 ## Progress is one line (2026-12-24)
 
+A card in his chat is drawn from two lines he does not see, `<walnut-card open="th-..."/>` before its words and `<walnut-card thread="th-..." .../>` after them (`web/src/components/sessions/chat-cards.tsx`): an ask handed on with no such lines leaves no card there, and its answer stands on a thread he has to look for (2026-12-25, the user: "the instruction has to say this clearly"). So the rules say what the lines do, and the hand-off's own answer (`handOffLine`) says that a handed ask keeps its card with who has it. The task that gets it may keep no Threads of its own (he turned them off for it): it reads and writes the thread it was handed all the same (`threadTask` in `src/web/routes/org-threads-v1.ts`), by thread_update alone, as Walnut reads no card line of such a task, so its handing message names that command instead of the line (`byTool`).
+
 A lead hands one of his asks to a task by naming its thread. The line that ends the handing message (`src/core/org/thread-handoff-line.ts` `handedTaskLine`) used to say "write your updates for it on that thread", so the task wrote each step there. Every step was one more reply for him to read, and it took the place of the whole answer the lead had just written.
 
 | What the task has | Where it goes |

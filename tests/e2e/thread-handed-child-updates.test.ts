@@ -35,6 +35,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
+import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
@@ -151,5 +152,32 @@ describe('a lead hands its card to a task of its team', () => {
   it('a thread the task opens itself lists the handed card in its receipt, and nothing refuses it', async () => {
     const answer = await createdAnswerFor(childId, { id: 'th-ad0e00ff' })
     expect(answer?.open_threads.some((l) => l.startsWith(`${CARD} `) && l.endsWith(`on task ${leadId}`))).toBe(true)
+  })
+
+  it('a task whose Threads he turned off reads and answers the card it was handed; a thread of its own is still refused', async () => {
+    const offId = (await addTask({ title: 'Stake the apple trees', project: 'Garden', parent_task_id: leadId })).task.id
+    const sid = '55555555-5555-6666-7777-0000000ad003'
+    await updateTaskRaw(offId, { phase: 'IN_PROGRESS', session_id: sid, threads_on: false } as never, { source: 'test' })
+    await createSessionRecord(sid, offId, 'Garden', '/repo/garden', { title: 'Stake the apple trees' })
+    await updateSessionRecord(sid, { process_status: 'idle' })
+    // What it is told, and what then happens, are the same.
+    expect(defaultInstructions(await getTask(offId) as Task)).toContain('call no thread tools but thread_update on a thread another task hands you')
+    const sent = await api<{ thread_handoff?: { linked: unknown[] } }>('POST', '/messages', { to: offId, title: 'Stake the apple trees', text: 'Please stake them after the pruning.', expect_reply: false, thread: CARD }, LEAD_SID)
+    expect(sent.json.thread_handoff?.linked).toEqual([{ id: CARD, title: 'Apple tree pruning', byTool: true }])
+    // The way that works for it, and not the line nobody would read.
+    const handed = (queued.get(sid) ?? []).find((m) => m.includes('stake them after')) ?? ''
+    expect(handed).toContain(`walnut tools call thread_update '{"id":"${CARD}","reply":"..."}'`)
+    expect(handed).not.toContain('your line with')
+    const read = await api<{ thread: { id: string } }>('GET', `/tasks/${offId}/threads/${CARD}`, undefined, sid)
+    expect([read.status, read.json.thread?.id]).toEqual([200, CARD])
+    const words = 'All six trees are staked; two needed a second tie.'
+    const wrote = await api('PATCH', `/tasks/${offId}/threads/${CARD}`, { reply: words, state: 'answered' }, sid)
+    expect(wrote.status, JSON.stringify(wrote.json)).toBe(200)
+    expect((await readThreads(leadId)).threads.find((t) => t.id === CARD)).toMatchObject({ state: 'answered', reply: expect.stringContaining(words) })
+    expect((await readThreads(offId)).threads).toEqual([])
+    for (const [method, at, body] of [['POST', `/tasks/${offId}/threads/open`, { title: 'Stakes', reply: words, from: 'node' }], ['PATCH', `/tasks/${offId}/threads/th-ad0e0999`, { reply: words }], ['GET', `/tasks/${offId}/threads`, undefined]] as const) {
+      const refused = await api<{ error?: { code: string } }>(method, at, body, sid)
+      expect([method, refused.status, refused.json.error?.code]).toEqual([method, 409, 'threads_off'])
+    }
   })
 })

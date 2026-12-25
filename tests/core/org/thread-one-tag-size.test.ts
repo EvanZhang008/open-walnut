@@ -53,7 +53,7 @@ describe('the Threads rules stay short', () => {
         AGENT_OPENS_TAG_RULE, SAY_ONCE, LINE_FACTS,
         // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
         'on one card: thread_update adds no words, only ends asks his words void elsewhere; a handed task writes it.',
-        `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; every line carries latest`,
+        `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line (hidden; they draw its card); every line carries latest`,
         '<walnut-card thread="th-..." state="done" latest="..."/>', 'Use only a thread id Walnut gave you.', 'proof\'s path or URL',
         'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"',
       ]) expect(text, `${name}: ${words}`).toContain(words)
@@ -63,7 +63,7 @@ describe('the Threads rules stay short', () => {
       // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.
       for (const not of ['backticks', 'no longer apply', 'summary=']) expect(text, `${name}: ${not}`).not.toContain(not)
     }
-    expect(THREADS_RULE_FORMS.task).toContain('Hand his ask to a task with its thread')
+    expect(THREADS_RULE_FORMS.task).toContain('Hand his ask on with its thread (thread on task_create, task_send, task_start)')
     expect(THREADS_RULE_FORMS.org).toContain('Hand his ask on with its thread')
     expect(THREADS_RULE_FORMS['task, Threads only']).toContain('gives each thread\'s words in its two lines')
   })

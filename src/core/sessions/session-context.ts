@@ -313,7 +313,7 @@ export const THREADS_RULE_FORMS: Readonly<Record<string, string>> = { task: TASK
  */
 function threadsOffLine(asks: boolean): string {
   const rules = 'Threads are off for this task: the user turned them off for it. Work as a plain '
-    + 'Claude Code session: answer him in the chat, write no <walnut-card> lines and call no thread tools (they answer '
+    + 'Claude Code session: answer him in the chat, write no <walnut-card> lines (Walnut reads none of yours) and call no thread tools but thread_update on a thread another task hands you (any other answers '
     + `409 threads_off${asks ? '; only thread_create with needs you, for a decision only he can make, becomes your question to him' : ''}). His earlier threads are kept, not deleted, and come back when he turns Threads on.`
   const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads off for it.`, version, rules)
