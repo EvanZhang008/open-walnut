@@ -644,6 +644,24 @@ describe('endless motion out of view is held', () => {
     expect(asked).toBe(0);
   });
 
+  it('one out of view that the engine has yet to give its start time is held at the next look, when there is one to put back', () => {
+    const { dot } = page();
+    const io = watching();
+    const pulse = dot.start(Infinity, 1_000);
+    pulse.waits = true;
+    frame();
+    io.say(false, dot);
+    expect([pulse.playState, marked(dot)]).toEqual(['running', false]);
+    pulse.waits = false;
+    const before = io.asked.length;
+    vi.runAllTimers();
+    expect(io.asked.slice(before)).toEqual([dot]);
+    io.say(false, dot);
+    expect(pulse.playState).toBe('paused');
+    io.say(true, dot);
+    expect(pulse.writes.map((w) => w.to)).toEqual([1_000]);
+  });
+
   it('an animation whose rule ended while it was held is written nothing', () => {
     const { dot } = page();
     const io = watching();

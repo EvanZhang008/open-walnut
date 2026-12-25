@@ -433,6 +433,11 @@ function onRows(records: MutationRecord[]): void {
   }
 }
 
+/** Whether an animation of `el` runs and the engine has yet to give it its start time, in its first frame or two: held now, it could not be put back in phase. */
+function startsLater(el: Element): boolean {
+  return (endlessOf.get(el) ?? []).some((a) => a.startTime === null && a.playState === 'running');
+}
+
 function onView(entries: IntersectionObserverEntry[]): void {
   const told = new Set<Element>();
   const cache: ClipFactsCache = new Map();
@@ -443,6 +448,9 @@ function onView(entries: IntersectionObserverEntry[]): void {
     if (isIntersecting || insideHidden(el)) {
       comeIn(el);
       view?.unobserve(el);
+    } else if (!outOfView.has(el) && startsLater(el)) {
+      view?.unobserve(el);
+      askRunningSoon();
     } else {
       goOut(el, cache);
       // Watched for as long as it is held, also when an older answer had let it go.
