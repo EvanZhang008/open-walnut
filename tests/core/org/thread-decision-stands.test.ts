@@ -242,7 +242,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: words, via: 'follow-up', at: second, threadId: t.id, re: q2, reReplies: ['B1'] })
     const after = await read(t.id)
     const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
-    expect(ask.acted).toEqual({ at: second, how: 'choice' })
+    expect(ask.acted).toEqual({ at: second, how: 'choice', ...(words === 'Barrel' ? { pick: { id: 'o2', label: 'Barrel' } } : {}) })
     const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
     expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
     expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])

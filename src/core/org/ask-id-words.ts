@@ -173,6 +173,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/ack-stay.ts#withAskTimeOf': { how: 'own', why: 'the same card before and after his answer: still the decision he answered' },
   'web/src/components/org/request-decided.ts#choseOn': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
   'src/core/org/thread-answer-facts.ts#decisionNamedIn': { how: 'own', why: 'the decision his own message names: the one he answered, or whose pick he changed' },
+  'src/core/org/thread-picked.ts#pickBefore': { how: 'own', why: 'a changed pick he took back, on the question of this thread it was on' },
   'src/core/org/thread-repick.ts#validRepick': { how: 'own', why: 'the record of a changed pick as read from disk' },
   'src/core/org/thread-repick.ts#pickOf': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
   'src/core/org/thread-repick.ts#pickNow': { how: 'own', why: 'the question of the thread his pick stands on, given with that pick' },
