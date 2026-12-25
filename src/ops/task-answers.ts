@@ -260,7 +260,7 @@ const EXT_MAX = 600
  * agent and names what it left out under `omitted`; `fields` reads any of it.
  */
 const BOOKKEEPING = new Set([
-  'status', 'field_at', 'applied_ops', 'created_by_op', 'completions', 'session_ids', 'legacy_session_ids',
+  'status', 'field_at', 'person_wrote', 'person_closed_at', 'applied_ops', 'created_by_op', 'completions', 'session_ids', 'legacy_session_ids',
   'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue',
   'engine_pick', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names',
   'family_group_id', 'org_avatar', 'brief', 'brief_refresh', 'promise_alarm', 'needs_recheck', 'letter_recheck',

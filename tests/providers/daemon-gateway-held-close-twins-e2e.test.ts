@@ -34,7 +34,7 @@ const executeOp = vi.hoisted(() => vi.fn())
 // The executor is stubbed; with no op registry a held write's arguments are judged as given (offline-merge/held-replace.ts).
 vi.mock('../../src/ops/index.js', () => ({ executeOp, getOp: () => undefined }))
 // The task the close names, open on the leader (a held close of a task gone or complete is not run).
-vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) => (id === 'mheldcl-0009' ? { id, title: 'Ship the docs', phase: 'IN_PROGRESS' } : null) }))
+vi.mock('../../src/core/task-manager.js', () => ({ updateTaskRaw: async () => ({ changed: false }), getTask: async (id: string) => (id === 'mheldcl-0009' ? { id, title: 'Ship the docs', phase: 'IN_PROGRESS' } : null) }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 

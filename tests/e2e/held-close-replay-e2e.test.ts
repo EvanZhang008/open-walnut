@@ -200,6 +200,21 @@ describe('a session\'s close of its own task held while the leader was away, run
     }
   })
 
+  it('his message drained before the close: the same two ends, and a close he wrote after is not run, its session told', async () => {
+    const HOUR = 3_600_000
+    // The session still lives here (no close ended it), so its task stays at work.
+    for (const [wroteAgo, phase] of [[1 * HOUR, 'IN_PROGRESS'], [3 * HOUR, 'COMPLETE']] as const) {
+      const s = await withSession('Weed the paths')
+      const d = devbox(s, Date.now() - 2 * HOUR)
+      await d.close({ result: 'Weeded' })
+      const his = { seq: 9_500 + n, at: Date.now() - wroteAgo, kind: 'resume', sid: s.sid, taskId: s.taskId, messageId: `qm-before-close-${n}`, person: true, words: 'and the path' } as OfflineRecord
+      expect((await drain([his])).result).toMatchObject({ replayed: 1, failed: 0 })
+      const { result } = await drain(d.records())
+      expect(result).toMatchObject(phase === 'COMPLETE' ? { replayed: 1, failed: 0 } : { replayed: 0, skipped: 1, failed: 0 })
+      expect((await getTask(s.taskId)).phase).toBe(phase)
+    }
+  })
+
   it('S1 (the incident): the held watch replays first, then the close passes the gate; COMPLETE with its result and score, its session ended', async () => {
     const s = await withSession('Ship the docs')
     land(s.sid, Date.now() - 20 * 60_000)

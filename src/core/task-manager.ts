@@ -10791,7 +10791,7 @@ function isDayPrecisionEcho(existing: string | undefined, incoming: unknown): bo
 function prepareRawUpdate(
   task: Task,
   updates: TaskRawPatch,
-  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2] },
+  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2]; closedAt?: string },
 ): Partial<Task> | null {
   const { id: _ignoreId, ...safeUpdates } = updates as Record<string, unknown>;
   // A raw write never gives a task an outside service it was not on (2026-11-01: a move pushed
@@ -10882,6 +10882,7 @@ function prepareRawUpdate(
       }
       // Who closed it goes with the close (phaseDerivedFields' twin).
       if (task.completed_by_person) (safeUpdates as Record<string, unknown>).completed_by_person = null;
+      if (task.person_closed_at) (safeUpdates as Record<string, unknown>).person_closed_at = null;
       // What its report asked before a close that stood is over (phaseDerivedFields' twin).
       if (safeUpdates.status_report === undefined) {
         const report = reportAfterReopen(task.status_report, task.completed_at, new Date().toISOString());
@@ -10912,6 +10913,7 @@ function prepareRawUpdate(
   // a host replays here. Only a write of this server's own says who wrote (`writer`).
   if (opts?.writer?.person && !TERMINAL_PHASES.has(task.phase) && incomingPhase && TERMINAL_PHASES.has(incomingPhase)) {
     safeUpdates.completed_by_person = true;
+    safeUpdates.person_closed_at = opts.closedAt ?? new Date().toISOString();
   }
   // Held-phase guard (raw twin of updateTask's heldPhaseBlocks): a pull may
   // close a WAITING task, never wake it. The session machine passes leaveHeld:
@@ -11145,6 +11147,8 @@ function rawPrepareOptions(opts: TaskRawWriteOptions | undefined): Parameters<ty
     // Who writes: a park of a task that asks the user (user-ask-park.ts) is judged by it, for every raw
     // write of this server's own, and a close is kept as the person's own.
     writer: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
+    // A replayed close's own time.
+    closedAt: opts?.fieldTimes?.fields?.phase ?? opts?.fieldTimes?.at,
   };
 }
 

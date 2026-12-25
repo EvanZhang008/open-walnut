@@ -220,11 +220,14 @@ export function applyPhase(task: Task, phase: TaskPhase, closer?: { person?: boo
   Object.assign(task, derived.set);
   for (const f of derived.clear) task[f] = undefined;
   // Who closed it, for the close only: a person's own (`closer.person`), or anyone else's.
-  if (closing) { if (closer?.person) task.completed_by_person = true; else delete task.completed_by_person }
+  if (closing) {
+    if (closer?.person) { task.completed_by_person = true; task.person_closed_at = task.phase_changed_at }
+    else { delete task.completed_by_person; delete task.person_closed_at }
+  }
 }
 
 /** The fields a phase clears (completed_at and a Done user_status off COMPLETE; the session slots on it). */
-export type PhaseClearedField = 'completed_at' | 'completed_by_person' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
+export type PhaseClearedField = 'completed_at' | 'completed_by_person' | 'person_closed_at' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
 
 /**
  * What a phase write derives besides phase and status, THE one rule both write paths
@@ -265,7 +268,7 @@ export function phaseDerivedFields(
     // ("waits on the user to install the build"). A reopen derives it again (user-status-sync).
     set.user_status = { state: 'done' };
     // A new close is nobody's until its writer says (applyPhase's closer): a mark of an earlier close never carries over.
-    return { set, clear: [...(task.completed_at ? [] : ['completed_by_person' as const]), 'session_id', 'plan_session_id', 'exec_session_id'] };
+    return { set, clear: [...(task.completed_at ? [] : ['completed_by_person' as const, 'person_closed_at' as const]), 'session_id', 'plan_session_id', 'exec_session_id'] };
   }
   // Reopened: the first completion is kept before completed_at goes (a task completed before
   // first_completed_at existed has only completed_at; without this a reopen would lose it).
@@ -274,7 +277,7 @@ export function phaseDerivedFields(
   const report = reportAfterReopen(task.status_report, task.completed_at, nowIso);
   if (report) set.status_report = report;
   // Reopened: Done is no longer true; readers fall back to the phase until the sync derives it.
-  return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'completed_by_person', 'user_status'] : ['completed_at', 'completed_by_person'] };
+  return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'completed_by_person', 'person_closed_at', 'user_status'] : ['completed_at', 'completed_by_person', 'person_closed_at'] };
 }
 
 // ── Phase migration (legacy data) ──

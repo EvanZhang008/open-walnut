@@ -18,7 +18,8 @@
  * A new carrier fails tests/core/org/thread-follow-up-paths-guard.test.ts until it names its own.
  */
 import { log } from '../../logging/index.js'
-import { isProgramRunTask } from '../types.js'
+import { phaseTimeOf } from '../task-field-times.js'
+import { isProgramRunTask, type Task } from '../types.js'
 
 /** The source such a delivery is the task's input with: the one the leader's route gives a person (routeIsPerson). */
 export const PERSON_DELIVERY_SOURCE = 'mobile'
@@ -33,10 +34,25 @@ export function personRecord(r: { person?: unknown; words?: unknown }): boolean 
 }
 
 /**
+ * Whether a close made at `closeAt` stands against what the person last wrote to the task without the
+ * leader (`person_wrote`), for a close that drains after his message; personMessageDelivered judges the
+ * other order by the same two facts, so either order ends the same:
+ *   - one made before he wrote does not: his message reopens a complete task, as online;
+ *   - one he made after it does;
+ *   - another writer's after it does too, except of a program's run his message took over: whatever
+ *     closed it before the leader heard of that message (`took`) did not know he had written.
+ */
+export function closeStands(task: Pick<Task, 'person_wrote'>, closeAt: number, byPerson: boolean): boolean {
+  const wrote = task.person_wrote
+  if (!wrote) return true
+  if (closeAt <= (Date.parse(wrote.at) || 0)) return false
+  return byPerson || !(closeAt < (Date.parse(wrote.took ?? '') || 0))
+}
+
+/**
  * `at`: when he sent it, on this leader's clock. What happened to the task after it stands, by the time
  * its phase carries (task-field-times.ts: a replayed write's own, never the drain's), whichever record
- * drains first: a phase it took since is kept, and a task completed since stays complete, except a run that is still the program's and that no person
- * closed: the program or its idle sweep did (sessions/plugin-run.ts), not knowing he had written.
+ * drains first: a phase it took since is kept, and a task completed since stays complete (closeStands).
  *
  * A session that reads ended here was started for his message on its host, and nobody here heard that
  * turn. Its task is handed back unread at once, never left at work for a look at the session that may
@@ -58,14 +74,22 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
     if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
     const { adoptOnInput, applySessionPhase } = await import('../phase.js')
     const { latestEnd } = await import('./turn-ends.js')
-    const complete = task.phase === 'COMPLETE'
     const programs = isProgramRunTask(task)
+    // First: a close that drains from here on is judged against it, whatever stops this one half way.
+    const took = programs ? new Date().toISOString() : task.person_wrote?.took
+    const newest = new Date(Math.max(at, Date.parse(task.person_wrote?.at ?? '') || 0)).toISOString()
+    if (newest !== task.person_wrote?.at || took !== task.person_wrote?.took) {
+      await updateTaskRaw(taskId, { person_wrote: { at: newest, ...(took ? { took } : {}) } }, { source: via })
+    }
+    const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
+    const phaseAt = phaseTimeOf(task)
     const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
     // At `at` itself: this message already moved it (its other record, or a drain run again).
-    const phaseAt = Date.parse(task.field_at?.phase ?? task.phase_changed_at ?? task.completed_at ?? '') || 0
     const movedSince = heardEnd || phaseAt >= at
     const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
-    const reopens = complete && (!(phaseAt > at) || (programs && !task.completed_by_person))
+    const complete = task.phase === 'COMPLETE'
+    const hisClose = task.completed_by_person ? Date.parse(task.person_closed_at ?? '') || phaseAt : 0
+    const reopens = complete && !closeStands(wrote, phaseAt, false) && !(hisClose && closeStands(wrote, hisClose, true))
     if (reopens || (!complete && ended && !movedSince)) {
       await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at })
       // No session is named: a retry of another turn of it holds nothing back here.

@@ -148,6 +148,7 @@ const SITES: Record<string, { closes: number; gates: number; why?: string }> = {
   'src/web/routes/tasks.ts': { closes: 4, gates: 4 },
   'src/web/routes/api-v1.ts': { closes: 1, gates: 1 },
   'src/core/offline-merge/apply-v2.ts': { closes: 1, gates: 1 },
+  'src/core/offline-merge/apply-fields.ts': { closes: 1, gates: 0, why: 'reads whether a person\'s replayed close names a task complete here already, to keep it as his; every close it writes came through apply-v2.ts (gated)' },
   'src/core/pull-requests/pr-watch.ts': { closes: 1, gates: 1 },
   'src/core/task-manager.ts': { closes: 3, gates: 0, why: 'the definitions every route above calls; the gate sits in the route, where the caller is known' },
   'src/core/user-status.ts': { closes: 2, gates: 0, why: 'reads a phase, writes none' },

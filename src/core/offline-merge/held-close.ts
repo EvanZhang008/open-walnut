@@ -14,6 +14,8 @@
  *   closed    the task is complete already (a person closed it meanwhile): run as online, where a
  *             close of a complete task keeps the reviewer's score, writes no report and reopens
  *             nothing (task-v1.ts); a toggle, which would reopen it, is dropped and logged
+ *   his       the person wrote to the task in a way this close does not stand against
+ *             (sessions/person-delivery.ts closeStands): not run, its session told
  *   ships     what the session shipped while this Mac was away is recorded first (catchUpShips):
  *             a ship is recorded only by the session runner reading the stream (usage-watch
  *             session-hook.ts), which may read it after this drain or not at all. Not known (yet):
@@ -33,6 +35,7 @@ import type { executeOp as ExecuteOp } from '../../ops/index.js';
 import { CLOSE_OPS, closesOfCall } from '../../ops/close-call.js';
 import { RefusedWrite } from './patch-check.js';
 import { catchUpShips } from './held-close-ships.js';
+import { closeStands } from '../sessions/person-delivery.js';
 
 /** The drains kind. */
 export const HELD_CLOSE_KIND = 'held-close';
@@ -115,6 +118,13 @@ export async function replayHeldClose(record: OpRecord, c: HeldCloseCtx): Promis
     // Online, a toggle of a complete task reopens it: the close is over, nothing to run or keep.
     c.result.skipped++;
     log.session.info('offline handover: a held toggle of a task already complete is dropped', { host: c.host, taskId: task.id, callerSid: record.callerSid, seq: record.seq });
+    return;
+  }
+  // He wrote to the task after it (or before it, into a program's run that is his since): his message drained first.
+  if (!closeStands(task, record.at + c.offset, false)) {
+    c.result.skipped++;
+    log.session.info('offline handover: a held close skipped, the person wrote to the task', { host: c.host, op: record.op, taskId: task.id, callerSid: record.callerSid, seq: record.seq });
+    c.unapplied.push({ callerSid: record.callerSid, op: record.op, taskId: task.id, reason: 'the user wrote to this task while the Walnut server was away, so it stays open for them; close it again once their message is answered' });
     return;
   }
   // A task already complete passes the gate as online (admitSessionClose): nothing shipped matters then.

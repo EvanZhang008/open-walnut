@@ -88,7 +88,7 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
  * time the Mac really last could have changed it, in every drain order and batching.
  * Null when every field already has a time, or the row has no time to freeze at.
  */
-export function frozenFieldTimes(task: Pick<Task, 'field_at' | 'updated_at' | 'created_at'>): Record<string, string> | null {
+export function frozenFieldTimes(task: TimedRow): Record<string, string> | null {
   const fallback = Number.isFinite(Date.parse(task.updated_at ?? '')) ? task.updated_at
     : Number.isFinite(Date.parse(task.created_at ?? '')) ? task.created_at : undefined;
   if (!fallback) return null;
@@ -96,13 +96,25 @@ export function frozenFieldTimes(task: Pick<Task, 'field_at' | 'updated_at' | 'c
   const missing = TIMED_TASK_FIELDS.filter((f) => !Number.isFinite(Date.parse(own[f] ?? '')));
   if (!missing.length) return null;
   const out = { ...own };
-  for (const f of missing) out[f] = fallback;
+  for (const f of missing) out[f] = (f === 'phase' && phaseMovedAt(task)) || fallback;
   return out;
 }
 
-/** When the Mac last changed field `f` of `task` (ms), falling back to updated_at, then created_at. */
-export function fieldTimeOf(task: Pick<Task, 'field_at' | 'updated_at' | 'created_at'>, f: string): number {
-  const own = task.field_at?.[f];
+type TimedRow = Pick<Task, 'field_at' | 'updated_at' | 'created_at'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>;
+
+/** The phase of a row from before field times has one of its own: an unrelated edit since moved updated_at, never this. */
+function phaseMovedAt(task: TimedRow): string | undefined {
+  return [task.phase_changed_at, task.completed_at].find((at) => Number.isFinite(Date.parse(at ?? '')));
+}
+
+/** When the task took its phase (ms); 0 when it never moved, or no field says. */
+export function phaseTimeOf(task: TimedRow): number {
+  return Date.parse(task.field_at?.phase ?? phaseMovedAt(task) ?? '') || 0;
+}
+
+/** When the Mac last changed field `f` of `task` (ms), falling back to phase_changed_at (the phase), updated_at, then created_at. */
+export function fieldTimeOf(task: TimedRow, f: string): number {
+  const own = task.field_at?.[f] ?? (f === 'phase' ? phaseMovedAt(task) : undefined);
   const t = Date.parse(own ?? '');
   if (Number.isFinite(t)) return t;
   return Date.parse(task.updated_at ?? '') || Date.parse(task.created_at ?? '') || 0;

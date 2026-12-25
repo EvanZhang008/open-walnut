@@ -1103,6 +1103,16 @@ export interface Task {
    * health monitor never reopens such an owner task for an alarm: it asks the task's lead instead.
    */
   completed_by_person?: boolean;
+  /** When they closed it (ISO), set and cleared with it: a close another writer made since moves the
+   *  phase's own time (`field_at.phase`), never this one (sessions/person-delivery.ts). */
+  person_closed_at?: string;
+  /**
+   * The person's newest message that reached its session while no leader answered (`at`, when they sent
+   * it), so a close of an earlier time that drains after it reopens nothing they wrote
+   * (sessions/person-delivery.ts closeStands). `took`: when the leader heard of the message that made a
+   * plugin's program run theirs; what closed the run before then did not know they had written.
+   */
+  person_wrote?: { at: string; took?: string };
   due_date?: string;
   /** When to START working on the task (ISO date or datetime). Drives the "Now"
    *  view: a task with a future start_date is deferred (hidden) until that time

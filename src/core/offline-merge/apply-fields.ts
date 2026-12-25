@@ -25,6 +25,7 @@ import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields
 import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes } from '../task-field-times.js';
+import { closeStands } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
 import { COMPANION_HOST_KEY } from './companion-op.js';
@@ -242,6 +243,9 @@ async function applyFieldsOnce(
   // A device's write is a person's on his phone, and a companion op that names a person as
   // its writer (companion-op.ts) is too: his park applies (user-ask-park.ts), his close is kept as his.
   const byPerson = record.actor?.kind === 'device' || record.person === true;
+  // This write closes the task: when it was made.
+  const closeWrite = fields.phase?.value === 'COMPLETE' ? fields.phase : fields.status?.value === 'done' ? fields.status : undefined;
+  const close = closeWrite ? { at: fieldAt(closeWrite) } : null;
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
@@ -255,7 +259,10 @@ async function applyFieldsOnce(
   try {
     await tm.updateTaskRaw(taskId, (cur) => {
       if (opKey && cur.applied_ops?.includes(opKey)) { st.outcome = 'skipped'; return null; }
-      const res = resolveTaskFields({ mac: cur as never, fields, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
+      // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
+      const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
+      const taken = close && !closing ? withoutPhase(fields) : fields;
+      const res = resolveTaskFields({ mac: cur as never, fields: taken, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
       // A Mac edit since the read moved a text this write merges: never a diff in the lock.
       if (res.staleText?.length) { st.outcome = 'resettle'; return null; }
       const moving = typeof res.patch.project === 'string' && !isInboxProject(res.patch.project) ? res.patch.project : undefined;
@@ -293,8 +300,11 @@ async function applyFieldsOnce(
           throw new RefusedWrite(`${err instanceof Error ? err.message : String(err)}; nothing of this write was applied`);
         }
       }
-      // He closed it too, though it reads complete here already (a sweep did it since): nobody reopens it for him.
-      if (byPerson && cur.phase === 'COMPLETE' && !cur.completed_by_person && (fields.phase?.value === 'COMPLETE' || fields.status?.value === 'done')) stored.completed_by_person = true;
+      // He closed it too, though it reads complete here already (a sweep did it since): his close, at its own time.
+      if (byPerson && closing && cur.phase === 'COMPLETE' && closing.at > (Date.parse(cur.person_closed_at ?? '') || 0)) {
+        stored.completed_by_person = true;
+        stored.person_closed_at = new Date(closing.at).toISOString();
+      }
       // A field the check dropped (a stray wait clock) is not written, and its time does not move.
       for (const f of asked) if (!(f in stored)) delete res.fieldTimes[f];
       // Only a field the write changes is stamped; the pair's halves share their time.
@@ -376,6 +386,12 @@ async function applyFieldsOnce(
     log.session.info('offline handover: queued fields applied', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, fields: written, conflicts: conflictCount });
   }
   return st.outcome;
+}
+
+/** A record's fields without its phase: the other fields of a close that does not stand land as they are. */
+function withoutPhase(fields: Record<string, FieldWrite>): Record<string, FieldWrite> {
+  const { phase: _phase, status: _status, ...rest } = fields;
+  return rest;
 }
 
 /**

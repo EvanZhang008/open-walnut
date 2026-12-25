@@ -37,7 +37,7 @@ const deliverToSession = vi.hoisted(() => vi.fn(async () => undefined))
 const sendLetter = vi.hoisted(() => vi.fn(async () => ({ id: 'letter-1' })))
 const catchUpShips = vi.hoisted(() => vi.fn(async () => 0))
 vi.mock('../../src/ops/index.js', () => ({ executeOp }))
-vi.mock('../../src/core/task-manager.js', () => ({ getTask }))
+vi.mock('../../src/core/task-manager.js', () => ({ getTask, updateTaskRaw: async () => ({ changed: false }) }))
 /** Whether this server holds a record of the calling session (it can be told only then). */
 const sessionKnown = vi.hoisted(() => ({ value: true }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => (sessionKnown.value ? { claudeSessionId: sid, taskId: 'mtaskaaa-0001' } : null) }))
