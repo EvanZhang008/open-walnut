@@ -68,7 +68,8 @@ describe('a thread as it opens holds one message', () => {
     expect((t.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: PICK, options: ['North bed', 'South bed'] }])
     expect(boxes(t)).toEqual([['decision', PICK]])
     expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, unread: 0, decisions: 1 })
-    expect(status5Of(t as never, Date.now()).boxes).toEqual({ opener: 'acknowledged', decision: 'decide' })
+    // Its words are the decision's box: the first post has none of its own to say a word of.
+    expect(status5Of(t as never, Date.now()).boxes).toEqual({ decision: 'decide' })
     expect(JSON.stringify(threadToDocs(t, { id: NODE, title: 'Garden' } as never)).split('north bed gets').length).toBe(2)
   })
   it('a decision with a text alone: the text is the decision', async () => {
