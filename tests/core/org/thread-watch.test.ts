@@ -205,7 +205,8 @@ describe('thread write fields', () => {
   // line or its status answer (reply-part.ts), never from a route's body or an op's input.
   const LINE_ONLY = new Set(['line_done', 'words_over', 'reply_is', 'latest'])
   // `branch_was` is the Undo toast's own (web useThreadLayerMove.ts: who hung it there, put back), read by the route, never an op's.
-  const UNDO_ONLY = new Set(['branch_was'])
+  // snooze_undo: the page's Undo of his Snooze, read only for him (threads-model.ts undoesSnooze).
+  const UNDO_ONLY = new Set(['branch_was', 'snooze_undo'])
   // What the card drew (threads_reply_is_card: the answer times of `ack_answer_at`, the entries of
   // `ack_answers`), sent by the page and the phone, read by the route; the op keeps `ack_answer` alone
   // so its loaded schema stays small (thread-op-size.test.ts).
@@ -226,7 +227,7 @@ describe('thread write fields', () => {
   it('the route reads every field from the body', () => {
     const src = code('src/web/routes/org-threads-v1.ts')
     const listed = new Set([...(/for \(const k of \[([^\]]+)\] as const\)/.exec(src)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]))
-    const missing = fields.filter((k) => !listed.has(k) && !new RegExp(`\\bb\\.${k}\\b|ids\\(b, '${k}'\\)`).test(src))
+    const missing = fields.filter((k) => !listed.has(k) && !new RegExp(`\\bb\\.${k}\\b|(?:ids|str)\\(b, '${k}'\\)`).test(src))
     expect(missing).toEqual([])
     expect(code('src/web/routes/org-organize-v1.ts')).toMatch(/outdatedWhyOf\(b\.why[\s\S]*?patchThread\(task\.id, id, \{ outdated: why \}/)
   })

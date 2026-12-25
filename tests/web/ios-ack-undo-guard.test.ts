@@ -39,7 +39,7 @@ describe('the phone takes back his Acknowledge as the web and the server do', ()
   it('the same patch, alone, under the server\'s shape', () => {
     expect(API).toContain('case .unack(let at, let boxes): return ["unack": AnyEncodable(OrgThreadAckPress(at: at, boxes: boxes))]')
     expect(API).toMatch(/struct OrgThreadAckPress: Codable, Equatable \{\s+let at: String\s+let boxes: \[String\]\s+\}/)
-    expect(RECORD_TYPES).toContain('export interface AckUndoTarget { at?: string; boxes?: readonly string[] }')
+    expect(RECORD_TYPES).toMatch(/export interface AckUndoTarget \{ at\?: string; boxes\?: readonly string\[\];? /)
     expect(SERVER).toContain("if (Object.keys(others).length) throw new ThreadError('bad_input', 400, `unack goes alone")
   })
 

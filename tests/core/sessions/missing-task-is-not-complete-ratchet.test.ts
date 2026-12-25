@@ -68,6 +68,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-report-ask.ts': [1, ORG],
   'src/core/org/thread-snooze-wake.ts': [1, CLOCK],
   'src/core/org/thread-task-ask.ts': [1, ORG],
+  'src/core/org/thread-wait-settle.ts': [1, CLOCK],
   'src/core/pull-requests/pr-watch.ts': [1, CLOCK],
   'src/core/router/leads.ts': [1, 'a router is woken by a routine, and routines never run on a host replica (core/boot-policy.ts)'],
   'src/core/routines/clock-placement.ts': [2, 'the leader places each clock on a host'],
