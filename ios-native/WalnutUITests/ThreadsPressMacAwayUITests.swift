@@ -16,7 +16,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        continueAfterFailure = false
+        continueAfterFailure = true
     }
 
     override func tearDown() {
@@ -29,7 +29,9 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     private struct Moment {
         let card: XCUIElementSnapshot
         private func ids(_ id: String) -> [XCUIElementSnapshot] { card.allNodes.filter { $0.identifier == id && !$0.frame.isEmpty } }
-        var acks: Int { ids("org.thread.box.ack").count }
+        /// How many replies still wait for him, by the word each says: a pressed Acknowledge keeps its room,
+        /// unseen, and stays in the tree, so its key tells nothing.
+        var waiting: Int { ids("org.thread.box.status").filter { $0.label.hasPrefix("Needs you") }.count }
         var pills: [String] { ids("org.thread.acked").map(\.label) }
         var refused: Bool { !ids("org.thread.refused").isEmpty }
         var lines: [String] { ids("org.thread.boxes.earlier").map(\.label) }
@@ -46,7 +48,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
 
         // 1. What he handled stands as one line on each side of the one reply he has not read.
         try toCard(D.long)
-        XCTAssertTrue(pollUntil(timeout: 10) { self.moment(D.long)?.acks == 2 }, "the long card has not its two Acknowledges")
+        XCTAssertTrue(pollUntil(timeout: 10) { self.moment(D.long)?.waiting == 2 }, "the long card has not its two unread replies")
         let before = try XCTUnwrap(moment(D.long))
         XCTAssertEqual(before.lines.count, 2, "the handled replies are not one line on each side: \(before.lines)")
         XCTAssertTrue(before.lines.allSatisfy { $0.contains("Acknowledged") }, "\(before.lines)")
@@ -59,9 +61,9 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let ack = card(D.long).buttons.matching(identifier: "org.thread.box.ack").firstMatch
         try bring(ack, "the reply's Acknowledge")
         ack.tap()
-        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.acks == 1 }, "the press did not grey the reply")
+        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.waiting == 1 }, "the press did not grey the reply")
         shot("2-pressed-with-the-mac-away")
-        try staysPressed(D.long, acks: 1, turnedAway: 2)
+        try staysPressed(D.long, waiting: 1, turnedAway: 2)
         XCTAssertEqual(data.presses(D.long), 0, "the Mac was away, and holds a press")
         shot("3-still-greyed-while-the-mac-is-away")
 
@@ -72,7 +74,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         changed()
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         let kept = try XCTUnwrap(moment(D.long))
-        XCTAssertEqual(kept.acks, 1, "the reply came back unread after the Mac took the press")
+        XCTAssertEqual(kept.waiting, 1, "the reply came back unread after the Mac took the press")
         XCTAssertFalse(kept.refused)
         XCTAssertEqual(data.presses(D.long), 1, "the press was sent twice")
         shot("4-kept-with-the-mac-back")
@@ -85,7 +87,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let after = try XCTUnwrap(moment(D.long))
         XCTAssertFalse(after.says(delivery), "the reply he handled still stands open")
         XCTAssertTrue(after.says("Two hold the weight"), "the unread reply is out of sight")
-        XCTAssertEqual(after.acks, 1)
+        XCTAssertEqual(after.waiting, 1)
         shot("5-back-on-the-page-one-line")
         let line = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
         try bring(line, "the line of handled replies")
@@ -103,8 +105,8 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertGreaterThan(data.unread(D.boat), 0)
         data.macIsAway(true)
         all.tap()
-        XCTAssertTrue(pollUntil(timeout: 20) { !all.exists && self.moment(D.boat)?.acks == 0 }, "the press did not grey the card")
-        try staysPressed(D.boat, acks: 0, turnedAway: 2)
+        XCTAssertTrue(pollUntil(timeout: 20) { !all.exists && self.moment(D.boat)?.waiting == 0 }, "the press did not grey the card")
+        try staysPressed(D.boat, waiting: 0, turnedAway: 2)
         XCTAssertFalse(all.exists, "the card's Acknowledge came back while the Mac was away")
         shot("whole-1-still-greyed-while-the-mac-is-away")
         data.macIsAway(false)
@@ -121,14 +123,16 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
 
     /// Until the phone was turned away `turnedAway` times, with the list read again all the while: the press
     /// shows at every look (four or more: one look takes seconds on a CI runner), and no failure is said.
-    private func staysPressed(_ id: String, acks: Int, turnedAway: Int) throws {
+    private func staysPressed(_ id: String, waiting: Int, turnedAway: Int) throws {
         let start = Date()
         var looks = 0
         while data.turnedAway < turnedAway || looks < 4 || Date().timeIntervalSince(start) < 6 {
-            XCTAssertLessThan(Date().timeIntervalSince(start), 60, "turned away \(data.turnedAway) times only: the press is not sent again")
+            guard Date().timeIntervalSince(start) < 60 else {
+                return XCTFail("turned away \(data.turnedAway) times only in 60 s, \(looks) looks: the press is not sent again")
+            }
             changed()
             let now = try XCTUnwrap(moment(id), "the card is gone \(Date().timeIntervalSince(start)) s after his press")
-            XCTAssertEqual(now.acks, acks, "his press sprang back after \(Date().timeIntervalSince(start)) s")
+            XCTAssertEqual(now.waiting, waiting, "his press sprang back after \(Date().timeIntervalSince(start)) s")
             XCTAssertFalse(now.refused, "the card says a failure while the press is still on its way")
             looks += 1
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
