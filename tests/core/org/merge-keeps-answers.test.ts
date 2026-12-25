@@ -95,12 +95,12 @@ describe('the replies under a first post the merge ends', () => {
     say(ONE, 5, { kind: 'answer' }); say('Fetching the wire.', 7, { kind: 'update', told: true }); say(TWO, 9, { kind: 'answer' })
     return r
   }
-  const merged = (cur: ThreadsFile, marks: NumberMarks) => withRequests(cur, mergeThreads(cur, OLD, OPENED, 'agent', at(20), {}).file, { node: NODE, marks, at: at(20), move: {} }).file
+  const merged = (cur: ThreadsFile, marks: NumberMarks, record = true) => withRequests(cur, mergeThreads(cur, OLD, OPENED, 'agent', at(20), record ? {} : { record: false }).file, { node: NODE, marks, at: at(20), move: {} }).file
 
-  it('each is a message of the kept thread, unread as it was: one a newer result had taken the place of too', () => {
+  it.each([['on one task', true], ['across two tasks, which leaves no record beside it', false]] as const)('%s: each is a message of the kept thread, unread as it was, one a newer result had taken the place of too', (_, record) => {
     const { file: cur, marks } = opened(), was = all(get(cur, OLD)).filter((r) => r.text !== POST), before = all(get(cur, OPENED)).length
     expect(was.map((r) => [r.text, !!r.acted])).toEqual([[ONE, false], ['Fetching the wire.', true], [TWO, false]])
-    const kept = get(merged(cur, marks), OPENED), now = all(kept)
+    const kept = get(merged(cur, marks, record), OPENED), now = all(kept)
     // As it was, but for the name and the number it has there; `was` says the number it had.
     for (const r of was) { const { name: _n, n, ...rest } = r; expect(now.find((x) => x.id === r.id), r.text).toMatchObject({ ...rest, was: { thread: OLD, n } }) }
     expect(now.length).toBe(before + 1 + was.length)

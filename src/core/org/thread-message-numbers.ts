@@ -195,23 +195,27 @@ function namesAny(t: OrgThread, ids: ReadonlyMap<string, unknown>): boolean {
  * of them points there in this same write. A kept card with no request to file it under: nothing (the reply-to goes).
  */
 function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, repoint: Map<string, ItemRef | null>, newId: (seed: string) => string, o: NumberItemsOpts): void {
-  for (const e of edits) {
-    const into = e.t.mergedInto?.id;
-    const was = into ? curThreads.get(e.t.id) : undefined;
+  const here = new Set(edits.filter((x) => o.live(x.t)).map((x) => x.t.id));
+  // What this write put into a thread is told by the ids it took in (`was`): a merge that leaves no record too (thread-tree-merge.ts).
+  const went = edits.flatMap((kept) => {
+    const cur = curThreads.get(kept.t.id);
+    return cur !== kept.t && here.has(kept.t.id) ? (kept.t.was ?? []).filter((id) => !cur?.was?.includes(id) && !here.has(id)).map((gone) => ({ kept, gone })) : [];
+  });
+  for (const { kept, gone } of went) {
+    const was = curThreads.get(gone);
     const first = was && !was.mergedInto && o.live(was) ? (was.opener as Opener | undefined) : undefined;
     if (!first || typeof first.text !== 'string' || !first.text.trim()) continue;
     const kids = (first.replies ?? []).filter((r) => !isOpenerCopy(r));
-    const kept = edits.find((x) => x.t.id === into && o.live(x.t));
-    const key = kept?.latest();
-    const head = kept && key ? kept.head(key) : null;
-    if (!kept || !key || !head) { for (const { id } of [first, ...kids]) if (typeof id === 'string') repoint.set(id, null); continue; }
-    const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${e.t.id}`);
+    const key = kept.latest();
+    const head = key ? kept.head(key) : null;
+    if (!key || !head) { for (const { id } of [first, ...kids]) if (typeof id === 'string') repoint.set(id, null); continue; }
+    const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${gone}`);
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
     const read = copy && actedOn(copy), stands = standingAsk(head.replies(), kept.t);
     const names = new Map<string, string>();
     fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, kind: 'update', from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
-      ...(validN(first.n) ? { was: { thread: e.t.id, n: first.n } } : {}),
+      ...(validN(first.n) ? { was: { thread: gone, n: first.n } } : {}),
       ...(validWriter(first.by) ? { by: first.by } : {}),
       ...(validTldr(first.tldr) ? { tldr: first.tldr } : {}),
       ...(first.sid ? { sid: first.sid } : {}), ...(first.host ? { host: first.host } : {}),
@@ -224,7 +228,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     for (const { name, n, replaces, was: before, ...r } of kids as Array<ThreadReply & Rec>) {
       const now = replaces === undefined ? undefined : names.get(replaces);
       const asked = r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!!stands || !askStands({ ...r, name }, kept.t));
-      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: e.t.id, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
+      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: gone, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
       names.set(name, filed.name);
       if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
     }
