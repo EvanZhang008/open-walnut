@@ -764,8 +764,8 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     // press ({ id, at } as ack_answers names them), read with it in the same write (core/org/choice-reads-seen.ts). Malformed: ignored.
     const cardSeen = parseAckAnswers(b.card_seen)
     // `threadRe`, `threadReAt` (additive): the box of the card he typed in (core/org/box-ref.ts): his words follow that box and never answer the decision.
-    // `threadReplies`: the decision whose pick he changes, his alone to change (core/org/thread-repick.ts).
-    const box = boxRefOf(b.threadRe, b.threadReAt, by === 'human' ? b.threadReplies : undefined)
+    // `threadReplies`: the decision whose pick he changes, his alone to change (core/org/thread-repick.ts). `threadReply`: the id of the one reply he pressed Reply on.
+    const box = boxRefOf(b.threadRe, b.threadReAt, by === 'human' ? b.threadReplies : undefined, by === 'human' ? b.threadReply : undefined)
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
     const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(cardSeen ? { cardSeen } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner

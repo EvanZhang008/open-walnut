@@ -286,7 +286,7 @@ export function registerSessionChatRpc(): void {
     // (ws/rpc-caller.ts): the one judgment every arrival makes (core/org/follow-up-answer.ts).
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
-    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies) : undefined
+    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply) : undefined
     // `threadSeen` (additive): his choice or reply on a decision names every entry his card drew at his press (core/org/choice-reads-seen.ts).
     const namedSeen = namedThread ? seenOfWire(data.threadSeen) : undefined
     const answer = record?.taskId

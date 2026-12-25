@@ -20,6 +20,9 @@ import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thr
 import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
+import { sameEnd } from './one-reply.js';
+import { splitEarlier } from './thread-reply-view.js';
+import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
 
 /** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
@@ -83,6 +86,30 @@ export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[],
   const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
   if (!r || r.no === undefined) return [];
   return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
+}
+
+/** The reply `r.id` of the thread, as he pressed Reply on it: null for one it does not hold, a decision, the first post, or one that says more since the time his card drew (`at`). Pure. */
+export function replyNamed(t: OrgThread, r: { id: string; at?: string }): { id: string; n: NamedReply } | null {
+  for (const q of requestsOf(t as unknown as RequestThread)) {
+    const x = q.no === undefined ? undefined : q.replies.find((y) => y.id === r.id);
+    if (x) return x.kind === 'ask' || isOpenerCopy(x) || (r.at !== undefined && x.at > r.at) ? null : { id: r.id, n: { req: q.no!, ...(q.node ? { node: q.node } : {}), name: x.name } };
+  }
+  return null;
+}
+
+/**
+ * The old entry to read with the reply `n` his words reply to: the one of its time (namedRepliesRead), else the answer in
+ * its request that says the same words within a minute. One turn's words can be filed by two writers, each with its own
+ * time (2026-12-25: the summary at :01.753, the answer at :01.722), and the old card would keep the reply unread. Pure.
+ */
+export function repliedSeen(t: OrgThread, n: NamedReply, shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
+  const [x] = namedRepliesRead(t, [n], shared);
+  if (x?.seen) return [x.seen];
+  if (!x?.reply) return [];
+  const said = (text: string): string => norm(splitEarlier(text).head || text);
+  const own = new Set(requestsOf(t as unknown as RequestThread).find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
+  return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, x.reply!.at) && said(m.answer.text) === said(x.reply!.text)
+    && ackAnswerOn(t, m.id, m.answer.at, shared, m.answer.at).ok ? [{ id: m.id, at: m.answer.at }] : []));
 }
 
 /**

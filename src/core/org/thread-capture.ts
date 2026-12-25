@@ -184,15 +184,17 @@ function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageI
  * refuses the box and keeps the mark. Every filing a box send can reach spreads it
  * (tests/core/org/thread-box-lost-guard.test.ts).
  */
-export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies'>> {
+export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies' | 'reReply'>> {
   if (!input.threadId || !input.box) return {};
   // A Reply from one card of the retired request view (BoxRef.replies) names its request and its replies
   // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
   // A name no reply holds reads nothing: the screen's Follow up on a request names "A0" (replies count
   // from 1), so his words are a new request that follows that one up, nothing of it read or answered.
-  if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies };
+  // The one reply he pressed Reply on, with the time his card drew: said since, it is not the reply he read (threads-model.ts).
+  const reply = input.box.reply ? { reReply: { id: input.box.reply, ...(input.box.at ? { at: input.box.at } : {}) } } : {};
+  if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies, ...reply };
   const on = await boxInputOn();
-  return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }) };
+  return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }), ...reply };
 }
 
 /** What the named card showed at his press, read with his choice there (FileMessageInput.cardSeen, choice-reads-seen.ts): a live send only. */
@@ -318,7 +320,7 @@ export async function prepareThreadCapture(input: {
         const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
           ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}) }));
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };

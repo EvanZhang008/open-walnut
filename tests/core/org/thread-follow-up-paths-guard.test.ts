@@ -350,7 +350,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
     // The sender's facts, each named: a start's hand-off (handOff, handOffFrom) rides beside them and is never his words.
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, threadReply: cmd\.threadReply, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ person: true as const, words: body/)

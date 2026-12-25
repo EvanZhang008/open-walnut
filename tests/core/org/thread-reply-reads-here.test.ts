@@ -26,8 +26,8 @@ beforeEach(async () => {
 })
 
 let turn = 0
-async function hisWords(id: string, message: string, re: string, at?: string) {
-  const cap = (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message, inChat: true, threadId: id, key: `here-${++turn}`, box: { re, ...(at ? { at } : {}) } } as never))!
+async function hisWords(id: string, message: string, re: string, at?: string, more: { reply?: string; replies?: string[] } = {}) {
+  const cap = (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message, inChat: true, threadId: id, key: `here-${++turn}`, box: { re, ...(at ? { at } : {}), ...more } } as never))!
   await cap.commit({ told: false })
   return (await read(id)).messages.at(-1)!
 }
@@ -115,6 +115,27 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     // Nor does the next one read what neither named.
     await hisWords(x.id, 'And the hinges?', re(x), x.update.at)
     expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reply']])
+  })
+
+  it('named by the id of the reply he pressed Reply on: that one, whatever the box, its time or its names say', async () => {
+    const x = await answerThenUpdate()
+    const his = await hisWords(x.id, 'Which colour did it get?', x.asked, undefined, { reply: x.update.id! })
+    expect([his.replyTo, await acts(x.id, x.asked)]).toEqual([{ thread: x.id, id: x.update.id }, [[ANSWER, undefined], [UPDATE, 'reply']]])
+    const y = await answerThenUpdate()
+    await hisWords(y.id, 'Which colour did it get?', 'description', y.update.at, { reply: y.answer.id!, replies: [y.update.name] })
+    expect(await acts(y.id, y.asked), 'not what its box, its time and its names say').toEqual([[ANSWER, 'reply'], [UPDATE, undefined]])
+  })
+
+  it('an id the thread does not hold is left out, and his words are filed as before', async () => {
+    const x = await answerThenUpdate()
+    const his = await hisWords(x.id, 'Which colour did it get?', x.asked, x.update.at, { reply: 'rp-ffffffffffff' })
+    expect([his.text, his.replyTo, await acts(x.id, x.asked)]).toEqual(['Which colour did it get?', { thread: x.id, id: x.update.id }, [[ANSWER, undefined], [UPDATE, 'reply']]])
+  })
+
+  it('an id whose reply says more since the time his card drew is not read', async () => {
+    const x = await answerThenUpdate()
+    await hisWords(x.id, 'Which colour did it get?', x.asked, ago(59), { reply: x.update.id! })
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
   })
 
   it('the answer: read, and the newer update stays his to read', async () => {

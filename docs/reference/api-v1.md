@@ -3848,7 +3848,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadSeen"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadSeen"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3875,7 +3875,12 @@ primary box the same endpoints serve directly — no bridge involved.
     the box is kept too (2026-12-07): his question about that box, never the decision's answer, so
     the thread stays waiting with its options and the held ask stays on its card. A box the thread
     does not hold, or the experiment off: the box is not kept and the message reads nothing (it
-    never reads the whole card). A client sends the two
+    never reads the whole card). `threadReply` (additive, 2026-12-25, optional), beside them: the id
+    (`rp-...`) of the one reply he pressed Reply on. It goes before `threadReplies`, the time and the box:
+    the message names it (`replyTo`) and reads it alone. `threadReAt` is then that reply's own `at` as
+    drawn; a reply that says more since is not read. An id the thread does not hold, or a decision's,
+    is ignored and the message is filed as without it, never refused. `POST /tasks/:id/threads` takes
+    it too, beside `thread` and `threadRe`. A client sends the two
     fields only to a server whose `GET /api/config` (the phone: `GET /api/v1/config`) lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
     host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is
     refused `409 host_updating` ("Not sent ..."), never filed without its box.

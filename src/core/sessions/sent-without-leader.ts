@@ -49,6 +49,7 @@ export interface SentWithoutLeader {
   threadRe?: string
   threadReAt?: string
   threadReplies?: string
+  threadReply?: string
   /** When the phone's send reached the companion (ms, this box's clock). */
   madeAt: number
   /** Which way it went: the host's direct path, or the host that judges the session. */

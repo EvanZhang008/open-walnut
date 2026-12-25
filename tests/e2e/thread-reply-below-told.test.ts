@@ -139,4 +139,17 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     // The task's own session: his words, and the question they follow.
     await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It follows his question "Do the pears need it too?".')
   })
+
+  it('a Reply on one reply of the task\'s card names it by its id (threadReply): that one is read, whatever its box; the decision stands', async () => {
+    const shears = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!.messages[1]!.replies!.find((r) => r.kind !== 'ask')!
+    const words = 'Are they sharp enough?'
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: words, thread: DECISION, owner: childId, key: 'pr-be0e0003', threadRe: OLDER, threadReply: shears.id }),
+    })
+    expect(res.status, await res.clone().text()).toBeLessThan(300)
+    const card = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!
+    expect(card.messages.find((m) => m.text === words)).toMatchObject({ re: OLDER, replyTo: { thread: DECISION, id: shears.id } })
+    expect([card.state, !!card.messages[1]!.readAt]).toEqual(['needs', true])
+  })
 })

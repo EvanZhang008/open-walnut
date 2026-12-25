@@ -331,10 +331,10 @@ describe('the box of the card it was typed in rides with the thread', () => {
     expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000001', threadId: THREAD, ...BOX })).status).toBe(202)
     expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD, ...BOX })])
   })
-  it('a Reply from one card names its replies on the frozen route too (threadReplies, additive: round 3, N5)', async () => {
+  it('a Reply from one card names its replies on the frozen route too (threadReplies, and threadReply for the one he pressed Reply on)', async () => {
     leaderTakes()
-    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000004', threadId: THREAD, ...BOX, threadReplies: 'A1,A2' })).status).toBe(202)
-    expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD, ...BOX, threadReplies: 'A1,A2' })])
+    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000004', threadId: THREAD, ...BOX, threadReplies: 'A1,A2', threadReply: 'rp-0a1b2c3d4e5f' })).status).toBe(202)
+    expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD, ...BOX, threadReplies: 'A1,A2', threadReply: 'rp-0a1b2c3d4e5f' })])
   })
   it('no thread, no box: a box alone is never carried; a box that is no box id is dropped', async () => {
     leaderTakes()

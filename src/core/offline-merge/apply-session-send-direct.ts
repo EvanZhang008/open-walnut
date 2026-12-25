@@ -27,7 +27,7 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const thread = followUpThreadOf(threadId);
   // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
   const { boxOfWire } = await import('../org/box-ref.js');
-  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }) : undefined;
+  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown }) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   // First, so a filing that fails leaves the task his. A session not known here yet is no task's: asked again below.
   const { personMessageDelivered } = await import('../sessions/person-delivery.js');

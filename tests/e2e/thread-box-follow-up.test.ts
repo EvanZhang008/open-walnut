@@ -220,6 +220,29 @@ describe('a Follow up from one box of a card', () => {
     expect(Buffer.byteLength(hint) - Buffer.byteLength(hint.replace(clause, ''))).toBe(Buffer.byteLength(clause))
   }, 120_000)
 
+  it('a Reply on one reply names it by its id (threadReply), on both sends: that reply is read, not what its box says; an id the thread does not hold files as before', async () => {
+    const pie = await twoBoxes('Which apples for the pie?', 'And how thick a crust?')
+    const before = await listed(pie.id)
+    const crust = before.messages[1]!.replies!.find((r) => r.kind !== 'ask')!
+    await send('Is butter better than lard?', { threadId: pie.id, threadRe: pie.q1, threadReAt: crust.at, threadReply: crust.id })
+    const t = await listed(pie.id)
+    expect(t.messages.at(-1)).toMatchObject({ text: 'Is butter better than lard?', re: pie.q1, replyTo: { thread: pie.id, id: crust.id } })
+    expect(t.messages.slice(0, 2).map((m) => !!m.readAt)).toEqual([false, true])
+    const v1 = async (text: string, extra: Record<string, unknown>) => {
+      const res = await fetch(`${base}/api/v1/sessions/${LEAD_SID}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, threadId: pie.id, ...extra }) })
+      expect(res.status, await res.clone().text()).toBe(202)
+      await taken()
+      return (await listed(pie.id)).messages.at(-1)!
+    }
+    const unknown = await v1('Can the peel stay on?', { threadRe: pie.q2, threadReply: 'rp-ffffffffffff' })
+    expect([unknown.text, unknown.re, unknown.replyTo], 'as a send with the box alone: the reply its box shows').toEqual(['Can the peel stay on?', pie.q2, { thread: pie.id, id: crust.id }])
+    expect((await listed(pie.id)).messages[0]!.readAt).toBeUndefined()
+    const apples = before.messages[0]!.replies!.find((r) => r.kind !== 'ask')!
+    const named = await v1('Do they need sugar?', { threadRe: pie.q2, threadReAt: apples.at, threadReply: apples.id })
+    expect(named.replyTo).toEqual({ thread: pie.id, id: apples.id })
+    expect((await listed(pie.id)).messages[0]!.readAt).toBeTruthy()
+  }, 120_000)
+
   it('a send that names no box files as it always did: the note has no question in it, the same reads and the same state', async () => {
     const rye = await twoBoxes('Which flour for a rye loaf?', 'And how much water?')
     const before = await listed(rye.id)

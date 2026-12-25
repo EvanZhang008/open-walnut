@@ -3,7 +3,7 @@
  * a send names it and as every hop carries it to the leader that files it: the console's and the
  * phone's send (session-chat.ts, session-send-v1.ts), the companion's relay frame and its held send,
  * a delivery saved for the leader (sessions/sent-without-leader.ts), a replica's send to its leader.
- * On the wire and in a stored record it is two flat fields, `threadRe` and `threadReAt`, beside the
+ * On the wire and in a stored record it is flat fields, `threadRe`, `threadReAt`, `threadReplies` and `threadReply`, beside the
  * `threadId` they belong to; an older hop drops them and the leader files the send as before.
  * No imports: every hop's module reads it.
  */
@@ -55,12 +55,17 @@ export function boxHopRefusal(hostName: string): string {
  * whatever threads_box_input says, and only those replies are read (threads-model.ts fileMessage,
  * thread-requests-write.ts boxReplies). On the wire one field, the names joined by commas. Additive:
  * a hop or a server that does not know it files the send as before.
+ * `reply`: the id (rp-...) of the one reply he pressed Reply on, checked against the thread as it is filed and stored as
+ * the message's `replyTo` (2026-12-25): it goes before the names, the time and the box, so nothing is guessed. One the
+ * thread does not hold is left out, never refused.
  */
-export interface BoxRef { re: string; at?: string; replies?: string[] }
+export interface BoxRef { re: string; at?: string; replies?: string[]; reply?: string }
 
 /** The node's own boxes, named by kind (thread-card-boxes-model.ts: the opener's and the summary's ack id). */
 export const BOX_NODE_RE: ReadonlySet<string> = new Set(['opener', 'description']);
 const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
+/** A reply's id (thread-message-fields.ts REPLY_ID_RE, not imported: this module imports nothing). */
+const REPLY_ID = /^rp-[\w-]{3,80}$/;
 /** A reply's name in its request (thread-requests.ts): its round letter and its place, "A1". */
 export const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
 /**
@@ -86,32 +91,32 @@ function replyNamesOf(v: unknown): string[] | undefined {
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
 /**
- * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`), or none: an id of his
+ * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`, `threadReply`), or none: an id of his
  * message (tm-...) or a node box's kind; a time only as an ISO time, or "" for a node box drawn with
- * no time; replies only as reply names joined by commas (REPLY_NAME). Anything else is ignored, never
+ * no time; replies only as reply names joined by commas (REPLY_NAME); the reply only as a reply's id. Anything else is ignored, never
  * refused (the send still goes). Pure.
  */
-export function boxRefOf(re: unknown, at: unknown, replies?: unknown): BoxRef | undefined {
+export function boxRefOf(re: unknown, at: unknown, replies?: unknown, reply?: unknown): BoxRef | undefined {
   if (typeof re !== 'string' || !(MESSAGE_ID.test(re) || BOX_NODE_RE.has(re))) return undefined;
   const time = ISO(at) || (at === '' && BOX_NODE_RE.has(re)) ? { at: at as string } : {};
   const names = replyNamesOf(replies);
-  return { re, ...time, ...(names ? { replies: names } : {}) };
+  return { re, ...time, ...(names ? { replies: names } : {}), ...(typeof reply === 'string' && REPLY_ID.test(reply) ? { reply } : {}) };
 }
 
 /** A box as a frame or a record carries it. */
-export interface BoxWire { threadRe?: string; threadReAt?: string; threadReplies?: string }
+export interface BoxWire { threadRe?: string; threadReAt?: string; threadReplies?: string; threadReply?: string }
 
 /** `b` as the wire's fields ({} for none). Pure. */
 export function boxWire(b: BoxRef | undefined): BoxWire {
-  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}), ...(b.replies?.length ? { threadReplies: b.replies.join(',') } : {}) } : {};
+  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}), ...(b.replies?.length ? { threadReplies: b.replies.join(',') } : {}), ...(b.reply ? { threadReply: b.reply } : {}) } : {};
 }
 
 /** What a frame or a record carries a box in. */
-export type BoxWireIn = { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } | null | undefined;
+export type BoxWireIn = { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown } | null | undefined;
 
 /** The box a frame or a record carries, checked (boxRefOf). Pure. */
 export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
-  return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies) : undefined;
+  return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies, x.threadReply) : undefined;
 }
 
 /**

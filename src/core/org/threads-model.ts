@@ -139,7 +139,7 @@ import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { boxAnswersDecision, namedRepliesRead, replyBoxSeen, replyDrawn } from './thread-requests-ack.js';
+import { boxAnswersDecision, repliedSeen, replyBoxSeen, replyDrawn, replyNamed } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold, type ThreadWipTold,
@@ -888,6 +888,8 @@ export interface FileMessageInput {
   boxOff?: true;
   /** With `re`: the replies of that box's request his words answer (ThreadMessage.reReplies); the box is kept whatever threads_box_input says. */
   reReplies?: string[];
+  /** With `re`: the one reply of the named thread he pressed Reply on, by its id, and the time his card drew. It goes before the names, the time and the box; one the thread does not hold is left out. */
+  reReply?: { id: string; at?: string };
   /**
    * His choice or his reply on the named card waiting on his decision: every entry of that card's
    * boxes as drawn at his press (the wire's `threadSeen`, box-ref.ts seenOfWire). Read with the
@@ -1090,12 +1092,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (repick) { message.repick = repick; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
-  // The one reply that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
-  const drawn = box && live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null;
+  // The one reply he pressed Reply on, or that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
+  const drawn = !box ? null : (input.reReply && replyNamed(named!, input.reReply)) || (live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null);
   if (drawn) message.replyTo = { thread: named!.id, id: drawn.id };
   const boxSeen = !box || !live ? null
+    : drawn ? repliedSeen(named!, drawn.n, sharedAnswers(file.threads))
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
-    : drawn ? namedRepliesRead(named!, [drawn.n], sharedAnswers(file.threads)).flatMap((x) => (x.seen ? [x.seen] : []))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;

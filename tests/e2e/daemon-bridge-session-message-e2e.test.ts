@@ -156,6 +156,7 @@ function answerNextMessageRequest(
         hasThread: 'threadId' in msg,
         threadRe: msg.threadRe,
         threadReAt: msg.threadReAt,
+        threadReply: msg.threadReply,
       }
       ctl.send(JSON.stringify({ id: 91_000 + req.relayId, cmd: 'message-result', relayId: req.relayId, ...reply(req) }))
       resolve(req)
@@ -225,9 +226,9 @@ describe.skipIf(!BUN)('session.message over the cloud bridge (real standalone da
   it('relays the box of the card a Follow up was typed in, beside its thread (threads_box_input); never a box alone', async () => {
     const boxed = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-bx1' } }))
     await bridgeRpc(909, 'session.message', {
-      sessionId: 'sid-msg-1', message: 'how deep?', messageId: 'qm-mobile-e2e-bx1', threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z',
+      sessionId: 'sid-msg-1', message: 'how deep?', messageId: 'qm-mobile-e2e-bx1', threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z', threadReply: 'rp-0a1b2c3d4e5f',
     })
-    expect(await boxed).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' })
+    expect(await boxed).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z', threadReply: 'rp-0a1b2c3d4e5f' })
     const alone = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-bx2' } }))
     await bridgeRpc(910, 'session.message', { sessionId: 'sid-msg-1', message: 'x', messageId: 'qm-mobile-e2e-bx2', threadRe: 'tm-0a1b2c3d4e5f' })
     expect((await alone).threadRe).toBeUndefined()
