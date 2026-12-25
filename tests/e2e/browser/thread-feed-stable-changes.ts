@@ -15,7 +15,7 @@ import { NEEDS, NET_ASK, STAMP, call, longReply, nodeThread, patchThread, sel, t
 
 export interface Pick { id: string; group: string | null; top: number; height: number; above: string | null; aboveGroup: string | null; above2: string | null; open: string | null; openGroup: string | null; offMid: number }
 /** `shown`: the card the change brought in (the probe checks where it is drawn: entersAbove). `kept`: the card it acts on stays where he reads it (greyed). */
-export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string; shown?: string; kept?: () => Promise<boolean> }
+export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string; shown?: string; kept?: () => Promise<boolean>; /** A card the change makes shorter: its top may come down by that much, and no more. */ shrinks?: string }
 export type Kind = 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'marked'
 /** A change's context: the node read, and the other node of the probe's project (a move comes from it). */
 export type FeedCtx = Ctx & { other: Node }
@@ -101,6 +101,13 @@ async function hisMessageOn(c: FeedCtx, thread: string, text: string): Promise<s
 const arrived = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 1 || (await c.page.locator(`${c.box} ${HELD_DOT}[data-ids*="${id}"]`).count()) > 0
 const present = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 1
 const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 0
+/**
+ * A card closed or merged above: greyed in its place where he saw it (gone-stay.ts), or out of the list where he did not. Either way the
+ * change is in, and the cell judges that nothing he sees moved.
+ */
+const left = (c: Ctx, id: string) => async () => (await greyed(c, id)()) || (await gone(c, id)())
+/** The list as dense as before: his Clear all takes what stands greyed, and another card comes for it. */
+const refill = async (c: Ctx) => { await clearAll(c); await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) }
 /** `id` asks him its decision and holds nothing else he has not read. */
 async function asksOnly(c: Ctx, id: string): Promise<void> {
   const url = `/api/v1/tasks/${c.node.task}/threads/${id}`
@@ -124,11 +131,21 @@ async function asksOnly(c: Ctx, id: string): Promise<void> {
  * greyed, until his Clear all (gone-stay.ts goneBetween). So nothing at all may move in his view (Run `kept`).
  */
 const greyed = (c: Ctx, id: string) => async () => (await c.page.locator(`${sel(c.box, id)}[data-ack-gone]`).count()) === 1
-/** His Clear all, on whichever card offers it: what stands greyed leaves the list. */
+/**
+ * His Clear all, on whichever card offers it: what stands greyed leaves the list. A card another's write took has no such key (its
+ * one key takes it back), so with only those greyed he presses the Organize menu's (2026-12-24, 8b9d994bf9).
+ */
 const clearAll = async (c: Ctx) => {
   const key = c.page.locator(`${c.box} [data-testid="thread-ack-stay-clear"]`).first()
-  if (await key.count()) await key.evaluate((el) => (el as HTMLElement).click(), undefined, { timeout: 2_000 }).catch(() => undefined)
+  if (await key.count()) { await key.evaluate((el) => (el as HTMLElement).click(), undefined, { timeout: 2_000 }).catch(() => undefined); return }
+  if (!(await c.page.locator(`${c.box} [data-testid="org-thread"][data-ack-gone]`).count())) return
+  await c.page.locator(`${c.box} [data-testid="thread-organize-key"]`).click()
+  await c.page.getByTestId('thread-organize-clear-all').click()
+  await c.page.keyboard.press('Escape')
+  await expect(c.page.getByTestId('thread-organize-menu')).toHaveCount(0)
 }
+/** An input of his in the list on no card (a wheel over its bar): what the list keeps in its place past its turn goes (let-go-input.ts). */
+const inputElsewhere = async (c: Ctx) => { await c.page.locator(`${c.box} [data-thread-list-bar]`).hover(); await c.page.mouse.wheel(0, 1) }
 /**
  * Every card for him asks his decision alone. A card with words he has not read stays his to read whatever its state
  * says, so none would leave; which card is above the middle is read again after this.
@@ -159,7 +176,11 @@ export async function restoreIn(c: Ctx, id: string, group: string | null): Promi
 }
 async function ackHim(c: Ctx, id: string) {
   await patchThread(c, id, { close: 'acked' }, true)
-  await expect.poll(() => c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]`).count(), { timeout: 15_000 }).toBe(0)
+  // One he wrote on stands where it was past its turn, saying Done, till his next input (turn-groups.ts useTurnGroups).
+  const card = c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]`)
+  await expect.poll(() => card.evaluateAll((els) => els.every((el) => (el as HTMLElement).dataset.state === 'closed')), { timeout: 15_000 }).toBe(true)
+  if (await card.count()) await inputElsewhere(c)
+  await expect(card).toHaveCount(0, { timeout: 15_000 })
 }
 async function writeLive(c: Ctx, id: string, group: string | null, from: number, to: number, steps: number, tag: string) {
   for (let s = 1; s <= steps; s++) {
@@ -196,7 +217,11 @@ export const CHANGES: Change[] = [
   },
   {
     name: 'his chat message is filed as a thread of its own', drives: ['filed'], on: ['only', 'pane', 'org'], who: 'any',
-    run: async (c) => { const id = await fileHis(c, `Should the ${STAMP} hedge be cut before the frost?`); return { done: listed(c, id), cleanup: () => ackHim(c, id) } },
+    run: async (c) => { const id = await fileHis(c, `Should the ${STAMP} hedge be cut before the frost?`); return { done: listed(c, id), cleanup: async () => {
+      // A question of his nobody answered is never closed by an Acknowledge (no_answer): the task answers it first, then he reads that.
+      await patchThread(c, id, { state: 'answered', reply: 'Yes, cut it back to the second bud before the first frost.' })
+      await ackHim(c, id)
+    } } },
   },
   {
     name: 'a message is split out of a thread into a thread of its own', drives: ['split', 'opened'], on: ['only', 'pane', 'org'], who: 'any',
@@ -206,7 +231,12 @@ export const CHANGES: Change[] = [
     },
     run: async (c) => {
       const id = await splitOut(c, lastSplit.from, lastSplit.message)
-      return { done: listed(c, id), cleanup: async () => { await ackHim(c, id).catch(() => undefined); await ackHim(c, lastSplit.from).catch(() => undefined) } }
+      // The card it left gets shorter by it, and the row he reads holds: with nothing above to scroll by, that card comes down to it.
+      return { done: listed(c, id), shrinks: lastSplit.from, cleanup: async () => {
+        await patchThread(c, id, { state: 'answered', reply: 'Yes, this week, before the frost.' })
+        await ackHim(c, id)
+        await ackHim(c, lastSplit.from)
+      } }
     },
   },
   {
@@ -219,7 +249,7 @@ export const CHANGES: Change[] = [
     name: 'a thread above is closed (his Acknowledge, from another screen)', drives: ['updated'], on: ['only', 'pane', 'org'], who: 'above', onScreen: 'close',
     run: async (c) => {
       await patchThread(c, c.target!, { close: 'acked' }, true)
-      return { done: gone(c, c.target!), cleanup: async () => { await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) } }
+      return { done: left(c, c.target!), kept: greyed(c, c.target!), cleanup: () => refill(c) }
     },
   },
   {
@@ -228,7 +258,7 @@ export const CHANGES: Change[] = [
       const into = p.above2 && p.above2 !== c.target ? p.above2 : null
       if (!into) return null
       await mergeInto(c, c.target!, into)
-      return { done: gone(c, c.target!), cleanup: async () => { await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) } }
+      return { done: left(c, c.target!), kept: greyed(c, c.target!), cleanup: () => refill(c) }
     },
   },
   {

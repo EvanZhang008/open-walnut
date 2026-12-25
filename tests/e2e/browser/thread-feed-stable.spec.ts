@@ -230,6 +230,8 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   const visible = await inView(page, box)
   const watch = [...new Set([p.id, ...visible])]
   const y0 = await page.evaluate((ws) => ws.map((id) => { const e = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`); return e ? e.getBoundingClientRect().top : NaN }), watch)
+  const heightOf = (id: string) => page.locator(sel(box, id)).evaluate((e) => e.getBoundingClientRect().height)
+  const h0 = await page.evaluate((ws) => ws.map((id) => document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)?.getBoundingClientRect().height ?? 0), watch)
   cell.row = p.id
   cell.targetOnScreen = !!c.target && visible.includes(c.target)
   cell.visible = visible.length
@@ -250,7 +252,14 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   cell.rowMaxDev = round(devOf(0))
   let worst = 0
   let worstId: string | null = null
-  watch.forEach((id, k) => { if (id === c.target || Number.isNaN(y0[k]!)) return; const d = devOf(k); if (Math.abs(d) > Math.abs(worst)) { worst = d; worstId = id } })
+  const shorter = run.shrinks && watch.includes(run.shrinks) ? Math.max(0, h0[watch.indexOf(run.shrinks)]! - await heightOf(run.shrinks)) : 0
+  watch.forEach((id, k) => {
+    if (id === c.target || Number.isNaN(y0[k]!)) return
+    let d = devOf(k)
+    // It came down by what it lost, its foot where it was: only what goes past that is a move.
+    if (id === run.shrinks && d > 0) d = Math.max(0, d - shorter)
+    if (Math.abs(d) > Math.abs(worst)) { worst = d; worstId = id }
+  })
   cell.visMaxDev = round(worst)
   cell.visWorst = worstId
   cell.frames = s.frames
