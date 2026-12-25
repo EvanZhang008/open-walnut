@@ -11,7 +11,7 @@ import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
 import { shmLockHolder, lockProbeAvailable } from '../helpers/sqlite-lock-probe.js'
 import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js'
-import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, HARD_CAP_FACTOR, startWalCheckpointer, stopWalCheckpointer, VM_PAGE_BYTES, walCheckpointsRunning, walCheckpointStats, walCopyGroups, walFramesPending, walLeftAtOpen, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, HARD_CAP_FACTOR, startWalCheckpointer, stopWalCheckpointer, VM_PAGE_BYTES, walCheckpointsRunning, walCheckpointStats, walCopyGroups, walFramesPending, walLeftAtOpen, walShmReadersHeld, startWalOverOffLoop, _forgetWalStartOverForTesting } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -376,5 +376,137 @@ describe('WAL checkpoints off the event loop', () => {
   it('the server starts the checkpointer at boot', () => {
     const server = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'web', 'server.ts'), 'utf8')
     expect(server).toMatch(/startWalCheckpointer\(\)/)
+  })
+})
+
+describe('a WAL begins again off the loop', () => {
+  /** The wal's checkpoint sequence (its header, offset 12): one more each time the WAL begins again. */
+  const starts = (file: string) => { const h = Buffer.alloc(16); const fd = fs.openSync(`${file}-wal`, 'r'); fs.readSync(fd, h, 0, 16, 0); fs.closeSync(fd); return h.readUInt32BE(12) }
+  const version = (db: Db) => String(db.pragma('data_version', { simple: true }))
+  async function fullRound(): Promise<void> {
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    await expect.poll(() => walCheckpointsRunning(), { timeout: 20_000 }).toBe(0)
+  }
+  afterEach(() => { _forgetWalStartOverForTesting() })
+
+  it('without it, the owner\'s next commit begins the WAL again, on its own thread', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    const at = starts(file)
+    await fullRound()
+    expect(starts(file)).toBe(at)
+    write(db, 4)
+    expect(starts(file)).toBe(at + 1)
+  })
+
+  it('with it, the worker\'s empty commit did: the owner\'s next one finds it begun, and its cache is told no row changed', async () => {
+    const { db, file } = openLikeTheStores(100)
+    const told: string[][] = []
+    startWalOverOffLoop(file, { version: () => version(db), sameRows: (from, to) => { told.push([from, to]) } })
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    const at = starts(file), from = version(db), before = walCheckpointStats()
+    await fullRound()
+    expect(starts(file)).toBe(at + 1)
+    expect(await walFramesPending(file)).toBe(1)
+    write(db, 4)
+    expect(starts(file)).toBe(at + 1)
+    expect(told).toEqual([[from, version(db)]])
+    expect(version(db)).not.toBe(from)
+    expect(walCheckpointStats()).toMatchObject({ startedOver: before.startedOver + 1, startedOverAlone: before.startedOverAlone + 1 })
+    expect((db.prepare('SELECT count(*) AS n FROM t').get() as { n: number }).n).toBe(304)
+    expect(db.pragma('application_id', { simple: true })).toBe(0)
+  })
+
+  for (const when of ['before', 'after'] as const) {
+    it(`another connection's commit just ${when} the empty one is never taken for it`, async () => {
+      const { db, file } = openLikeTheStores(100)
+      const other = new Database(file)
+      open.push(other)
+      const told: string[][] = []
+      let asked = 0
+      startWalOverOffLoop(file, {
+        // Asked once before the empty commit and once after it.
+        version: () => {
+          asked += 1
+          const now = version(db)
+          if (asked === (when === 'before' ? 1 : 2)) other.prepare('INSERT INTO t (body) VALUES (?)').run('theirs')
+          return now
+        },
+        sameRows: (from, to) => { told.push([from, to]) },
+      })
+      startWalCheckpointer({ everyMs: 3_600_000 })
+      write(db, 300)
+      await fullRound()
+      expect(asked).toBe(2)
+      expect(told).toEqual([])
+    })
+  }
+
+  it('a writer that holds the lock then is not waited for: the checkpoint counts, the empty commit does not', async () => {
+    const { db, file } = openLikeTheStores(100)
+    const told: string[][] = []
+    let held = false
+    startWalOverOffLoop(file, {
+      version: () => { if (!held) { held = true; db.exec('BEGIN IMMEDIATE') } return '1' },
+      sameRows: (from, to) => { told.push([from, to]) },
+    })
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    const before = walCheckpointStats()
+    await fullRound()
+    db.exec('COMMIT')
+    expect(told).toEqual([])
+    expect(walCheckpointStats()).toMatchObject({ startOverFailed: before.startOverFailed + 1, failures: before.failures, fellBack: before.fellBack })
+    write(db, 4)
+    expect(await walFramesPending(file)).toBeGreaterThan(0)
+  })
+
+  it('a checkpoint a reader cut short is followed by no empty commit', async () => {
+    const { db, file } = openLikeTheStores(100)
+    let asked = 0
+    startWalOverOffLoop(file, { version: () => { asked += 1; return '1' }, sameRows: () => {} })
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 200)
+    const reader = new Database(file)
+    open.push(reader)
+    reader.exec('BEGIN')
+    reader.prepare('SELECT count(*) AS n FROM t').get()
+    write(db, 200)
+    await fullRound()
+    expect(asked).toBe(0)
+    reader.exec('COMMIT')
+  })
+
+  it('a deadline during the empty commit leaves the checkpoint done, never a failure', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    const r = await checkpointOffThread(file, 2_000, 'PASSIVE', () => new Promise(() => {}))
+    expect(r).toMatchObject({ ok: true, busy: 0 })
+    expect(await walFramesPending(file)).toBe(0)
+  })
+
+  it('a store closed, or rounds stopped, during the checkpoint are asked for no version: that would open the store again', async () => {
+    for (const how of ['closed', 'stopped'] as const) {
+      const { db, file } = openLikeTheStores(100)
+      // Another process's connection: the file and its -shm stay once the store is closed.
+      const other = new Database(file, { readonly: true })
+      open.push(other)
+      other.prepare('SELECT count(*) AS n FROM t').get()
+      let asked = 0
+      startWalOverOffLoop(file, { version: () => { asked += 1; return '1' }, sameRows: () => {} })
+      startWalCheckpointer({ everyMs: 3_600_000 })
+      write(db, 300)
+      const before = walCheckpointStats().runs
+      await checkpointRound()
+      if (how === 'closed') { db.close(); open.splice(open.indexOf(db), 1) } else stopWalCheckpointer({ endsProcess: true })
+      await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+      expect(asked, how).toBe(0)
+      stopWalCheckpointer()
+    }
   })
 })

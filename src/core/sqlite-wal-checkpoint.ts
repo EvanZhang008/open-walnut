@@ -34,6 +34,11 @@
  * A restart copies nothing either (2026-12-24): the stopping server leaves its WALs (lib/exit-leaving-wals.ts)
  * and the next one's opens leave them to these rounds (walLeftAtOpen). Until then the close at each stop
  * and the TRUNCATE at each open copied every file, whatever the gap.
+ *
+ * The WAL's new start is off the loop too (2026-12-25, startWalOverOffLoop): the first commit after a
+ * full checkpoint begins the WAL again, and SQLite syncs its new header inside that commit, before the
+ * frames. On the sessions store that commit was the loop's: 65 waits of 150 ms or more in one day, 61 s
+ * in all, no CPU used (12-23). The worker makes that first commit itself now, an empty one.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -41,7 +46,7 @@ import { log } from '../logging/index.js'
 import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
-import { leaveWalDatabasesOpen, setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
+import { leaveWalDatabasesOpen, setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database, noteWalStartingOver } from '../lib/sqlite.js'
 import { serverStopWords } from './server-stopping.js'
 import { noteDiskWrite, VM_PAGE_BYTES } from './observability/disk-writes.js'
 
@@ -74,6 +79,27 @@ if (process.platform === 'darwin') {
       .symbols.pthread_set_qos_class_self_np(0x11, 0)
   } catch { /* stays in its creator's band */ }
 }
+// The first commit after a full checkpoint, empty: it begins the WAL again and syncs its new header.
+// application_id: written as it stands, and nothing in Walnut changes it. One statement in its own
+// transaction, never a BEGIN: a worker stopped between a BEGIN and its COMMIT would keep the write lock.
+function startOver() {
+  let conn = null
+  try {
+    conn = new Database(workerData.file, { readwrite: true, create: false })
+    conn.exec('PRAGMA busy_timeout = 0')
+    conn.exec('PRAGMA synchronous = NORMAL')
+    const id = Number(conn.query('PRAGMA application_id').values()[0][0])
+    const t0 = performance.now()
+    conn.exec('PRAGMA application_id = ' + id)
+    const ms = performance.now() - t0
+    conn.close(); conn = null
+    parentPort.postMessage({ ok: true, ms })
+  } catch (error) {
+    try { conn && conn.close() } catch {}
+    conn = null
+    parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
+  }
+}
 let db
 try {
   // create: false: a file removed meanwhile is not made again, empty.
@@ -84,6 +110,7 @@ try {
   const ms = performance.now() - t0
   // Closed before the answer (as every SQLite worker: tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
   db.close(); db = null
+  if (workerData.startOver) parentPort.once('message', startOver)
   parentPort.postMessage({ ok: true, busy: row.busy, log: row.log, checkpointed: row.checkpointed, ms })
 } catch (error) {
   try { db && db.close() } catch {}
@@ -98,9 +125,9 @@ export interface CheckpointResult { ok: boolean; busy?: number; log?: number; ch
  * One checkpoint of `file` on a worker thread: PASSIVE, or TRUNCATE (a store's open at a server's
  * start, task-db.ts truncateWalBeforeOpen: it waits for other connections up to 5 s, as the open did).
  */
-export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS, mode: 'PASSIVE' | 'TRUNCATE' = 'PASSIVE'): Promise<CheckpointResult> {
+export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS, mode: 'PASSIVE' | 'TRUNCATE' = 'PASSIVE', startOver?: StartOver): Promise<CheckpointResult> {
   return new Promise((resolve) => {
-    const worker = sqliteWorker('sqlite-wal-checkpoint', CHECKPOINT_WORKER, { workerData: { file, mode } })
+    const worker = sqliteWorker('sqlite-wal-checkpoint', CHECKPOINT_WORKER, { workerData: { file, mode, startOver: !!startOver } })
     let settled = false
     const settle = (r: CheckpointResult): void => {
       if (settled) return
@@ -109,12 +136,74 @@ export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLI
       void worker.terminate()
       resolve(r)
     }
-    const timer = setAwakeTimeout(() => settle({ ok: false, message: `the checkpoint took over ${Math.round(deadlineMs / 1000)} s` }), deadlineMs).unref()
+    // The checkpoint's answer stands whatever becomes of the commit after it (`done`, a deadline, an exit).
+    let done: CheckpointResult | null = null
+    const timer = setAwakeTimeout(() => settle(done ?? { ok: false, message: `the checkpoint took over ${Math.round(deadlineMs / 1000)} s` }), deadlineMs).unref()
     worker.unref()
-    worker.once('message', (m: CheckpointResult) => settle(m))
-    worker.once('error', (err) => settle({ ok: false, message: err instanceof Error ? err.message : String(err) }))
-    worker.once('exit', (code) => settle({ ok: false, message: `the checkpoint worker exited with code ${code}` }))
+    worker.once('message', (m: CheckpointResult) => {
+      if (!startOver || !copiedWhole(m)) { settle(m); return }
+      done = m
+      void startOver(() => new Promise<StartedOver>((answer) => {
+        if (settled) { answer({ ok: false, message: 'the worker ended' }); return }
+        worker.once('message', answer)
+        worker.once('exit', () => answer({ ok: false, message: 'the worker ended' }))
+        worker.postMessage('start over')
+      })).catch(() => {}).then(() => settle(m))
+    })
+    worker.once('error', (err) => settle(done ?? { ok: false, message: err instanceof Error ? err.message : String(err) }))
+    worker.once('exit', (code) => settle(done ?? { ok: false, message: `the checkpoint worker exited with code ${code}` }))
   })
+}
+
+/** Every frame of the WAL is in the database file: the next commit begins it again. */
+const copiedWhole = (r: CheckpointResult): boolean =>
+  r.ok && r.busy === 0 && typeof r.log === 'number' && r.log > 0 && typeof r.checkpointed === 'number' && r.checkpointed >= r.log
+
+interface StartedOver { ok: boolean; ms?: number; message?: string }
+/** What a full checkpoint's caller does before its worker is let go: `commit` has the worker make the empty commit. */
+type StartOver = (commit: () => Promise<StartedOver>) => Promise<void>
+
+/** How a cache trusted at its connection's `PRAGMA data_version` takes the worker's empty commit. */
+export interface EmptyCommitCache {
+  /** The connection's version now. */
+  version(): string
+  /** No other commit came between the two versions: a cache trusted at `from` holds at `to`. */
+  sameRows(from: string, to: string): void
+}
+const startsOver = new Map<string, EmptyCommitCache>()
+
+/**
+ * After each full checkpoint of `file`, the checkpoint's worker makes the first commit, so the loop's
+ * next one waits for no sync. Another connection's commit moves `PRAGMA data_version`, and a cache
+ * judged by it would read every row again: `cache` is told when that commit alone moved it.
+ */
+export function startWalOverOffLoop(file: string, cache: EmptyCommitCache): void { startsOver.set(file, cache) }
+export function _forgetWalStartOverForTesting(): void { startsOver.clear() }
+
+/** One start over: the commits counted around it (the wal-index's iChange, one a commit) say whether it was alone. */
+async function startOver(file: string, cache: EmptyCommitCache, commit: () => Promise<StartedOver>): Promise<void> {
+  // The store is open here and the rounds run: asked before each version, which would open a closed store again.
+  const live = (): boolean => timer !== null && !homeWritesStopped() && walConnectionsNow().some((db) => db.name === file)
+  if (!live()) return
+  // The count first, the version after it: a commit between the two makes the count differ, never the reverse.
+  const before = await walCounters(file)
+  if (!live()) return
+  const from = cache.version()
+  noteWalStartingOver(file, true)
+  let r: StartedOver
+  try { r = await commit() } finally { noteWalStartingOver(file, false) }
+  if (!r.ok) { stats.startOverFailed += 1; return }
+  stats.startedOver += 1
+  stats.startOverMaxMs = Math.max(stats.startOverMaxMs, r.ms ?? 0)
+  if (!live()) return
+  const to = cache.version()
+  const after = await walCounters(file)
+  const alone = !!before && !!after && after.commits === ((before.commits + 1) >>> 0)
+  // A few a day: each tells the wait the loop did not have, and whether the cache could be kept.
+  log.web.info('sqlite: a WAL began again, off the loop', { file, ms: Math.round(r.ms ?? 0), alone })
+  if (!alone) return
+  stats.startedOverAlone += 1
+  cache.sameRows(from, to)
 }
 
 interface FileState {
@@ -127,7 +216,11 @@ interface FileState {
   ownCopied: number
 }
 const files = new Map<string, FileState>()
-const stats = { rounds: 0, runs: 0, failures: 0, maxMs: 0, fellBack: 0 }
+const stats = {
+  rounds: 0, runs: 0, failures: 0, maxMs: 0, fellBack: 0,
+  /** Empty commits the worker made after a full checkpoint, those no other commit came beside, the refused ones (a writer held the lock), the slowest. */
+  startedOver: 0, startedOverAlone: 0, startOverFailed: 0, startOverMaxMs: 0,
+}
 let timer: ReturnType<typeof setInterval> | null = null
 let gapMs = CHECKPOINT_GAP_MS
 
@@ -176,9 +269,12 @@ export async function walFramesPending(file: string): Promise<number | null> {
   return c && c.mx >= c.backfilled ? c.mx - c.backfilled : null
 }
 
-interface WalCounters { mx: number; backfilled: number; pageSize: number }
+interface WalCounters { mx: number; backfilled: number; pageSize: number; commits: number }
 
-/** The wal-index header's frame counts and page size (offset 14; 1 stands for 65536), or null when it cannot be read. */
+/**
+ * The wal-index header's frame counts, page size (offset 14; 1 stands for 65536) and commit count
+ * (iChange, offset 8: one more at every commit), or null when it cannot be read.
+ */
 async function walCounters(file: string): Promise<WalCounters | null> {
   try {
     const buf = await readHeld(`${file}-shm`, 100, 0)
@@ -188,7 +284,7 @@ async function walCounters(file: string): Promise<WalCounters | null> {
     // Header version 3007000 in both copies of the header: else it is not one we can read.
     if (u32(0) !== 3007000 || u32(48) !== 3007000) return null
     const szPage = le ? buf.readUInt16LE(14) : buf.readUInt16BE(14)
-    return { mx: u32(16), backfilled: u32(96), pageSize: szPage === 1 ? 65536 : szPage || 4096 }
+    return { mx: u32(16), backfilled: u32(96), pageSize: szPage === 1 ? 65536 : szPage || 4096, commits: u32(8) }
   } catch {
     return null
   }
@@ -339,7 +435,10 @@ async function oneRound(): Promise<void> {
       }
     }
     let run: Promise<CheckpointResult>
-    try { run = checkpointOffThread(file) } catch (err) { s.running = false; failed(err instanceof Error ? err.message : String(err)); continue }
+    const cache = startsOver.get(file)
+    try {
+      run = checkpointOffThread(file, CHECKPOINT_DEADLINE_MS, 'PASSIVE', cache && ((commit) => startOver(file, cache, commit)))
+    } catch (err) { s.running = false; failed(err instanceof Error ? err.message : String(err)); continue }
     void run.then((r) => {
       s.running = false
       stats.runs += 1

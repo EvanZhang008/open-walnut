@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { startWalOverOffLoop } from './sqlite-wal-checkpoint.js';
 import fs from 'node:fs/promises';
 import { SESSIONS_DIR, WALNUT_HOME } from '../constants.js';
 import { isSessionProcessAlive } from '../utils/session-liveness.js';
@@ -22,7 +23,7 @@ import type {
 } from './types.js';
 import {
   PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, readRepeatedSessionRowsOffLoop, readSessionRowsOffLoop, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
-  ownRowHostKey, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
+  ownRowHostKey, SESSION_DB_PATH, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
   sessionStoreEpoch, storeClosedError, runInSessionStoreEpoch,
 } from './session-db.js';
@@ -861,6 +862,20 @@ const LOAD_PATCH_MAX = 100;
 /** A server's start (server.ts): from here every full load of the store reads its rows off the loop thread. */
 export function enterSessionStoreServerMode(): void {
   if (LOAD_OFF_LOOP && STORE_CACHE_ENABLED) serverMode = true;
+  // Not on a host replica: its apply connection's writes wait for the lock inside SQLite, on the loop, and
+  // give up after 5 s (asCopyWriter), where a slow disk's sync could outlast them.
+  if (isHostReplica()) return;
+  startWalOverOffLoop(SESSION_DB_PATH, { version: storeVersion, sameRows: snapshotHoldsAt });
+}
+
+/**
+ * No row changed between the two store versions (the checkpoint worker's empty commit alone moved it):
+ * a snapshot current at `from` is current at `to`. One stale before it, or dropped or loaded again
+ * meanwhile, is at another version and is left as it is. The held whole records go by the version too:
+ * the next lookup finds them at the old one and reads those few again.
+ */
+function snapshotHoldsAt(from: string, to: string): void {
+  if (sessionStoreCache !== null && sessionStoreCacheDataVersion === from) sessionStoreCacheDataVersion = to;
 }
 
 function startOffThreadLoad(db: NonNullable<ReturnType<typeof getDb>>): OffThreadLoad {

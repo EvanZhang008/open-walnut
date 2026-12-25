@@ -198,9 +198,10 @@ describe('ratchet: every place that replaces the store snapshot moves the held r
     // invalidateSessionStoreCache clears; patchSessionCacheRows forgets the ids it patches; the full
     // loads (scanInPlace on the loop, loadOffThread's apply of a worker's rows) set a new version
     // (held records are keyed by it), and the rows written during a worker's read go through
-    // patchSessionCacheRows after the apply; the reset clears for tests.
+    // patchSessionCacheRows after the apply; snapshotHoldsAt sets a new version with no row changed
+    // (the held records, keyed by the old one, are read again); the reset clears for tests.
     // A new owner must keep the held records right too, then join this list.
-    expect([...owners].sort()).toEqual(['_resetSessionTrackerForTesting', 'invalidateSessionStoreCache', 'loadOffThread', 'patchSessionCacheRows', 'scanInPlace']);
+    expect([...owners].sort()).toEqual(['_resetSessionTrackerForTesting', 'invalidateSessionStoreCache', 'loadOffThread', 'patchSessionCacheRows', 'scanInPlace', 'snapshotHoldsAt']);
     expect(src).toMatch(/function invalidateSessionStoreCache\(\): void \{[^}]*clearWholeRecords\(\)/);
     expect(src).toMatch(/function patchSessionCacheRows\([^)]*\): void \{\s*forgetWholeRecords\(ids\)/);
   });

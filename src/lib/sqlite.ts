@@ -848,6 +848,12 @@ export function sqliteHasOpenIds(file: string, fileIds: readonly (string | null)
   return false
 }
 
+/** Files whose WAL a worker of this process begins again now (core/sqlite-wal-checkpoint.ts): it holds the write lock while the disk syncs. */
+const walStartsOver = new Set<string>()
+export function noteWalStartingOver(file: string, on: boolean): void { if (on) walStartsOver.add(file); else walStartsOver.delete(file) }
+/** Whether `file`'s write lock may be held by that worker: a wait for it is a wait for the disk, not for another writer. */
+export function walStartingOver(file: string): boolean { return walStartsOver.has(file) }
+
 /** The open WAL connections of this process (files, not memory; writable). */
 export function walConnectionsNow(): Database[] {
   const out: SqliteDatabase[] = []

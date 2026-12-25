@@ -14,7 +14,7 @@
  * helpers.
  */
 
-import Database, { type Database as DatabaseType } from '../lib/sqlite.js';
+import Database, { type Database as DatabaseType, walStartingOver } from '../lib/sqlite.js';
 import { keepMasked } from './credential-originals.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1514,24 +1514,29 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
   let tries = 1;
   let delay = 1;
   let looked = false;
+  // The budget is for another writer's hold. While this process's own worker syncs the WAL's new header
+  // (sqlite-wal-checkpoint.ts startOver, 4.8 s once), the wait is the disk's: the commit itself had it before.
+  let budgetFrom = start;
   lockWaitStats.retries += 1;
   const waitingAt = at / S_FIELDS;
   sectionsWaiting[waitingAt] += 1;
   try {
     for (;;) {
       const waited = performance.now() - start;
+      if (walStartingOver(SESSION_DB_PATH)) budgetFrom = performance.now();
+      const spent = performance.now() - budgetFrom;
       // While the lock is still held: which processes have the store open (at most once a minute).
       if (!looked && waited >= LOCK_WAIT_LOG_MS) {
         looked = true;
         lookForHolders(SESSION_DB_PATH, 'BEGIN IMMEDIATE', waited);
       }
-      if (waited >= lockBudgetMs) {
+      if (spent >= lockBudgetMs) {
         lockWaitStats.gaveUp += 1;
         sectionCounts[at + S_GAVE_UP_BUSY] += 1;
         log.session.warn('session-db: write gave up waiting for the lock', { waitedMs: Math.round(waited), tries });
         throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - spent)));
       delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
       // The store closed during the wait (a shutdown, a test's teardown) or its file was wiped: give
       // up, never open it again behind the close and commit there, which would leave its handles open
