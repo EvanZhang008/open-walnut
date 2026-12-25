@@ -99,6 +99,237 @@ describe('the server is away while an answer streams', () => {
   })
 })
 
+describe('the socket drops while the answer is written', () => {
+  const A = 'The first sentence is here. '
+  const B = 'The second sentence was missed. '
+  const C = 'The third sentence came after it. '
+  const D = 'The last sentence ends the answer.'
+  const said = (events: VoiceEvent[]) => events.flatMap((e) => (e.type === 'piece' ? [e.spoken] : [])).join(' ')
+  const held = (texts: { msgId?: string; text: string }[], over = false) => async () => ({ texts, over })
+  const none = held([])
+
+  it.each([
+    ['the server restarted: the words after it name no message, then the whole message comes again', async (s: ReturnType<typeof setup>) => {
+      await s.answer.reconnected(none)
+      s.answer.onDelta({ sessionId: SID, delta: C })
+      s.answer.onDelta({ sessionId: SID, delta: D })
+      s.delta(A + B + C + D)
+      s.result(A + B + C + D)
+    }],
+    ['the turn ended while the server was away: only its result comes', async (s: ReturnType<typeof setup>) => {
+      await s.answer.reconnected(none)
+      s.result(A + B + C + D)
+    }],
+    ['only the socket dropped: the server still holds the message, and it goes on', async (s: ReturnType<typeof setup>) => {
+      const back = s.answer.reconnected(held([{ msgId: 'm1', text: A + B }]))
+      await back
+      s.delta(C)
+      s.delta(D)
+      s.result(A + B + C + D)
+    }],
+    ['only the socket dropped, and the turn ended meanwhile: its end is taken from what the server holds', async (s: ReturnType<typeof setup>) => {
+      await s.answer.reconnected(held([{ msgId: 'm0', text: 'An older answer. ' }, { msgId: 'm1', text: A + B + C + D }], true))
+    }],
+    ['the message is two blocks, and each comes again on its own', async (s: ReturnType<typeof setup>) => {
+      s.delta((B + C).slice(6, 40))
+      await s.answer.reconnected(none)
+      s.delta(A)
+      s.delta(B + C + D)
+      s.result(B + C + D)
+    }],
+    ['the same, with only the result', async (s: ReturnType<typeof setup>) => {
+      s.delta((B + C).slice(6, 40))
+      await s.answer.reconnected(none)
+      s.result(B + C + D)
+    }],
+    ['twice in one answer', async (s: ReturnType<typeof setup>) => {
+      await s.answer.reconnected(held([{ msgId: 'm1', text: A + B }]))
+      s.delta(C)
+      await s.answer.reconnected(none)
+      s.result(A + B + C + D)
+    }],
+    ['words came right before the answer to what it missed', async (s: ReturnType<typeof setup>) => {
+      const back = s.answer.reconnected(held([{ msgId: 'm1', text: A + B + C }]))
+      s.delta(C)
+      await back
+      s.delta(D)
+      s.result(A + B + C + D)
+    }],
+  ] as const)('%s: every sentence is read once, in order', async (_name, go) => {
+    const s = setup()
+    s.answer.sent()
+    // The drop comes in the middle of a sentence.
+    s.delta(A + B.slice(0, 6))
+    await settle()
+    await go(s)
+    await vi.waitFor(() => expect(s.events.at(-1)?.type).toBe('reply'))
+    expect(said(s.events)).toBe((A + B + C + D).trim())
+  })
+
+  it('the final message was written while it was away: it is read, and nothing before it again', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(A)
+    answer.onToolUse({ sessionId: SID })
+    await answer.reconnected(none)
+    result(C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + C + D).trim())
+  })
+
+  it('what the person talked over stays unread', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(A)
+    await settle()
+    answer.mute()
+    await answer.reconnected(none)
+    result(A + B + C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe(A.trim())
+  })
+
+  it('a message begun while the socket was down is read from its start, whatever overtakes what it missed', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(A)
+    answer.onToolUse({ sessionId: SID })
+    let open!: (now: { texts: { msgId?: string; text: string }[]; over: boolean }) => void
+    const back = answer.reconnected(() => new Promise((r) => { open = r }))
+    delta(C, 'm2')
+    open({ texts: [{ msgId: 'm1', text: A }, { msgId: 'm2', text: B + C }], over: false })
+    await back
+    delta(D, 'm2')
+    result(B + C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + B + C + D).trim())
+  })
+
+  it('a tool call among what overtook it does not end the message it has', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(A)
+    let open!: (now: { texts: { msgId?: string; text: string }[]; over: boolean }) => void
+    const back = answer.reconnected(() => new Promise((r) => { open = r }))
+    answer.onToolUse({ sessionId: SID })
+    delta(B.slice(0, 6), 'm2')
+    open({ texts: [{ msgId: 'm1', text: A }, { msgId: 'm2', text: B.slice(0, 6) }], over: false })
+    await back
+    delta(B.slice(6) + C + D, 'm2')
+    result(B + C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + B + C + D).trim())
+  })
+
+  it('an answer picked up part way through, then a drop: what was read is not read again', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(B)
+    await answer.reconnected(none)
+    result(A + B + C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((B + C + D).trim())
+  })
+
+  it('the turn began and ended while the server was away: the transcript is read, and the session going idle ends it', async () => {
+    const { answer, events } = setup()
+    answer.sent()
+    const now = async () => ({ texts: [{ msgId: 'm1', text: A + B }, { msgId: 'm2', text: C + D }], over: false, ours: true })
+    await answer.reconnected(now)
+    await vi.waitFor(() => expect(said(events)).toContain(C.trim()))
+    await answer.idle(now)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + B + C + D).trim())
+  })
+
+  it('half read, then ended while the server was away: the rest comes from the transcript, and its text sent once more is not read again', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta(A)
+    const now = async () => ({ texts: [{ msgId: 'm1', text: A + B + C + D }], over: false, ours: true })
+    await answer.reconnected(now)
+    delta(A + B + C + D)
+    await answer.idle(now)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + B + C + D).trim())
+  })
+
+  it('a session that goes idle with nothing missed changes nothing', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta(A)
+    let asked = 0
+    await answer.idle(async () => { asked++; return { texts: [], over: false } })
+    await settle()
+    expect(asked).toBe(0)
+    expect(events.map((e) => e.type)).toEqual(['piece'])
+  })
+
+  it('voice opened on a busy session: lines from before it are not read, nor half of one that goes on', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    await answer.reconnected(held([{ msgId: 'old1', text: A }, { msgId: 'old2', text: B }]))
+    delta(C, 'old2')
+    delta(D, 'm3')
+    result(D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe(D)
+  })
+
+  it('an engine that names no message goes on after only the socket dropped', async () => {
+    const { answer, events, result } = setup()
+    const delta = (text: string) => answer.onDelta({ sessionId: SID, delta: text })
+    answer.sent()
+    delta(A + B.slice(0, 6))
+    await answer.reconnected(held([{ text: A + B }]))
+    delta(C)
+    await vi.waitFor(() => expect(said(events)).toBe((A + B + C).trim()))
+    delta(D)
+    result(A + B + C + D)
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('reply'))
+    expect(said(events)).toBe((A + B + C + D).trim())
+  })
+
+  it('words held for their language at the drop are read once: with their whole text, or when the next message begins', async () => {
+    holdScript = 'han'
+    const short = '\u6211\u53bb\u67e5\u3002'
+    const more = '\u8fd9\u6b21\u66f4\u65b0\u4e4b\u540e\uff0c\u5217\u8868\u9875\u4f1a\u5feb\u5f88\u591a\u3002'
+    const next = setup()
+    next.answer.sent()
+    next.delta(short)
+    await next.answer.reconnected(none)
+    next.answer.onToolUse({ sessionId: SID })
+    next.delta(more, 'm2')
+    next.result(more)
+    await vi.waitFor(() => expect(next.events.at(-1)?.type).toBe('reply'))
+    expect(said(next.events).replace(/\s/g, '')).toBe(short + more)
+    const ended = setup()
+    ended.answer.sent()
+    ended.delta(short)
+    await ended.answer.reconnected(none)
+    ended.result(short + more)
+    await vi.waitFor(() => expect(ended.events.at(-1)?.type).toBe('reply'))
+    expect(said(ended.events).replace(/\s/g, '')).toBe(short + more)
+    const again = setup()
+    again.answer.sent()
+    again.delta(short)
+    await again.answer.reconnected(none)
+    again.delta(short + more)
+    again.result(short + more)
+    await vi.waitFor(() => expect(again.events.at(-1)?.type).toBe('reply'))
+    expect(said(again.events).replace(/\s/g, '')).toBe(short + more)
+  })
+
+  it('a message begun after the gap streams as ever', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta(A)
+    await answer.reconnected(none)
+    delta(C, 'm2')
+    await vi.waitFor(() => expect(said(events)).toBe((A + C).trim()))
+  })
+})
+
 describe('voice answer', () => {
   it('cleans each part as a piece and hands the pieces on in order, a slow first one included', async () => {
     const { answer, events, delta } = setup()

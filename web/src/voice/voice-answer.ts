@@ -108,11 +108,20 @@ export function clearLanguage(text: string): string | null {
   return letters >= 12 ? 'en-US' : null;
 }
 
+/** The session's messages as they stand now, in order; `over`: its turn has ended; `ours`: they are what came after this turn's message. */
+export interface RunningTexts { texts: { msgId?: string; text: string }[]; over: boolean; ours?: boolean }
+interface Late { kind: 'onDelta' | 'onToolUse' | 'onResult' | 'onSentBack'; data: unknown }
+
 export class VoiceAnswer {
   private turn: Turn | null = null;
   /** A turn whose result is still being finished (its last pieces, its rest line): a barge-in mutes it too. */
   private ending: Turn | null = null;
   private chain: Promise<void> = Promise.resolve();
+  /** What came while the server is asked what was missed (`reconnected`), in order. */
+  private late: Late[] | null = null;
+  private asked = 0;
+  /** The message whose words were held (`hold`) at a drop: they come again with its whole text. */
+  private heldId: string | undefined;
   private readonly words = new Map<string, SpokenReply>();
   private lastReply: SpokenReply | null = null;
   /** The bar's Stop ended the turn: its interrupted result is never read. */
@@ -157,6 +166,8 @@ export class VoiceAnswer {
     this.turn = null;
     this.ending = null;
     this.hold = new LiveReplyHold();
+    this.late = null;
+    this.heldId = undefined;
     this.chain = Promise.resolve();
   }
 
@@ -191,7 +202,7 @@ export class VoiceAnswer {
 
   onDelta(data: unknown): void {
     const ev = data as StreamEvent;
-    if (!this.mine(ev) || ev.parentToolUseId || !ev.delta) return;
+    if (!this.mine(ev) || ev.parentToolUseId || !ev.delta || this.waits('onDelta', data)) return;
     if (!this.turn) {
       // The session started a turn itself: read it only while the person is quiet. Otherwise
       // its result is read whole when it ends, as before (held while they talk).
@@ -200,6 +211,9 @@ export class VoiceAnswer {
       this.turn = newTurn();
       this.host.began?.();
     }
+    if (!this.turn.reader.takes(ev.msgId, ev.delta)) return;
+    if (this.heldId && ev.msgId === this.heldId) this.hold.next();
+    this.heldId = undefined;
     // Another message: the words held of the one before are said, or dropped when they were the
     // turn's held last words (LiveReplyHold.switchTo).
     const prevId = this.hold.currentId;
@@ -209,9 +223,60 @@ export class VoiceAnswer {
     if (words) this.release(this.turn, this.turn.reader.feed(ev.msgId, words));
   }
 
+  /**
+   * The socket is back after a drop: what of the running turn was sent meanwhile never came
+   * (StreamReader.missed). `now`: the session's messages as the server or the transcript hold them.
+   * A message still being written when the server restarted is in neither: the rest of it comes with
+   * its end or the turn's result.
+   */
+  async reconnected(now: () => Promise<RunningTexts>): Promise<void> {
+    if (!this.turn) return;
+    this.turn.reader.missed();
+    this.heldId = this.hold.currentId;
+    await this.fill(now);
+  }
+
+  /** The session went idle: a turn still open after a drop has ended, and its result was missed. */
+  async idle(now: () => Promise<RunningTexts>): Promise<void> {
+    if (this.turn?.reader.missedSome) await this.fill(async () => ({ ...await now(), over: true }));
+  }
+
+  /** Reads what the running turn missed; what arrives before the answer waits for it. */
+  private async fill(now: () => Promise<RunningTexts>): Promise<void> {
+    const turn = this.turn;
+    if (!turn) return;
+    const late: Late[] = this.late ?? [];
+    this.late = late;
+    const asked = ++this.asked;
+    let held: RunningTexts = { texts: [], over: false };
+    try { held = await now(); } catch (err) { this.warn('the running answer could not be read again', err); }
+    // Closed, or asked again: that one's answer has these words too.
+    if (this.late !== late || asked !== this.asked) return;
+    this.late = null;
+    const sessionId = this.host.sessionId();
+    // Only from the newest message this turn has read. With none, all of it when it is known to answer
+    // this turn's message; else it may be another turn's, and the result alone is read.
+    const known = held.texts.map((t) => turn.reader.knows(t.msgId, t.text)).lastIndexOf(true);
+    const taken = known >= 0 ? held.texts.slice(known) : held.ours ? held.texts : [];
+    if (!taken.length) for (const t of held.texts) turn.reader.leave(t.msgId);
+    for (const { msgId, text } of taken) this.onDelta({ sessionId, delta: text, msgId });
+    // The server sent these words before it answered, so its answer has them, and stands after the tool calls before them.
+    const inIt = late.map((s) => s.kind === 'onDelta' && taken.some((t) => t.msgId === (s.data as StreamEvent).msgId));
+    const last = inIt.lastIndexOf(true);
+    late.forEach((s, i) => { if (!inIt[i] && !(s.kind === 'onToolUse' && i < last)) this[s.kind](s.data); });
+    // Its end was missed too.
+    if (held.over && taken.length && this.turn === turn) this.onResult({ sessionId, result: taken.at(-1)!.text });
+  }
+
+  /** True while the server is asked what was missed: `data` waits for the answer. */
+  private waits(kind: Late['kind'], data: unknown): boolean {
+    this.late?.push({ kind, data });
+    return !!this.late;
+  }
+
   onToolUse(data: unknown): void {
     const ev = data as StreamEvent;
-    if (!this.mine(ev) || ev.parentToolUseId || !this.turn) return;
+    if (!this.mine(ev) || ev.parentToolUseId || !this.turn || this.waits('onToolUse', data)) return;
     // A progress line in another language is never said (stepMissesScript).
     this.releaseHeld(this.turn, true);
     this.release(this.turn, this.turn.reader.closeOpen(), true);
@@ -220,7 +285,7 @@ export class VoiceAnswer {
   /** `session:reply-sent-back`: the held reply is never said. */
   onSentBack(data: unknown): void {
     const ev = data as StreamEvent;
-    if (!this.mine(ev)) return;
+    if (!this.mine(ev) || this.waits('onSentBack', data)) return;
     this.hold.sentBack(Array.isArray(ev.msgIds) ? ev.msgIds : []);
   }
 
@@ -233,7 +298,7 @@ export class VoiceAnswer {
 
   onResult(data: unknown): void {
     const ev = data as StreamEvent;
-    if (!this.mine(ev)) return;
+    if (!this.mine(ev) || this.waits('onResult', data)) return;
     const text = ev.isError ? ERROR_LINE : (ev.result ?? '');
     const now = Date.now();
     // Announced twice: only a repeat of a turn already over, decided before anything changes.
@@ -259,6 +324,7 @@ export class VoiceAnswer {
     // The turn ended without sending the held words back: they are its answer.
     if (turn) this.releaseHeld(turn);
     this.hold.next();
+    if (turn && !ev.isError) this.release(turn, turn.reader.catchUp(text));
     if (turn) this.release(turn, turn.reader.finish(), true);
     const { outcome, index } = turn && !ev.isError ? turn.reader.match(text) : { outcome: 'unseen' as const, index: -1 };
     // A message sent while this turn ran gets a turn of its own when this result answers

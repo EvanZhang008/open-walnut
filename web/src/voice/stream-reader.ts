@@ -32,6 +32,9 @@
  *   - a message's unfinished last sentence is released when the message closes: a
  *     tool call starts, another message begins, or the turn ends;
  *   - a running estimate of spoken seconds stops it at the budget (a cut too);
+ *   - `missed()` (the connection dropped while the turn ran, usually a restart): a message begun
+ *     before it goes on only from its whole text, sent again or in the turn's result, and only what
+ *     that has beyond the words already read is read: nothing twice, nothing left out, in order;
  *   - `mute()` (the person talked over it) says nothing more of what is open or
  *     comes next, until `resume()` (they sent something): messages after that are read.
  */
@@ -71,6 +74,9 @@ const FENCES = ['```', '~~~'];
 const words = (s: string) => s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/ {2,}/g, ' ');
 
 interface Message {
+  id: string;
+  /** Begun before increments were missed (`missed()`): `again` once its whole text is on its way. */
+  stale?: 'missed' | 'again';
   text: string;
   /** Next index of `text` to look at. */
   pos: number;
@@ -113,12 +119,35 @@ export interface ResultMatch {
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 const speakable = (s: string) => /[\p{L}\p{N}]/u.test(s);
 
+/** This many characters the same are no chance. */
+const SURE_OVERLAP = 8;
+
+/**
+ * Where in `text` the words after `read` begin, when `text` is the same words from the top, or from
+ * the top of a later part of them (a message of two text blocks comes again a block at a time), or
+ * from before `read` began (it was picked up part way through);
+ * -1 when it is neither.
+ */
+function unreadFrom(read: string, text: string): number {
+  if (text.startsWith(read)) return read.length;
+  const at = read.length >= SURE_OVERLAP ? text.indexOf(read) : -1;
+  if (at >= 0) return at + read.length;
+  for (let n = Math.min(read.length, text.length) - 1; n >= SURE_OVERLAP; n--) {
+    if (read.endsWith(text.slice(0, n))) return n;
+  }
+  return -1;
+}
+
 export class StreamReader {
   private readonly messages: Message[] = [];
   private readonly open = new Map<string, Message>();
   private seconds = 0;
   private overBudget = false;
   private muteNew = false;
+  /** Increments of this turn were missed. */
+  private gap = false;
+  /** Messages left to the turn's result (`leave`). */
+  private readonly left = new Set<string>();
   /** Bumps on every mute: a piece released before it is dropped wherever it still waits. */
   muteCount = 0;
   /** Segments released this turn. */
@@ -132,17 +161,79 @@ export class StreamReader {
   feed(msgId: string | undefined, delta: string): string[] {
     const key = msgId ?? '';
     const out: string[] = [];
+    const old = this.staleOne(key);
+    if (old?.stale === 'again') return this.goOn(old, delta);
     let m = this.open.get(key);
     if (!m) {
       // Another message begins: the ones still open are finished.
       out.push(...this.closeOpen());
-      m = { text: '', pos: 0, seg: '', lineStart: 0, bol: true, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false, front: 0, tagEnd: -1 };
+      m = { id: key, text: '', pos: 0, seg: '', lineStart: 0, bol: true, fence: null, ruleEnd: -1, muted: this.muteNew, spoke: false, skip: null, skipped: false, topSeen: false, front: 0, tagEnd: -1 };
       this.messages.push(m);
       this.open.set(key, m);
     }
     m.text += delta;
     out.push(...this.scan(m, false));
     return out;
+  }
+
+  /** The connection dropped while this turn ran: what was sent meanwhile never came. */
+  missed(): void {
+    this.gap = true;
+    for (const m of this.messages) m.stale = 'missed';
+  }
+
+  /**
+   * Whether an increment can be read where it stands. After a gap, not one that names no message
+   * (a restarted server does not know which it is of), nor the next words of a message begun before
+   * the gap: both come again, with what was missed before them, as that message's whole text.
+   */
+  takes(msgId: string | undefined, delta: string): boolean {
+    if (!this.gap) return true;
+    const key = msgId ?? '';
+    if (this.left.has(key)) return false;
+    const old = this.staleOne(key);
+    // Its whole text comes once more, and was read from elsewhere meanwhile.
+    if (!old && key && delta.length >= SURE_OVERLAP * 2 && this.messages.some((m) => m.id === key && m.text.endsWith(delta))) return false;
+    if (old?.stale === 'missed' && unreadFrom(old.text, delta) >= 0) old.stale = 'again';
+    return old ? old.stale === 'again' : !!key || this.open.has(key);
+  }
+
+  /** Increments of this turn were missed. */
+  get missedSome(): boolean {
+    return this.gap;
+  }
+
+  /** `text` is of a message this turn has read some of. */
+  knows(msgId: string | undefined, text: string): boolean {
+    const key = msgId ?? '';
+    return this.messages.some((m) => m.id === key && (!!key || unreadFrom(m.text, text) >= 0));
+  }
+
+  /** Nothing more of message `msgId` is read as it streams: some of it was missed, and it may be another turn's. */
+  leave(msgId: string | undefined): void {
+    if (msgId) this.left.add(msgId);
+  }
+
+  /** The turn's final text (`result`) after a gap: what of it was never read. */
+  catchUp(result: string): string[] {
+    // (A message of two text blocks ends in its result.)
+    if (!this.gap || !this.messages.length || this.messages.some((m) => norm(m.text).endsWith(norm(result)))) return [];
+    const old = [...this.messages].reverse().find((m) => m.text && unreadFrom(m.text, result) >= 0);
+    return old ? this.goOn(old, result) : this.feed('result', result);
+  }
+
+  private staleOne(key: string): Message | undefined {
+    return this.gap ? [...this.messages].reverse().find((m) => m.id === key && m.stale) : undefined;
+  }
+
+  /** `text` is the whole text of `m`, or of the part it stopped in: it goes on from where it was read to. */
+  private goOn(m: Message, text: string): string[] {
+    const from = unreadFrom(m.text, text);
+    if (from < 0) return [];
+    m.stale = undefined;
+    m.text += text.slice(from);
+    this.open.set(m.id, m);
+    return this.scan(m, false);
   }
 
   /** The open messages are finished (a tool call starts): their last sentences go too. */

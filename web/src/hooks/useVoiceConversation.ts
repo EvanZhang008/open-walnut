@@ -32,7 +32,7 @@ import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { HearAhead, type Heard } from '../voice/hear-ahead';
 import type { Take } from '../voice/take-recorder';
-import { VoiceAnswer } from '../voice/voice-answer';
+import { VoiceAnswer, type RunningTexts } from '../voice/voice-answer';
 import { QuickAck } from '../voice/quick-ack';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
@@ -41,6 +41,9 @@ import { deadlineSignal } from '../utils/deadline-signal';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
 import { experimentalOn } from './useExperimental';
+import { wsClient } from '../api/ws';
+import { fetchSessionHistory } from '../api/sessions';
+import type { StreamSnapshot } from '../cache/session-cache';
 
 /** How often the mic's loudness is read. setInterval, not rAF: rAF stops in a background tab. */
 const SAMPLE_MS = 50;
@@ -110,8 +113,29 @@ export interface VoiceConversation {
 
 type Box<T> = { readonly current: T };
 
+/**
+ * The session's messages as they stand now: what the server streamed of a running turn, else (it
+ * restarted, or the turn is over) the transcript after the message `sent`.
+ */
+async function runningTexts(sessionId: string, sent: string | null): Promise<RunningTexts> {
+  const snapshot = await inTime(wsClient.sendRpc<StreamSnapshot | null>('session:stream-subscribe', { sessionId }));
+  const live = (snapshot?.blocks ?? []).flatMap((b) => (b.type === 'text' && !b.parentToolUseId ? [{ msgId: b.msgId, text: b.content }] : []));
+  if (live.length && snapshot?.isStreaming) return { texts: live, over: false };
+  const { messages } = await inTime(fetchSessionHistory(sessionId, { tail: HISTORY_TAIL, raw: true, interactive: true }));
+  const at = sent ? messages.map((m) => m.role === 'user' && m.text.includes(sent)).lastIndexOf(true) : -1;
+  const texts = messages.slice(at + 1).flatMap((m) => (m.role === 'assistant' && !m.cliError && (m.rawText ?? m.text) ? [{ msgId: m.msgId, text: m.rawText ?? m.text }] : []));
+  return { texts, over: live.length > 0, ours: at >= 0 };
+}
+
+function inTime<T>(work: Promise<T>): Promise<T> {
+  return Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no answer in time')), RUNNING_TEXTS_MS))]);
+}
+
 const VOICE_SURFACE = 'voice-conversation';
 const KEEP_AGAIN_MS = 10_000;
+/** What was missed is asked for this long; what arrives meanwhile waits for it. */
+const RUNNING_TEXTS_MS = 3_000;
+const HISTORY_TAIL = 40;
 
 /** The words of a take heard ahead of its end, by the pass that hears a finished one. */
 async function hearTake(clip: Take, signal: AbortSignal): Promise<Heard | null> {
@@ -157,6 +181,8 @@ export function useVoiceConversation(
   const stateRef = useRef<VoiceState | null>(null);
   /** The rest of this answer will not be read: what is still queued of it does not take the note away. */
   const lostRef = useRef(false);
+  /** The words sent last: what follows them in the transcript answers them. */
+  const sentRef = useRef<string | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const micRef = useRef<VoiceMic | null>(null);
   const speakerRef = useRef<VoiceSpeaker | null>(null);
@@ -417,6 +443,7 @@ export function useVoiceConversation(
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
         void warmUpVoice().catch(() => {});
         lostRef.current = false;
+        sentRef.current = effect.text.trim() || null;
         setEngineNote(withoutReadingNote);
         answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
@@ -756,6 +783,18 @@ export function useVoiceConversation(
     answer().onResult(data);
   });
   useEvent('session:reply-sent-back', (data) => answer().onSentBack(data));
+  // The socket was down (usually a restart of the server): the answer goes on without what it missed left out.
+  useEvent('_ws:reconnected', (data) => {
+    // A page back in front asks every store to read again (`resync`): nothing was dropped for that.
+    if (!stateRef.current || (data as { resync?: unknown } | null)?.resync) return;
+    void answer().reconnected(() => runningTexts(sessionRef.current, sentRef.current));
+  });
+  // A turn that ended while the server was away may never announce it: the session goes idle instead.
+  useEvent('session:status-changed', (data) => {
+    const ev = data as { sessionId?: string; process_status?: string };
+    if (!stateRef.current || ev.sessionId !== sessionRef.current || !ev.process_status || ev.process_status === 'running') return;
+    void answer().idle(() => runningTexts(sessionRef.current, sentRef.current));
+  });
 
   // Another session, or the page going away: the conversation ends.
   useEffect(() => {
