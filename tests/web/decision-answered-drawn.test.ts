@@ -230,6 +230,7 @@ describe.each(KINDS)('%s', (kind) => {
     const now = decision()
     expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off: true, picked, word: words ? 'Replied' : `Replied (Chose ${PICK.label})` })
     if (kind !== 'a Board choice') expect(now.box, 'the choices stand with the words they were asked in').toContain(WHY)
+    expect(now.box.match(/\d:\d\d [AP]M/g)!.length, 'a time for the question and one for his answer, none over no words').toBeLessThanOrEqual(2)
     expect(now.whys, 'said once').toBe(kind === 'a Board choice' ? 0 : 1)
 
     // Withdrawn, or another took its place: history, with nothing he pressed.

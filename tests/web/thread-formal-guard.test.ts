@@ -296,7 +296,7 @@ describe('every surface draws the formal thread', () => {
     // keepAt scrolls the list by the drift, the keepers told first and the write marked.
     expect(read('web/src/hooks/scroll-jump.ts')).toMatch(/export function keepAt\([^\n]*\n[^}]*if \(!box \|\| Math\.abs\(drift\) < 0\.5\) return;\s*tellKeepers\(box\);\s*markProgrammaticScroll\(box\);\s*box\.scrollTop \+= drift;\s*\}/)
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
-    expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
+    expect(boxes).toContain('formal ? timeLineOf(drawn, before)')
     expect(ground).toContain('{rows(above.map((b) => ({ b, earlier: true })))}')
     expect(ground).toContain('{rows(inLine)}')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).

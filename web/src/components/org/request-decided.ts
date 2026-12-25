@@ -20,9 +20,10 @@ import type { Chose } from '../../../../src/core/org/thread-repick';
 import { askStands, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { endedOf, sameQuestion, type EndedHow } from './decision-ended';
 import { ownPart } from './request-runs';
+import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
 
-interface Asked { ask: string; text: string; first?: true; words: string; at: string; under?: string; chose?: Chose }
+interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose }
 type Keeps = { id?: string; replies?: ThreadReply[] };
 type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string } };
 
@@ -54,8 +55,11 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], messages: reado
   return { options, ...(pick ? { pick: pick.label } : {}) };
 }
 
-/** The question `r` was put otherwise since: its choices stand under the words it is asked in last. */
-const otherwise = (r: ThreadReply, beside: readonly ThreadReply[]): boolean => beside.some((x) => x.kind === 'ask' && !!x.replaces && x.replaces === r.name);
+/** Words without the marks of their look: the question is bold where its background follows it. */
+const bare = (s: string): string => s.replace(/[*_`]+/g, '');
+
+/** What the question `r` was put as since: its choices stand under the words it is asked in last. */
+const otherwise = (r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply | undefined => beside.find((x) => x.kind === 'ask' && !!x.replaces && x.replaces === r.name);
 
 /**
  * `boxes` with a box for the thread's first question where he answered it and nothing of it is drawn: a Board choice whose
@@ -73,7 +77,7 @@ function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, firs
 /** `boxes` with the question of each decision he made on the words that asked it. Itself when none did. */
 export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const asked = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
-    r.kind === 'ask' && (r.ask?.trim() || choicesOf(r).length) && !askStands(r, t as Parameters<typeof askStands>[1]) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), chose: otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
+    r.kind === 'ask' && (r.ask?.trim() || choicesOf(r).length) && !askStands(r, t as Parameters<typeof askStands>[1]) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), chose: otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
   if (!asked.length) return boxes;
   type Box = B['open'][number];
   // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
@@ -86,8 +90,9 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   };
   const one = (b: Box): Box => {
     const own = of(b, b);
-    const more = b.more?.map((r) => of(r, b));
-    return more?.some((r, i) => r !== b.more![i]) ? { ...own, more } : own;
+    // The first wording of a question put otherwise since says nothing beside the one that holds it: its time stood there over no words.
+    const more = b.more?.filter((r) => !asked.some((a) => a.within && a.words === flat(ownPart(r.text)))).map((r) => of(r, b));
+    return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
   };
   const [open, earlier] = [boxes.open.map(one), boxes.earlier.map(one)];
   const said = open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]) ? boxes : { ...boxes, open, earlier };
