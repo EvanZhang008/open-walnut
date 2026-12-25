@@ -90,7 +90,7 @@ import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf, lostChoiceOf, takenBackOf } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressNames, pressUndoOf, lostChoiceOf, takenBackOf, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -193,10 +193,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // before that end, so none found says nothing.
   const running = useContext(TurnRunningContext);
   const inTurn = rowStreaming || (!turnAt && !!rowId && !!running?.has(rowId));
+  const byReply = useExperimental('threads_request_response');
   const own = useMemo(() => {
-    const s = t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null;
+    const s = t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }, byReply) : null;
     return s && inTurn && !s.answer ? { answer: null, foot: null } : s;
-  }, [t, shared, now, rowAt, rowStreaming, inTurn, turnAt, words, piece.closed]);
+  }, [t, shared, now, rowAt, rowStreaming, inTurn, turnAt, words, piece.closed, byReply]);
   const key = pressKey(piece.thread, rowAt);
   // The thread's other cards in this chat (chat-card-fold.ts): it takes over the box of an older card with
   // its very words, and it folds under a newer one that says the same again.
@@ -289,7 +290,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const onAck = useLeanCallback(async () => {
     if (!t || !ack) return;
     // Only what this card shows: its own box (or the identical one it took over), never a folded card's.
-    chatPresses.set(key, { press: { ack } });
+    const pressed: ChatPress = { ack, ...(answer?.also ? { also: answer.also } : {}) }, named = pressNames(pressed), ids = named.map((a) => a.id);
+    chatPresses.set(key, { press: pressed });
     log.info('chat-thread-card', 'acknowledged in the chat', { taskId: holder ?? '', threadId: t.id, boxId: ack.id });
     // The card's mark goes with the box read, sent at the press (never after the box's save: a reload
     // right after it lost the mark), so the card stays grey once newer words replace this box. While the
@@ -298,23 +300,23 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
     const markLost = (err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not written', { taskId: chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
     if (chat) void markCardSeenHere(chat, seenCard).catch(markLost);
     const heard: { why?: string; unsure?: boolean } = {};
-    const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
+    const ok = await state.update(t.id, ackAnswersPatch(named), undefined, {
       box: ack.id, ...(t.owner ? { owner: t.owner.task_id } : {}),
       // Refused as changed only when its own box was skipped (review r1 item 4).
       skipped: (s) => { if (s.some((x) => x.id === ack.id)) heard.why = CHANGED_WORDS; },
       // No answer (he reloaded, the line dropped) is no refusal: the box may be read, so its mark stays.
       failed: (err) => { heard.why = failureWords(err); heard.unsure = !(err instanceof ApiError) || err.status === 0; },
-      saved: (s) => { const f = filedPress(s, [ack.id]); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
+      saved: (s) => { const f = filedPress(s, ids); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
     });
     if (!ok || heard.why) {
       log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: holder ?? '', threadId: t.id, boxId: ack.id, skipped: ok });
-      chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch([ack]), heard.why ?? NOT_SAVED_WORDS, ack.id) });
+      chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch(named), heard.why ?? NOT_SAVED_WORDS, ack.id) });
       // Refused: the box was not read, and its mark comes off too (queued after its own write:
       // chat-card-seen.ts). Skipped as filed anew since he saw it: he did see these words, and the card
       // now has no box to read, so the mark he pressed stays its record (review r2 M2).
       if (!ok && !heard.unsure && chat) void unmarkCardSeenHere(chat, seenCard).catch(markLost);
     }
-  }, [t, ack, key, state, holder, marksAt, seenCard]);
+  }, [t, ack, answer, key, state, holder, marksAt, seenCard]);
   // His press's Undo: the press made here (its server record's time), else, after a reload, the server's
   // record of a press that read this card's box (OrgThread.ackUndo), each only while in reach (SEEN_UNDO_MS).
   const pressUndo = useMemo(() => pressUndoOf(press, standing, t, marks, mark, now), [press, standing, t, marks, mark, now]);
@@ -336,7 +338,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
     log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: holder ?? '', threadId: t.id, boxId: box });
     // The press stays read; an Undo too late to take back offers no Undo again (a reloaded card's record neither: `gone`).
     const failure: WriteFailure = { how: 'undo', why: heard.why ?? NOT_SAVED_WORDS, box };
-    if (p) chatPresses.set(key, { press: heard.gone ? { ack: p.ack } : p, failed: failure });
+    if (p) chatPresses.set(key, { press: heard.gone ? { ack: p.ack, ...(p.also ? { also: p.also } : {}) } : p, failed: failure });
     else chatPresses.set(key, { failed: failure, ...(heard.gone ? { undoGone: true } : {}) });
   }, [t, key, state, holder, marksAt, seenMarks, seenCard, pressUndo]);
 

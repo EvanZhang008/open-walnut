@@ -26,7 +26,8 @@
 import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { drawnKeys } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
@@ -38,7 +39,7 @@ import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 
 /** The answer a part is on its thread's card: what its Acknowledge sends (null: nothing to acknowledge), and its box. */
-export interface PartAnswer { box: string; ack: { id: string; at: string } | null; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string }
+export interface PartAnswer { box: string; ack: { id: string; at: string; words?: string } | null; /** The same words under another message of his, read by the same press. */ also?: Array<{ id: string; at: string; words?: string }>; /** What a press names where replies record these words (org/drawn-keys.ts), read or not. */ names?: readonly string[]; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string }
 
 /** Words compared by their start, as the reply index finds an answer's row. */
 const HEAD_CHARS = 80;
@@ -267,8 +268,8 @@ export const READ_WORD = 'Read';
 /** His Acknowledge read the box `ackId` filed at `at`: the one rule of every surface (src/core/org/card-seen.ts boxReadByHim). */
 const ackRead = (t: OrgThread, ackId: string, at: number): boolean => boxReadByHim(t, ackId, at);
 
-/** Where the part `words` of `row` stands on `t`'s card (PartStanding). Pure. */
-export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }): PartStanding {
+/** Where the part `words` of `row` stands on `t`'s card (PartStanding). `byReply` (threads_request_response): its Acknowledge names the reply it draws, so none beside it is read. Pure. */
+export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }, byReply = false): PartStanding {
   if (!row.at || row.streaming || !part.closed) return { answer: null, foot: null };
   const all = foundBoxesOf(t, shared, now);
   const hit = hitOf(all, row, part.words);
@@ -279,15 +280,20 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     // Short holding words (under the store's bare-hold length, thread-answer-facts.ts answerForHim) carry no
     // `seen` with the experiment off: they are no news for him, and the card says the thread's state (kept).
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
-    const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null, ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}) };
+    const named = byReply ? drawnKeys(t, hit.b as CardBox<OrgThreadMessage>) : null;
+    const old = hit.open ? hit.b.ack ?? seen : null;
+    const [own, ...also] = named && (old || named.unread) ? named.keys : [];
+    const answer: PartAnswer = { box: hit.b.key, ack: own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}) };
     if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
-    const acked = ackRead(t, hit.b.ackId, filedAt(hit.b));
+    const ids = [hit.b.ackId, ...(answer.names ?? [])];
+    const readAt = (at: number): boolean => ids.some((id) => ackRead(t, id, at));
+    const acked = readAt(filedAt(hit.b));
     // Behind Earlier only because newer words replaced it: white unless he read it, here or in the
     // Threads list (review r2 M1: a box read anywhere is never asked of him again). A carried earlier
     // note keeps no time of its own: read where his Acknowledge came after this row drew it.
     if (!hit.open && hit.b.history) {
       const filed = filedAt(hit.b);
-      const read = Number.isFinite(filed) ? acked : ackRead(t, hit.b.ackId, Date.parse(row.at));
+      const read = Number.isFinite(filed) ? acked : readAt(Date.parse(row.at));
       return read ? { answer, foot: 'read', how: 'acknowledged' } : { answer, foot: 'replaced' };
     }
     if (!hit.open) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
@@ -307,7 +313,9 @@ export function rowThreadsOf(row: { thread?: ReplyThread | undefined; wrote?: re
 }
 
 /** His press of a chat card's Acknowledge, until his Undo: what it read, and the server's record of it (its Undo names it). */
-export interface ChatPress { ack: { id: string; at: string }; undoAt?: string }
+export interface ChatPress { ack: { id: string; at: string; words?: string }; also?: Array<{ id: string; at: string; words?: string }>; undoAt?: string }
+/** Everything a press names, its own reply first. */
+export const pressNames = (p: Pick<ChatPress, 'ack' | 'also'>): Array<ChatPress['ack']> => [p.ack, ...(p.also ?? [])];
 
 /**
  * A chat card's marks: his press while the server holds it, and the write of his that did not go
@@ -334,11 +342,11 @@ export const PRESS_MARK_SLACK_MS = 60_000;
  */
 export function pressUndoOf(press: ChatPress | undefined, standing: PartStanding | null | undefined, t: Pick<OrgThread, 'ackUndo'> | undefined, m: ChatCardMarks | undefined, mark: { by: string; at: string } | null | undefined, now: number): PressUndo | null {
   const inReach = (u: PressUndo | null) => (u && now - Date.parse(u.at) < SEEN_UNDO_MS ? u : null);
-  if (press) return inReach(press.undoAt ? { at: press.undoAt, boxes: [press.ack.id] } : null);
-  const id = standing?.foot === 'read' && standing.how === 'acknowledged' && standing.answer ? standing.answer.ackId ?? standing.answer.box : undefined;
-  if (!id || m?.undoGone || !mark || mark.by !== HUMAN_BY) return null;
+  if (press) return inReach(press.undoAt ? { at: press.undoAt, boxes: pressNames(press).map((a) => a.id) } : null);
+  const ids = standing?.foot === 'read' && standing.how === 'acknowledged' && standing.answer ? [standing.answer.ackId ?? standing.answer.box, ...(standing.answer.names ?? [])] : [];
+  if (!ids.length || m?.undoGone || !mark || mark.by !== HUMAN_BY) return null;
   const markAt = Date.parse(mark.at);
-  const r = [...(t?.ackUndo ?? [])].reverse().find((x) => x.boxes.includes(id) && Math.abs(Date.parse(x.at) - markAt) <= PRESS_MARK_SLACK_MS);
+  const r = [...(t?.ackUndo ?? [])].reverse().find((x) => x.boxes.some((b) => ids.includes(b)) && Math.abs(Date.parse(x.at) - markAt) <= PRESS_MARK_SLACK_MS);
   return inReach(r ? { at: r.at, boxes: r.boxes } : null);
 }
 

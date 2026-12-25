@@ -157,6 +157,7 @@ import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { repliedIn, replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { requestBoxes } from './request-one-answer';
+import { holdsUnread, namedAsDrawn } from './drawn-keys';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -388,15 +389,17 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const requestsOn = useExperimental('threads_request_response');
   const once = useKeysBelow() && requestsOn && !compact;
   const rowsNow = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey), [everyOn, drawnBoxes, rowWords, ownKey]);
-  const conv = useConversations(once ? t : undefined);
-  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, t, conv) : rowsNow), [once, rowsNow, t, conv]);
+  // Compact, it draws one message, and its key names that one (drawn-keys.ts).
+  const one = requestsOn && boxed && !!compact;
+  const conv = useConversations(once || one ? t : undefined);
+  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, t, conv) : one ? namedAsDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
-  const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords));
+  const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords)) && !(one && holdsUnread(conv));
   const headStatus = useHeadStatus(t);
   const badge = useHeadBadge(listBadge, live ? null : headStatus);
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's

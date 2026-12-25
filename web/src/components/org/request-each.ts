@@ -23,7 +23,7 @@ export interface Each {
   /** What its Acknowledge names: the replies of it he has not read. */
   acks: Array<{ id: string; at: string; words: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
-  own?: { id: string; at: string };
+  own?: { id: string; at: string; words: string };
 }
 
 export const eachWord = (s: MessageStatus5): string => STATUS5_WORDS[s];
