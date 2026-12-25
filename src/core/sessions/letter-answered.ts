@@ -16,7 +16,7 @@ import type { LetterRecord } from '../human-inbox/types.js';
 import type { DecisionPointer } from '../org/card-pointer.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell, wordsOf } from './card-answered.js';
-import { quoted } from './card-end.js';
+import { quoted, TRY_AGAIN } from './card-end.js';
 import { hisAnswerAt, letterAnswers, letterEnd, letterOfEndedCard, mayPointAt, readPointedLetters, withdrawn, type LetterAnswer, type LetterEnd } from './letter-pointer.js';
 
 /** The letter as this task may be told of it: `plain` false: by its id alone (its words are a stranger's, or of work this task may not hear of now). */
@@ -109,9 +109,6 @@ function noteOf(id: string, l: LetterRecord | null, end: LetterEnd, t: Telling):
     ].join('\n'),
   };
 }
-
-/** A sign-in letter mostly ends because the sign-in was renewed: the step itself says whether it was. */
-const TRY_AGAIN = 'Try your step again. If it still fails and you need him, ask it yourself as a new decision.';
 
 /** How the letter, and the task that answered it in his place, may be told to `task`. */
 async function tellingOf(task: Task, l: LetterRecord | null, all: readonly Task[]): Promise<Telling> {

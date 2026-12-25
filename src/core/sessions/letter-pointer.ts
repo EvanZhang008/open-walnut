@@ -272,11 +272,28 @@ export async function letterOfEndedCard(task: Task, ref: DecisionPointer): Promi
   const [{ threadHolder }, { isSignInCard, shows }] = await Promise.all([import('../org/threads-store.js'), import('../human-inbox/sign-in-card.js')]);
   const card = ref.thread ? (await threadHolder(ref.taskId, ref.thread).catch(() => null))?.thread : undefined;
   if (!card || !isSignInCard(card) || asksHim(card) || hisRepliesSince(card, ref).length) return undefined;
+  return (await lettersShown(task, card)).mine[0]?.id ?? shows(card)[0];
+}
+
+/** The letters the sign-in card `card` showed last (undefined: one not read), and those of them for the sign-in of this task's machine. */
+async function lettersShown(task: Task, card: OrgThread): Promise<{ all: Array<LetterRecord | null | undefined>; mine: LetterRecord[] }> {
+  const { shows } = await import('../human-inbox/sign-in-card.js');
   const lettersOf = await readPointedLetters(shows(card).map((letter) => ({ letter })));
-  const mine = await machineOf(task.session_id);
-  for (const id of shows(card)) {
-    const l = lettersOf(id);
-    if (l?.credentialAsk && await asksSignInOf(l, mine, true) === 'now') return id;
-  }
-  return shows(card)[0];
+  const machine = await machineOf(task.session_id);
+  const all = shows(card).map(lettersOf);
+  const mine: LetterRecord[] = [];
+  for (const l of all) if (l?.credentialAsk && await asksSignInOf(l, machine, true) === 'now') mine.push(l);
+  return { all, mine };
+}
+
+/**
+ * How the sign-in card `card`, which asks him no more, ended for `task`, by the records of its letters:
+ * `signed_in`: he did the sign-in of this task's machine; `none_asks`: no letter of it asks for one;
+ * `unknown`: one still does (its card was closed or switched off), or was not read. Null: another card.
+ */
+export async function signInCardOver(task: Task, card: OrgThread): Promise<'signed_in' | 'none_asks' | 'unknown' | null> {
+  if (!(await import('../human-inbox/sign-in-card.js')).isSignInCard(card)) return null;
+  const { all, mine } = await lettersShown(task, card);
+  if (mine.length && mine.every((l) => l.signInDoneAt)) return 'signed_in';
+  return all.every((l) => l === null || (l && !asksSignIn(l))) ? 'none_asks' : 'unknown';
 }

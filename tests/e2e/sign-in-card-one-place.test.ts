@@ -26,7 +26,7 @@ vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { answerLetterAndDeliver } from '../../src/core/human-inbox/letter-ops.js'
 import { isSignInCard, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
 import { clearRenewedSignIns } from '../../src/core/human-inbox/sign-in-renewed.js'
@@ -42,7 +42,7 @@ import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { runLetterEnds } from '../../src/core/sessions/letter-answered.js'
-import { runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { followed, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -119,6 +119,20 @@ async function toldOnce(s: Worker, l: LetterRecord): Promise<void> {
   await runLetterEnds()
   await settle()
   expect(notes(s)).toHaveLength(1)
+}
+/** A task's letter for the sign-in of this machine, run out a minute ago. `more`: what else it holds. */
+const runOut = async (more: Record<string, unknown> = {}): Promise<LetterRecord> => sendLetter({
+  subject: 'Set a new greenhouse door code', type: 'review', markdown: 'It has run out.', sender: taskSender(await worker('Shed keeper')),
+  credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: Date.now() - 60_000 }, ...more,
+} as NewLetter)
+/** What the certificate check does once it sees this machine signed in: the letter is not Walnut's own, so it stays open. */
+const signsIn = async (l: LetterRecord): Promise<void> => {
+  expect(await clearRenewedSignIns({ host: '__local__', expiredBefore: Date.now() + HOUR })).toEqual([])
+  const now = await getLetter(l.id)
+  expect(now).toMatchObject({ signInDoneAt: expect.any(Number) })
+  expect(now!.archived || now!.settled).toBeFalsy()
+  await syncSignInCard()
+  expect((await readThreads(main)).threads.some((t) => isSignInCard(t) && !t.closed && t.state === 'needs')).toBe(false)
 }
 /** `run` with the clock moved by `ms`. */
 async function atTime<T>(ms: number, run: () => Promise<T>): Promise<T> {
@@ -360,21 +374,7 @@ describe('a pointer that names the card ends as a pointer to its letter does', (
 
 describe('he signed in, and the letter of a task stays open (only signInDoneAt says so)', () => {
   const SIGN = 'The greenhouse login ran out: please sign in again on this machine.'
-  /** A task's letter for the sign-in of this machine, run out a minute ago. `more`: what else it holds. */
-  const runOut = async (more: Record<string, unknown> = {}): Promise<LetterRecord> => sendLetter({
-    subject: 'Set a new greenhouse door code', type: 'review', markdown: 'It has run out.', sender: taskSender(await worker('Shed keeper')),
-    credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: Date.now() - 60_000 }, ...more,
-  } as NewLetter)
   const BUTTONS = { type: 'action_required', actions: [{ id: 'bark', label: 'Bark' }, { id: 'straw', label: 'Straw' }] }
-  /** What the certificate check does once it sees this machine signed in: the letter is not Walnut's own, so it stays open. */
-  const signsIn = async (l: LetterRecord): Promise<void> => {
-    expect(await clearRenewedSignIns({ host: '__local__', expiredBefore: Date.now() + HOUR })).toEqual([])
-    const now = await getLetter(l.id)
-    expect(now).toMatchObject({ signInDoneAt: expect.any(Number) })
-    expect(now!.archived || now!.settled).toBeFalsy()
-    await syncSignInCard()
-    expect((await readThreads(main)).threads.some((t) => isSignInCard(t) && !t.closed && t.state === 'needs')).toBe(false)
-  }
   const saysHeDid = (s: Worker) => {
     expect(notes(s)[0]).toContain('needs no sign-in now: he did it.')
     expect(notes(s)[0]).not.toContain('closed')
@@ -471,5 +471,100 @@ describe('the pass over two places that ask him one decision', () => {
     await toldOnce(s, l)
     await runStandingEnded()
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe('a task told to leave its sign-in ask to the card, by its standing mark, hears how that ended (2026-12-25: three tasks read "no answer of his is recorded there" after he had signed in)', () => {
+  const TRY = 'Try your step again. If it still fails and you need him, ask it yourself as a new decision.'
+  /** `s` follows the card `id` of the main agent, as the write check or the pass has it follow a place. */
+  async function follows(s: Worker, id: string): Promise<void> {
+    await settle()
+    const place = (await openAsksNow())!.open.find((a) => a.node === main && a.threadId === id)
+    expect(place, 'the card asks him').toBeDefined()
+    await followed(s.id, place!)
+  }
+  /** The lines of the one end note, without its first (what it was told, and when) and its envelope. */
+  async function endNote(s: Worker, card: { id: string }): Promise<string[]> {
+    expect(await runStandingEnded()).toEqual([s.id])
+    expect(notes(s)).toHaveLength(1)
+    const lines = notes(s)[0]!.split('\n')
+    const first = lines.findIndex((x) => x.includes(' UTC you were told the user is asked '))
+    expect(lines[first]).toContain(`on the card ${card.id} of `)
+    expect(await runStandingEnded()).toEqual([])
+    return lines.slice(first + 1).map((x) => x.replace(/<\/[a-z-]+>\s*$/, '').trim()).filter(Boolean)
+  }
+  const closeBy = (id: string, by: 'human' | 'agent') => writeThreadsFor(main, (cur) => ({
+    file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', updatedAt: new Date().toISOString(), closed: { how: by === 'human' ? 'acked' : 'dropped', at: new Date().toISOString(), by } } as OrgThread : t)) }, out: null, changed: { kind: 'updated', threadId: id },
+  }))
+
+  it('its letter records the sign-in of this machine: he signed in', async () => {
+    const l = await runOut()
+    const card = await cardOf(l)
+    const s = await worker('Aubergine upload')
+    await follows(s, card.id)
+    expect(await runStandingEnded()).toEqual([])
+    await signsIn(l)
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: he signed in.', TRY])
+  })
+
+  it('Walnut closed its own letter, and the card with it: no letter asks, and the note guesses nothing more', async () => {
+    const l = await codeLetter()
+    const card = await cardOf(l)
+    const s = await worker('Courgette upload')
+    await follows(s, card.id)
+    await settleLetter(l.id, { reason: 'signed in again' })
+    await syncSignInCard()
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: no letter on that card asks for a sign-in any more.', TRY])
+  })
+
+  it('he closed the card himself', async () => {
+    const l = await codeLetter()
+    const card = await cardOf(l)
+    const s = await worker('Fennel upload')
+    await follows(s, card.id)
+    await closeBy(card.id, 'human')
+    await syncSignInCard()
+    expect((await getLetter(l.id))!.archived).toBe(true)
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: that card was closed by him.', TRY])
+  })
+
+  it('the sign-in recorded is another machine\'s, on a letter this task may not be told of: never "he signed in", and none of its words', async () => {
+    const l = await sendLetter({ subject: 'A subject nobody can place', type: 'review', markdown: 'It has run out.', sender: { sessionId: '99999999-aaaa-4bbb-8ccc-dddddddddddd', host: 'local' },
+      credentialAsk: { host: 'potting-shed', kind: 'ssh-certificate', expiresAt: Date.now() - 60_000 } } as NewLetter)
+    const card = await cardOf(l)
+    const s = await worker('Celery upload')
+    await follows(s, card.id)
+    await clearRenewedSignIns({ host: 'potting-shed', expiredBefore: Date.now() + HOUR })
+    expect(await getLetter(l.id)).toMatchObject({ signInDoneAt: expect.any(Number) })
+    await syncSignInCard()
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: no letter on that card asks for a sign-in any more.', TRY])
+    expect(notes(s)[0]).not.toContain('nobody can place')
+    expect(notes(s)[0]).not.toContain(l.id)
+  })
+
+  it('the main agent closed the card while its letter still asks: never that no letter does', async () => {
+    const l = await codeLetter()
+    const card = await cardOf(l)
+    const s = await worker('Endive upload')
+    await follows(s, card.id)
+    await closeBy(card.id, 'agent')
+    await syncSignInCard()
+    expect((await getLetter(l.id))!.archived).toBeFalsy()
+    expect(await endNote(s, card)).toEqual([`It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get ${card.id} says why).`, TRY])
+  })
+
+  it('an ordinary card of the main agent, closed: the words it always had', async () => {
+    const at = new Date().toISOString()
+    const card = { id: 'th-9018002', title: 'Hens on Sunday', titled: true, ask: 'Who feeds the hens on Sunday?', state: 'needs', askId: 'ask-9018002', needsAt: at, createdAt: at, updatedAt: at, by: `task:${main}`,
+      reply: 'They need two scoops.', replyAt: at, reply_by: `task:${main}`, opener: { text: 'The hens need feeding.', at, from: 'node', by: `task:${main}` }, messages: [] } as unknown as OrgThread
+    await writeThreadsFor(main, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null, changed: { kind: 'updated', threadId: card.id } }))
+    const s = await worker('Rhubarb upload')
+    await follows(s, card.id)
+    await closeBy(card.id, 'agent')
+    expect(await endNote(s, card)).toEqual([
+      `It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get ${card.id} says why).`,
+      'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
+      'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
+    ])
   })
 })

@@ -66,7 +66,8 @@ import { askTakenOf } from '../org/ask-taken-report.js';
 import { pressOf } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
-import { cardEnd, endWords, threadsReader } from './card-end.js';
+import { cardEnd, endWords, threadsReader, TRY_AGAIN, type CardEnd } from './card-end.js';
+import { signInCardOver } from './letter-pointer.js';
 import { followPick } from './pick-follow.js';
 import { askedNowOf, followedPlace, type AskedNow } from './standing-follow.js';
 import { passReader } from './standing-reads.js';
@@ -489,8 +490,8 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   return over({ how: 'gone' });
 }
 
-/** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule). `why`: what happened to its card (card-end.ts endWords). Pure. */
-export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean, why?: string): string {
+/** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule). `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
+export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean, why?: CardEnd | null, signIn?: Awaited<ReturnType<typeof signInCardOver>>): string {
   // The place's title of now is its words too: told only when they may be.
   const whose = tell ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
   const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `on the Needs you of ${whose}`;
@@ -520,11 +521,17 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
       `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
     ].join('\n');
   }
+  const closed = why ? `that card ${endWords(why)}` : 'the place was closed or taken back';
+  const noAnswer = `${closed}, and no answer of his is recorded there (${read} says why${m.threadId ? '' : '; he may have answered in that task\'s chat'})`;
+  if (signIn) {
+    const over = signIn === 'signed_in' ? 'he signed in' : why?.how === 'closed' && why.byHim ? closed : signIn === 'none_asks' ? 'no letter on that card asks for a sign-in any more' : noAnswer;
+    return [first, `It no longer waits on him there: ${over}.`, TRY_AGAIN].join('\n');
+  }
   return [
     first,
     ended.how === 'changed'
       ? `That place asks him another decision now${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}. The earlier question is no longer in front of him there, and no answer of his to it is recorded there.`
-      : `It no longer waits on him there: ${why ? `that card ${why}` : 'the place was closed or taken back'}, and no answer of his is recorded there (${read} says why${m.threadId ? '' : '; he may have answered in that task\'s chat'}).`,
+      : `It no longer waits on him there: ${noAnswer}.`,
     'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
     'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
   ].join('\n');
@@ -618,6 +625,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         // Every mark on that place is closed with it: one note for a place. Recorded first, as above.
         const card = threads?.find((x) => x.id === there.threadId);
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
+        const signIn = gone && card ? await signInCardOver(task, card).catch(() => 'unknown' as const) : null;
         const words = privacyAllows(task, { tasks: [...new Set([m.node, node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
         // How it ended stays on the mark when his words are there: the task asking it again is refused once (standing-ended-mark.ts).
         const how = ended.how === 'answered' || ended.how === 'spoke'
@@ -631,7 +639,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
           await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
             kind: 'trigger',
             attrs: { from: 'Walnut: the ask you left a decision to has ended', note: ended.how === 'answered' ? 'it was answered there' : ended.how === 'spoke' ? 'he wrote there' : ended.how === 'changed' && m.apart === 'unread' ? 'it asks the user in other words now' : 'it no longer asks the user that' },
-            body: endedBody(there, ended, keeper?.title ?? node, words, gone ? endWords(gone) : undefined),
+            body: endedBody(there, ended, keeper?.title ?? node, words, gone, signIn),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
           // He may change that pick while its agent has not acted on it.

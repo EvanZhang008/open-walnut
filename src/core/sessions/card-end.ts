@@ -56,6 +56,9 @@ export function endWords(e: CardEnd): string {
   }
 }
 
+/** What a task does once a sign-in letter, or the card that shows it, asks him no more: mostly he signed in, and the step itself says whether he did. */
+export const TRY_AGAIN = 'Try your step again. If it still fails and you need him, ask it yourself as a new decision.';
+
 /** Words in a note, masked before the cut so no part of a value survives it. */
 export const quoted = (s: string, max: number): string => {
   const chars = Array.from(withoutCredentials(s).replace(/\s+/g, ' ').trim());
