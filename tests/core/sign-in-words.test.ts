@@ -17,7 +17,9 @@ import { sendLetterOnce, getLetter, listLetters, narrowSignIn, setLetterState } 
 import { refreshSignInLetter, refreshSignInLetters } from '../../src/core/human-inbox/sign-in-refresh.js'
 import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../../src/core/human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sign-in.js'
-import { hintStep, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
+import { hintStep, signInCardWords, signInSteps, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
+import { signInMachines } from '../../src/core/human-inbox/sign-in-round.js'
+import { sshCertificateExpiry } from '../../src/providers/ssh-credential-evidence.js'
 
 const HOUR = 3_600_000
 /** The server writes in its own zone: the user's. */
@@ -31,6 +33,50 @@ const HINT = 'run acmelogin on the Mac'
 const zh = {
   tonight: '\u4eca\u665a 2:25',
 }
+
+describe('only a certificate runs out', () => {
+  // 2026-12-24: signed in at 22:11, asked again at 7:11 for the certificate that lasts 12 hours.
+  const SIGNED = Date.UTC(2026, 11, 25, 6, 11, 28)
+  const RUNS_OUT = SIGNED + 12 * HOUR
+  const MORNING = { now: RUNS_OUT - 3 * HOUR }
+  const mac = (kind: 'ssh-certificate' | 'login', signed?: number) => [{ name: 'your Mac', own: true, step: { command: 'acmelogin' }, runsOut: [{ kind, at: RUNS_OUT, ...(signed ? { signed } : {}) }] }]
+
+  it('says it is the certificate alone, that the last sign-in worked, and what stops', () => {
+    const cert = mac('ssh-certificate', SIGNED)
+    expect(signInTitle('en', cert, MORNING)).toBe('SSH certificate runs out today at 10:11 AM: sign in again on your Mac')
+    const card = signInCardWords('en', cert, MORNING)
+    expect(card).toMatch(/^What stops without it: new SSH connections, git over SSH, .+ until you sign in again\.$/m)
+    const why = 'This is only about the SSH certificate running out. The certificate on your Mac was signed yesterday at 10:11 PM and lasts 12 hours, so the sign-in then did work.'
+    expect(card).toContain(why)
+    expect(signInSteps('en', cert, MORNING)).toContain(why)
+    // "This is only about the SSH certificate" and "yesterday 22:11 ... 12 hours".
+    const zhCard = signInCardWords('zh', [{ ...cert[0]!, name: '\u4f60\u7684 Mac' }], MORNING)
+    expect(zhCard).toContain('\u8fd9\u6b21\u63d0\u9192\u7684\u53ea\u662f SSH \u8bc1\u4e66\u5230\u671f\u3002')
+    expect(zhCard).toMatch(/\u6628\u5929 22:11 .+ 12 \u5c0f\u65f6/)
+  })
+  it('claims no more than it read: no signing time, one that ran out, another kind', () => {
+    expect(signInCardWords('en', mac('ssh-certificate'), MORNING)).not.toMatch(/was signed/)
+    // An expiry nobody named may be past already.
+    expect(signInCardWords('en', [{ name: 'Dev box', runsOut: [{ kind: 'ssh-certificate' }] }], MORNING)).not.toMatch(/only about/)
+    const after = signInCardWords('en', mac('ssh-certificate', SIGNED), { now: RUNS_OUT + 12 * HOUR })
+    expect(after).toMatch(/^Stopped now: new SSH connections/)
+    expect(after).not.toMatch(/only about/)
+    const login = mac('login', SIGNED)
+    expect(signInTitle('en', login, MORNING)).toMatch(/^Sign-in runs out/)
+    expect(signInCardWords('en', login, MORNING)).not.toMatch(/SSH|was signed/)
+  })
+  it('the signing time comes from the certificate the watch reads', async () => {
+    const local = (ms: number) => { const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` }
+    const run = async (cmd: string) => ({ code: 0, stderr: '', stdout: cmd === 'ssh' ? 'certificatefile /keys/a-cert.pub\n' : `        Valid: from ${local(SIGNED)} to ${local(RUNS_OUT)}\n` })
+    expect(await sshCertificateExpiry('box', { env: { HOME: '/home/x' }, run, readFile: async () => 'ecdsa-sha2-nistp256-cert-v01@openssh.com AAAA x' })).toBe(RUNS_OUT)
+    const ask = { host: '__local__', kind: 'ssh-certificate' as const, expiresAt: RUNS_OUT }
+    expect(signInMachines('en', ask, (h) => h)[0]!.runsOut).toEqual([{ kind: 'ssh-certificate', at: RUNS_OUT, signed: SIGNED }])
+    // The letter says it as it is first sent.
+    expect(SSH_CERT_EXPIRY.render('en', { hosts: ['Dev box'], expiresAt: RUNS_OUT, ...MORNING, hint: HINT }).markdown).toContain('was signed yesterday at 10:11 PM')
+    // Another machine's certificate is not the one read here.
+    expect(signInMachines('en', { ...ask, host: 'cloudbox' }, (h) => h)[0]!.runsOut).toEqual([{ kind: 'ssh-certificate', at: RUNS_OUT }])
+  })
+})
 
 describe('the time on the user\'s clock', () => {
   it('says it as a person would, whatever day it is read', () => {
@@ -184,7 +230,7 @@ describe('an open letter is written again for what it asks now', () => {
     const dir = path.join(WALNUT_HOME, 'human-inbox', 'bodies')
     await fsp.rm(path.join(dir, `${newer.letter.id}.md`))
     await refreshSignInLetters({ now: soon + HOUR })
-    expect((await listLetters()).letters.find((l) => l.id === old.letter.id)?.subject).toMatch(/^\u767b\u5f55\u5df2\u8fc7\u671f/)
+    expect((await listLetters()).letters.find((l) => l.id === old.letter.id)?.subject).toMatch(/^SSH \u8bc1\u4e66\u5df2\u8fc7\u671f/)
   })
   it('another sender\'s letter is never written again', async () => {
     const { letter } = await joinBox(Date.now() + HOUR)

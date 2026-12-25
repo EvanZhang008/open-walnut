@@ -1,5 +1,5 @@
 /**
- * "Sign-in runs out tonight at 2:25 AM: sign in again on your Mac": this machine's SSH certificate for
+ * "SSH certificate runs out tonight at 2:25 AM: sign in again on your Mac": this machine's SSH certificate for
  * remote hosts runs out soon (hosts/ssh-cert-expiry-alert.ts). Renewing it needs the user's own hand, so
  * the letter goes out a few hours ahead; when it has run out and a fresh sign-in fails, the same
  * letter gets one more turn (sshCertExpiredTurn), so the whole story stays in one thread; a letter
@@ -12,6 +12,7 @@ import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
 import { fixedTimeWords, gap, hintStep, machineLabel, signInSteps, signInTitle, stepClause, STEPS_END, type LetterClock, type SignInMachine } from './sign-in-words.js';
 import { yourMachine } from '../../own-machine.js';
+import { certSignedAt } from '../../../providers/ssh-credential-evidence.js';
 
 export interface SshCertExpiryParams {
   hosts: string[];
@@ -101,7 +102,8 @@ export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
   render: (lang, { hosts, expiresAt, now, hint, expired, error, owner }) => {
     const w = WORDS[lang];
     const step = hintStep(hint);
-    const machine: SignInMachine = { name: machineLabel(lang, owner ?? yourMachine()), own: true, runsOut: [{ kind: 'ssh-certificate', at: expiresAt }], ...(step ? { step } : {}) };
+    const signed = certSignedAt(expiresAt);
+    const machine: SignInMachine = { name: machineLabel(lang, owner ?? yourMachine()), own: true, runsOut: [{ kind: 'ssh-certificate', at: expiresAt, ...(signed !== undefined ? { signed } : {}) }], ...(step ? { step } : {}) };
     const clock: LetterClock = { now: expired ? Math.max(now, expiresAt) : now };
     const details = [w.what(machine.name, namedHosts(lang, hosts, true))];
     if (expired && error) details.push(`${w.sshSaid} ${error.replace(/\s+/g, ' ').slice(0, 300)}`);

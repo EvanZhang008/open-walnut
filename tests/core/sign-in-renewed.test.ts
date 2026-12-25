@@ -10,10 +10,10 @@ import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-renewed', { IS_EPHEMERAL: true }))
 /** What the certificate on disk says, in place of a real ssh. */
-const cert = vi.hoisted(() => ({ expiresAt: 0 }))
+const cert = vi.hoisted(() => ({ reads: 0, expiresAt: 0 }))
 vi.mock('../../src/providers/ssh-credential-evidence.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/providers/ssh-credential-evidence.js')>(),
-  sshCertificateExpiry: async () => cert.expiresAt,
+  sshCertificateExpiry: async () => { cert.reads++; return cert.expiresAt },
 }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
@@ -80,8 +80,11 @@ describe('a renewed sign-in leaves the open letters', () => {
     const id = await round()
     cert.expiresAt = NEW
     vi.stubEnv('WALNUT_SSH_CERT_LETTER', '1')
+    cert.reads = 0
     const stop = await startCertExpiryAlert({})
     try {
+      // Read at the start, minutes before the first check, so the words know when it was signed after a restart.
+      await vi.waitFor(() => expect(cert.reads).toBe(1))
       expect(await runningCertExpiryAlert()!.episode()).toBeNull()
       await runningCertExpiryAlert()!.check()
       const left = await getLetter(id)

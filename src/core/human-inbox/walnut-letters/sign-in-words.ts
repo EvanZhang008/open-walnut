@@ -23,7 +23,8 @@ export type SignInStep = { command: string } | { words: string };
 export interface SignInMachine {
   /** The name the user sees (machineLabel). */
   name: string;
-  runsOut: Array<{ kind: CredentialKind; at?: number }>;
+  /** `signed`: when the sign-in that made it happened, for a certificate Walnut can read itself. */
+  runsOut: Array<{ kind: CredentialKind; at?: number; signed?: number }>;
   step?: SignInStep;
   /** The machine Walnut runs on: with no step known, its SSH sign-in is what to renew. */
   own?: boolean;
@@ -151,21 +152,54 @@ function standing(machines: readonly SignInMachine[], clock: LetterClock): { out
   };
 }
 
+/**
+ * Only SSH certificates are asked. One often lasts shorter than the sign-in that made it, so the user is
+ * asked again the next morning and may think last night's sign-in failed (2026-12-24: signed in at
+ * 22:11, asked again at 7:11 for the 12 hour certificate).
+ */
+const certOnly = (machines: readonly SignInMachine[]): boolean => machines.every((m) => m.runsOut.length > 0 && m.runsOut.every((k) => k.kind === 'ssh-certificate'));
+
+/**
+ * Why it is asked again: the certificate, and when it was signed. Only what Walnut read: it never reads
+ * how long the login itself is good for, so it says nothing of that.
+ */
+function certNote(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string[] {
+  if (!certOnly(machines)) return [];
+  const zh = lang === 'zh';
+  const ahead = machines.every((m) => m.runsOut.every((k) => k.at !== undefined && k.at < MAX_DATE_MS && k.at > clock.now));
+  const said = machines.flatMap((m) => m.runsOut.flatMap(({ at, signed }) => {
+    if (at === undefined || signed === undefined || signed >= at || signed > clock.now) return [];
+    const exact = (at - signed) / 3_600_000;
+    const days = exact >= 48;
+    const n = Math.round(days ? exact / 24 : exact);
+    if (n < 1) return [];
+    const about = Math.abs((days ? exact / 24 : exact) - n) > 0.05;
+    return [zh ? `${gap(m.name).trimStart()}上的证书是${whenWords(lang, signed, clock)} 签好的，${about ? '大约' : ''}只管 ${n} ${days ? '天' : '小时'}，那次登录是成功的。`
+      : `The certificate on ${m.name} was signed ${whenWords(lang, signed, clock)} and lasts ${about ? 'about ' : ''}${n} ${days ? 'day' : 'hour'}${n === 1 ? '' : 's'}, so the sign-in then did work.`];
+  }));
+  const many = machines.length > 1;
+  const what = ahead ? [zh ? '这次提醒的只是 SSH 证书到期。' : `This is only about the SSH certificate${many ? 's' : ''} running out.`] : [];
+  const all = [...what, ...said];
+  return all.length ? [all.join(zh ? '' : ' ')] : [];
+}
+
 /** The letter's title. */
 export function signInTitle(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string {
   const { out, first, oneTime } = standing(machines, clock);
   const where = list(lang, machines.map((m) => m.name));
   const many = machines.length > 1;
   const bed = first !== undefined && !out.length && beforeBed(first, clock);
+  const cert = certOnly(machines);
   let title: string;
   if (lang === 'zh') {
     const act = `请在${gap(where)}上${many ? '各登录一次' : '重新登录一次'}`;
-    title = out.length ? `${out.length < machines.length ? `${list(lang, out.map((m) => m.name))} 的` : ''}登录已过期，${act}`
-      : first !== undefined ? `${oneTime ? '' : '最早'}${whenWords(lang, first, clock)} 登录过期，${bed ? '睡前' : ''}${act}` : act;
+    title = out.length ? `${out.length < machines.length ? `${list(lang, out.map((m) => m.name))} 的${cert ? ' ' : ''}` : ''}${cert ? 'SSH 证书' : '登录'}已过期，${act}`
+      : first !== undefined ? `${oneTime ? '' : '最早'}${whenWords(lang, first, clock)} ${cert ? 'SSH 证书' : '登录'}过期，${bed ? '睡前' : ''}${act}` : act;
   } else {
     const act = `sign in again on ${where}`;
-    title = out.length ? `Sign-in ran out${out.length < machines.length ? ` on ${list(lang, out.map((m) => m.name))}` : ''}: ${act}`
-      : first !== undefined ? `Sign-in runs out ${oneTime ? '' : 'as early as '}${whenWords(lang, first, clock)}: ${act}${bed ? ' before bed' : ''}` : `S${act.slice(1)}`;
+    const what = cert ? 'SSH certificate' : 'Sign-in';
+    title = out.length ? `${what} ran out${out.length < machines.length ? ` on ${list(lang, out.map((m) => m.name))}` : ''}: ${act}`
+      : first !== undefined ? `${what} runs out ${oneTime ? '' : 'as early as '}${whenWords(lang, first, clock)}: ${act}${bed ? ' before bed' : ''}` : `S${act.slice(1)}`;
   }
   return title.length > 200 ? `${title.slice(0, 199)}…` : title;
 }
@@ -209,12 +243,16 @@ export function signInCardWords(lang: LetterLang, machines: readonly SignInMachi
   const { out } = standing(machines, clock);
   const all = out.length === machines.length;
   const many = machines.length > 1;
+  const cert = certOnly(machines);
+  const note = certNote(lang, machines, clock);
   return lang === 'zh' ? [
-    `${all ? '现在停着的' : out.length ? '过期的机器上已经停着、没过期的不续也会停的' : '不续会停的'}：要用这些登录的新会话、测试和自动任务，直到你续好。`,
+    `${all ? '现在停着的' : out.length ? '过期的机器上已经停着、没过期的不续也会停的' : '不续会停的'}：${cert ? '新的 SSH 连接、走 SSH 的 git，和靠它们的新会话、测试、自动任务' : '要用这些登录的新会话、测试和自动任务'}，直到你续好。`,
+    ...note,
     machineRows(lang, machines, clock, '收件箱里的信'),
     `Walnut 不能替你登录。${many ? '都续好' : '续好'}后，这张卡会自己消失，不用点。`,
   ].join('\n\n') : [
-    `${all ? 'Stopped now' : out.length ? 'Stopped where it ran out, and next on the others' : 'What stops without it'}: new sessions, tests and scheduled work that use ${many ? 'these sign-ins' : 'this sign-in'}, until you sign in again.`,
+    `${all ? 'Stopped now' : out.length ? 'Stopped where it ran out, and next on the others' : 'What stops without it'}: ${cert ? 'new SSH connections, git over SSH, and the new sessions, tests and scheduled work that need them' : `new sessions, tests and scheduled work that use ${many ? 'these sign-ins' : 'this sign-in'}`}, until you sign in again.`,
+    ...note,
     machineRows(lang, machines, clock, 'the letter in your inbox'),
     `Walnut cannot sign in for you. This card goes by itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
   ].join('\n\n');
@@ -238,18 +276,21 @@ export function signInSteps(lang: LetterLang, machines: readonly SignInMachine[]
   const many = machines.length > 1;
   const bed = first !== undefined && !out.length && beforeBed(first, clock);
   const rows = machineRows(lang, machines, clock, lang === 'zh' ? '下面的消息' : 'the message below');
+  const note = certNote(lang, machines, clock);
   if (lang === 'zh') {
     return [
-      out.length ? `登录已过期，新的连接会登录不上。请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`
+      out.length ? `${certOnly(machines) ? 'SSH 证书' : '登录'}已过期，新的连接会登录不上。请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`
         : first !== undefined ? `${bed ? '睡前' : '过期前'}请${many ? '在每台机器上各登录一次' : '重新登录一次'}，否则新的连接会登录不上：` : `请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`,
       rows,
+      ...note,
       `${many ? '登录一台不会更新另一台。' : ''}Walnut 不能替你登录。${many ? '全部登录后' : '登录后'}，这封信会自己关掉。`,
     ].join('\n\n');
   }
   return [
-    out.length ? `The sign-in ran out, so new connections fail. Sign in again${many ? ' on each machine' : ''}:`
+    out.length ? `The ${certOnly(machines) ? 'SSH certificate' : 'sign-in'} ran out, so new connections fail. Sign in again${many ? ' on each machine' : ''}:`
       : first !== undefined ? `Sign in again${many ? ' on each machine' : ''} ${bed ? 'before bed' : 'before it runs out'}, or new connections fail:` : `Sign in again${many ? ' on each machine' : ''}:`,
     rows,
+    ...note,
     `${many ? 'Signing in on one machine does not update another. ' : ''}Walnut cannot sign in for you. This letter closes itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
   ].join('\n\n');
 }

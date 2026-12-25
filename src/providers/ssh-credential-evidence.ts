@@ -96,6 +96,21 @@ export function certValidUntil(keygenReport: string): number | null {
   return Number.isFinite(t) ? t : null
 }
 
+/** The valid-from of the same report, or null when it names none. */
+export function certValidFrom(keygenReport: string): number | null {
+  const m = keygenReport.match(/^\s*Valid:\s*from\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})/m)
+  const t = m ? new Date(m[1]).getTime() : NaN
+  return Number.isFinite(t) ? t : null
+}
+
+/** When the certificates read last were signed, by when each runs out: a sign-in letter says it (sign-in-words.ts). */
+const signedAt = new Map<number, number>()
+const SIGNED_KEPT = 20
+/** When this machine's certificate that runs out at `expiresAt` was signed; undefined when none like it was read. */
+export function certSignedAt(expiresAt: number): number | undefined {
+  return signedAt.get(expiresAt)
+}
+
 function fmt(ms: number): string {
   return pointInTime(ms, { dated: true })
 }
@@ -260,8 +275,15 @@ export async function sshCertificateExpiry(sshTarget: string, deps: EvidenceDeps
   let latest: number | null = null
   for (const line of lines) {
     // `-f -`: see gatherSshCredentialEvidence.
-    const until = certValidUntil((await run('ssh-keygen', ['-L', '-f', '-'], line + '\n')).stdout)
-    if (until !== null) latest = Math.max(latest ?? -Infinity, until)
+    const report = (await run('ssh-keygen', ['-L', '-f', '-'], line + '\n')).stdout
+    const until = certValidUntil(report)
+    if (until === null) continue
+    latest = Math.max(latest ?? -Infinity, until)
+    const from = certValidFrom(report)
+    if (from === null) continue
+    signedAt.delete(until)
+    signedAt.set(until, from)
+    if (signedAt.size > SIGNED_KEPT) signedAt.delete(signedAt.keys().next().value!)
   }
   return latest
 }

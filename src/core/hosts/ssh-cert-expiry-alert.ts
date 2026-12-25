@@ -538,21 +538,23 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const { credentialHost } = await import('./credential-host.js')
   let alert: CertExpiryAlert
   const presence = watchCertificatePresence(Date.now, () => { void alert?.check() })
+  const watchedHosts = async () => {
+    const config = await getConfig()
+    // Not the leading machine's own row: this machine signs in to no ssh door of its own (hosts/this-machine-row.ts).
+    return Promise.all(withoutOwnRows(config, Object.entries(config.hosts ?? {}))
+      .filter(([key, def]) => key !== '__local__' && key !== CLOUD_BOX_HOST_ALIAS && def.enabled !== false && (def as { transport?: string }).transport !== 'net' && !reachedOnlyThroughDoor(def))
+      .map(async ([key]) => ({ host: key, label: (await credentialHost(key, config)).label })))
+  }
+  const certExpiry = async (host: string) => {
+    const t = await targetOf(host)
+    return t ? sshCertificateExpiry(sshDestination(t)) : null
+  }
   alert = createCertExpiryAlert({
     warningLetter: (expiresAt) => readCertificateWarning(expiresAt),
     online: presence.online,
     ownerLabel: async () => (await credentialHost('__local__', await getConfig())).label,
-    hosts: async () => {
-      const config = await getConfig()
-      // Not the leading machine's own row: this machine signs in to no ssh door of its own (hosts/this-machine-row.ts).
-      return Promise.all(withoutOwnRows(config, Object.entries(config.hosts ?? {}))
-        .filter(([key, def]) => key !== '__local__' && key !== CLOUD_BOX_HOST_ALIAS && def.enabled !== false && (def as { transport?: string }).transport !== 'net' && !reachedOnlyThroughDoor(def))
-        .map(async ([key]) => ({ host: key, label: (await credentialHost(key, config)).label })))
-    },
-    certExpiry: async (host) => {
-      const t = await targetOf(host)
-      return t ? sshCertificateExpiry(sshDestination(t)) : null
-    },
+    hosts: watchedHosts,
+    certExpiry,
     freshSignIn: async (host) => {
       // A trial start speaks to no host (daemon-dial-gate.ts): it cannot tell.
       if (trialDialRefusal(host)) return { ok: false, unknown: true }
@@ -600,6 +602,11 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   })
   running = alert
   alert.start()
+  // Read once now, minutes before the first check: an open sign-in letter or card is written again right
+  // after a start, and says when the certificate was signed (certSignedAt) only once it has been read.
+  void (async () => { for (const { host } of await watchedHosts()) await certExpiry(host) })().catch((err: unknown) => {
+    log.session.warn('ssh certificates: not read at the start; the first check reads them', { error: err instanceof Error ? err.message : String(err) })
+  })
   return () => {
     alert.stop()
     presence.stop()

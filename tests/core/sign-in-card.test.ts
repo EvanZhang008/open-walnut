@@ -86,7 +86,7 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
 
     await refreshSignInLetters({ now: soon + 60_000 });
     [card] = await open()
-    expect(card!.title).toMatch(/^Sign-in ran out/)
+    expect(card!.title).toMatch(/^SSH certificate ran out/)
     expect(card!.reply).toMatch(/^Stopped now: /)
     expect(card!.replyAt).toBe(asked)
     expect(posts(card!)).toEqual([card!.reply])
@@ -174,7 +174,7 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     await syncSignInCard(morning)
     expect((await getLetter(letter.id))!.archived).toBe(false)
     const [card] = await open()
-    expect(card!.title).toMatch(/^Sign-in ran out/)
+    expect(card!.title).toMatch(/^SSH certificate ran out/)
     expect(card!.reply).toContain('**Cloud workstation**')
     expect(card!.reply).not.toContain('your Mac')
   })

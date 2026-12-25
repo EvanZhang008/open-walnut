@@ -13,6 +13,7 @@ import { sameSender } from './joined-letter.js';
 import { machineLabel, signInTitle, type LetterClock, type SignInMachine, type SignInStep } from './walnut-letters/sign-in-words.js';
 import type { LetterLang } from './walnut-letters/languages.js';
 import { isOwnMachineHost, yourMachine } from '../own-machine.js';
+import { certSignedAt } from '../../providers/ssh-credential-evidence.js';
 
 /** An ask older than this is of an earlier round: about one short-lived certificate's life. */
 export const SIGN_IN_ROUND_MS = 12 * 3_600_000;
@@ -58,7 +59,10 @@ export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (ho
     return {
       name: machineLabel(lang, own ? yourMachine() : nameOf(s.host)),
       ...(own ? { own } : {}),
-      runsOut: [s, ...(s.folded ?? [])].map((k) => ({ kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}) })),
+      runsOut: [s, ...(s.folded ?? [])].map((k) => {
+        const signed = own && k.kind === 'ssh-certificate' && k.expiresAt !== undefined ? certSignedAt(k.expiresAt) : undefined;
+        return { kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}), ...(signed !== undefined ? { signed } : {}) };
+      }),
       ...(step ? { step } : {}),
     };
   });

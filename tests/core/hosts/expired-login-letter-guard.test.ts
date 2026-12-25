@@ -153,7 +153,7 @@ describe('a certificate past its expiry reaches the one letter, even while Walnu
     const sent: Array<{ subject: string; markdown: string }> = []
     await cert(sent, { ok: false, error: 'Permission denied (publickey).' }).check()
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.subject).toMatch(/^Sign-in ran out/)
+    expect(sent[0]!.subject).toMatch(/^SSH certificate ran out/)
     // The step says when, on the user's clock.
     expect(sent[0]!.markdown).toContain(`ran out ${whenWords('en', EXPIRES, { now: clock })}`)
     expect(sent[0]!.subject + sent[0]!.markdown).not.toContain('in about')
