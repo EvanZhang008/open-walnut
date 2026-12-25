@@ -426,7 +426,8 @@ describe('two aliases of one daemon push one trigger set', () => {
   // 2026-12-10 (CI flaked 3 times): a look that began before a link moved to its new process (a trigger
   // push still holding the old instance id) ran between the two reads and restarted the grace clock as if
   // the pair agreed again. A stale look neither splits nor ends the mismatch.
-  it('a look holding an alias\'s old process id leaves the mismatch clock running', async () => {
+  // A look begun while the link was down, on none, is stale in the same way (2026-12-24, red in two CI runs).
+  it.each([['old process id', () => daemon.instanceId], ['link still down', () => null]])('a look holding an alias\'s %s leaves the mismatch clock running', async (_what, held) => {
     _resetSameDaemonMismatchForTesting()
     const ssh = await connect('studio')
     const net = await connect('studio-net')
@@ -442,7 +443,7 @@ describe('two aliases of one daemon push one trigger set', () => {
     try {
       expect(await sameDaemonHosts('studio-net')).toEqual(['studio', 'studio-net'])
       // The stale look: studio-net's process as it was before the move.
-      await sameDaemonHostsOf('studio-net', daemon.instanceId)
+      await sameDaemonHostsOf('studio-net', held())
       clock.mockImplementation(() => t0 + MISMATCH_GRACE_MS)
       expect(await sameDaemonHosts('studio-net')).toEqual(['studio-net'])
     } finally {

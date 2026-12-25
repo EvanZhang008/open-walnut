@@ -13674,9 +13674,10 @@ export async function sameDaemonHostsOf(hostKey: string, live: string | null): P
         const conn = pooledFor(other)
         const theirs = conn?.liveInstanceId ?? null
         const mine = pooledFor(hostKey)?.liveInstanceId ?? null
-        // A look begun before this alias's link changed process (its caller read `live`, then awaited)
-        // saw neither agreement nor a down link: it neither splits a pair nor ends a mismatch's clock.
-        const stale = live !== null && mine !== null && mine !== live
+        // A look begun before this alias's link changed process, or came up at all (its caller read
+        // `live`, then awaited), sees neither agreement nor a down link now: it neither splits a pair
+        // nor ends a mismatch's clock.
+        const stale = mine !== null && mine !== live
         if (stale) {
           if (!hosts.has(other)) { hosts.add(other); pending.push(other) }
           continue
