@@ -4,8 +4,19 @@
  * what its task was told; whoever reads the place reads it here (2026-12-23: a followed card that
  * moved or was merged left the task that gave way to it waiting for ever).
  */
+import { shownAskId } from '../org/ask-id-words.js';
+import { threadAskText } from '../org/thread-view.js';
 import { movedAway, threadIdNow, type OrgThread } from '../org/threads-model.js';
 import type { StandingAsk } from './task-record-types.js';
+
+/** What a place asks him under another id in other words; `more`: what he reads under them; `card`: a card filed instead of the marked one (org/card-pointer.ts filedInstead). */
+export interface AskedNow { now: string; id?: string; more?: string; card?: string }
+
+/** What `card` asks him, for a mark on `marked`. */
+export function askedNowOf(card: OrgThread, marked: OrgThread): AskedNow {
+  const id = shownAskId(card);
+  return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}), ...(card.reply?.trim() ? { more: card.reply } : {}), ...(card.id === marked.id ? {} : { card: card.id }) };
+}
 
 /** More moves and merges than a card makes; a circle ends here too. */
 const HOPS = 8;

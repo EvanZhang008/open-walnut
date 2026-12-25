@@ -12,7 +12,7 @@
  */
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
-import { hisRepliesSince } from '../org/card-pointer.js';
+import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
 import { closedByHim } from '../org/thread-closed-by.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
@@ -133,15 +133,17 @@ export function threadsReader(readThreads: (node: string) => Promise<{ threads: 
 }
 
 /**
- * The card `at` as `task`, which points at it, may read it: with only what was on it before it left,
+ * The card of `ref` as `task`, which points at it, may read it: the one it was merged into while that asks
+ * the pointed decision on (card-pointer.ts pointerNow), else with only what was on it before it left,
  * when it moved or was merged, and how it ended (null: it has not). `lost`: words that may have been on
  * it and cannot be told from others where it went. Null: nothing certain is known (a read failed; an
  * empty list may be one, utils/fs.ts).
  */
 export async function pointedCard(
-  task: Task, at: { node: string; threadId: string }, all: readonly Task[], threadsOf: ThreadsOf, wentOn: (card: OrgThread) => boolean,
+  task: Task, ref: DecisionPointer, all: readonly Task[], threadsOf: ThreadsOf, wentOn: (card: OrgThread) => boolean,
 ): Promise<{ card: OrgThread; end: CardEnd | null; lost: readonly ThreadMessage[] } | null> {
-  const { mark: there, threads } = await followedPlace({ ask: '', with: '', at: '', node: at.node, threadId: at.threadId }, threadsOf);
+  const at = { node: ref.taskId, threadId: pointerNow(ref, (await threadsOf(ref.taskId)) ?? []).thread! };
+  const { mark: there, threads } = await followedPlace({ ask: '', with: '', at: '', ...at }, threadsOf);
   if (!threads) return null;
   const now = threads.find((t) => t.id === there.threadId);
   const node = there.node!;
@@ -174,7 +176,7 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);
   const all = await taskStoreSnapshot();
-  const read = await pointedCard(task, { node: ref.taskId, threadId: ref.thread }, all, threadsReader(readThreads), (card) => goneOn(card, ref));
+  const read = await pointedCard(task, ref, all, threadsReader(readThreads), (card) => goneOn(card, ref));
   // He wrote there: the pointer's own note brings that (card-answered.ts).
   if (!read || hisRepliesSince(read.card, ref).length) return '';
   const end = read.end ?? (asksHim(read.card) ? null : { how: 'off' as const });

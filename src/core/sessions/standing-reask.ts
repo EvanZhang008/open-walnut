@@ -4,12 +4,13 @@
  *
  * 2026-12-24: a card was filed again while it waited on him, a shorter question with new facts and a new
  * id. Within a minute the task that waited on it was told that the place asked another decision, and
- * its mark was closed, so nothing would have told it his answer.
+ * its mark was closed, so nothing would have told it his answer. A holder may as well close the card and
+ * file it anew: the cards filed instead of it (org/card-pointer.ts filedInstead) are read the same way.
  *
  * While the place asks him, the mark stays (endedHow says `reasked`). Whether it is still the same
  * decision is read on the standing pass, by the rule and the tries of a task pointer (owner-reask.ts
  * readChanged), what that place asked then against what it asks now:
- *  - the same: the mark holds the ask of now, and nobody is told;
+ *  - the same: the mark holds the ask of now, on the card that asks it, and nobody is told;
  *  - another decision, or no verdict: the mark is `apart`, the task's own ask is his again
  *    (standing-pointer.ts standingHeld), and the ended pass of the same clock tells it, once.
  */
@@ -40,22 +41,26 @@ export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame
     if (!open.length || finished(task) || !reads(task)) continue;
     for (const m of open) {
       try {
-        if (followsNothing(task, m, now)) continue;
         const { mark: there, threads } = await followedPlace(m, threadsOf);
+        if (followsNothing(task, m, now, threads)) continue;
         const keeper = now.byId.get(there.node!);
         const e = endedHow(there, { task: keeper, ...(threads ? { threads } : {}) }, now.open);
         // In its turn too: the question stands meanwhile, and a turn may take hours (owner-reask.ts).
         if (e?.how !== 'reasked' || !keeper) continue;
-        const card = threads?.find((t) => t.id === there.threadId);
+        // The card itself in other words, or each card filed instead of it, the newest first.
+        const asks = [e, ...(e.also ?? [])];
         const at = there.threadId ?? '';
+        const listed = threads?.filter((t) => t.id === at || asks.some((a) => a.card === t.id)).flatMap((t) => t.tasks ?? []) ?? [];
+        const places = asks.map((a) => placeOf(keeper, a.now, `${a.card ?? at}${a.id ?? askKey(a.now)}`, a.more, nowMs));
         const found = await readChanged({
           task, now, same,
           mine: placeOf(keeper, m.said ?? '', `${at}${m.decision ?? m.key ?? ''}`, undefined, nowMs),
-          places: [placeOf(keeper, e.now, `${at}${e.id ?? askKey(e.now)}`, e.more, nowMs)],
-          may: privacyAllows(task, { tasks: [...new Set([m.node!, keeper.id, ...(card?.tasks ?? [])])] }, now.byId, now.projects),
+          places,
+          may: privacyAllows(task, { tasks: [...new Set([m.node!, keeper.id, ...listed])] }, now.byId, now.projects),
         });
         if (!found) continue;
-        await writeMark(task.id, m, found === 'other' || found === 'unread' ? { apart: found } : { decision: e.id, key: askKey(e.now) });
+        const to = typeof found === 'object' ? asks[places.indexOf(found)]! : null;
+        await writeMark(task.id, m, to ? { decision: to.id, key: askKey(to.now), ...(to.card ? { node: keeper.id, threadId: to.card } : {}) } : { apart: found as 'other' | 'unread' });
         log.task.info('standing asks: the followed place asks in other words, read', { taskId: task.id, node: keeper.id, keeperThread: there.threadId ?? null, same: typeof found === 'object', read: found !== 'unread' });
       } catch (err) {
         log.task.warn('standing asks: one followed place was not read', { taskId: task.id, node: m.node, error: err instanceof Error ? err.message : String(err) });

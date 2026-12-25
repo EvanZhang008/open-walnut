@@ -3,13 +3,21 @@
  * words or names the writer. The card may be on any node's Threads (an Org node's too, which
  * thread-held-decision.ts never reads). The pointer keeps the card's id, so whether it still asks,
  * whether he answered, and what the writer is told are all read from that one card. Pure.
+ *
+ * A holder may file its card again, and the id then names it no more (2026-12-24: the task that waited
+ * on such a card was told that it had changed, or its own question was back in front of him):
+ *  - merged into another card of the list: `was` names the old id, so a pointer to it is one to the card
+ *    that has it now (cardNow, pointerNow, pointsAtCard: the only readers of the stored id,
+ *    tests/core/card-pointer-id-guard.test.ts);
+ *  - closed and written anew, or asked again on the card in other words: nothing links the two. The cards
+ *    that may ask it now (askedInstead) are read by meaning first (sessions/owner-reask.ts).
  */
 import { isDecisionId, oneDecision } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import { isSignInCard } from '../human-inbox/sign-in-card.js';
-import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 import { asksHim } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
@@ -17,8 +25,11 @@ import { decisionReply } from './thread-answer-facts.js';
 import { threadAskText } from './thread-view.js';
 
 export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
-/** A resolved pointer's ask; `card`: the card it is, which the stored pointer keeps. */
-export type PointedAsk = RelativeAsk & { card?: string };
+/**
+ * A resolved pointer's ask; `card`: the card it is, which the stored pointer keeps, and `since`: when that
+ * card was put before him. `choices`: every card of an Org node that may ask it now, this one first (askedInstead).
+ */
+export type PointedAsk = RelativeAsk & { card?: string; since?: string; choices?: PointedAsk[] };
 
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
 const cardDecisionIdOf = (t: OrgThread): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
@@ -44,10 +55,60 @@ export function cardsFor(cards: readonly OrgThread[], asker: string, hint: strin
   };
 }
 
+/** The card `threadId` names on this list now: itself, or the one a merge put it under (threads-model.ts threadIdNow). */
+export function cardNow(rows: readonly OrgThread[], threadId: string): OrgThread | undefined {
+  const id = threadIdNow({ threads: rows as OrgThread[] }, threadId);
+  return rows.find((t) => t.id === id);
+}
+
+/** Whether the pointer names the card `threadId` of `node`, by the ids both have now. */
+export function pointsAtCard(ref: DecisionPointer | undefined, node: string, threadId: string, rows: readonly OrgThread[]): boolean {
+  return !!ref?.thread && ref.taskId === node && threadIdNow({ threads: rows as OrgThread[] }, ref.thread) === threadIdNow({ threads: rows as OrgThread[] }, threadId);
+}
+
+/**
+ * The pointer by the id its card has now, when the card it was merged into carries the pointed decision on:
+ * it asks him that, or he replied to that there since the merge (words that name no decision only when the
+ * old card still asked as it went, which its record keeps). Else as it is stored: the words from
+ * before the merge are read from what the old card left (sessions/card-end.ts), and another question of
+ * the kept card is read by meaning first (askedInstead).
+ */
+export function pointerNow(ref: DecisionPointer, rows: readonly OrgThread[]): DecisionPointer {
+  const card = ref.thread ? cardNow(rows, ref.thread) : undefined;
+  if (!card || card.id === ref.thread) return ref;
+  const joined = card.wasBy?.[ref.thread!]?.at;
+  const asked = rows.find((t) => t.id === ref.thread)?.state === 'needs';
+  const replied = (): boolean => !!joined && hisRepliesSince(card, { ...ref, at: ref.at && ref.at > joined ? ref.at : joined })
+    .some((m) => asked || (!!ref.decisionId && m.answers?.ask_id?.toLowerCase() === ref.decisionId.toLowerCase()));
+  return (asksHim(card) && sameAsPointed(card, ref)) || replied() ? { ...ref, thread: card.id } : ref;
+}
+
+/** One turn files the new card and closes the old one in either order. */
+const SAME_TURN_MS = 10 * 60_000;
+/** A card filed later than this after the old one ended is another matter: the ask that is his by then stays, and two asks of one decision are the standing pass's (sessions/standing-asks.ts). */
+const REFILED_MS = 60 * 60_000;
+
+/** The open cards that may be `card` filed again: those written as it ended or soon after, the newest first. None while it asks him, or while its task has his words. */
+export function filedInstead(rows: readonly OrgThread[], card: OrgThread): OrgThread[] {
+  if (card.movedTo || card.mergedInto || (!card.closed && (asksHim(card) || card.state === 'new' || card.state === 'working'))) return [];
+  const end = Date.parse(card.closed?.at ?? card.updatedAt);
+  const since = (t: OrgThread): number => Date.parse(t.needsAt ?? t.createdAt);
+  return rows.filter((t) => t.id !== card.id && asksHim(t) && since(t) >= end - SAME_TURN_MS && since(t) <= end + REFILED_MS)
+    .sort((a, b) => since(b) - since(a));
+}
+
+/** What an Org node may ask now in place of the pointed decision, read by nobody yet: the card itself in other words, else the cards filed instead of it. */
+export function askedInstead(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): PointedAsk[] {
+  const served = askThreadsServed(owner, rows);
+  const card = ref.thread ? cardNow(served, ref.thread) : undefined;
+  if (!card || owner.phase === 'COMPLETE' || owner.status === 'done') return [];
+  return (asksHim(card) ? [card] : filedInstead(served, card)).map((c) => cardAsk(owner, c));
+}
+
 /** A card as the fold reads a shown ask. */
 export function cardAsk(owner: Task, card: OrgThread): PointedAsk {
   const id = cardDecisionIdOf(card);
-  return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(id ? { decision: { id, key: id } } : {}) };
+  return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(card.needsAt ? { since: card.needsAt } : {}), ...(id ? { decision: { id, key: id } } : {}) };
 }
 
 /** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are his reply to it (a pointer to a task from before 2026-12-24 has none). */
@@ -105,7 +166,8 @@ export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[]
  * replied to it there since the pointer was set (hisAnswersSince), whatever it asks now or whether
  * it was closed; else nothing, and the writer's own ask comes back.
  */
-export function cardPointed(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): PointedAsk | undefined {
+export function cardPointed(owner: Task, rows: readonly OrgThread[], stored: DecisionPointer): PointedAsk | undefined {
+  const ref = pointerNow(stored, rows);
   const card = askThreadsServed(owner, rows).find((t) => t.id === ref.thread);
   if (!card) return undefined;
   const now = cardAsk(owner, card);

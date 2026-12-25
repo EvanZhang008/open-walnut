@@ -17,7 +17,7 @@
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
-import { goneOn, hisRepliesSince, type DecisionPointer } from '../org/card-pointer.js';
+import { goneOn, hisRepliesSince, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
 import { cardName, endWords, endsForGood, pointedCard, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
@@ -166,14 +166,14 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   if (!task || !ref?.thread || ref.told_at || task.phase === 'COMPLETE' || task.status === 'done' || task.plugin_only) return false;
   const { readThreads } = await import('../org/threads-store.js');
   const all = await taskStoreSnapshot();
-  const followOf = (at: string): CardFollow => ({ node: ref.taskId, threadId: ref.thread!, at, ...(ref.decisionId ? { decision: ref.decisionId } : {}), key: ref.askKey });
+  const followOf = (at: string, threadId = ref.thread!): CardFollow => ({ node: ref.taskId, threadId, at, ...(ref.decisionId ? { decision: ref.decisionId } : {}), key: ref.askKey });
   // A card that moved or was merged before this note is read by his words from before it left.
-  const read = await pointedCard(task, followOf(''), all, threadsReader(readThreads), (c) => wentOn(c, followOf(newestAt(hisRepliesSince(c, ref)) || (ref.at ?? ''))));
+  const read = await pointedCard(task, ref, all, threadsReader(readThreads), (c) => wentOn(c, followOf(newestAt(hisRepliesSince(c, ref)) || (ref.at ?? ''))));
   if (!read) return false;
   const { card, end } = read;
   // It may follow this card from an earlier pointer: nothing told then is told again, and what is
   // still owed of that decision goes in this one note.
-  const before = task.card_follows?.find((f) => isOn(f, ref.taskId, card.id));
+  const before = task.card_follows?.find((f) => isOn(f, ref.taskId, card.id) || isOn(f, ref.taskId, ref.thread!));
   const answers = hisRepliesSince(card, ref).filter((m) => !before || m.at > before.at);
   if (!answers.length) return false;
   const owed = before ? untold(card, before).filter((m) => !answers.includes(m)) : [];
@@ -190,7 +190,7 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
     await markCardAnswerTold(taskId, ref.thread, toldAt, true);
     return false;
   }
-  await follow(taskId, followOf(newestAt(replies)), !over).catch((err) => log.task.warn('card answered: the card is not followed', { taskId, threadId: card.id, error: err instanceof Error ? err.message : String(err) }));
+  await follow(taskId, followOf(newestAt(replies), card.id), !over).catch((err) => log.task.warn('card answered: the card is not followed', { taskId, threadId: card.id, error: err instanceof Error ? err.message : String(err) }));
   // What he wrote while this note was on its way changed the card before the follow was there.
   void tellCardFollowers(ref.taskId, card.id).catch(() => {});
   return true;
@@ -201,13 +201,18 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const drop = () => swapFollow(task.id, f.node, f.threadId, f.at, undefined);
   if (task.phase === 'COMPLETE' || task.status === 'done') { await drop(); return false; }
   if (task.plugin_only) return false;
-  const read = await pointedCard(task, f, all, threadsOf, (card) => wentOn(card, f));
+  const read = await pointedCard(task, pointerOf(f), all, threadsOf, (card) => wentOn(card, f));
   if (!read) return false;
   const { card, end, lost } = read;
   const over = endsForGood(end);
   const replies = untold(card, f);
   const ref = task.status_report?.decision_owner;
-  const held = ref?.thread === f.threadId && ref.taskId === f.node ? ref : undefined;
+  const held = pointsAtCard(ref, f.node, f.threadId, (await threadsOf(f.node)) ?? []) ? ref : undefined;
+  // It asks him in other words, and the standing pass reads whether that is the decision (owner-reask.ts): that pass tells the task, or nobody has to.
+  if (end?.how === 'changed' && held && !replies.length) {
+    if (held.apart) { await drop(); return false; }
+    if (await (await import('../decision-owner.js')).movedOwner(task, all)) return false;
+  }
   // It waits on that card with no clock of its own: told how it ended, or it waits for ever.
   const waits = !!end && !!held?.told_at && !f.quiet
     && (over || Date.now() - Math.max(Date.parse(held.told_at), Date.parse(f.at)) > TURN_MS);
