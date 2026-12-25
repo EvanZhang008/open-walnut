@@ -9,6 +9,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { framesDone, timerFrames } from '../helpers/timer-frames.js'
+
+/** The page's frames, counted, so a test waits for the one a press asked for. */
+const frames = timerFrames()
 
 const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_leave_at_once', 'threads_pop_up']
 const FLAGS = Object.fromEntries(ON.map((id) => [id, true]))
@@ -68,14 +72,19 @@ const draw = (t: Thread) => act(async () => { root!.render(h(List, { t })) })
 const FIELD = 'org-thread-popped-input'
 const line = (text: string) => act(async () => { fields.get(FIELD)!.typed(text); await fields.get(FIELD)!.send(text) })
 const times = (text: string) => host.textContent!.split(text).length - 1
-const pick = (label: string) => act(async () => { [...host.querySelectorAll('[data-testid="org-answer-option"]')].find((x) => x.textContent!.includes(label))!.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
+/** The list hears of a press in the task after the frame that shows it (ack-stay-store.tsx press): that frame, then that task. */
+const listHears = async () => { await framesDone(act, frames); await framesDone(act, frames) }
+const pick = async (label: string) => {
+  await act(async () => { [...host.querySelectorAll('[data-testid="org-answer-option"]')].find((x) => x.textContent!.includes(label))!.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
+  await listHears()
+}
 
 beforeAll(() => {
   setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setAckEveryCard(() => true)
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.Node = dom.window.Node; g.HTMLElement = dom.window.HTMLElement; g.Element = dom.window.Element; g.IS_REACT_ACT_ENVIRONMENT = true
-  g.requestAnimationFrame ??= (f: () => void) => setTimeout(f, 0); g.cancelAnimationFrame ??= clearTimeout
+  g.requestAnimationFrame = frames.request; g.cancelAnimationFrame = frames.cancel
   g.getComputedStyle ??= () => ({})
 })
 afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })

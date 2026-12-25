@@ -12,6 +12,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { framesDone, timerFrames } from '../helpers/timer-frames.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-pick-page'))
 vi.hoisted(() => {
@@ -43,6 +44,8 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
 vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
 
+/** The page's frames, counted, so a test waits for the one a press asked for. */
+const frames = timerFrames()
 {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
@@ -59,8 +62,8 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
     unobserve() {}
     disconnect() {}
   }
-  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
-  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.requestAnimationFrame = frames.request
+  g.cancelAnimationFrame = frames.cancel
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
   g.fetch = async () => new Response(JSON.stringify({ sendCapabilities: ['thread-box-v1', 'thread-box-below-v1'] }), { status: 200, headers: { 'content-type': 'application/json' } })
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
@@ -142,6 +145,9 @@ async function draw(t: Served, anew = false) {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 
+/** The list hears of a press in the task after the frame that shows it (ack-stay-store.tsx press): that frame, then that task. */
+const listHears = async () => { await framesDone(act, frames); await framesDone(act, frames) }
+
 /** What the card says: whether it is greyed whole, its head's word, and each message still asking to be read, by its word (a Request says it on its first line) or by a live Acknowledge. */
 function says() {
   const whole = cardGreyed(list!.greyed, ID)
@@ -161,11 +167,13 @@ describe('a decision with an unread update beside it, once he picks', () => {
     const said = { whole: !left.length, head: left.length ? NEEDS : 'WIP', read: [...left], keys: [...left] }
     let settle: ((ok?: boolean) => void) | undefined
     await act(async () => { settle = list!.state.hold!(ID, 'choice', PICK) })
+    await listHears()
     expect(says(), 'right after the press').toEqual(said)
     // Refused, his pick reads nothing: everything asks him as before.
     await act(async () => { settle!(false) })
     expect(says(), 'the pick did not go').toMatchObject({ whole: false, head: NEEDS, read: expect.arrayContaining(['opener', ...left]), keys: expect.arrayContaining(['opener', ...left]) })
     await act(async () => { settle = list!.state.hold!(ID, 'choice', PICK) })
+    await listHears()
     await store.fileThreadMessage(NODE, { text: PICK, via: 'follow-up', threadId: ID, at: new Date().toISOString() } as never)
     const after = await served()
     expect(after.status5.thread).toBe(left.length ? 'read' : 'wip')

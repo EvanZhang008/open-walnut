@@ -129,7 +129,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
       if (SENDERS.has(f)) continue
       const code = codeOf(f)
       // A box's own field (threads_box_input) sends through leave.boxWords: the same path, its box read as its Acknowledge reads it.
-      const inside = calls(code, /\bleave\.(?:words|boxWords)\s*\(/g)
+      // So does a box's Reply through replyFromBox (thread-box-reply.tsx), handed the card's own `leave`.
+      const inside = [...calls(code, /\bleave\.(?:words|boxWords)\s*\(/g), ...calls(code, /\breplyFromBox\s*\((?=leave,)/g)]
       for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread|replyBelow)\s*\(/g)) {
         if (c.name === 'onFollowUp' && !/^\s*t\.id\b/.test(c.args)) continue
         // The one write of a task-below card's words (`post`), itself called only inside the path (its decision's words, a message's Reply).
