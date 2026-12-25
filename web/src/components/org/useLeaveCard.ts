@@ -13,7 +13,7 @@
  * decision (a choice, a reply typed in its field, an answer) greyed in place for the stay, as his
  * Acknowledge does, either way: its `leave` holds it, and `hold` with threads_leave_at_once off.
  */
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
@@ -68,6 +68,14 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
   const card = useContext(ThreadCardId);
   const failure = useSyncExternalStore(state.subscribeLeft ?? NOOP_SUBSCRIBE, state.failureOf ? () => state.failureOf!(threadId) : NO_FAILURE);
   const on = atOnce && !!state.leave;
+  // One object while what it reads is the same: each message of the card is handed it, and drew again for a new one (request-row-kept.tsx).
+  return useMemo(() => leaveCardOf({ state, threadId, owner, on, motion, card, failure }), [state, threadId, owner, on, motion, card, failure]);
+}
+
+interface LeaveCardParts { state: OrgThreadsState; threadId: string; owner?: string; on: boolean; motion: boolean; card?: string; failure: LeftFailure | null }
+
+/** What useLeaveCard hands a card. Built here, so it holds these parts and no render of the card. */
+function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: LeaveCardParts): CardLeave {
   return {
     words: async (how, words, send, pictures) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.

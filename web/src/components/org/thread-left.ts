@@ -15,7 +15,7 @@
  * Pure: the store holds the marks and its own timers.
  */
 import { pressedReplies, withRepliesPressed } from '../../../../src/core/org/thread-press-replies';
-import { changedForHimAt, listedForHim, nodeShared, sharedAnswers } from '@open-walnut/thread-view';
+import { changedForHimAt, inOneRead, listedForHim, listsForHim, nodeShared, sharedAnswers } from '@open-walnut/thread-view';
 import { headOf, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersOn, ackClosesCard, ackOwedState } from '../../../../src/core/org/thread-answer-ack';
@@ -86,8 +86,10 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
 
 /** The head `t` is drawn under among `rows` (headOf): from his to decide to his to read is no move. Pure but for the switches. */
 function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
-  const listed = listedForHim(rows, now).some((x) => x.id === t.id);
-  return headOf(threadGroupOf(t, listed, now, undefined, undefined, nodeShared(rows)));
+  const shared = nodeShared(rows);
+  // Its own rows alone are judged: every press asks this, and a long list took most of the frame it shows in (2026-12-25).
+  const listed = rows.some((x) => x.id === t.id && listsForHim(x, shared, now));
+  return headOf(threadGroupOf(t, listed, now, undefined, undefined, shared));
 }
 
 /**
@@ -110,7 +112,7 @@ export function answersTakeCard(row: OrgThread, seen: readonly AckSeen[], rows: 
  */
 export function cardMoves(row: OrgThread, after: OrgThread, rows: readonly OrgThread[] = [row], now: number = Date.now()): boolean {
   if (after.closed) return true;
-  return drawnGroupOf(row, rows, now) !== drawnGroupOf(after, rows.map((t) => (t.id === row.id ? after : t)), now);
+  return inOneRead(() => drawnGroupOf(row, rows, now) !== drawnGroupOf(after, rows.map((t) => (t.id === row.id ? after : t)), now));
 }
 
 /** The mark for his action on `row` (the server's row as last read). Pure. */

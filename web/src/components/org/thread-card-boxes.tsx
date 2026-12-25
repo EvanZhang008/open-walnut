@@ -97,7 +97,8 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { holdsUnread, MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCard';
+import { holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
+import { KeptRequestRow } from './request-row-kept';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
@@ -546,7 +547,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     // Done with by no press of his while it stood open: a line once he does not see it (useFoldAway).
     const ended = inPlace && !stay && !rests && !asks && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
     if (ended) late.push(ended);
-    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
+    const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.

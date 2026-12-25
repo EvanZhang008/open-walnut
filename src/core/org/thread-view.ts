@@ -1474,7 +1474,12 @@ export function nodeShared(threads: ReadonlyArray<ViewThread & { id: string }>):
  */
 export function listedForHim<T extends ViewThread & { id: string; state: string }>(threads: readonly T[], now: number = Date.now()): T[] {
   const shared = nodeShared(threads);
-  return threads.filter((t) => (t.owner ? listedAbove(t, NONE, now) : shownToHim(t, shared, now)));
+  return threads.filter((t) => listsForHim(t, shared, now));
+}
+
+/** listedForHim's rule for one thread, `shared` its node's (nodeShared): what a press on one card asks, without reading every other thread. Pure. */
+export function listsForHim<T extends ViewThread & { id: string; state: string }>(t: T, shared: ReadonlySet<string>, now: number = Date.now()): boolean {
+  return t.owner ? listedAbove(t, NONE, now) : shownToHim(t, shared, now);
 }
 
 /**

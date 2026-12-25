@@ -136,7 +136,23 @@ export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefin
  * the box says what the server says of it now, as the card's head reads it (cardHeadStatus); the decision he answered
  * (`greyed` asked by DECISION_KEY) says what a decision that stands no more says. Pure.
  */
-export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
+export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: BoxStatusAt): ReturnType<typeof boxStatusOf> {
+  // One draw of a card asks each box this up to eight times (its word, its fold, its grey, its keys): worked out once for the same card.
+  const kept = keptStatus.get(b);
+  if (kept && kept.c === c && kept.boxes === boxes) {
+    const hit = kept.said.find((x) => x.at.earlier === at.earlier && x.at.below === at.below && x.at.greyed === at.greyed);
+    if (hit) return hit.out;
+  }
+  const out = cardBoxStatusNow(c, boxes, b, at);
+  // The last few askers: a function made anew at each draw would only fill it.
+  const said = [{ at, out }, ...(kept && kept.c === c && kept.boxes === boxes ? kept.said.slice(0, 3) : [])];
+  keptStatus.set(b, { c, boxes, said });
+  return out;
+}
+interface BoxStatusAt { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }
+const keptStatus = new WeakMap<object, { c: ThreadConversations; boxes: object; said: Array<{ at: BoxStatusAt; out: ReturnType<typeof boxStatusOf> }> }>();
+
+function cardBoxStatusNow(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
   // His answer greyed the decision's box, drawn as at his press: it stands no more, and says what the one list says of a decision he answered.
   if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0), ended: { how: 'replied' } };
   return boxStatusOf(c, refOf(c, boxes, b, at));

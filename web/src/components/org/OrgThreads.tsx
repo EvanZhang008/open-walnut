@@ -148,7 +148,7 @@ import { CardWriteFailure } from './thread-write-failure';
 import { moveLineSaid, useWentOf } from './thread-went';
 import { holdStayPlaces, placesIn, type DrawnPlaces } from './stay-places';
 import { staysForMove } from './leave-motion-stay';
-import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
+import { ThreadCardId, useLeaveCard, useLeftNow, type CardLeave } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
@@ -241,6 +241,10 @@ interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
 
 /** Between two parts of a card's meta line; a part of its own, so a phone's head, which shows the writer alone, drops it. */
 const META_DOT = <span className="org-thread-meta-dot">{' \u00b7 '}</span>;
+
+/** What takes his Reply from any box of the card `t`. Built here, so it holds these parts and no render of the card. */
+const boxReplyOf = ({ owner, said, inTime, leave, t, onFollowUp }: { owner: BoxReplyTo['owner']; said: BoxReplyTo['said']; inTime: boolean; leave: CardLeave; t: OrgThread; onFollowUp: NonNullable<Props['onFollowUp']> }): BoxReplyTo =>
+  ({ owner, said, ...(inTime ? { stays: true as const } : {}), send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp(t.id, text, images, ref)) });
 
 function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace, inList }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
@@ -424,7 +428,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const beside = useMemo(() => boxesBesideSent(boxes, fieldSlot.sent), [boxes, fieldSlot.sent]);
   const inTimeView = !!useContext(InTimeContext);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
-  const boxReply: BoxReplyTo | null = boxInputOn ? { owner, said: beside.said, ...(inTimeView ? { stays: true as const } : {}), send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
+  const boxReply = useMemo(() => (boxInputOn ? boxReplyOf({ owner, said: beside.said, inTime: inTimeView, leave, t, onFollowUp: onFollowUp! }) : null), [boxInputOn, owner, beside.said, inTimeView, leave, t, onFollowUp]);
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
