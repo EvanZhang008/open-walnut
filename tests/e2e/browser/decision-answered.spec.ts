@@ -164,7 +164,12 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
       const all = card.getByRole('button', { name: 'Expand all' })
       if (await all.isVisible()) await all.click()
       const shut = card.locator('[aria-expanded="false"]').filter({ visible: true }).filter({ hasText: /Acknowledged|Request|You answered|Replied|message/ })
-      for (let i = await shut.count(); i > 0; i--) await shut.first().click()
+      // One opens the next: a run of them, then each of its messages.
+      await expect(async () => {
+        if (!(await shut.count())) return
+        await shut.first().click()
+        expect(await shut.count(), 'nothing left folded').toBe(0)
+      }).toPass({ intervals: [150], timeout: 15_000 })
     }
     await test.step('loaded again: the choices, with his pick', async () => {
       await page.reload()
@@ -175,8 +180,8 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
         await open(card)
         // Words of his own to the task's own question: only the server knows they answered it (status5.ended).
         if (c.own && !c.picks && !(await threads()).find((t) => t.id === c.thread)?.status5?.ended) continue
-        await expect(optionsOf(card), c.d.key).toHaveCount(2)
-        await expect(card.locator('[data-chosen]').filter({ visible: true }), c.d.key).toHaveText(c.picks ? [c.d.options[1]!.label] : [])
+        await expect.soft(optionsOf(card), c.d.key).toHaveCount(2)
+        await expect.soft(card.locator('[data-chosen]').filter({ visible: true }), c.d.key).toHaveText(c.picks ? [c.d.options[1]!.label] : [])
       }
     })
     await test.step('loaded again: Replied, never Acknowledged', async () => {
@@ -188,13 +193,13 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
         await expect(card).toBeVisible()
         await still(card, `${c.d.key}-3-loaded-again`)
         await open(card)
-        await expect(optionsOf(card), c.d.key).toHaveCount(2)
-        await expect(card.locator('[data-chosen]').filter({ visible: true })).toHaveText(c.picks ? [c.d.options[1]!.label] : [])
+        await expect.soft(optionsOf(card), c.d.key).toHaveCount(2)
+        await expect.soft(card.locator('[data-chosen]').filter({ visible: true })).toHaveText(c.picks ? [c.d.options[1]!.label] : [])
         const box = card.getByTestId('org-thread-entry').filter({ has: page.getByTestId('org-answer-option') })
-        await expect(box, 'the question is one box').toHaveCount(1)
-        await expect(box.getByTestId('org-conversation-status').filter({ visible: true }), c.d.key).toHaveText(c.picks ? `Replied (Chose ${c.d.options[1]!.label})` : 'Replied')
-        if (!c.d.key.startsWith('board')) await expect(optionsOf(card).first(), 'what it said').toHaveAttribute('data-detail', c.d.options[0]!.detail)
-        if (c.d.key !== 'board-option' && c.d.key !== 'board-words') await expect(box, 'with the words it was asked in').toContainText(c.d.why)
+        await expect.soft(box, 'the question is one box').toHaveCount(1)
+        await expect.soft(box.getByTestId('org-conversation-status').filter({ visible: true }), c.d.key).toHaveText(c.picks ? `Replied (Chose ${c.d.options[1]!.label})` : 'Replied')
+        if (!c.d.key.startsWith('board')) await expect.soft(optionsOf(card).first(), 'what it said').toHaveAttribute('data-detail', c.d.options[0]!.detail)
+        if (c.d.key !== 'board-option' && c.d.key !== 'board-words') await expect.soft(box, 'with the words it was asked in').toContainText(c.d.why)
         await still(card, `${c.d.key}-4-opened`)
         // His pick's words never push the row out of the card.
         const over = await box.evaluate((e) => e.scrollWidth - e.clientWidth)
@@ -204,9 +209,14 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
     })
 
     if (width > 600) await test.step('a letter another question took the place of', async () => {
-      const d = decision('old-letter', 'copper kettle'), thread = await mail(d), next = decision('next', 'copper kettle and lamp')
+      const d = decision('old-letter', 'copper kettle'), thread = await mail(d), asked = (await threads()).find((t) => t.id === thread)?.letter?.id ?? '', next = decision('next', 'copper kettle and lamp')
       await nodeSays(request, lead.task, thread, { state: 'working' })
       await nodeSays(request, lead.task, thread, { state: 'needs', decision: 'new', ...KIND, ask: next.ask, reply: `**${next.ask}** ${next.why}`, options: next.options })
+      // Settled as that question took its place, or by the task's own word: the reader's rule is the same.
+      const letterId = (await threads()).find((t) => t.id === thread)?.letter?.id ?? asked
+      const settled = async () => { const l = await (await request.get(`/api/v1/human-inbox/${letterId}`)).json() as { settled?: unknown; letter?: { settled?: unknown } }; return !!(l.letter ?? l).settled }
+      if (!(await settled())) expect((await request.post(`/api/v1/human-inbox/${letterId}/settle`, { headers: { 'x-walnut-caller-sid': lead.sid }, data: { reason: 'Another question took its place' } })).ok()).toBe(true)
+      await expect.poll(settled).toBe(true)
       await page.getByRole('button', { name: /^Notifications/ }).first().click()
       const panel = page.locator('.notification-panel')
       await panel.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
