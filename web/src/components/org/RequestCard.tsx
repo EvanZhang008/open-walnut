@@ -68,7 +68,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures }
     return (
       <div key={m.id} className="org-request-top">
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
-        <div className="org-request-said">
+        <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
           <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}</span>
         </div>
@@ -120,7 +120,8 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const { id, run, h, t, status } = card;
   const [open, setOpen] = useLine(requestLine(t.id, id), done, rests);
-  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0;
+  // Words he began in it, or a sentence from the card's foot that is a message of it: folded, it would hide them.
+  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || card.fromFoot.some((s) => !!s.foot && run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.

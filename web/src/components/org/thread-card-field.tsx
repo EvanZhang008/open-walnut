@@ -33,7 +33,7 @@ import { useFieldLock } from './card-field-lock';
 import { replyFromBox, useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
-import { useFieldSaid } from './thread-sending';
+import { noteOf, useFieldSaid } from './thread-sending';
 import { useFootSends } from './foot-sent';
 import { sentNow } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
@@ -118,7 +118,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
       answers={() => sendTargetOf(field.at(), openNow.current, drawnOr()).to === 'decision'}
-      note={reply.text && reply.mark ? { text: reply.text, mark: reply.mark, earlier: reply.earlier } : line ? { text: line } : room}
+      note={noteOf([...foot.far, ...reply.lines]) ?? (line ? { text: line } : room)}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         if (value.trim()) setKept(null);
@@ -140,6 +140,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images))));
         } catch (e) { foot.failed(asMessage); reply.failed(sent); throw e; }
         if (!ok) foot.failed(asMessage);
+        else foot.taken(asMessage);
         if (ok) reply.taken(sent); else reply.failed(sent);
         if (ok && !field.typing() && greyedNow.current) setKept(shown);
         return ok;

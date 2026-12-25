@@ -35,7 +35,7 @@ import { pressKeepingFocus } from './ack-stay-focus';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { FieldLine, GoesTo } from './thread-card-answer';
-import { holdsWords, sentText, useFieldSaid } from './thread-sending';
+import { holdsWords, noteOf, sentText, useFieldSaid } from './thread-sending';
 import { ownWords, typedOf } from './stay-sent';
 import { decisionOf, lockOf, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { useFieldLock } from './card-field-lock';
@@ -274,7 +274,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       ok = await words.send(() => (answer ? decisionSend(text, images, words.key) : followSend(text, images, box, !!message || lined)));
       return ok;
     } finally {
-      if (!ok) foot.failed(message);
+      (ok ? foot.taken : foot.failed)(message);
       (ok ? fieldSaid.taken : fieldSaid.failed)(line);
     }
   };
@@ -332,8 +332,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // A card drawn anew in its stay (its group folded and opened again) has no line of its own: the stay tells what he sent, unless a Reply or the card says it.
   const told = lined && choiceHeld && !fieldSaid.text ? typedOf(stays, t.id) : undefined;
   const untold = told && !holdsWords(t, { text: ownWords(told), before: NO_SHARED }) && !inPlace.some((s) => s.words.trim() === ownWords(told).trim()) ? told : undefined;
-  const saidLine = lined && fieldSaid.text && fieldSaid.mark ? { text: fieldSaid.text, mark: fieldSaid.mark, earlier: fieldSaid.earlier }
-    : untold ? { text: sentText(ownWords(untold), untold.pictures), mark: untold.accepted ? 'Sent' as const : 'Sending' as const } : null;
+  const saidLine = noteOf([...foot.far, ...(lined ? fieldSaid.lines : [])])
+    ?? (untold ? { text: sentText(ownWords(untold), untold.pictures), mark: untold.accepted ? 'Sent' as const : 'Sending' as const } : null);
   // Words begun for a question no longer open go as a reply: said here while the field shows them, as under the node's own cards' field.
   const target = words.showing && words.begun ? sendTargetOf(words.begun, openAsk.current, drawnBoxes()) : null;
   const goneLine = target && target.to !== 'decision' && target.gone ? targetLineOf(true, words.begun, openAsk.current, target) : null;

@@ -1,16 +1,16 @@
 /**
  * His sentence from a card's foot comes in over the field, and the words above it go up for it as in a chat, but never so far
- * that a message he has not read leaves the top of the list (web/src/components/org/foot-sent.ts roomOverUnread). Invented data.
+ * that a message he has not read leaves the top of the list (web/src/components/org/foot-sent.ts unreadInSight, roomOver). Invented data.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { roomOverUnread } = await import('../../web/src/components/org/foot-sent')
+const { roomOver, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
 let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   doc = dom.document as unknown as Document
-  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static' })
+  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', overflowY: el.localName === 'ul' ? 'auto' : 'visible', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static' })
 })
 afterEach(() => { doc.body.innerHTML = '' })
 
@@ -23,6 +23,7 @@ function list(...rows: Array<[top: number, unread: boolean]>): Element {
   return doc.querySelector('ul')!
 }
 
+const roomOverUnread = (list: Element) => roomOver(list as HTMLElement, unreadInSight(list as HTMLElement))
 describe('how far the list goes up for a sentence of his', () => {
   it.each([
     ['nothing unread: as far as it needs', [[130, false]], Infinity],
@@ -32,7 +33,14 @@ describe('how far the list goes up for a sentence of his', () => {
   ] as const)('%s', (_name, rows, room) => {
     expect(roomOverUnread(list(...rows.map(([a, b]) => [a, b] as [number, boolean])))).toBe(room)
   })
-
+  it('what his press reads, and what it pushes into sight, change nothing: those he had in sight at his press count', () => {
+    const ul = list([60, true], [150, true]) as HTMLElement, had = unreadInSight(ul)
+    ul.querySelectorAll('button').forEach((x) => { x.remove() })
+    const [over, seen] = Array.from(ul.children)
+    over!.getBoundingClientRect = () => ({ top: 125, bottom: 999 }) as DOMRect
+    seen!.getBoundingClientRect = () => ({ top: 215, bottom: 999 }) as DOMRect
+    expect(roomOver(ul, had)).toBe(95)
+  })
   // The card's name stays pinned over its words, and a Request's title under it: what is behind them he does not see.
   it.each([
     ['one behind the card\'s pinned name: no limit of its own', [130], 40, 0, Infinity],
@@ -54,4 +62,30 @@ describe('how far the list goes up for a sentence of his', () => {
     tall(card.querySelector('.org-request-title')!, title)
     expect(roomOverUnread(ul as HTMLElement)).toBe(room)
   })
+})
+
+describe('whether he sees the message he just sent from the foot (if not, the line under the field says it)', () => {
+  /** A list from 100 to 500 px, 20 of it under a bar, a card in it with its name (40) and its last rows (from 460) pinned; the Request's own last row from 430. */
+  const card = (top: number, bottom: number) => {
+    doc.body.innerHTML = '<ul><article class="org-thread"><header class="org-thread-head" data-pinned></header><section data-request="tm-1"><div data-message="tm-1"></div><div class="org-thread-entry-meta" data-pinned></div></section><div class="org-thread-actions" data-pinned></div></article></ul>'
+    const set = (css: string, rect: { top: number; bottom: number }) => { const el = doc.querySelector(css)!; el.getBoundingClientRect = () => rect as DOMRect; Object.defineProperty(el, 'offsetHeight', { value: rect.bottom - rect.top }); Object.defineProperty(el, 'offsetWidth', { value: 300 }) }
+    set('ul', { top: 100, bottom: 500 })
+    Object.defineProperty(doc.querySelector('ul')!, 'scrollHeight', { value: 2000 })
+    Object.defineProperty(doc.querySelector('ul')!, 'clientHeight', { value: 400 })
+    set('header', { top: 120, bottom: 160 })
+    set('.org-thread-actions', { top: 460, bottom: 500 })
+    set('.org-thread-entry-meta', { top: 430, bottom: 460 })
+    set('[data-message]', { top, bottom })
+    return doc.querySelector<HTMLElement>('.org-thread')!
+  }
+  it.each([
+    ['in the middle of what the list shows', 300, 340, true],
+    ['higher up than the list shows', -400, -360, false],
+    ['behind the card\'s name', 110, 150, false],
+    ['half behind it, a line of it in sight', 130, 185, true],
+    ['behind the rows pinned at the foot', 425, 465, false],
+  ] as const)('%s', (_name, top, bottom, sees) => {
+    expect(seesMessage(card(top, bottom), ['local', 'tm-1'])).toBe(sees)
+  })
+  it('drawn nowhere: no', () => { expect(seesMessage(card(300, 340), ['tm-2'])).toBe(false) })
 })

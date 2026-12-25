@@ -212,6 +212,17 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     expect(request(2), 'never drawn anew').toBe(at)
     expect([times(SAID, at), times(SAID)]).toEqual([1, 1])
   })
+  // 2026-12-25: its Request was one line, "No reply yet", as he sent from the foot, and his sentence went in behind it.
+  it('its Request folded to one line, the newest message there still unanswered: it opens for his sentence', async () => {
+    const waits = { id: 'tm-0c0000000019', at: iso(-1), text: 'And the far row?', via: 'follow-up', re: WATERED, sameAs: WATERED, req: 2, round: 'A', readsNothing: true }
+    const read = row({ state: 'answered', messages: MESSAGES.map((m) => ({ ...m, ackedAt: iso(-1), replies: (m as unknown as { replies: object[] }).replies.map((r) => ({ ...r, acted: { how: 'ack', at: iso(-1) } })) })).concat(waits as never) } as never)
+    await draw(read)
+    expect(host.querySelector('[data-request][data-n="2"]')!.hasAttribute('data-folded'), 'one line as drawn').toBe(true)
+    await say(SAID)
+    expect(request(2).hasAttribute('data-folded')).toBe(false)
+    expect(times(SAID, request(2)), 'whole, with his sentence').toBe(1)
+    expect(request(1).hasAttribute('data-folded'), 'no other opens').toBe(true)
+  })
   it('one that did not go is no message of the card', async () => {
     await draw(READ)
     answer = async () => { throw new Error('Not sent') }

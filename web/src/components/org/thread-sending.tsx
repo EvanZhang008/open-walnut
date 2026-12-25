@@ -43,6 +43,8 @@ export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messa
 export interface Sending { text: string; before: ReadonlySet<string>; taken: string | null; place?: SentInPlace; pictures: number }
 /** What a line of his says: his words, and how many pictures went with them. Pure. */
 export const sentText = (words: string, pictures: number): string => [words, pictures ? picturesWord(pictures) : ''].filter(Boolean).join(' \u00b7 ');
+/** The one note that says `lines`, the newest last; none with none. Pure. */
+export const noteOf = (lines: readonly SentLine[]): FieldNoteOf | null => { const last = lines.at(-1); return last ? { ...last, earlier: lines.slice(0, -1) } : null; };
 const lineOf = (s: Sending): SentLine => ({ text: sentText(s.text, s.pictures), mark: s.taken !== null ? 'Sent' : 'Sending' });
 
 /** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them, alone or under the option he picked with them (option-words.ts). Pure. */
@@ -81,6 +83,8 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
     mark: line?.mark ?? null,
     text: line?.text ?? null,
     earlier: earlier as readonly SentLine[],
+    /** All of them, the newest last. */
+    lines: (line ? [...earlier, line] : earlier) as readonly SentLine[],
     /** Its own send, which its settle names (`taken`, `failed`): the field is his while one is on its way, so two can be (null: none is drawn). `pictures`: how many went with them, said beside them (0: not said). */
     begin: (text: string, place?: SentInPlace, pictures = 0): Sending | null => {
       if (!on || (!text.trim() && !pictures)) return null;

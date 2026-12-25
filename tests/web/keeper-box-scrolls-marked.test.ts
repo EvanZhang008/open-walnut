@@ -45,7 +45,7 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 /** `file: the line as written (trimmed)` → what it is; `n`: how many times the file writes that very line (1 when left out);
  *  `within`: how many code lines before it its notice may be (1 when left out: the line before). */
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
-  'web/src/components/org/foot-sent.ts: if (at?.el.isConnected) keepAt(at.el, at.was, roomOverUnread);': { role: 'told', why: 'his sentence from a card\'s foot comes in above the field he types in: the field stays where it is, in the same commit, no further up than keeps an unread message on the screen' },
+  'web/src/components/org/foot-sent.ts: if (at?.el?.isConnected) keepAt(at.el, at.was!, (list) => roomOver(list, at.unread));': { role: 'told', why: 'his sentence from a card\'s foot comes in above the field he types in: the field stays where it is, in the same commit, no further up than keeps an unread message on the screen' },
   'web/src/components/org/keep-reading.tsx: if (held) keepAt(held.el, held.at);': { role: 'told', why: 'another task\'s write changed what is above the line he reads in a long card: that line stays where it was, in the same commit' },
   'web/src/components/org/request-folds.tsx: if (key?.el.isConnected) keepAt(key.el, key.at);': { role: 'told', why: 'Expand all and Collapse all: the key he pressed stays under his pointer as the lines over it open or shut, in the same commit' },
   'web/src/components/org/request-folds.tsx: keepAt(stands.el, stands.at);': { role: 'told', why: 'what he is done with folds to one line as he comes back to the card: the line he sees first stays where it is, in the same commit' },

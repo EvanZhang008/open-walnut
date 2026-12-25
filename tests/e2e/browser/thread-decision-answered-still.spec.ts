@@ -391,9 +391,10 @@ const boxAck = (c: Locator, id: string) => c.locator(`[data-testid="org-thread-e
 const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first()
 
 /** From now on, after each frame is painted: how high the card is and where its field stands, each time either is more than a pixel off. */
-async function watchFoot(page: Page, id: string): Promise<() => Promise<string[]>> {
+/** `grows`: his line comes in as a message of the card, so the card may get taller; its field stands all the same. */
+async function watchFoot(page: Page, id: string, grows = false): Promise<() => Promise<string[]>> {
   await readsPaint(page)
-  await page.evaluate((id) => {
+  await page.evaluate(({ id, grows }) => {
     const card = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
     const w = window as never as PaintReader & { foot: string[] }, t0 = performance.now()
     let was: { high: number; field: number } | null = null
@@ -401,9 +402,9 @@ async function watchFoot(page: Page, id: string): Promise<() => Promise<string[]
     w.onPaint(() => [card(), card()?.querySelector('.ask-card > .ask-card-answer .chat-input-box')], ([c, f]) => {
       const is = { high: c?.height ?? 0, field: f?.top ?? 0 }
       was ??= is
-      if ((Math.abs(is.high - was.high) > 1 || Math.abs(is.field - was.field) > 1) && w.foot.length < 20) w.foot.push(`${Math.round(performance.now() - t0)} ms: card ${was.high.toFixed(1)} to ${is.high.toFixed(1)} high, field at ${was.field.toFixed(1)} to ${is.field.toFixed(1)}`)
+      if (((!grows && Math.abs(is.high - was.high) > 1) || Math.abs(is.field - was.field) > 1) && w.foot.length < 20) w.foot.push(`${Math.round(performance.now() - t0)} ms: card ${was.high.toFixed(1)} to ${is.high.toFixed(1)} high, field at ${was.field.toFixed(1)} to ${is.field.toFixed(1)}`)
     })
-  }, id)
+  }, { id, grows })
   return () => page.evaluate(() => (window as never as { foot: string[] }).foot)
 }
 
@@ -445,7 +446,7 @@ for (const width of WIDTHS) {
     await inMiddle(page, field)
     await field.click()
     await field.fill(`slow:1500 ${said}`)
-    const top = await c.evaluate((el) => el.getBoundingClientRect().top)
+    const top = await field.evaluate((el) => el.getBoundingClientRect().top)
     // The server has filed his line and its list says so, and the answer to his send is still on its way: the card stands all that while.
     let letGo: () => void = () => {}
     const looked = new Promise<void>((done) => { letGo = done })
@@ -456,12 +457,12 @@ for (const width of WIDTHS) {
       await route.fulfill({ response })
     })
     await afterRest(page)
-    const moved = await watchFoot(page, id)
+    const moved = await watchFoot(page, id, true)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await filed(request, task.below, id)).messages.some((x) => x.text.includes(said)), { timeout: 30_000 }).toBe(true)
     await framesDrawn(page, 90)
     await page.screenshot({ path: `${STILLS}/${width}-${act}-0-on-its-way.png` })
-    expect.soft(await moved(), 'the card and its field stand while his line is on its way').toEqual([])
+    expect.soft(await moved(), 'its field stands while his line is on its way').toEqual([])
     letGo()
     await expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden()
     await afterRest(page)
@@ -472,13 +473,12 @@ for (const width of WIDTHS) {
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
     await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()
     await expect(head(c)).toHaveText(/Needs you/)
-    // In the line under the field he sent it from, in the place of where his words go: no box of its own and no line under the card says it too.
-    await expect(c.getByTestId('org-thread-sending').getByText(said), 'his line stands under the field once').toHaveCount(1)
-    await expect(c.getByText(said).and(page.locator(':visible')), 'and nowhere else on it').toHaveCount(1)
+    // A message of the card at once, in the Request the server files it in (foot-sent.ts).
+    await expect(c.locator('.org-request-said').filter({ hasText: said }), 'his line is a message of the card, once').toHaveCount(1)
     if (act === 'after') await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!)
-    expect(Math.abs((await c.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the card stands where it stood').toBeLessThanOrEqual(1)
+    expect(Math.abs((await field.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the field stands where it stood, his line over it').toBeLessThanOrEqual(1)
     await framesDrawn(page, 120)
-    expect(await moved(), 'nor did its height or its field move in any frame till his line was filed').toEqual([])
+    expect(await moved(), 'nor did its field move in any frame till his line was filed').toEqual([])
   })
 }
 
