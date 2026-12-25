@@ -156,7 +156,8 @@ function read(page: Page, id: string) {
       focus: name,
       inCard: !!card && !!a && card.contains(a),
       inOtherCard: !!other && other !== card ? (other.querySelector('[data-testid="org-thread-head"]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 30) : null,
-      focusInView: r ? r.top >= 0 && r.bottom <= window.innerHeight : null,
+      // In whole pixels, as every place here: the browser stops its own scroll to a key within a pixel (its end was at 900.125 of 900, 2026-12-25).
+      focusInView: r ? Math.round(r.top) >= 0 && Math.round(r.bottom) <= window.innerHeight : null,
       focusAway: r && c ? Math.round(r.top - c.top) : null,
     }
   }, [id, CARDS] as const)
