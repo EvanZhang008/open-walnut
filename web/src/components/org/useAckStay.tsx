@@ -14,7 +14,7 @@
  * His choice on a decision (`leave`, and `hold` with threads_leave_at_once off) ends the same way: the
  * card stays drawn where it was, greyed, saying what he chose (ack-stay.ts stayChose).
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
 import { heldAskSeen } from '../../../../src/core/org/held-marks';
 import { FOR_HIM_GROUPS, threadGroupOf } from '@open-walnut/thread-groups';
@@ -104,8 +104,12 @@ export function useCardOpen(threadId: string, open: boolean): void {
 /** Who could have made a write on the list's threads, for the words of a card one took out of it (stay-label.tsx GoneLabel). */
 export const StayWritersContext = createContext<Writers>({ name: 'its node' });
 
-/** The Clear all a greyed card's or box's label offers in the list it is drawn in (stay-label.tsx StayLabel `clear`). */
-export const useStayClear = (): StayClear | null => useContext(AckClearContext);
+/**
+ * The Clear all a greyed card's or box's label offers in the list it is drawn in (stay-label.tsx StayLabel `clear`). It is a
+ * new one at each of his presses, so it is read only where a label is drawn (`drawn`): a card not greyed draws nothing for a
+ * press on another (2026-12-25: each press drew three parts of all 59 other cards).
+ */
+export const useStayClear = (drawn = true): StayClear | null => (drawn ? use(AckClearContext) : null);
 
 export { LATE_MS, armDeadline } from './stay-clock';
 

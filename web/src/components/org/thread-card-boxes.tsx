@@ -162,7 +162,7 @@ interface BoxProps {
 
 /** What he did on the decision, said on its box: by the stay while his answer holds it, by the picture of it (`past`, thread-decided.ts) after. */
 function DecisionLabel({ threadId, past, place }: { threadId: string; past: Decided | undefined; place: 'start' | 'end' }) {
-  const clear = useStayClear();
+  const clear = useStayClear(!!past);
   if (!past) return <DecisionStayLabel threadId={threadId} place={place} />;
   return <StayLabel on scope={ENTRY_ROWS} place={place} word={past.word} clear={clear} final />;
 }

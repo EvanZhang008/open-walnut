@@ -197,7 +197,7 @@ function quietControls(card: HTMLElement): () => void {
  */
 export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; threadId: string; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
-  const last = useLastHere(threadId), all = useStayClear(), clear = last ? all : null;
+  const last = useLastHere(threadId), all = useStayClear(cardGreyed(m, threadId)), clear = last ? all : null;
   // Another's write took it: what happened to it, where his own word would stand.
   const gone = m.stays.get(threadId)?.gone;
   if (gone) return <GoneLabel threadId={threadId} gone={gone} place={place} />;
@@ -279,7 +279,7 @@ export function UndoneWord() {
  * `place`: `end` in the decision's last row, where its status and keys are (threads_keys_below); else at the start of its choices. */
 export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: string; place?: 'start' | 'end' }) {
   const m = useAckStaysFor(threadId);
-  const last = useLastHere(threadId, DECISION_BOX), all = useStayClear(), clear = last ? all : null;
+  const last = useLastHere(threadId, DECISION_BOX), all = useStayClear(boxGreyed(m, threadId, DECISION_BOX)), clear = last ? all : null;
   const alone = useContext(BoxAloneContext);
   // Drawn with no card around it (ThreadTimeList.tsx) there is no tools row, so what CardStayTools says there is said here.
   if (alone && cardGreyed(m, threadId) && typedOf(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place={place} />;
@@ -498,7 +498,7 @@ function TypedStayLabel({ m, threadId, place }: { m: AckStays; threadId: string;
  */
 export function FoldStayHead({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear();
+  const clear = useStayClear(cardGreyed(m, threadId) && foldHeld(m, threadId));
   const undo = useContext(AckUndoContext);
   if (!cardGreyed(m, threadId) || !foldHeld(m, threadId)) return null;
   return <StayLabel on scope={CARD_ROWS} place="head" word={FOLDED_WORD} clear={clear} {...(undo ? { undo: () => undo(threadId) } : {})} />;
