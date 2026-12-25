@@ -16,7 +16,8 @@ export type FirstPost = { id?: string; round?: string; at: string; text: string;
  */
 export function postInAsk<R extends FiledReply>(post: Omit<FirstPost, 'replies'> & { replies?: readonly R[] }): R | undefined {
   const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
-  const r = post.replies?.find((x) => x.name === `${post.round ?? 'A'}1`);
+  const first = post.round ? `${post.round}1` : 'A1';
+  const r = post.replies?.find((x) => x.name === first);
   return r?.id && r.from !== 'opener' && (r.kind === 'ask' || r.ask || r.askId) && flat(r.text).includes(flat(post.text)) ? r : undefined;
 }
 
