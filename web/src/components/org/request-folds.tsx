@@ -134,7 +134,7 @@ function heldRows(card: Element, view: DOMRect, folding: readonly Element[] = []
   const pin = card.querySelector('.org-thread-head')?.getBoundingClientRect();
   const from = pin && pin.top <= view.top + 1 ? Math.max(view.top, pin.bottom) : view.top;
   const rows = [...card.querySelectorAll<HTMLElement>('.org-thread-boxes > li')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > from + 1 && r.top < view.bottom && !folding.includes(x); });
-  const rank = (x: HTMLElement) => (x.matches('.org-request-fold, .is-line') ? 2 : x.matches('.is-decision') || !!x.querySelector('[data-needs-him]') || !x.matches('[data-grey], [data-late]') ? 0 : 1);
+  const rank = (x: HTMLElement) => (x.matches('.org-request-fold, .is-line') ? 2 : x.dataset.kind === 'decision' || !!x.querySelector('[data-needs-him]') || !x.matches('[data-grey], [data-late]') ? 0 : 1);
   return rows.sort((a, b) => rank(a) - rank(b));
 }
 

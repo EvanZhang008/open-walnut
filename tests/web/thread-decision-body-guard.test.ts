@@ -204,10 +204,10 @@ describe('every decision is one box: its question, description, choices and own 
     expect(body, 'no ask card around the boxes: its parts only').not.toMatch(/<AskCard\b/)
     // draw() is the one ThreadCardBoxes there, and passes the decision its parts.
     expect([...body.matchAll(/<ThreadCardBoxes [^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/\{\.\.\.\(parts \? \{ decision: parts \} : \{\}\)\}/)])
-    // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox.
+    // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox (`over`: what he was answered before it, a row of its own).
     const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
-    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <DecisionBox /)
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <>\{over\}<DecisionBox /)
     // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{b\.at \? clock\(b\.at, now\)/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)

@@ -187,6 +187,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ConversationWord: card('a box\'s conversation status word in its head row (threads_conversation_status, ConversationStatus.tsx): drawn with the switch on and request data stored, by the box, never by an acknowledge; his Acknowledge of its answer can change its word (For your information to Done) in place, inside the box his press greys, in his answer\'s card, held'),
     LinesProvider: card('no row of its own: what the lines of a card tell its Expand all (request-folds.tsx)'),
     FoldLate: card('draws nothing: it folds what was done with elsewhere once it is out of his sight (request-folds.tsx), never by his press'),
+    'org-thread-said-before': card('what he was answered before a decision, a row of its own over it (threads_request_response): there from the first drawing, each answer with its own Acknowledge'),
     RunLine: card('Requests and updates he is done with, one line where they stand (threads_request_response): folded only out of his sight, never by his press'),
     'div.org-request-all-row': card('Expand all, over the first Request: drawn while the card holds a line, which no press of his makes'),
   },
