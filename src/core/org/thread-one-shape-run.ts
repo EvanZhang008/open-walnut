@@ -73,7 +73,11 @@ export interface ShapeReport {
   /** Words and their decision made one (`reply`, with `gone` in it): all, and those whose words he had not read. */
   joined: Listed<MessageRef & { gone: string }>; joined_unread: Listed<MessageRef>;
   /** Words and a decision of one write that stay two, with why. */
-  stay_two: Listed<MessageRef & { why: string }> & { why: Record<string, number> };
+  stay_two: Two;
+  /** Words said twice that stay two because he wrote or pressed between them, or because the short one came after the longer one. Also when none. */
+  his_between: Listed<MessageRef>; short_after_long: Listed<MessageRef>;
+  /** What the step for words said twice did, for words and for questions apart. Also when none. */
+  twice: { words: Twice; questions: Twice };
   /** Characters two joined texts both said, kept once. */
   said_twice: number;
   /** The same numbers for each step alone. */
@@ -83,6 +87,8 @@ export interface ShapeReport {
   /** Nodes the dry run did not count: not written. */
   skipped: Listed<string>;
 }
+type Two = Listed<MessageRef & { why: string }> & { why: Record<string, number> };
+export interface Twice { joined: Listed<MessageRef & { gone: string }>; joined_unread: number; stay_two: Two }
 export interface StepCounts { joined: number; joined_unread: number; stay_two: number; why: Record<string, number> }
 export interface BackReport {
   dry_run: boolean; at: string; ms: number; /** The step taken back, with those after it. */ step: ShapeStep; nodes: { all: number; taken_back: number; none: number };
@@ -215,7 +221,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     }
   }
   const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
-    joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, said_twice: 0, by_step: {} };
+    joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, his_between: listed([]), short_after_long: listed([]), twice: { words: noTwice(), questions: noTwice() }, said_twice: 0, by_step: {} };
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
   const counted: NonNullable<Kept['dry']>['nodes'] = {};
   for (const n of nodes) {
@@ -259,12 +265,26 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   return out;
 });
 
+const listedTwo = (two: ReadonlyArray<MessageRef & { why: string }>): Two => ({ ...listed(two), why: two.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {}) });
+const noTwice = (): Twice => ({ joined: listed([]), joined_unread: 0, stay_two: listedTwo([]) });
 /** What the change made of these threads, by message. */
 function tell(out: ShapeReport, threads: Worked['made']): void {
   const each = <T extends object>(f: (x: InShape) => ReadonlyArray<string | ({ reply: string } & T)>): Array<MessageRef & T> => threads.flatMap(({ at, is }) => f(is).map((r) => ({ ...at, ...(typeof r === 'string' ? { reply: r } : r) }) as MessageRef & T));
-  const joined = each<{ gone: string }>((x) => x.joined.map((j) => ({ reply: j.into, gone: j.gone }))), two = each<{ why: string }>((x) => x.two);
+  const joined = each<{ gone: string }>((x) => x.joined.map((j) => ({ reply: j.into, gone: j.gone }))), two = each<{ why: string }>((x) => x.two.map(({ reply, why }) => ({ reply, why })));
   out.joined = listed(joined); out.joined_unread = listed(each((x) => x.joined.filter((j) => j.unread).map((j) => j.into)));
-  out.stay_two = { ...listed(two), why: two.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {}) };
+  out.stay_two = listedTwo(two);
+  const stayed = (why: string) => listed(each((x) => x.two.filter((w) => w.why === why).map((w) => w.reply)));
+  out.his_between = stayed('his_between'); out.short_after_long = stayed('short_after_long');
+  const twice = (question: boolean): Twice => {
+    const of = <T extends { question?: true }>(xs: readonly T[] | undefined): T[] => (xs ?? []).filter((x) => !!x.question === question);
+    const once = (x: InShape) => x.by.find(([step]) => step === 'said_once')?.[1];
+    return {
+      joined: listed(each<{ gone: string }>((x) => of(once(x)?.joined).map((j) => ({ reply: j.into, gone: j.gone })))),
+      joined_unread: threads.reduce((n, x) => n + of(once(x.is)?.joined).filter((j) => j.unread).length, 0),
+      stay_two: listedTwo(each<{ why: string }>((x) => of(once(x)?.two).map(({ reply, why }) => ({ reply, why })))),
+    };
+  };
+  out.twice = { words: twice(false), questions: twice(true) };
   out.said_twice = threads.reduce((n, x) => n + x.is.twice, 0);
   for (const { is } of threads) for (const [step, w] of is.by) {
     const n = out.by_step[step] ??= { joined: 0, joined_unread: 0, stay_two: 0, why: {} };

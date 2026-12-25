@@ -52,7 +52,7 @@ export const withHeads = (t: Raw, f: (h: Raw) => Raw): Raw => ({
 });
 
 /** Two messages of the node made one: `gone`, under his message `from`, into `into`, under `head`. `unread`: words he had not read, read with the decision that waits. */
-export interface Joined { head: unknown; into: string; from: unknown; gone: string; unread: boolean }
+export interface Joined { head: unknown; into: string; from: unknown; gone: string; unread: boolean; /** A question put twice. */ question?: true }
 
 /** `kept`, a thread as the store holds it, in today's shape: with only what its messages say put anew, every other field, one no reader takes too, being the stored one. `changes`: it says anything `kept` did not. */
 export function shaped(kept: unknown): { made: Raw; changes: boolean } {

@@ -23,7 +23,7 @@ export const STAY_TWO = ['he chose, and never pressed on the words', 'he pressed
 export const mergeOf = (h: Raw): string => JSON.stringify([h.mergedFrom ?? null, h.mergedAt ?? null]);
 /** Which Request a head and what stands under it are of: the one place this change asks. */
 export const requestOf = (h: Raw): string => JSON.stringify([h.reqNode ?? null, h.req ?? h.id ?? null]);
-export interface WordsJoined { made: Raw; joined: Joined[]; two: Array<{ reply: string; why: string }>; /** Characters both texts said, kept once. */ twice: number }
+export interface WordsJoined { made: Raw; joined: Joined[]; two: Array<{ reply: string; why: string; question?: true }>; /** Characters both texts said, kept once. */ twice: number }
 
 const isStr = (x: unknown): x is string => typeof x === 'string';
 export type Said = Raw & ThreadReply;

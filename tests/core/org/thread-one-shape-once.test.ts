@@ -1,7 +1,8 @@
 /**
- * Older words one write stored twice become one message (src/core/org/thread-one-shape-once.ts): the fuller one stays to
- * the letter, the copy goes only when nothing of it and nothing of his goes with it, one that he has to read stays to
- * read, every two that stay are named, and the way back gives both again. Invented garden data.
+ * Older words said twice become one message (src/core/org/thread-one-shape-once.ts, by the one rule,
+ * thread-said-twice.ts): same Request, the words whole in the same text or in a later one, nothing of his between. The
+ * fuller one stays to the letter, unread if it was; every two that stay are named; his own words are never compared; the
+ * way back gives both again. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { countThread, takenBack } from '../../../src/core/org/thread-one-shape.js'
@@ -16,8 +17,8 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const PART = 'The pear trees along the wall are pruned and tied.', FULL = `${PART} The plums wait for a dry day.\n\nTwine is on order.`
 const read = (raw: unknown): OrgThread | undefined => normalizeThreads({ version: 1, taskId: 'garden', threads: [structuredClone(raw)] }, 'garden').threads[0]
 
-const full = (over: Raw = {}): Raw => ({ name: 'A1', id: 'rp-0000000000a1', n: 2, at: at(5), filedAt: at(5), kind: 'answer', text: FULL, from: 'answer', write: 'row-1', msgId: 'row-1', ...over })
-const copy = (over: Raw = {}): Raw => ({ name: 'A2', id: 'rp-0000000000a2', n: 3, at: at(6), filedAt: at(6), kind: 'answer', text: PART, from: 'summary', write: 'row-1', ...over })
+const full = (over: Raw = {}): Raw => ({ name: 'A1', id: 'rp-0000000000a1', n: 2, at: at(6), filedAt: at(6), kind: 'answer', text: FULL, from: 'answer', write: 'row-1', msgId: 'row-1', ...over })
+const copy = (over: Raw = {}): Raw => ({ name: 'A2', id: 'rp-0000000000a2', n: 3, at: at(5), filedAt: at(5), kind: 'answer', text: PART, from: 'summary', write: 'call-1', ...over })
 const his = (n: number, replies: Raw[], over: Raw = {}): Raw => ({ id: `tm-0000000000a${n}`, at: at(1 + n), text: `How are the pears (${n})?`, via: 'chat', n: n * 10 + 1, req: 1, round: 'A', replies, ...over })
 const thread = (messages: Raw[], over: Raw = {}): Raw => ({ id: 'th-0000000000a0', title: 'Pears', state: 'answered', by: 'agent', createdAt: at(0), updatedAt: at(6), tno: 1, messages, ...over })
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((h: Raw | undefined) => h?.replies ?? [])
@@ -29,7 +30,7 @@ const make = (raw: Raw) => {
 }
 const ack = { acted: { at: at(9), how: 'ack' } }, legacy = { acted: { at: at(5), how: 'legacy' } }
 
-describe('words one write stored twice', () => {
+describe('words said twice, by two doors a moment apart', () => {
   it('two he has both to read leave the fuller one to read, as it was stored', () => {
     const { replies, joined, before, after } = make(thread([his(0, [full(), copy()])]))
     expect(replies).toEqual([full()])
@@ -41,17 +42,37 @@ describe('words one write stored twice', () => {
     ['both pressed: the fuller one stays pressed', full(ack), copy(ack), 'rp-0000000000a1'],
     ['the very same words: the one he has to read stays', full({ text: PART, ...legacy }), copy(), 'rp-0000000000a2'],
     ['the very same words: the one he pressed on stays', full({ text: PART, ...legacy }), copy(ack), 'rp-0000000000a2'],
-    ['the same time, before a write had a name', full({ write: undefined, msgId: undefined, at: at(6) }), copy({ write: undefined, ...legacy }), 'rp-0000000000a1'],
+    ['he pressed on the copy alone, after both stood: the fuller one is still his to read', full(), copy(ack), 'rp-0000000000a1'],
+    ['another session said it first', full({ sid: 's-2' }), copy({ at: at(1.01), filedAt: at(1.01), sid: 's-1', ...legacy }), 'rp-0000000000a1'],
   ])('%s, and what he has to do is the same', (_name, a, b, stays) => {
     const { replies, joined, before, after } = make(thread([his(0, [a, b])]))
     expect([replies.map((r) => r.id), joined.map((j) => j.unread)]).toEqual([[stays], [false]])
     expect({ ...after, messages: 0, characters: 0 }).toEqual({ ...before, messages: 0, characters: 0 })
   })
-  it('three of one write leave one, and each comes back where it stood', () => {
+  it('he handled the fuller one: the copy still unread is handled with it, and counted', () => {
+    const { replies, joined, before, after } = make(thread([his(0, [full(ack), copy()])]))
+    expect([replies, joined.map((j) => j.unread), before.unread, after.unread]).toEqual([[full(ack)], [true], 1, 0])
+  })
+  it('of the same text under two messages of his, the one under the later message stays: both are answered', () => {
+    const one = { at: at(5), filedAt: at(5) }, { joined, before, after } = make(thread([his(0, [copy({ ...one, placed: true })]), his(1, [copy({ ...one, at: at(5), name: 'A3', id: 'rp-0000000000a3', placed: true })])]))
+    expect(joined.map((j) => [j.from, j.head])).toEqual([['tm-0000000000a0', 'tm-0000000000a1']])
+    expect(after.unanswered).toBe(before.unanswered)
+  })
+  it('his own words, said again word for word, are never looked at, joined or counted', () => {
+    const said = { text: FULL }, hers = full({ kind: 'update', from: 'opener' })
+    const x = make(thread([his(0, [], said), his(1, [], said), his(2, [], { ...said, req: 2 }), his(3, [], { text: PART })], { opener: { by: 'human', text: FULL, at: at(0), replies: [hers] } }))
+    expect([x.joined, x.two, x.changes]).toEqual([[], [], false])
+    // Beside words of the node that say the same: those are one with each other, never with his.
+    const both = make(thread([his(0, [], said), his(1, [copy(), full()], said)]))
+    expect([both.joined.length, both.made.messages!.map((m: Raw) => m.text)]).toEqual([1, [FULL, FULL]])
+    const alone = make(thread([his(0, [], said), his(1, [full()], said)]))
+    expect([alone.joined, alone.two]).toEqual([[], []])
+  })
+  it('three that say one thing leave one, and each comes back where it stood', () => {
     const { replies, joined } = make(thread([his(0, [copy({ name: 'A0', id: 'rp-0000000000a0', text: 'Twine is on order.' }), full(), copy()])]))
     expect([replies.map((r) => r.id), joined.map((j) => j.into)]).toEqual([[full().id], [full().id, full().id]])
   })
-  it('one decision stored twice by its write is one, with its choices', () => {
+  it('one decision stored twice is one, with its choices', () => {
     const asked = { kind: 'ask', from: 'ask', text: 'Bark or straw for the pears this winter, both are here?', ask: 'Bark or straw?', options: ['Bark', 'Straw'], askId: 'ask-000000000001' }
     const waits = (over: Raw = {}) => make(thread([his(0, [full(asked), copy({ ...asked, ...over })])], { state: 'needs', needsAt: at(5), ask: asked.ask, askId: asked.askId, options: [{ label: 'Bark' }, { label: 'Straw' }] }))
     const { replies, before, after } = waits()
@@ -60,32 +81,67 @@ describe('words one write stored twice', () => {
     expect(waits(legacy).why).toEqual(['it would change what he has to do'])
     expect(waits({ options: ['Bark', 'Straw', 'Leaves'] }).why).toEqual(['the copy holds more than its words'])
   })
+  describe('one question put twice', () => {
+    const Q = { kind: 'ask', from: 'ask', text: 'Bark or straw for the pears this winter?', ask: 'Bark or straw for the pears this winter?', options: ['Bark', 'Straw'], at: at(5) }
+    // The one put again keeps the time of the first: only when it was filed tells them apart.
+    const old = (over: Raw = {}) => full({ ...Q, filedAt: at(5), askId: 'ask-000000000001', ...over }), late = (over: Raw = {}) => copy({ ...Q, filedAt: at(8), askId: 'ask-000000000002', replaces: 'A1', ...over })
+    const NOW = { state: 'needs', needsAt: at(5), ask: Q.ask, askId: 'ask-000000000002', options: [{ label: 'Bark' }, { label: 'Straw' }] }
+    const both = (a: Raw, b: Raw, more: Raw = NOW, others: Raw[] = []) => make(thread([his(0, [a, b]), ...others], more)), OVER = { state: 'answered' }
+    it.each<[string, Raw, Raw, Raw, string]>([
+      ['the first is over, the last waits: the last stays', old(legacy), late(), NOW, 'rp-0000000000a2'],
+      ['both are over: the last stays', old(legacy), late(legacy), OVER, 'rp-0000000000a2'],
+      ['he chose on the first, after both stood: the one he answered stays', old({ acted: { at: at(9), how: 'choice' } }), late(legacy), OVER, 'rp-0000000000a1'],
+      ['the last has one choice more', old({ ...legacy, options: ['Bark'] }), late(), NOW, 'rp-0000000000a2'],
+    ])('%s', (_name, a, b, more, stays) => {
+      const x = both(a, b, more)
+      expect([x.why, x.replies.map((r) => r.id), x.joined.map((j) => j.question), x.after.decisions]).toEqual([[], [stays], [true], x.before.decisions])
+      expect([a, b]).toContainEqual(x.replies[0])
+    })
+    it('three times the same leave the last', () => {
+      const x = both(old(legacy), late(legacy), NOW, [his(0, [late({ name: 'A3', id: 'rp-0000000000a3', n: 4, filedAt: at(9), replaces: 'A2', askId: 'ask-000000000002' })], { id: 'tm-0000000000a7', at: at(1.5) })])
+      expect([x.why, x.joined.map((j) => j.gone).sort()]).toEqual([[], ['rp-0000000000a1', 'rp-0000000000a2']])
+    })
+    it.each<[string, string, Raw, Raw, Raw, Raw[]]>([
+      ['he chose, then it was asked again: two questions', 'his_between', old({ acted: { at: at(6), how: 'choice' } }), late(), NOW, []],
+      ['he wrote, then it was asked again', 'his_between', old(legacy), late(), NOW, [his(5, [], { req: 2 })]],
+      ['the first had a choice the last has not', 'the copy holds more than its words', old({ ...legacy, options: ['Bark', 'Straw', 'Leaves'] }), late(), NOW, []],
+      ['a message of his answers the first by its id', 'another message names the copy', old(legacy), late(), NOW, [his(0, [], { id: 'tm-0000000000a8', at: at(1.2), req: 2, answers: { ask_id: 'ask-000000000001' } })]],
+      ['the last is over, the first waits', 'it would change what he has to do', old(), late({ ...legacy, askId: 'ask-000000000001' }), { ...NOW, askId: 'ask-000000000001' }, []],
+    ])('%s', (_name, why, a, b, more, others) => {
+      const x = both(a, b, more, others)
+      expect([x.joined, x.why, x.changes]).toEqual([[], [why], false])
+    })
+    it('the first post and the question in its words stay two: the post cannot hold the choices', () => {
+      const x = make(thread([his(0, [late({ replaces: undefined })])], { ...NOW, opener: { by: 'agent', text: Q.text, at: at(0), req: 1, round: 'A', replies: [full({ from: 'opener', kind: 'update', text: Q.text, ...legacy })] } }))
+      expect([x.joined, x.why]).toEqual([[], ['one is the first post']])
+    })
+  })
 })
 
 describe('two that stay two, each with why', () => {
-  const row0 = { write: 'row-0', msgId: 'row-0', at: at(4), filedAt: at(4) }
+  const other = (over: Raw) => copy({ name: 'A3', id: 'rp-0000000000a3', text: 'No frost yet.', at: at(4), filedAt: at(4), write: 'row-0', ...over })
   it.each<[string, Raw]>([
-    ['written apart', thread([his(0, [full(), copy({ write: 'row-2' })])])],
-    ['one is the first post', thread([his(0, [copy()])], { opener: { by: 'agent', text: FULL, at: at(0), replies: [full({ from: 'opener' })] } })],
+    ['his_between', thread([his(0, [copy({ at: at(1) }), full()]), his(3, [], { req: 2 })])],
+    ['his_between', thread([his(0, [copy(), full()]), his(2, [other({ acted: { at: new Date(T0 + 5.5 * 60_000).toISOString(), how: 'ack' } })], { req: 2, at: at(0) })])],
+    ['his_between', thread([his(0, [copy({ acted: { at: new Date(T0 + 5.5 * 60_000).toISOString(), how: 'reply' } }), full()])])],
+    ['short_after_long', thread([his(0, [full(), copy({ at: at(7) })])])],
+    ['one is the first post', thread([his(0, [copy({ at: at(7) })])], { opener: { by: 'agent', text: FULL, at: at(0), req: 1, round: 'A', replies: [full({ from: 'opener' })] } })],
     ['they stand in different Requests', thread([his(0, [full()]), his(1, [copy({ name: 'A1' })], { req: 2 })])],
     ['they came by different merges', thread([his(0, [full()]), his(1, [copy()], { mergedFrom: 'th-0000000000b0', mergedAt: at(8) })])],
-    ['another message names the copy', thread([his(0, [full(), copy(), copy({ name: 'A3', id: 'rp-0000000000a3', text: 'No frost yet.', ...row0, replaces: 'A2' })])])],
-    ['another message names the copy', thread([his(0, [full(), copy(), copy({ name: 'A3', id: 'rp-0000000000a3', text: 'No frost yet.', ...row0, acted: { at: at(7), how: 'done', in: at(6) } })])])],
+    ['another message names the copy', thread([his(0, [full(), copy(), other({ replaces: 'A2' })])])],
+    ['another message names the copy', thread([his(0, [full(), copy(), other({ acted: { at: at(7), how: 'done', in: at(5) } })])])],
     ['another message names the copy', thread([his(0, [full(), copy()]), his(1, [], { req: 2, replyTo: { thread: 'th-0000000000a0', id: copy().id } })])],
-    ['he acted on the copy alone', thread([his(0, [full(), copy(ack)])])],
-    ['he acted on the copy alone', thread([his(0, [full(ack), copy({ acted: { at: at(9), how: 'reply' } })])])],
     ['the copy holds more than its words', thread([his(0, [full(), copy({ snoozed: { until: at(900), at: at(7), by: 'human' } })])])],
-    ['it would change what he has to do', thread([his(0, [full(ack), copy()])])],
+    // The fuller one was read by an old mark, not by him: the copy is still his to read.
+    ['it would change what he has to do', thread([his(0, [full(legacy), copy()])])],
     // Without the one he has to read now, he would have none to read until his snooze ends.
     ['it would change what he has to do', thread([his(0, [full({ text: PART }), copy({ snoozed: { until: at(900), at: at(7), by: 'human' } })])])],
-    ['he acted on the copy alone', thread([his(0, [full(ack), copy({ acted: { ...ack.acted, by: 'human' } })])])],
-    ['he acted on the copy alone', thread([his(0, [full(ack), copy({ acted: { ...ack.acted, word: { at: at(8), text: 'Read the pears one for me' } } })])])],
   ])('%s', (why, raw) => {
     const x = make(raw)
     expect([x.joined, x.why, x.changes, x.made]).toEqual([[], [why], false, raw])
   })
-  it('a few words said again, or a part of a sentence, are no two of one thing', () => {
-    expect(make(thread([his(0, [full({ text: 'No frost yet.' }), copy({ text: 'No frost yet.', write: 'row-2' })])])).why).toEqual([])
+  it('a few words said to another message of his, or a part of a sentence, are no two of one thing', () => {
+    expect(make(thread([his(0, [full({ text: 'No frost yet.', at: at(1.5) })]), his(1, [copy({ text: 'No frost yet.' })])])).why).toEqual(['his_between'])
     expect(make(thread([his(0, [full(), copy({ text: 'trees along the wall are' })])])).changes).toBe(false)
   })
 })
@@ -127,5 +183,5 @@ it('made-up threads of every shape, some of their words stored twice: every numb
   }
   expect(joined).toBeGreaterThan(60)
   expect(unread).toBeGreaterThan(5)
-  expect(why.size).toBeGreaterThan(3)
+  expect(why.size).toBeGreaterThan(2)
 })

@@ -52,6 +52,7 @@ import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
+import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
 /** Old threads only (one-record-look.ts): two replies of one session this near may be one. No filing here goes by minutes. */
@@ -168,6 +169,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   if (asked) placeCardReply(e, asked, written, place);
   else for (const m of written) if (m.answerFiled !== answerMark(m.answer!)) askToItsQuestion(e, requestKey(m.req!, m.reqNode), m.answer!.text, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write });
   const known = repliesByRequest(e);
+  // His messages and presses as they stand, read once, when a question is put.
+  let times: readonly string[] | undefined;
+  const hisNow = () => (times ??= hisTimes(e.msgs, e.keys().flatMap((k) => e.head(k)?.replies() ?? [])));
   e.msgs.forEach((m, i) => {
     const own = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
     const a = m.answer;
@@ -244,7 +248,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
     if (head) for (const words of notes.get(key) ?? []) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) {
-      fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, post);
+      fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
     }
   }
@@ -549,7 +553,7 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
  * thread's first post, when this is its request.
  */
-function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, post?: { text: string; at: string }): void {
+function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
   const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
   const { now, to, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
@@ -594,9 +598,16 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     const open = findLast(replies, (r) => r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
     const first = open < 0 && post && oneMessage(post, ev) ? replies.findIndex((r) => isOpenerCopy(r) && !actedOn(r)) : -1;
     const was = replies[open];
+    // Put again, with another id or other choices, while it still waits and nothing of his came since: the same message, which takes the choices asked now.
+    const again = findLast(replies, (r) => r.kind === 'ask' && !r.acted && !rewordsPost(r) && sameQuestion(r, ev) && fits(r, ev) && !his().some((x) => x > r.filedAt));
     if (first >= 0) merge(first);
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
-    else {
+    else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
+      if (was && open !== again) replies[open] = wasAsked(was, at);
+      merge(again);
+      const { options: _before, ...asked } = replies[again]!;
+      replies[again] = ev.options ? { ...asked, options: ev.options } : asked;
+    } else {
       const words = itsWords();
       if (was) replies[open] = wasAsked(was, at);
       if (words < 0) append(was && { replaces: was.name, at });
