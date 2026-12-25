@@ -9,7 +9,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
-import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
@@ -28,6 +28,7 @@ export function cameSince(row: OrgThread, seen: { id: string; at: string }): boo
   return !!at && at > seen.at;
 }
 
+const TO_DO: ReadonlySet<string> = new Set(['read', 'decide']);
 const NONE_SHARED: ReadonlySet<string> = new Set();
 /**
  * The node's own words the decision of `t` stands with (its summary, its first post), which his answer to it reads: what
@@ -44,9 +45,28 @@ export function saidWithDecision(t: OrgThread): readonly Press[] {
   return [...(own ? [own] : []), ...repeatsSeen(t, NONE_SHARED)].filter((s) => s.id === 'description' || (s.id === 'opener' && !more));
 }
 
+/** When the message `x` was said; none for one with no stored reply. */
+const saidAt = (x: Served5): string | undefined => x.reply?.r.at;
+/** The server has answered the press `p`: the message it showed is one he is through with in the row. Pure. */
+const answeredByServer = (items: readonly Served5[], p: Press): boolean => {
+  const its = p.at ? items.filter((x) => x.item.author === 'node' && saidAt(x) === p.at) : [];
+  return its.length > 0 && its.every((x) => !!x.item.acted);
+};
+/** The press reads what its box had said by the time it showed, as the server reads it (thread-requests-write.ts actOn): two updates of a card the agent opened stand in one box, and his press on the first read both here, so the card said Done with one unread (2026-12-25). Pure. */
+const readBy = (t: OrgThread, on: readonly Press[]) => (x: Served5): boolean => on.some((p) => {
+  if (!x.boxes?.includes(p.id)) return false;
+  const at = saidAt(x);
+  if (!p.at || !at || at <= p.at) return true;
+  // The very words its answer showed, filed a moment after them.
+  const shown = t.messages.find((m) => m.id === p.id)?.answer;
+  return shown?.at === p.at && shown.text.trim() === x.reply!.r.text.trim();
+});
+
 /** The presses of `pressed` that read what their box says on `t` now, his answer to a decision with the words it stands with: a press on words the node wrote anew since reads none of the new ones. Pure. */
 const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => {
-  const on = pressed.filter((p) => !p.at || !cameSince(t, { id: p.id, at: p.at }));
+  const items = pressed.some((p) => p.at) ? statusItemsOf(t as unknown as Status5Thread) : [];
+  // Answered by the server, a press says nothing more: what is left is what the row says.
+  const on = pressed.filter((p) => !p.at || !(cameSince(t, { id: p.id, at: p.at }) || answeredByServer(items, p)));
   return on.some((p) => p.id === DECISION_KEY) ? [...on, ...saidWithDecision(t).filter((s) => !on.some((p) => p.id === s.id))] : on;
 };
 
@@ -69,8 +89,8 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   if (toRead && !toRead.size) return null;
   // His words on the whole card answer its decision, so they read the words it stands with too.
   const on = card ? saidWithDecision(t) : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
-  const ids = new Set(on.map((p) => p.id));
-  const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || x.boxes?.some((b) => ids.has(b))));
+  const ids = new Set(on.map((p) => p.id)), reads1 = readBy(t, on);
+  const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || reads1(x)));
   const answered = card || ids.has(DECISION_KEY);
   const reads = on.filter((p) => p.id !== DECISION_KEY);
   // A box with no time shown is read as it stands (the server's AckSeen: no `at`, no check).
@@ -79,7 +99,9 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   // decision's is settled by the thread's state below. Any other such one, unread: not known.
   if (hit.some((x) => !x.key && !((marked && x.boxes?.some((b) => ids.has(b))) || x.boxes?.includes(DECISION_KEY)))) return null;
   const keys = new Set(hit.flatMap((x) => x.key ?? []));
-  const read = marked ?? t;
+  // The old read marks know one entry of a box: with a message left to read or to decide in it, they close nothing.
+  const waits = !card && items.some((x) => !hit.includes(x) && TO_DO.has(messageStatus(x.item, now)));
+  const read = marked?.closed && !t.closed && waits ? { ...marked, closed: undefined, state: t.state } as unknown as OrgThread : marked ?? t;
   if (read.closed) return read;
   const openerId = (read.opener as { id?: string } | undefined)?.id;
   const act = <M extends object>(m: M): M => {
