@@ -211,7 +211,7 @@ export function endInList(el: Element): Place | null {
  * first (payWindowShift): a notice drawn earlier in the same frame is not paid for yet as `was` is read.
  * `most`: how far the list may go up for it, read before it does.
  */
-export function keepAt(el: Element, was: Place, most?: (box: Element) => number): void {
+export function keepAt(el: Element, was: Place, most?: (box: HTMLElement) => number): void {
   const box = scrollerOf(el);
   const moved = box && box === was.list ? box.getBoundingClientRect().top - was.listTop : 0;
   const way = box ? el.getBoundingClientRect()[was.end ? 'bottom' : 'top'] - moved - was.top : 0;

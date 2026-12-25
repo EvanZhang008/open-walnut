@@ -222,22 +222,28 @@ for (const s of PICTURED) {
         const w = window as unknown as { __foot: Frames; __run: number }
         w.__foot = []
         const list = (() => { let x: Element | null = el.parentElement; while (x && !/auto|scroll/.test(getComputedStyle(x).overflowY)) x = x.parentElement; return x! })()
-        const edge = () => list.getBoundingClientRect().top + (parseFloat(getComputedStyle(list).scrollPaddingTop) || 0)
-        const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
+        // Where words begin for him: under the card's pinned name, and the Request's under that.
+        const pinned = (x: Element | null | undefined) => (x && getComputedStyle(x).position === 'sticky' ? (x as HTMLElement).offsetHeight : 0)
+        const edge = (x: Element) => list.getBoundingClientRect().top + (parseFloat(getComputedStyle(list).scrollPaddingTop) || 0) + pinned(el.querySelector(':scope > .org-thread-head')) + pinned(x.closest('[data-request]')?.querySelector('.org-request-title'))
+        const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
         const run = (w.__run = (w.__run ?? 0) + 1)
         const read = () => {
           if (w.__run !== run) return
           const said2 = Array.from(el.querySelectorAll('.org-request-said')).filter((x) => x.textContent!.includes(said))
-          w.__foot.push({ list: list.getBoundingClientRect().top, field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => { const y = x.getBoundingClientRect().top; return y >= edge() && y < list.getBoundingClientRect().bottom ? y - edge() : null }), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
+          w.__foot.push({ list: list.getBoundingClientRect().top, field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => { const y = x.getBoundingClientRect().top - edge(x); return y >= 0 && y + edge(x) < list.getBoundingClientRect().bottom ? y : null }), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
           requestAnimationFrame(read)
         }
         requestAnimationFrame(read)
       }, words)
+      // On a busy machine the first frame came after his press, and nothing had moved since it.
+      await page.waitForFunction(() => (window as unknown as { __foot: Frames }).__foot.length > 1)
       await page.keyboard.press('Enter')
       await expect(newest.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
       await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))?.messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
       await page.waitForTimeout(1_500)
       const frames = await page.evaluate(() => (window as unknown as { __foot: Frames }).__foot)
+      expect(frames[0]!.all, 'the first frame is from before his press').toBe(0)
+      expect(frames[0]!.unread.length, 'the card holds messages he has not read').toBeGreaterThan(0)
       const from = frames.findIndex((f) => f.all > 0)
       expect(frames.slice(from).filter((f) => f.mine !== 1 || f.all !== 1).length, 'frames where it is not in its Request, once').toBe(0)
       expect(frames.at(-1)!.tops.length, 'no Request more').toBe(frames[0]!.tops.length)

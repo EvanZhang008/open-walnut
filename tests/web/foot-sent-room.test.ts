@@ -10,7 +10,7 @@ let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   doc = dom.document as unknown as Document
-  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = () => ({ scrollPaddingTop: '20px' })
+  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static' })
 })
 afterEach(() => { doc.body.innerHTML = '' })
 
@@ -31,5 +31,27 @@ describe('how far the list goes up for a sentence of his', () => {
     ['one below what the list shows', [[520, true]], Infinity],
   ] as const)('%s', (_name, rows, room) => {
     expect(roomOverUnread(list(...rows.map(([a, b]) => [a, b] as [number, boolean])))).toBe(room)
+  })
+
+  // The card's name stays pinned over its words, and a Request's title under it: what is behind them he does not see.
+  it.each([
+    ['one behind the card\'s pinned name: no limit of its own', [130], 40, 0, Infinity],
+    ['one right under the name: only down to the name', [175], 40, 0, 15],
+    ['one behind its Request\'s pinned title: no limit', [175], 40, 30, Infinity],
+    ['one under that title', [210], 40, 30, 20],
+  ] as const)('%s', (_name, tops, name, title, room) => {
+    const ul = list(...tops.map((top) => [top, true] as [number, boolean]))
+    const card = doc.createElement('article'), request = doc.createElement('section')
+    card.className = 'org-thread'
+    request.setAttribute('data-request', 'tm-1')
+    card.innerHTML = '<header class="org-thread-head" data-pinned></header>'
+    request.innerHTML = '<div class="org-request-title" data-pinned></div>'
+    request.append(...Array.from(ul.children))
+    card.append(request)
+    ul.append(card)
+    const tall = (el: Element, px: number) => { Object.defineProperty(el, 'offsetHeight', { value: px }); Object.defineProperty(el, 'offsetWidth', { value: 300 }) }
+    tall(card.querySelector('.org-thread-head')!, name)
+    tall(card.querySelector('.org-request-title')!, title)
+    expect(roomOverUnread(ul as HTMLElement)).toBe(room)
   })
 })

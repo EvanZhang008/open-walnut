@@ -15,10 +15,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
 import { endInList, keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
+import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun, sentInto } from './drawn-open';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
 import { askedOn, heardOn, localId } from './thread-drawn-now';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
+import { pinnedOf } from './keys-below';
 import type { useCardFieldSlot } from './card-field-slot';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import { useCardStaying } from './useAckStay';
@@ -44,13 +46,23 @@ export const useFootSent = (t: OrgThread, sent: readonly SentInPlace[]): OrgThre
 /** A message he has not read, in a card or a Request: it has its Acknowledge, or asks his decision. */
 const UNREAD = '[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-answer-option"]:not([disabled])';
 const MESSAGE = '.org-request-response, [data-testid="org-thread-entry"]';
-/** How far the list may go up with no message he has not read leaving its top: one partly over it already is none. */
-export function roomOverUnread(list: Element): number {
-  const view = list.getBoundingClientRect(), top = view.top + (parseFloat(getComputedStyle(list).scrollPaddingTop) || 0);
+/** How tall `el` is while it stays pinned over what scrolls under it, else 0. */
+const pinnedHeight = (el: HTMLElement | null | undefined): number => (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0);
+/**
+ * How far the list may go up with no message he has not read leaving its top: one partly over it already is none. The top is
+ * where he sees words begin: under the card's pinned name, and the Request's under that one (2026-12-25: a message hidden
+ * behind the name counted as in sight, and the card's end came down by his whole sentence).
+ */
+export function roomOverUnread(list: HTMLElement): number {
+  const view = list.getBoundingClientRect(), top = view.top + coveredTop(list), heads = new Map<Element, number>();
   let room = Infinity;
   for (const key of Array.from(list.querySelectorAll(UNREAD))) {
-    const at = key.closest(MESSAGE)?.getBoundingClientRect().top;
-    if (at !== undefined && at >= top && at < view.bottom) room = Math.min(room, at - top);
+    const message = key.closest(MESSAGE), card = message?.closest<HTMLElement>('.org-thread');
+    if (!message) continue;
+    if (card && !heads.has(card)) heads.set(card, pinnedOf(card).head);
+    const from = top + (card ? heads.get(card)! : 0) + pinnedHeight(message.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'));
+    const at = message.getBoundingClientRect().top;
+    if (at >= from && at < view.bottom) room = Math.min(room, at - from);
   }
   return room;
 }
