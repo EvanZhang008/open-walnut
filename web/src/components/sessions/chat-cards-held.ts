@@ -2,16 +2,23 @@
  * The chat's cards while a reply's end line still streams in (chat-cards.tsx draws them): the model half of the one
  * place the web client cuts a reply for its cards (tests/web/chat-cards-reader-guard.test.ts). Pure.
  */
-import { chatCardPieces, chatCards, foldCardPieces, replyMerges, type ChatCards, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
+import { chatCardPieces, chatCards, foldCardPieces, replyMerges, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import { heldEndLine } from '../../../../src/lib/card-held-line';
 import { BoundedCache } from '../../../../src/lib/bounded-cache';
 
 /**
- * A whole reply's pieces, kept by its text: the row that draws them and the scan of which rows hold a card
- * (kept-cards.ts) ask for the same reply in one draw, and reading it is most of what either does. The pieces are
- * read only, by everyone. The bound suits the rows a few open chats draw.
+ * A reply's pieces as every caller gets them: to be read, not changed. One object serves each row with that text and
+ * the scan of which rows hold a card, so a write by one of them would show in all.
  */
-const wholeReplies = new BoundedCache<ChatCards | null>(1_000, 1_000_000);
+export interface SharedChatCards { readonly pieces: readonly Readonly<ChatPiece>[]; readonly tail: number }
+
+/**
+ * A whole reply's pieces, kept by its text: the row that draws them and the scan of which rows hold a card
+ * (kept-cards.ts) ask for the same reply in one draw, and reading it is most of what either does. The bound
+ * suits the rows a few open chats draw; its characters are those of the replies as written, the keys: the pieces kept
+ * with them are not counted.
+ */
+const wholeReplies = new BoundedCache<SharedChatCards | null>(1_000, 1_000_000);
 
 /**
  * The reply's pieces as the chat draws them (chatCards), the part of an end line still written already its card once
@@ -19,7 +26,7 @@ const wholeReplies = new BoundedCache<ChatCards | null>(1_000, 1_000_000);
  * that closes as it read changes nothing above the words. A part the held line makes no card of is drawn as
  * chatCards draws it: a line that cannot read so far keeps its words plain. Pure.
  */
-export function chatCardsWhileWritten(raw: string, streaming: boolean): ChatCards | null {
+export function chatCardsWhileWritten(raw: string, streaming: boolean): SharedChatCards | null {
   if (!streaming) {
     const known = wholeReplies.get(raw);
     if (known !== undefined) return known;

@@ -11,8 +11,7 @@
  * While an end line streams in, its part is its card once the line names its thread (chat-cards-held.ts).
  */
 import { useEffect, useMemo } from 'react';
-import type { ChatCards } from '../../../../src/lib/card-chat-pieces';
-import { chatCardsWhileWritten } from './chat-cards-held';
+import { chatCardsWhileWritten, type SharedChatCards } from './chat-cards-held';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -33,7 +32,7 @@ import { useWrittenReply } from './written-replies';
  * row is a plain reply. A row whose words are not the written reply less Walnut's lines (one part of a
  * reply cut per question, a path rewritten for a remote host) is drawn as today (writtenIsShown).
  */
-export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): ChatCards | null {
+export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): SharedChatCards | null {
   const on = useChatCardsOn();
   // A card's state and foot come from the chat's threads: no card before they are read.
   const settled = useChatThreadsSettled();
@@ -47,7 +46,7 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */
-export function useCardThreadIds(chat: ChatCards | null, rowThreads?: readonly ReplyThread[]): ReadonlySet<string> | null {
+export function useCardThreadIds(chat: SharedChatCards | null, rowThreads?: readonly ReplyThread[]): ReadonlySet<string> | null {
   // The row's own thread entries: a line kept apart with no title follows its record only to one of them (review r27 M3).
   const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
   // Every message asks this, so a write of the chat's threads draws a message only when its cards' ids moved.
@@ -66,7 +65,7 @@ export function useCardThreadIds(chat: ChatCards | null, rowThreads?: readonly R
 
 /** The reply's pieces in order: words as the reply's words, parts as their cards, one card per thread (chatCards). */
 export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streaming, md }: {
-  pieces: ChatCards; msgId: string | undefined; rowAt: string; streaming: boolean; md: ChatWordsProps;
+  pieces: SharedChatCards; msgId: string | undefined; rowAt: string; streaming: boolean; md: ChatWordsProps;
   /** The row's thread entries as served (`thread`, then `wrote`): each card finds its answer's time there. */
   rowThreads?: readonly ReplyThread[] | undefined;
 }) {

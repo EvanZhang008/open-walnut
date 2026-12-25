@@ -3,6 +3,7 @@
  * cards and the scan that keeps card rows out of a turn's fold (kept-cards.ts) take the same pieces, and a
  * reply the chat does not draw is not read. 2026-12-25: in a profile of an open the scan read every reply the
  * chat held, and each drawn one was read a second time by its row, in the task that puts the cards on screen.
+ * The same as the reader goes up: rows opened above are read once each, and those drawn before not again.
  *
  * What is counted is the reading of a text, never a time. Real: SessionPanel, SessionChatHistory and their
  * hooks. Stand-in: the server (helpers/panel-net.ts). Invented garden data.
@@ -22,7 +23,7 @@ vi.mock('../../src/lib/card-tag', async (orig) => {
   return { ...real, readCardTags: (...a: Parameters<typeof real.readCardTags>) => { read.lines.push(a[0]); return real.readCardTags(...a) } }
 })
 
-import { installPanelDom } from './helpers/panel-dom'
+import { click, installPanelDom } from './helpers/panel-dom'
 import { addSession, net, resetNet, type FakeRow } from './helpers/panel-net'
 import { holdTimers, releaseTimers } from './helpers/panel-clock'
 import { STEP_SPAN_MS, type PanelRig } from './helpers/panel-rig'
@@ -36,19 +37,18 @@ const { CHAT_CARDS_NAME, CHAT_CARDS_PAGE } = await import('../../web/src/compone
 const { viewKey, writeView } = await import('../../web/src/utils/view-memory')
 
 const TEST_MS = 240_000
-const SID = 'sess-beds'
 const TURNS = 100
 const T0 = Date.parse('2026-04-01T06:00:00.000Z')
 const at = (turn: number, k: number) => new Date(T0 + turn * 60_000 + k * 1000).toISOString()
 const bed = (t: number, k: number) => `bed ${t} step ${k}.`
-/** A hundred turns of a question and three replies; each reply is a card of one of three threads. */
-const garden = (): FakeRow[] => Array.from({ length: TURNS }, (_, t) => [
-  { role: 'user', msgId: `ask-${t}`, timestamp: at(t, 0), text: `What does bed ${t} need?` },
+/** A hundred turns of a question and three replies, on the beds from `first` on; each reply is a card of one of three threads. */
+const garden = (first: number): FakeRow[] => Array.from({ length: TURNS }, (_, n) => first + n).map((t) => [
+  { role: 'user', msgId: `ask-${t}`, timestamp: at(t - first, 0), text: `What does bed ${t} need?` },
   ...[0, 1, 2].map((k) => {
     const id = `th-00000000aa0${k}`
     const words = `**Weeds are out.** The soil of ${bed(t, k)} It is dry a hand deep, so it gets water before the bulbs go in.`
     const open = `<walnut-card open="${id}"/>`, close = `<walnut-card thread="${id}" state="answered" latest="${bed(t, k)}"/>`
-    return { role: 'assistant', msgId: `re-${t}-${k}`, timestamp: at(t, k + 1), text: words, hidden: `${open}\n${close}`, rawText: `${open}\n${words}\n\n${close}` }
+    return { role: 'assistant', msgId: `re-${t}-${k}`, timestamp: at(t - first, k + 1), text: words, hidden: `${open}\n${close}`, rawText: `${open}\n${words}\n\n${close}` }
   }),
 ]).flat()
 
@@ -64,25 +64,52 @@ afterAll(async () => {
   vi.useRealTimers()
 })
 
-describe('an open of a long chat drawn with thread cards', () => {
-  it('reads each reply it draws once, and none it does not draw', async () => {
-    const s = addSession(SID, 'long')
-    net.histories.set(SID, garden())
-    expect(writeView(viewKey(CHAT_CARDS_PAGE, CHAT_CARDS_NAME), s.taskId, 'cards')).toBe(true)
-    await rig.setColumns([SID])
-    await rig.rest()
+/** A chat of its own beds, so no text of it was read before, opened and at rest. */
+async function open(sid: string, first: number): Promise<void> {
+  const s = addSession(sid, 'long')
+  net.histories.set(sid, garden(first))
+  expect(writeView(viewKey(CHAT_CARDS_PAGE, CHAT_CARDS_NAME), s.taskId, 'cards')).toBe(true)
+  read.cut.length = 0; read.lines.length = 0
+  await rig.setColumns([sid])
+  await rig.rest()
+}
+const drawnIds = () => new Set([...document.querySelectorAll('[data-message-id]')].map((el) => el.getAttribute('data-message-id')!))
+const cardsDrawn = () => document.querySelectorAll('[data-testid="chat-thread-card"]').length
+/** The replies these texts are of, one entry a text. */
+const repliesOf = (texts: string[]) => texts.flatMap((text) => [...text.matchAll(/bed (\d+) step (\d)\./g)].slice(0, 1).map((m) => `re-${m[1]}-${m[2]}`))
+const moreThanOnce = (ids: string[]) => [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))]
 
-    const drawn = new Set([...document.querySelectorAll('[data-message-id]')].map((el) => el.getAttribute('data-message-id')!))
-    expect(document.querySelectorAll('[data-testid="chat-thread-card"]').length, 'its replies are drawn as cards').toBeGreaterThan(3)
+describe('a long chat drawn with thread cards', () => {
+  it('its open reads each reply it draws once, and none it does not draw', async () => {
+    await open('sess-beds', 0)
+    const drawn = drawnIds()
+    expect(cardsDrawn(), 'its replies are drawn as cards').toBeGreaterThan(3)
     expect(drawn.size, 'the chat draws a part of what it holds').toBeLessThan(TURNS * 2)
 
-    const times = new Map<string, number>()
-    for (const raw of read.cut) times.set(raw, (times.get(raw) ?? 0) + 1)
-    expect.soft([...times].filter(([, n]) => n > 1).map(([raw, n]) => `${n} times: ${/bed \d+ step \d/.exec(raw)?.[0]}`), 'read more than once').toEqual([])
+    expect(repliesOf(read.cut).length).toBeGreaterThan(3)
+    expect.soft(moreThanOnce(repliesOf(read.cut)), 'read more than once').toEqual([])
+    expect.soft([...new Set(repliesOf([...read.cut, ...read.lines]))].filter((id) => !drawn.has(id)), 'read and not drawn').toEqual([])
+    await rig.setColumns([])
+  }, TEST_MS)
 
-    const readIds = new Set([...read.cut, ...read.lines].flatMap((text) => [...text.matchAll(/bed (\d+) step (\d)\./g)].map((m) => `re-${m[1]}-${m[2]}`)))
-    expect(readIds.size).toBeGreaterThan(3)
-    expect.soft([...readIds].filter((id) => !drawn.has(id)), 'read and not drawn').toEqual([])
+  it('rows opened above are read once each, and the replies drawn before are not read again', async () => {
+    await open('sess-more-beds', TURNS)
+    const before = drawnIds()
+    const cards = cardsDrawn()
+    read.cut.length = 0; read.lines.length = 0
+
+    // As a reader does: up to the top of the rows drawn, then the key there that opens the ones above.
+    const box = document.querySelector('.session-history')!
+    const key = [...box.querySelectorAll('button')].find((b) => b.textContent === 'Load earlier turns')!
+    await rig.run(() => { box.dispatchEvent(Object.assign(new Event('wheel', { bubbles: true }), { deltaY: -400 })); click(key) })
+
+    const drawn = drawnIds()
+    const opened = [...drawn].filter((id) => id.startsWith('re-') && !before.has(id))
+    expect(opened.length, 'the window grew by some turns').toBeGreaterThan(3)
+    expect([...before].filter((id) => !drawn.has(id)), 'the rows drawn before are still drawn').toEqual([])
+    expect(cardsDrawn() - cards, 'the replies opened above are cards').toBe(opened.length)
+    expect.soft(repliesOf(read.cut).sort(), 'each reply opened above, once, and no other').toEqual(opened.sort())
+    expect.soft(repliesOf(read.lines).filter((id) => !opened.includes(id)), 'card lines read again').toEqual([])
     await rig.setColumns([])
   }, TEST_MS)
 })
