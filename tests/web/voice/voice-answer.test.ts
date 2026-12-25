@@ -10,10 +10,14 @@ const calls: SpokenCall[] = []
 /** When set, the next calls wait for `release()`: a slow server. */
 let gate: Promise<void> | null = null
 
+/** Thrown by the next requests, in order. */
+const fails: Error[] = []
+let lost = 0
 vi.mock('../../../web/src/api/voice', () => ({
   spokenReply: async (text: string, opts: { piece?: boolean; language?: string } = {}) => {
     calls.push({ text, opts })
     if (gate) await gate
+    if (fails.length) throw fails.shift()
     // The server's rules, simplified: the part before a rule, its language from the words.
     const head = text.split('\n---')[0]!.replace(/\n/g, ' ').trim()
     if (!head) return null
@@ -39,13 +43,61 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) =
 function setup(state: Partial<VoiceState> = {}) {
   const events: VoiceEvent[] = []
   let current: VoiceState = { phase: 'waiting', heard: false, lastHeard: null, lastSpoken: null, error: null, take: 1, turn: true, ...state }
-  const answer = new VoiceAnswer({ sessionId: () => SID, state: () => current, gen: () => 1, dispatch: (e) => { events.push(e) } })
+  const answer = new VoiceAnswer({ sessionId: () => SID, state: () => current, gen: () => 1, dispatch: (e) => { events.push(e) }, lost: () => { lost++ }, waits: { awayMs: 60, everyMs: 5 } })
   const delta = (text: string, msgId = 'm1') => answer.onDelta({ sessionId: SID, delta: text, msgId })
   const result = (text: string, extra: Record<string, unknown> = {}) => answer.onResult({ sessionId: SID, result: text, ...extra })
   return { answer, events, delta, result, set: (s: Partial<VoiceState>) => { current = { ...current, ...s } } }
 }
 
-beforeEach(() => { calls.length = 0; gate = null; holdScript = null })
+beforeEach(() => { fails.length = 0; lost = 0; calls.length = 0; gate = null; holdScript = null })
+
+describe('the server is away while an answer streams', () => {
+  const down = () => new TypeError('Failed to fetch')
+
+  it('a part asked during a restart is asked again: nothing is left out, in order', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    fails.push(down(), down(), Object.assign(new Error('starting'), { status: 503 }))
+    delta('First part is here. ')
+    delta('Second part. ')
+    await vi.waitFor(() => expect(events).toEqual([{ type: 'piece', spoken: 'First part is here.' }, { type: 'piece', spoken: 'Second part.' }]))
+    expect(lost).toBe(0)
+  })
+
+  it('it stays away: the reading ends there and says so once; nothing after the gap is read', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    fails.push(...Array.from({ length: 100 }, down))
+    delta('First part is here. ')
+    delta('Second part. ')
+    await vi.waitFor(() => expect(lost).toBe(1))
+    fails.length = 0
+    delta('Third part. ')
+    await settle()
+    expect(events).toEqual([])
+    expect(lost).toBe(1)
+  })
+
+  it('a part the server refuses is dropped alone, and a muted answer is not asked for again', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    fails.push(Object.assign(new Error('bad'), { status: 400 }))
+    delta('First part is here. ')
+    delta('The second part is here. ')
+    await vi.waitFor(() => expect(events).toEqual([{ type: 'piece', spoken: 'The second part is here.' }]))
+    expect(lost).toBe(0)
+    fails.push(...Array.from({ length: 100 }, down))
+    const before = calls.length
+    delta('Third part. ')
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(before))
+    answer.mute()
+    fails.length = 0
+    delta('Fourth part. ')
+    await settle()
+    expect(events).toHaveLength(1)
+    expect(lost).toBe(0)
+  })
+})
 
 describe('voice answer', () => {
   it('cleans each part as a piece and hands the pieces on in order, a slow first one included', async () => {

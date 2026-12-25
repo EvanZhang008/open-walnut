@@ -8,7 +8,7 @@
  * speaker plays the samples from here once its turn comes (voice-speaker.ts).
  * `firstAudio` resolves at the first whole sample and rejects when the stream
  * ends or fails before one, which the speaker treats as a failed fetch. A stream
- * that fails part way just ends: `failed` says why.
+ * that fails part way just ends: `failed` says why, and `seconds` and `pauses` how far it got.
  */
 
 import { l16ToFloat, parseL16, type L16Format } from '@open-walnut/pcm-l16';
@@ -17,6 +17,9 @@ export { parseL16, type L16Format };
 
 /** One run of samples, one array per channel, all the same length. */
 export type PcmRun = Float32Array[];
+
+/** Silence this long inside the speech is a pause. The local voice's pauses are true zeros (qwen-daemon-script.ts `Hush`), which keep about 0.2 s of a pause's edges. */
+const PAUSE_S = 0.1;
 
 export class PcmFeed {
   /** Resolves at the first audio; rejects when the stream ended or failed before any. */
@@ -29,6 +32,10 @@ export class PcmFeed {
   private ended = false;
   private failure: unknown = null;
   private gotAudio = false;
+  private frames = 0;
+  /** Silent samples since the last sound; null before the first sound. */
+  private quiet: number | null = null;
+  private pauseCount = 0;
   private wake: (() => void) | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array>;
   private settleFirst!: { resolve: () => void; reject: (err: unknown) => void };
@@ -47,6 +54,16 @@ export class PcmFeed {
   /** Why the stream stopped before its end, or null (it ended whole, or still comes). */
   get failed(): unknown {
     return this.failure;
+  }
+
+  /** The sound that came so far. */
+  get seconds(): number {
+    return this.frames / this.format.rate;
+  }
+
+  /** The pauses heard in it so far, one it ends in included. */
+  get pauses(): number {
+    return this.pauseCount;
   }
 
   /** Stop reading; what came stays playable. */
@@ -97,8 +114,18 @@ export class PcmFeed {
     this.carry = data.slice(used);
     if (!used) return;
     this.runs.push(samples);
+    this.listen(samples[0]!);
     if (!this.gotAudio) { this.gotAudio = true; this.settleFirst.resolve(); }
     this.wake?.();
+  }
+
+  private listen(samples: Float32Array): void {
+    this.frames += samples.length;
+    const long = PAUSE_S * this.format.rate;
+    for (const x of samples) {
+      if (x !== 0) this.quiet = 0;
+      else if (this.quiet !== null && this.quiet < long && ++this.quiet >= long) this.pauseCount++;
+    }
   }
 
   private finish(err: unknown): void {

@@ -24,6 +24,7 @@ import { spokenReply, type SpokenReply } from '../api/voice';
 import { log } from '../utils/log';
 import { joinSpoken, type VoiceEvent, type VoiceState } from './conversation-machine';
 import { StreamReader } from './stream-reader';
+import { askUntilAnswered, mayPass, type Waits } from './broken-piece';
 import { LiveReplyHold } from '../../../src/lib/reply-language-live';
 import { replyHoldScript } from '../api/reply-language';
 
@@ -35,6 +36,10 @@ export interface VoiceAnswerHost {
   dispatch(event: VoiceEvent): void;
   /** An answer nobody sent a voice message for begins (a typed message's, the session's own): what was said before is another answer's. */
   began?(): void;
+  /** The server stayed away: the rest of an answer is not read. */
+  lost?(): void;
+  /** How long the server is waited for (broken-piece.ts); a test makes it short. */
+  waits?: Waits;
 }
 
 interface Turn {
@@ -290,7 +295,10 @@ export class VoiceAnswer {
         }
         // Nothing of it streamed: the whole answer, as before.
         let reply: SpokenReply | null = null;
-        try { reply = await spokenReply(text); } catch (err) { this.warn('spoken text failed', err); }
+        try { reply = await this.clean(text, {}, () => gen === this.host.gen()); } catch (err) {
+          this.warn('spoken text failed', err);
+          if (gen === this.host.gen()) this.host.lost?.();
+        }
         if (gen !== this.host.gen()) return;
         // A result with no turn of its own (nothing of it streamed, no send seen) is a turn all the same.
         if (reply) reply = { ...reply, turn: turn?.id ?? nextTurnId() };
@@ -317,7 +325,11 @@ export class VoiceAnswer {
       turn.lead = null;
       if (!text || !current()) return;
       let piece: SpokenReply | null = null;
-      try { piece = await spokenReply(text, { piece: true }); } catch (err) { this.warn('spoken piece failed', err); }
+      try { piece = await this.clean(text, { piece: true }, current); } catch (err) {
+        this.warn('spoken piece failed', err);
+        // The server stayed away: the reading ends here. What comes after would be read with this part missing.
+        if (mayPass(err) && current()) { turn.reader.mute(); this.host.lost?.(); }
+      }
       if (!piece || !current()) return;
       // The turn's voice is decided by the first words that show a language clearly. Words too
       // few to tell ("OK.") wait for the next ones and are said with them, so the first piece a
@@ -334,6 +346,12 @@ export class VoiceAnswer {
       this.keep(piece);
       this.host.dispatch({ type: 'piece', spoken: piece.text });
     });
+  }
+
+  /** What to say for `text`, asked until the server answers (it may be restarting) or nobody wants it any more. */
+  private clean(text: string, opts: { piece?: boolean }, wanted: () => boolean): Promise<SpokenReply | null> {
+    const over = new AbortController();
+    return askUntilAnswered(() => spokenReply(text, opts), over.signal, { waits: this.host.waits, onMiss: () => { if (!wanted()) over.abort(); } });
   }
 
   /** Runs `step` after every step before it (pieces are cleaned and said strictly in order). */

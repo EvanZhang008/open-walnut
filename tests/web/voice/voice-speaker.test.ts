@@ -466,20 +466,27 @@ describe('a streamed piece (the local voice, audio/L16)', () => {
     expect(ctx.sources.at(-1)!.at).toBeCloseTo(11)
   })
 
-  it('a stream that breaks part way ends that piece; the next one plays, and the server voice stays', async () => {
+  it('a stream that breaks part way is asked for again, before the piece after it; the server voice stays', async () => {
     const done = speaker.enqueue(reply('One.', 'Two.'))
     const s = pcmStream()
     s.push(100)
     await answerStream(0, s)
     s.fail()
     await settle()
+    // Asked at once, while the sound that came still plays: no sentence ended in it, so all of it.
+    expect(fetches.map((f) => f.text)).toEqual(['One.', 'One.'])
     ctx.sources[0]!.onended?.()
     fetches[1]!.resolve()
     await settle()
-    // Two arrived whole (a cached piece): it plays.
-    expect(ctx.sources).toHaveLength(2)
     ctx.sources[1]!.onended?.()
+    await settle()
+    expect(fetches.map((f) => f.text)).toEqual(['One.', 'One.', 'Two.'])
+    fetches[2]!.resolve()
+    await settle()
+    expect(ctx.sources).toHaveLength(3)
+    ctx.sources[2]!.onended?.()
     expect(await done).toBe('done')
+    expect(speaker.heard()).toBe('One. Two.')
     expect(speaker.currentEngine).toBe('elevenlabs')
   })
 })
@@ -637,6 +644,9 @@ describe('a piece that broke off counts only as far as it got', () => {
     await settle()
     ctx.currentTime = 5
     ctx.sources.at(-1)!.onended?.()
+    await settle()
+    // Asked for once more, and refused: the reading ends there.
+    fetches[1]!.reject(new SpeakError('no', 400, false, 'bad_request'))
     await settle()
     expect(speaker.idle).toBe(true)
     expect(speaker.heard()).toBe('Aaaa bbbb')

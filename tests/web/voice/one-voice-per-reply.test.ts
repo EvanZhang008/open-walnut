@@ -119,11 +119,13 @@ class QuickContext {
 
 const reads: PieceRead[] = []
 let speaker: VoiceSpeaker
+/** No waiting for a server that is away (broken-piece.test.ts has that): a failure here is final. */
+const waits = { awayMs: 0, everyMs: 1 }
 /** Times the speaker said it stopped a reply part way. */
 let cutOffs = 0
 
 function open(engine: TtsEngineId = 'elevenlabs', byLanguage: Record<string, TtsEngineId> = {}): VoiceSpeaker {
-  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read), onCutOff: () => { cutOffs++ } })
+  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read), onCutOff: () => { cutOffs++ }, waits })
   return speaker
 }
 

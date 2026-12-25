@@ -70,6 +70,9 @@ const DRAFTS_REST_MS = 100;
 const AHEAD_MAX_BYTES = 3_500_000;
 /** The local voice cannot go on with an answer it began: no other voice does. */
 const CUT_OFF_NOTE = 'The voice stopped answering. The rest of the answer is on screen.';
+/** The server is away (a restart): the answer goes on once it is back, or CUT_OFF_NOTE follows. */
+const WAITING_NOTE = 'The voice broke off. It goes on when the server answers.';
+const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === WAITING_NOTE ? null : note);
 
 export interface VoiceSendOptions {
   /** Voice mode says a short first sentence itself (quick-ack.ts): the session writes none. */
@@ -125,8 +128,8 @@ async function keepTake(clip: Take, heard: Heard): Promise<void> {
   await save().catch(() => new Promise((resolve) => setTimeout(resolve, KEEP_AGAIN_MS)).then(save));
 }
 
-function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void): VoiceAnswer {
-  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began });
+function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void, lost: () => void): VoiceAnswer {
+  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began, lost });
 }
 
 function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply, until: number) => boolean, settled: () => void): QuickAck {
@@ -152,6 +155,8 @@ export function useVoiceConversation(
   const [reading, setReading] = useState<Reading | null>(null);
 
   const stateRef = useRef<VoiceState | null>(null);
+  /** The rest of this answer will not be read: what is still queued of it does not take the note away. */
+  const lostRef = useRef(false);
   const ctxRef = useRef<AudioContext | null>(null);
   const micRef = useRef<VoiceMic | null>(null);
   const speakerRef = useRef<VoiceSpeaker | null>(null);
@@ -411,7 +416,8 @@ export function useVoiceConversation(
         speakerRef.current?.forget();
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
         void warmUpVoice().catch(() => {});
-        setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note));
+        lostRef.current = false;
+        setEngineNote(withoutReadingNote);
         answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         answerSeqRef.current++;
@@ -446,6 +452,7 @@ export function useVoiceConversation(
         // (Read before the take's effect resets the count.)
         const began = activityRef.current.loudSince;
         speakerRef.current?.hold(began === null ? 0 : performance.now() - began);
+        setEngineNote((note) => (note === WAITING_NOTE ? null : note));
         return;
       }
       case 'resume-speaking': {
@@ -470,6 +477,8 @@ export function useVoiceConversation(
         const speaker = speakerRef.current;
         if (speaker && !speaker.idle && !effect.ack) reportCut();
         speaker?.stop();
+        // Nothing is waited for any more.
+        setEngineNote((note) => (note === WAITING_NOTE ? null : note));
         if (effect.ack) ackSaidRef.current = null;
         return;
       }
@@ -523,7 +532,7 @@ export function useVoiceConversation(
   };
 
   /** The answer reader, made once (over refs, at module level: it holds no render). */
-  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch, () => speakerRef.current?.forget()));
+  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch, () => speakerRef.current?.forget(), () => { lostRef.current = true; setEngineNote(CUT_OFF_NOTE); }));
 
   const stop = useLeanCallback(() => {
     genRef.current++;
@@ -599,8 +608,9 @@ export function useVoiceConversation(
           setEngineNote(CUT_OFF_NOTE);
           reportCut();
         },
-        // Something is read again: the note was about an answer before it.
-        onRead: () => { if (genRef.current === gen) setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note)); },
+        onWaiting: () => { if (genRef.current === gen) setEngineNote(WAITING_NOTE); },
+        // Something is read again: the note was about what came before it.
+        onRead: () => { if (genRef.current === gen && !lostRef.current) setEngineNote(withoutReadingNote); },
         ...(dips ? { duck: true } : {}),
       });
       let mic: VoiceMic | null;

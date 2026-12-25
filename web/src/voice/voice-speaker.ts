@@ -25,7 +25,10 @@
  * read that piece: the turn moves to that one and never back. A piece the device
  * says (the server failed it, or has no voice for it) gives the rest of the turn
  * to the device. An answer the local voice began is the exception: when it cannot go
- * on, no other voice does; the reading ends there and the screen says so. The next turn starts unpinned again, and Replay is read by the
+ * on, no other voice does. It is asked for again for as long as a restart of the server
+ * takes (broken-piece.ts), and a piece whose stream broke off part way goes on, once, from
+ * the last sentence or clause that surely began; when that fails too the reading ends
+ * there and the screen says so. The next turn starts unpinned again, and Replay is read by the
  * voice its turn ended with.
  *
  * It also knows how far it has read (`reading()`, `heard()`): the pieces said to
@@ -70,6 +73,7 @@ export type { Reading } from './read-position';
 import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
 import { PcmFeed } from './pcm-feed';
 import { DuckGain } from './answer-duck';
+import { askUntilAnswered, goesOnFrom, WAITS, type Waits } from './broken-piece';
 
 /** How long after a dip the output's level is still no measure of the room (see `dipped()`). */
 const DIP_TRAIL_S = 0.5;
@@ -138,8 +142,12 @@ export interface SpeakerOptions {
   onRead?: (read: PieceRead) => void;
   /** The local voice stopped part way through an answer: the rest is not read (the caller says so on screen). */
   onCutOff?: () => void;
+  /** The answer waits for the server to answer again (it goes on, or `onCutOff` follows): the caller says why it is silent. */
+  onWaiting?: () => void;
   /** The answer goes through a gain of its own, so `duck()` can turn it down for a moment (answer-duck.ts). */
   duck?: boolean;
+  /** How long a piece is waited for (broken-piece.ts); a test makes it short. */
+  waits?: Waits;
 }
 /**
  * How far ahead of now the first buffer of a streamed piece (or one after a gap)
@@ -151,6 +159,9 @@ const STREAM_LEAD_S = 0.2;
 const STREAM_MAX_LEAD_S = 1.0;
 /** A stream still running that already outlasts its estimate is taken to have this much more to come. */
 const STREAM_MORE = 1.25;
+
+/** The voice is silent this long for a piece the server does not answer: the screen says why. */
+const WAITING_AFTER_MS = 800;
 
 /** Pieces kept as said, for `heard()`: the session is told only the last words anyway. */
 const SAID_KEPT = 12;
@@ -191,6 +202,12 @@ interface Queued {
   previous?: string;
   /** It is the rest of a piece that was held: the part of that piece said before the hold (the piece is `before + text`). */
   before?: string;
+  /** Its stream broke off once: this is what is left of it (or all of it, held since). It is not asked for a third time. */
+  broke?: true;
+  /** How much of the whole piece (`before + text`) the voice had said by then. */
+  reached?: number;
+  /** The server did not answer for it yet: it is asked again. */
+  missed?: true;
   audio?: Promise<SpokenPiece>;
 }
 
@@ -244,6 +261,8 @@ export class VoiceSpeaker {
   private ownTurn = 0;
   /** The piece the pump is on (its audio on its way, or sounding), so `hold()` can keep it. */
   private current: Queued | null = null;
+  /** What is left of the piece being read, whose stream broke off (`askRest`). */
+  private leftOver: Queued | null = null;
   /** The answer `hold()` keeps: the piece that was being read, then the ones queued behind it. */
   private held: Queued[] | null = null;
   /** A held answer that went on and has not sounded yet: what its log line says, and when it went on (`wentOnSounds`). */
@@ -338,8 +357,8 @@ export class VoiceSpeaker {
    */
   reading(): Reading | null {
     const p = this.playing;
-    // A piece whose sound has not started (its audio is on its way) is not being said yet; one that goes on after a hold is, up to where it goes on from.
-    if (!p || (p.startedAt === null && !p.before)) return null;
+    // A piece whose sound has not started (its audio is on its way) is not being said yet; one that goes on after a hold or a break is, up to where it was.
+    if (!p || (p.startedAt === null && !p.before && !p.reached)) return null;
     p.reached = Math.max(p.reached, this.place(p));
     return { text: p.before + p.text, at: p.before.length + p.reached };
   }
@@ -436,13 +455,15 @@ export class VoiceSpeaker {
     // A turn's first piece goes unpinned (the server picks); every later one names what read it.
     // Never two unpinned pieces of one turn: a piece is fetched only once the one before it answered.
     const voice = this.voices.get(item.turn);
-    item.audio = speakPiece({
+    const ask = (withinMs = 0) => speakPiece({
       text: item.text,
       language: item.language,
       ...(item.previous ? { previousText: item.previous } : {}),
       ...(next ? { nextText: next.text } : {}),
       ...(voice && voice.engine !== 'device' ? { engine: voice.engine, ...(voice.voice ? { voice: voice.voice } : {}) } : {}),
-    }, signal);
+    }, signal, ...(withinMs > 0 ? [withinMs] : []));
+    // An answer the local voice began waits out a restart of the server: no other voice may go on with it.
+    item.audio = item.broke || voice?.engine === 'qwen' ? askUntilAnswered(ask, signal, { broke: item.broke, waits: this.opts.waits ?? WAITS, onMiss: () => { item.missed = true; } }) : ask();
     item.audio.catch(() => {});
   }
 
@@ -452,13 +473,14 @@ export class VoiceSpeaker {
       if (!item) break;
       if (this.voices.get(item.turn)?.ended) continue;
       this.current = item;
-      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, until: null, gap: 0, chars: null, marks: [], reached: 0 };
+      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, until: null, gap: 0, chars: null, marks: [], reached: Math.max(0, (item.reached ?? 0) - (item.before?.length ?? 0)) };
       this.prefetchOpen = !this.served(item);
       if (this.served(item)) {
         const ownVoice = this.engine === 'device';
         this.fetch(item, this.queue[0], signal);
+        const waiting = setInterval(() => { if ((item.broke || item.missed) && run === this.run) this.opts.onWaiting?.(); }, WAITING_AFTER_MS);
         try {
-          const { audio, readBy } = await item.audio!;
+          const { audio, readBy } = await item.audio!.finally(() => clearInterval(waiting));
           if (run !== this.run) return;
           // Before the next piece is fetched: it names this turn's voice.
           if (this.holds(item, readBy)) {
@@ -466,6 +488,9 @@ export class VoiceSpeaker {
             if (audio instanceof PcmFeed) {
               void audio.done.then(() => {
                 if (run !== this.run) return;
+                // The rest of a piece that broke off comes before the piece after it.
+                // Broken off twice: the turn ends, and nothing more of it is asked for.
+                if (audio.failed) { if (!item.broke) this.askRest(item, audio, signal); return; }
                 this.prefetchOpen = true;
                 this.prefetch(signal);
               });
@@ -477,8 +502,16 @@ export class VoiceSpeaker {
             // Noted once its sound is certain: a feed has its first audio, bytes must decode first.
             const read = () => this.pieceRead(item, readBy?.engine ?? null, readBy?.voice ?? '');
             if (audio instanceof PcmFeed) read();
-            const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run, i) : (await this.playBytes(audio, run, read), true);
-            this.pieceSaid(run, item, whole);
+            const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run) : (await this.playBytes(audio, run, read), true);
+            if (run !== this.run) return;
+            if (whole) { this.pieceSaid(run, item, true); continue; }
+            const at = this.reading()?.at ?? 0;
+            const rest = this.leftOver;
+            this.leftOver = null;
+            // Itself, not a copy: its request is out already and marks it (`missed`).
+            if (rest) { rest.reached = at; this.queue.unshift(rest); continue; }
+            this.endTurn({ ...item, reached: at }, new Error('it broke off twice'));
+            this.prefetchOpen = true;
             continue;
           }
           if (audio instanceof PcmFeed) audio.cancel();
@@ -493,7 +526,7 @@ export class VoiceSpeaker {
           this.prefetchOpen = true;
         } catch (err) {
           if (run !== this.run || signal.aborted) return;
-          if (this.voices.get(item.turn)?.engine === 'qwen') {
+          if (item.broke || this.voices.get(item.turn)?.engine === 'qwen') {
             this.endTurn(item, err);
             this.prefetchOpen = true;
             continue;
@@ -555,17 +588,18 @@ export class VoiceSpeaker {
   }
 
   /**
-   * The local voice began this turn and cannot go on (the server asked it twice): the reading
+   * The local voice began this turn and cannot go on (it was waited for, `askUntilAnswered`): the reading
    * ends here. A stranger's voice finishing the answer is worse than the rest on screen.
    * The next turn asks for the local voice again.
    */
-  private endTurn({ turn, before }: Queued, err: unknown): void {
+  private endTurn({ turn, text, before = '', reached = 0 }: Queued, err: unknown): void {
     log.warn('voice', 'the local voice stopped part way: the rest of the turn is not read', { turn, error: err instanceof Error ? err.message : String(err) });
-    const now = this.voices.get(turn);
-    if (now) this.keepVoice(turn, { ...now, ended: true });
+    // Only the local voice streams: a server that did not name it was read by it all the same.
+    this.keepVoice(turn, { ...(this.voices.get(turn) ?? { engine: 'qwen', voice: '', left: [] }), ended: true });
     this.playing = null;
-    // A piece that went on after a hold: its start was heard.
-    if (before?.trim()) this.said.push(before.trimEnd());
+    // A piece that went on after a hold, or broke off: its start was heard.
+    const heard = (before + text).slice(0, Math.max(before.length, reached)).trimEnd();
+    if (heard) this.said.push(heard);
     this.opts.onCutOff?.();
   }
 
@@ -579,6 +613,24 @@ export class VoiceSpeaker {
     if (!voice?.ended) return false;
     voice.ended = false;
     return true;
+  }
+
+  /**
+   * The stream of the piece being read broke off part way: what is left of it is asked for at once,
+   * while the sound that came still plays, and is read next. A hold before then keeps the whole
+   * piece (`rest()`: its place is not exact), marked, so it too waits for the server.
+   */
+  private askRest(item: Queued, feed: PcmFeed, signal: AbortSignal): void {
+    const from = goesOnFrom(item.text, feed.seconds, feed.pauses);
+    const before = (item.before ?? '') + item.text.slice(0, from);
+    const { audio: _, ...piece } = item;
+    const rest: Queued = { ...piece, broke: true, ...(from ? { text: item.text.slice(from), before, previous: before.trimEnd() } : {}) };
+    item.broke = true;
+    this.leftOver = rest;
+    log.warn('voice', 'the streamed piece broke off part way: it is asked for again from there', {
+      error: String(feed.failed), turn: item.turn, chars: item.text.length, from, soundS: Math.round(feed.seconds * 10) / 10, pauses: feed.pauses,
+    });
+    this.fetch(rest, this.queue[0], signal);
   }
 
   /** The device says the rest of this turn. */
@@ -657,7 +709,7 @@ export class VoiceSpeaker {
     const at = this.reading()?.at;
     if (p && at !== undefined) p.chars = at - p.before.length;
     // Audio already fetched is not kept: a decoded piece cannot be decoded again, and a stream cannot be rewound.
-    this.held = pieces.map((piece) => ({ text: piece.text, language: piece.language, turn: piece.turn, ...(piece.previous ? { previous: piece.previous } : {}), ...(piece.before ? { before: piece.before } : {}) }));
+    this.held = pieces.map((piece, i) => ({ text: piece.text, language: piece.language, turn: piece.turn, ...(piece.previous ? { previous: piece.previous } : {}), ...(piece.before ? { before: piece.before } : {}), ...(piece.broke ? { broke: true as const, ...(i === 0 && at ? { reached: at } : {}) } : {}) }));
     this.queue = [];
     this.silence();
     return true;
@@ -741,6 +793,7 @@ export class VoiceSpeaker {
     this.abort?.abort();
     this.abort = null;
     this.current = null;
+    this.leftOver = null;
     this.prefetchOpen = true;
     for (const source of this.sources) {
       try { source.stop(); } catch { /* already stopped */ }
@@ -779,7 +832,7 @@ export class VoiceSpeaker {
 
   /** A streamed piece: each run of samples scheduled back to back as it arrives, through `out`. */
   /** Answers whether the piece played whole (false: its stream broke off part way). */
-  private async playFeed(feed: PcmFeed, run: number, piece: number): Promise<boolean> {
+  private async playFeed(feed: PcmFeed, run: number): Promise<boolean> {
     this.feed = feed;
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
     let at = 0;
@@ -820,7 +873,6 @@ export class VoiceSpeaker {
       this.playing.seconds = at - this.playing.startedAt - this.playing.gap;
       this.playing.exact = true;
     }
-    if (feed.failed) log.warn('voice', 'the streamed piece broke off part way: it ends there', { error: String(feed.failed), piece });
     const final = last;
     if (!final || !this.sources.has(final)) return !feed.failed;
     await new Promise<void>((resolve) => {

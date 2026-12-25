@@ -85,13 +85,15 @@ const HAS_WORD = /[\p{L}\p{N}]/u;
  * middle of a word and never leaves out a word that was not said. 0, the piece's start, when no
  * sentence or clause ended before `at` (a hold in the first words, a piece with no mark in it).
  * Something is always left to say from there: a mark that ends the piece is no place to go on from.
+ * `most`: at most this many of its sentences and clauses are taken to have ended.
  */
-export function clauseStart(text: string, at: number): number {
+export function clauseStart(text: string, at: number, most = Infinity): number {
   const upTo = Math.max(0, Math.min(text.length, at));
   let start = 0;
+  let ended = 0;
   for (const mark of text.matchAll(CLAUSE_END)) {
     const end = (mark.index ?? 0) + mark[0].length;
-    if (end > upTo) break;
+    if (end > upTo || ++ended > most) break;
     if (HAS_WORD.test(text.slice(end))) start = end;
   }
   return start;
