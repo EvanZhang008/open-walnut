@@ -171,6 +171,12 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
   'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },
   'src/core/org/thread-requests-ack.ts#boxAnswersDecision': { how: 'own', why: 'a reply of the card answers what the card asks' },
+  'src/core/org/choice-reads.ts#decisionMessage': { how: 'own', why: 'which reply of the thread its own standing decision is' },
+  'src/core/org/thread-one-shape-join.ts#wordsJoined': { how: 'own', why: 'whether a question of the thread is the one that stands in its own Request' },
+  'src/core/org/thread-one-shape-once.ts#saidOnce': { how: 'own', why: 'two copies of one question in one Request of the thread: a copy whose id is still named there stays' },
+  'src/core/org/thread-requests-replies.ts#wasQuestion': { how: 'own', why: 'a reply that carries an id was a question; matched with nothing' },
+  'web/src/components/org/ack-stay.ts#withAskTimeOf': { how: 'own', why: 'the same card before and after his answer: still the decision he answered' },
+  'web/src/components/org/request-decided.ts#choseOn': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
   'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
 };
