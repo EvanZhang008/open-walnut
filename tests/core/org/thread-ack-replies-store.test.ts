@@ -84,6 +84,26 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     return t
   }
 
+  it.each([['only "On it."', {}], ['a hand-off', { handedTo: ['task-painter'] }]])('one summary that answers an older message of his, which had %s, is one reply there: read by one press', async (_name, more) => {
+    setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
+    onTestFinished(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Can you paint the gate?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'On it.', at: ago(29), part: true, interim: true, ...more }]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'And did you cut the hedge?', via: 'chat', at: ago(20), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'The hedge is cut, down to two metres.', at: ago(19) }]]))
+    await store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 2, name: 'B1' }] }, 'human')
+    const DONE = 'The gate is painted green on both sides, and it closes by itself now.'
+    await store.patchThread(NODE, q1.thread.id, { reply: DONE, state: 'answered' }, `task:${NODE}`, { sid: 's-painter' } as never)
+    const at = () => read(q1.thread.id).then((t) => requestsOf(t).flatMap((r) => r.replies.filter((x) => x.text === DONE).map((x) => ({ req: r.no!, name: x.name, id: x.id! }))))
+    const said = await at()
+    expect(said.map((x) => x.req)).toEqual([1])
+    const unread = status5Of(await read(q1.thread.id) as never, Date.now())
+    expect([unread.thread, unread.messages[said[0]!.id]]).toEqual(['read', 'read'])
+    await store.patchThread(NODE, q1.thread.id, { ack_replies: said.map(({ req, name }) => ({ req, name })) }, 'human')
+    const now = status5Of(await read(q1.thread.id) as never, Date.now())
+    expect([now.thread, now.messages[said[0]!.id]]).toEqual(['done', 'acknowledged'])
+  })
+
   it('its Undo: recorded with the reply names it sent, and unack puts the reply back unread in both layers', async () => {
     const t = await twoAnswered()
     const pressed = await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')

@@ -240,7 +240,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const again = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
-      else push(latest, ev);
+      else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? latest, ev);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -261,6 +261,15 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
     }
   }
+}
+
+/**
+ * The request whose waiting message this very write answered with the summary's words (threads-model.ts updateThread fills
+ * it): one reply, there. Under his newest message too, one thread_update stood on the thread twice, both his to read (2026-12-25).
+ */
+function answeredIn(events: ReadonlyMap<string, readonly Filing[]>, summary: Filing): string | undefined {
+  const { text } = withoutNote(summary).ev;
+  return [...events].filter(([, evs]) => evs.some((x) => x.now && x.from === 'answer' && x.at === summary.at && says(x.text, text))).pop()?.[0];
 }
 
 /**
