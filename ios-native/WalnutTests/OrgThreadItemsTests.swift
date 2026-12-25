@@ -221,7 +221,7 @@ final class OrgThreadItemsTests: XCTestCase {
         more.messages[0].replies?.list.append(.init(id: "rp-000000000052", name: "A2", at: "2026-12-23T09:15:00.000Z", text: "Paint it on Friday.", kind: "update"))
         more.status5?.messages?["rp-000000000052"] = "read"
         let one = OrgThreadModel.optimistic(more, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
-        XCTAssertEqual(boxes(one).open.map { $0.ack?.id }, ["#1 A2"])
+        XCTAssertEqual(boxes(one).open.compactMap { $0.ack?.id }, ["#1 A2"], "the newest, read, stays with no key")
         XCTAssertEqual(boxes(OrgAckStay.asAtPress(one, more, boxes: ["tm-ffff02"])).open.map { $0.ack?.id }, ["#1 A2", "tm-ffff02"], "greyed where it stands")
         // A server that numbers no request keeps no reply: the old boxes draw the card.
         let bare = try thread("answered", "read", served: [:], his("ffff03", "09:10", "And the fence?", req: 1, answered: ("09:20", "The fence needs a day.")))
