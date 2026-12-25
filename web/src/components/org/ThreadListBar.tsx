@@ -79,6 +79,7 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
   // narrow list as if kept, for there the row is one line until the threads load, and it stood by how the list came to its size.
   const [stands, , setStands] = useHeldState<Stands>(WHOLE, keepEqual);
   const keysBelow = useKeysBelow();
+  const hasLine = !!line;
   useLayoutEffect(() => {
     const el = rowRef.current;
     // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
@@ -104,7 +105,8 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
     // The view's border box: the keeper's room in it is a padding (useScrollAnchor.ts), no new view.
     ro.observe(view, { box: 'border-box' });
     return () => ro.disconnect();
-  }, [row, keysBelow, setStands]);
+  // Another view's row (with its line of ways, or without) is another row: decided afresh, before it is painted.
+  }, [row, keysBelow, setStands, hasLine]);
   const keptAtTop = row === 'bar' && stands.level < 3;
   const { tucks } = stands;
   // threads_keys_below: a card's name stays at the top of the list under this row, however many lines of the row stay there (--list-bar, thread-keys-below.css).

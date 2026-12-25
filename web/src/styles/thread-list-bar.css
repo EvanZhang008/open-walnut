@@ -78,11 +78,12 @@
    keep their place in the row, and the row stands that much (--bar-tucks) above the view's top. The
    lines that stay stick inside it, so as the cards scroll the others slide under them, and at the
    list's start every line is where it is in a row kept whole: nothing moves when a line starts or
-   stops staying. The ground under the count's line covers what slides there, edge to edge. */
+   stops staying. The ground under the count's line covers what slides there, edge to edge, and takes the presses
+   there too: a key of a line under it is not pressed through the gap beside the count. */
 .thread-list-bar[data-tucks] { top: calc(-1 * var(--bar-tucks)); }
 .thread-list-bar[data-tucks]::before {
   content: ''; grid-area: 1 / 1 / 2 / -1; align-self: start; position: sticky; top: var(--bar-pad); z-index: 1;
-  height: var(--bar-head); margin-bottom: calc(-1 * var(--bar-head)); background: var(--bg); box-shadow: 0 -12px 0 var(--bg); pointer-events: none;
+  height: var(--bar-head); margin-bottom: calc(-1 * var(--bar-head)); background: var(--bg); box-shadow: 0 -12px 0 var(--bg);
 }
 .thread-list-bar[data-tucks] > .thread-sweep > .thread-sweep-top { position: sticky; top: var(--bar-pad); z-index: 1; }
 .thread-list-bar[data-tucks] > .thread-list-bar-keys { position: sticky; top: var(--bar-keys); z-index: 1; }

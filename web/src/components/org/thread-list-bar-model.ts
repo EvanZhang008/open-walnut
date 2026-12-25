@@ -128,7 +128,8 @@ export function keepTabFocusBelowBar(bar: HTMLElement, box: HTMLElement): () => 
   const onFocus = (e: FocusEvent) => {
     const to = e.target;
     if (!(to instanceof HTMLElement) || performance.now() - tabAt > TAB_MS || !bar.isConnected) return;
-    const short = bar.contains(to) ? tuckedShort(bar, list, to) : bar.getBoundingClientRect().bottom + TAB_GAP - to.getBoundingClientRect().top;
+    // No further than the list's start: with nothing to scroll no keeper is told of a scroll that does not come.
+    const short = Math.min(box.scrollTop, bar.contains(to) ? tuckedShort(bar, list, to) : bar.getBoundingClientRect().bottom + TAB_GAP - to.getBoundingClientRect().top);
     if (short > 0) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop -= short; }
   };
   document.addEventListener('keydown', onKey, true);
