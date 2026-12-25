@@ -11,8 +11,13 @@ import { fullTime, timeAgo } from '@/utils/time';
 /** Now (ms) in the Time view; null in every other view, whose lines say no time. */
 export const ByTimeContext = createContext<number | null>(null);
 
-/** A card is in the Time view: its head says the time it stands at. Apart from the clock, so a tick draws no card. */
-export const InTimeContext = createContext(false);
+/** One visit of the Time view: the read threads he opened in it, and the cards drawn in it so far. */
+export interface TimeVisit { opened: Set<string>; drawn: Set<string> }
+export const newVisit = (): TimeVisit => ({ opened: new Set(), drawn: new Set() });
+
+/** A card is in the Time view: its head says the time it stands at, and one he has read starts as its line each time he
+ * comes to the view (thread-fold.tsx). Null in every other view. Apart from the clock, so a tick draws no card. */
+export const InTimeContext = createContext<TimeVisit | null>(null);
 
 export function FoldedTime({ t }: { t: OrgThread }) {
   const now = useContext(ByTimeContext);

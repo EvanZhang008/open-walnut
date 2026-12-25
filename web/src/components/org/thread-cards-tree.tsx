@@ -162,8 +162,10 @@ function rowRead(view: PlacedView, root: Element, edge: number, end: number): Vi
   const by = READ_BY[view];
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
   const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { el, id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
-  // One he is writing in, its top in view, is the one he reads: another in view may come back shorter, and its field would move.
-  const writes = rows.find((r) => r.top >= below - 1 && r.top < end && [...r.el.querySelectorAll('textarea')].some((f) => f.value.trim()));
+  // One he is writing in, its top in view, is the one he reads: another in view may come back shorter, and its field would move. In the Time
+  // view its top may be above the view too (a decision taller than a phone's pane).
+  const inTime = view.startsWith('time-');
+  const writes = rows.find((r) => (inTime ? r.bottom > below : r.top >= below - 1) && r.top < end && [...r.el.querySelectorAll('textarea')].some((f) => f.value.trim()));
   const row = writes ?? rowReadIn(rows, below, end);
   const from = firstShown(rows, below);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}), ...(from && from !== row ? { from: from.id } : {}) } : null;
@@ -279,7 +281,7 @@ export interface CardsTree {
   /** The List's lists, in the order it draws them, with each family together (thread-cards-tree-model.ts inFamilies): the same whatever is folded. */
   families: <K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[]) => Families<K>;
   /** Back to the cards: a jump to a card shows the list first. */
-  toList: () => void;
+  toList: (from?: RowLeft) => void;
 }
 
 /** The flat list's lists, in the order it draws them (OrgThreadsFlat). */
@@ -406,7 +408,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
     const left = forCard ? null : placesOf(list)[to];
     if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.from ?? left.row.id) : undefined, !!left && !left.row);
-    if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
+    if (row && tree) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
   }, [shown, node, owner, list, cards, readPlace]);
   const go = useLeanCallback<Go>((to, row, forCard) => {
     const at = to === 'time' ? `time-${way}` as const : to;
@@ -438,7 +440,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the list comes and goes: `note` and `leave` read the view and node of the moment (useLeanCallback)
   }, []);
   // A jump to a card shows the list first; on the list it changes nothing.
-  const toList = useLeanCallback(() => go('list', undefined, true), [go]);
+  const toList = useLeanCallback((from?: RowLeft) => go('list', from, true), [go]);
   // The row he came from last is marked while the Tree shows.
   const from = tree && picked && picked.node === node ? picked : null;
   const nav = useMemo(() => treeNav(owner, go, from), [owner, go, from]);

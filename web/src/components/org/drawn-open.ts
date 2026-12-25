@@ -33,6 +33,12 @@ export function useDrawnOpen(id: string): void {
   }, [id]);
 }
 
+/** Card `id` starts afresh, though one of it is on the page (the Time view, each time he comes to it). Not while another list draws it too: it would fold there under his eyes. */
+export function startAnew(id: string): void {
+  const d = drawn.get(id);
+  if (d && d.cards < 2) { d.open = false; d.first = null; }
+}
+
 /** Whether card `id` is drawn folded: `folds` as the rule says now, `own` when by his own fold. Drawn open once, its word no longer folds it (see the header). */
 export function cardFolds(id: string, folds: boolean, own: boolean): boolean {
   const d = of(id);

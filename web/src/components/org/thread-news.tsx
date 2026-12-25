@@ -4,24 +4,22 @@
  * that came in for him, or newer words of the node in one he had; never his own words, and never one he has
  * read. It stays new until he has it in view, also while he is in another view of the list.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { Task } from '@open-walnut/core';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { useHeldState } from '@/hooks/held-state';
 import { tellKeeperOf } from '@/hooks/scroll-jump';
-import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { frameLater } from '@/utils/frame-later';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import { decisionOf } from './ThreadDecisionOnly';
 import { TopDot } from './FeedDots';
 import { CARD_ROWS } from './leave-motion-names';
 import { listTopOf } from './shows-new-at-top';
 import { PLACES_MAX } from './thread-cards-tree-model';
 import { bringUnderBar } from './thread-focus';
 import { newsAt } from './thread-time-model';
+import { newVisit, type TimeVisit } from './thread-by-time';
 import { viewOf } from './useFeedHold';
 
 /** One item of the list, as the dot reads it. */
@@ -31,8 +29,6 @@ export interface NewsItem {
   said: string;
   /** He has nothing to read or decide on it. */
   quiet: boolean;
-  /** It asks him to decide: the dot is red, as every other dot of a decision; else the grey of words to read. */
-  decides: boolean;
 }
 
 /** Less of its top than this in the view is not its head yet (px). */
@@ -119,11 +115,14 @@ export function atListTop(root: HTMLElement | null): boolean {
  * By thread, the order made by time again (kept-order.ts `view`): at his press on the dot, and when he leaves the page
  * from the top (Home stays mounted behind the others). In between no card moves, however new its words are.
  */
-export function useTimeTurn(root: RefObject<HTMLElement | null>, on: boolean): { n: number; toTop: () => void } {
+export function useTimeTurn(root: RefObject<HTMLElement | null>, way: 'thread' | 'conversation' | null): { n: number; toTop: () => void; visit: TimeVisit | null } {
   const [n, setTurn] = useState(0);
+  // His visit of the view: over once he picks another one, or leaves the page.
+  const [left, setLeft] = useState(0);
+  const visit = useMemo(() => (way ? newVisit() : null), [way, left]); // eslint-disable-line react-hooks/exhaustive-deps -- `left`: a new visit
   const shown = useContext(RouteShownSignalContext);
-  useEffect(() => (on ? shown?.watch((here) => { if (!here && atListTop(root.current)) setTurn((x) => x + 1); }) : undefined), [shown, root, on]);
-  return { n, toTop: useLeanCallback(() => { setTurn((x) => x + 1); listToTop(root.current); }, []) };
+  useEffect(() => (way ? shown?.watch((here) => { if (here) return; setLeft((x) => x + 1); if (way === 'thread' && atListTop(root.current)) setTurn((x) => x + 1); }) : undefined), [shown, root, way]);
+  return { n, visit, toTop: useLeanCallback(() => { setTurn((x) => x + 1); listToTop(root.current); }, []) };
 }
 
 /** The one dot at the top of the Time view while something is new to him. `onGo`: where its press goes. */
@@ -133,16 +132,14 @@ export function NewsDot({ list, unseen, root, onGo }: { list: readonly NewsItem[
   useEffect(() => setOn(true), []);
   const first = on ? list.find((c) => unseen.has(c.id)) : undefined;
   if (!first) return null;
-  return <div className="thread-feed-layer" data-feed-layer=""><TopDot root={root} id={first.id} decides={list.some((c) => c.decides && unseen.has(c.id))} onGo={onGo} /></div>;
+  return <div className="thread-feed-layer" data-feed-layer=""><TopDot root={root} id={first.id} onGo={onGo} /></div>;
 }
 
 /** By thread: the dot of its cards, in the order they are drawn. `forHim`: whether a thread has something for him. */
-export function ThreadNews({ name, threads, root, forHim, owner, shared, onGo }: { name: string; threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; forHim: (t: OrgThread) => boolean; owner: Task | undefined; shared: ReadonlySet<string>; onGo: () => void }) {
-  const oneCard = useExperimental('threads_one_card');
-  const askThreads = useExperimental('ask_threads');
-  const list = threads.map((t) => { const quiet = !forHim(t); return { id: t.id, said: newsAt(t), quiet, decides: !quiet && decisionOf(t, { owner, shared, oneCard, askThreads }).kind !== null }; });
+export function ThreadNews({ name, threads, root, forHim, onGo }: { name: string; threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; forHim: (t: OrgThread) => boolean; onGo: () => void }) {
+  const list = threads.map((t) => ({ id: t.id, said: newsAt(t), quiet: !forHim(t) }));
   // The same list until what it says changes: the parent draws again on every tick of its clock.
-  const sig = list.map((c) => `${c.id} ${c.said} ${c.quiet} ${c.decides}`).join('\n');
+  const sig = list.map((c) => `${c.id} ${c.said} ${c.quiet}`).join('\n');
   const [held, setHeld] = useState({ sig, list });
   if (held.sig !== sig) setHeld({ sig, list });
   const { unseen, clear } = useNews(`${name}/thread`, held.list, root, '[data-testid="org-thread"]:not([data-copy])', 'data-thread-id', true);

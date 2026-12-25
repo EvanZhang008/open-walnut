@@ -97,6 +97,7 @@ import { optionWithWords } from './option-words';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
 import { randomId } from '@/utils/random-id';
 import { boxesBesideSent, filedAs } from './sent-in-place';
+import { InTimeContext } from './thread-by-time';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -266,10 +267,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const beside = useMemo(() => boxesBesideSent(boxes, inPlace), [boxes, inPlace]);
   const saidThere = (m: OrgThreadMessage) => inPlace.some((s) => !beside.said.has(s) && filedAs(s, m));
   const notThere = t.messages.some(saidThere) ? { ...t, messages: t.messages.filter((m) => !saidThere(m)) } : t;
+  const inTime = !!useContext(InTimeContext);
   // His Reply from any of its boxes. A server that does not know a box here would read his words as the decision's answer: nothing is sent to it.
   const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
     owner: undefined,
     said: beside.said,
+    ...(inTime ? { stays: true as const } : {}),
     send: (b, text, images) => replyFromBox(leave, t, b, text, async (box) => {
       await post(text, images, box ? { box } : {});
       return true;

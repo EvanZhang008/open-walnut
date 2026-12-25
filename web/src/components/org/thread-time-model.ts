@@ -20,6 +20,8 @@ import { oneAnswerOnce } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
 import { storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesOfCard, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { isLocalWords } from './thread-drawn-now';
+import { filedAs, type SentInPlace } from './sent-in-place';
 
 export type TimeWay = 'thread' | 'conversation';
 export const isTimeWay = (v: unknown): v is TimeWay => v === 'thread' || v === 'conversation';
@@ -38,6 +40,8 @@ export interface Conversation {
   read: boolean;
   /** His words with no answer yet, "on it" said under them or not: nothing to read, so no dot. */
   his: boolean;
+  /** One he answered here (withAnswered): what its thread held as he did. */
+  had?: ReadonlySet<string>;
 }
 
 const latest = (...at: Array<string | undefined>): string => at.reduce<string>((a, b) => (b && b > a ? b : a), '');
@@ -100,6 +104,28 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   return [...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))];
 }
 
+/** Nothing on it but words of his. */
+const onlyHis = (c: Conversation): boolean => c.b?.kind === 'waiting' && !!c.b.messages.length && !c.b.text?.trim() && !c.b.live && !c.b.handedTo?.length;
+
+/**
+ * What he said that waits for no reply (the option he picked), and the news that came next on its thread with no words of
+ * his: one item, his words over the news, as a question with its answer is. `drawn`: his words have an item in front of
+ * him already: it stays, for one that goes moves what is under it. `list`: newest first. Pure.
+ */
+export function withPicks(list: readonly Conversation[], drawn: (id: string) => boolean): readonly Conversation[] {
+  const before = new Map<OrgThread, Conversation>();
+  const under = new Map<Conversation, Conversation>(), taken = new Set<Conversation>();
+  for (const c of [...list].reverse()) {
+    if (!c.b) continue;
+    const said = before.get(c.t);
+    before.set(c.t, c);
+    if (c.b.kind !== 'update' || c.b.messages.length || !said || !onlyHis(said) || !said.read || drawn(said.id)) continue;
+    under.set(c, { ...c, b: { ...c.b, kind: 'answer', messages: said.b!.messages, ...(said.b!.asked ? { asked: said.b!.asked } : {}) } });
+    taken.add(said);
+  }
+  return under.size ? list.filter((c) => !taken.has(c)).map((c) => under.get(c) ?? c) : list;
+}
+
 /** Every conversation, newest first. `made`: each thread's, kept while the thread is the same object. */
 export function byConversation(threads: readonly OrgThread[], shared: ReadonlySet<string>, now: number, facts: CardFacts, made?: WeakMap<OrgThread, Conversation[]>): Conversation[] {
   return inTime(threads, now).flatMap((t) => {
@@ -114,10 +140,10 @@ export function byConversation(threads: readonly OrgThread[], shared: ReadonlySe
 /**
  * `list` with the decisions he answered from it still items of it, each done with, while the list holds his press on its
  * thread (`holds`): a thread that asks nothing now has no such conversation, and its item went from under his eyes with
- * everything under it coming up. `was`: those kept so far, by item; `answered`: he answered the decision of that thread. Pure but for `was`.
+ * everything under it coming up. `was`: those kept so far, by item; `answered`: he answered this one. Pure but for `was`.
  */
-export function withAnswered(list: readonly Conversation[], was: Map<string, Conversation>, threads: readonly OrgThread[], answered: (id: string) => boolean, holds: (id: string) => boolean): Conversation[] {
-  for (const c of list) if (c.b?.kind === 'decision' && answered(c.t.id)) was.set(c.id, c);
+export function withAnswered(list: readonly Conversation[], was: Map<string, Conversation>, threads: readonly OrgThread[], answered: (c: Conversation) => boolean, holds: (id: string) => boolean): Conversation[] {
+  for (const c of list) if (c.b?.kind === 'decision' && answered(c)) was.set(c.id, { ...c, had: hadOf(was.get(c.id), c.t) ?? new Set(c.t.messages.filter((m) => !isLocalWords(m)).map((m) => m.id)) });
   const here = new Map(list.map((c) => [c.id, c]));
   const kept = new Map<string, Conversation>();
   for (const [id, c] of was) {
@@ -135,23 +161,30 @@ export interface Placed {
   added: number;
 }
 
-/** Words he sent from a conversation here: the one he wrote in, its thread, the words, when (ms) and the item that shows them once one does. */
-export interface Sent { under: string; thread: string; text: string; at: number; id?: string }
+/** What the thread held as he answered the question it asks now; none when `was` is another question. */
+const hadOf = (was: Conversation | undefined, t: OrgThread): ReadonlySet<string> | undefined => (was && was.t.needsAt === t.needsAt && was.t.ask === t.ask ? was.had : undefined);
 
-/** How far two clocks may differ, and how long a copy of his words may take to show under other words than he typed (ms). */
-const CLOCKS = 30_000;
-const SOON = 15_000;
+/** What he sent from an item of `thread`, standing in it where he wrote it. */
+export interface Stood { thread: string; s: SentInPlace }
+
 /**
- * The conversation those words are in: his own copy first, then the one the server filed them in, which
- * has another id; or the one he wrote in, when they joined it (its own question had no answer yet). Never
- * older words of his that happen to be the same.
+ * `list` without his words that stand where he wrote them and have no more on them: said there, once. The moment more
+ * comes (the reply, "on it") they are an item with it, on top as every new one. `answered`: the decisions he answered
+ * here (withAnswered `was`), each of which says his answer. Pure.
  */
-function itemOfSent(s: Sent, list: readonly Conversation[], known: (id: string) => boolean): string | undefined {
-  const here = list.filter((c) => c.t.id === s.thread);
-  const since = (at: string | undefined) => Date.parse(at ?? '') - s.at;
-  const says = here.filter((c) => c.b?.messages.some((m) => (m.text ?? '').trim() === s.text.trim() && since(m.at) >= -CLOCKS));
-  const own = says.find((c) => c.id === s.id) ?? says.find((c) => !known(c.id)) ?? says[0];
-  return (own ?? (s.id ? undefined : here.find((c) => c.his && !known(c.id) && Math.abs(since(c.at)) <= SOON)))?.id;
+export function withoutStanding(list: readonly Conversation[], stood: readonly Stood[], answered: ReadonlyMap<string, Conversation>): readonly Conversation[] {
+  const kept = [...answered.values()];
+  if (!stood.length && !kept.length) return list;
+  const answer = (t: OrgThread, m: OrgThreadMessage) => kept.some((k) => k.t.id === t.id && t.messages.find((x) => !k.had!.has(x.id))?.id === m.id);
+  const stands = (t: OrgThread, m: OrgThreadMessage) => answer(t, m) || stood.some((x) => x.thread === t.id && !x.s.pictures && filedAs(x.s, m));
+  return list.flatMap((c) => {
+    if (!onlyHis(c)) return [c];
+    // Words in a row wait in one item: the last of them go from it, and the item with them once none is left.
+    const { messages } = c.b!;
+    let n = messages.length;
+    while (n && stands(c.t, messages[n - 1]!)) n--;
+    return n === messages.length ? [c] : n ? [{ ...c, b: { ...c.b!, messages: messages.slice(0, n) } }] : [];
+  });
 }
 
 /**
@@ -159,22 +192,13 @@ function itemOfSent(s: Sent, list: readonly Conversation[], known: (id: string) 
  * time. After that nothing he has moves among the others, wherever he is in the list (2026-12-23, the
  * user: "you can add above, but this page must stay fixed"): a new one goes in by its time, so on top,
  * and the list's keeper holds what he looks at (useThreadsHold.ts `never`). One whose reply came stays
- * where it is. The words he sent from a conversation here (`sent`) go right under it; they keep that place when the server's copy takes the place of his
- * own (another id) and when their reply comes. `shown`: the item of each of `sent`, in its order.
+ * where it is.
  */
-export function placed(was: Placed | null, list: readonly Conversation[], sent: readonly Sent[] = []): Placed & { shown: Array<string | undefined> } {
-  const known = new Set(was?.order);
-  const shown = sent.map((s) => itemOfSent(s, list, (id) => known.has(id)));
-  if (!was) return { order: list.map((c) => c.id), added: 0, shown };
-  const order = [...was.order];
-  sent.forEach((s, i) => {
-    const id = shown[i];
-    if (!id || order.includes(id)) return;
-    // Where his own copy stood, else under the one he wrote in, which may be gone (a decision answered) but still has its place here.
-    order.splice(order.indexOf(s.id && order.includes(s.id) ? s.id : s.under) + 1, 0, id);
-  });
+export function placed(was: Placed | null, list: readonly Conversation[]): Placed {
+  if (!was) return { order: list.map((c) => c.id), added: 0 };
+  const known = new Set(was.order);
   const here = new Map(list.map((c) => [c.id, c]));
-  const next = order.filter((id) => here.has(id));
+  const next = was.order.filter((id) => here.has(id));
   const at = new Set(next);
   // Oldest first, each before the first one older than it.
   for (const c of [...list].reverse()) {
@@ -182,5 +206,5 @@ export function placed(was: Placed | null, list: readonly Conversation[], sent: 
     const i = next.findIndex((id) => here.get(id)!.at < c.at);
     next.splice(i < 0 ? next.length : i, 0, c.id);
   }
-  return { order: next, added: was.added + next.filter((id) => !known.has(id)).length, shown };
+  return { order: next, added: was.added + next.filter((id) => !known.has(id)).length };
 }

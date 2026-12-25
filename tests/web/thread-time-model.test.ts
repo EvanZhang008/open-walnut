@@ -1,7 +1,8 @@
 /** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
 import { describe, expect, it } from 'vitest';
 import type { OrgThread } from '@/api/org-threads';
-import { byConversation, placed, threadsByTime, wordsAt, withAnswered, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { byConversation, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { sentNow } from '@/components/org/sent-in-place';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -176,45 +177,60 @@ describe('where a conversation is drawn', () => {
   const c = (id: string, t: string, his = false, min = 0) => ({ id, t: { id: t }, his, at: ago(min) }) as unknown as Conversation;
   const was = { order: ['a', 'b', 'c'], added: 0 };
   const list = [c('a', 'A', false, 10), c('b', 'B', false, 20), c('c', 'C', false, 30)];
-  const wrote = { under: 'b', thread: 'B', text: 'Check it again', at: NOW };
-  const mine = (id: string, his = true, min = 0) => ({ ...c(id, 'B', his, min), b: { messages: [{ id, text: 'Check it again', at: ago(min) }] } }) as unknown as Conversation;
 
   it('is by time when the view opens', () => {
-    expect(placed(null, [c('n', 'N'), ...list])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 0, shown: [] });
+    expect(placed(null, [c('n', 'N'), ...list])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 0 });
   });
 
   it('puts a new one on top and moves none he had among the others', () => {
-    expect(placed(was, [c('n', 'N'), c('c', 'C', false, 1), list[0]!, list[1]!])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 1, shown: [] });
+    expect(placed(was, [c('n', 'N'), c('c', 'C', false, 1), list[0]!, list[1]!])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 1 });
   });
 
   it('puts one that comes back at its own time', () => {
     expect(placed(was, [list[0]!, c('m', 'M', false, 15), list[1]!, list[2]!]).order).toEqual(['a', 'm', 'b', 'c']);
   });
 
-  it('shows the words he sent here at once, under the conversation he wrote them in', () => {
-    expect(placed(was, [mine('n'), ...list], [wrote])).toEqual({ order: ['a', 'b', 'n', 'c'], added: 1, shown: ['n'] });
-  });
-
-  it('keeps them there when the server files them under another id, and when their reply comes', () => {
-    expect(placed({ order: ['a', 'b', 'n', 'c'], added: 1 }, [mine('m'), ...list], [{ ...wrote, id: 'n' }])).toMatchObject({ order: ['a', 'b', 'm', 'c'], shown: ['m'] });
-    expect(placed({ order: ['a', 'b', 'm', 'c'], added: 1 }, [mine('m', false), ...list], [{ ...wrote, id: 'm' }]).order).toEqual(['a', 'b', 'm', 'c']);
-  });
-
-  it('shows them where that one stood when his words took it away', () => {
-    expect(placed(was, [mine('n'), list[0]!, list[2]!], [wrote]).order).toEqual(['a', 'n', 'c']);
-  });
-
-  it('takes words that joined the conversation he wrote in as shown, and never his older same words', () => {
-    expect(placed(was, [list[0]!, { ...mine('b'), at: ago(20) }, list[2]!], [wrote])).toEqual({ order: ['a', 'b', 'c'], added: 0, shown: ['b'] });
-    expect(placed(was, [...list, mine('old', false, 60)], [wrote]).shown).toEqual([undefined]);
-  });
-
-  it('puts words he sent in the chat beside it on top, as any new one', () => {
-    expect(placed(was, [c('n', 'A', true), ...list], [wrote])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 1, shown: [undefined] });
-  });
-
   it('drops one that is gone', () => {
     expect(placed(was, [list[0]!, list[2]!]).order).toEqual(['a', 'c']);
+  });
+});
+
+describe('what he sent from here', () => {
+  const before = thread('pond', [said('m1', 60, 'Is the pond full?', 'Half full.')]);
+  const his = said('m2', 1, 'Check it again');
+  const waits = { ...before, messages: [...before.messages, his] } as unknown as OrgThread;
+  const answered = { ...before, messages: [...before.messages, said('m2', 1, 'Check it again', 'It is full now.')] } as unknown as OrgThread;
+  const list = (t: OrgThread) => byConversation([t], NONE, NOW, FACTS);
+  const s = sentNow(before, 'Check it again', 40, false);
+  const says = (l: readonly Conversation[]) => l.map((c) => c.b!.messages.map((m) => m.id).join());
+
+  it('is no item while it stands where he wrote it, and one once its reply comes', () => {
+    expect(says(list(waits))).toEqual(['m2', 'm1']);
+    expect(says(withoutStanding(list(waits), [{ thread: 'pond', s }], new Map()))).toEqual(['m1']);
+    expect(says(withoutStanding(list(answered), [{ thread: 'pond', s }], new Map()))).toEqual(['m2', 'm1']);
+  });
+  it('goes from an item that still waits, whose older words stay', () => {
+    const two = { ...before, messages: [said('m0', 5, 'And the pump?'), his] } as unknown as OrgThread;
+    expect(says(list(two))).toEqual(['m0,m2']);
+    expect(says(withoutStanding(list(two), [{ thread: 'pond', s }], new Map()))).toEqual(['m0']);
+  });
+  it('is one again when it stands nowhere, on another thread, or with a picture', () => {
+    for (const stood of [[], [{ thread: 'other', s }], [{ thread: 'pond', s: { ...s, pictures: true } }]]) expect(says(withoutStanding(list(waits), stood, new Map()))).toEqual(['m2', 'm1']);
+  });
+  it('the option he picked has its item with the news that comes next, and none while the decision shows it', () => {
+    const asks = thread('gate', [], { state: 'needs', needsAt: ago(9), askId: 'ask-1', ask: 'Oak or steel?', opener: { by: 'agent', text: 'A gate is due.', at: ago(90) } });
+    const was = new Map<string, Conversation>();
+    withAnswered(list(asks), was, [asks], () => true, () => true);
+    const picked = { ...said('p1', 2, 'Oak'), via: 'option', readAt: ago(2) };
+    const opener = { opener: (asks as unknown as { opener: unknown }).opener };
+    const here = (t: OrgThread) => says(withoutStanding(withAnswered(list(t), was, [t], () => false, () => true), [], was));
+    expect(here(thread('gate', [picked], opener)).join(), 'the decision shows what he picked').not.toContain('p1');
+    expect(here(thread('gate', [picked, said('m9', 1, 'And a lock?')], opener)).join(), 'words he wrote after it show').toContain('m9');
+    const came = list(thread('gate', [picked], { ...opener, reply: 'Oak is ordered.', replyAt: ago(1) }));
+    const news = withPicks(came, () => false);
+    expect(news.filter((c) => c.b?.text === 'Oak is ordered.').map((c) => c.b!.messages.map((m) => m.id))).toEqual([['p1']]);
+    expect(says(news).filter((x) => x.includes('p1')), 'what he picked is said once').toEqual(['p1']);
+    expect(withPicks(came, (id) => id.includes('p1')), 'one in front of him stays an item').toEqual(came);
   });
 });
 
@@ -231,6 +247,16 @@ describe('a decision he answered in the By conversation view', () => {
     expect(kept.map((c) => [c.id, c.t, c.read])).toEqual([[id, past, true]]);
     expect(decision(withAnswered(list(past), was, [past], () => false, () => false))).toEqual([]);
     expect(decision(withAnswered(list(past), was, [past], () => false, () => true)), 'once let go it does not come back').toEqual([]);
+  });
+  it('a question that comes while the first is still held is not taken as answered: what he writes then is never hidden as its answer', () => {
+    const was = new Map<string, Conversation>();
+    withAnswered(list(asks), was, [asks], () => true, () => true);
+    const next = thread('th-1', [...(asks.messages as unknown as unknown[]), said('a1', 4, 'Friday')], { state: 'needs', needsAt: ago(3), askId: 'ask-2', ask: 'Which gate?' });
+    const wrote = { ...next, messages: [...next.messages, said('c1', 1, 'Any news of the pond?')] } as unknown as OrgThread;
+    const answers = (c: Conversation) => c.t.ask === 'Which day?';
+    withAnswered(list(next), was, [next], answers, () => true);
+    const shows = withoutStanding(withAnswered(list(wrote), was, [wrote], answers, () => true), [], was);
+    expect(shows.flatMap((c) => c.b!.messages.map((m) => m.id))).toContain('c1');
   });
   it('one he did not answer goes with its question', () => {
     const was = new Map<string, Conversation>();

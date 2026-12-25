@@ -15,11 +15,6 @@
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
-/* A wide row has room for both switches in one line: at the end of the count's own column, which holds the
-   count and its longest note before it from this width on. */
-@container thread-list-bar (min-width: 960px) {
-  .thread-list-bar-line { grid-column: 1; grid-row: 1; justify-self: end; min-height: 28px; align-items: center; }
-}
 /* On a phone each line of the row is a finger tall, and the count stands in its middle: so does the switch beside it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-list-bar-line { min-height: 44px; align-items: center; }
@@ -27,7 +22,6 @@
 /* The dot at the top stands in the list's own room at its left (16 px), ring and all, so it covers no word and no key. */
 .is-by-time .thread-feed-dot.is-top { left: -4px; transform: none; }
 .is-by-time .thread-feed-dot.is-top .task-unread-dot { box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--border); }
-.thread-feed-dot.is-top .task-unread-dot.is-read { background: var(--fg-muted); }
 
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
@@ -43,12 +37,12 @@
 .thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Its parts stand on the name's first line, however many it has (header-fit.css `data-fit-top`): one line height for all. */
-.thread-time-head { --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
-.thread-time-head > .task-unread-dot { flex: none; margin: 8px -4px 0 1px; }
-.thread-time-head > .task-unread-dot.is-gone { visibility: hidden; }
+.thread-time-head { position: relative; --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
+/* The dot, or its chevron once read, stands in the item's own edge: every name starts where the words under it do. */
+.thread-time-head > .task-unread-dot { position: absolute; top: 8px; left: -11px; margin: 0; }
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
-/* Its chevron where the dot stands, so a name starts at one place, read or not, open or a line. (Two classes: the shared disclosure's sheet may load after this one.) */
-.thread-time-head > .thread-time-fold { flex: none; width: 24px; margin: 0 -16px 0 -4px; padding-inline: 4px; }
+/* (Two classes: the shared disclosure's sheet may load after this one.) */
+.thread-time-head > .thread-time-fold { position: absolute; top: -1px; left: -14px; width: 12px; margin: 0; padding-inline: 0; }
 .thread-time-item:not(.is-greyed) .thread-time-name { color: var(--fg); }
 .thread-time-when { min-width: 52px; text-align: end; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 
@@ -57,11 +51,12 @@
 /* What he did, beside its keys: on the narrowest list its check mark says it, and no key leaves the item. A decision's foot
    too, which a card's own rule names for its keys (thread-ack-stay.css stay-foot). */
 .thread-time-item .org-thread-entry-meta { container: time-foot / inline-size !important; }
-/* A decision he answered says what he chose in the status's place, as on a card with its keys below (thread-keys-below.css):
-   hidden, it still kept 115 px. A greyed message keeps its status word there. */
-.thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
-/* The red dot before its name says it is not read: said again at its foot it ran into the keys at 320 px. */
+/* The red dot before its name says it waits on him, and the head says when: neither is said again at its foot. A greyed message keeps its status word there. */
+.thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { display: none; }
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
+/* One he put aside says until when: on two lines where one has no room, never over his keys. */
+.thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='wait'] { flex: 0 1 auto; min-width: 0; line-height: 14px; }
+.thread-time-item .org-conversation-status[data-status='wait'] > .wn-notice-status { flex: 0 1 auto; white-space: normal; }
 /* Neither has room there beside his keys: the check mark says it, its words read aloud. */
 @container time-foot (max-width: 309.98px) {
   .thread-time-item .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
@@ -82,6 +77,16 @@
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-time { display: block; }
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta ~ .org-thread-tldr { grid-column: 1; }
 }
+/* Narrower still, where the status has a line of its own: the time ends that line, so neither floats alone. */
+@container thread-cards (max-width: 350px) {
+  .is-by-time .org-thread.is-keys-below > .org-thread-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-state { justify-self: start; margin: 2px 0 6px; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { grid-column: 2; grid-row: 1; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > :is(.org-thread-title, .org-thread-meta ~ .org-thread-tldr) { grid-column: 1 / -1; }
+}
+/* What he sent from the card's own field, in the one line under it: a bubble there too, no taller than that line. */
+.is-by-time .org-thread-sending { justify-content: flex-end; }
+.is-by-time .org-thread-sending-words { padding: 0 12px; border-radius: var(--radius-lg); background: var(--ack-stay-line); }
 /* A thread of a task below is one card, on the same white ground: grey is what he has read. */
 .thread-time-list > .org-thread:not([data-ack-stay]) { --thread-ground: var(--bg); background: var(--bg); }
 .thread-time-list > .org-thread:not([data-ack-stay], .is-focused) { box-shadow: 0 0 0 1px var(--border); }
@@ -91,7 +96,7 @@
 .thread-time-item .org-thread-box-less { display: none; }
 .thread-time-item .thread-decision-only { padding: 0; border: 0; background: none; }
 
-.thread-time-item > .thread-time-line { width: 100%; min-height: 32px; margin: 0; padding: 0 14px; border-radius: var(--radius-md); color: var(--fg-muted); }
+.thread-time-item > .thread-time-line { width: 100%; min-height: 32px; gap: 1px; margin: 0; padding: 0 14px 0 1px; border-radius: var(--radius-md); color: var(--fg-muted); }
 .thread-time-line:hover { background: var(--bg-hover); }
 .thread-time-line .wn-disclosure-label { flex: 1 1 0; display: flex; gap: 8px; min-width: 0; overflow: hidden; text-align: start; }
 .thread-time-line-name { flex: 0 1 auto; font-weight: 500; }
@@ -139,6 +144,5 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-time-item > .thread-time-line { min-height: 44px; }
   /* A finger's room about the chevron, out over the item's edge and up to the name. */
-  .thread-time-head > .thread-time-fold { position: relative; }
-  .thread-time-head > .thread-time-fold::after { content: ''; position: absolute; inset: 50% auto auto -24px; width: 44px; height: 44px; transform: translateY(-50%); }
+  .thread-time-head > .thread-time-fold::after { content: ''; position: absolute; inset: 50% auto auto -16px; width: 44px; height: 44px; transform: translateY(-50%); }
 }

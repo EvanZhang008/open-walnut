@@ -44,6 +44,7 @@ import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-fie
 import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
@@ -66,6 +67,8 @@ export interface BoxReplyTo {
   said?: ReadonlySet<SentInPlace>;
   /** The words stay where he wrote them for as long as the box is drawn, also once an item of their own says them (the Time view: "see below" left a blank the field's height). */
   stays?: true;
+  /** Told as what he sent stands in the box, and as it no longer does: a list that draws his words as an item of their own (the Time view). */
+  stood?: (s: SentInPlace, on: boolean) => void;
 }
 
 /**
@@ -198,11 +201,12 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const [sent, setSent] = useState<SentInPlace | null>(null);
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
   const elsewhere = !!sent && !to?.stays && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
+  const stood = useLeanCallback((s: SentInPlace, on: boolean) => { slot?.sent(s, on); to?.stood?.(s, on); }, []);
   useLayoutEffect(() => {
-    if (!slot || !sent) return undefined;
-    slot.sent(sent, true);
-    return () => slot.sent(sent, false);
-  }, [slot, sent]);
+    if (!sent) return undefined;
+    stood(sent, true);
+    return () => stood(sent, false);
+  }, [slot, sent, stood]);
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
   // Words written into this field elsewhere (another window) are in sight at once.
   useEffect(() => subscribeDraft(draft, (words) => { if (words.trim()) setOpen(true); }), [draft]);

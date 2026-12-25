@@ -4,7 +4,7 @@
  * and the fold took both 2200 px up and out of sight). The list's own keeper holds the part he pressed in, which is
  * the greyed one that goes: it is told to hold the first thing in view that this clear leaves as it is.
  */
-import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
+import { holdInBox, keepAt, placeInList, scrollerOf } from '@/hooks/scroll-jump';
 import { CARD_ROWS } from './leave-motion-parts';
 import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
 
@@ -12,6 +12,9 @@ import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
 const GREYED = '[data-ack-stay], [data-ack-stay-box], .thread-time-item.is-greyed';
 /** Every message of a card, one with no Acknowledge too. */
 const MESSAGES = '[data-testid="org-thread-entry"]';
+
+/** A head cut by the bar this much is still read (px): over its name there is the item's own edge. */
+const CUT = 16;
 
 /** A thread's card, or an item of the Time view. */
 const ROWS = `${CARD_ROWS}, .thread-time-item`;
@@ -29,16 +32,22 @@ function firstLeftInView(list: Element, leaving: ReadonlySet<string>): Element |
 /** Just before his Clear all is drawn. `from`: the key he pressed; `leaving`: the cards it lets go. */
 export function holdPastClear(from: Element | undefined, leaving: ReadonlySet<string>): void {
   const list = from && scrollerOf(from);
-  // An item of the Time view stays, as its line, where he pressed, its head in view below the bar. The one before it, when it
+  // An item or a card of the Time view stays, as its line, where he pressed, its head in view below the bar (2026-12-25: a card's name
+  // came down 427 px to its foot, and the one above with it). The one before it, when it
   // stays as it is, holds for both: a line stands closer under a line, and all above would come down by that much.
-  const line = list && from.closest<HTMLElement>('.thread-time-item');
+  const line = list && from.closest<HTMLElement>(`.thread-time-item, .is-by-time :is(${CARD_ROWS})`);
   const root = line?.closest('.org-threads'), bar = root && listBarOf(root);
   const top = list ? (bar ?? list).getBoundingClientRect()[bar ? 'bottom' : 'top'] : 0;
   const before = line?.previousElementSibling;
-  const stays = line && line.getBoundingClientRect().top >= top
+  const stays = line && line.getBoundingClientRect().top >= top - CUT
     ? (before && !before.matches(GREYED) && !leaving.has((before as HTMLElement).dataset.threadId ?? '') && before.getBoundingClientRect().bottom > top ? before : line)
     : list ? firstLeftInView(list, leaving) : undefined;
   if (list && stays) holdInBox(list, { el: stays });
+  // In the Time view it stands to the pixel, whatever folds above the view in the same draw and the next.
+  if (line && (stays === line || stays === before)) {
+    const el = stays as HTMLElement, was = el.getBoundingClientRect().top, at = placeInList(el, el === line ? Math.max(was, top) : was), id = el.dataset.threadId ?? '';
+    requestAnimationFrame(() => { const now = el.isConnected ? el : root?.querySelector(`:is(${CARD_ROWS})[data-thread-id="${CSS.escape(id)}"]`); if (now) keepAt(now, at); });
+  }
   if (stays || !from) return;
   // Nothing in view stays (one taller than the view): in the Time view its line stands where it was, and is what he sees next.
   // One that stays a card (his words still in it, its task at work) moves only when none of it is in sight.
