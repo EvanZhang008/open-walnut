@@ -731,6 +731,51 @@ describe('the card was merged into another card of the lead', () => {
     })
   }
 
+  /** A follower reports the ask with `same`, and what it is told. */
+  const report = async (t: Worker, same: string) => {
+    const r = await call('PUT', `/api/v1/tasks/${t.id}/report`, { state: 'needs', ask: MINE, same_as: same, user_kind: 'irreversible', user_kind_why: WHY, ask_more: 'The seed trays are full. I recommend renewing it this week; waiting means a dry bed.' }, t.sid)
+    return { status: r.status, said: r.status === 200 ? '' : (JSON.parse(r.text) as { error: { message: string } }).error.message }
+  }
+  const ENDED = (th: string) => `Card ${th} of "${PROJECT} VP" is closed or no longer asks him: it is no pointer.`
+  const ASK_OWN = 'Ask what is still open in your own words, without same_as.'
+
+  it('merged under another decision id, and the kept card reworded since: the old id is refused, naming the card it went into, and that id is a pointer', async () => {
+    const th = cardId()
+    await putCard(lead, card(lead, th, FIRST))
+    const into = await merged(th, { askId: 'ask-90189002' })
+    await update(into, { reply: 'The office is open until six on Fridays, by the way.' }, 0)
+    const follower = await worker('Names the old id')
+    expect(await report(follower, th)).toEqual({
+      status: 409,
+      said: `${ENDED(th)} It was merged into ${into}, which asks him now: read it, and if that is your decision, pass its id as same_as. Else ask what is still open in your own words, without same_as.`,
+    })
+    expect(unbound).toEqual(['card_ended'])
+    expect(await pointerOf(follower)).toBeUndefined()
+    expect((await report(follower, into)).status).toBe(200)
+    expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into })
+  })
+
+  it('the refused card was never merged, or the card it went into asks him nothing: the refusal names no other card', async () => {
+    const [closed, th] = [cardId(), cardId()]
+    await putCard(lead, card(lead, closed, FIRST))
+    await closeCard(lead, closed)
+    await putCard(lead, card(lead, th, FIRST))
+    const into = await merged(th, { askId: 'ask-90189003' })
+    await update(into, { state: 'answered', reply: 'The office renewed it by itself.' }, 0)
+    const follower = await worker('Names an ended card')
+    for (const id of [closed, th]) expect(await report(follower, id)).toEqual({ status: 409, said: `${ENDED(id)} ${ASK_OWN}` })
+  })
+
+  it('the card it went into lists a task under the private mark: the refusal does not name it', async () => {
+    const hidden = await worker('Surprise bed')
+    await updateTaskRaw(hidden.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
+    const th = cardId()
+    await putCard(lead, card(lead, th, FIRST))
+    const into = await merged(th, { askId: 'ask-90189004', tasks: [hidden.id] })
+    await update(into, { reply: 'The office is open until six on Fridays, by the way.' }, 0)
+    expect(await report(await worker('Names a private one'), th)).toEqual({ status: 409, said: `${ENDED(th)} ${ASK_OWN}` })
+  })
+
   it('merged twice, settled in between: the first id is no pointer to what the last card asks', async () => {
     const th = cardId()
     await putCard(lead, card(lead, th, FIRST))

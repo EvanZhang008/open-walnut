@@ -402,14 +402,22 @@ export async function unboundReason(task: Task, sameAs: string, all: readonly Ta
   return no.say;
 }
 
+/** The card the refused id was merged into, while that one asks him and `task` may be told of it. Whether it is the same decision nobody read: the task reads it itself. */
+async function mergedAndAsks(task: Task, named: string, { owner, card }: { owner: Task; card: OrgThread }, all: readonly Task[]): Promise<string | undefined> {
+  if (card.id === named || finished(owner) || !cardStillAsks(card)) return undefined;
+  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('./ask-repeat.js'), import('./task-manager.js')]);
+  return privacyAllows(task, { tasks: [owner.id, ...(card.tasks ?? [])] }, tasksByIdOf(all), await getStoreProjects()) ? card.id : undefined;
+}
+
 interface Unbound { code: string; say: string }
 async function unboundPlace(task: Task, sameAs: string, all: readonly Task[]): Promise<Unbound> {
   const named = sameAs.toLowerCase();
   if (namesFollowed(task, named)) return { code: 'standing_ended', say: 'That place no longer asks him that: it is no pointer. Ask what is still open in your own words, without same_as.' };
   if (THREAD_ID_RE.test(named)) {
     const found = await cardInReach(task, named, all);
+    const into = found && await mergedAndAsks(task, named, found, all);
     return found
-      ? { code: 'card_ended', say: `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. Ask what is still open in your own words, without same_as.` }
+      ? { code: 'card_ended', say: `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. ${into ? `It was merged into ${into}, which asks him now: read it, and if that is your decision, pass its id as same_as. Else ask` : 'Ask'} what is still open in your own words, without same_as.` }
       : { code: 'card_unknown', say: `No card ${named} on a Threads list in your team. Pass the id of a card or task above or beside you that asks this decision.` };
   }
   const owner = reachOf(task, all).has(sameAs) ? tasksByIdOf(all).get(sameAs) : undefined;
