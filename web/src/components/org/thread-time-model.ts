@@ -12,6 +12,7 @@
  */
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { questionAt } from '../../../../src/core/org/choice-reads';
 import { asksByStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withDecidedQuestions } from './request-decided';
@@ -59,7 +60,7 @@ export const inTime = (threads: readonly OrgThread[], now: number): OrgThread[] 
 export const wordsAt = (t: OrgThread): string => changedForHimAt({ ...t, closed: undefined });
 
 /** When the node's newest words on a thread came: its summary, its decision, its first post, an answer. '' for none. */
-export const newsAt = (t: OrgThread): string => latest(t.replyAt, t.needsAt, t.opener?.by === 'human' ? undefined : t.opener?.at, ...t.messages.map((m) => m.answer?.at));
+export const newsAt = (t: OrgThread): string => latest(t.replyAt, questionAt(t), t.opener?.by === 'human' ? undefined : t.opener?.at, ...t.messages.map((m) => m.answer?.at));
 
 /** By thread: newest words first, whatever its state. */
 export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgThread[] => {

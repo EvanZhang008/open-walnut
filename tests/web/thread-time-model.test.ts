@@ -1,7 +1,8 @@
 /** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
 import { describe, expect, it } from 'vitest';
 import type { OrgThread } from '@/api/org-threads';
-import { byConversation, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { byConversation, newsAt, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { decisionOf } from '@/components/org/ThreadDecisionOnly';
 import { sentNow } from '@/components/org/sent-in-place';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
@@ -200,6 +201,14 @@ it('by thread a close is no news: a done thread stands at the time of its words'
   const done = { ...heat, id: 'done', messages: [said('m1', 180, 'Is it on?', 'It is on.', true)], closed: { how: 'acked', at: ago(1), by: 'agent' } } as unknown as OrgThread;
   expect(threadsByTime([done, quote], NOW).map((t) => t.id)).toEqual(['quote', 'done']);
   expect(wordsAt(done)).toBe(ago(179));
+});
+
+it('a waiting question put otherwise is news at the time of its newer words, though he is waited on since the first', () => {
+  const ask = (id: string, min: number, askId: string, text: string) => ({ ...reply(id, min, text, 'ask'), askId, ask: text });
+  const floor = thread('floor', [{ ...said('m1', 60, 'Which floor?'), req: 1, replies: [ask('rp-1', 50, 'a1', 'Oak or larch?'), ask('rp-2', 4, 'a2', 'Oak, larch or cork?')] }],
+    { state: 'needs', needsAt: ago(50), askId: 'a2', ask: 'Oak, larch or cork?', reply: 'Oak or larch?', replyAt: ago(50) });
+  expect(newsAt(floor)).toBe(ago(4));
+  expect(decisionOf(floor, { owner: undefined, shared: NONE, oneCard: true, askThreads: true }).at, 'the chat card reads the same').toBe(ago(4));
 });
 
 it('a question the agent opened, answered in his own words, has nothing left for him: read, as after a pick', () => {
