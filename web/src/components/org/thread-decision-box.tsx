@@ -62,7 +62,8 @@ const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-e
 export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, decided }: { decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
   const past = !!decided?.past, pick = decided?.pick;
-  const answered = useMemo(() => (past || pick ? { past, ...(pick ? { pick } : {}) } : undefined), [past, pick]);
+  const has = !!decided;
+  const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}) } : undefined), [has, past, pick]);
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);

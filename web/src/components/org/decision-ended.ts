@@ -1,0 +1,45 @@
+/**
+ * How a question the node put to him ended, message by message, as the server says it (`status5.ended`): `replied`, he
+ * answered it, by an option (its label here) or in words of his own; `history`, it was withdrawn or another took its
+ * place, and he pressed nothing. THE one reader, for the word a message says and for the options drawn under it: his
+ * answer read "Acknowledged" once the page was drawn anew, as if he had only read the question (2026-12-25). A server
+ * from before serves none, and the page then says what it said. Pure.
+ */
+import type { OrgThread } from '@/api/org-threads';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
+import { REPLIED_WORD, choseWord } from './stay-words';
+
+export type EndedHow = 'replied' | 'history';
+/** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
+export type EndedMessages = Record<string, EndedHow>;
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string }
+
+type Holder = { id?: string; replies?: ThreadReply[] };
+const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
+
+/** What put the same question as `r` among the replies `beside` it: one put otherwise names the one it took the place of. */
+export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply[] {
+  const all = [r];
+  for (let i = 0; i < all.length; i++) {
+    const x = all[i]!;
+    for (const y of beside) if (y.kind === 'ask' && !all.includes(y) && ((!!x.replaces && x.replaces === y.name) || (!!y.replaces && y.replaces === x.name) || (!!x.askId && x.askId === y.askId))) all.push(y);
+  }
+  return all;
+}
+
+/** The option he picked on the question `r`: as it keeps it, else as the same question put otherwise does. */
+export const pickKept = (r: ThreadReply, beside: readonly ThreadReply[]) => r.acted?.pick ?? sameQuestion(r, beside).find((x) => x.acted?.pick)?.acted?.pick;
+
+/** How the message under `key` ended; undefined: it did not, it asked nothing, or the server does not say. `r`: its reply, when the caller has it. */
+export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
+  const how = key === undefined ? undefined : t.status5?.ended?.[key];
+  if (how !== 'replied') return how === 'history' ? { how } : undefined;
+  const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
+  const asked = r ?? on?.replies?.find((x) => x.id === key) ?? on?.replies?.find((x) => x.kind === 'ask' && !!x.acted?.pick);
+  const pick = asked && pickKept(asked, on?.replies ?? []);
+  return { how, ...(pick ? { pick: pick.label } : {}) };
+}
+
+/** What a message that ended so says of itself: his answer, with the option he picked. One that is history says nothing. */
+export const endedWord = ({ how, pick }: Ended): string => (how === 'history' ? '' : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);

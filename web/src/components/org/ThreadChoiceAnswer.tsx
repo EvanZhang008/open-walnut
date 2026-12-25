@@ -6,12 +6,13 @@
  * the thread then reads closed from the server. It goes the moment it is sent and comes back with
  * the reason when the server says no.
  */
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
+import { useDecided } from './useDecided';
 import type { OrgAlertView } from './org-channels-model';
 
 /** The thread waits on him for its Board choice: its card answers the choice (core: choice-thread-model.ts holdsChoice). */
@@ -24,7 +25,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
   // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.
-  const past = !!useContext(DecidedPick)?.past;
+  const decided = useDecided(t.id), past = !!decided?.past;
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const c = t.choice!;
   // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
@@ -33,7 +34,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: c.task ?? c.board, title: t.title, kind: 'needs', source: 'choice', ask };
   return (
     <div className="org-thread-choice" data-testid="org-thread-choice" data-choice-id={c.id} data-board={c.board}>
-      <AnswerHoldHeight.Provider value={held || greyed || past}>
+      <AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
@@ -48,7 +49,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
-      </AnswerHoldHeight.Provider>
+      </DecidedPick.Provider></AnswerHoldHeight.Provider>
     </div>
   );
 }

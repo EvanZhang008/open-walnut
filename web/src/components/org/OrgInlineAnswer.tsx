@@ -38,9 +38,7 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
 import { useHoldsPresses } from './useAckStay';
-import { useAckStaysFor } from './ack-stay-store';
-import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
-import { pickedOf } from './stay-sent';
+import { useDecided } from './useDecided';
 import { decidesHere } from '@open-walnut/thread-view';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
@@ -78,9 +76,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
 }) {
   const oneCard = useExperimental('threads_one_card');
   const fields = useContext(AnswerFieldsContext);
-  // Of a decision he answered that the thread is past (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
+  // Of a decision he answered, from his press on (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
   const decided = useContext(DecidedPick);
-  const chosen = given ?? (decided?.past && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
+  const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
@@ -131,20 +129,15 @@ export function ThreadOptions({ thread, onAnswer }: {
   const options = oneCard && decidesHere(thread) ? thread.options ?? [] : [];
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
-  // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
-  const stays = useAckStaysFor(thread.id);
-  const decided = useContext(DecidedPick);
-  const held = !!decided?.past || cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
+  const decided = useDecided(thread.id);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
-  const picked = held ? options.find((o) => o.label === (decided?.pick ?? pickedOf(stays, thread.id)))?.id ?? '' : undefined;
   return (
-    <AskOptions
+    <DecidedPick.Provider value={decided}><AskOptions
       testId="org-thread-options"
       options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
       {...(recommended ? { recommended } : {})}
       disabled={busy === sig}
-      {...(picked !== undefined ? { chosen: picked } : {})}
       onPick={async (id, words, images) => {
         const o = options.find((x) => x.id === id);
         if (!o || busy === sig) return false;
@@ -153,7 +146,7 @@ export function ThreadOptions({ thread, onAnswer }: {
         if (!ok) setBusy(null);
         return ok;
       }}
-    />
+    /></DecidedPick.Provider>
   );
 }
 

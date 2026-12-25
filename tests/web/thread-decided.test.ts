@@ -3,7 +3,7 @@ import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
 import { NO_STAYS, type Stay } from '../../web/src/components/org/ack-stay'
 import type { AckStaysStore } from '../../web/src/components/org/ack-stay-store'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
-import { decidedStands, placeDecided, type LastDrawn, type Placed } from '../../web/src/components/org/thread-decided'
+import { besidePictures, decidedStands, placeDecided, type LastDrawn, type Placed } from '../../web/src/components/org/thread-decided'
 
 /** A decision he answered stays where he answered it, whatever the thread says next (thread-decided.ts). */
 type Box = CardBox<OrgThreadMessage>
@@ -82,5 +82,31 @@ describe('placeDecided, by drawn card and by press', () => {
     const s = store(), alone = stay({ whole: false })
     expect(keys(placeDecided(s, CARD, row(), alone, drawn, PARTS, before))).toEqual(['a', 'decision held'])
     expect(keys(placeDecided(s, CARD, row({ state: 'answered', askId: undefined, ask: undefined, needsAt: undefined }), stay({ said: undefined, whole: false } as Partial<Stay>), [box('a'), box('new')], {}, before))).toEqual(['a', 'decision past', 'new'])
+  })
+})
+
+describe('the words of the decision he answered are said once, in its picture', () => {
+  // A letter's words and its choices are one box while it waits; answered in words of his own, the letter is a box of the thread's again.
+  const WORDS = '**Which day?** Sunday is dry, Monday is not.', said = { ...box('decision', 'decision'), text: WORDS } as Box
+  const words = (key: string, over: Partial<Box> = {}) => ({ ...box(key, 'opener'), text: WORDS, ...over }) as Box
+  const asked: LastDrawn = { placed: [{ place: 'a', b: box('a') }, { place: 'decision', b: said }], parts: {} }
+  const after = (drawn: Box[], was: LastDrawn = asked) => {
+    const s = store()
+    placeDecided(s, CARD, row(), stay(), [box('a'), said], {}, was)
+    return placeDecided(s, CARD, row({ state: 'working', askId: undefined, needsAt: undefined, ask: undefined }), stay({ said: undefined, whole: false } as Partial<Stay>), drawn, {}, was)
+  }
+  it('no second box comes beside it, drawn or behind it', () => {
+    const now = after([box('a'), words('opener')])
+    expect(keys(now)).toEqual(['a', 'decision past'])
+    expect(besidePictures(now, [words('opener')])).toEqual([])
+  })
+  it('one that stood there at his press, one he has not read and one that says more stand', () => {
+    const beside: LastDrawn = { ...asked, earlier: [words('opener')] }
+    expect(besidePictures(after([box('a')], beside), [words('opener')]), 'it moves nothing he sees').toHaveLength(1)
+    expect(keys(after([box('a'), words('opener', { ack: { id: 'opener', at: 'x' } })]))).toEqual(['a', 'decision past', 'opener'])
+    expect(keys(after([box('a'), words('opener', { text: `${WORDS} It rained since.` })]))).toEqual(['a', 'decision past', 'opener'])
+  })
+  it('with no decision he answered on the card every box stands', () => {
+    expect(besidePictures([{ place: 'a', b: box('a') }], [words('opener')])).toHaveLength(1)
   })
 })

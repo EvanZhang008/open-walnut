@@ -18,7 +18,8 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
-import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { endedOf, type Ended, type EndedMessages } from './decision-ended';
+import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
@@ -65,7 +66,7 @@ export function mostUrgentOf(statuses: readonly RequestStatus[]): RequestStatus 
 }
 
 /** A thread as the server serves it with threads_conversation_status on: its five-status beside it. */
-export type ServedStatus5 = { status5?: Status5; /** The most urgent of itself and everything below it, only when that is another (thread-layers-served.ts): the Tree's word, treeBadgeOf. */ treeStatus?: ThreadStatus5 };
+export type ServedStatus5 = { status5?: Status5 & { /** How each question that no longer waits ended (decision-ended.ts); none: an older server. */ ended?: EndedMessages }; /** The most urgent of itself and everything below it, only when that is another (thread-layers-served.ts): the Tree's word, treeBadgeOf. */ treeStatus?: ThreadStatus5 };
 
 /**
  * The thread's status: the five-status the server served (`status5`), else today's rule, the most
@@ -110,10 +111,10 @@ const requestsIn = (c: ThreadConversations, b: BoxRef): ThreadRequestView[] => {
  * message shows its own status): with the five-status served, its message's (servedBoxStatus); else its
  * conversation's by today's rule (requestBoxStatus). `until`: when a snoozed one comes back. Pure.
  */
-export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string } | null {
+export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; ended?: Ended } | null {
   if (c.of) {
     const s = servedBoxStatus(c.of, c, b);
-    return s && { status: s.status, ...(s.until ? { until: s.until } : {}) };
+    return s && { status: s.status, ...(s.until ? { until: s.until } : {}), ...(s.ended ? { ended: s.ended } : {}) };
   }
   const status = requestBoxStatus(c, b);
   return status && { status };
@@ -137,7 +138,7 @@ export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefin
  */
 export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
   // His answer greyed the decision's box, drawn as at his press: it stands no more, and says what the one list says of a decision he answered.
-  if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0) };
+  if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0), ended: { how: 'replied' } };
   return boxStatusOf(c, refOf(c, boxes, b, at));
 }
 
@@ -289,7 +290,7 @@ export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null, l
  * box holds and no reply says (a chat card's part not filed here: `key` empty). `from`: the stored replies that
  * say it, when each has an id (boxSnoozeOf); `soon`: one of them has none yet (boxSnoozeSoon).
  */
-function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; from?: SnoozeItem[]; soon?: true } | null {
+function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; from?: SnoozeItem[]; soon?: true; ended?: Ended } | null {
   const served = t.status5.messages;
   const opener = t.opener as (OrgThread['opener'] & { id?: string; snoozed?: { until: string } }) | undefined;
   const itemsOf = (xs: ReturnType<typeof read>[]): { from?: SnoozeItem[]; soon?: true } => (xs.every((x) => !!x.id && REPLY_ID_RE.test(x.id)) ? { from: xs.map((x) => ({ id: x.id!, words: (x.r.from === 'opener' ? opener?.text : undefined) ?? x.r.text })) } : { soon: true });
@@ -327,7 +328,11 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   if (best && !(b.readKey === false && best.status === 'read')) {
     // One answer filed under several of his messages is one message to him.
     const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && says(x.r.text)) : [];
-    return { ...said(best), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
+    // One that asked him and waits no more says how it ended: his answer, before one that is only history. The question can stand beside the box's own words ("You answered: ...").
+    const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
+    const ends = [...answers, ...asked].filter((x) => x.status === 'acknowledged').flatMap((x) => endedOf(t, x.id, x.r) ?? []);
+    const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] : undefined;
+    return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
@@ -339,7 +344,10 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
   if (over) return { status: 'acknowledged' };
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
-  return { status: b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed))) ? 'wip' : 'acknowledged' };
+  if (b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed)))) return { status: 'wip' };
+  // The first post can be the question itself (a thread the node opened to ask him).
+  const ended = b.kind === 'opener' ? endedOf(t, opener?.id) ?? endedOf(t, OPENER_KEY) : undefined;
+  return { status: 'acknowledged', ...(ended ? { ended } : {}) };
 }
 
 /**

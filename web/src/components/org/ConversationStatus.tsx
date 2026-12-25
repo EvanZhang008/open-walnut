@@ -8,6 +8,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
+import { endedWord } from './decision-ended';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { headLeft } from './stay-head-part';
@@ -136,13 +137,15 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status
 }
 
 type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
-const boxWord = ({ status, until }: BoxStatus, now: number): string => (until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
+const boxWord = ({ status, until, ended }: BoxStatus, now: number): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
 
 /** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `room`: the word whose room it takes. */
 export function ConversationWord({ now, room, ...s }: BoxStatus & { now: number; room?: string }) {
   const word = boxWord(s, now);
+  // One that is history says nothing of itself (decision-ended.ts), and holds the room of the word it had.
+  if (!word) return room ? <WordRoom s={s} word={room} /> : null;
   return (
-    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={s.status}>
+    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={s.status} data-ended={s.ended?.how}>
       <NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{room && room !== word ? <span className="org-thread-state-stay" data-was={room}><span>{word}</span></span> : word}</NoticeStatus>
     </span>
   );
@@ -160,9 +163,13 @@ const wordRoom = (s: BoxStatus, now: number): string => {
  */
 export function ConversationWordKept({ id, s, now }: { id: string; s: BoxStatus | null; now: number }) {
   const first = useStayHeld(id, s);
-  if (s) return <ConversationWord {...s} now={now} room={wordRoom(first ?? s, now)} />;
-  return first && <span className="org-conversation-status" aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}><NoticeStatus tone={STATUS_LOOK[first.status].tone} whole>{wordRoom(first, now)}</NoticeStatus></span>;
+  // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.
+  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} room={wordRoom(first ?? s, now)} />;
+  return first && <WordRoom s={first} word={wordRoom(first, now)} />;
 }
+
+/** The room of `word` in its row, with nothing said in it. */
+const WordRoom = ({ s, word }: { s: BoxStatus; word: string }) => (word ? <span className="org-conversation-status" aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}><NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{word}</NoticeStatus></span> : null);
 
 /** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */
 export const useCardNames = (): boolean => useExperimental('threads_conversation_status');

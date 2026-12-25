@@ -7,7 +7,7 @@
  * comes back with the reason when the server says no. A letter that no longer waits (answered in
  * the inbox a moment ago, its thread not settled yet) says so instead of offering a box.
  */
-import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
@@ -15,6 +15,7 @@ import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInli
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
+import { useDecided } from './useDecided';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -29,7 +30,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
   // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.
-  const past = !!useContext(DecidedPick)?.past;
+  const decided = useDecided(t.id), past = !!decided?.past;
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
@@ -57,7 +58,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: letter.task, title: t.title, kind: 'needs', source: 'letter', ask, itemId: letter.id };
   return (
     <div className="org-thread-letter" data-testid="org-thread-letter" data-letter-id={letter.id}>
-      <AnswerHoldHeight.Provider value={held || greyed || past}>
+      <AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
@@ -71,7 +72,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
-      </AnswerHoldHeight.Provider>
+      </DecidedPick.Provider></AnswerHoldHeight.Provider>
     </div>
   );
 }

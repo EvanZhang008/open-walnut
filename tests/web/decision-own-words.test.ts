@@ -19,6 +19,8 @@ describe('what his answer was (pressSaid)', () => {
     expect(pressSaid(asked, 'answer', BOTH)).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry' })
     expect(pressSaid(asked, 'reply', 'Monday\n\nor later')).toEqual({ text: 'Monday\n\nor later' })
     expect(pressSaid(asked, 'answer', 'Monday')).toEqual({ text: 'Monday' })
+    // The options are the task's own, a letter's or a Board choice's: each is his pick (2026-12-25, a letter said "Replied").
+    for (const held of ['letter', 'choice']) expect(pressSaid({ [held]: { options: [{ id: 'a', value: 'a', label: 'Sunday' }] } } as never, 'answer', BOTH), held).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry' })
   })
 })
 describe('an option with words of his own', () => {
