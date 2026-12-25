@@ -21,7 +21,7 @@ vi.mock('../../../src/core/org/thread-one-shape.js', async (original) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
-import { _dropThreadsCacheForTesting, _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
+import { _dropThreadsCacheForTesting, _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
@@ -81,6 +81,9 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
   beforeEach(async () => {
     _atNodeWriteForTesting(null)
+    // No file of the test before is still being written while its folder goes.
+    await flushThreadsExports().catch(() => {})
+    _forgetThreadsSyncForTesting()
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
