@@ -29,11 +29,11 @@ import { GATEWAY_WAIT_NOTICE_MS, MCP_CALL_WAIT_MS, waitNoticeText } from './gate
 import { GATEWAY_INLINE_ARGS_MAX_BYTES } from './tool-args-source.js'
 import { walnutMcpInstructions } from '../mcp/instructions.js'
 import { toolAnswerContent } from '../lib/tool-answer-fit.js'
-import { awayLines, callerRunId, dropRunId, idempotentByRunId, lostRunLines, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { awayLines, brokeAfterSend, callerRunId, dropRunId, idempotentByRunId, lostRunLines, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
-import { callStarted, gatewayRelayOnLinkOf, recoverLostCall } from './lost-call-follow.js'
+import { LOST_FOLLOW_MS, callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { HEX16_NAME } from '../lib/tool-list-name.js'
 
@@ -566,9 +566,16 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     // When it went out: what a lost call's resend measures the caller's wait from (recoverLostCall).
     const startedAt = callStarted()
     let runUnknown = false
+    // This host's Walnut stopped under the call with no word (its socket broke): a lost answer too.
+    let broke: unknown = null
+    const orBroken = (sent: Promise<GatewayResponse>) => sent.catch((err: unknown): GatewayResponse => {
+      if (!brokeAfterSend(err)) throw err
+      broke = err
+      return { ok: false, error: { code: 'hub_timeout', message: 'the Walnut server on this host went away before it answered' } }
+    })
     try {
       // `client` lets the hub measure the answer as this server prints it (lib/tool-answer-size.ts).
-      let resp = await deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal)
+      let resp = await orBroken(deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal))
       // A server older than the run id refused it before anything ran: the same call without it.
       if (!resp.ok && runId && !spilled && refusedRunId(name, resp.error.message)) {
         dropRunId(name, args)
@@ -576,7 +583,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         // Other arguments, so another call: nothing of the first ran.
         callId = newCallId()
         if (signal?.aborted) return toolError('walnut: the call was cancelled before it was sent again')
-        resp = await deps.request('tools.call', { name, args, callId, client: 'mcp' }, undefined, signal)
+        resp = await orBroken(deps.request('tools.call', { name, args, callId, client: 'mcp' }, undefined, signal))
       }
       // Never more than an agent's tool result takes, whatever the op (tool-answer-fit.ts).
       if (resp.ok) {
@@ -588,9 +595,10 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         // The call may have run: what it did is the answer, a success included; or, when nothing of it
         // can apply twice, the same call again under its id (lost-call-follow.ts, the one rule).
         const readOnly = resp.error.readOnly === true || lostReads.has(name)
+        const waitMs = deps.callWaitMs ?? MCP_CALL_WAIT_MS
         const end = await recoverLostCall({
           callId, startedAt, rerun, readOnly, idempotent: idempotentByRunId(name, args), relayOnLink: gatewayRelayOnLinkOf(resp),
-          waitMs: deps.callWaitMs ?? MCP_CALL_WAIT_MS,
+          waitMs, ...(broke ? { followMs: Math.max(LOST_FOLLOW_MS, followWithinWaitMs(startedAt, waitMs, true)) } : {}),
           read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
           ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
           ...(deps.lostPauseMs !== undefined ? { pauseMs: () => deps.lostPauseMs! } : {}),
@@ -601,6 +609,13 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
           },
           ...(deps.log ? { note: deps.log } : {}),
         })
+        // A restart cut it, and the server's record says what its writes did: that is the answer.
+        if (end?.kind === 'kept') {
+          noAnswer(name, 'hub_timeout')
+          return toolError(`walnut: ${keptWords(name, callId, end.state, end.writes)}`)
+        }
+        // Nothing says what it did: the broken socket's own words, as before.
+        if (!end && broke) throw broke
         const again = end?.resp
         if (again?.ok) return { content: toolAnswerContent(again.result, { op: name, dir: deps.answerDir }) }
         // It ran and failed: its own words, not a loss.

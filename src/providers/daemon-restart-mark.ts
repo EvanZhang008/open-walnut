@@ -4,9 +4,10 @@
  * the epoch second it was written. The successor removes it once its gateway
  * socket listens and its `bin/walnut` is written.
  *
- * Between the two daemons there is no `bin/walnut` and no socket for a few
- * seconds (2026-11-03 on a dev box: 6 s, every call in it failed at once with
- * "no Walnut daemon on this host"). While the mark is fresh, a `walnut` call that
+ * Between the two daemons there is no socket (and, after an older daemon, no
+ * `bin/walnut`) for a few seconds (2026-11-03 on a dev box: 6 s, every call in it
+ * failed at once with "no Walnut daemon on this host"), a minute on a busy host.
+ * While the mark is fresh, a `walnut` call that
  * finds no daemon there waits for the next one instead; a mark older than
  * RESTART_MARK_FRESH_SECS means no successor came, and the call fails as before.
  * Nothing was sent in any of those cases, so waiting and sending again is safe
@@ -19,10 +20,14 @@
  */
 
 export const RESTART_MARK_NAME = 'restarting'
-/** How long a mark means "a successor is on its way". */
-export const RESTART_MARK_FRESH_SECS = 45
+/**
+ * How long a mark means "a successor is on its way": a `walnut tools call`'s own wait, so a call ends
+ * by its wait, not by the mark. 2026-12-24: a busy dev box's server was 62 s between its stop and its
+ * new socket; at 45 s five MCP calls with 30 s of their wait left failed with "connect ENOENT".
+ */
+export const RESTART_MARK_FRESH_SECS = 90
 /** The longest one call rides restarts, however many marks it meets. */
-export const RESTART_RIDE_MAX_MS = 60_000
+export const RESTART_RIDE_MAX_MS = 90_000
 /** Between two looks at the daemon while it restarts. */
 export const RESTART_POLL_MS = 500
 

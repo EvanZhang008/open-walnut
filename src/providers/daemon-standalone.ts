@@ -6142,17 +6142,20 @@ function userWalnutShimText(): string {
     + '# ~/.cache/open-walnut (a daemon moved there because /tmp was unusable), the\n'
     + '# one whose daemon is alive first. Exported, so walnut reaches THAT socket.\n'
     + '# A daemon restarting here leaves <dir>/restarting (the epoch second it stopped;\n'
-    + '# daemon-restart-mark.ts): while that is under 45s old, wait for the next one to\n'
-    + '# write its bin/walnut instead of failing in the seconds between the two.\n'
+    + '# daemon-restart-mark.ts): while that is under 90s old it is the one to ask. Its\n'
+    + '# bin/walnut waits for the next one; where an older server removed that, wait for it.\n'
+    + 'due() {\n'
+    + '  [ -f "$1/restarting" ] && [ ! -h "$1/restarting" ] || return 1\n'
+    + '  m=$(dd if="$1/restarting" bs=16 count=1 2>/dev/null)\n'
+    + '  case $m in ""|0*|*[!0-9]*|?????????????*) return 1 ;; esac\n'
+    + '  a=$(( $(date +%s) - m ))\n'
+    + '  [ "$a" -ge -5 ] && [ "$a" -lt 90 ]\n'
+    + '}\n'
     + 'ride() {\n'
     + '  i=0\n'
     + '  while [ ! -x "$1/bin/walnut" ]; do\n'
-    + '    [ -f "$1/restarting" ] && [ ! -h "$1/restarting" ] || return 1\n'
-    + '    m=$(dd if="$1/restarting" bs=16 count=1 2>/dev/null)\n'
-    + '    case $m in ""|0*|*[!0-9]*|?????????????*) return 1 ;; esac\n'
-    + '    a=$(( $(date +%s) - m ))\n'
-    + '    [ "$a" -ge -5 ] && [ "$a" -lt 45 ] && [ $i -lt 120 ] || return 1\n'
-    + '    [ $i -eq 0 ] && [ -t 2 ] && echo "walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 45s)" >&2\n'
+    + '    due "$1" && [ $i -lt 180 ] || return 1\n'
+    + '    [ $i -eq 0 ] && [ -t 2 ] && echo "walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 90s)" >&2\n'
     + '    sleep 0.5 2>/dev/null || sleep 1\n'
     + '    i=$((i+1))\n'
     + '  done\n'
@@ -6175,8 +6178,7 @@ function userWalnutShimText(): string {
     + '# None alive: a dir whose daemon is restarting is waited for before a dead one is taken.\n'
     + 'if [ -z "$found" ]; then\n'
     + '  for d in "' + PROD_DAEMON_DIR + '" "$HOME/.cache/open-walnut"; do\n'
-    + '    [ -x "$d/bin/walnut" ] && continue\n'
-    + '    ride "$d" && { found=$d; break; }\n'
+    + '    due "$d" && ride "$d" && { found=$d; break; }\n'
     + '  done\n'
     + 'fi\n'
     + '[ -n "$found" ] || found=$dead\n'
@@ -7481,7 +7483,11 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
     // Agent gateway artifacts — a zombie must never delete its successor's
     // live socket/shim, hence inside the ownsFiles guard.
     try { fs.unlinkSync(GATEWAY_SOCK_PATH) } catch {}
-    try { fs.unlinkSync(GATEWAY_SHIM_PATH) } catch {}
+    // bin/walnut stays for a successor: what a session starts in the seconds between the two (its
+    // Walnut MCP server, a `walnut` call) waits for the next one by itself, while a missing file fails
+    // it at once. 2026-12-24 23:26:59Z: a session resumed 0.1 s after a deploy's stop, its MCP server
+    // died on "No such file or directory", and it sent 3 requests with no Walnut tool.
+    if (!stopsForSuccessor()) { try { fs.unlinkSync(GATEWAY_SHIM_PATH) } catch {} }
     try { fs.unlinkSync(path.join(GATEWAY_SHIM_DIR, 'wn')) } catch {} // retired alias, older daemons wrote it
     // walnut-core (the stable copy of this artifact) is deliberately KEPT: the
     // size+version stamp makes the successor reuse it, which is what turns a

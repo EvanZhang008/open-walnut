@@ -72,8 +72,30 @@ export type LostRead =
   | { kind: 'done'; resp: GatewayResponse }
   /** It ended with no answer kept (`lost`), or the server holds nothing of it (`unknown`), with what it said. */
   | { kind: 'ended'; state: 'lost' | 'unknown'; sent?: number; unanswered?: number; heldSince?: number; resendIds?: true }
+  /** The server restarted under it, and its record of the call's writes says what they did (op-calls-v1.ts `applied`, `cut`). */
+  | { kind: 'kept'; state: 'applied' | 'cut'; writes: KeptWrite[] }
   /** Still running at the end of the follow, forgotten by a restart, its answer not ours to read, or no answer to the read. */
   | null
+
+/** One write of a call as the applied-ops ledger kept it: `status` when it answered, none when a stop cut it. */
+export interface KeptWrite { route: string; status?: number }
+
+/**
+ * What the caller of a call a restart cut short is told: which of its writes were answered and which
+ * did not end, so it knows what was done and what to look at. Never "send it again": a write that
+ * applied stands, and one that was cut is refused under its id (web/middleware/op-id.ts).
+ */
+export function keptWords(name: string, callId: string, state: 'applied' | 'cut', writes: readonly KeptWrite[]): string {
+  const answered = writes.filter((w) => w.status !== undefined)
+  const cut = writes.filter((w) => w.status === undefined)
+  const said = (status: number) => (status < 400 ? 'done' : status < 500 ? 'refused, so not done' : 'it failed, and may have done a part')
+  const list = answered.map((w) => `${w.route} answered ${w.status} (${said(w.status!)})`).join('; ')
+  const read = `op_result {"call_id":"${callId}"} reads it again.`
+  if (state === 'applied') {
+    return `Walnut restarted before ${name} could answer, and its record says what the call did: ${list}. Do not send it again. A write not named here may have run too (one that failed is not kept): look at the thing itself (the page, the task, the file) before you do any part of it as a new call. ${read}`
+  }
+  return `Walnut stopped while ${name} was running: ${cut.map((w) => w.route).join('; ') || 'a write of it'} had not ended, so it may have happened in full, in part or not at all.${list ? ` Before it: ${list}.` : ''} Look at the thing itself first (the page, the task, the file). This call's id is refused from now on, so it can never run twice; send it as a new call only when the look shows it did not happen. ${read}`
+}
 
 export interface LostFollowDeps {
   /** One op_result read of `callId`, answered within `ms`; throws when nothing answered. */
@@ -139,6 +161,7 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
         nextPollMs = unknownPollMs
         unknownPollMs = Math.min(unknownPollMs * 2, Math.max(pollMs, LOST_UNKNOWN_POLL_MAX_MS))
       } else if (b.state === 'running') last = null
+      else if (b.state === 'applied' || b.state === 'cut') return { kind: 'kept', state: b.state, writes: keptWritesOf((b as { writes?: unknown }).writes) }
       else return null
     } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return last
     // The last pause is cut to what is left, so the last read lands at the follow's end, not up to a pause before it.
@@ -146,6 +169,14 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
     if (roomMs <= 0) return last
     await sleep(Math.min(nextPollMs, roomMs))
   }
+}
+
+/** The rows of an op_result's `writes`, read leniently: a row that names no route is left out. */
+function keptWritesOf(rows: unknown): KeptWrite[] {
+  return (Array.isArray(rows) ? rows : []).flatMap((r: { route?: unknown; status?: unknown; outcome?: unknown } | null) =>
+    typeof r?.route === 'string' && r.route
+      ? [{ route: r.route, ...(typeof r.status === 'number' && r.outcome !== 'cut' ? { status: r.status } : {}) }]
+      : [])
 }
 
 /** The server says a copy of the call under its id applies nothing twice (the header's two cases). */
@@ -171,11 +202,14 @@ export const LOST_FOLLOW_GRACE_MS = 10_000
 
 /**
  * A follow bounded by what is left of the caller's wait plus LOST_FOLLOW_GRACE_MS, never past
- * LOST_FOLLOW_MS. The host CLI's: a CLI that waited 90 s and then followed 30 s more reached a Bash
+ * LOST_FOLLOW_MS. `serverStopped` (brokeAfterSend) lifts that cap: the next server may take most of the
+ * wait to come (62 s on a busy host, 2026-12-24), and a read of op_result ends at once where none is
+ * coming (no fresh restart mark), so nothing waits here for nobody. The host CLI's: a CLI that waited 90 s and then followed 30 s more reached a Bash
  * tool's 120 s limit and was stopped before it printed the call id (2026-12-04 review).
  */
-export function followWithinWaitMs(startedAt: AwakeMark, waitMs: number): number {
-  return Math.min(LOST_FOLLOW_MS, resendWaitMs(startedAt, waitMs) + LOST_FOLLOW_GRACE_MS)
+export function followWithinWaitMs(startedAt: AwakeMark, waitMs: number, serverStopped = false): number {
+  const left = resendWaitMs(startedAt, waitMs) + LOST_FOLLOW_GRACE_MS
+  return serverStopped ? left : Math.min(LOST_FOLLOW_MS, left)
 }
 
 /** What made a resend safe: the op only reads, op_result says nothing of the call can apply twice, or its caller's own run id makes a second run impossible. */
@@ -185,6 +219,8 @@ export type ResendWhy = 'read' | 'nothing_applied' | 'own_run_id'
 export type LostCallEnd =
   | { kind: 'answered'; resp: GatewayResponse }
   | { kind: 'resent'; resp: GatewayResponse; why: ResendWhy; slept: boolean }
+  /** Not sent again: a restart cut it, and the server's record says what its writes did (keptWords). */
+  | { kind: 'kept'; state: 'applied' | 'cut'; writes: KeptWrite[] }
 
 export interface LostCallInput extends LostFollowDeps {
   callId: string
@@ -194,6 +230,12 @@ export interface LostCallInput extends LostFollowDeps {
   rerun: boolean
   /** The server names the op read-only (its catalog's row, or the lost answer's `readOnly`). */
   readOnly: boolean
+  /**
+   * For a client that does not know (the CLI holds no catalog, and a broken socket named nothing):
+   * whether the op only reads. Asked once, after op_result answered that nothing of the call is kept,
+   * so a server is there to say it.
+   */
+  isRead?: () => Promise<boolean>
   /** A write its caller made idempotent by its own run id (idempotentByRunId on the call's name and arguments). */
   idempotent?: boolean
   /** How long the caller waits for the call in all (its gateway wait). */
@@ -235,6 +277,7 @@ const RESEND_REASON: Record<ResendWhy, string> = {
  * only when resendIsSafe, or, for a write its caller made idempotent by its own run id, whenever op_result
  * says it ended with no answer kept. Either way once, and only with LOST_RESEND_MIN_MS of the caller's wait
  * left (resendWaitMs). Awake or across a sleep alike: the sleep is only why the loss came, noted.
+ * `kept`: the server restarted under it and still holds what its writes did, which the caller is told.
  * Null: the loss is told as before.
  */
 export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | null> {
@@ -246,9 +289,10 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
     // now; `slept` is the one reading the resend below uses too.
     const read = await followLostCall(c.callId, { ...c, unknownEnds: (r) => !mayStillLand(r, c) || (writeResendWhy(r, c) !== null && resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) })
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
+    if (read?.kind === 'kept') return read.writes.length > 0 ? read : null
     const writeWhy = writeResendWhy(read, c)
-    if (!writeWhy) return null
-    why = writeWhy
+    if (writeWhy) why = writeWhy
+    else if (read?.kind !== 'ended' || !c.isRead || resendWaitMs(c.startedAt, c.waitMs, slept) < LOST_RESEND_MIN_MS || !(await c.isRead())) return null
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.
     await (c.sleep ?? pause)((c.pauseMs ?? readResendPauseMs)())

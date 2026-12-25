@@ -813,7 +813,7 @@ describe('daemon command drain', () => {
     cronRuntime: null, usageBudget: { close: vi.fn() }, budgetControl: { close: vi.fn() }, stopBridges: vi.fn(), triggerRuns: { stopTriggers: vi.fn() },
     runtimeKeepTimer: null, hostStarvedProbe: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
     codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
-    shouldReapOnExit: () => false, reapAllSessionGroupsSync: vi.fn(), logAppender: null, clearInterval: vi.fn(),
+    shouldReapOnExit: () => false, stopsForSuccessor: () => false, reapAllSessionGroupsSync: vi.fn(), logAppender: null, clearInterval: vi.fn(),
     fs: { readFileSync: () => '4242', unlinkSync: vi.fn() }, process: { pid: 4242, kill: vi.fn() },
     path, agentSubs: new Map(), logMsg: vi.fn(), DAEMON_START_TS: 0,
     PID_FILE: '/fixture/pid', PORT_FILE: '/fixture/port', INSTANCE_ID_FILE: '/fixture/instance',

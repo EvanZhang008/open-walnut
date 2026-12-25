@@ -305,6 +305,8 @@ async function handleToolsList(payload: Record<string, unknown>, host: string, c
       remote: o.tags.remote,
       signature: formatParamSignature(params),
       group: groupOfOp(o.name, getOpOwner(o.name)),
+      // One op asked for by name: the CLI whose socket broke under a call asks whether it may go again (wn-cli.ts).
+      ...(wanted && o.tags.readonly && getOpOwner(o.name) === 'core' ? { resendsLost: true } : {}),
       ...(wanted ? { params } : {}),
       ...(away ? { away: away.of(o.name) } : {}),
     };

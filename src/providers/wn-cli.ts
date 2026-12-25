@@ -46,11 +46,11 @@ import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupR
 import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
 import { CLI_EXPORT_CODE, cliExportRefusal, holdsUserData, stdoutFile, workPlaces } from './cli-export-brake.js'
-import { awayLines, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { NO_REPLY, awayLines, brokeAfterSend, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, awakeStopwatch, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
-import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, recoverLostCall } from './lost-call-follow.js'
+import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
@@ -499,7 +499,7 @@ export function probeSocket(socketPath: string): WalnutSocketInfo | null {
 
 // ── socket transport ──
 
-class WalnutCliTimeoutError extends Error {}
+class WalnutCliTimeoutError extends Error { readonly code = NO_REPLY }
 /** The code of a line the host call entry took whose answer was lost: it was sent (neverSent says no). */
 const ENTRY_LOST = 'ENTRY_LOST'
 
@@ -675,6 +675,22 @@ export function stoppingAnswer(resp: GatewayResponse): boolean {
     && (resp.error.detail as { stopping?: unknown } | null | undefined)?.stopping === true
 }
 
+/**
+ * Whom this process asks. A command outside a session finds the socket itself: with none there because
+ * this host's Walnut is restarting, it waits for the next one. Every command that asks a gateway comes
+ * here (2026-12-25 review: `walnut mcp` looked once and failed, once `bin/walnut` stayed through a stop).
+ */
+async function endpointThroughRestart(): Promise<ReturnType<typeof resolveWalnutCliEndpoint>> {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : -1
+  const rideUntil = Date.now() + RESTART_RIDE_MAX_MS
+  for (;;) {
+    const endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
+    if (endpoint.ok || Date.now() >= rideUntil || !wellKnownGatewaySocketPaths(process.env).some((p) => daemonRestartingAt(p))) return endpoint
+    tellRestartWait()
+    await new Promise<void>((resolve) => setTimeout(resolve, RESTART_POLL_MS))
+  }
+}
+
 export interface RideRestartDeps {
   request?: (socketPath: string, line: GatewayLine, signal?: AbortSignal) => Promise<GatewayResponse>
   /** The caller gave up: no further try, and the open one's socket closes. */
@@ -700,7 +716,7 @@ export interface RideRestartDeps {
  * slack): sent again with what is left of it (gatewayLineAgain), so a session never sees it.
  *
  * A tools call's restart ride keeps to that time too (callDeadline): a follow read of a lost call
- * asks for a few seconds, and rode a fresh mark's 45 s past them (2026-12-11).
+ * asks for a few seconds, and rode a fresh mark past them (2026-12-11).
  */
 export async function requestRidingRestart(
   socketPath: string,
@@ -759,6 +775,21 @@ function callDeadline(line: GatewayLine, at: number): number {
   if (line.req.op !== 'tools.call' || typeof waitMs !== 'number') return Infinity
   return at + (waitMs > 0 ? Math.max(0, line.timeoutMs - GATEWAY_ANSWER_SLACK_MS) : line.timeoutMs)
 }
+
+/**
+ * Whether the op is a core read, as the server names it (`resendsLost` on its one-op row): a call of one
+ * whose socket broke may go again (lost-call-follow.ts `isRead`). No answer reads as no.
+ */
+async function opResendsLost(socketPath: string, sid: string, name: string): Promise<boolean> {
+  try {
+    const r = await requestOverSocket(socketPath, gatewayListLine('tools.list', sid, { name }, HUB_CATALOG_TIMEOUT_MS))
+    return r.ok && Array.isArray(r.result.ops)
+      && (r.result.ops as Array<{ name?: unknown; resendsLost?: unknown }>).some((o) => o?.name === name && o.resendsLost === true)
+  } catch { return false }
+}
+
+/** Inside a trigger check, which must come back fast: a call whose answer was lost is told at once, never followed. */
+const insideCheck = (): boolean => !!(process.env.WALNUT_CHECK_TOKEN ?? '').trim()
 
 /** How long the installed CLI waits on the hub catalog before listing core ops alone. */
 export const HUB_CATALOG_TIMEOUT_MS = 5_000
@@ -993,15 +1024,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     const refusal = cliExportRefusal(process.env, stdoutFile(), holdsUserData(), () => workPlaces())
     if (refusal) return failCall(CLI_EXPORT_CODE, refusal, 2, { asWritten: false })
   }
-  const uid = typeof process.getuid === 'function' ? process.getuid() : -1
-  let endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
-  // No socket to find because this host's daemon is restarting: wait for the next one.
-  const rideUntil = Date.now() + RESTART_RIDE_MAX_MS
-  while (!endpoint.ok && Date.now() < rideUntil && wellKnownGatewaySocketPaths(process.env).some((p) => daemonRestartingAt(p))) {
-    tellRestartWait()
-    await new Promise<void>((resolve) => setTimeout(resolve, RESTART_POLL_MS))
-    endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
-  }
+  const endpoint = await endpointThroughRestart()
   if (!endpoint.ok) {
     if (call) return failCall('no_daemon', endpoint.message, 6)
     process.stderr.write(endpoint.message + '\n')
@@ -1163,8 +1186,17 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   const socketTimeoutMs = line.timeoutMs
   // When it went out: what a lost call's resend measures the caller's wait from (lost-call-follow.ts).
   const startedAt = callStarted()
+  // Never inside a trigger check, as in-process (restart-ride.ts): a check must come back fast.
+  const inCheck = insideCheck()
+  // This host's Walnut stopped under the call with no word (its socket broke): a lost answer too.
+  let broke: unknown = null
+  const send = (l: GatewayLine): Promise<GatewayResponse> => requestRidingRestart(socketPath, l).catch((err: unknown): GatewayResponse => {
+    if (parsed.kind !== 'tools.call' || inCheck || !brokeAfterSend(err)) throw err
+    broke = err
+    return { ok: false, error: { code: 'hub_timeout', message: "this host's Walnut server went away before it answered" } }
+  })
   try {
-    resp = await requestRidingRestart(socketPath, line)
+    resp = await send(line)
     // A server older than the run id refused it before anything ran: the same call without it.
     if (!resp.ok && runId && parsed.kind === 'tools.call' && refusedRunId(parsed.name, resp.error.message)) {
       dropRunId(parsed.name, callArgs)
@@ -1173,18 +1205,17 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       args.callId = callId = newCallId()
       // The id is gone from the call: a stop now must not name it (2026-11-05 review).
       unarmRun()
-      resp = await requestRidingRestart(socketPath, lineFor())
+      resp = await send(lineFor())
     }
     // Its answer lost: what it did, or, when nothing of it can apply twice, the same call again under
-    // its id within what is left of this call's wait (lost-call-follow.ts, the one rule). Never inside
-    // a trigger check, as in-process (restart-ride.ts): a check must come back fast.
-    const inCheck = !!(process.env.WALNUT_CHECK_TOKEN ?? '').trim()
+    // its id within what is left of this call's wait (lost-call-follow.ts, the one rule).
     if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call' && !inCheck) {
       // A read is known only by the lost answer's `readOnly`: this CLI carries no op catalog (its bundle
-      // stays small), so a server too old to say it leaves a read to op_result's rule, as a write.
-      const readOnly = resp.error.readOnly === true
+      // stays small), so a server too old to say it leaves a read to op_result's rule, as a write. A
+      // socket that broke said nothing: the next server is asked for the op's row (isRead).
+      let readOnly = resp.error.readOnly === true
       const wait = waitMs ?? cliWaitMs()
-      const followMs = followWithinWaitMs(startedAt, wait)
+      const followMs = followWithinWaitMs(startedAt, wait, broke !== null)
       // A caller that stops this CLI while it follows (a Bash tool's 120 s limit) still gets the call
       // id and how to read it: printed on the stop, as a run's are, so a follow that answers keeps
       // stderr one document. The follow itself ends within the wait left plus a grace.
@@ -1192,6 +1223,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       unarmRun = linesOnSignal(lostRunNotes())
       const end = await recoverLostCall({
         callId, startedAt, rerun: callIdNamed, readOnly, idempotent: idempotentByRunId(parsed.name, callArgs), relayOnLink: gatewayRelayOnLinkOf(resp), waitMs: wait, followMs,
+        ...(broke !== null ? { isRead: async () => (readOnly = await opResendsLost(socketPath, sid, parsed.name)) } : {}),
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
         // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
         stopOnNoAnswer: true,
@@ -1207,6 +1239,13 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
         },
         ...(noticeToStderr() ? { note: (l: string) => { process.stderr.write(`walnut: ${l}\n`) } } : {}),
       })
+      // Nothing says what it did: the broken socket's own words, as before.
+      if (!end && broke) throw broke
+      if (end?.kind === 'kept') {
+        // A restart cut it, and the server's record says what its writes did: that is the answer.
+        keepNoAnswer(socketPath, sid, parsed.name, 'hub_timeout')
+        return failCall('hub_timeout', keptWords(parsed.name, callId, end.state, end.writes), 5, { detail: { call_id: callId, state: end.state, writes: end.writes } })
+      }
       if (end) {
         resp = end.resp
         // A run-id write sent again that did not return its run keeps the lines that name the first call's run.
@@ -1406,8 +1445,7 @@ async function runMcpServer(argv: string[]): Promise<number> {
     process.stderr.write('walnut: mcp-server takes no arguments (it serves MCP on stdin/stdout)\n')
     return 2
   }
-  const uid = typeof process.getuid === 'function' ? process.getuid() : -1
-  const endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
+  const endpoint = await endpointThroughRestart()
   if (!endpoint.ok) {
     process.stderr.write(endpoint.message + '\n')
     return 6
@@ -1464,8 +1502,7 @@ async function runMcpCli(argv: string[]): Promise<number> {
     process.stderr.write(`walnut: ${parsed.message}\nrun \`walnut mcp --help\` for usage\n`)
     return 2
   }
-  const uid = typeof process.getuid === 'function' ? process.getuid() : -1
-  const endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
+  const endpoint = await endpointThroughRestart()
   if (!endpoint.ok) {
     process.stderr.write(endpoint.message + '\n')
     return 6
@@ -1486,8 +1523,11 @@ async function runMcpCli(argv: string[]): Promise<number> {
       return resp
     } catch (err) {
       keepNoAnswer(socketPath, sid, name, err instanceof WalnutCliTimeoutError ? 'hub_timeout' : 'daemon_unreachable')
-      if (err instanceof WalnutCliTimeoutError) {
-        process.stderr.write(`walnut: hub_timeout: no reply from this host's Walnut server within ${Math.round(line.timeoutMs / 1000)}s\n`)
+      const late = err instanceof WalnutCliTimeoutError
+      // Sent, and its answer lost (this host's Walnut stopped under it): the call id and the read, as for a late one.
+      if (late || brokeAfterSend(err)) {
+        const why = late ? `no reply from this host's Walnut server within ${Math.round(line.timeoutMs / 1000)}s` : `this host's Walnut server went away before it answered (${err instanceof Error ? err.message : String(err)})`
+        process.stderr.write(`walnut: hub_timeout: ${why}\n`)
         process.stderr.write(lostCallLines(name, undefined, callId).join('\n') + '\n')
         return 5
       }
@@ -1633,14 +1673,22 @@ export function senderArg(env: NodeJS.ProcessEnv = process.env): { sender?: stri
 /**
  * One op through this daemon's gateway to the Mac, for the shared CLI loops (approve, pass):
  * a refusal the Mac gave (used already, denied, bad token, bad request) is definite and keeps
- * its code; anything else is the link, which the loops wait out.
+ * its code; anything else is the link, which the loops wait out. A call made while this host's Walnut
+ * restarts waits for the next one, and one whose answer a restart lost is read with op_result
+ * (lost-call-follow.ts): its answer, or what its writes did, in words. `tellLost`: the caller prints a
+ * loss to an agent (`walnut browser`), so one nothing says anything of names its call id and the read.
+ * 2026-12-24: two browser steps a deploy cut came back "it may have run", with no way to find out.
  */
-export function gatewayOpCall(socketPath: string, sid: string) {
+export function gatewayOpCall(socketPath: string, sid: string, o: { tellLost?: boolean } = {}) {
   return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean; noAnswerNow?: string; askAgain?: true }> => {
     // A new id per call, never per arguments: the loops poll waits that are writes
     // (approval_wait, password_wait), and each poll must run. The id lets the daemon's own
     // resend of this one call run it at most once (src/lib/op-call-id.ts).
     const callId = newCallId()
+    const startedAt = callStarted()
+    const waitMs = cliWaitMs()
+    const lostWords = (message: string): string => (o.tellLost ? [message, ...lostCallLines(name, undefined, callId).slice(0, 2)].join('\n') : message)
+    let broke = false
     let resp: GatewayResponse
     try {
       // The daemon holds the call as long as a `walnut tools call` (cliWaitMs): a browser step that
@@ -1648,14 +1696,27 @@ export function gatewayOpCall(socketPath: string, sid: string) {
       // (2026-11-16: an upload the person approved came back "primary server timed out").
       // A program reads the answer (PROGRAM_CLIENT): whole, as the same loop reads it on the Mac
       // (2026-11-23: a cut approval_request answer lost its single-use envelope).
-      resp = await requestOverSocket(socketPath, toolsCallLine(sid, { name, args, callId, client: PROGRAM_CLIENT, ...testRunArg() }, cliWaitMs()))
+      resp = await requestRidingRestart(socketPath, toolsCallLine(sid, { name, args, callId, client: PROGRAM_CLIENT, ...testRunArg() }, waitMs))
     } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) }
+      const message = err instanceof Error ? err.message : String(err)
+      if (!brokeAfterSend(err)) return { ok: false, message: neverSent(err) ? message : lostWords(message) }
+      broke = true
+      resp = { ok: false, error: { code: 'hub_timeout', message: `this host's Walnut server went away before it answered (${message})` } }
+    }
+    if (!resp.ok && resp.error.code === 'hub_timeout' && !insideCheck()) {
+      const end = await recoverLostCall({
+        callId, startedAt, rerun: false, readOnly: false, relayOnLink: gatewayRelayOnLinkOf(resp), waitMs, followMs: followWithinWaitMs(startedAt, waitMs, broke), stopOnNoAnswer: true,
+        read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: PROGRAM_CLIENT }, ms)),
+        resend: (leftMs) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name, args, callId, client: PROGRAM_CLIENT, ...testRunArg() }, leftMs)),
+      })
+      if (end?.kind === 'kept') return { ok: false, message: keptWords(name, callId, end.state, end.writes) }
+      // An error the call ended with is read below as its own answer would have been.
+      if (end) resp = end.resp
     }
     if (resp.ok) return { ok: true, result: resp.result }
     const transient = resp.error.code === 'hub_timeout' || resp.error.code === 'hub_unreachable' || resp.error.code === 'throttled'
     // hub_unreachable: no server took it, nothing was sent; a timeout may have run it.
-    if (transient) return { ok: false, message: resp.error.message, ...(resp.error.code === 'hub_unreachable' ? { unreachable: true } : {}) }
+    if (transient) return { ok: false, message: resp.error.code === 'hub_timeout' ? lostWords(resp.error.message) : resp.error.message, ...(resp.error.code === 'hub_unreachable' ? { unreachable: true } : {}) }
     // A refusal the Mac gave keeps its code; the leader away (this host's own server answers
     // needs_leader for it) is the link, like no answer at all (opFailure, the one reading).
     const failure = opFailure(resp.error.message, { gatewayCode: resp.error.code })
@@ -1698,7 +1759,7 @@ async function runBrowserViaGateway(socketPath: string, sid: string, argv: strin
     return o.code
   }
   return runBrowser(parsed, {
-    call: gatewayOpCall(socketPath, sid),
+    call: gatewayOpCall(socketPath, sid, { tellLost: true }),
     say: (line) => { process.stderr.write(line + '\n') },
     out: (text) => { process.stdout.write(text) },
     cwd: process.cwd(),

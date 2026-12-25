@@ -127,6 +127,20 @@ export function neverSent(err: unknown): boolean {
   return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'EACCES' || code === 'ENOTSOCK'
 }
 
+/**
+ * The request went out and its socket broke with no answer: this host's Walnut stopped or died under
+ * it (a deploy on the leader's own machine, an update of a host's). The call may have run, as one that
+ * comes back `hub_timeout` may, so it is recovered by the same rule (lost-call-follow.ts). Not a call
+ * its caller cancelled, nor one whose whole time ran out (`NO_REPLY`: no wait is left to follow it in).
+ */
+export function brokeAfterSend(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  return !neverSent(err) && code !== 'cancelled' && code !== NO_REPLY
+}
+
+/** The code of a request whose own time ran out with no answer (wn-cli.ts WalnutCliTimeoutError). */
+export const NO_REPLY = 'NO_REPLY'
+
 /** Take the run id back out of `args` (for a server older than it, which refused it). */
 export function dropRunId(name: string, args: Record<string, unknown>): void {
   if (Object.hasOwn(RUN_OPS, name)) delete args[RUN_OPS[name].field]

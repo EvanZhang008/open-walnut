@@ -331,7 +331,7 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
 
 /**
  * After an uninstall with no daemon left running: the stopped service daemon wrote the restart
- * mark for a successor that is not coming, and every walnut call here would wait its 45 s for
+ * mark for a successor that is not coming, and every walnut call here would wait its 90 s for
  * one (daemon-restart-mark.ts). A symlink in its place goes, never what it points at.
  */
 export async function forgetRestartMark(runtimeDir: string): Promise<void> {

@@ -14,9 +14,11 @@ import { GATEWAY_ANSWER_SLACK_MS, toolsCallLine } from '../../../src/providers/g
 const SRC = fs.readFileSync(path.resolve(__dirname, '../../../src/providers/wn-cli.ts'), 'utf8')
 
 describe('the shared CLI loops wait as long as a tools call', () => {
-  it('gatewayOpCall sends waitMs (the shared builder, with the socket open past it)', () => {
+  it('gatewayOpCall sends waitMs (the shared builder, with the socket open past it), through a restart too', () => {
     const body = SRC.slice(SRC.indexOf('function gatewayOpCall('), SRC.indexOf('/** `walnut pass` on a host'))
-    expect(body).toMatch(/requestOverSocket\(socketPath, toolsCallLine\(sid, \{[^}]*\}, cliWaitMs\(\)\)\)/)
+    expect(body).toMatch(/const waitMs = cliWaitMs\(\)/)
+    expect(body).toMatch(/requestRidingRestart\(socketPath, toolsCallLine\(sid, \{[^}]*\}, waitMs\)\)/)
+    expect(body).not.toMatch(/requestOverSocket\(/)
     const line = toolsCallLine('s', {}, cliWaitMs({}))
     expect(line.req.waitMs).toBe(cliWaitMs({}))
     expect(line.timeoutMs).toBe(cliWaitMs({}) + GATEWAY_ANSWER_SLACK_MS)

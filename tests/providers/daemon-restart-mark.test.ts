@@ -157,7 +157,7 @@ describe('requestRidingRestart: a call waits for the next daemon while the mark 
   })
 
   // 2026-12-11: a lost call's follow read (lost-call-follow.ts) asks for what is left of the call's
-  // wait, a few seconds, and rode a fresh mark for its whole 45 s: the CLI answered long after the
+  // wait, a few seconds, and rode a fresh mark for its whole life: the CLI answered long after the
   // call's own wait was over. Every tools call line carries its own time, so the ride keeps to it.
   it.each([
     ['waits for a server', 12_000],
@@ -275,7 +275,11 @@ describe('one rule in every reader: the TS CLI, the daemon and its user shim', (
     expect(standalone).toContain(`[ -f "$1/${RESTART_MARK_NAME}" ] && [ ! -h "$1/${RESTART_MARK_NAME}" ] || return 1`)
     expect(standalone).toContain(`m=$(dd if="$1/${RESTART_MARK_NAME}" bs=16 count=1 2>/dev/null)`)
     expect(standalone).toContain('case $m in ""|0*|*[!0-9]*|?????????????*) return 1 ;; esac')
-    expect(standalone).toContain(`[ "$a" -ge -5 ] && [ "$a" -lt ${RESTART_MARK_FRESH_SECS} ] && [ $i -lt ${RESTART_RIDE_MAX_MS / RESTART_POLL_MS} ] || return 1`)
+    expect(standalone).toContain(`[ "$a" -ge -5 ] && [ "$a" -lt ${RESTART_MARK_FRESH_SECS} ]\\n`)
+    expect(standalone).toContain(`due "$1" && [ $i -lt ${RESTART_RIDE_MAX_MS / RESTART_POLL_MS} ] || return 1`)
+    // A dir whose daemon restarts is taken before a dead one, with its bin/walnut there (this
+    // version keeps it) or not (an older daemon removed it).
+    expect(standalone).toContain('due "$d" && ride "$d" && { found=$d; break; }')
     expect(standalone).toContain(`echo "${RESTART_WAIT_LINE}" >&2`)
   })
 

@@ -27,6 +27,7 @@ import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
+import { hostWalnutMcpServer } from '../../src/core/sessions/walnut-mcp-mount.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -35,7 +36,7 @@ const command = (...args: string[]): [string, string[]] => [BUN!, [STANDALONE, .
 const procs: ChildProcess[] = []
 const sockets: WebSocket[] = []
 let rpcId = 1
-const WAIT_LINE = 'walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 45s)'
+const WAIT_LINE = 'walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 90s)'
 
 function dirs() {
   return {
@@ -179,6 +180,8 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
     await stop(first.proc)
     // The stopping daemon left the mark and took its socket with it.
     expect(fs.existsSync(dirs().sock)).toBe(false)
+    // Its bin/walnut stays: what a session starts now waits by itself, where a missing file fails it.
+    expect(fs.existsSync(path.join(dirs().daemon, 'bin', 'walnut'))).toBe(true)
     // The mark names the second it was written: inside the stop, read on the same clock around it.
     const sec = Number(fs.readFileSync(dirs().mark, 'utf-8'))
     expect(sec).toBeGreaterThanOrEqual(stoppedFrom)
@@ -200,6 +203,55 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
     expect(r.err).not.toContain(WAIT_LINE)
     expect(r.ms).toBeGreaterThanOrEqual(1_500)
     expect(server.requests).toHaveLength(1)
+  }, 120_000)
+
+  // 2026-12-24 23:26:59Z: a session resumed 0.1 s after a deploy's stop. Its mount's line failed on
+  // "bin/walnut: No such file or directory", and it sent 3 requests with no Walnut tool.
+  it('the Walnut MCP server a session starts between the two daemons lives, and has its tools once the next one is up', async () => {
+    newRoot()
+    const first = await boot(SUCCESSOR)
+    await stop(first.proc)
+    const mount = hostWalnutMcpServer()
+    const mcp = spawn(mount.command, mount.args, {
+      env: env({ WALNUT_AGENT_SOCKET: dirs().sock, WALNUT_SESSION_ID: 'external' }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    procs.push(mcp)
+    let err = ''
+    let buf = ''
+    const answers = new Map<number, Record<string, unknown>>()
+    mcp.stderr!.on('data', (c) => { err += c })
+    mcp.stdout!.on('data', (c) => {
+      buf += c
+      const lines = buf.split('\n')
+      buf = lines.pop()!
+      for (const l of lines) { const m = JSON.parse(l) as { id?: number }; if (typeof m.id === 'number') answers.set(m.id, m as Record<string, unknown>) }
+    })
+    const say = (m: Record<string, unknown>) => mcp.stdin!.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n')
+    say({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
+    // The engine's handshake is answered inside the gap: a server that does not answer it is dropped for the session.
+    expect(await waitFor(() => answers.has(1), 20_000), err).toBe(true)
+    expect(fs.existsSync(dirs().sock)).toBe(false)
+    say({ method: 'notifications/initialized' })
+    say({ id: 2, method: 'tools/list' })
+    const next = await boot(SUCCESSOR, false)
+    const server = await connect(next.port, 'run-b')
+    expect(await waitFor(() => server.requests.some((r) => r.capability === 'tools.list'), 30_000), err).toBe(true)
+    const ask = server.requests.find((r) => r.capability === 'tools.list')!
+    const ops = [{ name: 'task_get', description: 'Read a task', readonly: true, inputSchema: { type: 'object', properties: {} } }]
+    expect((await rpc(server.ws, { cmd: 'gateway-result', relayId: ask.relayId, result: { ops, catalogHash: 'h1' } })).ok).toBe(true)
+    // At once, or by a list the server says changed: either way the session has its tools.
+    const tools = async () => {
+      for (let id = 3; id < 40; id++) {
+        const last = [...answers].filter(([k]) => k >= 2).map(([, m]) => (m.result as { tools?: Array<{ name: string }> } | undefined)?.tools ?? []).flat()
+        if (last.some((t) => t.name === 'task_get')) return true
+        say({ id, method: 'tools/list' })
+        await waitFor(() => answers.has(id), 5_000)
+      }
+      return false
+    }
+    expect(await tools(), err).toBe(true)
+    expect(mcp.exitCode).toBeNull()
   }, 120_000)
 
   // 2026-11-03 live: a `host_list` whose CLI connected while the daemon finished its
@@ -291,11 +343,13 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
   it('a daemon with no successor leaves no mark: the call fails at once, as before', async () => {
     newRoot()
     // The same call before any daemon ran here, timed on this machine: one that rode a mark would
-    // wait while it stays fresh (45 s), many times this.
+    // wait while it stays fresh (90 s), many times this.
     const plain = await timeBase(async () => { expect((await cli()).code).toBe(6) }, 2)
     const only = await boot({})
     await stop(only.proc)
     expect(fs.existsSync(dirs().mark)).toBe(false)
+    // Nothing will write it again, so it goes with the daemon.
+    expect(fs.existsSync(path.join(dirs().daemon, 'bin', 'walnut'))).toBe(false)
     const r = await cli()
     expect(r.code).toBe(6)
     expect(r.err).toContain('Walnut server socket unreachable')
