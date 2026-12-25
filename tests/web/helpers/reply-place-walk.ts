@@ -1,6 +1,6 @@
 /**
  * The card shapes and the place reader the one-reply-place guards share
- * (tests/web/thread-card-one-reply-place.test.ts walks ThreadItem; thread-card-one-reply-place-surfaces.test.ts
+ * (tests/web/thread-card-one-reply-place.cases.ts walks ThreadItem; thread-card-one-reply-place-surfaces.test.ts
  * walks the chat card and a task's own Threads pane). Invented garden data; plain DOM reads, no web module.
  *
  * A place counts only where he can use it now (2026-12-18 review, finding 1: a greyed card's fields were

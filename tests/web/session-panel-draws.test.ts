@@ -609,9 +609,11 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * where each was a state set from an effect: one value for every chat, changed in Settings.
  * 2026-12-23: whether a thread card floats over this chat (web/src/components/org/card-over-chat.ts),
  * asked by this panel's own session id: a card over another chat gives this one the same answer.
+ * 2026-12-24: the modes the mode key goes through (web/src/hooks/useEnabledModes.ts), a config value
+ * every panel shows alike, changed in Settings: a store now, where it was a state set from an effect.
  */
 const BODY_STORES: Record<string, number> = {
-  '(body)': 25,
+  '(body)': 26,
   'useBoardTab': 1,
   'useChatCardsView>useView': 1,
   'useEngineSettingsEntry': 2,
