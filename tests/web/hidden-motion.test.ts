@@ -624,6 +624,24 @@ describe('endless motion out of view is held', () => {
     expect(a.writes.map((w) => w.to)).toEqual([1_000, 1_000]);
   });
 
+  it('a second endless animation that starts on one in view has its start time back too, and no hold asks the engine for them again', () => {
+    const { dot } = page();
+    const io = watching();
+    const first = dot.start(Infinity, 1_000);
+    frame();
+    io.say(true, dot);
+    const second = dot.start(Infinity, 2_500);
+    frame();
+    let asked = 0;
+    const real = dot.getAnimations.bind(dot);
+    dot.getAnimations = (opts?: { subtree?: boolean }) => { asked++; return real(opts); };
+    vi.runAllTimers();
+    io.say(false, dot);
+    io.say(true, dot);
+    expect([first.writes, second.writes].map((w) => w.map(({ to }) => to))).toEqual([[1_000], [2_500]]);
+    expect(asked).toBe(0);
+  });
+
   it('an animation whose rule ended while it was held is written nothing', () => {
     const { dot } = page();
     const io = watching();
@@ -733,7 +751,7 @@ describe('the hold is the style\'s, read in the source', () => {
 
   it('the hold writes a start time in one place, to a running animation, and the value it took down', () => {
     const [{ code }] = sourcesWith(/function playOn/) as [{ code: string }];
-    expect(code).toMatch(/for \(const \[a, start\] of starts\.get\(el\) \?\? \[\]\) if \(a\.playState === 'running'\) a\.startTime = start;/);
+    expect(code).toMatch(/const going = els\.flatMap\(\(el\) => \[\.\.\.starts\.get\(el\) \?\? \[\]\]\)\.filter\(\(\[a\]\) => a\.playState === 'running'\);\n  for \(const el of els\) starts\.delete\(el\);\n  for \(const \[a, start\] of going\) a\.startTime = start;\n\}/);
     expect(code).toMatch(/a\.playState !== 'running' \|\| a\.startTime === null \|\| !endless\(a\)\) continue;/);
   });
 

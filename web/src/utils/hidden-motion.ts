@@ -109,12 +109,11 @@ function noteStarts(els: ReadonlySet<Element>, anims: Animation[]): void {
   }
 }
 
-/** Has each let go animation go on as if it had never stood still. */
+/** Has each let go animation go on as if it had never stood still. Which run is read before any is written: a read after a write is a pass of style each. */
 function playOn(els: Element[]): void {
-  for (const el of els) {
-    for (const [a, start] of starts.get(el) ?? []) if (a.playState === 'running') a.startTime = start;
-    starts.delete(el);
-  }
+  const going = els.flatMap((el) => [...starts.get(el) ?? []]).filter(([a]) => a.playState === 'running');
+  for (const el of els) starts.delete(el);
+  for (const [a, start] of going) a.startTime = start;
 }
 
 /**
@@ -129,7 +128,7 @@ function settle(els: Iterable<Element>, anims?: Animation[]): void {
     if (why === null) { if (held.has(el)) free.push(el); } else if (held.get(el) !== why) marks.push([el, why]);
   }
   const fresh = new Set(marks.map(([el]) => el).filter((el) => !held.has(el)));
-  if (fresh.size > 0) noteStarts(fresh, anims ?? [...fresh].flatMap((el) => el.getAnimations({ subtree: true })));
+  if (fresh.size > 0) noteStarts(fresh, anims ?? [...fresh].flatMap((el) => endlessOf.get(el) ?? endlessOn(el)));
   for (const [el, why] of marks) {
     held.set(el, why);
     el.setAttribute(HELD_ATTR, why);
@@ -141,9 +140,9 @@ function settle(els: Iterable<Element>, anims?: Animation[]): void {
   playOn(free);
 }
 
-/** Whether `el`, or its ::before or ::after, still carries an endless animation. */
-function carriesEndless(el: Element): boolean {
-  return el.getAnimations({ subtree: true }).some((a) => targetOf(a) === el && endless(a));
+/** The endless animations `el`, or its ::before or ::after, carries now. The engine goes through all of the page's to say. */
+function endlessOn(el: Element): Animation[] {
+  return el.getAnimations({ subtree: true }).filter((a) => targetOf(a) === el && endless(a));
 }
 
 function drop(el: Element): void {
@@ -182,7 +181,7 @@ function onAnimationStart(e: Event): void {
 function onAnimationGone(e: Event): void {
   prune();
   const el = e.target as Element | null;
-  if (el && (held.has(el) || watched.has(el)) && !carriesEndless(el)) drop(el);
+  if (el && (held.has(el) || watched.has(el)) && endlessOn(el).length === 0) drop(el);
 }
 
 function listen(on: boolean): void {
@@ -230,6 +229,8 @@ const VIEW_MARGIN_PX = 600;
 let view: IntersectionObserver | null = null;
 /** The elements known to carry an endless animation. The view's observer has the held ones of them (outOfView), and any it has still to answer for. */
 const watched = new Set<Element>();
+/** What each of them carries, as read when one last started there: asked for again at each hold, it would cost a scroll through many of them. */
+const endlessOf = new Map<Element, Animation[]>();
 /** How long after a sign that places changed the running ones are asked about, ms: a long scroll asks a few times a second, never at each frame. */
 const ASK_AGAIN_MS = 200;
 let askTimer: ReturnType<typeof setTimeout> | null = null;
@@ -258,6 +259,7 @@ function ask(el: Element): void {
 
 function unwatch(el: Element): void {
   if (!watched.delete(el)) return;
+  endlessOf.delete(el);
   comeIn(el);
   view?.unobserve(el);
 }
@@ -477,7 +479,10 @@ function takeStarted(): void {
   startedFrame = 0;
   prune();
   for (const el of started) {
-    if (!el.isConnected || watched.has(el) || !carriesEndless(el)) continue;
+    if (!el.isConnected) continue;
+    const own = endlessOn(el);
+    if (own.length > 0) endlessOf.set(el, own);
+    if (own.length === 0 || watched.has(el)) continue;
     watched.add(el);
     view?.observe(el);
     // A new one can have moved others.
