@@ -25,7 +25,7 @@
  * a copy), or once a leader switch's stop began (lib/leader-clocks.ts: asked before every node and
  * before every write, and no model read starts then, thread-audit-call.ts).
  *
- * Each read is unanimous (unanimous below): the model asked twice at once, and a third time only
+ * Each read is unanimous (thread-audit-call.ts unanimousRead): the model asked twice at once, and a third time only
  * when those two agree on a placement; only what all three agree on stands (agreedGroups,
  * agreedUnder). Measured on the user's data: one answer alone moved about a third of its borderline
  * threads between runs, and two agreeing answers still put a new thread under an unrelated one in
@@ -45,7 +45,7 @@
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { experimentCache } from '../experimental-cache.js';
-import { auditRead, newMarker } from './thread-audit-call.js';
+import { unanimousRead } from './thread-audit-call.js';
 import { threadsLayersOn } from './thread-layers-switch.js';
 import { rootOf } from './thread-layers-view.js';
 import {
@@ -77,31 +77,6 @@ const envMs = (name: string, fallback: number): number => {
 
 /** `waiting`: the thread waits for the turn that answers his message; it is read once that turn placed it. */
 export type ReadOutcome = 'placed' | 'apart' | 'unread' | 'skipped' | 'waiting';
-
-/** No third read starts with less than this left of the deadline: no answer could come back in time. */
-const THIRD_MIN_MS = 1_000;
-
-/**
- * A unanimous read (2026-12-02, the coordinator after the measurement: a wrong placement must not
- * happen in any run): the model asked twice at once, and only when those two agree on a placement a
- * third time, inside what is left of the same deadline; only what all three agree on stands. The
- * third call is paid only for a candidate. `agreed` is null when any answer needed was missing
- * (failed, late, unreadable): nothing is placed and nothing is marked.
- */
-async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => string, parse: (text: string | null) => A | null | undefined, agree: (x: A, y: A) => A, none: (a: A) => boolean, c: { taskId: string; maxTokens: number; capMs: number }): Promise<{ agreed: A | null; ms: number; called: boolean; calls: number }> {
-  const started = Date.now();
-  const ask = (capMs: number) => auditRead(read, { system: LAYERS_AUTO_SYSTEM, input: input(newMarker()), taskId: c.taskId, maxTokens: c.maxTokens, capMs });
-  const two = await Promise.all([ask(c.capMs), ask(c.capMs)]);
-  const called = two.some((r) => r.called);
-  const [a, b] = two.map((r) => parse(r.text));
-  if (a == null || b == null) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
-  const ab = agree(a, b);
-  if (none(ab)) return { agreed: ab, ms: Date.now() - started, called, calls: 2 };
-  const left = c.capMs - (Date.now() - started);
-  if (left < THIRD_MIN_MS) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
-  const third = parse((await ask(left)).text);
-  return { agreed: third == null ? null : agree(ab, third), ms: Date.now() - started, called, calls: 3 };
-}
 
 /** Reads may run here now: the leader, not an ephemeral server, no switch stop begun, both switches and the org on. */
 async function readsMayRun(): Promise<boolean> {
@@ -155,8 +130,8 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     const capMs = opts.deadlineMs ?? envMs('WALNUT_LAYERS_AUTO_DEADLINE_MS', FILE_DEADLINE_MS);
     const byId = new Map(file.threads.map((t) => [t.id, t] as const));
     const rootIdOf = (n: number) => { const t = open[n - 1]!; return rootOf(t, byId)?.id ?? t.id; };
-    const read = await unanimous('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length),
-      (x, y) => ({ under: agreedUnder(x.under, y.under, rootIdOf), why: x.why || y.why }), (x) => x.under === null, { taskId, maxTokens: 1024, capMs });
+    const read = await unanimousRead('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length),
+      (x, y) => ({ under: agreedUnder(x.under, y.under, rootIdOf), why: x.why || y.why }), (x) => x.under === null, { system: LAYERS_AUTO_SYSTEM, taskId, maxTokens: 1024, capMs });
     const base = { taskId, read: 'file', threadId, threads: open.map((t) => t.id), ms: read.ms, calls: read.calls };
     const counts = { threads: 1, candidates: open.length, ms: read.ms, calls: read.calls };
     if (!read.agreed) {
@@ -196,7 +171,7 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
     if (!set.fresh) return 'skipped';
     const ids = set.threads.map((t) => t.id);
     const capMs = opts.deadlineMs ?? envMs('WALNUT_LAYERS_AUTO_GROUP_DEADLINE_MS', GROUP_DEADLINE_MS);
-    const read = await unanimous('group', (m) => groupInput(set.threads, m), (text) => readGroupAnswer(text, ids.length), agreedGroups, (g) => !g.length, { taskId, maxTokens: 3072, capMs });
+    const read = await unanimousRead('group', (m) => groupInput(set.threads, m), (text) => readGroupAnswer(text, ids.length), agreedGroups, (g) => !g.length, { system: LAYERS_AUTO_SYSTEM, taskId, maxTokens: 3072, capMs });
     const base = { taskId, read: 'group', threads: ids, ms: read.ms, calls: read.calls };
     const groups = read.agreed;
     const counts = { threads: ids.length, ms: read.ms, calls: read.calls };

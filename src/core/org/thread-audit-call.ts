@@ -107,3 +107,29 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
     timer?.clear();
   }
 }
+
+/** No third read starts with less than this left of the deadline: no answer could come back in time. */
+const THIRD_MIN_MS = 1_000;
+
+/**
+ * A unanimous read (2026-12-02, the coordinator after the measurement: a wrong placement must not
+ * happen in any run), for what Walnut does to his threads by itself, grouping and merging: the model
+ * asked twice at once, and only when those two agree on a change a third time, inside what is left of
+ * the same deadline; only what all three agree on stands (`agree`). The third call is paid only for a
+ * candidate (`none`: the two agree on no change). `agreed` is null when any answer needed was missing
+ * (failed, late, unreadable): nothing is changed. `input` gets a fresh marker for each read.
+ */
+export async function unanimousRead<A>(read: AuditRead, input: (marker: string) => string, parse: (text: string | null) => A | null | undefined, agree: (x: A, y: A) => A, none: (a: A) => boolean, c: { system: string; taskId: string; maxTokens?: number; capMs: number }): Promise<{ agreed: A | null; ms: number; called: boolean; calls: number }> {
+  const started = Date.now();
+  const ask = (capMs: number) => auditRead(read, { ...c, input: input(newMarker()), capMs });
+  const two = await Promise.all([ask(c.capMs), ask(c.capMs)]);
+  const called = two.some((r) => r.called);
+  const [a, b] = two.map((r) => parse(r.text));
+  if (a == null || b == null) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
+  const ab = agree(a, b);
+  if (none(ab)) return { agreed: ab, ms: Date.now() - started, called, calls: 2 };
+  const left = c.capMs - (Date.now() - started);
+  if (left < THIRD_MIN_MS) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
+  const third = parse((await ask(left)).text);
+  return { agreed: third == null ? null : agree(ab, third), ms: Date.now() - started, called, calls: 3 };
+}
