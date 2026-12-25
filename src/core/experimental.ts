@@ -540,15 +540,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_close_settled',
-    name: 'Threads with nothing left for you close',
-    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before.',
-    summary: 'A thread you plainly read and moved on from closes by itself; a done one closes a day later.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_layers',
     name: 'Say which thread a thread belongs to',
     description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested in the list and nothing else of the parent shows. A parent may have a parent, at any depth; in the Tree it says the most urgent of everything below it. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored.',
@@ -1321,7 +1312,7 @@ const alwaysWithThreads: ReadonlySet<string> = new Set(THREADS_ALWAYS_PARTS);
 export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_agent_files', 'threads_chat_first', 'threads_explicit_open',
   // 2026-12-25: every install with Threads on had these on; the behavior without each is gone.
-  'threads_done_group',
+  'threads_done_group', 'threads_close_settled',
   ...THREADS_ALWAYS_PARTS,
 ];
 

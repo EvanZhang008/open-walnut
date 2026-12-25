@@ -8,7 +8,7 @@ import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReads
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
-import { groupLabel, headOf, setDoneKindRead, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups'
+import { groupLabel, headOf, drawDoneGroup, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups'
 import { DECISION_KEY, status5Of } from '../../src/core/org/thread-status5'
 import type { ReplyAct, ReplyKind } from '../../src/core/org/thread-requests'
 import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
@@ -34,7 +34,7 @@ const NONE = new Set<string>()
 const switches = (on: boolean) => {
   setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
-  setDoneKindRead(() => ({ counts: on, group: on })); setWorkingByTaskRead(() => on); setStatusReads(() => on)
+  drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
 }
 beforeAll(() => switches(true))
 afterAll(() => switches(false))

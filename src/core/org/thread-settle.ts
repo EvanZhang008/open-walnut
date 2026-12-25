@@ -1,5 +1,5 @@
 /**
- * A thread with nothing left for him closes by itself (experiment threads_close_settled; 2026-11-30,
+ * A thread with nothing left for him closes by itself (2026-11-30,
  * the user, paraphrased: a card whose question was answered in the chat hours ago, its summary saying
  * nothing is left, still waited for his Acknowledge; do not be afraid of closing these when there is
  * really nothing on the thread for him, do not overload him; for every node).
@@ -24,29 +24,20 @@
  * close (thread-closed-by.ts opensForLine: a state line with words, a decision); a thread put under
  * it never opens it, nor does a bare progress line. A thread he closed himself, or one dropped, stays closed.
  *
- * Pure but for the switch (thread-settle-run.ts runs it under the node's lock; threads-model.ts
+ * Pure (thread-settle-run.ts runs it under the node's lock; threads-model.ts
  * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
  */
-import { experimentCache } from '../experimental-cache.js';
 import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, onSummarySince, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
-import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
+import { doneDayPassed, proofsIn } from './thread-done-kind.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
-
-const flag = experimentCache('threads_close_settled');
-/** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
-export const settleNow = flag.now;
-export const settleOn = flag.on;
-export const setSettle = flag.set;
-// The finished kind of thread follows the same switch on the server (thread-done-kind.ts); its look is the web's.
-setDoneKindRead(() => ({ counts: flag.now(), group: false }));
 
 /** A summary written this soon after the reply to his act was written in that same turn (its card line, or the status answer right after). */
 export const SUMMARY_TURN_MS = 2 * 60_000;
@@ -332,16 +323,16 @@ export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: Read
 
 /**
  * A node's own close (`close: acked`, a done line) of `t` is let through without his reaction when
- * the thread settles by this rule, with the switch on. Pure but for the switch.
+ * the thread settles by this rule. Pure.
  */
 export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
-  return settleNow() && settleVerdict(t, file, { now: Date.parse(at) }).closes;
+  return settleVerdict(t, file, { now: Date.parse(at) }).closes;
 }
 
 /**
  * A node's close of `t` that its check refused (not_reacted) while an open sub-card hangs under it,
  * with threads_branch_keeps_parent on: the refusal names that sub-card, the reason the settled rule
- * did not let the close through (review r27 M4). Any other error as it is. Pure but for the switch.
+ * did not let the close through (review r27 M4). Any other error as it is. Pure.
  */
 export function namingOpenSubCards(file: Pick<ThreadsFile, 'threads'>, t: Pick<OrgThread, 'id'>, err: unknown): unknown {
   if (!(err instanceof ThreadError) || err.code !== 'not_reacted' || !branchKeepsParentNow()) return err;

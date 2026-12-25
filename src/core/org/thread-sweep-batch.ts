@@ -24,7 +24,7 @@
  * so words read again since stay as he left them. A batch is kept SWEEP_BATCH_MS (15 minutes), across
  * a restart of the server.
  *
- * The batch closes nothing, but its read marks may: with threads_close_settled on, a card whose every
+ * The batch closes nothing, but its read marks may: a card whose every
  * answer is now seen and that waits on nobody closes at its node's next turn end (thread-settle.ts).
  * The Undo takes that back too: a thread of the batch that Walnut itself closed as settled since
  * (thread-closed-by.ts settledByWalnut) is opened again by the one reopen write (reopenSettled) and

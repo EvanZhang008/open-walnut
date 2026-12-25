@@ -137,7 +137,7 @@ describe('every close Walnut makes by itself goes through its check', () => {
     expect(Object.keys(found).sort()).toEqual(Object.keys(DOORS).sort())
     // closeSettles: the settled switch, then the rule's verdict on the card itself (its rule 3 the seen check).
     const door = functions(code(read('src/core/org/thread-settle.ts'))).find((f) => f.name === 'closeSettles')!.body
-    expect(door).toMatch(/return settleNow\(\) && settleVerdict\(t, file, \{[^}]*\}\)\.closes;/)
+    expect(door).toMatch(/return settleVerdict\(t, file, \{[^}]*\}\)\.closes;/)
     // The node's own close asks it before its reaction check (threads-model.ts patch close).
     expect(code(read('src/core/org/threads-model.ts'))).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
   })

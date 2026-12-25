@@ -60,8 +60,6 @@ async function instance(): Promise<Mods> {
   await import('../../../src/core/org/choice-reads-switch.js')
   ;(await import('../../../src/core/org/reads-nothing.js')).setChoiceReadsRead(() => true)
   ;(await import('../../../src/core/org/conversation-status-switch.js')).setConversationStatus(byStatus)
-  // The finished kind follows the close switch on the server (thread-settle.ts).
-  ;(await import('../../../src/core/org/thread-settle.js')).setSettle(true)
   return {
     read,
     store: await import('../../../src/core/org/threads-store.js'),
@@ -206,7 +204,7 @@ beforeEach(async () => {
   mods?.db.closeThreadsDb()
   fs.rmSync(path.join(String((H.constants ??= (await import('../../helpers/mock-constants.js')).createMockConstants('walnut-entry-stable')).WALNUT_HOME), 'org'), { recursive: true, force: true })
   // The switches the read takes, as his config says them (the routes read it fresh).
-  fs.writeFileSync(String(H.constants!.CONFIG_FILE), 'experimental:\n  threads_working_by_task: true\n  threads_feed_stable: true\n  threads_reply_is_card: true\n  threads_close_settled: true\n')
+  fs.writeFileSync(String(H.constants!.CONFIG_FILE), 'experimental:\n  threads_working_by_task: true\n  threads_feed_stable: true\n  threads_reply_is_card: true\n')
   await restart(false)
 })
 afterAll(() => { mods?.db.closeThreadsDb() })

@@ -23,7 +23,7 @@
  * closes nothing itself, changes no state, and leaves every decision his; with threads_requests in
  * force the replies those words are get his Acknowledge's mark too. A card whose every answer is then
  * seen may close at its node's next turn end, as when he acknowledges cards one by one
- * (threads_close_settled). `undo` takes one batch back, each mark where it still stands as the batch
+ * (thread-settle.ts). `undo` takes one batch back, each mark where it still stands as the batch
  * left it; a card Walnut closed as settled since is opened again first and counted with the rest
  * (`cards`; `reopened` says how many of them). A card he closed himself, one a node closed, and one
  * moved or merged away since stays as it is and is counted in `gone`. A batch is kept on disk for

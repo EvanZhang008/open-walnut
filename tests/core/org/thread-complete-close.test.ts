@@ -11,7 +11,7 @@ import {
   COMPLETE_CLOSE_WHY, completeTaskStay, type CompleteTask,
 } from '../../../src/core/org/thread-complete-close.js';
 import { reopenSettled, settledByWalnut, SETTLE_STAYS, UNSEEN_STAYS, waitsOnHim, type SettleTask } from '../../../src/core/org/thread-settle.js';
-import { ARCHIVE_AFTER_MS, closedAsFinished, setDoneKindRead, threadGroupOf } from '../../../src/core/org/thread-groups.js';
+import { ARCHIVE_AFTER_MS, closedAsFinished, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
 
 const DAY = 24 * 3600_000;
@@ -33,7 +33,7 @@ const verdict = (t: model.OrgThread, k: CompleteTask = task(), extra: { tasks?: 
   completeCloseVerdict(t, fileOf(t), k, { now: extra.now ?? NOW, ...(extra.tasks ? { tasks: extra.tasks } : {}) });
 
 describe('a completed task\'s answered threads close into Done (threads_complete_task_closes)', () => {
-  afterEach(() => setDoneKindRead(() => ({ counts: false, group: false })));
+  afterEach(() => drawDoneGroup(false));
 
   it('the experiment is registered off, with a short summary', () => {
     const f = EXPERIMENTAL_FEATURES.find((x) => x.id === 'threads_complete_task_closes') as { default: boolean; summary?: string } | undefined;
@@ -205,7 +205,7 @@ describe('a completed task\'s answered threads close into Done (threads_complete
   });
 
   it('like every close: Done for a day, then Archived, and kept from every prune while he has not read it', () => {
-    setDoneKindRead(() => ({ counts: true, group: true }));
+    drawDoneGroup(true);
     const c = completeCloseFile(fileOf(thread('th-g')), task(), { now: NOW }).file.threads[0]!;
     expect(threadGroupOf(c, true, NOW)).toBe('finished');
     expect(threadGroupOf(c, true, NOW + ARCHIVE_AFTER_MS - 1)).toBe('finished');

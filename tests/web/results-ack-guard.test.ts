@@ -29,7 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, exchangesOf, hasNodeWords, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { READ_REASONS, THREAD_GROUPS, drawnGroups, groupThreads, setDoneKindRead, threadGroupWhy, type ThreadGroup } from '../../src/core/org/thread-groups'
+import { READ_REASONS, THREAD_GROUPS, drawnGroups, groupThreads, drawDoneGroup, threadGroupWhy, type ThreadGroup } from '../../src/core/org/thread-groups'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
@@ -49,7 +49,7 @@ const ROOT = path.resolve(__dirname, '../..')
 const GATES = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
 
 beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setDoneKindRead(() => ({ counts: false, group: false })) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); drawDoneGroup(false) })
 
 /** What each box kind offers while it holds words of the node he has not read. */
 const KIND_CASES: Record<BoxKind, string> = {
@@ -285,7 +285,7 @@ describe('every card and box offers what it must (generated threads)', () => {
   })
 
   it('the finished kind, drawn in the folded Done, keeps an Acknowledge', () => {
-    setDoneKindRead(() => ({ counts: true, group: false }))
+    drawDoneGroup(false)
     try {
       const t = { id: 'th-000000a11002', title: 'The shed door', state: 'answered', createdAt: T0, updatedAt: T1, doneAt: T1,
         messages: [{ id: 'tm-q9', at: T0, text: 'paint the shed door', via: 'chat', readsNothing: true, answer: { text: 'Painted green.', at: T1, part: true } }] } as unknown as T
@@ -293,7 +293,7 @@ describe('every card and box offers what it must (generated threads)', () => {
       expect(groups.finished).toHaveLength(1)
       expect(drawnGroups(groups)).toBe(groups)
       expect(ackOffer(t, cardView(t, new Set(), { reply: true }), boxesOf(t), GATES)).not.toBeNull()
-    } finally { setDoneKindRead(() => ({ counts: false, group: false })) }
+    } finally { drawDoneGroup(false) }
   })
 })
 

@@ -258,7 +258,7 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   /**
    * When a status line said done on his own request (thread-done-kind.ts): finished, nothing for him
    * to review. It stays answered; any later write of its state or summary, or a word of his, ends
-   * it. Written only with threads_close_settled on; an older build keeps it unread.
+   * it. An older build keeps it unread.
    */
   doneAt?: string;
   /**

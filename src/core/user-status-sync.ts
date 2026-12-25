@@ -2072,8 +2072,8 @@ async function experimentSwitched(): Promise<boolean> {
   if (!isFallbackConfig(config)) (await import('./org/answer-before-ask-switch.js')).setAnswerBeforeAsk(experimentalEnabled(flags, 'threads_answer_before_ask'));
   // A status line's words over a result he has not read (sessions/status-thread-line.ts): read by every line's plan, only from a real config.
   if (!isFallbackConfig(config)) (await import('./sessions/status-thread-line.js')).setLineWordsCurrent(experimentalEnabled(flags, 'threads_line_words_current'));
-  // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.
-  (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
+  // A thread with nothing left for him closes (org/thread-settle.ts): Threads turned on, the standing cards are swept.
+  (await import('./org/thread-settle-run.js')).noteThreadsForSettle(experimentalEnabled(flags, 'threads'));
   // A task that gave way stays off his Needs you only while the standing pass tells ends (sessions/standing-pointer.ts).
   if (!isFallbackConfig(config)) (await import('./sessions/standing-asks.js')).noteStandingSwitches(experimentalEnabled(flags, 'asks_once_across_org') && experimentalEnabled(flags, 'asks_standing_tell'));
   // A thread whose task is working is drawn in Working (org/thread-at-work.ts): read by the thread-states route.

@@ -12,7 +12,7 @@
 import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
+import { doneGroupShown, doneKind } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
@@ -22,8 +22,8 @@ import type { ThreadEntered } from './thread-entered.js';
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
 export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js';
 export { ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, resultOver, type AckPlaced, type AckWaits } from './thread-known.js';
-// The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
-export { DONE_DAY_MS, doneForNothing, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
+// The finished kind's rule and whether a side draws its group, for the web through this module too (thread-done-kind.ts).
+export { DONE_DAY_MS, doneForNothing, doneGroupShown, doneKind, drawDoneGroup } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
 export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type HandedWorkOf, type WorkingTasks } from './thread-at-work.js';
 // A thread's group is its status's group (experiment threads_conversation_status, thread-status5.ts).
@@ -47,8 +47,8 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *             he snoozed it. Every way in names what it waits on (WAIT_REASONS)
  *   known     Acknowledged: a result he has read (resultOver), only while the folded Done group is not
  *             drawn (doneGroupShown); with it drawn, such a thread is in finished at once
- *   finished  Done, folded: a result he has read (resultOver), or the node said done on it, nothing for him to review (thread-done-kind.ts,
- *             only with threads_close_settled on; never under Needs you); also a thread closed as finished with its reason, by its node or by
+ *   finished  Done, folded: a result he has read (resultOver), or the node said done on it, nothing for him to review (thread-done-kind.ts;
+ *             never under Needs you); also a thread closed as finished with its reason, by its node or by
  *             Walnut (closedAsFinished: threads_node_closes_finished, threads_complete_task_closes),
  *             only while the Done group is drawn (doneGroupShown), else in Closed; for a day, then
  *             Archived like every close, kept while unread (threads-model.ts closedKept)
@@ -240,7 +240,7 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
   // A completed task's row (aboveReasonsOf: never `his`) is listed for his unread answer: To read, never Needs you.
   if (t.state === 'needs') return decidesHere(t) ? only('needs') : waits('done_task_needs');
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
-  if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : (doneKindCounts() && doneKind(t) ? only('finished') : reads('result_in'));
+  if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : (doneKind(t) ? only('finished') : reads('result_in'));
   // Read while its work goes on: still the node's move. One that owes him something (owesAnswer) waits.
   if (inAcknowledged(t)) return t.ackedResult === false ? works('own_word') : waits('pending');
   if (isKnown(t)) {

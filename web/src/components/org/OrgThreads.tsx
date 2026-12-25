@@ -120,10 +120,10 @@ import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
+import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
-import { useDoneKindCounts } from './done-kind-switch';
+import './done-kind-switch';
 import { NO_CHIPS, TaskChips, useTasksNamed } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { waitingOn } from '@/components/approvals/thread-approvals';
@@ -445,7 +445,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The footnote names where Walnut's stand-in words came from: none with no words drawn (its title taken out, review r1 of 2026-12-19).
   const standIn = card.summary.from && card.summary.from !== 'none' && summaryShown.trim() ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
-  const quietAck = doneKindCounts() && doneKind(t);
+  const quietAck = doneKind(t);
   // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
   const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
   const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
@@ -781,7 +781,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Which folds are open: his kept choices and this visit's (useThreadListFolds.ts).
   const folds = useThreadListFolds(foldNode, foldMemory, Children.count(pending));
   const { shown, openFold, openList } = folds;
-  const doneCounts = useDoneKindCounts();
   // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
   // From the whole store, not the list's tasks: the node itself backs its own threads and is in no thread's words.
   const working = useWorkingTasks();
@@ -824,7 +823,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // What he decides and what he reads under one head, Needs you (drawnGroups).
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
-  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneCounts, working, backing, greyed.stays, writing]), all, placed, back);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, working, backing, greyed.stays, writing]), all, placed, back);
   useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   // The cards that still need him: the one number the filter's chips, the group heads and the tab read.
   const needs = useNeedsHim({ node: owner?.id, place, rows: given.threads, groups: allGroups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock });

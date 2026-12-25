@@ -5,7 +5,7 @@
  * an Acknowledge, a box's or this one (2026-12-08, the user, paraphrased): `ackOffer` says which. Pure.
  */
 import { hasThreadNews, isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';
-import { doneKind, doneKindCounts, type ThreadGroup } from '@open-walnut/thread-groups';
+import { doneKind, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
@@ -110,7 +110,7 @@ export function ackAllNow(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decis
  */
 export function doneAndRead(t: object): boolean {
   const own = t as Parameters<typeof doneKind>[0] & Parameters<typeof hasThreadNews>[0];
-  return doneKindCounts() && doneKind(own) && !hasThreadNews(own);
+  return doneKind(own) && !hasThreadNews(own);
 }
 
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */

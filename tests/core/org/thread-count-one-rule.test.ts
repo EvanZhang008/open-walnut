@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { listedForHim, setChoiceReadsRead, setReadsNothingRead, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, groupThreads, setDoneKindRead, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, groupThreads, drawDoneGroup, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -111,8 +111,8 @@ describe('every kind of thread is counted by its group', () => {
     for (const g of FOR_HIM_GROUPS) expect(FOLDED_GROUPS).not.toContain(g)
   })
 
-  it('a thread the node said done (threads_close_settled) is in a group of its own and lights nothing up', () => {
-    setDoneKindRead(() => ({ counts: true, group: true }))
+  it('a thread the node said done is in a group of its own and lights nothing up', () => {
+    drawDoneGroup(true)
     try {
       const done = { ...base('answered'), doneAt: ago(9) }
       expect(threadGroupOf(done, true, NOW)).toBe('finished')
@@ -120,7 +120,7 @@ describe('every kind of thread is counted by its group', () => {
       expect(threadCounts([done], NOW)).toEqual({ shown: 0, needs: 0 })
       expectOneRule([...every().map((x) => x.t), done], 'the whole mix with a done thread')
     } finally {
-      setDoneKindRead(() => ({ counts: false, group: false }))
+      drawDoneGroup(false)
     }
   })
 

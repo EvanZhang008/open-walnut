@@ -23,7 +23,6 @@ import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/thre
 import { hasThreadNews, staysToRead } from '../org/thread-view.js';
 import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
-import { settleNow } from '../org/thread-settle.js';
 import { opensForLine } from '../org/thread-closed-by.js';
 import { doneKind } from '../org/thread-done-kind.js';
 import { stillHis } from '../org/thread-requests.js';
@@ -216,11 +215,11 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
     const room = 'room' in summed && !lost ? summed.room : undefined;
     const own = !('room' in summed) ? summed : lost ? { patch: { reply } as Pick<ThreadPatch, 'reply' | 'words_over'> } : { patch: {} as Pick<ThreadPatch, 'reply' | 'words_over'>, same: true as const };
     const card = own.same ? t.reply : own.patch.reply;
-    // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts),
+    // It is the finished kind, nothing for him to review (org/thread-done-kind.ts),
     // by the node's word. A done that still asks him something is answered, and ends an earlier done mark.
     // An earlier result kept whole under the words is one he has not read.
     const kept = own.same ? hasThreadNews(t) && wordsOverResult(t) : own.patch.words_over;
-    const kind = settleNow() && !kept && doneNothingToSee(t, reply, taskId);
+    const kind = !kept && doneNothingToSee(t, reply, taskId);
     const mark = kind ? { line_done: true } : t.doneAt ? { line_done: false } : {};
     // The same words again: an unchanged done keeps its clock (the day counts from its newest answer).
     const nothing = room !== undefined ? ({ patch: null, why: 'kept_result', room } as const) : none('same');

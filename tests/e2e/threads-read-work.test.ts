@@ -38,6 +38,7 @@ vi.mock('../../src/core/task-tree-index.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { Task } from '../../src/core/types.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { log } from '../../src/logging/index.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sweepClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
@@ -159,6 +160,7 @@ const writeFar = () => updateTaskRaw(ids.far, { title: `A plot in no grove ${fli
 const writeRelated = () => updateTaskRaw(ids.related, { title: `Grove work renamed ${flip++}` } as never, { emitEvent: true }).then(() => undefined)
 
 beforeAll(async () => {
+  const told = vi.spyOn(log.task, 'info')
   process.env.WALNUT_THREAD_FOLLOW = '0'
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   await addTasksBulk(boardRows())
@@ -179,6 +181,9 @@ beforeAll(async () => {
   await sweepClosedThreads()
   // The boot's status passes over the board, before anything is counted.
   await settleUserStatusSync()
+  // The start's own look for cards with nothing left for him (thread-settle-run.ts), 10 s in, reads every node.
+  await vi.waitFor(() => { expect(told.mock.calls.some(([what]) => what === 'org threads: settled sweep done')).toBe(true) }, { timeout: 60_000, interval: 200 })
+  told.mockRestore()
 }, 600_000)
 
 afterAll(async () => {

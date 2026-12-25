@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS, FINISHED_DOOR } from '../../../src/core/org/thread-node-close.js';
-import { closedAsFinished, drawnGroups, groupThreads, setDoneKindRead, threadGroupOf } from '../../../src/core/org/thread-groups.js';
+import { closedAsFinished, drawnGroups, groupThreads, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js';
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js';
 
@@ -25,7 +25,7 @@ const answered = (extra: Partial<model.OrgThread> = {}): model.ThreadsFile => ({
   ...extra,
 }] });
 
-afterEach(() => { forgetNodeCloses(); setDoneKindRead(() => ({ counts: false, group: false })); });
+afterEach(() => { forgetNodeCloses(); drawDoneGroup(false); });
 
 describe('a node closes its finished thread (threads_node_closes_finished)', () => {
   it('off: a close before his reaction is refused, close_why or not, as before', () => {
@@ -44,23 +44,20 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(r.thread.reactedAt).toBeUndefined();
     expect(r.thread.messages).toEqual(before.threads[0]!.messages);
     expect(closedAsFinished(r.thread)).toBe(true);
-    // In Done while that group is drawn (the web, with threads_close_settled).
-    setDoneKindRead(() => ({ counts: true, group: true }));
+    // In Done while that group is drawn (the web).
+    drawDoneGroup(true);
     expect(threadGroupOf(r.thread, true, Date.parse(at(80)))).toBe('finished');
     // An ordinary close of the node still reads Closed.
     expect(threadGroupOf({ ...r.thread, closed: { how: 'acked', at: at(70), by } }, true, Date.parse(at(80)))).toBe('done');
   });
 
-  it('on, the Done group not drawn: the closed card is grouped Closed, never back in For your information', () => {
+  it('on, the Done group not drawn (the server): the closed card is grouped Closed, never back in For your information', () => {
     setNodeCloses(true);
     const r = model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes arrived and are in the bed.' }, by, at(70));
-    for (const sw of [{ counts: false, group: false }, { counts: true, group: false }, { counts: false, group: true }]) {
-      setDoneKindRead(() => sw);
-      expect(threadGroupOf(r.thread, true, Date.parse(at(80))), JSON.stringify(sw)).toBe('done');
-      const groups = drawnGroups(groupThreads([r.thread], Date.parse(at(80))));
-      expect(groups.done.map((t) => t.id), JSON.stringify(sw)).toEqual(['th-aaaaaa']);
-      expect(groups.read, JSON.stringify(sw)).toEqual([]);
-    }
+    expect(threadGroupOf(r.thread, true, Date.parse(at(80)))).toBe('done');
+    const groups = drawnGroups(groupThreads([r.thread], Date.parse(at(80))));
+    expect(groups.done.map((t) => t.id)).toEqual(['th-aaaaaa']);
+    expect(groups.read).toEqual([]);
   });
 
   it('on: a close with no reason is refused and names close_why; an empty reason too', () => {

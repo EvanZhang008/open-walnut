@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
-import { threadGroupWhy, threadStateOf, setDoneKindRead, setStatusReads, setWorkingByTaskRead, type ThreadGroup } from '../../../src/core/org/thread-groups.js'
+import { threadGroupWhy, threadStateOf, drawDoneGroup, setStatusReads, setWorkingByTaskRead, type ThreadGroup } from '../../../src/core/org/thread-groups.js'
 import { threadStatus, type ThreadStatus5 } from '../../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { NOW, ago, threadShapes } from './thread-shapes'
@@ -17,8 +17,8 @@ const GROUPS_OF: Record<ThreadStatus5, readonly ThreadGroup[]> = {
 }
 const WORK = [undefined, new Set<string>(), new Set(['task-garden'])]
 
-beforeEach(() => { setDoneKindRead(() => ({ counts: true, group: true })); setWorkingByTaskRead(() => true) })
-afterEach(() => { setDoneKindRead(() => ({ counts: false, group: false })); setWorkingByTaskRead(() => false) })
+beforeEach(() => { drawDoneGroup(true); setWorkingByTaskRead(() => true) })
+afterEach(() => { drawDoneGroup(false); setWorkingByTaskRead(() => false) })
 
 const acks: Array<Partial<OrgThread>> = [
   {}, { ackedResult: true }, { ackedResult: false },
@@ -62,7 +62,7 @@ describe('one status, one group', () => {
   })
 
   it('gives a Board card no state from a result he acknowledged, as the server groups it', () => {
-    setDoneKindRead(() => ({ counts: true, group: false }))
+    drawDoneGroup(false)
     const over = rows.find((r) => r.name === `acked ${JSON.stringify({ state: 'pending', ackedAt: ago(5e5), reactedAt: ago(5e5), ackedResult: true })} with a task`)!.t
     for (const working of WORK) {
       expect(threadStatus(over, NOW, [], { working })).toBe('done')

@@ -6,10 +6,10 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { DONE_DAY_MS, doneDayPassed, doneKind, setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
+import { DONE_DAY_MS, doneDayPassed, doneKind, drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
 import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
-import { doneDayFile, setSettle } from '../../../src/core/org/thread-settle.js'
+import { doneDayFile } from '../../../src/core/org/thread-settle.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 
 const TASK = 'garden-lead'
@@ -28,8 +28,7 @@ function done(over: Partial<OrgThread> = {}): { file: ThreadsFile; t: OrgThread 
   return { file: { ...one.file, threads: [t] }, t }
 }
 
-const on = (group = false) => setDoneKindRead(() => ({ counts: true, group }))
-afterEach(() => { setDoneKindRead(() => ({ counts: false, group: false })); setSettle(false); resetDoneReads() })
+afterEach(() => { drawDoneGroup(false); resetDoneReads() })
 
 describe('the finished kind', () => {
   it('is a done thread nothing came to since; his word or a newer summary makes it the ordinary kind', () => {
@@ -41,10 +40,8 @@ describe('the finished kind', () => {
     expect(doneKind({ ...t, state: 'working' })).toBe(false)
   })
 
-  it('a status line writes it: done on his request records it with the switch on, answered ends it', () => {
+  it('a status line writes it: done on his request records it, answered ends it', () => {
     const { t } = done({ doneAt: undefined })
-    expect(patchForLine(t, { id: t.id, state: 'done', progress: 'Ordered: twelve trays arrive Friday.' } as never)).toBeNull()
-    setSettle(true)
     expect(patchForLine(t, { id: t.id, state: 'done', progress: 'Ordered: twelve trays arrive Friday.' } as never)).toEqual({ line_done: true })
     const w = updateThread({ version: 1, taskId: TASK, threads: [t] }, t.id, { line_done: true }, `task:${TASK}`, at(3), undefined, { line: true })
     expect(w.thread.doneAt).toBe(at(3))
@@ -60,7 +57,6 @@ describe('the node says which kind it is, and its word stands', () => {
     patchForLine(t, { id: t.id, state, ...(progress ? { progress } : {}) } as never, TASK)
 
   it('a link, a path or a word like "check" in a done line never turns it back to answered', () => {
-    setSettle(true)
     const { t } = done({ doneAt: undefined })
     for (const words of ['Sent for review as you picked: https://example.com/reviews/12', 'Twelve trays ordered; the receipt is at /tmp/garden/receipt.pdf', 'Twelve trays ordered; the shop will check the size.']) {
       expect(line(t, words), words).toMatchObject({ line_done: true })
@@ -68,7 +64,6 @@ describe('the node says which kind it is, and its word stands', () => {
   })
 
   it('a done line the Done check read as asking him is answered; any other verdict leaves the word of the node', () => {
-    setSettle(true)
     const { t } = done({ doneAt: undefined })
     rememberDoneRead(TASK, t.id, 'The hedge is booked: Tuesday or Friday?', 'asks')
     expect(line(t, 'The hedge is booked: Tuesday or Friday?')).not.toHaveProperty('line_done')
@@ -77,7 +72,6 @@ describe('the node says which kind it is, and its word stands', () => {
   })
 
   it('any other line on a done thread ends the mark, even one that writes nothing else; an unchanged done keeps its clock', () => {
-    setSettle(true)
     const { file, t } = done()
     for (const state of ['answered', 'working', 'waiting'] as const) {
       const p = line(t, undefined, state)
@@ -94,14 +88,8 @@ describe('the node says which kind it is, and its word stands', () => {
 })
 
 describe('it counts for nothing, in a group of its own', () => {
-  it('switch off: Done as today, counted', () => {
-    const { t } = done()
-    expect(threadGroupOf(t, true, T0)).toBe('read')
-    expect(threadsForHim([t], T0)).toEqual([t])
-  })
-
-  it('switch on: its own group, out of every count; drawn in the folded Done, never with what needs him', () => {
-    on()
+  it('its own group, out of every count; drawn in the folded Done, never with what needs him', () => {
+    drawDoneGroup()
     const { t } = done()
     const answered = { ...done({ doneAt: undefined }).t, id: 'th-cccccc' }
     expect(threadGroupOf(t, true, T0)).toBe('finished')
@@ -110,7 +98,7 @@ describe('it counts for nothing, in a group of its own', () => {
     const g = groupThreads([t, answered], T0)
     expect(g.finished).toEqual([t])
     for (const group of [false, true]) {
-      on(group)
+      drawDoneGroup(group)
       expect(drawnGroups(g).needs).toEqual([answered])
       expect(drawnGroups(g).finished).toEqual([t])
     }

@@ -6,7 +6,7 @@ import { setThreadsRequests } from '../../src/core/org/thread-requests-switch.js
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../src/core/org/one-matter-switch.js'
-import { groupLabel, setDoneKindRead, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups.js'
+import { drawDoneGroup, groupLabel, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -23,7 +23,7 @@ const NONE = new Set<string>()
 export const requestSwitches = (on: boolean): void => {
   setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
-  setDoneKindRead(() => ({ counts: on, group: on })); setWorkingByTaskRead(() => on); setStatusReads(() => on)
+  drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
 }
 
 /** What the page draws of `raw`: its group and head, and each box that says something with its word and key. */

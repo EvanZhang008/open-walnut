@@ -15,10 +15,8 @@
  *             DONE_DAY_MS after its newest answer when he did nothing (thread-settle.ts doneDayFile).
  *             His message in it, or any later answer, makes it the ordinary kind again.
  *
- * One switch, `threads_close_settled` (it stops counting, and its clock). Each side hands its own reader
- * of it in (setDoneKindRead): the server's switch sync, the web's experiment flags; and says whether
- * it draws the Done group (what he has read goes to Done, not Acknowledged): the web does, the server
- * writes `known` on the wire. Pure and web-safe.
+ * The web draws the Done group (what he has read goes to Done, not Acknowledged) and says so once
+ * (drawDoneGroup, web done-kind-switch.ts); the server writes `known` on the wire. Pure and web-safe.
  */
 import type { ViewThread } from './thread-view.js';
 import { heldOpen } from './thread-answer-facts.js';
@@ -27,15 +25,11 @@ import { statusReads } from './reads-nothing.js';
 /** How long a done thread waits for him after its newest answer before it closes by itself. */
 export const DONE_DAY_MS = 24 * 3600_000;
 
-export interface DoneKindSwitches { counts: boolean; group: boolean }
-let read: () => DoneKindSwitches = () => ({ counts: false, group: false });
-
-/** Where the switches are read: the server (thread-settle.ts) and the web (done-kind-switch.ts) each hand theirs in. */
-export function setDoneKindRead(fn: () => DoneKindSwitches): void { read = fn; }
-/** A done thread is its own kind: out of every count, and on its clock. */
-export const doneKindCounts = (): boolean => read().counts;
+let drawn = false;
+/** The side that draws the Done group says so once, as its modules load: the web. Tests set it back. */
+export function drawDoneGroup(on = true): void { drawn = on; }
 /** A result he has read, and a close by its node as finished, are drawn in the folded Done group. */
-export const doneGroupShown = (): boolean => read().counts && read().group;
+export const doneGroupShown = (): boolean => drawn;
 
 type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & { state: string; closed?: unknown };
 
@@ -52,7 +46,7 @@ export function doneKind(t: DoneShape): boolean {
  * record (threads_conversation_status) its status alone says it (thread-view.ts shownToHim): one with an update he
  * has not acknowledged says "Needs you" at its head and is drawn there, so it is shown and counted there too. Pure but for the switches.
  */
-export const doneForNothing = (t: DoneShape): boolean => doneKindCounts() && !statusReads() && doneKind(t);
+export const doneForNothing = (t: DoneShape): boolean => !statusReads() && doneKind(t);
 
 /**
  * The card still owes him an answer: a question of his there holds only holding words

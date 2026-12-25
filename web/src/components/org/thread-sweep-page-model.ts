@@ -155,7 +155,7 @@ export function undoneWords(cards: number, gone: number | undefined, reopened?: 
 /**
  * What the scope popover says under its rows: the act closes nothing itself, but a card with every
  * answer seen may close at its node's next turn end, as after his own Acknowledge
- * (threads_close_settled); one Undo, in reach OLDER_UNDO_MS, takes the batch back, those cards opened
+ * (thread-settle.ts); one Undo, in reach OLDER_UNDO_MS, takes the batch back, those cards opened
  * again. At most two lines in the popover at 390 px.
  */
 export const OLDER_SCOPE_NOTE = 'This closes nothing. Seen cards may close later, as after your Acknowledge. Undo (15 min) brings all back.';

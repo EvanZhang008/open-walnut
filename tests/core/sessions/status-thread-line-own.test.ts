@@ -13,7 +13,6 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setSettle } from '../../../src/core/org/thread-settle.js'
 import { lineOutcome, planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 import { refusal, refusalText } from '../../../src/core/org/reply-card-told.js'
 
@@ -23,7 +22,7 @@ const OP = 'The bike rack is up. Use: lift the front wheel into the hook, then l
 const WORDS = 'Rack is up and in use.'
 const HEAD = '**Earlier on this card:**'
 
-afterEach(() => { setLineWordsCurrent(false); setSettle(false) })
+afterEach(() => { setLineWordsCurrent(false); })
 
 /** His request, answered, and the node's own thread_update summary on its card (minute 2). */
 function byOp(reply = OP): { f: ThreadsFile; id: string } {
@@ -56,7 +55,6 @@ describe('with the switch on, an answered or done line over the node\'s own resu
 
   it('a done line does the same, and a kept proof makes it something to see, never the finished kind', () => {
     setLineWordsCurrent(true)
-    setSettle(true)
     const { f, id } = byOp()
     const plan = lineOutcome(of(f, id), line(of(f, id), 'done', 'All done.'))
     expect(plan).toEqual({ patch: { state: 'answered', reply: `All done.\n\n${HEAD} ${OP}`, words_over: OP }, why: 'written' })
@@ -101,7 +99,7 @@ describe('as before: the words are the summary', () => {
   it('with the switch off', () => {
     const { f, id } = byOp()
     expect(lineOutcome(of(f, id), line(of(f, id), 'answered', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS })
-    expect(lineOutcome(of(f, id), line(of(f, id), 'done', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS })
+    expect(lineOutcome(of(f, id), line(of(f, id), 'done', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS, line_done: true })
   })
 
   it('over a line\'s own summary, or once a message of his is newer than the summary', () => {

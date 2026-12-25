@@ -1486,8 +1486,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   marks exactly those words read (each answer's read mark, each node entry's, as `ack_answers`
   names them) on the cards of that node's view (`node` required) or of every node. It closes no
   thread itself, changes no thread's state, never reads a word written at or after `since`, and
-  leaves a decision his to decide (the decision's own box is never read). With
-  `threads_close_settled` on, a card whose every answer is then seen may close at its node's next
+  leaves a decision his to decide (the decision's own box is never read). A
+  card whose every answer is then seen may close at its node's next
   turn end, as after his own Acknowledge. With `threads_requests` on, the
   replies those words are read as acknowledged too. Called by a session, it leaves holding words
   that are his own to read. `cards` and `answers` count what it
@@ -2194,8 +2194,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   carry `why`, the node's one line saying why it is over, when the node closed its own thread as
   finished or no longer valid with no reaction of the user (PATCH `close` with `close_why`, from that
   node only; a card line `state="done"` is no such close). `closed.how` stays `acked` or `dropped`
-  and nothing of his is marked read. Its group is `finished` (Done) while the Done group is drawn
-  (`threads_close_settled`), else `done` (Closed), until it is archived. Refused
+  and nothing of his is marked read. Its group is `finished` (Done) on the page, which draws
+  the Done group, and `done` (Closed) where it is not drawn, until it is archived. Refused
   with `409 not_reacted` while it waits on his decision, `409 no_answer`
   while a question of his has no answer, `400 bad_input` for an empty `close_why`. An older client
   ignores `why` and reads an ordinary close by the node. Any node may close any node's thread this way:

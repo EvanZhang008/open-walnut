@@ -13,7 +13,7 @@ import { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, stayChose } from '../../w
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { goneBetween, goneGroup, goneKey, goneShort, goneState, goneWords, stayGone } from '../../web/src/components/org/gone-stay'
 import { threadsForHim } from '../../src/core/org/thread-groups'
-import { setDoneKindRead } from '../../src/core/org/thread-groups'
+import { drawDoneGroup } from '../../src/core/org/thread-groups'
 import { groupStayed, ringTitle, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
 import { REPLIED_WORD, RING_AFTER_ACK, RING_AFTER_GONE, RING_AFTER_PRESS } from '../../web/src/components/org/stay-words'
 import { listedForHim } from '../../src/core/org/thread-view'
@@ -33,7 +33,7 @@ const BEANS = row('th-beans0000001', 'bean poles')
 const SHED = row('th-shed00000001', 'shed roof')
 const W = { name: 'Garden lead', node: 'lead-1' }
 
-afterEach(() => setDoneKindRead(() => ({ counts: false, group: false })))
+afterEach(() => drawDoneGroup(false))
 
 const merged = (t: OrgThread, by = 'task:seeds-1'): OrgThread => ({ ...t, messages: [], closed: { how: 'acked', at: iso(1), by }, mergedInto: { id: SHED.id, title: SHED.title, at: iso(1), by }, updatedAt: iso(1) } as unknown as OrgThread)
 const moved = (t: OrgThread, by = 'task:seeds-1'): OrgThread => ({ ...t, messages: [], closed: { how: 'acked', at: iso(1), by }, movedTo: { task: 'seeds-1', title: 'Seed orders', at: iso(1), by, kind: 'hand' }, updatedAt: iso(1) } as unknown as OrgThread)
@@ -167,11 +167,11 @@ describe('its words, its state and its key', () => {
   const TASKS = { ...W, tasks: [{ id: 'seeds-1', title: 'Seed orders' }] }
   it('a close: who closed it, why and where it went: Done, or Closed when Done is not drawn or it has no reason', () => {
     const closed = nodeClosed(BEANS, 'The poles are up.')
-    setDoneKindRead(() => ({ counts: true, group: true }))
+    drawDoneGroup(true)
     expect(goneGroup(closed)).toBe('finished')
     expect(goneWords(closed, W, now)).toBe('Closed by Garden lead: The poles are up. Moved to Done')
     expect(goneWords({ ...closed, closed: { how: 'acked', at: iso(1), by: 'task:lead-1' } } as OrgThread, W, now)).toBe('Closed by Garden lead. Moved to Closed')
-    setDoneKindRead(() => ({ counts: true, group: false }))
+    drawDoneGroup(false)
     expect(goneGroup(closed)).toBe('done')
     expect(goneWords(nodeClosed(BEANS, 'The poles are up'), W, now)).toBe('Closed by Garden lead: The poles are up. Moved to Closed')
     expect(goneKey(closed, now)).toEqual({ word: 'Reopen', back: { reopen: true } })
@@ -194,7 +194,7 @@ describe('its words, its state and its key', () => {
     const served = (t: OrgThread, thread: string) => ({ ...t, status5: { thread, messages: {} } }) as unknown as OrgThread
     expect(goneState(BEANS, served(snoozedBy(BEANS), 'wait'), now)).toBe('Snoozed')
     // None served: its group's word.
-    setDoneKindRead(() => ({ counts: true, group: true }))
+    drawDoneGroup(true)
     expect(goneState(BEANS, nodeClosed(BEANS, 'Up.'), now)).toBe('Done')
     expect(goneState(BEANS, served(nodeClosed(BEANS, 'Up.'), 'read'), now), 'closed, whatever it left unread').toBe('Done')
     expect(goneState(BEANS, snoozedBy(BEANS), now)).toBe('Snoozed')

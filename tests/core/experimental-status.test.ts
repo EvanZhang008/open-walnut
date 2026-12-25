@@ -154,7 +154,7 @@ describe('experimental choices', () => {
   });
 
   it('a Threads switch that ended on is told on exactly when Threads are, whatever was stored, and is no registered switch', () => {
-    expect([...GRADUATED_THREADS_EXPERIMENTS].sort()).toEqual(['threads_agent_files', 'threads_chat_first', 'threads_done_group', 'threads_explicit_open', 'threads_kept_by_walnut', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_requests']);
+    expect([...GRADUATED_THREADS_EXPERIMENTS].sort()).toEqual(['threads_agent_files', 'threads_chat_first', 'threads_close_settled', 'threads_done_group', 'threads_explicit_open', 'threads_kept_by_walnut', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_requests']);
     const ids = new Set(EXPERIMENTAL_FEATURES.map((f) => f.id as string));
     const off = Object.fromEntries(GRADUATED_THREADS_EXPERIMENTS.map((id) => [id, false]));
     for (const id of GRADUATED_THREADS_EXPERIMENTS) {

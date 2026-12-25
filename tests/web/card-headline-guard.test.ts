@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, questionSaysTitle, sameWords, type CardDrawn } from '../../web/src/components/org/thread-tldr'
 import { latestLine } from '../../web/src/components/org/thread-reply-card-model'
 import { threadGroupOf } from '../../src/core/org/thread-groups'
-import { setDoneKindRead } from '../../src/core/org/thread-done-kind'
+import { drawDoneGroup } from '../../src/core/org/thread-done-kind'
 import { WENT_MAX, wentWordsOf } from '../../src/core/org/thread-went-words'
 import type { OrgThread } from '../../src/core/org/threads-model'
 
@@ -259,8 +259,8 @@ describe('every after-work group and row kind: a line that is not the title, or 
   const kind = (t: Record<string, unknown>) => `${t.mergedInto ? 'merged record' : t.movedTo ? 'closed copy (pointer)' : 'with its words'}${summary(t) ? ' and a summary' : ''}`
   const CASES = GROUPS.flatMap((g) => ROWS.map((r) => ({ ...g, ...r, label: `${g.group}, ${kind(g.t)}, ${r.row}` })))
 
-  beforeAll(() => setDoneKindRead(() => ({ counts: true, group: true })))
-  afterAll(() => setDoneKindRead(() => ({ counts: false, group: false })))
+  beforeAll(() => drawDoneGroup(true))
+  afterAll(() => drawDoneGroup(false))
 
   it.each(CASES)('$label', ({ group, t, drawn }) => {
     const listed = !t.closed

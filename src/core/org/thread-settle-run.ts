@@ -5,16 +5,20 @@
  *     went on" true, and by then the reply has joined it to the thread of its subject, so no thread
  *     closes seconds before his follow-up lands on it. A thread that took a message or a join in
  *     that turn is left alone;
- *   - the server starts, and the switch turns on: every node, one at a time with a yield between,
+ *   - the server starts, and Threads turn on: every node, one at a time with a yield between,
  *     so the cards that already stand go without his doing anything.
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
-import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, settleOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
+import { experimentCache } from '../experimental-cache.js';
+
+/** Threads as a whole, read from the config now: off, nothing here runs. */
+const threadsWhole = experimentCache('threads');
 
 /** At most this many nodes per sweep (a node at a time). */
 const SWEEP_NODES_MAX = 2_000;
@@ -43,7 +47,7 @@ export async function extrasOf(taskId: string): Promise<ReadonlyMap<string, Thre
 
 /**
  * Why a settle pass runs, as its log line says: a turn's end (or a reply under his act), the start sweep,
- * the switch turned on, or the recheck pass over the cards holding only his act an hour on (act_waited).
+ * Threads turned on, or the recheck pass over the cards holding only his act an hour on (act_waited).
  */
 export type SettleWhy = 'turn' | 'start' | 'switch' | 'act_waited';
 
@@ -116,7 +120,7 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
     lastEnd.delete(sessionId);
     lastEnd.set(sessionId, end);
     if (lastEnd.size > ENDS_MAX) lastEnd.delete(lastEnd.keys().next().value!);
-    if (!(await settleOn())) return;
+    if (!(await threadsWhole.on())) return;
     const since = [newestAnswerAt(before, end), prev].filter((x): x is string => !!x).sort()[0] ?? new Date(Date.parse(end) - TURN_LOOK_BACK_MS).toISOString();
     // In the session's card-write chain, after this turn's entry: its reply's lines are written and
     // the thread his message opened is placed (reply-card.ts turnEndedWith, thread-for-now.ts
@@ -140,7 +144,7 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
  */
 export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string, now?: number, why: 'turn' | 'act_waited' = 'turn'): Promise<string[]> {
   try {
-    if (!(await settleOn())) return [];
+    if (!(await threadsWhole.on())) return [];
     const store = await import('./threads-store.js');
     const keep = new Set(ids);
     const except = new Set((await store.readThreads(taskId)).threads.map((t) => t.id).filter((id) => !keep.has(id)));
@@ -159,7 +163,7 @@ export async function settleActsReplied(taskId: string, ids: readonly string[], 
  */
 export async function closeDoneDays(taskId: string, file: ThreadsFile, now: number): Promise<string[]> {
   try {
-    if (!(await settleOn()) || !doneDayFile(file, { now }).closed.length) return [];
+    if (!(await threadsWhole.on()) || !doneDayFile(file, { now }).closed.length) return [];
     const tasks = await tasksNow();
     const opts = { now, tasks: tasks.byId, extras: await extrasOf(taskId) };
     if (!doneDayFile(file, opts).closed.length) return [];
@@ -179,7 +183,7 @@ export async function closeDoneDays(taskId: string, file: ThreadsFile, now: numb
 /**
  * Threads of `file` whose newest message is his act (threads-model.ts actMarked) with no reply, past the
  * hour the rule holds it for a turn that may still answer it (thread-settle.ts actAwaitsReply,
- * OPEN_WORD_MS). Pure but for the switch.
+ * OPEN_WORD_MS). Pure.
  */
 export function actsWaitedOut(file: ThreadsFile, now: number): string[] {
   return file.threads.filter((t) => {
@@ -211,7 +215,7 @@ let sweeping: Promise<number> | null = null;
 export function settleAllNodes(why: 'start' | 'switch'): Promise<number> {
   sweeping ??= (async () => {
     try {
-      if (!(await settleOn())) return 0;
+      if (!(await threadsWhole.on())) return 0;
       const store = await import('./threads-store.js');
       const nodes = (await store.threadTaskIds()).slice(0, SWEEP_NODES_MAX);
       const tasks = await tasksNow();
@@ -234,9 +238,8 @@ export function settleAllNodes(why: 'start' | 'switch'): Promise<number> {
 
 let seen: boolean | undefined;
 
-/** The switch as every config change reads it (user-status-sync.ts): turned on, the standing cards are swept. */
-export function noteSettleSwitch(on: boolean): void {
-  setSettle(on);
+/** Threads as every config change reads them (user-status-sync.ts): turned on, the standing cards are swept. */
+export function noteThreadsForSettle(on: boolean): void {
   const turnedOn = seen === false && on;
   seen = on;
   if (turnedOn) void settleAllNodes('switch');

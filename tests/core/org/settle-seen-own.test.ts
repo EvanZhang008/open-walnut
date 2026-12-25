@@ -6,8 +6,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
-import { closeSettles, doneDayFile, setSettle, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
+import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
+import { closeSettles, doneDayFile, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
 
 const TASK = 'orchard-lead'
 const T0 = Date.parse('2026-12-13T08:00:00.000Z')
@@ -37,7 +37,7 @@ function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thre
 const verdict = (f: { file: ThreadsFile; id: string }) => settleVerdict(f.file.threads.find((t) => t.id === f.id)!, f.file, { now: NOW })
 const stays = (f: { file: ThreadsFile; id: string }) => { const v = verdict(f); return v.closes ? 'closes' : v.why }
 
-afterEach(() => { setSettle(false); setDoneKindRead(() => ({ counts: false, group: false })) })
+afterEach(() => { drawDoneGroup(false) })
 
 describe('only his words on or about this card read its answer', () => {
   it('his words on another card in the same chat leave this card open', () => {
@@ -83,13 +83,12 @@ describe('only his words on or about this card read its answer', () => {
   })
 
   it('a done card still closes by itself a day after its newest answer', () => {
-    setDoneKindRead(() => ({ counts: true, group: false }))
+    drawDoneGroup(false)
     const f = asked('nothing', { doneAt: at(2) })
     expect(doneDayFile(f.file, { now: T0 + 30 * 3600_000 }).closed).toEqual([f.id])
   })
 
   it('a node\'s own close is let through only when the card settles by the same rule', () => {
-    setSettle(true)
     const other = asked('other_card')
     const t = other.file.threads.find((x) => x.id === other.id)!
     expect(closeSettles(other.file, t, new Date(NOW).toISOString())).toBe(false)

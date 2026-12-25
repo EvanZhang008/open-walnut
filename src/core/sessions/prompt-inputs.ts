@@ -3,7 +3,7 @@
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
  * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_reply_is_card, threads_card_stream, threads_each_question, ask_threads,
- * threads_close_settled, threads_card_full and brief_off (the wording of the Threads and Brief rules), and which tasks
+ * threads_card_full and brief_off (the wording of the Threads and Brief rules), and which tasks
  * have an open subtask (org/leads-others.ts: who reads the charter's bullets for a leader). Every switch the prompt builder reads
  * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
  * instructions or restates them reads them all first, through this one call.
@@ -22,7 +22,6 @@ import { setCardStream } from '../org/card-stream-switch.js'
 import { briefOffNow, setBriefOff } from '../org/brief-off.js'
 import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
-import { setSettle } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
@@ -60,8 +59,6 @@ async function readSwitches(): Promise<void> {
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
     setCardCheck(experimentalEnabled(flags, 'threads_card_check'))
     setAskThreadsSwitch(experimentalEnabled(flags, 'ask_threads'))
-    // A done thread is its own kind (org/thread-done-kind.ts).
-    setSettle(experimentalEnabled(flags, 'threads_close_settled'))
     setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
     // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.

@@ -9,7 +9,7 @@
  *   2. with threads_requests on, `ack-older` gives the replies it read his Acknowledge's mark, so a
  *      request reads done as its read marks say, and `undo` takes exactly that back: on a node no
  *      write had numbered yet, too (its first write numbers it, the batch reads in the next);
- *   3. with threads_close_settled on, the node's next settle pass closes a card whose every answer
+ *   3. the node's next settle pass closes a card whose every answer
  *      the batch read and that asks nothing; `undo` opens that card again and brings it back unread
  *      with the ones still open (`reopened`), and the next settle pass leaves it open;
  *   4. a card he closed himself after the batch, and one its node closed, stay closed and read:
@@ -33,7 +33,6 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { requestsOf, type ThreadReply } from '../../src/core/org/thread-requests.js'
-import { settleNow } from '../../src/core/org/thread-settle.js'
 import { settleAllNodes, settleNode } from '../../src/core/org/thread-settle-run.js'
 import { SWEEP_ID } from '../../src/core/org/thread-sweep.js'
 import { forgetSweepBatches } from '../../src/core/org/thread-sweep-batch-store.js'
@@ -118,16 +117,16 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${vineyard}.json`), JSON.stringify({ version: 1, taskId: vineyard, threads: vineyardThreads() }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  // As he runs it: the requests layer and the settled close on, the sweep still off.
-  await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true, threads_close_settled: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true); expect(settleNow()).toBe(true) }, { timeout: 10_000 })
-  // The sweep the settled switch starts when it comes on is over before any test reads a card.
+  // As he runs it: the requests layer on, the sweep still off.
+  await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true })
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true) }, { timeout: 10_000 })
+  // The sweep Threads start when they come on is over before any test reads a card.
   await settleAllNodes('switch')
 }, 60_000)
 
 afterAll(async () => {
   await forgetSweepBatches()
-  await experiments({ threads_card_boxes: false, threads_close_settled: false, threads_sweep: false }).catch(() => {})
+  await experiments({ threads_card_boxes: false, threads_sweep: false }).catch(() => {})
   await stopServer()
 })
 
@@ -207,9 +206,8 @@ describe('with threads_requests on', () => {
   })
 })
 
-describe('with threads_close_settled on', () => {
+describe('the settle pass after a batch', () => {
   it('the next settle pass closes a card the batch read whole; undo opens it again and brings both cards back unread', async () => {
-    expect(settleNow()).toBe(true)
     // Unread, nothing settles: he has not seen the answers.
     expect(await settleNode(orchard, 'turn')).toEqual([])
     expect(await older(orchard)).toMatchObject({ since: SINCE, node: 2 })

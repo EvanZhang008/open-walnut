@@ -1,5 +1,5 @@
 /**
- * The settled rule (src/core/org/thread-settle.ts, experiment threads_close_settled): a thread closes
+ * The settled rule (src/core/org/thread-settle.ts): a thread closes
  * by itself only when nothing on it is unanswered or running, it holds no decision of his, he reacted to
  * every answer on it (never merely wrote about something else), and it is his own request. Each condition
  * on its own keeps it open, then the positive case, the close it writes and the node's own close it lets through.
@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { setBranchKeepsParent } from '../../../src/core/org/thread-layers-switch.js'
-import { setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
-import { beforeHisOpenWord, closeSettles, doneDayFile, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
+import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
+import { beforeHisOpenWord, closeSettles, doneDayFile, reopenSettled, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
@@ -52,7 +52,7 @@ const stays = (f: { file: ThreadsFile; id: string }, opts?: Parameters<typeof se
   return v.closes ? 'closes' : v.why
 }
 
-afterEach(() => { setSettle(false); setBranchKeepsParent(false); setDoneKindRead(() => ({ counts: false, group: false })) })
+afterEach(() => { setBranchKeepsParent(false); drawDoneGroup(false) })
 
 describe('a thread with nothing left for him closes', () => {
   it('closes when he reacted to its answer', () => {
@@ -103,7 +103,7 @@ describe('a thread with nothing left for him closes', () => {
   it('threads_branch_keeps_parent on: the day clock never closes a done card with an open sub-card under it (review r27 M1)', () => {
     const f = asked()
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.id ? { ...t, doneAt: at(2) } : t.id === f.next ? { ...t, branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
-    setDoneKindRead(() => ({ counts: true, group: false }))
+    drawDoneGroup(false)
     const day = { now: T0 + 30 * 3600_000 }
     expect(doneDayFile(file, day).closed).toContain(f.id)
     setBranchKeepsParent(true)
@@ -196,16 +196,14 @@ describe('a thread with nothing left for him closes', () => {
 })
 
 describe('a node\'s own close of a settled thread', () => {
-  it('goes through with the switch on, where the settled rule holds', () => {
+  it('goes through where the settled rule holds', () => {
     const f = asked()
-    setSettle(true)
     expect(closeSettles(f.file, f.file.threads.find((t) => t.id === f.id)!, at(20))).toBe(true)
     const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))
     expect(r.thread.closed).toMatchObject({ how: 'acked', by: `task:${TASK}` })
   })
 
   it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
-    setSettle(true)
     // His other message came before the answer: he has not reacted to it, so the close is refused.
     const f = asked({ next: { at: at(0.5) }, reacted: false })
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
@@ -218,7 +216,6 @@ describe('a node\'s own close of a settled thread', () => {
   })
 
   it('stays refused on a thread the rule keeps', () => {
-    setSettle(true)
     const f = asked({ next: null })
     expect(() => updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))).toThrow(ThreadError)
   })
@@ -326,7 +323,6 @@ describe('a card whose line words went above an unread result', () => {
   }
 
   it('Walnut never settles it on the words\' turn: the result was written in no turn he saw', () => {
-    setSettle(true)
     expect(stays(composed(true))).toBe('not_seen_on_card')
   })
 

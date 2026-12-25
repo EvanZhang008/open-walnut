@@ -5,11 +5,10 @@
  * result is in; every other open card has Follow up alone. The source half fails when a new
  * Acknowledge button appears anywhere in the web without going through the one rule.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardAckDrawn, doneAndRead } from '../../web/src/components/org/thread-card-ack.js'
-import { setDoneKindRead } from '../../src/core/org/thread-done-kind.js'
 import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions.js'
 
 const STATES = ['new', 'working', 'pending', 'needs', 'answered'] as const
@@ -35,17 +34,12 @@ describe('a done card he has nothing to read on has no Acknowledge, the quiet on
   })
   const gates = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
   const drawn = (bits: object) => cardAckDrawn(card(bits) as never, gates, { close: 'acked' })
-  afterEach(() => setDoneKindRead(() => ({ counts: false, group: false })))
 
   it('done and read: none; news on it, or a result not said done: the key', () => {
-    setDoneKindRead(() => ({ counts: true, group: true }))
     expect(doneAndRead(card({}))).toBe(true)
     expect(drawn({})).toBe(false)
     expect(drawn({ messages: card({}).messages.map(({ readAt: _r, ...m }) => m) })).toBe(true)
     expect(drawn({ doneAt: undefined })).toBe(true)
-  })
-  it('with the finished kind switched off, as before', () => {
-    expect(drawn({})).toBe(true)
   })
 })
 
