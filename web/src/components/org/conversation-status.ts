@@ -325,13 +325,15 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // What else the box says beside its words (`more`): a key for one of them says that one's status, never that of the words over it.
   const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
   const best = b.live ? undefined : urgent(b.readKey ? [...answers, ...beside] : answers);
+  // The first post can be the question itself (a thread the node opened to ask him, a letter, a Board choice): its box says how it ended.
+  const post = b.kind === 'opener' ? endedOf(t, opener?.id) ?? endedOf(t, OPENER_KEY) : undefined;
   if (best && !(b.readKey === false && best.status === 'read')) {
     // One answer filed under several of his messages is one message to him.
     const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && says(x.r.text)) : [];
     // One that asked him and waits no more says how it ended: his answer, before one that is only history. The question can stand beside the box's own words ("You answered: ...").
     const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
     const ends = [...answers, ...asked].filter((x) => x.status === 'acknowledged').flatMap((x) => endedOf(t, x.id, x.r) ?? []);
-    const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] : undefined;
+    const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] ?? post : undefined;
     return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
@@ -345,9 +347,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   if (over) return { status: 'acknowledged' };
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
   if (b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed)))) return { status: 'wip' };
-  // The first post can be the question itself (a thread the node opened to ask him).
-  const ended = b.kind === 'opener' ? endedOf(t, opener?.id) ?? endedOf(t, OPENER_KEY) : undefined;
-  return { status: 'acknowledged', ...(ended ? { ended } : {}) };
+  return { status: 'acknowledged', ...(post ? { ended: post } : {}) };
 }
 
 /**

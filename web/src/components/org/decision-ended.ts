@@ -36,8 +36,9 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   const how = key === undefined ? undefined : t.status5?.ended?.[key];
   if (how !== 'replied') return how === 'history' ? { how } : undefined;
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
-  const asked = r ?? on?.replies?.find((x) => x.id === key) ?? on?.replies?.find((x) => x.kind === 'ask' && !!x.acted?.pick);
-  const pick = asked && pickKept(asked, on?.replies ?? []);
+  const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
+  // Told of the first post itself: the question is that post, kept as a reply under it.
+  const pick = (asked && pickKept(asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.find((x) => x.kind === 'ask' && !!x.acted?.pick)?.acted?.pick);
   return { how, ...(pick ? { pick: pick.label } : {}) };
 }
 

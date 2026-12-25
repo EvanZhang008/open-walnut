@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
 import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, treeBadgeOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { endedOf, endedWord } from '../../web/src/components/org/decision-ended';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -299,3 +300,35 @@ describe('a message his press greys keeps its own status word', () => {
     expect(says((a) => a.id === 'decision'), 'his answer greyed it').toBe('acknowledged')
   })
 })
+
+describe('how a question that waits no more ended (status5.ended, decision-ended.ts)', () => {
+  const ASKED = 'Do we take the bench away?', PICK = { pick: { id: 'no', label: 'Leave the bench' } };
+  const opened = (acted: ThreadReply['acted'] | undefined, ended: Record<string, 'replied' | 'history'> | undefined, status: MessageStatus5 = 'acknowledged') => ({
+    ...thread('bench', [], { state: 'working' }), opener: { id: 'tm-post', at: at(60), text: ASKED, from: 'node', replies: [reply('A1', 60, 'ask', ASKED, { id: 'rp-ask', from: 'opener', ...(acted ? { acted } : {}) })] },
+    status5: { thread: 'wip', messages: { 'rp-ask': status, 'tm-post': status }, boxes: status === 'decide' ? {} : { opener: status }, ...(ended ? { ended } : {}) },
+  }) as unknown as OrgThread;
+  const says = (t: OrgThread) => boxStatusOf(conversationsOf(t)!, { key: 'opener', kind: 'opener', text: ASKED });
+  const chose = { at: at(5), how: 'choice' as const, ...PICK };
+
+  it.each([
+    ['his option', opened(chose, { 'rp-ask': 'replied', opener: 'replied' }), { how: 'replied', pick: 'Leave the bench' }, 'Replied (Chose Leave the bench)'],
+    ['his own words', opened({ at: at(5), how: 'choice' }, { 'rp-ask': 'replied', opener: 'replied' }), { how: 'replied' }, 'Replied'],
+    ['told of the first post alone', opened(chose, { opener: 'replied' }), { how: 'replied', pick: 'Leave the bench' }, 'Replied (Chose Leave the bench)'],
+    ['told by the first post\'s own id', opened(chose, { 'tm-post': 'replied' }), { how: 'replied', pick: 'Leave the bench' }, 'Replied (Chose Leave the bench)'],
+    ['withdrawn: it says nothing, he pressed nothing', opened(undefined, { 'rp-ask': 'history', opener: 'history' }), { how: 'history' }, ''],
+  ])('%s', (_name, t, ended, word) => {
+    const s = says(t)!;
+    expect(s).toEqual({ status: 'acknowledged', ended });
+    expect(endedWord(s.ended!)).toBe(word);
+  });
+  it('is not said of one he acknowledged, of one that waits, nor by a server that does not say it, however it was acted on', () => {
+    expect(says(opened({ at: at(5), how: 'ack' }, undefined))).toEqual({ status: 'acknowledged' });
+    expect(says(opened(chose, undefined))).toEqual({ status: 'acknowledged' });
+    expect(says(opened(undefined, undefined, 'decide'))?.ended).toBeUndefined();
+  });
+  it('a question put otherwise is one with the one it took the place of: the pick stands on either', () => {
+    const t = opened(chose, { 'rp-ask': 'history', 'rp-new': 'replied' }) as OrgThread & { opener: { replies: ThreadReply[] } };
+    t.opener.replies.push(reply('A2', 50, 'ask', 'The bench: away, or not?', { id: 'rp-new', replaces: 'A1' }));
+    expect(endedOf(t, 'rp-new')).toEqual({ how: 'replied', pick: 'Leave the bench' });
+  });
+});
