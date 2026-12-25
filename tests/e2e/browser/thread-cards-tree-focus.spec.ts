@@ -223,9 +223,11 @@ test('the Tree keeps the threads that are over in the List\'s folded groups, and
   await openLead(page)
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  // The live ones are rows; the closed one and the completed task's are in groups the List folds, as in the List.
-  for (const id of [T.belowNeeds, T.belowMoved]) await expect(rowOf(page, id)).toBeVisible()
-  for (const id of [T.belowClosed, T.belowDone]) await expect(rowOf(page, id)).toHaveCount(0)
+  // The live ones are rows; the closed one is in a group the List folds, as in the List. The completed task's holds an
+  // answer he has not read: since 2026-12-24 (a thread's group goes by what he did with each message) that is Needs you.
+  for (const id of [T.belowNeeds, T.belowMoved, T.belowDone]) await expect(rowOf(page, id)).toBeVisible()
+  for (const id of [T.belowDone]) await expect(tree(page).locator('[data-testid="org-thread-group"][data-group="needs"]').locator(`li[data-thread-id="${id}"]`), 'under Needs you').toHaveCount(1)
+  await expect(rowOf(page, T.belowClosed)).toHaveCount(0)
   // Every record of the read has a row once the folds are open.
   await showTree(page)
   for (const r of ROWS) await expect(rowOf(page, r.id), r.name).toHaveCount(1)

@@ -99,9 +99,11 @@ export const placeIn = (c: Ctx, id: string) => c.page.evaluate(({ box, s }) => {
  * The card `c.target` goes from Needs you to Waiting (what he decides and what he reads are one group,
  * so an answer moves no card out of it). Folded or open, Waiting's head counts it.
  *
- * The card he types in stays where it is, the news drawn on it, and goes to Waiting only once he left its
- * field (since 2026-12-24, da0bd12b5e, web/src/components/org/thread-reply-held.ts: the field went with the card, and
- * the next keys were lost).
+ * The card he types in stays where it is and goes to Waiting only once he left its field (since 2026-12-24,
+ * da0bd12b5e, web/src/components/org/thread-reply-held.ts: the field went with the card, and the next keys were lost).
+ * A wait the node sets is a snooze with a time since 900176bcba, news that would take his field away, so the card is
+ * held as it was drawn, with nothing of it on the card: that the news is on the page shows in the Threads tab's number,
+ * which goes by what the server says and counts one card less.
  */
 export async function toOtherGroup(c: Ctx): Promise<Run> {
   const inGroup = (g: string) => c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${g}"]`)
@@ -109,11 +111,13 @@ export async function toOtherGroup(c: Ctx): Promise<Run> {
   const waiting = async () => Number(await inGroup('waiting').getByTestId('org-thread-group-count').textContent())
   expect(await cardOf('needs').count(), 'the card stands in Needs you before it moves').toBe(1)
   const was = await waiting()
+  const forHim = async () => Number(await c.page.locator('[data-testid="org-top-threads"] .org-top-count').textContent())
+  const counted = await forHim()
   await patchThread(c, c.target!, { state: 'pending' })
   const moved = async () => (await cardOf('needs').count()) === 0 && (await waiting()) === was + 1
   return {
     ...(c.typesIn === c.target ? {
-      done: async () => (await inGroup('needs').locator(`[data-thread-id="${c.target}"][data-state="pending"]:not([data-copy])`).count()) === 1,
+      done: async () => (await forHim()) === counted - 1 && (await cardOf('needs').count()) === 1,
       leave: async () => {
         await expect.poll(moved, { timeout: 15_000, message: 'he left its field: the card goes to Waiting' }).toBe(true)
         return null
