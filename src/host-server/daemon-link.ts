@@ -20,6 +20,7 @@ import WebSocket from '#ws'
 import { createStreamEndpoint, type IncomingStreamInfo, type StreamEndpoint } from '../lib/link-stream.js'
 import { assertFrameFits } from '../providers/daemon-frame-cap.js'
 import { DRAIN_SWAP_WINDOW_MS, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from '../providers/daemon-drain-resend.js'
+import { LEADER_QUIET_MS } from './route.js'
 
 export interface FollowerView {
   walnutId: string
@@ -80,7 +81,7 @@ export interface DaemonLinkOptions {
   /** How long an open waits for the other server to accept. */
   openTimeoutMs?: number
   log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
-  /** How often follower.status is asked. */
+  /** How often follower.status is asked (3 s, or a third of a shorter quiet window). */
   pollMs?: number
   now?: () => number
 }
@@ -218,7 +219,9 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
   const now = opts.now ?? Date.now
   const linked = () => state === 'following' && !!ws && ws.readyState === WebSocket.OPEN
   const swaps = swapResender(now, linked)
-  const pollMs = opts.pollMs ?? 3_000
+  // Always well inside the quiet window: a view older than the window reads as "the Mac is away" (route.ts,
+  // replica/presence.ts), so a window set under the poll (WALNUT_LEADER_QUIET_MS) had the page say away for a part of every poll.
+  const pollMs = opts.pollMs ?? Math.min(3_000, LEADER_QUIET_MS / 3)
   let ws: WebSocket | null = null
   let state: DaemonLinkState = 'connecting'
   let last: { view: FollowerView; at: number } | null = null

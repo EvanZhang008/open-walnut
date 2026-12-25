@@ -346,6 +346,13 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     expect(mac.opened).toBe(opened + 1)
   })
 
+  it('while the Mac answers: every moment between two looks at the process manager says so, a quiet window shorter than 3 s included', async () => {
+    const front = (await import('../../src/web/server.js')).getHostReplicaFront()!
+    const said = new Set<string>()
+    for (const end = Date.now() + 3 * QUIET_MS; Date.now() < end; await sleep(50)) said.add(front.route().kind)
+    expect([...said]).toEqual(['leader'])
+  }, 30_000)
+
   it('while the Mac answers: a file of this host is read here, inside the Walnut\'s session cwds only', async () => {
     const opened = mac.opened
     const own = await get(port, `/api/file-content?host=${HOST_KEY}&path=${encodeURIComponent(path.join(cwdA, 'src', 'own.txt'))}`)
