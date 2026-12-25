@@ -11,6 +11,7 @@
  *   label that reads as a plain reaction ("Yes") is no choice on it either.
  * A temp home; invented garden data.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -268,7 +269,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(askOn(after).acted?.how).toBe(sent.text === 'Barrel' ? 'choice' : 'reply')
       expect(stands5(after)).not.toBe('decide')
       // Whatever he wrote with it still waits for the node.
-      expect(status5Of(after, Date.now()).boxes[after.messages[after.messages.length - 1]!.id]).toBe(sent.text === 'Barrel' ? 'acknowledged' : 'wip')
+      expect(boxWords(status5Of(after, Date.now()))[after.messages[after.messages.length - 1]!.id]).toBe(sent.text === 'Barrel' ? 'acknowledged' : 'unanswered')
     })
 
   it('words that decide nothing settle none', async () => {

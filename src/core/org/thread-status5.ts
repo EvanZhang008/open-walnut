@@ -82,6 +82,12 @@ export interface Status5 {
   thread: ThreadStatus5; messages: Record<string, MessageStatus5>; boxes: Record<string, BoxStatus5>;
   /** How each question that waits no more ended, by the same keys (its message, the first post's box): never told as Acknowledged, for he pressed no such thing. Absent when none did. */
   ended?: Record<string, AskEnd>;
+  /**
+   * His messages here that nobody answered yet (THE rule: coveredIn), absent when there are none. That is what the request's
+   * and the thread's WIP says; a message has no such status (2026-12-25), so while the node is at work its box has no entry
+   * in `boxes`, never "acknowledged": a page or a phone from before reads a missing one as still waiting.
+   */
+  unanswered?: string[];
 }
 
 /** A question that waits no more: he answered it (`replied`: a choice, his words), or it was taken back or replaced with no answer of his (`history`). */
@@ -99,10 +105,12 @@ function askEnd(r: ThreadReply, messages: ReadonlyArray<{ answers?: { ask_id?: s
  * What one conversation box of the card says: his message with the node's words for it, by his
  * message's id; the first post by OPENER_KEY; the decision that stands by DECISION_KEY, never also by
  * the box it was asked under: a first post that IS that decision's message (thread-requests.ts postAsk) has no box of its own
- * while it stands, and says how it ended after. The most urgent of its words; WIP, or Wait on a
- * thread handed on, while he waits for an answer there.
+ * while it stands, and says how it ended after. The most urgent of its words; Wait on a thread
+ * handed on while he waits for an answer there, and no entry while the node works on one (Status5.unanswered).
  */
-export type BoxStatus5 = MessageStatus5 | 'wip';
+export type BoxStatus5 = MessageStatus5;
+/** A box as it is worked out: `works`, he waits for an answer the node is at work on, is served as no word. */
+type Drawn5 = BoxStatus5 | 'works';
 export const OPENER_KEY = 'opener';
 
 type HeldChoices = HeldMark & { options?: ReadonlyArray<unknown> };
@@ -164,7 +172,8 @@ interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: Re
  * - a reply stored under another request names its number (`for`): that is its answer too;
  * - he acted (Acknowledge, a choice, a reply) on the newest words under it: he has heard it, and what the node says later is new to read;
  * - the node handed the thread back (answered, or pending since) and its first full answer after those words, to a
- *   message he sent no earlier, stands for this one too. While the node is still at work one "on it" stays WIP.
+ *   message he sent no earlier, stands for this one too. A question it asks him hands it back too (2026-12-25: six
+ *   messages it had gone on from read as open for days beside its question). While it is still at work one "on it" answers nothing.
  * One covered by an answer says what that answer says, so an answer he has not read never makes it Acknowledged. A
  * message still on its way is covered by nothing. Pure.
  */
@@ -176,7 +185,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     const key = requestKey(no, v.node);
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
-  const back = t.state === 'answered' || t.state === 'pending';
+  const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
   const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer' || carriesWords(r)).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   for (const v of requests) {
@@ -327,9 +336,9 @@ const RANK: Record<ThreadStatus5, number> = Object.fromEntries(THREAD_STATUSES5.
 /** The most urgent of `a` and `b`. */
 export const moreUrgent5 = (a: ThreadStatus5, b: ThreadStatus5): ThreadStatus5 => (RANK[b] < RANK[a] ? b : a);
 
-const BOX_RANK: Record<BoxStatus5, number> = { decide: 0, read: 1, wip: 2, wait: 3, acknowledged: 4 };
+const BOX_RANK: Record<Drawn5, number> = { decide: 0, read: 1, works: 2, wait: 3, acknowledged: 4 };
 /** A box's status with one more of its words: the most urgent wins. */
-const boxWith = (was: BoxStatus5 | undefined, says: BoxStatus5): BoxStatus5 => (was !== undefined && BOX_RANK[was] <= BOX_RANK[says] ? was : says);
+const boxWith = (was: Drawn5 | undefined, says: Drawn5): Drawn5 => (was !== undefined && BOX_RANK[was] <= BOX_RANK[says] ? was : says);
 
 /** What a message's status counts for its thread: an acknowledged one counts for nothing. */
 const COUNTS: Record<MessageStatus5, ThreadStatus5 | null> = { decide: 'decide', read: 'read', wait: 'wait', acknowledged: null };
@@ -383,23 +392,26 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   const messages: Record<string, MessageStatus5> = {};
   const pointer = isPointer(t);
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
-  const boxes: Record<string, BoxStatus5> = {};
+  const drawnAs: Record<string, Drawn5> = {}, waits = new Set<string>();
   const over: Record<string, AskEnd> = {};
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
   // Where a box he waits on stands: with the node, or with whom it handed the thread to; on a closed thread nothing is waited on.
-  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : 'acknowledged';
+  const waitsOn: Drawn5 = s === 'wip' ? 'works' : s === 'wait' ? s : 'acknowledged';
   for (const { key, post, boxes: drawn, owed, onItsWay, m, ended } of items) {
     for (const k of [key, post]) if (k) messages[k] = m;
     if (ended && m === 'acknowledged') { for (const k of [key, post]) if (k) over[k] = ended; if (drawn?.includes(OPENER_KEY)) over[OPENER_KEY] ??= ended; }
     // A message still on its way is work to come, whatever the node said before it.
-    const says: BoxStatus5 = owed ? (onItsWay && !t.closed ? 'wip' : waitsOn) : m;
-    for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
+    const says: Drawn5 = owed ? (onItsWay && !t.closed ? 'works' : waitsOn) : m;
+    for (const b of drawn ?? []) { drawnAs[b] = boxWith(drawnAs[b], says); if (owed && !t.closed) waits.add(b); }
   }
   s = withAll(t, s, items.map((x) => x.m), now, children);
   // A message of his that opened no request (an ok, a choice) asks for nothing.
-  if (!pointer) for (const m of t.messages) boxes[m.id] ??= 'acknowledged';
+  if (!pointer) for (const m of t.messages) drawnAs[m.id] ??= 'acknowledged';
+  const boxes = Object.fromEntries(Object.entries(drawnAs).filter(([, x]) => x !== 'works')) as Record<string, BoxStatus5>;
   if (over[OPENER_KEY] && boxes[OPENER_KEY] !== 'acknowledged') delete over[OPENER_KEY];
-  return { thread: s, messages, boxes, ...(Object.keys(over).length ? { ended: over } : {}) };
+  // One whose box says a word of the node's has that word for its answer.
+  const unanswered = [...waits].filter((b) => boxes[b] !== 'read' && boxes[b] !== 'decide');
+  return { thread: s, messages, boxes, ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
 }
 
 /** The thread's status alone, the one status5Of gives it, without the boxes: every list and count asks it of every thread. Pure. */

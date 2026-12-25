@@ -410,10 +410,12 @@ yet. "Every experiment on" turns it on.
   and `opener`; a message with an entry is never told as Acknowledged, for he pressed no such thing), by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf; with `threads_keys_below` it says read exactly when a message of the card has a key
-  to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Snoozed with its end time), and the list reads again at the soonest
-  reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). A message of his stops saying WIP without an
+  to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: Snoozed with its end time), and the list reads again at the soonest
+  reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). A message of his nobody answered yet is in
+  `status5.unanswered` (ids, additive) and has no entry in `boxes` while the node works on it: WIP is a request's and a thread's
+  word, never a message's (2026-12-25). It leaves that list without an
   answer of its own (`coveredIn`, in `boxes`, which the web asks too) when he acted on the newest words under it, or when an
-  answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back, the
+  answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back or asks him there, the
   first full answer after it to a message he sent no earlier. One covered by an answer says what that answer says,
   so an unread answer never makes it Acknowledged. The list, the group, the word and the keys go by this one rule: an open
   thread is listed for him (`shownToHim`) and grouped (`thread-groups.ts` statusGroupWhy) by its status, and a box of a Request has a key

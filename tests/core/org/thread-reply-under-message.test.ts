@@ -5,6 +5,7 @@
  * never the first of the number. Names stay unique within the number, his acts find a reply wherever it is,
  * and the statuses say owed per message, with threads stored the old way reading as before. Invented garden data.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
@@ -31,7 +32,7 @@ const summary = (text: string, min: number) => (t: OrgThread): OrgThread => ({ .
 const answer = (id: string, text: string, min: number, extra: Record<string, unknown> = {}) => (t: OrgThread): OrgThread => ({ ...t, state: 'answered', messages: t.messages.map((m) => (m.id === id ? { ...m, answer: { text, at: at(min), sid: S, ...extra } } : m)) } as OrgThread)
 const patch = (id: string, p: Partial<ThreadMessage>) => (t: OrgThread): OrgThread => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, ...p } : m)) })
 const under = (f: ThreadsFile) => get(f).messages.map((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).map((r) => r.name))
-const boxes = (f: ThreadsFile) => { const b = status5Of(get(f), T0 + 900 * 60_000).boxes; return [b[M1], b[M2]] }
+const boxes = (f: ThreadsFile) => { const b = boxWords(status5Of(get(f), T0 + 900 * 60_000)); return [b[M1], b[M2]] }
 const PENDING = { delivery: { state: 'pending', at: at(2) } } as Partial<ThreadMessage>
 const READ = { delivery: { state: 'delivered', at: at(20) } } as Partial<ThreadMessage>
 
@@ -118,7 +119,7 @@ describe('where a reply is stored', () => {
 
   it('new words that carry the unread ones as the earlier note are a reply of their own, under the last message read', () => {
     let f = write(two(PENDING), summary(DUG, 5), 5)
-    expect(boxes(f)).toEqual(['read', 'wip'])
+    expect(boxes(f)).toEqual(['read', 'unanswered'])
     f = write(f, patch(M2, READ), 20)
     f = write(f, summary(`${HOSE}\n\n${EARLIER_LABEL.en} ${DUG}`, 25), 25)
     expect(under(f)).toEqual([['A1'], ['A2']])
@@ -148,7 +149,7 @@ describe('the statuses, per message', () => {
   it('the first is answered, the second still waits for its answer, then has it', () => {
     let f = write(two(PENDING), answer(M1, DUG, 5), 5)
     f = write(f, (t) => ({ ...t, state: 'working' }), 6)
-    expect(boxes(f)).toEqual(['read', 'wip'])
+    expect(boxes(f)).toEqual(['read', 'unanswered'])
     f = write(f, answer(M2, HOSE, 25), 25)
     expect(boxes(f)).toEqual(['read', 'read'])
   })
@@ -162,13 +163,13 @@ describe('the statuses, per message', () => {
   it('his second message is on its way: WIP, also once he acknowledged the result before it', () => {
     let f = write(two(PENDING), answer(M1, DUG, 5), 5)
     f = write(f, (t) => ({ ...t, updatedAt: at(12), ackedAt: at(12), ackedResult: true } as OrgThread), 12, { acts: { thread: T, seen: 'all' } })
-    expect(boxes(f)).toEqual(['acknowledged', 'wip'])
+    expect(boxes(f)).toEqual(['acknowledged', 'unanswered'])
   })
 
   it('a message that was never sent waits for nothing', () => {
     const f = write(two({ delivery: { state: 'dropped', at: at(3) } } as Partial<ThreadMessage>), (t) => ({ ...answer(M1, DUG, 5)(t), state: 'working' }), 5)
     expect(under(f)).toEqual([['A1'], []])
-    expect(boxes(f)[1]).not.toBe('wip')
+    expect(boxes(f)[1]).not.toBe('unanswered')
   })
 
   it('one answer to both messages answers both', () => {

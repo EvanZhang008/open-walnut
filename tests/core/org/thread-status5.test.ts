@@ -5,6 +5,7 @@
  * cases the table does not reach: a decision without choices, the first post, a decision held on the
  * thread, a snoozed thread, a pointer, a thread before numbers, the children seam. Invented garden data.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -206,19 +207,26 @@ describe('beyond the table', () => {
     expect(threadStatus(thread([his([reply('answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), NOW)).toBe('done')
   })
 
-  it('each box of the card says one status: the most urgent word in it, WIP or Wait while he waits there, the decision only in its own box', () => {
+  it('each box of the card says one status: the most urgent word in it, Wait or none while he waits there, the decision only in its own box', () => {
     const second = { id: 'tm-aaaaaa000002', at: at(20), text: 'And the tulips?', via: 'chat', n: 5, req: 2, round: 'A' } as ThreadMessage
-    const boxes = (messages: ThreadMessage[], extra: Partial<OrgThread> = {}) => status5Of(thread(messages, extra), NOW).boxes
     const [one, two] = ['tm-aaaaaa000001', 'tm-aaaaaa000002']
-    expect(boxes([his([reply('answer')]), { ...second, replies: [reply('working')] }])).toEqual({ [one]: 'read', [two]: 'wip' })
+    // At work is what a request and a thread say, never a message (2026-12-25).
+    for (const state of THREAD_STATES) for (const m of [[], [reply('working')], [reply('answer')]]) {
+      const s = status5Of(thread([his(m)], { state } as Partial<OrgThread>), NOW)
+      expect([...Object.values(s.boxes), ...Object.values(s.messages)], state).not.toContain('wip')
+      if (!m.length) expect(s.unanswered, `${state}: nobody answered it`).toEqual([one])
+    }
+    expect(status5Of(thread([his([])], { state: 'working', closed: { how: 'acked', at: at(9), by: 'human' } } as Partial<OrgThread>), NOW).unanswered, 'closed: he waits for nothing').toBeUndefined()
+    const boxes = (messages: ThreadMessage[], extra: Partial<OrgThread> = {}) => boxWords(status5Of(thread(messages, extra), NOW))
+    expect(boxes([his([reply('answer')]), { ...second, replies: [reply('working')] }])).toEqual({ [one]: 'read', [two]: 'unanswered' })
     expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'pending' })).toEqual({ [one]: 'acknowledged', [two]: 'wait' })
     expect(boxes([his([reply('answer', { snoozed: { until: at(70), at: at(6), by: 'human' } })])])).toEqual({ [one]: 'wait' })
     expect(boxes([his([reply('ask')])], { state: 'needs' })).toEqual({ [one]: 'acknowledged', [DECISION_KEY]: 'decide' })
     expect(boxes([his([reply('answer')]), { ...second, req: undefined, reactsTo: { req: 1, name: 'A1' } } as unknown as ThreadMessage]), 'an ok asks for nothing').toEqual({ [one]: 'read', [two]: 'acknowledged' })
     expect(boxes([his([])], { closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), 'closed: nothing is owed').toEqual({ [one]: 'acknowledged' })
     // The node called the thread answered; an unread reply waits on him, and his newer message has none: that one is the node's work.
-    expect(status5Of(thread([his([reply('answer')]), second], { state: 'answered' }), NOW)).toMatchObject({ thread: 'read', boxes: { [one]: 'read', [two]: 'wip' } })
-    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), '2026-12-25: what nobody answered stays open').toEqual({ [one]: 'acknowledged', [two]: 'wip' })
+    expect(status5Of(thread([his([reply('answer')]), second], { state: 'answered' }), NOW)).toMatchObject({ thread: 'read', boxes: { [one]: 'read' }, unanswered: [two] })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), '2026-12-25: what nobody answered stays open').toEqual({ [one]: 'acknowledged', [two]: 'unanswered' })
     expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks' }], { state: 'answered' }), 'an ok waits for nothing').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
   })
 

@@ -5,6 +5,7 @@
  * threads. An answer he has not read never makes the message it covers Acknowledged, and no case moves
  * the status of any message of the node, so what is unread stays unread. Invented garden data.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import type { ReplyAct, ReplyKind, ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -24,7 +25,7 @@ const his = (id: string, req: number, min: number, replies: ThreadReply[] = [], 
 const thread = (messages: ThreadMessage[], state: OrgThread['state'] = 'pending'): OrgThread =>
   ({ id: 'th-garden', title: 'Beds', state, messages, createdAt: at(0), updatedAt: at(0), tno: 1 } as unknown as OrgThread)
 const boxes = (messages: ThreadMessage[], state?: OrgThread['state']) => {
-  const s = status5Of(thread(messages, state), NOW).boxes
+  const s = boxWords(status5Of(thread(messages, state), NOW))
   return Object.fromEntries(messages.map((m) => [m.id.slice(3), s[m.id]]))
 }
 
@@ -36,11 +37,11 @@ describe('he acted on the newest words under it', () => {
   })
 
   it('an old read mark and the node\'s own done are no act of his', () => {
-    for (const how of ['legacy', 'done'] as const) expect(boxes([his('a', 1, 0, [reply('working', 1, [how, 5])])], 'working')).toEqual({ a: 'wip' })
+    for (const how of ['legacy', 'done'] as const) expect(boxes([his('a', 1, 0, [reply('working', 1, [how, 5])])], 'working')).toEqual({ a: 'unanswered' })
   })
 
   it('newer words since his act are waited on again; an act after all of them reads them all, whichever holds the mark', () => {
-    expect(boxes([his('a', 1, 0, [reply('working', 1, ['ack', 5]), reply('working', 6)])], 'working')).toEqual({ a: 'wip' })
+    expect(boxes([his('a', 1, 0, [reply('working', 1, ['ack', 5]), reply('working', 6)])], 'working')).toEqual({ a: 'unanswered' })
     expect(boxes([his('a', 1, 0, [reply('working', 3), reply('working', 2, ['ack', 5])])], 'working')).toEqual({ a: 'acknowledged' })
   })
 
@@ -50,7 +51,7 @@ describe('he acted on the newest words under it', () => {
   })
 
   it('nothing said under it, or words he left alone, is still waited on', () => {
-    expect(boxes([his('a', 1, 0), his('b', 2, 1, [reply('working', 2)])], 'working')).toEqual({ a: 'wip', b: 'wip' })
+    expect(boxes([his('a', 1, 0), his('b', 2, 1, [reply('working', 2)])], 'working')).toEqual({ a: 'unanswered', b: 'unanswered' })
   })
 })
 
@@ -68,7 +69,10 @@ describe('a full answer elsewhere on the thread covers it', () => {
     const asked = (acted?: [ReplyAct, number]) => [his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2), his('c', 3, 4, [reply('answer', 10, acted)])]
     expect(boxes(asked(read))).toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
     expect(boxes(asked()), 'not read yet').toEqual({ a: 'read', b: 'read', c: 'read' })
-    expect(boxes(asked(read), 'working'), 'still at work').toMatchObject({ a: 'wip', b: 'wip' })
+    // 2026-12-25: beside a question of its own, six messages it had gone on from read as open for days.
+    expect(boxes(asked(read), 'needs'), 'it asks him: his turn').toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
+    expect(boxes([his('a', 1, 0, [reply('working', 1)])], 'needs'), 'nothing answered it').toEqual({ a: 'unanswered' })
+    expect(boxes(asked(read), 'working'), 'still at work').toMatchObject({ a: 'unanswered', b: 'unanswered' })
   })
 
   it('an earlier question\'s answer, an answer before it came in, and an update cover nothing', () => {
@@ -78,6 +82,6 @@ describe('a full answer elsewhere on the thread covers it', () => {
   })
 
   it('one still on its way is covered by nothing', () => {
-    expect(boxes([his('a', 1, 0, [], { delivery: { state: 'pending' } } as unknown as Partial<ThreadMessage>), his('b', 2, 5, [reply('answer', 10, read)])])).toMatchObject({ a: 'wip' })
+    expect(boxes([his('a', 1, 0, [], { delivery: { state: 'pending' } } as unknown as Partial<ThreadMessage>), his('b', 2, 5, [reply('answer', 10, read)])])).toMatchObject({ a: 'unanswered' })
   })
 })

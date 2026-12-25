@@ -3,6 +3,7 @@
  * (threads_answer_before_ask with threads_requests; thread-return.ts, thread-status5.ts): the decision
  * is over, his words are the node's work, and a decision asked again with his answer is asked once.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -70,14 +71,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // The first answer is still his to read; what he just wrote is the node's work.
     expect((await reads(id)).head).toBe('read')
     expect((await reads(id)).requests).not.toContain('needs')
-    expect(status5Of(await read(id), Date.now()).boxes[mine]).toBe('wip')
+    expect(boxWords(status5Of(await read(id), Date.now()))[mine]).toBe('unanswered')
   })
 
   it('his question on it ends it with nothing chosen: WIP until the node answers and asks it again, then the same decision, with its choices', async () => {
     const id = await decision()
     const q = await says(id, 'Why not one long trough?')
     expect((await reads(id)).head).toBe('read')
-    expect(status5Of(await read(id), Date.now()).boxes[q]).toBe('wip')
+    expect(boxWords(status5Of(await read(id), Date.now()))[q]).toBe('unanswered')
     // Over, as any reply of his ends it: his words are kept on its asking as his reply, and no choice was taken from them.
     expect(new Set((await asks(id)).map((r) => r.acted?.how))).toEqual(new Set(['reply']))
     await answers(q, 'A trough does not fit the sill.')

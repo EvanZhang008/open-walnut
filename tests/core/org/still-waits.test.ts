@@ -11,6 +11,7 @@
  * unchanged. The shape of the reported card, in invented garden words, and the opposite of each rule.
  * Which readers ask which reading is guarded from the source: still-waits-readers-guard.test.ts.
  */
+import { boxWords } from '../../helpers/box-words.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, heldOpen, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 import { waitsForAnswer } from '../../../src/core/org/thread-answer-facts'
@@ -313,7 +314,7 @@ describe('the card says a question waits in one place: its top line goes once th
     // The one place that still says so: the question's own box, by the status the server serves for it.
     const drawn = [...boxesOf(t).open, ...boxesOf(t).earlier].filter((b) => b.messages.some((m) => m.id === 'tm-a1'))
     expect(drawn).toHaveLength(1)
-    expect(status5Of(told(t) as never, LATER).boxes['tm-a1']).toBe('wip')
+    expect(boxWords(status5Of(told(t) as never, LATER))['tm-a1']).toBe('unanswered')
     // The reminder to the node reads the record, so it goes on.
     expect(threadOverdue(t, LATER + 3 * 24 * 60 * 60_000)).not.toBeNull()
   })

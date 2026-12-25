@@ -64,7 +64,7 @@ describe('words that only hand the work on', () => {
     // What his page says: the card is at work, and the box of his message waits.
     const s = status5Of(t, Date.now())
     expect(s.thread).toBe('wip')
-    expect(s.boxes[his.id]).toBe('wip')
+    expect([s.unanswered, s.boxes[his.id]]).toEqual([expect.arrayContaining([his.id]), undefined])
     expect(questionOwed(t), 'his message is owed an answer').toBe(true)
   }, 60_000)
 

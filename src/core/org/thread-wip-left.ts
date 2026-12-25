@@ -62,7 +62,7 @@ export function wipLeftDue(t: OrgThread & { owner?: { task_id: string } }, node:
   if (!working || working.has(node) || threadTaskIds(t).some((id) => working.has(id))) return null;
   if (t.closed || t.owner || t.askOwner || t.state === 'new' || t.state === 'needs') return null;
   const s = status5Of(t as unknown as Status5Thread, nowMs);
-  const held = t.messages.filter((m) => s.boxes[m.id] === 'wip' && heldOwed(t, m));
+  const held = t.messages.filter((m) => !!s.unanswered?.includes(m.id) && s.boxes[m.id] === undefined && heldOwed(t, m));
   const own = t.state !== 'answered' && s.thread === 'wip' && hisOpenWords(t).every((m) => held.includes(m));
   if (!own && !held.length) return null;
   const on = standing(t), told = t.wipTold;
