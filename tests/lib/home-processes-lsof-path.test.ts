@@ -7,12 +7,12 @@ const FOUND = 'p77\ncbun\nn/home-a/work\np78\nczsh\nn/home-a (stat: Operation no
 const PS = `${process.pid} 501 S bun me\n   77 501 S+ bun x.ts\n   78 501 Ss -zsh\n   79 501 S -zsh\n   80 0 Ss root's\n   81 501 Z <defunct>\n`
 let lsof: { code: number | null; out: string }
 let ps: { code: number | null; out: string }
-let alive: Set<number>
+let later: string | undefined
 vi.mock('../../src/lib/spawn-off-thread.js', async (orig) => ({
   ...(await orig<object>()),
   execFile: (cmd: string, args: string[], _o: object, done: (e: Error | null, out: string) => void) => {
     ran.push({ cmd, args })
-    const a = args.includes('cwd') ? lsof : ps
+    const a = args.includes('cwd') ? lsof : later !== undefined && ran.some((r) => r.args.includes('cwd')) ? { code: 0, out: later } : ps
     done(a.code === 0 ? null : Object.assign(new Error('it was not found'), { code: a.code ?? 'ENOENT' }), a.out)
   },
 }))
@@ -22,14 +22,13 @@ const BOTH = [{ pid: 77, name: 'bun', cwd: '/home-a/work', args: 'bun x.ts' }, {
 
 describe('processesInFolders as a Mac reads them', () => {
   beforeEach(() => {
-    ran.length = 0; lsof = { code: 0, out: ME + FOUND }; ps = { code: 0, out: PS }; alive = new Set([77, 78, 79, 81])
+    ran.length = 0; lsof = { code: 0, out: ME + FOUND }; ps = { code: 0, out: PS }; later = undefined
     for (const k of ['WALNUT_LSOF_PROGRAM', 'WALNUT_PS_PROGRAM', 'WALNUT_REHEARSAL_OFFLINE']) vi.stubEnv(k, undefined as unknown as string)
-    vi.spyOn(process, 'kill').mockImplementation((pid) => { if (alive.has(pid)) return true; throw Object.assign(new Error('gone'), { code: 'ESRCH' }) })
   })
   afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
   it('red: runs /usr/sbin/lsof and /bin/ps whatever the search path, and names each process under the folder', async () => {
     expect(await asMac()).toEqual(BOTH)
-    expect(ran.map((r) => r.cmd)).toEqual(['/bin/ps', '/usr/sbin/lsof'])
+    expect(ran.map((r) => r.cmd)).toEqual(['/bin/ps', '/usr/sbin/lsof', '/bin/ps'])
   })
   it('red: lsof exiting 1 with its list is that list', async () => {
     lsof.code = 1
@@ -43,8 +42,16 @@ describe('processesInFolders as a Mac reads them', () => {
       lsof = { code, out: ME + out }
       expect(await asMac()).toEqual([{ pid: 77, name: 'bun', cwd: '', args: 'bun x.ts', unread: true }, BOTH[1]])
     }
-    alive.delete(77)
-    expect(await asMac(), 'it ended meanwhile').toEqual([BOTH[1]])
+    for (const gone of [PS.replace(/.* bun x\.ts\n/, ''), PS.replace('77 501 S+', '77 501 Z')]) { ran.length = 0; later = gone; expect(await asMac(), 'it ended meanwhile, or is ending').toEqual([BOTH[1]]) }
+  })
+  it('a process that ended before the second ps is not in the folder any more: the lsof that looked is one, started in the server\'s own folder', async () => {
+    lsof.out = `${ME}${FOUND}p90\nclsof\nn/home-a\n`
+    expect(await asMac()).toEqual(BOTH)
+  })
+  it('red: one that started after ps first looked and lsof was refused is unread too', async () => {
+    ps.out = PS.replace(/.* bun x\.ts\n/, ''); later = PS
+    lsof.out = ME + FOUND.replace('n/home-a/work', 'ncwd|rtd info error: Operation not permitted')
+    expect(await asMac()).toEqual([{ pid: 77, name: 'bun', cwd: '', args: 'bun x.ts', unread: true }, BOTH[1]])
   })
   it('red: an answer without this process\'s own folder is no list, whatever the exit code: it throws, so the switch stops', async () => {
     const mute = ME.replace('n/elsewhere', 'ncwd|rtd info error: Operation not permitted')
@@ -64,9 +71,9 @@ describe('processesInFolders as a Mac reads them', () => {
   it('a rehearsal\'s stand-in for a Mac reads them the same way, with the programs it names; outside a rehearsal the lsof it names is ignored', async () => {
     vi.stubEnv('WALNUT_LSOF_PROGRAM', '/r/psbin/lsof'); vi.stubEnv('WALNUT_PS_PROGRAM', '/r/psbin/ps'); vi.stubEnv('WALNUT_REHEARSAL_OFFLINE', '1')
     expect(await processesInFolders(['/home-a'], { uid: 501 })).toEqual(BOTH)
-    expect(ran.map((r) => r.cmd)).toEqual(['/r/psbin/ps', '/r/psbin/lsof'])
+    expect(ran.map((r) => r.cmd)).toEqual(['/r/psbin/ps', '/r/psbin/lsof', '/r/psbin/ps'])
     vi.stubEnv('WALNUT_REHEARSAL_OFFLINE', undefined as unknown as string)
     expect(await asMac()).toEqual(BOTH)
-    expect(ran[3]!.cmd).toBe('/usr/sbin/lsof')
+    expect(ran[4]!.cmd).toBe('/usr/sbin/lsof')
   })
 })

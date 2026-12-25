@@ -548,8 +548,8 @@ export const OPS = {
     }
     return { inProcess, program }
   },
-  /** The processes of this account whose cwd is one of `roots` or under it (src/lib/home-processes.ts): pid, name, cwd. */
-  processesIn: async (roots: string[]) => (await import('../../src/lib/home-processes.js')).processesInFolders(roots),
+  /** The processes of this account whose cwd is one of `roots` or under it (src/lib/home-processes.ts): pid, name, cwd. None whose folder is not known. */
+  processesIn: async (roots: string[]) => (await (await import('../../src/lib/home-processes.js')).processesInFolders(roots)).filter((p) => !p.unread),
   /** A file's size in bytes, or null. */
   /** Bytes of every file under `dir` (lstat sizes, symlinks not followed): the home a standby copy has to carry. */
   treeBytes: (dir: string): number => {

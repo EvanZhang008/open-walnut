@@ -1880,7 +1880,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   const idle = await w.io(B).op('startIdleIn', B.home, 900)
   const seen = (await w.io(B).op('processesIn', [B.home])).find((p) => p.pid === idle)
   // The fake Mac's lsof writes down what it was asked: without it, B's server on Linux could have read /proc and named the same process.
-  const asked = async () => (await w.io(B).op('text', path.join(B.home, '../../run/lsof-asked')))?.split('\n').filter((l) => /-d cwd/.test(l)).length ?? null
+  const asked = async () => /\(fake/.test(w.io(B).where) ? ((await w.io(B).op('text', path.join(B.home, '../../tmp/lsof-asked'))) ?? '').split('\n').filter((l) => /-d cwd -u/.test(l)).length : null
   const askedBefore = await asked()
   const r4 = await runSwitch(x, 'mac-shaped: back to A')
   c.add('mac-shaped: back to A (its own witness and the companion\'s door)', r4.code === 0 && r4.target?.step === 'done', `exit ${r4.code}: ${last(r4.out, 3)}`)

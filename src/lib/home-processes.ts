@@ -20,7 +20,7 @@ export interface FolderProcess {
   pid: number
   name: string
   cwd: string
-  /** Its command line, words joined by spaces ('' when it could not be read: a process that just ended). */
+  /** Its command line, words joined by spaces ('' when it could not be read: on Linux, a process that just ended). */
   args: string
   /** The system did not say its folder (`cwd` is ''): it may be in the folder or not. macOS only. */
   unread?: true
@@ -64,9 +64,12 @@ async function linux(roots: readonly string[], uid: number): Promise<FolderProce
   return out.sort((a, b) => a.pid - b.pid)
 }
 
+/** A slow machine's reads, not a hang: one account-wide lsof took 11 s at load 170 (commands/demo-residual-processes.ts). */
+const READ_TIMEOUT_MS = 45_000
+
 function run(cmd: string, args: string[]): Promise<{ code: number | null; stdout: string; error?: Error }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    execFile(cmd, args, { timeout: READ_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0
       resolve({ code, stdout: String(stdout ?? ''), ...(err ? { error: err } : {}) })
     })
@@ -100,34 +103,31 @@ async function psOf(uid: number): Promise<Map<number, string>> {
 /**
  * lsof's exit code does not say whether its list is whole, and neither does the list: for a process whose folder it was refused it
  * prints an error where the path goes, or leaves the process out, and may exit 0 or 1 either way. So ps says which processes there
- * are, before lsof looks; one that still runs and got no folder from lsof is given back `unread`, never left out.
+ * are, before lsof looks and after; one that still runs and got no folder from lsof is given back `unread`, never left out.
  */
 async function mac(roots: readonly string[], uid: number): Promise<FolderProcess[]> {
   const before = await psOf(uid)
   const ls = await run(lsofProgram(process.env, 'darwin'), ['-a', '-d', 'cwd', '-u', String(uid), '-Fpcn'])
   const read = new Map<number, { name: string; cwd: string }>()
+  const seen = new Set(before.keys())
   let cur: { pid: number; name: string } | null = null
   for (const line of ls.stdout.split('\n')) {
     const tag = line[0]
     const v = line.slice(1)
-    if (tag === 'p') cur = { pid: Number(v), name: '' }
+    if (tag === 'p') seen.add((cur = { pid: Number(v), name: '' }).pid)
     else if (tag === 'c' && cur) cur.name = v
     else if (tag === 'n' && cur && path.isAbsolute(v)) read.set(cur.pid, { name: cur.name, cwd: lsofPath(v) })
   }
   // lsof can always read this process itself: with its folder missing, or cut off, it gave no list at all.
   if (!read.has(process.pid) || (ls.code !== 0 && ls.code !== 1)) throw new Error(`lsof could not list the processes' folders: ${ls.error && ls.code === null ? ls.error.message : `exit ${ls.code}, ${read.has(process.pid) ? 'cut off' : 'this process is not in its list'}`}`)
-  read.delete(process.pid)
-  const out: FolderProcess[] = [...read].filter(([, p]) => inside(p.cwd, roots)).map(([pid, p]) => ({ pid, ...p, args: before.get(pid) ?? '' }))
-  // One that started after ps looked: its command line now (one that ended in between has none).
-  if (out.some((p) => !before.has(p.pid))) {
-    const now = await psOf(uid)
-    for (const p of out) p.args = now.get(p.pid) ?? p.args
+  const after = await psOf(uid)
+  const out: FolderProcess[] = []
+  for (const pid of seen) {
+    const p = read.get(pid)
+    const args = after.get(pid)
+    if (pid === process.pid || args === undefined) continue // itself, or ended meanwhile (the lsof that looked, too)
+    if (p) { if (inside(p.cwd, roots)) out.push({ pid, ...p, args }) }
+    else out.push({ pid, name: path.basename(args.split(' ')[0] ?? ''), cwd: '', args, unread: true })
   }
-  for (const [pid, args] of before) if (pid !== process.pid && !read.has(pid) && alive(pid)) out.push({ pid, name: path.basename(args.split(' ')[0] ?? ''), cwd: '', args, unread: true })
-  return out.sort((a, b) => a.pid - b.pid)
-}
-
-/** Whether the pid still runs (signal 0 sends nothing). */
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+  return out.sort((x, y) => x.pid - y.pid)
 }
