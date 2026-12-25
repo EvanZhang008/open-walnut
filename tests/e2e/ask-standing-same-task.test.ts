@@ -197,25 +197,47 @@ describe('what is no such pair', () => {
 })
 
 describe('the calls of a pass', () => {
-  it('pairs of two tasks are all read first, and no pass makes more than JUDGED_PER_PASS calls', async () => {
-    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, REVIEW, 3))
-    // Each chore shares a word with those before it and with no card of the lead: one call each but the first's.
-    const chores = ['Prune pears before frost?', 'Cover beans before frost?', 'Lift beets before frost?', 'Mulch roses before frost?', 'Drain hoses before frost?', 'Pick quinces before frost?']
-    for (let i = 0; i < chores.length; i++) {
+  /** Each chore's card shares a word with those before it and with no card of the lead: one call each but the first's. */
+  const CHORES = ['Prune pears before frost?', 'Cover beans before frost?', 'Lift beets before frost?', 'Mulch roses before frost?', 'Drain hoses before frost?', 'Pick quinces before frost?', 'Rake leaves before frost?', 'Wrap figs before frost?']
+  async function putChores(): Promise<void> {
+    for (let i = 0; i < CHORES.length; i++) {
       const t = await taskWithSession(`Chore ${i}`, 'Allotment')
-      await putCards(t.id, card(t.id, `th-c40e000${i}`, chores[i]!, 20 - i))
+      await putCards(t.id, card(t.id, `th-c40e000${i}`, CHORES[i]!, 20 - i))
     }
+  }
+  const ofOneTask = () => judged.filter((input) => /^\d+\. From "Orchard lead"/m.test(input) && [ORDER, REVIEW, PAINT].some((w) => ownOf(input).includes(w)))
+
+  it('one of them is for an unread pair of one task, however many pairs of two tasks are unread', async () => {
+    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, PAINT, 3))
+    await putChores()
     oneMatter(ORDER, REVIEW)
-    const reads: Array<'two tasks' | 'one task'> = []
-    const isOneTask = (input: string) => /^\d+\. From "Orchard lead"/m.test(input) && [ORDER, REVIEW].some((w) => ownOf(input).includes(w))
-    for (let i = 0; i < 4; i++) {
+    await pass()
+    expect(judged).toHaveLength(JUDGED_PER_PASS)
+    expect(ofOneTask()).toHaveLength(1)
+    await pass()
+    expect(judged, 'that pair is read: every call is for the pairs of two tasks again').toHaveLength(JUDGED_PER_PASS)
+    expect(ofOneTask()).toHaveLength(0)
+  })
+
+  it('none is kept while no pair of one task is unread', async () => {
+    // Two cards of one task that share no word are never listed: they keep no call back.
+    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, 'Which roses go by the gate?', 3))
+    await putChores()
+    oneMatter(ORDER, REVIEW)
+    await pass()
+    expect(judged).toHaveLength(JUDGED_PER_PASS)
+    expect(ofOneTask()).toHaveLength(0)
+  })
+
+  it('a pair called one decision is read the second time by the next pass, with its one call', async () => {
+    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, REVIEW, 3))
+    await putChores()
+    oneMatter(ORDER, REVIEW)
+    for (const found of [0, 1]) {
       await pass()
-      expect(judged.length).toBeLessThanOrEqual(JUDGED_PER_PASS)
-      if (i === 0) expect(judged, 'the first pass spends every call').toHaveLength(JUDGED_PER_PASS)
-      reads.push(...judged.map((input) => (isOneTask(input) ? 'one task' as const : 'two tasks' as const)))
+      expect(judged).toHaveLength(JUDGED_PER_PASS)
+      expect(ofOneTask()).toHaveLength(1)
+      expect(rows(FOUND)).toHaveLength(found)
     }
-    expect(reads.filter((r) => r === 'two tasks').length).toBeGreaterThanOrEqual(chores.length - 1)
-    expect(reads.indexOf('one task')).toBeGreaterThan(reads.lastIndexOf('two tasks'))
-    expect(rows(FOUND)).toHaveLength(1)
   })
 })

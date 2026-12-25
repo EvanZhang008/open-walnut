@@ -16,10 +16,10 @@
  * Telling is its own switch (experiment asks_standing_tell). Off, a pair found is only written to the
  * log, ids alone, once per process: no mark, no note, so turning it on tells them then.
  *
- * Two cards on ONE task's Threads that ask him one decision in other words are found by the same read,
- * after the pairs of two tasks and with what is left of the pass's calls (sameTaskPairs). Since
- * 2026-12-24 these are only written to the log, ids alone, whatever the switch says: no mark, no note,
- * no change to a card. Telling comes later, once a person has read the pairs it finds.
+ * Two cards on ONE task's Threads that ask him one decision in other words are found by the same read
+ * (sameTaskPairs): one call of a pass is theirs while such a pair is unread (2026-12-25: the pairs of two
+ * tasks took every call of 52 passes in a row), and what the others leave. Only written to the log, ids
+ * alone, whatever the switch says; telling comes later, once a person has read the pairs it finds.
  *
  * The place it left the decision to is then followed (2026-12-22: one task asked him to end a
  * program, took that back twenty minutes later, then asked another thing, while other tasks still
@@ -134,7 +134,7 @@ function markJudged(key: string, now: number): void {
   judged.set(key, now);
   while (judged.size > JUDGED_MAX) judged.delete(judged.keys().next().value as string);
 }
-/** Pairs the model called one decision, read twice, in this process: kept so a pair found while telling is off is told once it is on. */
+/** How many times the model called a pair one decision in this process: twice is found (kept, so one found while telling is off is told once it is on), once waits for its second read. */
 const same = new Map<string, number>();
 registerMemoryHolder({ name: 'standing-asks.same', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: same.size, chars: same.size * JUDGED_KEY_CHARS }) });
 /** Pairs found and only logged (telling is off, or two cards of one task), once per process. */
@@ -152,7 +152,7 @@ export function noteStandingSwitches(on: boolean): void { passOff = !on; }
 /** Read and off: no end of a followed place is told, so nothing may stay hidden on one (standing-pointer.ts). */
 export const standingPassKnownOff = (): boolean => passOff;
 
-const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
+export const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** The note the pass brings into the session of the one that gives way. Pure. */
 export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLevel, keeperTitle: string): string {
@@ -174,6 +174,9 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
   ].join('\n');
 }
 
+/** The model calls of a pass: how many were made, and how many may be made by now. */
+interface Budget { calls: number; max: number }
+
 /**
  * The place among `fresh` (the one that keeps the decision first) that asks what `gives` asks: by the
  * words, then (within the pass's budget) by the fast model; null: none found now. A pair the model
@@ -181,7 +184,7 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
  * check off) or did not list (more than MEANING_LIST_MAX share words with it) waits for a later pass.
  */
 async function sameAmong(
-  gives: HisAnswer, fresh: readonly HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: { calls: number },
+  gives: HisAnswer, fresh: readonly HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: Budget,
   /** Its session named these places itself: read whether or not they share a word with it. */
   named = false,
 ): Promise<{ keeps: HisAnswer; level: RepeatLevel } | null> {
@@ -196,14 +199,16 @@ async function sameAmong(
   const pair = (k: HisAnswer) => pairKey(gives, k);
   // A pair the model called one decision in this process is that still: found while telling was off,
   // it is told once telling is on, with no second model call.
-  const known = fresh.find((k) => same.has(pair(k)));
+  const known = fresh.find((k) => same.get(pair(k)) === 2);
   if (known) return { keeps: known, level: 'meaning' };
   const unread = fresh.filter((k) => !judged.has(pair(k)));
-  if (!unread.length || budget.calls >= JUDGED_PER_PASS) return null;
+  if (!unread.length || budget.calls >= budget.max) return null;
   const { sameAskByMeaningJudged, MEANING_LIST_MAX, MEANING_DETAIL_FULL_MAX } = await import('../same-ask-meaning.js');
   const words = gives.threadId && !gives.byTitle ? `${gives.title}\n${gives.ask}` : gives.ask;
+  // One called the same decision once needs its second read alone: with one call a pass, a pair is found in two passes.
+  const once = unread.find((k) => same.has(pair(k)));
   // Those that share a word with it, at most MEANING_LIST_MAX a call: the rest are listed by a later pass, once these were judged.
-  const listed = named ? unread.slice(0, MEANING_LIST_MAX) : meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
+  const listed = once ? [once] : named ? unread.slice(0, MEANING_LIST_MAX) : meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
   if (!listed.length) return null;
   const list: TreeAsk[] = listed.map((a) => ({
     taskId: a.node, title: titleOf(a.node), ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
@@ -212,36 +217,38 @@ async function sameAmong(
     ...(a.more ? { detail: a.more } : {}),
   }));
   // Counted before it is asked: a model that answers nothing still spends the pass's calls.
-  budget.calls += 1;
-  const read = await sameAskByMeaningJudged(gives.node, words, list, { detail: gives.more });
-  if (!read.judged) return null;
-  const at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId && a.ask === read.hit!.ask) : -1;
-  if (at < 0) {
-    for (const k of listed) markJudged(pair(k), nowMs);
-    return null;
+  let at = 0;
+  if (!once) {
+    budget.calls += 1;
+    const read = await sameAskByMeaningJudged(gives.node, words, list, { detail: gives.more });
+    if (!read.judged) return null;
+    at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId && a.ask === read.hit!.ask) : -1;
+    if (at < 0) {
+      for (const k of listed) markJudged(pair(k), nowMs);
+      return null;
+    }
+    same.set(pair(listed[at]!), 1);
+    while (same.size > JUDGED_MAX) same.delete(same.keys().next().value as string);
   }
   // A SAME is read once more before anyone is told, that place alone and with both details whole
   // (the first read cuts them): one stray verdict of the model wakes nobody (2026-12-23: one of the
-  // first two pairs found was two decisions). No call left this pass: nothing is marked, and the
-  // next pass comes back to it (the first verdict is kept for a while, same-ask-meaning.ts).
-  if (budget.calls >= JUDGED_PER_PASS) return null;
+  // first two pairs found was two decisions). No call left this pass: the next one starts with it.
+  if (budget.calls >= budget.max) return null;
   budget.calls += 1;
   const again = await sameAskByMeaningJudged(gives.node, words, [list[at]!], { detail: gives.more, detailMax: MEANING_DETAIL_FULL_MAX, again: true });
   if (!again.judged) return null;
   // Only that pair has a verdict now: the model names one place a call, so the others it listed are read again.
   markJudged(pair(listed[at]!), nowMs);
-  if (!again.hit) return null;
-  same.set(pair(listed[at]!), nowMs);
-  while (same.size > JUDGED_MAX) same.delete(same.keys().next().value as string);
+  if (!again.hit) { same.delete(pair(listed[at]!)); return null; }
+  same.set(pair(listed[at]!), 2);
   return { keeps: listed[at]!, level: 'meaning' };
 }
 
 /**
- * The pairs of one task's own cards (ask-standing.ts sameTaskKeepers), read once the pairs of two tasks
- * had their turn at the pass's calls. Log only (2026-12-24, the file's comment): one row per pair, ids
- * alone. A pair written down is left out of the next read, so a third card is still read against both.
+ * The pairs of one task's own cards (ask-standing.ts sameTaskKeepers). Log only (the file's comment):
+ * one row per pair, ids alone. A pair written down is left out of the next read, so a third card is still read against both.
  */
-async function sameTaskPairs(places: readonly HisAnswer[], keepers: (a: HisAnswer) => HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: { calls: number }): Promise<number> {
+async function sameTaskPairs(places: readonly HisAnswer[], keepers: (a: HisAnswer) => HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: Budget): Promise<number> {
   let found = 0;
   for (const a of places) {
     if (seenOff.size >= JUDGED_MAX) break;
@@ -279,7 +286,18 @@ async function standingPass(nowMs: number): Promise<string[]> {
     await (await import('../org/org-enabled.js')).isOrgEnabled();
     const reads = passReader(now.everything, nowMs);
     const titleOf = (id: string) => now.byId.get(id)?.title ?? id;
-    const budget = { calls: 0 };
+    const order = standingOrder(now.open);
+    // Each pass starts JUDGED_PER_PASS places further down the list: a restart every pass (the pairs
+    // read are kept in memory only) still reads every place once in order.length / JUDGED_PER_PASS passes.
+    const from = (Math.floor(nowMs / PASS_STEP_MS) * JUDGED_PER_PASS) % order.length;
+    const places = [...order.slice(from), ...order.slice(0, from)];
+    const readable = places.filter((a) => { const t = now.byId.get(a.node); return !!t && reads(t); });
+    const oneTask = () => sameTaskPairs(readable, (a) => sameTaskKeepers(a, order, now), titleOf, nowMs, budget);
+    // The one call of the pairs of one task first: spent only when one of them is there to read.
+    const budget: Budget = { calls: 0, max: 1 };
+    let foundSame = await oneTask();
+    const keptCalls = budget.calls;
+    budget.max = JUDGED_PER_PASS;
     const tell = await standingTellOn();
     // The tasks that left their decision to one whose ask changed (owner-reask.ts), first: their own ask
     // is hidden meanwhile. Telling off, none is hidden (standingPassKnownOff).
@@ -297,7 +315,6 @@ async function standingPass(nowMs: number): Promise<string[]> {
       await (await import('./standing-reask.js')).readMovedMarks(now, nowMs, samePlace, reads);
     }
     if (now.open.length < 2) return woken;
-    const order = standingOrder(now.open);
     const asking = new Set(order.map(placeKey));
     // The place of an open mark that asks under another id by now: still one place (a status place is keyed by its decision).
     const askingAt = new Set(order.map((a) => `${a.node}|${a.threadId}`));
@@ -305,10 +322,6 @@ async function standingPass(nowMs: number): Promise<string[]> {
     // A place already told to give way keeps nothing: no other place is pointed at it.
     const gaveWay = new Set(now.everything.flatMap((t) => (t.standing_asks ?? []).map((m) => m.ask).filter(Boolean)));
     let foundOff = 0;
-    // Each pass starts JUDGED_PER_PASS places further down the list: a restart every pass (the pairs
-    // read are kept in memory only) still reads every place once in order.length / JUDGED_PER_PASS passes.
-    const from = (Math.floor(nowMs / PASS_STEP_MS) * JUDGED_PER_PASS) % order.length;
-    const places = [...order.slice(from), ...order.slice(0, from)];
     for (const gives of places) {
       if (woken.length >= TOLD_PER_PASS) break;
       const task = now.byId.get(gives.node);
@@ -360,10 +373,9 @@ async function standingPass(nowMs: number): Promise<string[]> {
       }
     }
     const crossCalls = budget.calls;
-    const readable = places.filter((a) => { const t = now.byId.get(a.node); return !!t && reads(t); });
-    const foundSame = await sameTaskPairs(readable, (a) => sameTaskKeepers(a, order, now), titleOf, nowMs, budget);
+    foundSame += await oneTask();
     if (budget.calls || woken.length || foundOff || foundSame) {
-      log.task.info('standing asks: pass', { open: now.open.length, calls: budget.calls, told: woken.length, found: foundOff, tell, sameTask: foundSame, sameTaskCalls: budget.calls - crossCalls });
+      log.task.info('standing asks: pass', { open: now.open.length, calls: budget.calls, told: woken.length, found: foundOff, tell, sameTask: foundSame, sameTaskCalls: keptCalls + budget.calls - crossCalls });
     }
   } catch (err) {
     log.task.warn('standing asks pass failed', { error: err instanceof Error ? err.message : String(err) });
@@ -372,7 +384,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
 }
 
 /** The mark's decision said again by `ask`: the key of its whole question, or its words reworded (same-ask.ts, the test for one task's ask over time). */
-const sameWords = (m: StandingAsk, ask: string | null | undefined): boolean =>
+export const sameWords = (m: StandingAsk, ask: string | null | undefined): boolean =>
   !!ask?.trim() && ((!!m.key && m.key === askKey(ask)) || askKey(m.said ?? '') === askKey(ask) || sameAskText(m.said ?? '', ask) || sameAskReworded(m.said ?? '', ask));
 
 /** His words end as a question: he asked back, he did not choose. */
@@ -606,7 +618,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const card = threads?.find((x) => x.id === there.threadId);
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const words = privacyAllows(task, { tasks: [...new Set([m.node, node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
-        // How it ended stays on the mark when his words are there: the task asking it again is refused once (endedMarkFor).
+        // How it ended stays on the mark when his words are there: the task asking it again is refused once (standing-ended-mark.ts).
         const how = ended.how === 'answered' || ended.how === 'spoke'
           ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }
           : {};
@@ -639,37 +651,4 @@ async function endedPass(nowMs: number): Promise<string[]> {
     log.task.warn('standing asks ended pass failed', { error: err instanceof Error ? err.message : String(err) });
   }
   return woken;
-}
-
-/** How long an ended mark holds a repeat of its decision back: as long as an answer of his (same-ask.ts ASK_ANSWER_HOLD_MS). */
-const ENDED_HOLD_MS = 7 * 24 * 60 * 60_000;
-
-/**
- * The mark of `task` whose place ended with words of his (his choice, or words to read), for a write
- * that asks that decision again: the write is refused once and told where to read (ask-repeat.ts
- * refuseRepeat), since no record anywhere else holds what he typed in a chat. Pure.
- */
-export function endedMarkFor(task: Pick<Task, 'standing_asks'>, texts: readonly string[], nowMs = Date.now()): StandingAsk | undefined {
-  return (task.standing_asks ?? []).find((m) => !!m.ended && !!m.how && !m.again && nowMs - Date.parse(m.ended) <= ENDED_HOLD_MS && texts.some((x) => sameWords(m, x)));
-}
-
-/** The line a write that repeats an ended mark's decision is refused with. `title`: the place's task, told only when its words may be. Pure. */
-export function endedMarkLine(m: StandingAsk, title: string): string {
-  const whose = m.quiet ? `the task ${m.node}` : `${flat(title, 40)} (${m.node})`;
-  const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `in the task ${whose}`;
-  const read = m.threadId ? `thread_get ${m.threadId}` : `task_history ${m.node}`;
-  if (m.how === 'answered') {
-    return `You left this decision to the ask ${where}, and the user answered it there${m.chose ? `: he chose "${m.chose}"` : ` (${read})`}. `
-      + 'If yours is that decision, do not ask it again: act on his choice, only for what that place asked.';
-  }
-  return `You left this decision to the ask ${where}, and the user wrote there after that. Read what he wrote first (${read}): if it answers your question, do not ask it again.`;
-}
-
-/** The task asked its ended mark's decision again and was refused: the same write goes through next time. Never throws. */
-export async function markAskedAgain(taskId: string, mark: StandingAsk, nowMs = Date.now()): Promise<void> {
-  const { updateTaskRaw } = await import('../task-manager.js');
-  const at = new Date(nowMs).toISOString();
-  await updateTaskRaw(taskId, (cur) => ({
-    standing_asks: (cur.standing_asks ?? []).map((k) => (k.with === mark.with && k.ended === mark.ended && !k.again ? { ...k, again: at } : k)),
-  }), { push: false, source: 'standing-asks' }).catch(() => {});
 }

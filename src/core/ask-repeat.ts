@@ -484,7 +484,7 @@ async function refuseAfterEnd(taskId: string, texts: readonly string[], what: As
   if (!self?.standing_asks?.length) return;
   let hit: { line: string; ask: TreeAsk } | null = null;
   try {
-    const m = await import('./sessions/standing-asks.js');
+    const m = await import('./sessions/standing-ended-mark.js');
     const mark = m.endedMarkFor(self, texts);
     if (!mark?.node) return;
     await m.markAskedAgain(taskId, mark);
