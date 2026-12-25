@@ -128,8 +128,6 @@ export function goneShort(t: OrgThread, now: number, row?: OrgThread, by: ListGr
   return row && row !== t && movedGroup(t, now, by) ? MOVED_SHORT : GONE_SHORT;
 }
 
-/** A gone card has no key to read a box with: its head is read as a card with none (cardHeadStatus). */
-const NO_BOXES = { decision: null, open: [], earlier: [] };
 /**
  * The state word a card that left the list has now (`t`, its row now; `row`, as it stood), as its head says it: the
  * status every card's head says (cardHeadStatus: a closed one is Done whatever it left unread), or its group's word
@@ -141,7 +139,7 @@ export function goneState(row: OrgThread, t: OrgThread & ServedStatus5, now: num
   const went = wentWord(t);
   if (went) return went;
   const status = threadStatusOf(t, []);
-  if (status) return STATUS_LOOK[cardHeadStatus({ requests: [], status }, NO_BOXES, { closed: !!t.closed, cardKey: false })].word;
+  if (status) return STATUS_LOOK[cardHeadStatus({ status }, { closed: !!t.closed })].word;
   return t.closed ? groupLabel(goneGroup(t)) : snoozedNow(t, now) ? groupLabel('waiting') : '';
 }
 

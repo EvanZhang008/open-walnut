@@ -261,7 +261,8 @@ describe('one door to a thread\'s conversations', () => {
       }
     }
     walk(web)
-    expect(hits.sort()).toEqual(['components/org/ConversationStatus.tsx', 'components/org/conversation-status.ts'])
+    // The Time view makes the items of a whole list, not a card: its keeper holds what he looks at (ThreadTimeList.tsx useKept).
+    expect(hits.sort()).toEqual(['components/org/ConversationStatus.tsx', 'components/org/conversation-status.ts', 'components/org/thread-time-model.ts'])
   })
 
   it('the most urgent status below a thread is picked in one place, for a row of the Tree alone: no list, count or chat card reads it', () => {

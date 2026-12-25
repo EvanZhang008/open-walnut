@@ -51,7 +51,7 @@ const thread = (messages: Array<{ replies: Said[] }>, extra: object = {}) => {
 }
 
 /** The items of `raw` in the Time view by conversation. */
-const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true, status: true })
+const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once: true, status: true })
 
 /** What the page draws of `raw`: the thread's group and head, and each box and Request with its word and key. */
 function drawn(raw: ReturnType<typeof thread>) {
@@ -66,7 +66,7 @@ function drawn(raw: ReturnType<typeof thread>) {
     boxes: lines.map((x) => ({ b: x.b, open: !x.earlier, says: x.says?.status, grey: greyBox(conv, boxes, x.b, x.earlier) })),
     unread: Object.entries((t as { status5: { messages: Record<string, string> } }).status5.messages).filter(([, s]) => s === 'read').map(([id]) => id),
     group: groupLabel(headOf(threadGroupWhy(t as never, listedForHim([t as never], NOW).length > 0, NOW).group)),
-    head: STATUS_LOOK[cardHeadStatus(conv, boxes, { closed: false, cardKey: false })].word,
+    head: STATUS_LOOK[cardHeadStatus(conv, { closed: false })].word,
     lines: lines.map((x) => ({ text: x.b.text ?? '', request: x.request, word: word(onMessage(x.says)), key: !!x.b.ack, open: !x.earlier })),
   }
 }
@@ -192,33 +192,52 @@ describe('any thread', () => {
       const marks = old && chance() < 0.8 ? { answer: { text: old.text, at: old.at, part: true, ...(old.told ? { interim: true } : {}), ...(chance() < 0.5 ? { readAt: at(min + 1) } : {}) } } : {}
       return his(`q${j}`, req, asked, replies, marks)
     })
-    const state = pick(['working', 'answered', 'pending'])
-    return thread(messages, { state,
+    const state = pick(['working', 'answered', 'pending', 'needs'])
+    // A first post the node opened it with, its own copy among its replies as the store files it, or none (an older one).
+    const line = 'Which bed do we take?'
+    const words = pick(['A bed by the wall is free this spring.', 'A bed by the wall is free this spring.', line])
+    const post = chance() < 0.4 ? { opener: { id: 'rp-post00000000', from: 'node', by: 'agent', at: at(0), text: words, ...(chance() < 0.7 ? { req: 90, round: 'A', replies: [{ name: 'A1', at: at(0), filedAt: at(0), kind: 'answer', text: words, from: 'opener', ...(chance() < 0.4 ? { acted: { how: 'ack', at: at(1) } } : {}) }, ...(chance() < 0.4 ? [said(pick(['update', 'answer'] as const), (min += 2), `Bed ${++bed} is next to it.`)] : [])] } : {}) } } : {}
+    // A decision he is asked, its question the words over it or words of its own.
+    const over = pick([line, 'Both have sun till noon.'])
+    if (state === 'needs') messages[messages.length - 1]!.replies.push(said('ask', (min += 2), over, undefined, { from: 'ask', ask: line, askId: 'ak-beds', options: ['The first', 'The second'] }))
+    const asks = state === 'needs' ? { ask: line, askId: 'ak-beds', needsAt: at(min), options: ['The first', 'The second'].map((label) => ({ label })), reply: over, replyAt: at(min) } : {}
+    // A summary no reply records, read or not.
+    const own = state !== 'needs' && chance() < 0.15 ? { reply: `Bed ${++bed} is measured.`, replyAt: at((min += 2)), ...(chance() < 0.5 ? { ackedAt: at(min + 1), reactedAt: at(min + 1), ackedResult: true, entriesRead: { description: at(min) } } : {}) } : {}
+    return thread(messages, { state, ...post, ...asks, ...own,
       ...(state === 'pending' && chance() < 0.5 ? { ackedAt: at(min + 2), reactedAt: at(min + 2), ackedResult: true } : {}),
       ...(chance() < 0.05 ? { snoozed: { until: at(900), at: at(min + 2) } } : {}) })
   }
 
-  it('its head says the word of its group, and each reply he has not acted on is in a box in view that says Needs you, with a key', () => {
+  /** Every message of the node the server says asks him to read it, with its words; one no reply records is the summary. */
+  const askingOf = (t: ReturnType<typeof anyThread>) => {
+    const of = status5Of(t as never, NOW)
+    const post = (t as { opener?: { id: string; text: string; replies?: Said[] } }).opener
+    const all = [...(post ? [{ id: post.id, text: post.text }] : []), ...[...(post?.replies ?? []), ...t.messages.flatMap((m) => m.replies)].filter((r) => r.id)]
+    return [...all.filter((r) => of.messages[r.id] === 'read').map((r) => r.text), ...(of.boxes.description === 'read' ? [(t as { reply?: string }).reply!] : [])]
+  }
+  const wordsOf = (b: { text?: string; more?: Array<{ text: string }> } | null) => [b?.text, ...(b?.more ?? []).map((y) => y.text)].filter((x): x is string => !!x)
+
+  it('its head says the word of its group, and exactly the messages the server says ask him have a key, each in view, in the List and in Time', () => {
     const wrong = new Map<string, unknown>()
     for (let i = 0; i < 2000; i++) {
       const t = anyThread()
-      const d = drawn(t)
+      const d = drawn(t), asking = askingOf(t)
       if (d.head !== d.group) wrong.set(`${d.head} in ${d.group}`, t)
-      // One he put aside keeps its Acknowledge and says Snoozed.
-      for (const x of d.boxes) if (x.says !== 'wait' && (x.says === 'read') !== !!(x.b.ack || x.b.readBy)) wrong.set(`says ${x.says}, key ${!!x.b.ack}`, t)
-      // The Time view asks for nothing the card does not.
-      if (!d.unread.length && t.state !== 'needs') for (const x of inTime(t)) if (x.b?.ack && !d.boxes.some((y) => y.says === 'wait')) wrong.set('an item of the Time view with a key, and nothing unread', t)
-      // Its dot, its key and the word at its foot are one: unread exactly while it asks for a press.
-      for (const x of inTime(t)) {
-        const says = cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [x.b!] }, x.b!, { earlier: false, below: true })?.status
-        const key = !!(x.b?.ack || x.b?.readBy)
-        if (says !== 'wait' && (!x.read && !x.his) !== key) wrong.set(`an item of the Time view, ${x.b?.kind} that says ${says}: dot ${!x.read && !x.his}, key ${key}`, t)
-      }
-      for (const m of t.messages) for (const r of m.replies) {
-        if (!d.unread.includes(r.id)) continue
-        const at = d.boxes.filter((x) => [x.b.text, ...(x.b.more ?? []).map((y) => y.text)].some((y) => y?.includes(r.text)))
-        if (!inTime(t).some((x) => !x.read && (x.b?.ack || x.b?.readBy) && [x.b.text, ...(x.b.more ?? []).map((y) => y.text)].some((y) => y?.includes(r.text)))) wrong.set(`an unread ${r.kind} no item of the Time view asks him to read`, t)
-        if (!at.some((x) => x.says === 'read' && x.open && !x.grey)) wrong.set(`an unread ${r.kind} no box asks him to read: ${at.map((x) => `${x.says}${x.grey ? ' grey' : ''}`).join()}`, t)
+      const list = d.boxes.map((x) => ({ b: x.b as typeof x.b | null, says: x.says as string | undefined, open: x.open, dot: x.says === 'read' }))
+      const time = inTime(t).map((x) => ({ b: x.b, says: cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [x.b!] }, x.b!, { earlier: false, below: true })?.status as string | undefined, open: true, dot: !x.read && !x.his }))
+      for (const [where, boxes] of [['List', list], ['Time', time]] as const) {
+        for (const { b, says, open, dot } of boxes) {
+          if (b?.kind === 'decision') continue
+          // One he put aside keeps its Acknowledge and says Snoozed.
+          const key = !!(b?.ack || b?.readBy)
+          if (says !== 'wait' && dot !== key) wrong.set(`${where}: ${b?.kind} says ${says}, dot ${dot}, key ${key}`, t)
+          if (says !== 'wait' && key && !asking.some((x) => wordsOf(b).some((y) => y.includes(x)))) wrong.set(`${where}: a key on ${b?.kind} ${b?.key.slice(0, 5)}, whose words ask nothing`, t)
+          if (key && !open) wrong.set(`${where}: a key out of view`, t)
+          if (t.state === 'needs' && !key && !b?.messages.length && boxes.some((x) => x.b?.kind === 'decision' && [x.b.text, (t as { ask?: string }).ask].includes(b?.text))) wrong.set(`${where}: the decision's words again in ${b?.kind}`, t)
+        }
+        const keys = boxes.flatMap((x) => (x.b?.ack ? [x.b.ack, ...(x.b.also ?? [])] : []))
+        if (keys.length && t.state !== 'needs' && !asking.includes((t as { reply?: string }).reply ?? '') && leftOnPress({ ...t, status5: status5Of(t as never, NOW) } as never, keys, NOW).his) wrong.set(`${where}: every key pressed, and something still asks`, t)
+        for (const x of asking) if (!boxes.some((y) => (y.b?.ack || y.b?.readBy) && y.open && wordsOf(y.b).some((w) => w.includes(x)))) wrong.set(`${where}: ${/^(A|Which) bed/.test(x) ? 'the first post' : 'a message'} asks him, with no key (${boxes.filter((y) => wordsOf(y.b).some((w) => w.includes(x))).map((y) => `${y.b?.kind} ${y.says}`).join() || 'drawn nowhere'})`, t)
       }
     }
     expect([...wrong.keys()]).toEqual([])

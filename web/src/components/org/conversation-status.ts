@@ -235,29 +235,15 @@ export function asksByStatus(c: ThreadConversations | null, b: CardBoxes['open']
 }
 
 /**
- * The head's status of a card drawn with its keys below: read exactly when one of its
- * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
- * draws an Acknowledge of its own for words no box shows (cardAckKept), which keeps a served read. The
- * served status goes by acts per reply, the keys by the old read marks, and the two differ on a reply a
- * newer one replaced and on a note filed under no request: the head asked him to read with nothing to
- * press. A decision, and a snooze of the whole thread, stand. A closed thread is Done, as its status
- * and its group say; a message in it he has not read says so itself, with its key.
- * `greyed`: his press in this visit greyed that Acknowledge. Its box is drawn as at the press, key and
- * all, and asks him nothing any more; nor does an earlier update the same key read. Pure.
+ * The word at a card's head: what the server says of the thread (status5.thread), as its group, its badge and every list
+ * say it, never worked out again from the boxes the card draws (2026-12-25: six heads said another word than their
+ * group). `left`: what his press in this visit leaves on the thread (thread-pressed.ts leftOnPress), said from the press
+ * on while the server still says it asks him to read. A closed thread is Done; a message in it he has not read says so
+ * itself, with its key. Pure.
  */
-export function cardHeadStatus(c: ThreadConversations, drawn: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardKey, greyed }: { closed: boolean; cardKey: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): HeadStatus {
+export function cardHeadStatus(c: Pick<ThreadConversations, 'status'>, { closed, left = null }: { closed: boolean; left?: HeadStatus | null }): HeadStatus {
   if (closed) return 'done';
-  const asks = (b: CardBoxes['open'][number]) => { const key = b.ack ?? readsWithOf(drawn, b); return !(key && greyed?.(key)); };
-  const boxes = greyed ? { ...drawn, open: drawn.open.filter(asks), earlier: drawn.earlier.filter(asks) } : drawn;
-  const says = (earlier: boolean) => (b: CardBoxes['open'][number]) => cardBoxStatus(c, boxes, b, { earlier, below: true })?.status;
-  const said = new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open].map(says(false)).concat(boxes.earlier.map(says(true))));
-  // The thread put aside whole waits; one snoozed message of it is less urgent than one to read.
-  if (said.has('read')) return c.status === 'decide' || (c.status === 'wait' && !!c.of?.snoozed) ? c.status : 'read';
-  if (c.status !== 'read' || cardKey) return c.status;
-  // The read is over and the served status does not say so yet: what a message left on it says. With none, his press
-  // may still be out: the served word stands until the server says what comes next, never a WIP no one said.
-  if (said.has('wait') && !said.has('wip')) return 'wait';
-  return greyed && !said.has('wip') ? c.status : 'wip';
+  return c.status === 'read' && left && left !== 'decide' ? left : c.status;
 }
 
 /** Those his own Acknowledge ends. */

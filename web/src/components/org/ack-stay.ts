@@ -287,12 +287,12 @@ export const greyedOn = (s: Stay | undefined): Press[] =>
  * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one
  * question every press on a part asks, answered by the one status list (thread-pressed.ts leftOnPress) with what his
  * presses greyed before counted as read: the row a stay holds is the row as at that press, which still says them unread.
- * A card that draws boxes has their own keys say what is left to read (`acks`, othersWait), and the list whether a
- * decision stands: it has no Acknowledge, and unasked, his Reply on another message greyed it with the whole card. Pure but for the clock.
+ * What the card draws never overrules it: his choice beside an update whose key it had not noted greyed the whole card, and
+ * the head left Needs you with the update unread (2026-12-25). A key it draws for words the list cannot name (`acks`,
+ * othersWait) waits too. Pure but for the clock.
  */
 export function elseWaits(m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined, row: OrgThread, pressing: readonly Press[] = []): boolean {
-  const left = leftOnPress(row, [...greyedOn(m.stays.get(id)), ...pressing]);
-  return acks ? !!othersWait(m, id, acks) || left.status === 'decide' : left.his;
+  return leftOnPress(row, [...greyedOn(m.stays.get(id)), ...pressing]).his || !!othersWait(m, id, acks);
 }
 
 /**

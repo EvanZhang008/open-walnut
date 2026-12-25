@@ -73,7 +73,7 @@ import { stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
-import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useHeadStatus } from '@/components/org/ConversationStatus';
 import { CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
 import { boxStatusOf, onMessage, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
@@ -237,7 +237,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // With a newer card of its thread below, its head says what it said then, never the thread's state and line
   // now over older words (2026-12-23: a read answer read "Needs you" once the thread asked him something later).
   const past = cardsDrawn.newer.some((c) => !c.light);
-  const badgeNow = useHeadBadge(fullBadge, useNamedStatus(bare ? undefined : t, shared, now));
+  const badgeNow = useHeadBadge(fullBadge, useHeadStatus(bare ? undefined : t));
   // Until the turn's end stores this part, the thread's state and line are those of the reply before: its head
   // says neither, from its opening line on (2026-12-23: "Need you to read" over a new question, with nothing to
   // press and no word why, for nine minutes while a Stop hook had sent the turn on).

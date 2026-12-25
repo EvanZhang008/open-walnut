@@ -1,0 +1,80 @@
+/**
+ * The card as it is really drawn as Requests, not its model alone (2026-12-25: an option picked beside unread news
+ * greyed the whole card while every model case passed): each message the server says asks him has its words in view with
+ * a key in its box, and the head says the served word. Real React on a DOM; made-up garden threads.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { STATUS5_WORDS } = await import('../../src/core/org/status-words')
+const { requestSwitches } = await import('../helpers/request-page')
+
+const NOW = Date.parse('2026-12-10T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const NEWS = 'The old net has a tear at one end.'
+const ON = ['threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_one_card', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_conversation_status', 'threads_requests', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group', 'threads_holding_ack']
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  requestSwitches(true)
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  requestSwitches(false)
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+const reply = (n: number, minAgo: number, kind: string, text: string, more: object = {}) => ({ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(minAgo), filedAt: at(minAgo), kind, text, from: kind === 'answer' ? 'answer' : 'summary', placed: true, ...more })
+const thread = (replies: object[], more: object) => ({ id: 'th-0a1b2c3d4f01', title: 'Shade for the ferns', titled: true, createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f01', at: at(60), text: 'What shade do the ferns get?', via: 'chat', req: 1, round: 'A', readsNothing: true, replies }], ...more })
+const ask = { ask: 'Which shade do we put up?', askId: 'ak-0a1b2c3d01' }
+const asks = (act?: object) => reply(2, 20, 'ask', 'Both stand in pots at the nursery.', { from: 'ask', ...ask, options: ['A new net', 'Hurdles'], ...act })
+const news = reply(1, 30, 'update', NEWS)
+const post = { id: 'rp-0a1b2c3d4e09', from: 'node', by: 'agent', at: at(59), text: 'A roll of net is left from last year.', req: 9, round: 'A', replies: [{ name: 'A1', at: at(59), filedAt: at(59), kind: 'answer', text: 'A roll of net is left from last year.', from: 'opener' }] }
+const shapes: Record<string, [ReturnType<typeof thread>, string]> = {
+  'news alone': [thread([news], { state: 'working', reply: NEWS, replyAt: at(30) }), NEWS],
+  'news beside a decision that stands': [thread([news, asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: NEWS, replyAt: at(30) }), NEWS],
+  'news beside a decision he made': [thread([news, asks({ acted: { how: 'choice', at: at(10) } })], { state: 'working', reply: 'Both stand in pots at the nursery.', replyAt: at(20) }), NEWS],
+  'a first post beside an answer he read': [thread([reply(1, 30, 'answer', 'Hurdles.', { acted: { how: 'ack', at: at(29) } })], { state: 'working', opener: post }), post.text],
+}
+
+describe.each([['every unread box has its own Acknowledge', true], ['only some do', false]] as const)('a card drawn as Requests, %s', (_, every) => {
+  it.each(Object.entries(shapes))('%s: its words are in view in a box with a key, and the head says Needs you', async (_name, [raw, words]) => {
+    Object.assign(flags, Object.fromEntries([...ON, ...(every ? ['threads_ack_every_card'] : [])].map((k) => [k, true])))
+    const t = { ...raw, status5: status5Of(raw as never, NOW) } as never
+    const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false } as never)
+    await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
+    const boxes = Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]')).filter((el) => el.textContent?.includes(words))
+    expect(boxes.length, host.textContent ?? '').toBe(1)
+    expect(boxes[0]!.querySelectorAll('[data-testid="org-thread-entry-ack"]').length, boxes[0]!.textContent ?? '').toBe(1)
+    expect(host.querySelector('[data-testid="org-thread-state"]')?.textContent).toBe(STATUS5_WORDS.read)
+  })
+})

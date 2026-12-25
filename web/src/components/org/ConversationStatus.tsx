@@ -14,10 +14,6 @@ import { headLeft } from './stay-head-part';
 import { DECISION_BOX, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
-import { boxesOfCard, type CardBoxes } from './thread-card-boxes-model';
-import { everyBoxAck } from './thread-card-ack';
-import { showsAcknowledge } from './thread-card-actions';
-import { cardView } from '@open-walnut/thread-view';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -96,14 +92,12 @@ export function useConversations(t: OrgThread | undefined): ThreadConversations 
 }
 
 /**
- * The status a card's head says (cardHeadStatus), or null with none. `boxes`: the card's boxes as
- * drawn, null on a card that draws none; `cardKey`: it draws an Acknowledge of its own beside them
- * (CardBoxFootAck). While his stay greys the card or a box of it, held but for what he has done
+ * The status a card's head says (cardHeadStatus), or null with none. While his stay greys the card or a box of it, held but for what he has done
  * (heldHeadStatus): so it is read from the thread as it is now, never from the held conversations.
  * `was`: what it said at his press, when that is another word: the new one takes its room (ThreadState). With a
  * message put aside, what it says once that comes back: his Snooze, its end and its time over move no title.
  */
-export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardKey = false): { status: HeadStatus; was?: HeadStatus } | null {
+export function useHeadStatus(t: OrgThread | undefined): { status: HeadStatus; was?: HeadStatus } | null {
   const c = useConversationsNow(t);
   const below = useExperimental('threads_keys_below');
   const closed = !!t?.closed;
@@ -114,13 +108,7 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on, his
   // Acknowledge of the last message or of the whole card too, before the server has answered.
   const left = useMemo(() => (t && c?.of && (below || readsOnly(done)) ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);
-  const now = useMemo(() => {
-    if (!(c && below && c.of && boxes)) return c?.status ?? null;
-    // Read by his press, the served word still asks him to read till the server has filed it: what is left stands for it.
-    // Never over an Acknowledge the card draws for words no box shows: that one is live yet.
-    const said = c.status === 'read' && left && left !== 'decide' && (whole || !cardKey) ? { ...c, status: left } : c;
-    return cardHeadStatus(said, boxes, { closed, cardKey: cardKey && !whole, ...(done ? { greyed: (a: { id: string; at: string }) => whole || !!pressed && (pressed.includes(`${a.id}@${a.at}`) || pressed.includes(`${a.id}@`)) } : {}) });
-  }, [c, below, boxes, closed, cardKey, done, whole, pressed, left]);
+  const now = c ? (below && c.of ? cardHeadStatus(c, { closed, left }) : c.status) : null;
   const atPress = useStayHeld(id, now, { grey: true });
   const held = atPress === now && !left ? now : heldHeadStatus(atPress, now, left);
   // His press is out and what it leaves is not known: the head goes on saying what it said, never the word from before an earlier press.
@@ -132,22 +120,6 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   const room = useStayHeld(id, back ?? now);
   const was = below && room && room !== status ? room : atPress && atPress !== status ? atPress : back;
   return useMemo(() => (status ? { status, ...(was && was !== status ? { was } : {}) } : null), [status, was]);
-}
-
-/**
- * useHeadStatus where a thread is named without its boxes (its line or its card in a chat): the status
- * its own card's head says, from the boxes that card draws. An open thread keeps a served read: its card
- * may draw an Acknowledge of its own, which only the card knows.
- */
-export function useNamedStatus(t: OrgThread | undefined, shared: ReadonlySet<string>, now: number): { status: HeadStatus } | null {
-  const below = useExperimental('threads_keys_below') && !!(t as ServedStatus5 | undefined)?.status5;
-  const every = useExperimental('threads_ack_every_card');
-  const boxes = useMemo(() => {
-    if (!below || !t) return null;
-    const made = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, t.state === 'needs' && !t.closed, now);
-    return every ? everyBoxAck(made) : made;
-  }, [below, every, t, shared, now]);
-  return useHeadStatus(t, boxes, !!t && !t.closed && showsAcknowledge(t));
 }
 
 /**

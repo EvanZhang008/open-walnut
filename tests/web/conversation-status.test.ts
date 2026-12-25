@@ -250,21 +250,21 @@ describe('a box reads its message\'s served status', () => {
 });
 
 describe('the head of a card his press greys', () => {
-  const key = { id: 'tm-poles0001', at: '2026-12-18T09:00:00.000Z' }
-  /** One answer to read, its box as at his press; `served`: what the server says of the thread now. */
-  const head = (served: 'read' | 'wait' | 'wip' | 'done', done: boolean) => {
-    const of = { id: 'th-poles0000001', title: 'Bean poles', state: 'answered', createdAt: key.at, updatedAt: key.at, status5: { thread: served, messages: {}, boxes: {} },
-      messages: [{ id: key.id, at: key.at, text: 'Are the poles up?', via: 'chat', answer: { text: 'All eight.', at: key.at } }] } as unknown as Parameters<typeof conversationsOf>[0]
-    const box = { key: key.id, ackId: key.id, kind: 'exchange', messages: of.messages, text: 'All eight.', at: key.at, ack: key }
-    const boxes = { decision: null, open: [box], earlier: [] } as unknown as Parameters<typeof cardHeadStatus>[1]
-    return cardHeadStatus(conversationsOf(of)!, boxes, { closed: false, cardKey: false, ...(done ? { greyed: () => true } : {}) })
-  }
+  /** `served`: what the server says of the thread now; `left`: what his press leaves on it, once known. */
+  const head = (served: 'read' | 'decide' | 'wait' | 'wip' | 'done', left?: 'read' | 'decide' | 'wip' | 'done') => cardHeadStatus({ status: served }, { closed: false, ...(left ? { left } : {}) })
+  it('is the word the server says of the thread, with only his own press laid over it', () => {
+    for (const served of ['read', 'decide', 'wait', 'wip', 'done'] as const) expect(head(served)).toBe(served)
+    expect(head('read', 'wip'), 'read by his press, before the server says so').toBe('wip')
+    expect(head('read', 'read'), 'another message of it is still his').toBe('read')
+    expect(head('wait', 'wip'), 'the server has said what comes next').toBe('wait')
+    expect(cardHeadStatus({ status: 'read' }, { closed: true })).toBe('done')
+  })
   it('says what the server says next, and holds its word till the server says it: never a WIP no one said', () => {
-    expect(head('read', false)).toBe('read')
-    expect(heldHeadStatus('read', head('read', true)), 'his press still out').toBe('read')
-    for (const next of ['wait', 'wip', 'done'] as const) expect(heldHeadStatus('read', head(next, true)), next).toBe(next)
-    expect(heldHeadStatus('read', head('read', false)), 'after his Undo').toBe('read')
-    expect(heldHeadStatus('wait', head('read', false)), 'after his Undo on a card drawn anew since his press').toBe('read')
+    expect(head('read')).toBe('read')
+    expect(heldHeadStatus('read', head('read')), 'his press still out').toBe('read')
+    for (const next of ['wait', 'wip', 'done'] as const) expect(heldHeadStatus('read', head(next)), next).toBe(next)
+    expect(heldHeadStatus('read', head('read')), 'after his Undo').toBe('read')
+    expect(heldHeadStatus('wait', head('read')), 'after his Undo on a card drawn anew since his press').toBe('read')
     expect(heldHeadStatus('decide', 'read'), 'a decision he answered, another message unread').toBe('decide')
     expect(heldHeadStatus('decide', 'wip'), 'a decision he answered stays as at his press').toBe('decide')
     // What his press leaves is known (thread-left.ts leftOnPress): the head says it, after a choice too (tests/web/thread-pressed.test.ts).

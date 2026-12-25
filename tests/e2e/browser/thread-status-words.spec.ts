@@ -44,7 +44,7 @@ function card(which: Card, title: string, minAgo: number, ask: string, say: { ki
   }
 }
 /** Unread words an old read mark or the thread's state said were read: his act alone says so (2026-12-24, QA on his threads: 41 heads that said another word than their group). `told`: words that only tell ask nothing. */
-const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090' } as const
+const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090', pick: 'th-0000000f0100' } as const
 function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says: Array<{ kind: 'told' | 'update' | 'answer'; text: string; acted?: true }>, more: Record<string, unknown>) {
   const n = UNREAD[which].slice(-4)
   const replies = says.map((r, i) => {
@@ -57,13 +57,15 @@ function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says:
     messages: [{ id: `tm-0000000f${n}`, at: at(minAgo), text: title, asks: title, via: 'chat', req: Number(n), round: 'A', readsNothing: true, replies, ...(answer ? { readAt: at(1), answer: { text: answer.text, at: answer.at, part: true } } : {}) }] }
 }
 /** A decision he is asked, with news beside it he has not read. */
-function both() {
-  const t = unread('both', 'Plant the hedge', 22, [{ kind: 'update', text: 'The trench along the lane is ready.' }], { state: 'needs', ask: 'Which hedge do we plant?', askId: 'ak-0000000f09', needsAt: at(15), options: choiceOptions('Hornbeam', 'Holly'), latest: 'Two hedges, one to pick' })
-  const asks = { name: 'A2', id: 'rp-0000000f0092', at: at(15), filedAt: at(15), kind: 'ask', text: 'Both stand in pots at the nursery.', from: 'ask', placed: true, ask: 'Which hedge do we plant?', askId: 'ak-0000000f09', options: ['Hornbeam', 'Holly'] }
+function asksBeside(which: 'both' | 'pick', title: string, news: string, question: string, labels: [string, string]) {
+  const askId = `ak-${UNREAD[which].slice(-10)}`, n = UNREAD[which].slice(-4, -1)
+  const t = unread(which, title, 22, [{ kind: 'update', text: news }], { state: 'needs', ask: question, askId, needsAt: at(15), options: choiceOptions(...labels), latest: 'Two to pick from' })
+  const asks = { name: 'A2', id: `rp-0000000f${n}2`, at: at(15), filedAt: at(15), kind: 'ask', text: 'Both stand in pots at the nursery.', from: 'ask', placed: true, ask: question, askId, options: labels }
   return { ...t, messages: t.messages.map((m) => ({ ...m, replies: [...m.replies, asks] })) }
 }
 const threads = () => [
-  both(),
+  asksBeside('both', 'Plant the hedge', 'The trench along the lane is ready.', 'Which hedge do we plant?', ['Hornbeam', 'Holly']),
+  asksBeside('pick', 'Shade for the ferns', 'The old net has a tear at one end.', 'Which shade do we put up?', ['A new net', 'Willow hurdles']),
   unread('news', 'Dig the new beds', 24, [{ kind: 'told', text: 'On it.' }, { kind: 'update', text: 'The first bed is dug; the clay is deep.' }], { state: 'working' }),
   unread('later', 'Move the beehive', 26, [{ kind: 'answer', text: 'It can move in March.', acted: true }, { kind: 'update', text: 'The keeper says February is safer.' }], { state: 'pending' }),
   unread('told', 'Repair the greenhouse roof', 28, [{ kind: 'answer', text: 'Two panes are cracked.', acted: true }, { kind: 'told', text: 'Both panes are in and the roof holds the rain.' }], { state: 'answered' }),
@@ -183,4 +185,43 @@ test('in Time by conversation, news has its key till he presses it and is a line
   // Read again from the server: the news he pressed is a line, the news beside his choice is still his.
   await expect.poll(async () => { await page.reload(); await time(); await expect(view.getByTestId('thread-time-item').first()).toBeVisible(); return itemOf('news', 'Dig the new beds').first().getAttribute('class') }, { timeout: 60_000 }).toContain('is-line')
   await stillHis()
+})
+
+test('in the List, an option picked beside news he has not read: at once, later and after a reload the head says Needs you and the news stands live with its key', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  const it = view.locator(`[data-testid="org-thread"][data-thread-id="${UNREAD.pick}"]:not([data-copy])`).first()
+  const news = it.getByTestId('org-thread-entry').filter({ hasText: 'The old net has a tear' })
+  const head = it.getByTestId('org-thread-state').first()
+  const stillHis = async (when: string) => {
+    await expect(head, when).toHaveText(STATUS5_WORDS.read)
+    await expect(news.getByTestId('org-thread-entry-ack'), `${when}: its key`).toBeVisible()
+    // The words the decision came with are one message with it: his pick settles both, and they never ask for a press of their own.
+    await expect(it.getByTestId('org-thread-entry-ack'), `${when}: no other key`).toHaveCount(1)
+    await expect(it, `${when}: the card is not grey`).not.toHaveClass(/is-ack-stay|is-acked|is-greyed/)
+  }
+  await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
+  await it.scrollIntoViewIfNeeded()
+  await stillHis('before')
+  await it.getByTestId('org-answer-option').first().click()
+  await expect(it.getByText('Chose A new net')).toBeVisible()
+  await stillHis('at the press')
+  // The server's answer comes, then the stay runs out: neither takes the news off him. A time each, for nothing on the page says "still so".
+  const since = Date.now()
+  for (const ms of [1_500, 6_500]) {
+    await expect.poll(() => Date.now() - since, { timeout: ms + 5_000 }).toBeGreaterThan(ms)
+    await stillHis(`${ms} ms after`)
+  }
+  fs.mkdirSync(STILLS, { recursive: true })
+  await view.screenshot({ path: `${STILLS}/list-choice-1440.png`, animations: 'disabled' })
+  await page.reload()
+  await expect(it).toBeVisible({ timeout: 30_000 })
+  await stillHis('after a reload')
+  await news.getByTestId('org-thread-entry-ack').click()
+  await expect(head).toHaveText(STATUS5_WORDS.wip)
 })

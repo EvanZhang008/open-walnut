@@ -156,7 +156,6 @@ import { pressProps, ThreadTitle } from './thread-words-edit';
 import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { repliedIn, replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
-import { headSaysUnread } from './request-unread-in-view';
 import { requestBoxes } from './request-one-answer';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
@@ -392,8 +391,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
   const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords));
-  // (The gate of CardBoxFootAck below: with it drawn, a served read has its key. A card that shows every word he has not read asks him by those alone.)
-  const headStatus = useHeadStatus(t, boxed ? boxes : null, footAck && (!once || headSaysUnread(drawnBoxes, rowsNow)) && cardAck && showsAcknowledge(t) && !!ackPatch);
+  const headStatus = useHeadStatus(t);
   const badge = useHeadBadge(listBadge, live ? null : headStatus);
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
   // Acknowledge, reading exactly the unread words drawn (never a close, a state or a decision). None on the compact card (it draws one entry).

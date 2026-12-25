@@ -13,32 +13,13 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { groupLabel, setDoneKindRead, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { setAckEveryCard } from '../../../web/src/components/org/ack-every-card'
-import { cardBoxStatus, cardHeadStatus, conversationsOf, STATUS_LOOK } from '../../../web/src/components/org/conversation-status'
-import { requestBoxes } from '../../../web/src/components/org/request-one-answer'
-import { everyBoxAck } from '../../../web/src/components/org/thread-card-ack'
-import { boxesOfCard } from '../../../web/src/components/org/thread-card-boxes-model'
-import { messageRowsOf } from '../../../web/src/components/org/thread-message-rows'
+import { requestPage as page, requestSwitches as switches } from '../../helpers/request-page'
 
-const NONE = new Set<string>()
 const PEAS = 'The peas are sown in the north bed.'
 const BEANS = 'The beans climb by the garden wall.'
 let NODE = 'node-garden'
 let n = 0
 
-const switches = (on: boolean) => {
-  setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on)
-  setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
-  setDoneKindRead(() => ({ counts: on, group: on })); setWorkingByTaskRead(() => on); setStatusReads(() => on)
-}
 beforeAll(() => switches(true))
 afterAll(async () => {
   switches(false)
@@ -51,21 +32,6 @@ beforeEach(() => { NODE = `node-garden-${++n}`; _resetThreadsBackendForTesting(f
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 /** A card the task opened itself, its words the first post. */
 const opened = (text: string, state: 'answered' | 'working' = 'answered') => store.openNodeThread(NODE, { title: text.slice(4, 14), text, from: 'node', state }, 'task:garden').then((t) => t.id)
-/** What the page draws of `raw`: its group and head, and each box that says something with its word and key. */
-function page(raw: OrgThread) {
-  const t = { ...raw, status5: status5Of(raw as never, Date.now()) } as never as Parameters<typeof conversationsOf>[0]
-  const card = cardView(t as never, NONE, { reply: true })
-  const made = everyBoxAck(boxesOfCard(t as never, card as never, NONE, false, Date.now()))
-  const conv = conversationsOf(t)!
-  const boxes = requestBoxes(messageRowsOf(made, { title: t.title }, false), t, conv)
-  const listed = listedForHim([t as never], Date.now()).length > 0
-  const boxOf = (words: string) => {
-    const open = boxes.open.find((b) => b.text?.includes(words)), b = open ?? boxes.earlier.find((x) => x.text?.includes(words))
-    const s = b && cardBoxStatus(conv, boxes, b, { earlier: !open, below: true })
-    return { open: !!open, key: b?.ack ?? null, word: s ? STATUS_LOOK[s.status].word : null }
-  }
-  return { listed, group: groupLabel(threadGroupWhy(t as never, listed, Date.now()).group), head: STATUS_LOOK[cardHeadStatus(conv, boxes, { closed: !!raw.closed, cardKey: false })].word, boxOf }
-}
 const press = async (id: string, ack: { id: string; at: string }) => { await store.patchThread(NODE, id, { ack_answers: [ack] }, 'human') }
 
 describe('two threads made one', () => {
