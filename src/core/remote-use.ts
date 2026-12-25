@@ -12,6 +12,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
+import { writeTextFile } from '../utils/fs.js'
 import { REMOTE_HTTP_ORIGIN } from '../lib/caller-origin.js'
 import { log } from '../logging/index.js'
 import { isFollower } from './server-role.js'
@@ -46,8 +47,7 @@ export function noteRemoteUse(origin: string, client: SendClient | undefined, me
   const file = remoteUseFile(home)
   writing = writing.then(async () => {
     await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-    await fsp.writeFile(`${file}.tmp`, `${Math.floor(now / 1000)}\n`, { mode: 0o600 })
-    await fsp.rename(`${file}.tmp`, file)
+    await writeTextFile(file, `${Math.floor(now / 1000)}\n`, { mode: 0o600 })
   }).catch((err: unknown) => log.web.warn('remote use: the mark was not written; a deploy will not wait for the phone', {
     error: err instanceof Error ? err.message : String(err),
   }))
