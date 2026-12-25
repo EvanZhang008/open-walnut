@@ -21,7 +21,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { emptyThreads, fileMessage, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
-import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
@@ -62,12 +62,12 @@ const riding = (): string => { const p = pendingRiding(SID); p?.markTold(); retu
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true); setJoinLater(true)
+  setOneMatter(true); setReplyTag(true)
   vi.spyOn(log.task, 'info')
 })
 afterEach(() => { vi.mocked(log.task.info).mockClear(); riding() })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); setJoinLater(false); clearRiding()
+  setOneMatter(false); setReplyTag(false); clearRiding()
   vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -166,7 +166,6 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     await end(taskId, `<walnut-card thread="${decision}" state="needs" ask="Order from acme?" options="Order; Wait" kind="decision" why="spend"/>`)
     expect(await threadOf(taskId, p!)).toBeUndefined()
     const file = await readThreads(taskId)
-    expect(file.threads.some((t) => t.joinAfter), 'no joinAfter mark').toBe(false)
     expect(file.threads.find((t) => t.id === decision)!.messages).toHaveLength(1)
   })
 

@@ -38,7 +38,7 @@ export const underNow = (): boolean => threadsLayersNow();
 export function branchCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>): OrgThread[] {
   const below = belowOf(layerTree(threads), t.id);
   return threads
-    .filter((x) => x.id !== t.id && !x.closed && !x.movedTo && !x.mergedInto && !x.foldedUnder && !below.has(x.id))
+    .filter((x) => x.id !== t.id && !x.closed && !x.movedTo && !x.mergedInto && !below.has(x.id))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

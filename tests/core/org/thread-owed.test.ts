@@ -11,7 +11,6 @@ import * as model from '../../../src/core/org/threads-model.js';
 import { finishedCloseRefusal, forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js';
 import { threadRow } from '../../../src/ops/org-answer-shapes.js';
 import { owedQuestions, questionRefusal, decisionRefusal, OWED_REFUSAL_MAX_BYTES } from '../../../src/core/org/thread-owed.js';
-import { setJoinLater } from '../../../src/core/org/thread-one-matter.js';
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -30,7 +29,7 @@ const his = (id: string, sec: number, text: string, answer?: Partial<model.Threa
 /** What the read says (thread_list's row) and what the finished close says, side by side. */
 const both = (t: model.OrgThread) => ({ read: { state: threadRow(t).state, unanswered: threadRow(t).unanswered }, refused: finishedCloseRefusal(t)?.code ?? null });
 
-afterEach(() => { forgetNodeCloses(); setJoinLater(false); });
+afterEach(() => { forgetNodeCloses(); });
 
 describe('the shapes the read called answered and the close refused', () => {
   it('holding words under an older question, the node answered the thread past them: answered, and it closes', () => {
@@ -101,18 +100,14 @@ describe('the one rule still refuses what is really owed or his', () => {
 describe('a decision letter or Board choice: his decision only while it holds him in needs', () => {
   // settleHeldThread: a letter he had answered for him leaves the thread open, answered, its mark done.
   const settled = (extra: Partial<model.OrgThread>) => thread([his('tm-0c0c0c00000e', 0, 'Mulch or bark?', {})], extra);
-  for (const joinLater of [false, true]) {
-    it(`threads_join_later ${joinLater ? 'on' : 'off'}: an ended letter or choice on an answered thread closes, as on main`, () => {
-      setJoinLater(joinLater);
-      for (const extra of [{ letter: { done: true } }, { choice: { done: true } }, { letter: {} }] as Partial<model.OrgThread>[]) {
-        const t = settled(extra);
-        expect(both(t), JSON.stringify(extra)).toEqual({ read: { state: 'answered', unanswered: 0 }, refused: null });
-      }
-    });
-  }
+  it('an ended letter or choice on an answered thread closes', () => {
+    for (const extra of [{ letter: { done: true } }, { choice: { done: true } }, { letter: {} }] as Partial<model.OrgThread>[]) {
+      const t = settled(extra);
+      expect(both(t), JSON.stringify(extra)).toEqual({ read: { state: 'answered', unanswered: 0 }, refused: null });
+    }
+  });
 
   it('a live letter in needs is refused, naming the letter, and offers no state write over it', () => {
-    setJoinLater(false);
     const t = settled({ state: 'needs', letter: {} } as Partial<model.OrgThread>);
     const r = finishedCloseRefusal(t)!;
     expect(r.code).toBe('not_reacted');

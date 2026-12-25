@@ -10,7 +10,7 @@
  *    the card that stays carries the needs and the task's own question of the moving one), or every
  *    call or step the refusals name (a merge, a merge saying the two are one decision, a supersedes,
  *    reopen, shorten) is made and the merge then goes. Only the refusals that
- *    keep two cards apart by their own rule (APART: two letters of his, a folded card, his words
+ *    keep two cards apart by their own rule (APART: two letters of his, his words
  *    beside a decision, a closed target) name none.
  *  - A merge never fuses two decisions of his on a guess (review 2 of 2026-12-14): pairs of different
  *    decisions with the same generic choices are refused both ways unless the caller says they are one.
@@ -48,7 +48,6 @@ const ASK = 'Prune the pear trees in March or in April?'
 const SHAPES: Record<Exclude<MergeRefusal, 'same_thread'>, Shape> = {
   into_closed: (id, h) => card(id, h, { closed: { how: 'done', at: at(h - 2), by: 'human' } as OrgThread['closed'], messages: [said(`tm-${id.slice(3)}`, 'Are the ladders back?', h, true)] as OrgThread['messages'] }),
   from_closed: (id, h) => card(id, h, { closed: { how: 'dropped', at: at(h - 2), by: BY } as OrgThread['closed'], opener: opener('The ladders are back.', h) }),
-  folded: (id, h) => card(id, h, { state: 'pending', foldedUnder: { into: 'th-f0f0f0f0', at: at(h - 1) } as OrgThread['foldedUnder'], opener: opener('Spray the apples this week?', h) }),
   // Two decisions: a needs card asking another decision than the other shapes' ask.
   two_decisions: (id, h) => card(id, h, { state: 'needs', title: 'Net the cherries or not?', ask: 'Net the cherries or not?', askId: `ask-${id.slice(3)}`, options: choices('Net them', 'Leave them'), opener: opener('The birds found the cherries.', h), reply: 'Net the cherries or not? I recommend nets.', replyAt: at(h - 1), reply_by: BY }),
   // A card that keeps its place: waiting on his decision, the task's own question, a letter, a Board choice, or the node's first post.
@@ -74,7 +73,7 @@ const OTHERS: Record<string, Shape> = {
 }
 const ALL: Record<string, Shape> = { ...SHAPES, ...STAYS_TOO, ...OTHERS }
 /** The refusals that keep two cards apart by their own rule: they may stand both ways, naming no merge. */
-const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'folded', 'join', 'into_closed'])
+const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'join', 'into_closed'])
 
 const fileOf = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads } as ThreadsFile)
 type Tried = { ok: true; kept: OrgThread; file: ThreadsFile } | { ok: false; why: MergeRefusal | undefined; message: string }
@@ -163,7 +162,7 @@ describe('the merge refusals, read from the source', () => {
   const body = model.slice(model.indexOf('export function mergeThreads('), model.indexOf('\n}\n', model.indexOf('export function mergeThreads(')))
   it('every throw of mergeThreads names its reason, and every reason has a case here', () => {
     const throws = body.split('\n').filter((l) => /\bthrow\b/.test(l))
-    expect(throws.length).toBeGreaterThan(5)
+    expect(throws.length).toBeGreaterThan(4)
     for (const l of throws) expect(l, `a merge refusal without its reason: ${l.trim()}`).toMatch(/throw refuse\('[a-z_]+'|throw refuse\(way\.refusal/)
     const found = new Set([...body.matchAll(/refuse\('([a-z_]+)'/g)].map((m) => m[1]!))
     for (const m of way.matchAll(/refusal: '([a-z_]+)'/g)) found.add(m[1]!)

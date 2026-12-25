@@ -125,7 +125,6 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/card-line-below.ts': { calls: 2, word: 'the session\'s own card line merge="..." on a thread another node holds, into a thread there or on any other node (mergeAcrossNodes)' },
     'src/core/org/thread-elsewhere.ts': { calls: 2, word: 'thread_update merge_into on a thread another node holds, into a thread there or on any other node (mergeAcrossNodes): the caller\'s own writer' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
-    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; only one with its reply turn or `asked` mark, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
     'src/core/org/thread-merge-left.ts': { calls: 1, word: 'a pure trial (leftUnsaidRefusal) of the merge the session asked for: nothing written' },
     'src/core/org/thread-audit-merge.ts': { calls: 1, word: 'a pure trial (losesNothing) on a copy: nothing written' },
@@ -308,15 +307,6 @@ describe('only the agent files his messages', () => {
     expect([...found].sort(), 'a new merge or split by Walnut\'s own writer: list it with its gate or the reason it never moves his words').toEqual(Object.keys(WALNUT_MOVES).sort())
     expect(ungated, 'a Walnut merge with no holdsHisWords gate before it in its function').toEqual([])
     for (const [k, v] of Object.entries(WALNUT_MOVES)) if ('exempt' in v) expect(v.exempt.length, k).toBeGreaterThan(20)
-  })
-
-  it('a remembered join is made only after a mark the node did not ask is given up', () => {
-    const body = fnBody(read('src/core/org/thread-join-due.ts'), 'joinsDue')
-    const gate = body.search(/if \(!mark\.turn && !mark\.asked\) \{ drop\('no_turn'\); continue; \}/)
-    const merge = body.search(/\bmergeThreads\(/)
-    expect(gate, 'the no_turn drop').toBeGreaterThan(0)
-    expect(merge).toBeGreaterThan(gate)
-    expect(body.match(/\bmergeThreads\(/g)!.length).toBe(1)
   })
 })
 

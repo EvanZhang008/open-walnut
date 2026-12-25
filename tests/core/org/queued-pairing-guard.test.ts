@@ -19,7 +19,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fenceTurn, queuedUnread, unreadComputationsForTesting, type QueuedLine } from '../../../src/core/org/reply-queued.js'
 import { inReplyTurn } from '../../../src/core/org/thread-question.js'
-import { normalizeJoinAfter } from '../../../src/core/org/thread-join-later.js'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -464,16 +463,6 @@ describe('fenceTurn: a reply never answers a question still queued (review 2026-
     expect(inReplyTurn(t.messages[1]!, fenced)).toBe(false)
     expect(inReplyTurn(t.messages[1]!, turn)).toBe(true)
     expect(fenceTurn(turn, { threads: [t] }, new Map())).toBe(turn)
-  })
-
-  it('a kept join keeps the queued ids of its turn; a list it cannot keep fences the whole turn (R2-S1)', () => {
-    const turn = { sid: 'sess-oven', upTo: at(30) }
-    const kept = (t: unknown) => normalizeJoinAfter({ into: 'th-1', at: at(0), by: 'agent', turn: t })?.turn
-    expect(kept({ ...turn, queued: ['tm-2'] })).toEqual({ ...turn, queued: ['tm-2'] })
-    expect(kept({ ...turn, queued: [3] })).toEqual({ ...turn, queuedAll: true })
-    expect(kept({ ...turn, queued: Array.from({ length: 201 }, (_, i) => `tm-${i}`) })).toEqual({ ...turn, queuedAll: true })
-    expect(kept({ ...turn, queuedAll: true })).toEqual({ ...turn, queuedAll: true })
-    expect(kept(turn)).toEqual(turn)
   })
 
   it('a line it cannot place names only the messages inside the turn, and past the cap fences the whole turn (R2-S1)', () => {

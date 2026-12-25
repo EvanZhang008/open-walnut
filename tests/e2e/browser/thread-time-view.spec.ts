@@ -33,7 +33,7 @@ const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 /** At work, with an update he has not read, and one at work with nothing for him. */
 const AT_WORK = { news: 'th-0ff800000000', quiet: 'th-0ff900000000' }
 /** The server's switches as they are for someone with every experiment on: each reply is kept under the question it answers, and each thread's status is served. */
-const SERVER_ON = Object.fromEntries(['threads_ack_stays', 'threads_conversation_status', 'threads_requests', 'threads_reply_said', 'threads_kept_by_walnut', 'threads_card_stream', 'threads_one_matter', 'threads_box_input', 'threads_holding_ack', 'threads_followup_joins', 'threads_explicit_open', 'threads_join_later', 'threads_line_words_current', 'threads_ask_is_needs', 'threads_done_has_result', 'threads_apart_own_card', 'threads_ack_every_card', 'ack_means_known'].map((id) => [id, true]))
+const SERVER_ON = Object.fromEntries(['threads_ack_stays', 'threads_conversation_status', 'threads_requests', 'threads_reply_said', 'threads_kept_by_walnut', 'threads_card_stream', 'threads_one_matter', 'threads_box_input', 'threads_holding_ack', 'threads_followup_joins', 'threads_explicit_open', 'threads_line_words_current', 'threads_ask_is_needs', 'threads_done_has_result', 'threads_apart_own_card', 'threads_ack_every_card', 'ack_means_known'].map((id) => [id, true]))
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined

@@ -6,15 +6,13 @@
  * result kept as `wordsOver`. The rules:
  *   - a node's thread_update with a new summary over it (threads_card_check): the result is the note;
  *   - Walnut's merge carrying a summary (thread-merge-carry.ts), either way round;
- *   - a decision fold (thread-decision-fold.ts foldable, backWhy).
  * A valid mark is read whatever the switch says (only a line composing needs it, review r1): a card
  * composed while it was on keeps its result after it goes off. With no mark (a user who never turned
  * it on has none), each is today's, byte for byte. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { foldable, foldsKept, foldSuperseded } from '../../../src/core/org/thread-decision-fold.js'
-import { forgetDecisionOneCard, setCardCheck, setDecisionOneCard, setJoinLater, withEarlier } from '../../../src/core/org/thread-one-matter.js'
+import { cardSummaryOf, setCardCheck, withEarlier } from '../../../src/core/org/thread-one-matter.js'
 import { setLineWordsCurrent } from '../../../src/core/org/thread-words-over.js'
 import { losesNothing } from '../../../src/core/org/thread-audit-merge.js'
 
@@ -26,7 +24,7 @@ const RESULT = 'The balcony gets six hours of sun: basil and thyme go on the rai
 const WORDS = 'Waiting on the rail planter, due on Friday.'
 const NEWER = 'The rail planter is up; basil and thyme are in it.'
 
-afterEach(() => { setLineWordsCurrent(false); setCardCheck(false); forgetDecisionOneCard(); setJoinLater(false) })
+afterEach(() => { setLineWordsCurrent(false); setCardCheck(false); })
 
 /** His question answered on a card he has not read; `composed`: then a waiting line's words went above the result. */
 function card(composed: boolean, text = 'what grows on the balcony?', minute = 0): { f: ThreadsFile; id: string } {
@@ -126,54 +124,6 @@ describe('a merge that carries a composed card', () => {
   })
 })
 
-describe('a decision fold of a composed card', () => {
-  const SPOT = 'Windowsill or balcony rail for the basil?'
-  const SUMMARY = 'Both spots were measured this week: the rail gets six hours of sun, the sill three.'
-  /** The composed card and a new decision on its matter, as the store's open wrote it. */
-  function withDecision(): { f: ThreadsFile; id: string; opened: string } {
-    const { f, id } = card(true)
-    const now = new Date().toISOString()
-    const opened: OrgThread = {
-      id: 'th-0c0c0c0c0c0c', title: 'Basil spot', titled: true, state: 'needs', ask: SPOT, reply: SUMMARY, replyAt: now, reply_by: BY,
-      options: [{ id: 'o1', label: 'Balcony rail', recommended: true }, { id: 'o2', label: 'Windowsill' }],
-      messages: [], createdAt: now, updatedAt: now, by: BY, needsAt: now, opener: { text: SPOT, at: now, from: 'node', by: BY },
-    } as OrgThread
-    return { f: { ...f, threads: [...f.threads, opened] }, id, opened: opened.id }
-  }
-
-  it('folds with the true result under the new question, and stays folded while that card shows it', () => {
-    setLineWordsCurrent(true)
-    setDecisionOneCard(true)
-    setJoinLater(true)
-    const { f, id, opened } = withDecision()
-    expect(foldable(of(f, id), NODE, BY, Date.now())).toBe(RESULT)
-    const r = foldSuperseded(f, opened, [id], BY, new Date().toISOString())
-    expect(r.folded).toEqual({ from: id, into: opened })
-    expect(of(r.file, opened).reply).toBe(`${SUMMARY}\n\n${HEAD} ${RESULT}`)
-    expect(of(r.file, opened).reply).not.toContain(WORDS)
-    expect(foldsKept(r.file, new Date().toISOString())).toBeNull()
-  })
-
-  it('the switch turned off after the card was composed: it folds with its result, never its line\'s words (review r1)', () => {
-    setDecisionOneCard(true)
-    setJoinLater(true)
-    const { f, id, opened } = withDecision()
-    expect(foldable(of(f, id), NODE, BY, Date.now())).toBe(RESULT)
-    const r = foldSuperseded(f, opened, [id], BY, new Date().toISOString())
-    expect(of(r.file, opened).reply).toBe(`${SUMMARY}\n\n${HEAD} ${RESULT}`)
-  })
-
-  it('no mark: a card with an earlier note does not fold, switch on or off', () => {
-    setDecisionOneCard(true)
-    setJoinLater(true)
-    const { f, id } = withDecision()
-    const noted = { ...of(f, id), wordsOver: undefined }
-    expect(foldable(noted, NODE, BY, Date.now())).toBeNull()
-    setLineWordsCurrent(true)
-    expect(foldable(noted, NODE, BY, Date.now())).toBeNull()
-  })
-})
-
 describe('a mark on a card it no longer describes is harmless', () => {
   it('a card merged into another leaves its mark on its closed record only; a moved copy keeps a card that still shows the result', () => {
     setLineWordsCurrent(true)
@@ -181,9 +131,9 @@ describe('a mark on a card it no longer describes is harmless', () => {
     const t = of(f, id)
     // Another card carrying a copied mark whose time is not its summary's: no result is read off it.
     const other = { ...t, id: 'th-0d0d0d0d0d0d', reply: 'Clay pots with a drain hole.', replyAt: at(30) }
-    expect(foldable(other, NODE, BY, Date.now())).toBe('Clay pots with a drain hole.')
+    expect(cardSummaryOf(other)).toBe('Clay pots with a drain hole.')
     // The same time but a summary that no longer shows the result: none either.
     const reworded = { ...t, reply: 'Clay pots with a drain hole.' }
-    expect(foldable(reworded, NODE, BY, Date.now())).toBe('Clay pots with a drain hole.')
+    expect(cardSummaryOf(reworded)).toBe('Clay pots with a drain hole.')
   })
 })

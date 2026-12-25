@@ -18,7 +18,7 @@
  *    conversation (held-thread-model.ts settleHeldThread), so a mark alone refuses nothing. A task
  *    that once asked it (askOwner) counts only while it is in needs, as the read's group reads it
  *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
- *    waitsOnHisDecision: any held item while threads_join_later is off) answers another question:
+ *    waitsOnHisDecision) answers another question:
  *    whether his words may go into the card, never whether it may close;
  *  - his question is owed only while nothing the node wrote after it answers it: a message of his
  *    that asks an answer (asksAnswer: never a plain "ok, thanks" or a letter's message) on holding

@@ -28,7 +28,7 @@ const PROJECT = `Words edit ${STAMP}`
 const SHOTS = process.env.TITLE_EDIT_SHOTS ?? 'test-results/thread-words-edit'
 const FLAGS = [
   'threads_conversation_status', 'threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_card_full', 'threads_card_whole',
-  'threads_decision_one_card', 'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
+  'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card', 'threads_keys_below', 'threads_chat_cards', 'threads_feed_stable',
 ]
 const T = { own: 'th-00000000e101', fold: 'th-00000000e102', below: 'th-00000000e103', plain: 'th-00000000e104', chat: 'th-00000000e105', fresh: 'th-00000000e106', shut: 'th-00000000e108' }

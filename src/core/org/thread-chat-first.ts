@@ -225,8 +225,8 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
  * state the node's line gave it (thread-question.ts mergedState; with no reply turn an answered card
  * turned working and stayed so, review 2026-12-17 N1). The reminder names them, so the node can
  * reopen one it did not finish. Checked inside the write: `t` still chat only with the messages read,
- * `into` still joinable, so the store never refuses it (a refused join would be kept as a join for
- * later: thread-join-due.ts). `lineToCome`: the turn's line for `into` is written after this join
+ * `into` still joinable, so the store never refuses it.
+ * `lineToCome`: the turn's line for `into` is written after this join
  * (joinBeforeLines) and alone says answered: its words may be held by the Done check, which left his
  * new message on a card called answered with only "handed to another task" under it (2026-12-25).
  * Answers whether it joined.

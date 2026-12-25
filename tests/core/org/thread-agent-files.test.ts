@@ -6,17 +6,13 @@
  *   - the timing join (threads-model.ts fileMessage): a remark a minute after his last message;
  *   - the reaction join: "ok, thanks" with one, and with two, answers he has not reacted to (in his sight, by
  *     the node-wide receipt);
- *   - the remembered join (thread-join-due.ts joinsDue): a mark from before `asked`, one the node or its lead
- *     asked outside a reply turn, and one with its turn;
  *   - Walnut's own placing under a parent (thread-layers-auto-rules.ts): a thread of his, and one of the node's.
  * The source guard for the class: tests/core/org/thread-followup-joins-doors-guard.test.ts. Garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { holdsHisWords, reactionHomeClear } from '../../../src/core/org/thread-agent-files.js'
-import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { joinsDue, mutateOrMark, type HeldRefusal } from '../../../src/core/org/thread-join-due.js'
-import { normalizeJoinAfter } from '../../../src/core/org/thread-join-later.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { applyAutoPlans, mayAutoPlace, planFile, planGroups } from '../../../src/core/org/thread-layers-auto-rules.js'
 
 const TASK = 'garden-agent-files'
@@ -29,7 +25,7 @@ const find = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
 const COMPOST = 'which compost suits the balcony tomatoes?'
 const TOMATO = 'also fix the tomato label'
 
-afterEach(() => { setOneMatter(false); setJoinLater(false) })
+afterEach(() => { setOneMatter(false) })
 
 describe('holdsHisWords', () => {
   it('a thread holding a message of his, or one his message opened', () => {
@@ -138,67 +134,6 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
     expect(reactionHomeClear(snoozed, at(15 * 60), find(snoozed, answered.basil), DAY)).toBe(true)
     const closed: ThreadsFile = { ...answered.f, threads: answered.f.threads.map((t) => (t.id === answered.compost ? { ...t, closed: { how: 'acked', at: at(13 * 60), by: 'human' } } : t)) }
     expect(reactionHomeClear(closed, at(15 * 60), find(closed, answered.basil), DAY)).toBe(true)
-  })
-})
-
-describe('a remembered join the node did not ask is given up', () => {
-  const HIS = 'th-a1a1a1a1a1a1'
-  const DEC = 'th-d1d1d1d1d1d1'
-  const T1 = at(60)
-  const T2 = at(7 * 60)
-  const turn = { sid: 'sess-garden', after: at(-300), upTo: T1 }
-  const his: OrgThread = { id: HIS, title: 'Tomato label', state: 'working', createdAt: at(0), updatedAt: at(0), messages: [{ id: 'tm-a1a1a1a1a1a1', at: at(0), text: TOMATO, via: 'chat', sid: 'sess-garden' }] } as OrgThread
-  const decision: OrgThread = {
-    id: DEC, title: 'Label colour', titled: true, state: 'needs', ask: 'Green or white labels?', reply: 'Green reads better.', replyAt: at(0), reply_by: NODE,
-    options: [{ id: 'o1', label: 'Green', recommended: true }, { id: 'o2', label: 'White' }], messages: [], createdAt: at(0), updatedAt: at(0), by: NODE, needsAt: at(0),
-    opener: { text: 'Which colour for the labels?', at: at(0), from: 'task', by: NODE },
-  } as OrgThread
-  const LEAD = 'task:garden-lead' as const
-  /**
-   * A join of `by` (the node, or its lead's thread_update merge_into outside any reply turn), refused because
-   * the decision waits on him, kept with or without its reply turn; `old`: the mark as a release before
-   * `asked` wrote it. Then the node settles the decision.
-   */
-  const due = (withTurn: boolean, opts: { by?: typeof NODE | typeof LEAD; old?: boolean } = {}) => {
-    setOneMatter(true)
-    setJoinLater(true)
-    const f = normalizeThreads({ version: 1, taskId: TASK, threads: [his, decision] }, TASK)
-    const later: { refused: HeldRefusal | null } = { refused: null }
-    let kept = mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, DEC, opts.by ?? NODE, T1, withTurn ? { replyTurn: turn } : {}).file, out: null }), later, T1).file
-    expect(find(kept, HIS).joinAfter?.turn).toEqual(withTurn ? turn : undefined)
-    expect(find(kept, HIS).joinAfter?.asked).toBe(true)
-    if (opts.old) kept = { ...kept, threads: kept.threads.map((t) => (t.id === HIS ? { ...t, joinAfter: { into: DEC, at: T1, by: opts.by ?? NODE } } : t)) }
-    const settled = updateThread(kept, DEC, { state: 'answered', reply: 'Green it is.' }, NODE, T2).file
-    return joinsDue(settled, T2)!
-  }
-
-  it('a mark from before this release (no turn, not asked): dropped with its reason, his thread stays its own', () => {
-    const d = due(false, { old: true })
-    expect(d.made).toEqual([])
-    expect(d.dropped).toEqual([expect.objectContaining({ from: HIS, into: DEC, reason: 'no_turn' })])
-    expect(find(d.file, HIS).mergedInto).toBeUndefined()
-    expect(find(d.file, HIS).joinAfter).toBeUndefined()
-  })
-
-  it('a join the node asked outside a reply turn, kept by this release: made (review 2026-12-16, F4)', () => {
-    expect(due(false).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
-  })
-
-  it('a lead\'s thread_update merge_into outside a reply turn: made, as the refusal promised', () => {
-    expect(due(false, { by: LEAD }).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
-  })
-
-  it('with its turn: made', () => {
-    expect(due(true).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
-  })
-
-  it('the mark reads in both shapes: an older one with no `asked`, and one with it; anything else in it is no `asked`', () => {
-    const mark = { into: DEC, at: T1, by: NODE }
-    expect(normalizeJoinAfter(mark)).toEqual(mark)
-    expect(normalizeJoinAfter({ ...mark, asked: true })).toEqual({ ...mark, asked: true })
-    expect(normalizeJoinAfter({ ...mark, asked: 'yes' })).toEqual(mark)
-    const disk = normalizeThreads({ version: 1, taskId: TASK, threads: [{ ...his, joinAfter: mark }, decision] }, TASK)
-    expect(find(disk, HIS).joinAfter).toEqual(mark)
   })
 })
 

@@ -26,8 +26,6 @@ import { threadsRequestsNow } from './thread-requests-switch.js';
 import { mergedAway, withMergeNote } from './thread-merged-record.js';
 import { standingAsk, validReplies } from './thread-requests.js';
 import { mergeThreads, movedAway, THREAD_ANSWER_MAX, ThreadError, threadIdNow, type MergeOptions, type NoteMade, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { joinLaterNow } from './thread-one-matter.js';
-import { refusedJoinOf } from './thread-join-later.js';
 import { writtenByTurn, type TurnDoor } from './turn-wrote.js';
 import type { SaidLine } from './reply-said.js';
 import type { ThreadTextSource } from './thread-message-types.js';
@@ -57,8 +55,7 @@ export function leftUnsaidRefusal(file: ThreadsFile, id: string, into: string, b
   if (file.threads.some((t) => t.id === into)) {
     try { mergeThreads(file, id, into, by, new Date().toISOString(), { ...opts, trial: true }); } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
-      // A join Walnut keeps and makes after his decision (thread-join-later.ts) needs it too: it is written when that join is made.
-      if (!(refusedJoinOf(err) && joinLaterNow())) return null;
+      return null;
     }
   }
   return leftOpenMissing(from, into);

@@ -78,10 +78,7 @@ import { liveLetter } from './letter-thread-model.js';
 import { cardKey, cardWholeOn, noteGapTold, readCardAtDoor, threadFace, wholeSig, wholeUnderLock, type DoorRead } from './card-whole.js';
 import type { AskReadMark } from './ask-read-mark.js';
 import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
-import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { mergeFullTold } from './card-full-told.js';
-import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater, type LeftSaid } from './thread-join-due.js';
-import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { opensForLine } from './thread-closed-by.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
@@ -247,13 +244,9 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
 }
 
 /**
- * Locked read-modify-write; `mutate` throwing writes nothing, but for one refusal: with
- * threads_join_later on, a join refused only because its target waits on his decision writes its
- * mark on the moving thread and is refused in words that promise the join (thread-join-due.ts
- * laterOnRefusal). The ONE place a threads file is written, so every write path, today's and any
- * later one, hands a thread that just moved into needs to the phone push (push/thread-push.ts;
- * tests/core/org/thread-needs-push-guard.test.ts), and makes the joins that waited on a decision
- * this write ended, in the same write (joinsDue; tests/core/org/thread-join-later-guard.test.ts).
+ * Locked read-modify-write; `mutate` throwing writes nothing. The ONE place a threads file is
+ * written, so every write path, today's and any later one, hands a thread that just moved into
+ * needs to the phone push (push/thread-push.ts; tests/core/org/thread-needs-push-guard.test.ts).
  */
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
@@ -330,17 +323,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // Read once before the write's step: the step may run again, with the same inputs.
   const feed = feedStableNow();
   const entryInputs = feed ? await entryInputsFor(taskId) : {};
-  // threads_join_later: a refused join kept, and the joins whose decision this write ended made in it,
-  // each run of `step` (the database may run it again) saying what it did in `later`. Off: `mutate` as given.
-  const later: JoinsLater = { due: null, refused: null };
-  if (joinLaterNow()) mutate = withJoinsLater(mutate, later);
-  // threads_decision_one_card: a card folded under a new decision comes back into his sight once
-  // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above, on
-  // every write whatever the switch says: off, every fold comes back (one scan when none is marked).
-  // Not read from a real config yet in this process (the boot default): no fold is undone for the
-  // switch, and the rules that bring a card back into his sight still run.
-  const folds: { ended: FoldEnd[] } = { ended: [] };
-  mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
   // What an opening write says to him is stored once, whichever way opened it (thread-one-body.ts).
   if (!opts.move) {
     const opens = mutate;
@@ -488,16 +470,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
         .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) })));
     }
   }
-  if (later.due) {
-    reportJoinsDue(taskId, later.due);
-    for (const j of later.due.made) if (j.left) await sayLeft(taskId, j, j.left);
-  }
-  for (const f of folds.ended) {
-    if (f.how !== 'back') continue;
-    log.task.info('thread folded under a decision back in his sight', { taskId, from: f.from, into: f.into, reason: f.reason });
-    emit({ taskId, kind: 'updated', threadId: f.from });
-  }
-  if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
   return shownOut(out) as R;
 }
 
@@ -514,21 +486,6 @@ function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs
     log.task.warn('thread entry times not stamped', { taskId: file.taskId, error: err instanceof Error ? err.message : String(err) });
     return file;
   }
-}
-
-/** What a join made later leaves open, as its session said when it asked it (thread-merge-left.ts): a write of its own, as after a merge made at once. */
-async function sayLeft(taskId: string, j: { from: string; into: string }, left: LeftSaid): Promise<void> {
-  const { noteLeft } = await import('./thread-merge-left.js');
-  await noteLeft({ node: taskId, into: j.into, from: { id: j.from, title: left.title }, left: left.text, by: left.by });
-}
-
-/** One info row per join made and per join given up, once the write is down (the write tells its merges: thread-identity-change.ts). */
-function reportJoinsDue(taskId: string, due: DueJoins): void {
-  for (const j of due.made) {
-    // Its change event: the write's own identity change (mutateThreads).
-    log.task.info('thread join made after his decision', { taskId, from: j.from, into: j.into, waitedMs: j.waitedMs });
-  }
-  for (const j of due.dropped) log.task.info('thread join given up', { taskId, from: j.from, into: j.into, reason: j.reason, waitedMs: j.waitedMs, ...(j.detail ? { detail: j.detail } : {}) });
 }
 
 /** What a write of Walnut's own changed: one thread, or a sweep over several (thread-ended.ts). */
@@ -874,7 +831,6 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
-  const fold: { done: Folded | null } = { done: null };
   const opened: { parent: string | null } = { parent: null };
   const thread = await mutateThreads(taskId, (cur) => {
     const made = openThread(cur, input, by, at, source);
@@ -882,24 +838,16 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     const whole = by !== 'human' ? stillWhole(taskId, made.thread, judged, made.file.threads) : made.thread;
     const marked = opts.author ? withWaitTime(whole, by, at) : whole;
     const r = marked === made.thread ? made : { file: { ...made.file, threads: made.file.threads.map((t) => (t.id === marked.id ? marked : t)) }, thread: marked };
-    // The one place a superseding decision folds the answered card it replaces (threads_decision_one_card):
-    // after every refusal, in the open's own write, so a refused decision folds nothing.
-    const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
-    fold.done = f.folded;
     // Its parent, in this same write: a refusal here writes nothing, so a retry never makes a second card.
     // A card Walnut closed opens again for the session's new sub-card under it (thread-layers.ts openedForBranch).
-    const hung = opts.branchUnder ? openedForBranch(withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at), { by, at })), r.thread.id, at) : null;
-    const file = hung?.file ?? f.file;
+    const hung = opts.branchUnder ? openedForBranch(withLayerErrors(() => withBranch(r.file, r.thread.id, branchFor(r.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at), { by, at })), r.thread.id, at) : null;
+    const file = hung?.file ?? r.file;
     opened.parent = hung?.opened ?? null;
-    return { file, out: f.folded || opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
+    return { file, out: opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
   if (opened.parent) branchOpenedParent(taskId, thread.id, opened.parent, by);
   tellCardRead(taskId, thread.id, judged, opts);
-  if (fold.done) {
-    log.task.info('thread folded under a new decision', { taskId, from: fold.done.from, into: fold.done.into });
-    emit({ taskId, kind: 'updated', threadId: fold.done.from });
-  }
   // What its one-matter check read, on record with the card's id (thread-one-matter-check.ts); never awaited by the open.
   if (matter) void import('./thread-one-matter-check.js').then((m) => m.recordMadeCard(taskId, thread, matter, input.separate_reason ? { by, reason: input.separate_reason } : undefined));
   await applySupersedes(taskId, replaced, thread, by);
@@ -1446,7 +1394,7 @@ export class ThreadChangedError extends ThreadError {
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'record' | 'carry' | 'sameDecision' | 'home' | 'leftOpen'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
@@ -1456,7 +1404,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.leftOpen ? { leftOpen: opts.leftOpen } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };

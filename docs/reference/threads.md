@@ -801,8 +801,6 @@ going on) was known only to the session, and the title he would look for left hi
   he has not read that no answer on the card says (a card the node opened) stays under it too.
   It is a write after the merge, not part of it (a move files no reply); when it fails, the answer
   says so with the words. The task that holds the kept card, when another merged, is told.
-- **A join that waits for his decision** (`threads_join_later`) keeps the words with it
-  (`joinAfter.left`) and writes them when Walnut makes that join.
 - **"none"** writes nothing. The old title is still found (below), and Closed keeps the record that
   says where it went for a week.
 - **Not covered**: a card line's `merge=` that quotes his words asking for it, Organize's merge and
@@ -943,10 +941,6 @@ threads_audit). More, measured alone the same way: `threads_done_has_result` (a 
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made;
 its twin `threads_merge_lossless` was removed on 2026-12-18, its carry kept for everyone).
-`threads_join_later` (2026-12-01, its own switch too): a join refused because its card waited on
-his decision is made by Walnut once that decision is over (below, under threads_one_matter).
-`threads_decision_one_card` (2026-12-01, its own switch too): a new decision about a card he was
-just answered on shows as one card (below, under threads_join_later).
 `threads_line_words_current` (2026-12-01, its own switch too): a status line's newer words go on a
 card above the result he has not read, and every line with new words that wrote nothing is told to
 its session (below).
@@ -1858,65 +1852,23 @@ joined (a merged record opens the thread it went into), or "New thread" for one 
 
 Off: today's text, note and joins.
 
-#### threads_join_later: a join that waited on his decision
+#### A join his decision stops, and a card a new decision replaces
 
-2026-12-01, real use: a session joined his remark to the card of its subject while that card waited
-on his decision; the join was refused (as above), the decision ended six minutes later, and nothing
-made the join then. Two answered cards on one matter stood for six hours, until the thread check's
-second read merged them. With `threads_join_later` on (off by default, its own switch):
+A join of his words into a card that waits on his decision is refused, and the refusal says to merge
+again once he has decided: Walnut never makes that join later by itself (`thread-one-matter.ts`
+`joinRefusal`). A letter or Board choice that ended (`done`) or was set aside (`off`) no longer waits on
+him (`waitsOnHisDecision`, by `liveHeld`).
 
-| Part | What happens | Where | Tests |
-|---|---|---|---|
-| The refusal | Still refused (his chat words never land on a decision waiting on him), but the refusal carries its join (`carryJoin`), and the write that meets it keeps it on the moving thread: `joinAfter` (the target, when first refused, who asked, the reply's turn). Only a node's own join leaves a mark (a writer `task:<id>`: the reply's merge line, `thread_update merge_into`; the status answer's merge line never merges a thread of his since 2026-12-16, so it keeps no join); Walnut's own merges (by `agent`: the thread check, its groupings) never do, the thread check reads those pairs again, and his own merges are never refused. The words say what happens and when (2026-12-15 review: "once that decision is made" promised the join at his answer, while it waits for the kept card to show him something again): `... do not join it now. Walnut has kept this join and makes it by itself, with nothing more from you: after he answers on <into>, at the first write after which <into> shows him something again (usually your answer to him there). Nothing is lost meanwhile: his words stay in <from>. If either thread is closed or moves away, <into> is set pending with no new word on it, <from> is placed apart or gets a new message of his, or 72 hours pass first, the join is given up and the two stay apart. Do not ask the join again`. The Stop check's trial on a copy keeps it at once (`rememberRefusedJoin`) and tells the same words. A mark the status answer's merge line kept before 2026-12-16 reads like an op's join with no turn, so it cannot be told apart: it is carried out like one, or given up after 72 hours. A promise is made only where the mark was written: a split into a thread (whose moving thread exists only in that write) and a join across the task tree (the target on another node) keep today's words | `thread-join-later.ts`, `threads-model.ts` `mergeThreads`, `thread-join-due.ts` `markJoinLater` `mutateOrMark`, `reply-card-stop.ts` | `tests/core/org/thread-join-later.test.ts`, `tests/core/org/thread-join-later-store.test.ts` |
-| The join | Made in the store's one locked write (`threads-store.ts` `mutateThreads` runs `joinsDue` on every write, through `withJoinsLater`), the first after which the target no longer waits on his decision, whoever wrote it: his button or Follow up on the card, the node settling it, a letter or Board choice answered for him (an ask superseded is given up, below). In that same write, through `mergeThreads` with the writer and turn of the join that was asked, so the kept card's state, messages, answers and the merged id's redirect are those of the reply's own join. In the same write and not a second one: no reader sees the decision over with his words still apart, no second lock, and the merge is pure work in memory. While the moving thread itself waits on his decision nothing moves. A join never takes a card he sees out of his sight: when his card shows in his Threads now (`thread-view.ts` `shownToHim`) and the merged card would not (he tapped a button and the decision card reads working while the node acts on it), the join waits, and the write in which the node answers the decision card makes it. One log row per join made (`thread join made after his decision`: task, from, into, `waitedMs`) and one `merged` change | `thread-join-due.ts` `joinsDue`, `threads-store.ts` `reportJoinsDue` | the same, `tests/e2e/thread-join-later.test.ts` (refused at the Stop check and the turn end, his answer, one thread, the remark's id reads as the kept thread) |
-| Given up | The mark goes and the threads stay apart (`thread join given up`, with the reason): `target_closed` (a letter or Board choice he answered himself closes its thread, so that ending gives it up; so does a supersede that closes it), `target_gone` (a target merged on since is followed there), `target_set_aside` (the decision card went pending with no word of his on it since: a newer ask superseded it, so the matter moved on elsewhere; a card the node works on with no word of his is not set aside, its join waits for the node's answer), `apart` (the node later placed the moving thread apart: `apart` written after the mark, not the thread check's own), `his_follow_up` (he followed up on the moving card himself since, with its Follow up; chat words Walnut filed there do not count), `moving_closed` (the moving thread closed or joined another), `stale` (the mark is older than 72 hours: the thread check's reading by meaning takes over), `refused` (the merge refused it by another of its rules) | `thread-join-due.ts` | `tests/core/org/thread-join-later.test.ts` |
-| A held item that ended | A thread whose letter or Board choice ended (`done`) or was set aside (`off`) no longer waits on his decision (`thread-one-matter.ts` `waitsOnHisDecision`, by `liveHeld`): before, any thread that ever held one counted forever, so a join onto it could never be made. With the switch off it reads as before | `thread-one-matter.ts` | `tests/core/org/thread-join-later.test.ts` |
-| Cost | Switch off: one boolean read per write. On: one scan of the node's threads for a mark per write; the rest only runs when one carries it. Nothing in the lock waits on I/O | `threads-store.ts` `mutateThreads` | `tests/core/org/thread-join-later-guard.test.ts` |
+A card named in the `supersedes` of a new decision keeps what is on it: only its own open question
+ends as replaced. Its answers stay on it, what he has not read stays unread, his words stay his, and it
+goes on by the one status rule (`thread-status5.ts`); the new card holds the new question alone
+(`tests/core/org/thread-superseded-keeps.test.ts`).
 
-The class guard (`tests/core/org/thread-join-later-guard.test.ts`) enumerates from the source every
-refusal of a join for this reason (the callers of `joinRefusal`, the files with its words), every
-call of `mergeThreads` and every call of the store's `mergeThread`, counted per file: each call is
-classified (reaches the store's write, a trial on a copy, Walnut's own merge with no mark, the
-status answer's merge that never meets a join of his words) with the behaviour test of its class, so one more call fails it.
-
-**Going back.** `joinAfter` is optional: the last release spreads what it does not know, so it reads
-a file holding the mark, keeps it as it was and writes it back whole, and never makes the join. With
-the switch off this release does the same: the mark stays as stored, the refusal reads as before, and
-nothing joins; turned on again, the next write makes the joins that are due, and gives up the marks
-older than 72 hours.
-
-#### threads_decision_one_card: a new decision on a card's matter is one card
-
-2026-12-01, real use: a node's card had asked him a decision; he wrote in it, and the node answered
-him and, in the same reply, asked another decision about the same matter (`decision="new"`). A
-decision is never written over (`thread-return.ts` `returnLack`), so the new one opened as its own
-card naming the old in `supersedes`, and the old card stood answered beside it with the same title
-for four hours. With `threads_decision_one_card` on (off by default, its own switch) and
-`threads_join_later` on too (without the join the old card would stay out of his sight for good after
-he decides, so with it off nothing folds: two cards, as today):
-
-| Part | What happens | Where | Tests |
-|---|---|---|---|
-| The one place | Both entries, the card line's `decision="new"` (`reply-card-decision.ts` `openNewDecision`) and `thread_create` naming the card in `supersedes`, open through `threads-store.ts` `openNodeThread`; its locked write folds the first card `supersedes` names that folds (`foldSuperseded`), after every refusal of the open, so a refused decision folds nothing and the card line's order holds (his message stays unanswered on the old card, review 2026-11-25). A card asked again on its own thread (`thread_update` into needs with `supersedes`) is no open and keeps today's two cards | `thread-decision-fold.ts` `foldSuperseded`, `threads-store.ts` `openNodeThread` | `tests/core/org/thread-decision-fold-store.test.ts` (both entries, both stores, the refused decision), `tests/e2e/thread-decision-one-card.test.ts` |
-| Which card folds | The node's own (writer `task:<node>`, its own post or his request), open, answered and in his sight (`shownToHim`), nothing else of his on it (`thread-ended.ts` `heldWhy`: no word unanswered, watch, snooze, letter, Board choice, task's ask, reply on its way), no join of its own remembered, no earlier note of its own, and every answer under it covered by its summary (`thread-view.ts` `supersededBySummary`), so the summary is all he has not seen. A card still waiting on him, pending or closed keeps today's way (`applySupersedes`) | `thread-decision-fold.ts` `foldable` | `tests/core/org/thread-decision-fold.test.ts` |
-| The fold | The new card's summary keeps the old card's summary under the question (`withEarlier`); the new card must show it whole once written (`holdsEarlier`: an answer longer than the note's 400 characters, or a new summary that leaves no room, folds nothing). The old card goes pending (out of his sight), its messages, answers and summary as they were, marked `foldedUnder` (the decision, when), and carries the join into the decision (`joinAfter`, writer the node). It is never merged onto the decision while that waits (`joinRefusal`), and it takes part in no other merge: `mergeThreads` refuses any merge with a folded card on either side but its own join into its decision card (`thread-fold-mark.ts` `foldedMergeRefusal`, so every caller: the node's merge line, `thread_update merge_into`, Walnut's merges, the thread check, the tree merge), and the thread check leaves it out of its pairs (`repeatCandidates`; `cardRefusal` reads it `folded`) and the turn end's join candidates (`joinCandidates`). Decision ids, the phone push and the fold of a task's own ask act on the new card as before. One log row: `thread folded under a new decision` (task, from, into) | `thread-decision-fold.ts`, `threads-store.ts` | the same |
-| Kept honest | Every write whatever the switch says, after the joins that are due (`withFoldsKept`, run by `mutateThreads`): while the decision waits and shows the answer, nothing moves; a message of his on the decision card since the fold (his answer, his Follow up) means he read it, and the mark goes, the card staying out of sight (merged by the join when that is on); when the decision card closes, is gone, leaves needs with no word of his, or no longer shows the answer (rewritten or replaced), the old card comes back answered, in his sight as it was (`thread folded under a decision back in his sight`, with the reason). A folded card out of the state the fold left (his Follow up on it, the node's write, a close or merge) loses the mark. Switch off: the next write of the node brings every folded card still pending back answered (`switch_off`), without the `joinAfter` the fold wrote into its decision card (a join remembered for another reason stays), and no new fold is made, so off is today's two cards again. Only a switch read from a real config in this process counts (`experimental-cache.ts` `known`, set by the status sync, never from a fallback config): until then a write neither folds nor undoes a fold for the switch, while the rules above that bring a card back into his sight still run. Turning `threads_join_later` off while a fold stands leaves that card out of sight after he decides (nothing joins it): turn this switch off first. The six-hourly sweep never closes a folded card, the switch on or off (off, its own write brings the card back right after; an exemption that read the switch would let the sweep close it first) | `thread-decision-fold.ts` `foldsKept`, `thread-ended.ts` `closeWhy` | `tests/core/org/thread-decision-fold.test.ts` |
-| The join's give-up rules | `target_set_aside`, `target_closed`, `target_gone`: given up, and the card comes back into his sight. `stale`, `apart`: given up; the card stays folded while the decision card shows its answer, and his answer then settles it. `his_follow_up`, `moving_closed`: given up, and the mark goes with the fold's state. `refused` at his answer: given up; he read the card, so it stays out of sight with its messages. The sight rule never holds a folded card (pending is not in his sight); one that came back waits for the node's answer as any card does | `thread-join-due.ts` `joinsDue`, `thread-decision-fold.ts` | `tests/core/org/thread-decision-fold.test.ts` |
-| Cost | One scan for a mark per write, on or off (none while the switch is not read yet); the rest runs only when a card carries one | `threads-store.ts` `mutateThreads` | `tests/core/org/thread-decision-fold-guard.test.ts` |
-
-The class guard (`tests/core/org/thread-decision-fold-guard.test.ts`) enumerates, by call site (the
-function each call is in), every call of `openThread` and of the store's `openNodeThread`, every read
-of a write's `supersedes` in the store, the one call of `foldSuperseded`, and every call of
-`mergeThreads` and of the merge's own builders (`threadsAfterMerge`, `mergedRecord`), each with the
-behaviour test of its class, so a new way to open a superseding decision, or to merge outside the one
-merge that refuses a folded card, fails it.
-
-**Going back.** `foldedUnder` is optional: the last release spreads what it does not know, so it
-reads a folded card as pending (out of his sight, its answer still on the decision card), keeps the
-mark as it was and writes it back whole; with `threads_join_later` it makes the join once he decides.
-It never brings a card back, so a decision card it closes or rewrites leaves the old card pending
-until a build with this code writes that node again. This release with the switch off brings every
-folded card back at the next write of its node.
+Until 2026-12-25 two switches did more: `threads_join_later` kept a refused join (`joinAfter`) and made
+it after his decision, and `threads_decision_one_card` folded the replaced card out of his sight
+(`foldedUnder`) with a copy of its words under the new question. Both are gone, because the AI in
+charge merges threads and Walnut never does by itself; a stored row that still has either field reads
+as without it, and an old key in `config.yaml` is ignored.
 
 #### threads_layers: a separate question of an open thread, at every door
 
@@ -1948,7 +1900,6 @@ not his own carries the moving card's summary (below).
 | Refusal words | A merge into his decision (`joinRefusal`), thread_create refused as an open card's matter (`sameMatterWords`: send it again with `branch_of` and `separate_reason`), a status answer's subject read as one (`sameMatterOpenedWords`), the note on his message, the create answer, a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-dup-words.ts`, `thread-capture.ts`, `threads-held.ts`, `reply-card-stop.ts` |
 | The always-loaded rule | One rule: with threads_one_matter on, the third way is one clause and one example inside it (`ONE_MATTER_*_RULE_UNDER`, +123 bytes with card lines, +118 with ops, where today's sentence beside it was 128); its joining sentence is byte for byte the same on and off. In the other modes one sentence after the rules (`THREADS_BRANCH_RULE`) | `thread-rules.ts`, `session-context.ts` `withLayers` |
 | The pair rules | Never pair a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and the judge reads one subject, not one question, so every such pair would read as a repeat. Two branches that are the same question twice are therefore never proposed: they sit as two rows of one card, where he or the node merges them (thread_update `merge_into`). The Organize key's merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `organize/merge.action.ts` `mergeRefusal` |
-| Join later | A remembered join is given up (`branched`) once its thread sits in one layer with its target | `thread-join-due.ts` `joinsDue` |
 | Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
 
 What a card shows of its parent (2026-12-03): nothing is nested. Every thread is its own card in the
@@ -2114,8 +2065,7 @@ card this rule composed by its result, never by the line's words above it (`thre
 node's thread_update over a result he has not read (`threads_card_check`) keeps that result as the
 note, whole when it fits; Walnut's merge carrying a summary (`thread-merge-carry.ts`) carries
 it, either way round, and Walnut's lossless merge (`thread-audit-merge.ts` `losesNothing`) asks its
-second read for a composed card, since the line's words do not travel; a decision fold
-(`thread-decision-fold.ts` `foldable`, `backWhy`) folds such a card with its result. A valid mark is
+second read for a composed card, since the line's words do not travel. A valid mark is
 read whatever the switch says: only a line composing a card needs the switch, so a card composed while
 it was on keeps its result after it goes off. With no valid mark (a user who never turned it on has
 none), each is as before, byte for byte (`tests/core/org/thread-words-over-keep.test.ts`).

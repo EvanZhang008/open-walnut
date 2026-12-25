@@ -19,7 +19,7 @@ export type DupHow = typeof DUP_HOWS[number];
 /** Why Walnut did not make a judged pair one card itself. Some come only from older rows of the removed thread check (tests/core/org/thread-dup-words-guard.test.ts OLDER_ROWS). */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded', 'one_layer',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'one_layer',
   'his_words',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
@@ -42,7 +42,6 @@ export const DUP_WORDS: { reasons: Record<DupReason, string> } = {
     split_out: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back',
     seen_into_unseen: 'a card you see would go under one that is out of your sight',
     kept_apart: 'the agent opened it apart on purpose, saying why',
-    folded: 'one card waits out of your sight to join the decision its answer is shown on',
     one_layer: 'one card is a row of the other, or both are rows of one card: two questions of one matter',
     his_words: 'the card that would move holds your words, and only the agent files those',
   },

@@ -93,8 +93,6 @@ import crypto from 'node:crypto';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { normalizeThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice } from './choice-thread-model.js';
-import { carryJoin, normalizeJoinAfter } from './thread-join-later.js';
-import { foldedMergeRefusal, normalizeFoldedUnder } from './thread-fold-mark.js';
 import { heldResult, normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
 import { carriedSummaryOf, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { normalizeFullTold } from './card-full-told.js';
@@ -566,8 +564,11 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   // A record's `why` that is no short string, or a `msg` that is no string, is dropped (review r27 m5: reply-thread.ts apartOutTo reads them).
   if (next.apartOut !== undefined) { const o = Array.isArray(next.apartOut) ? next.apartOut.filter((e) => e && typeof e === 'object' && isStr(e.to) && isStr(e.title) && isStr(e.sid) && isStr(e.at)).map((e) => (e.why === undefined || (isStr(e.why) && e.why.length <= 300) ? e : (({ why: _w, ...rest }) => rest)(e))).map((e) => (e.msg === undefined || isStr(e.msg) ? e : (({ msg: _m, ...rest }) => rest)(e))) : []; if (o.length) next.apartOut = o; else delete next.apartOut; }
-  if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
-  if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
+  // Marks of before 2026-12-25: a card folded under a decision was set pending with its answer still his to read, so it reads as answered.
+  const old = next as { foldedUnder?: unknown; joinAfter?: unknown };
+  if (old.foldedUnder && next.state === 'pending') next.state = 'answered';
+  delete old.foldedUnder;
+  delete old.joinAfter;
   if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }
   if (next.branchOf !== undefined) { const b = normalizeBranchOf(next.branchOf, next.id); if (b) next.branchOf = b; else delete next.branchOf; }
   if (next.group !== undefined && next.group !== true) delete next.group;
@@ -2073,8 +2074,6 @@ export interface MergeOptions {
    * on likeness of their words (thread-merge-way.ts).
    */
   sameDecision?: boolean;
-  /** What the merge leaves open, in the session's words (thread-merge-left.ts): kept with a join that waits for his decision, so it is written when that join is made. */
-  leftOpen?: string;
 }
 
 /**
@@ -2099,9 +2098,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (!isOpen(into)) throw refuse('into_closed', new ThreadError('thread_closed', 409, `Thread ${intoId} is closed; a new ask about it stays its own thread (it follows ${intoId}).`));
   // A thread the user closed stays closed: merging it would open it again unasked.
   if (!isOpen(from)) throw refuse('from_closed', new ThreadError('thread_closed', 409, `Thread ${fromId} is closed; reopen it first if it belongs under ${intoId}.`));
-  // threads_decision_one_card: a folded card joins only its decision card (thread-fold-mark.ts), for every caller.
-  const folded = foldedMergeRefusal(from, into, (id) => threadIdNow(file, id));
-  if (folded) throw refuse('folded', new ThreadError('bad_input', 409, folded));
   // Which card stays when each holds something to keep: the one waiting on his decision, a card the
   // node opened, or the older of two asking one decision. Two cards that both wait on him are one
   // decision only by an id they share or the caller's word (`sameDecision`), never by likeness (thread-merge-way.ts).
@@ -2114,7 +2110,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   }, { by, node: file.taskId, stated });
   if (way) throw refuse(way.refusal, new ThreadError('bad_input', 409, way.message));
   // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
-  // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
   // A card that waits on him for the same decision is no loose words of his: it goes under the one that stays.
   // So is his request holding the task's own question (thread-merge-way.ts askPlaceOn): it gives way here
   // only once the way rule found the pair one decision for certain or as stated, and it stays then.
@@ -2126,7 +2121,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     // Named only when that merge goes (a trial with the caller's word: nothing written).
     const sayIt = !opts.trial && (() => { try { mergeThreads(file, fromId, intoId, by, at, { ...opts, trial: true, sameDecision: true }); return true; } catch { return false; } })();
     const words = sayIt ? `${apart} If his words there are about that decision, say so in the merge: thread_update {"id":"${fromId}","merge_into":"${intoId}","decision":"same"${LEFT_OPEN_ARG}}.` : apart;
-    throw refuse('join', carryJoin(new ThreadError('bad_input', 409, words), { from: fromId, into: intoId, by, ...(opts.leftOpen ? { left: opts.leftOpen } : {}), ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
+    throw refuse('join', new ThreadError('bad_input', 409, words));
   }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
   into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });

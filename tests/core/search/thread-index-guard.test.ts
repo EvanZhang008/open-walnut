@@ -33,7 +33,7 @@ const dbWrites = (sync: string): string[] =>
   [...sync.matchAll(/export (?:async )?function (db\w+)\(/g)].map((m) => m[1]).filter((n) => !DB_READS.includes(n))
 
 describe('every threads write reaches the search index', () => {
-  it('the funnel tells the listeners after its database or JSON write, before any refusal is thrown', () => {
+  it('the funnel tells the listeners after its database or JSON write', () => {
     const store = read(STORE)
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     // A statement of its own line (a commented-out call does not count). Only a write of a turn's marks
@@ -44,7 +44,6 @@ describe('every threads write reaches the search index', () => {
     expect(fn).toMatch(/if \(marks\) marks\.moved = !onlyMarksMoved\(read, made\);/)
     expect(written).toBeGreaterThan(fn.indexOf('dbMutateThreads(taskId, step,'))
     expect(written).toBeGreaterThan(fn.indexOf('updateJsonFile<unknown>(file, null'))
-    expect(written).toBeLessThan(fn.indexOf('if (later.refused) throw'))
   })
 
   it('no file but the store calls a write of the threads database, and the store writes JSON once', () => {

@@ -2067,14 +2067,9 @@ async function experimentSwitched(): Promise<boolean> {
   // Holding words he can read get their own Acknowledge, from the moment the switch came on for this
   // install (recorded beside it in config.yaml, experimental_on): a move changes what every card counts.
   await syncHoldingAck(holdingAck, config, flags, holdWas, isFallbackConfig(config));
-  // A join that waited on his decision (org/thread-join-due.ts): read by every threads write and the refusal's words.
-  oneMatter.setJoinLater(experimentalEnabled(flags, 'threads_join_later'));
   // His reply on a decision card ends the decision and is answered before another is asked (org/thread-return.ts): read by every threads write.
   // Only from a real config: one that could not be read is no reading, and would let the old push through.
   if (!isFallbackConfig(config)) (await import('./org/answer-before-ask-switch.js')).setAnswerBeforeAsk(experimentalEnabled(flags, 'threads_answer_before_ask'));
-  // A new decision on an answered card's matter shows as one card (org/thread-decision-fold.ts): read by
-  // every threads write. Off undoes every fold, so only a real config sets it (a fallback one is no reading).
-  if (!isFallbackConfig(config)) oneMatter.setDecisionOneCard(experimentalEnabled(flags, 'threads_decision_one_card'));
   // A status line's words over a result he has not read (sessions/status-thread-line.ts): read by every line's plan, only from a real config.
   if (!isFallbackConfig(config)) (await import('./sessions/status-thread-line.js')).setLineWordsCurrent(experimentalEnabled(flags, 'threads_line_words_current'));
   // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.

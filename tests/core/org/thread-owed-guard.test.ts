@@ -47,7 +47,6 @@ const NO_ANSWER_ELSEWHERE: Record<string, { n: number; why: string }> = {
 const DECISION_WORDS_ELSEWHERE: Record<string, string> = {
   'src/core/org/thread-group-why.ts': 'the read\'s own words for the Needs you group (state needs)',
   'src/core/org/thread-one-matter.ts': 'joinRefusal: waitsOnHisDecision, the join\'s rule (may his words go into the card), never a close',
-  'src/core/org/thread-join-later.ts': 'joinLaterWords: said only after joinRefusal refused by waitsOnHisDecision',
   'src/core/org/thread-under.ts': 'a candidate\'s label: waitsOnHisDecision',
   'src/core/org/thread-layers-auto-rules.ts': 'a model prompt\'s words about a thread in needs, no refusal',
 }
@@ -81,8 +80,7 @@ describe('one rule for "his question has no answer" and "waits on his decision"'
     }
     expect(finished).not.toMatch(/askOwner|\b(?:owesHim|heldOpen|cardView)\(/)
     // The rule's decision is the read's Needs you (state needs, its options; a held item only while it
-    // holds him there: held-marks.ts holdsHeld), never the join's stricter waitsOnHisDecision, which
-    // with threads_join_later off counts a letter he answered long ago and would refuse that close for good.
+    // holds him there: held-marks.ts holdsHeld), never the join's own waitsOnHisDecision.
     expect(code(read(RULE))).toMatch(/import \{ holdsHeld, liveHeld \} from '\.\/held-marks\.js'/)
     expect(code(read(RULE))).not.toMatch(/\bwaitsOnHisDecision\b/)
   })

@@ -148,7 +148,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         "threads_reply_tag": true, "threads_one_matter": true, "threads_card_boxes": true, "threads_close_motion": true,
         "threads_ack_stays": true, "threads_box_input": true, "threads_feed_stable": true, "threads_fold_by_state": true,
         "threads_layers": true, "threads_layers_auto": true, "threads_card_stream": true, "threads_one_card": true,
-        "threads_decision_one_card": true, "threads_ask_is_needs": true, "ack_means_known": true,
+        "threads_ask_is_needs": true, "ack_means_known": true,
     ]
 
     private func startFixture() throws {

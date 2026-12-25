@@ -210,7 +210,7 @@ export function settleHeldTitles(file: ThreadsFile, checked: readonly MergeMark[
       file = done.file;
     } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
-      // No join is kept for later (threads_join_later): only a thread holding no word of his gets here, and no join of one waits on his decision.
+      // Only a thread holding no word of his gets here, and no join of one waits on his decision.
       if (t.titleHeld) writeHeld(m.id);
     }
   }

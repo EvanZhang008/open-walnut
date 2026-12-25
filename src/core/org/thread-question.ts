@@ -128,7 +128,7 @@ export function ownQuestionOf(t: Pick<OrgThread, 'opener' | 'createdAt' | 'messa
 /** The states he does not see (thread-groups.ts folds them): his question there still waits for its answer. */
 const AWAITS_ANSWER: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pending']);
 
-/** The most ids ReplyTurn.queued names (a stored join keeps it: thread-join-later.ts); past it, `queuedAll`. */
+/** The most ids ReplyTurn.queued names; past it, `queuedAll`. */
 export const QUEUED_IDS_MAX = 200;
 const REPLY_TURN_MS = 6 * 3600_000;
 

@@ -39,24 +39,10 @@ const cardCheck = experimentCache('threads_card_check');
 export const setCardCheck = cardCheck.set;
 export const cardCheckNow = cardCheck.now;
 export const cardCheckOn = cardCheck.on;
-/** threads_join_later: a join refused because its target waits on his decision is made once it does not (thread-join-due.ts). Its own switch. */
-const joinLater = experimentCache('threads_join_later');
-export const setJoinLater = joinLater.set;
-export const joinLaterNow = joinLater.now;
-export const joinLaterOn = joinLater.on;
-/** threads_decision_one_card: a new decision about an answered card's matter shows as one card (thread-decision-fold.ts). Its own switch. */
-const decisionOneCard = experimentCache('threads_decision_one_card');
-export const setDecisionOneCard = decisionOneCard.set;
-export const decisionOneCardNow = decisionOneCard.now;
-/** Set from a real config in this process (the status sync): until then a write neither folds nor undoes a fold. */
-export const decisionOneCardKnown = decisionOneCard.known;
-export const forgetDecisionOneCard = decisionOneCard.forget;
-
 /**
  * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
- * With threads_join_later on, a letter or Board choice that ended (done) or was set aside (off) no
- * longer counts (held-thread-model.ts liveHeld): its decision is over, so a join that waited on it
- * can be made. Off: any held item counts, as before. Pure but for the switch.
+ * A letter or Board choice that ended (done) or was set aside (off) does not count
+ * (held-thread-model.ts liveHeld): its decision is over, so a merge may go on. Pure.
  */
 export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
   return askedOnCard(t) || heldElsewhere(t);
@@ -64,7 +50,7 @@ export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'let
 /** The node asked him on the card itself: needs, or its choices. */
 const askedOnCard = (t: Pick<OrgThread, 'state' | 'options'>): boolean => t.state === 'needs' || !!t.options?.length;
 /** A decision letter or Board choice about it still held. */
-const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => joinLaterNow() ? liveHeld(t, 'letter') || liveHeld(t, 'choice') : !!t.letter || !!t.choice;
+const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
 /**
  * Whether `into` waits on a decision his words in `from` could answer. A
@@ -93,7 +79,7 @@ export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'
   const waits = from.chatOnly ? waitsOnHisDecisionFor(into, from) : waitsOnHisDecision(into);
   if (!oneMatterNow() || by === 'human' || heAsked || !from.messages.length || !waits) return null;
   const under = threadsLayersNow() ? `if it is a separate question of it, hang ${from.id} under it (under="${into.id}" on its line, or branch_of); else ` : '';
-  return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: ${under}leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
+  return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: ${under}leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}. If they are one matter, merge them again once he has decided: Walnut does not do it by itself.`;
 }
 
 /**

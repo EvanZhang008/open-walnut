@@ -8,10 +8,9 @@ import type { AskReadMark } from './ask-read-mark.js';
 import type { ThreadOutdated } from './organize/outdated.js';
 import type { ThreadCompact } from './thread-compact.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
-import type { ThreadFoldedUnder } from './thread-fold-mark.js';
 import type { ThreadBranchOf } from './thread-layers-view.js';
 import type {
-  AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice, ThreadFullTold, ThreadJoinAfter,
+  AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice, ThreadFullTold,
   ThreadLetter, ThreadMerged, ThreadOpened,
 } from './thread-mark-types.js';
 import type { ReplyItemFields } from './thread-message-fields.js';
@@ -312,10 +311,6 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   apart?: ThreadApart;
   /** His tangents that left it for a card of their own, newest last (reply-card-apart.ts): a line of theirs names that card. An older version keeps it unread. */
   apartOut?: ThreadApartOut[];
-  /** A join refused because its target waited on his decision, made once it does not (experiment threads_join_later, thread-join-due.ts). An older version keeps it unread. */
-  joinAfter?: ThreadJoinAfter;
-  /** Out of his sight under the new decision that superseded it, its answer kept on that card (experiment threads_decision_one_card, thread-decision-fold.ts). An older version keeps it unread. */
-  foldedUnder?: ThreadFoldedUnder;
   /** It branched out of that thread or named parent of the same matter (experiment threads_layers, thread-layers.ts); stored by threads-store.ts, never by updateThread. An older version keeps it unread. */
   branchOf?: ThreadBranchOf;
   /** It only groups the threads under it (thread-layers.ts groupThread): Done by itself while no message is on it. */

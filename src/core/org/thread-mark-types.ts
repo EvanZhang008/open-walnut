@@ -109,28 +109,6 @@ export interface ReplyTurn {
   queuedAll?: true;
 }
 
-// thread-join-later.ts
-
-/** On the moving thread: the join refused because `into` waited on his decision, made once it does not. */
-export interface ThreadJoinAfter {
-  /** The target, as the refused join named it (followed through later merges: threadIdNow). */
-  into: string;
-  /** When the join was first refused. */
-  at: string;
-  /** Who asked the join: the deferred merge is made as theirs, by the same rules. */
-  by: ThreadWriter;
-  /** What the join leaves open, as the session said it with the merge (thread-merge-left.ts): written on the kept card when the join is made. */
-  left?: string;
-  /** The reply's turn that asked it, so his words of that turn read answered as in the reply's own join (thread-question.ts mergedState). */
-  turn?: ReplyTurn;
-  /**
-   * The node itself asked it (a refused join it made, thread-join-due.ts markJoinLater, or its decision's
-   * fold, thread-decision-fold.ts), with or without a reply turn: with threads_agent_files on, a mark with
-   * neither is given up (joinsDue `no_turn`; marks from before this field). An older release drops it on read.
-   */
-  asked?: true;
-}
-
 // thread-layers.ts
 
 /** His no to a thread's parent (rule 10), as stored on the thread: when, and the threads it is kept apart from. */

@@ -118,7 +118,6 @@ const WRITERS: Record<string, string[]> = {
   // An explicit reopen of a thread Walnut closed that says no state and no words: it is open again as pending (settledUpdate).
   'src/core/org/thread-closed-by.ts': ['state:pending'],
   'src/core/org/thread-complete-close.ts': ['closed.by:agent'],
-  'src/core/org/thread-decision-fold.ts': ['state:answered', 'state:pending'],
   'src/core/org/thread-ended.ts': ['closed.by:agent'],
   'src/core/org/thread-explicit-open.ts': ['state:working'],
   // An answered thread an Undo brings back with nothing left for him, closed by his Acknowledge on the kept one: never a card in needs, no exit.

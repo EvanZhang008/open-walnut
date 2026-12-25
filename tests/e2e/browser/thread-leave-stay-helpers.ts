@@ -14,8 +14,8 @@ import { framesDrawn } from './thread-close-motion-helpers'
 /** Every flag production has on, page and server alike. */
 export const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_box_input',
   'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled',
-  'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted',
-  'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_modes', 'threads_one_card',
+  'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted',
+  'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_modes', 'threads_one_card',
   'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 
 export const RAIL = '[data-testid="org-rail"]'

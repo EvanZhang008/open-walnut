@@ -83,7 +83,6 @@ const LISTED: Record<string, [Carry, string]> = {
   'src/core/org/thread-merge-left.ts#1': ['default', 'the trial of the merge a session asked for, before it is asked what it leaves open: its result never written'],
   'src/core/org/thread-audit-rules.ts#1': ['default', 'the trial of a repeat finding\'s merge, to tell the node whether it goes through'],
   'src/core/org/thread-join-check.ts#1': ['default', 'splitWhereItIs: his message already alone in a thread of its own goes into the thread a split asked for'],
-  'src/core/org/thread-join-due.ts#1': ['default', 'a join remembered earlier, made once its target no longer waits'],
   'src/core/org/thread-change-undo.ts#1': ['asks', 'unsplit: the Undo of a split carries what was written on the split thread since back with its messages'],
   'src/core/org/thread-tree-merge.ts#1': ['passes', 'a merge across the node\'s tree, with the options of its caller'],
   'src/core/org/threads-model.ts#1': ['default', 'a quoted message\'s one-message thread moves under the thread it quotes (no summary of its own)'],

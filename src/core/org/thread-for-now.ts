@@ -44,7 +44,7 @@ export const APART_MIN = 10;
  */
 export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>, now: number = Date.now(), named = false): OrgThread[] {
   return threads
-    .filter((x) => x.id !== t.id && (!x.closed || (named ? settledByWalnut(x) : opensForLine(x, now))) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x) && !x.foldedUnder)
+    .filter((x) => x.id !== t.id && (!x.closed || (named ? settledByWalnut(x) : opensForLine(x, now))) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

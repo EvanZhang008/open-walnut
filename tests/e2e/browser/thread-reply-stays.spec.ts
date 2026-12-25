@@ -25,8 +25,7 @@
  * thread-reply-view.ts REPLY_IS_CARD_NEEDS). Left out, as no reading of these cards depends on them:
  * threads_box_input (a card of a task below draws the decision's own field without it),
  * threads_feed_stable, threads_card_stream (no session writes
- * here), threads_close_motion and threads_done_group (no card leaves during the walk), threads_layers,
- * threads_decision_one_card.
+ * here), threads_close_motion and threads_done_group (no card leaves during the walk), threads_layers.
  * The grouped walk (GROUPED) holds production's grouped Threads list on the server instead (every
  * experiment on, the threads kept in their files): there the answer to his reply took the card from Needs
  * you to the results group at the list's end, 7,870 px under him (2026-12-12; useAckStay.tsx

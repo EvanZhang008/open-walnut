@@ -1161,7 +1161,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
       const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
       const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
-      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(leftOpen ? { leftOpen } : {}), ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
   }
   if (mergeInto && leftOpen && thread) {

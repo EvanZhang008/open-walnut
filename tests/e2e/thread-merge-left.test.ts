@@ -20,7 +20,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
-import { joinLaterNow } from '../../src/core/org/thread-one-matter.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { getOp } from '../../src/ops/index.js'
 import { agentAnswer, CONTENT_MAX_CHARS } from '../../src/ops/answer.js'
@@ -86,7 +85,7 @@ async function start(): Promise<void> {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
-const setFlags = (more: Record<string, boolean>) => fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_one_matter: true, threads_join_later: true, ...more } }) })
+const setFlags = (more: Record<string, boolean>) => fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_one_matter: true, ...more } }) })
 
 beforeAll(async () => {
   const lead = (await ensureProjectLead(PROJECT)).id
@@ -114,7 +113,6 @@ beforeAll(async () => {
   ])
   await start()
   await setFlags({ reply_thread_line: true, reply_turn_threads: true })
-  await vi.waitFor(() => expect(joinLaterNow()).toBe(true), { timeout: 5000 })
 }, 60_000)
 
 afterAll(async () => {
@@ -156,18 +154,21 @@ describe('a session that merges says what is left open', () => {
     expect((await api('PATCH', `/tasks/${parent.id}/threads/th-e00007`, { merge_into: 'th-e00001' })).status).toBe(200)
   })
 
-  it('a join that waits for his decision keeps it, and writes it when the join is made', async () => {
+  it('a join refused while his decision waits is asked again once he decided, and writes what is left then', async () => {
     await setFlags({ threads_requests: true })
     await vi.waitFor(() => expect(threadsRequestsNow()).toBe(true), { timeout: 5000 })
     const asked1 = await api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b' }, parent.sid)
     expect(asked1.json.error.message).toContain('"left_open":"..."')
-    const kept1 = await api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b', left_open: 'The ladder must go back to Ana.' }, parent.sid)
-    expect(kept1.status).toBe(409)
-    expect(kept1.json.error.message).toContain('Walnut has kept this join')
-    expect((await stored(parent.id, 'th-e0000a'))?.joinAfter?.left).toBe('The ladder must go back to Ana.')
-    // His decision, then the node's answer to it: the write that makes the join.
+    const join = () => api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b', left_open: 'The ladder must go back to Ana.' }, parent.sid)
+    const refused = await join()
+    expect(refused.status).toBe(409)
+    expect(refused.json.error.message).toContain('merge them again once he has decided: Walnut does not do it by itself')
+    expect((await stored(parent.id, 'th-e0000a'))?.mergedInto).toBeUndefined()
+    // His decision and the node's answer to it join nothing by themselves; the node asks again.
     expect((await api('POST', `/tasks/${parent.id}/threads`, { text: 'Rent', thread: 'th-e0000b' })).status).toBeLessThan(300)
     await op('thread_update', { id: 'th-e0000b', state: 'answered', reply: 'Rented for Saturday.' }, parent.sid)
+    expect((await stored(parent.id, 'th-e0000a'))?.mergedInto).toBeUndefined()
+    expect((await join()).status).toBeLessThan(300)
     await vi.waitFor(async () => {
       const kept = await stored(parent.id, 'th-e0000b')
       expect(kept?.was).toContain('th-e0000a')

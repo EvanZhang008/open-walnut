@@ -51,7 +51,7 @@ const workGoesOn = (t: OrgThread): boolean => t.state === 'working' || (isKnown(
 
 /** `t` waits, and the wait is its session's: not one where another task asks him, folded under a new decision, or whose work the node says goes on. Pure. */
 const itsWait = (t: OrgThread): boolean =>
-  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !t.foldedUnder && !workGoesOn(t);
+  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !workGoesOn(t);
 
 /** `t` reads as waiting, on his page and by its node's word, with no time to come: none was set, or it ended. What he has not read keeps it his, so it is not yet waiting. Pure. */
 export function waitsUntimed(t: OrgThread): boolean {

@@ -10,10 +10,9 @@ import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js
 import { branchesAfterMerge, THREADS_LAYERS_OFF } from '../../../src/core/org/thread-layers.js'
 import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../../src/core/org/thread-under.js'
 import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
-import { joinRefusal, setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { joinRefusal, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { sameMatterOpenedWords, sameMatterWords } from '../../../src/core/org/thread-dup-words.js'
-import { joinsDue } from '../../../src/core/org/thread-join-due.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 
@@ -33,7 +32,7 @@ const under = (p: OrgThread) => ({ id: p.id, name: p.title, by: BY, at: at(1), v
 const file = (threads: OrgThread[]): ThreadsFile => normalizeThreads({ version: 1, taskId: NODE, threads }, NODE)
 const layersOn = () => threadsLayersFlag.set(true)
 
-afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false); setJoinLater(false) })
+afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false) })
 
 describe('the card line reads under="th-..."', () => {
   it('only when told the switch is on; off, refused in the words it had before', () => {
@@ -208,18 +207,6 @@ describe('a merge never loses the moving card\'s summary', () => {
     // Acknowledged before a newer result was written: that newer one is news, and goes on top.
     const newer = thread('Keel coats', { createdAt: at(20), reply: 'Now four coats: the yard found blisters.', replyAt: at(28), ackedAt: at(26) })
     expect(mergeThreads(file([kept, newer]), newer.id, kept.id, 'agent', at(30), CARRY).thread.reply!.startsWith('Now four coats')).toBe(true)
-  })
-})
-
-describe('a join that waited ends once the thread is a branch of its target', () => {
-  it('given up as branched, never merged', () => {
-    setOneMatter(true); setJoinLater(true); layersOn()
-    const hull = thread('Hull paint', { state: 'answered' })
-    const coats = { ...thread('Coats on the keel', { branchOf: under(hull) }), joinAfter: { into: hull.id, at: at(3), by: BY, asked: true as const } }
-    const due = joinsDue(file([hull, coats]), at(9))!
-    expect(due.made).toEqual([])
-    expect(due.dropped.map((d) => d.reason)).toEqual(['branched'])
-    expect(due.file.threads.find((t) => t.id === coats.id)?.mergedInto).toBeUndefined()
   })
 })
 

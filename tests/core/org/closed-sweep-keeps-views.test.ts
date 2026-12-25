@@ -30,7 +30,6 @@ import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/
 import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats } from '../../../src/core/org/node-view.js'
-import { setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const DAY = 24 * 3600_000
@@ -62,8 +61,6 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   bus.unsubscribe('test-closed-sweep')
-  setDecisionOneCard(false)
-  setJoinLater(false)
   _resetThreadsBackendForTesting(undefined)
   _setThreadsExportEveryForTesting(undefined)
   _setRacyMsForTest(null)
@@ -147,35 +144,9 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     expect((await store.readThreads(node)).threads.every((t) => t.messages.length === 1)).toBe(true)
   })
 
-  it('a card folded under a decision comes back at the sweep once the switch is off, though nobody writes its node', async () => {
-    setDecisionOneCard(true)
-    setJoinLater(true)
-    const node = `grove-fold-${tag}`
-    const by = `task:${node}` as const
-    const why = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
-    const options = [{ label: 'Balcony rail', recommended: true }, { label: 'Windowsill' }]
-    const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(iso)), { interval: 1 })
-    const old = await store.openNodeThread(node, { title: 'Basil pots', text: 'One big pot or three small ones?', reply: 'Both pots were priced this week. Once you pick, I order the pots today.', from: 'node', state: 'needs', ask: 'One big pot or three small ones?', options: [{ label: 'One big pot', recommended: true }, { label: 'Three small ones' }], ...why }, by)
-    await clockPast(old.needsAt!)
-    const at = new Date().toISOString()
-    await store.fileThreadMessage(node, { text: 'Forget pots. Ask me where the basil should stand instead.', via: 'follow-up', threadId: old.id, at })
-    await clockPast(at)
-    await store.patchThread(node, old.id, { state: 'answered', reply: 'Set the pot question aside, as you asked.' }, by)
-    await store.openNodeThread(node, { title: 'Basil spot', text: 'Windowsill or balcony rail?', reply: 'Both spots were measured this week. Once you pick, I move the basil there today.', from: 'node', state: 'needs', ask: 'Windowsill or balcony rail?', options, ...why, supersedes: [old.id] }, by)
-    const folded = async () => (await store.readThreads(node)).threads.find((t) => t.id === old.id)!
-    expect((await folded()).foldedUnder, 'the setup folded the old card').toBeTruthy()
-
-    setDecisionOneCard(false)
-    expect(await store.sweepClosedThreads()).toBe(0)
-
-    expect(await folded()).toMatchObject({ state: 'answered' })
-    expect((await folded()).foldedUnder).toBeUndefined()
-  })
-
   describe('on a node nobody writes, the sweep still', () => {
     const node = (what: string) => `idle-${what}-${tag}`
     const one = async (n: string, id: string) => (await store.readThreads(n)).threads.find((t) => t.id === id)!
-    const mark = { into: 'th-into', at: ago(1) }
 
     it('takes a code out of a stored title', async () => {
       const CODE = '739204'
@@ -196,26 +167,6 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
 
       expect(await stored()).not.toContain(CODE)
       expect((await one(n, 'th-code')).title).not.toContain(CODE)
-    })
-
-    it('brings back a card folded under a decision that is gone (foldedUnder alone)', async () => {
-      const n = node('fold')
-      await seed(n, [card('th-old', { state: 'pending', foldedUnder: mark })])
-      expect((await one(n, 'th-old')).foldedUnder).toBeTruthy()
-      await store.sweepClosedThreads()
-      expect(await one(n, 'th-old')).toMatchObject({ state: 'answered' })
-      expect((await one(n, 'th-old')).foldedUnder).toBeUndefined()
-    })
-
-    it('makes a join whose target no longer waits on his decision (joinAfter alone)', async () => {
-      setJoinLater(true)
-      const n = node('join')
-      // Two of the node's own posts: a post never goes under his own ask.
-      const post = { by: `task:${n}` as const, opener: { text: 'Where the basil stands', at: ago(20), from: 'task' as const, by: `task:${n}` as const }, messages: [] }
-      await seed(n, [card('th-into', post), card('th-old', { ...post, joinAfter: { ...mark, by: `task:${n}`, asked: true } })])
-      expect((await one(n, 'th-old')).joinAfter).toBeTruthy()
-      await store.sweepClosedThreads()
-      expect((await one(n, 'th-old')).mergedInto?.id).toBe('th-into')
     })
   })
 })

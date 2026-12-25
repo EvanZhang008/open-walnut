@@ -26,7 +26,7 @@ const PROJECT = `Attach task ${STAMP}`
 const SHOTS = process.env.ATTACH_TASK_SHOTS ?? 'test-results/thread-attach-task'
 const FLAGS = [
   'threads_conversation_status', 'threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_card_full', 'threads_card_whole',
-  'threads_decision_one_card', 'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
+  'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card', 'threads_keys_below', 'threads_chat_cards', 'threads_feed_stable',
 ]
 const T = { own: 'th-00000000a701', newer: 'th-00000000a702', below: 'th-00000000a703', chat: 'th-00000000a704' }

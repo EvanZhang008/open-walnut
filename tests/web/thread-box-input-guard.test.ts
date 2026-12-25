@@ -179,7 +179,7 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
 })
 
 // Review of 6f9f32b109, S2: the web drew box fields by its own `needs` (a decision asked in a task,
-// or threads_decision_one_card off, read as no decision) where the server refused the box.
+// read as no decision) where the server refused the box.
 describe('one rule draws box fields and keeps a box: the thread\'s own state', () => {
   it('every open card takes them, one waiting on his decision too (2026-12-07); a closed one none', async () => {
     const { takesBoxInput } = await import('../../src/core/org/thread-box-follow-up')

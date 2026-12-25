@@ -133,8 +133,6 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
   const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
     // ask_threads: the thread of the task's own question, while it asks, is no repeat of anything.
     if (askQuestionStands(a.thread) || askQuestionStands(b.thread)) return;
-    // A card folded under a new decision joins only that card, by itself: no pair to tell, pass after pass.
-    if (a.thread.foldedUnder || b.thread.foldedUnder) return;
     // A pair the merge refuses both ways is no repeat: telling it would name a call that fails (mergeTakes).
     const pair = pairKey(a.thread.id, b.thread.id);
     if (!noWay.has(pair)) noWay.set(pair, !mergeTakes(a, b, at) && !mergeTakes(b, a, at));

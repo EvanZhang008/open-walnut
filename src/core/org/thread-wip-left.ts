@@ -60,7 +60,7 @@ export const wipTold = (t: OrgThread): boolean => !!t.wipTold && !t.wipTold.pend
 /** What the session of `node` is told about `t` now, or null. `working`: atWorkOrAbove; unknown, nobody is told. Pure. */
 export function wipLeftDue(t: OrgThread & { owner?: { task_id: string } }, node: string, working: WorkingTasks | undefined, nowMs: number, retryMs: number): WipLeft | null {
   if (!working || working.has(node) || threadTaskIds(t).some((id) => working.has(id))) return null;
-  if (t.closed || t.owner || t.askOwner || t.foldedUnder || t.state === 'new' || t.state === 'needs') return null;
+  if (t.closed || t.owner || t.askOwner || t.state === 'new' || t.state === 'needs') return null;
   const s = status5Of(t as unknown as Status5Thread, nowMs);
   const held = t.messages.filter((m) => s.boxes[m.id] === 'wip' && heldOwed(t, m));
   const own = t.state !== 'answered' && s.thread === 'wip' && hisOpenWords(t).every((m) => held.includes(m));

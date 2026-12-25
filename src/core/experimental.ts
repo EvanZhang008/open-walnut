@@ -558,30 +558,12 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_join_later',
-    name: 'A join that waited on your decision is made once you decide',
-    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself once that decision is over: you answered it, the agent settled it, or its letter or Board choice was answered for you. A card you can see never goes into one you cannot: then the join waits for the agent\'s answer. It is dropped when that card closes, is gone or was replaced by a newer question, when the agent later keeps your message apart saying why, when you follow up on your message\'s card yourself, when that card closes or joins another, or after 72 hours. Only the agent\'s own joins are remembered, never Walnut\'s. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart.',
-    summary: 'A join refused because its card waited on your decision is made by Walnut once that decision is over.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_answer_before_ask',
     name: 'Your reply on a decision card ends that decision and is answered first',
     description: 'When you write back on a card that waits on your decision instead of picking, that decision is over: its choices go, and it no longer counts as Needs you. The agent answers what you wrote. If it still needs a decision after that, it asks a new one with buttons, in the reply that answers you or later, never before you are answered. Picking nothing is never taken as a yes: the work that waits on it stays stopped. Off: the agent may put the same decision back at once, with one line on what it did.',
     summary: 'Write back on a decision card, and you are answered before anything is asked again.',
     default: false,
     inThreadsSet: true,
-  },
-  {
-    id: 'threads_decision_one_card',
-    name: 'A new decision on a card\'s matter shows as one card',
-    description: 'When an agent answers your message on a card and, in the same go, asks you another decision about that matter, the new decision still opens as its own card (a decision is never written over), but the answer it gave you is kept under the new question there, and the old card leaves your view instead of standing beside it with the same title. Your messages and their answers stay on the old card, and once you decide, Walnut joins the two. It works only with "A join that waited on your decision" on too; without it you get two cards, as before. The old card comes back into your view if the new card stops showing that answer before you decide: the agent closes it, replaces it or rewrites it, or it is gone. Off: two cards, as before; turning it off brings every card it took out of your view back, and they are no longer joined.',
-    summary: 'A new decision about a card you were just answered on shows as one card, the answer kept under its question.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
   },
   {
     id: 'threads_line_words_current',
@@ -1355,8 +1337,9 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * Experiments of Threads that were removed (2026-12-18, the simpler Threads design; 2026-12-20,
  * threads_related, threads_one_id and threads_request_view, never turned on by their own switch;
  * 2026-12-21, threads_work_ended_tell: a listed task's merge or completion no longer wakes the
- * thread's owner, who hears that task's news through its own channels): the
- * behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * thread's owner, who hears that task's news through its own channels; 2026-12-25, threads_join_later and
+ * threads_decision_one_card: the agent in charge merges cards, Walnut never does by itself, and a card named
+ * as replaced keeps its replies): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1365,6 +1348,7 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
   'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
+  'threads_join_later', 'threads_decision_one_card',
 ];
 
 /**

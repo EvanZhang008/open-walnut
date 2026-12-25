@@ -22,7 +22,7 @@ import { moveThreadIn, moveThreadOut, normalizeThreads, type OrgThread } from '.
 import { mergedRecord } from '../../../src/core/org/thread-merged-record.js'
 import { ACK_UNDO_MS, undoPress, withoutStaleRecords } from '../../../src/core/org/thread-ack-undo.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 
 const NODE = 'node-ack-undo-gone'
 const BY = `task:${NODE}` as const
@@ -47,8 +47,6 @@ const threadB = () => ({
   id: B, title: 'Vents at night', titled: true, state: 'needs', ask: 'Open the north vent tonight?', reply: 'Frost after midnight.', replyAt: ago(20), reply_by: BY,
   createdAt: ago(20), updatedAt: ago(20), by: BY, needsAt: ago(20), messages: [],
   opener: { text: 'The north vent at night', at: ago(20), from: 'task', by: BY },
-  // `asked`: the node's own word (a mark with no turn and no `asked` is given up since 2026-12-19, thread-join-due.ts `no_turn`).
-  joinAfter: { into: A, at: ago(10), by: BY, asked: true },
 })
 /** A record of his press on the card, `min` minutes ago. */
 const record = (min: number) => ({ at: ago(min), boxes: [], fields: { state: { was: 'answered', now: 'pending' } } })
@@ -72,7 +70,7 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_ack_stays: true, ack_means_known: true } })
 })
-afterEach(() => { setJoinLater(false); setOneMatter(false); vi.useRealTimers() })
+afterEach(() => { setOneMatter(false); vi.useRealTimers() })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -85,26 +83,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
     expect(await useThreadsDb()).toBe(onDb)
   })
 
-  it('his Acknowledge that lets a waiting join merge the card away records nothing, and its Undo is refused', async () => {
-    setOneMatter(true)
-    setJoinLater(true)
-    await seed([threadA(), threadB()])
-    const pressed = await store.patchThread(NODE, B, { close: 'acked' }, 'human')
-    // The same write made the join that waited on his decision: B is a merged record now.
-    expect(pressed.mergedInto?.id).toBe(A)
-    expect(pressed.ackUndo).toBeUndefined()
-    expect((await stored(B)).ackUndo).toBeUndefined()
-    const intoBefore = await one(A)
-    expect(intoBefore.was).toEqual([B])
-    await expect(store.patchThread(NODE, B, { unack: { at: new Date().toISOString() } }, 'human')).rejects.toThrow(GONE)
-    // Nothing half undone: B stays merged, its words stay in A.
-    expect((await one(B)).mergedInto?.id).toBe(A)
-    expect((await one(A)).messages).toEqual(intoBefore.messages)
-  })
-
   it('a record out of reach leaves what is stored at the next write of the node, whichever thread it changed', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
-    await seed([{ ...asked(), ackUndo: [record(ACK_UNDO_MS / 60_000 - 1)] }, { ...threadB(), joinAfter: undefined }])
+    await seed([{ ...asked(), ackUndo: [record(ACK_UNDO_MS / 60_000 - 1)] }, threadB()])
     // Read while in reach (the database imports the file with it).
     expect((await one(A)).ackUndo).toHaveLength(1)
     vi.setSystemTime(Date.now() + 2 * 60_000)
