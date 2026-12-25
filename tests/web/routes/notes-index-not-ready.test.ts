@@ -278,7 +278,11 @@ describe('reads while the notes index is being built', () => {
 
 describe('the readers of the index, in the source', () => {
   const SRC = path.resolve(import.meta.dirname, '../../../src')
-  /** Every module outside the index itself that takes something from notes-index.ts, and why it may. */
+  /**
+   * Every module outside the index itself that takes something from notes-index.ts, and why it may.
+   * Only the modules that say so are checked read by read: a new read in one of the others (the
+   * offline merge, the id merge) passes these tests, so look at its reason again when you add one.
+   */
   const KNOWN: Record<string, string> = {
     'core/notes-indexer.ts': 'builds the index',
     'core/notes-identity.ts': 'its merge is called by a route that waits (index/merge-ids)',
@@ -294,11 +298,18 @@ describe('the readers of the index, in the source', () => {
   }
   /** What the checked modules take from notes-index.ts that answers with no note, link or tag. Any other function of it is a read. */
   const NOT_READS = new Set(['normalizeExcludeFolders', 'isPathExcluded', 'contentTokens', 'closeNotesIndexDb', 'dbSizeBytes', 'deleteAttachmentText'])
+  /**
+   * Functions of the checked modules that read the index for their caller without waiting: a call of
+   * one is a read of the caller's. A helper named in NO_WAIT below belongs here too.
+   */
+  const HELPERS = new Set(['findNoteIdByRelPath', 'idFromAbsPath'])
   /** The reads that do not wait (`module function: read`), and why each may. */
   const NO_WAIT: Record<string, string> = {
     'web/routes/notes-v2.ts get /content/*path: getNoteIdByPath': 'the note is its file; its id is in the file first',
     'web/routes/notes-v2.ts deleteNotesFolder: attachmentPathsUnder': 'the attachment rows, which a build leaves alone',
     'web/routes/notes-v2.ts findNoteIdByRelPath: getNoteIdByPath': 'the id of a semantic hit, its path while the index does not know it',
+    'web/routes/notes-v2.ts idFromAbsPath: findNoteIdByRelPath': 'the same',
+    'web/routes/notes-v2.ts performNotesSearchInner: idFromAbsPath': 'the same: the semantic leg, which does not wait',
     'web/routes/notes-v2.ts performNotesSearchInner: getNotePathById': 'the path of a semantic hit whose id the index just gave',
     'web/routes/notes-v2.ts performNotesSearchInner: attachmentSearch': 'the attachment rows, which a build leaves alone',
     'web/routes/notes-v2.ts performNotesSearchInner: searchFolders': 'only after the word search, which waited',
@@ -321,7 +332,7 @@ describe('the readers of the index, in the source', () => {
     const reads = await readsOfIndex()
     const found: string[] = []
     for (const [f, why] of Object.entries(KNOWN)) {
-      if (why === 'every read waits, checked below') for (const r of readsWithoutWait(await read(f), reads)) found.push(`${f} ${r}`)
+      if (why === 'every read waits, checked below') for (const r of readsWithoutWait(await read(f), reads, HELPERS)) found.push(`${f} ${r}`)
     }
     expect([...new Set(found)].sort()).toEqual(Object.keys(NO_WAIT).sort())
   })
@@ -335,6 +346,8 @@ describe('the readers of the index, in the source', () => {
     expect(scan('if (req.query.wait) await notesIndexReady(); res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
     expect(scan('const { notesForTag: t } = await import("../../core/notes-index.js"); res.json(t("a"))')).toEqual(['get /new: notesForTag'])
     expect(scan('const ni = await import("../../core/notes-index.js"); res.json(["a"].map(ni.notesForTag))')).toEqual(['get /new: notesForTag'])
+    const viaHelper = `function idFromAbsPath(p: string) { return p }\nrouter.get('/new', async (req, res) => { res.json(idFromAbsPath('/a.md')) })`
+    expect(readsWithoutWait(viaHelper, reads, HELPERS)).toEqual(['get /new: idFromAbsPath'])
     expect(scan('try { await notesIndexReady() } catch { /* gone on */ } res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
     expect(scan('try { await notesIndexReady(); res.json(tagCounts()) } catch { /* said */ }')).toEqual([])
   })

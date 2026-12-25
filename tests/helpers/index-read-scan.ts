@@ -4,6 +4,8 @@
  *
  * A read is any use of one of the index's read functions: a call, or the function handed on as a
  * value, under its own name, under the name an import gives it, or as a member (`index.tagCounts`).
+ * A function of the module itself that reads the index for its caller counts as one when it is named
+ * in `helpers`; others are not followed.
  * It waits when `await notesIndexReady()` stands before it as a statement of its own in a function it
  * is written in, in no branch or loop; one in a `try` holds for that block alone. A read is named by the nearest named
  * function or route handler around it (`get /tags: tagCounts`).
@@ -51,7 +53,7 @@ function heldBy(wait: ts.AwaitExpression): ts.Node | null {
 }
 
 /** Each read of `reads` in `source` with no wait before it, as `function: read`, in source order. */
-export function readsWithoutWait(source: string, reads: ReadonlySet<string>): string[] {
+export function readsWithoutWait(source: string, reads: ReadonlySet<string>, helpers: ReadonlySet<string> = new Set()): string[] {
   const file = parse(source)
   const local = new Map<string, string>()
   const waits: Array<{ held: ts.Node; at: number }> = []
@@ -60,6 +62,7 @@ export function readsWithoutWait(source: string, reads: ReadonlySet<string>): st
       const from = (n.propertyName ?? n.name).getText()
       if (reads.has(from)) local.set(n.name.text, from)
     }
+    if (ts.isFunctionDeclaration(n) && n.name && helpers.has(n.name.text)) local.set(n.name.text, n.name.text)
     if (ts.isAwaitExpression(n) && ts.isCallExpression(n.expression) && /(?:^|\.)notesIndexReady$/.test(n.expression.expression.getText())) {
       const held = heldBy(n)
       if (held) waits.push({ held, at: n.getStart() })
@@ -70,7 +73,8 @@ export function readsWithoutWait(source: string, reads: ReadonlySet<string>): st
 
   const out: string[] = []
   const visit = (n: ts.Node): void => {
-    if (ts.isIdentifier(n) && !ts.isImportSpecifier(n.parent) && !ts.isBindingElement(n.parent)) {
+    if (ts.isIdentifier(n) && !ts.isImportSpecifier(n.parent) && !ts.isBindingElement(n.parent)
+      && !(ts.isFunctionDeclaration(n.parent) && n.parent.name === n)) {
       const member = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n
       const read = member ? (reads.has(n.text) ? n.text : undefined) : local.get(n.text)
       if (read) {
