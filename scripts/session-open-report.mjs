@@ -27,10 +27,12 @@ for (const file of files) {
     } catch { unreadable++; continue; }
     if (!data || !Number.isFinite(data.ms) || (client && data.client !== client)) continue;
     const key = `${data.client ?? 'unknown'}:${data.cache ?? 'unknown'}:${data.entry ?? 'unknown'}${data.hiddenDuringOpen ? ':hidden' : ''}${data.measurementVersion ? `:v${data.measurementVersion}` : ''}${data.outsideViewportAtAttach ? ':offscreen' : ''}${data.outcome === 'not-visible' ? ':not-visible' : ''}`;
-    if (!groups.has(key)) groups.set(key, { values: [], timeouts: 0 });
+    if (!groups.has(key)) groups.set(key, { values: [], timeouts: 0, messagesOff: 0 });
     const group = groups.get(key);
     if (data.outcome === 'content') group.values.push(data.ms);
     else if (data.outcome === 'timeout') group.timeouts++;
+    // Its history was current with no message of it in the window: no slow open, and no first content.
+    else if (data.outcome === 'messages-off') group.messagesOff++;
   }
 }
 const report = {};
@@ -41,6 +43,7 @@ for (const [key, group] of groups) {
     p50: group.values.length ? group.values[Math.floor(group.values.length / 2)] : null,
     worst: group.values.length ? group.values.at(-1) : null,
     atLeast30s: group.timeouts,
+    messagesOff: group.messagesOff,
   };
 }
 process.stdout.write(JSON.stringify({ groups: report, unreadable, note: Object.keys(report).length ? 'Measured opens only; absent groups are unverified.' : 'No measured opens; nothing is verified.' }, null, 2) + '\n');

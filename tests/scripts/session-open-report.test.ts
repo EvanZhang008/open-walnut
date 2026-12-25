@@ -19,8 +19,8 @@ describe('measured chat opens report', () => {
       const { stdout } = await exec(process.execPath, ['scripts/session-open-report.mjs', '--mac-app', file]);
       const result = JSON.parse(stdout);
       expect(result.groups).toEqual({
-        'mac-app:cached:home-column': { n: 2, p50: 300, worst: 300, atLeast30s: 0 },
-        'mac-app:cold:home-column': { n: 1, p50: 900, worst: 900, atLeast30s: 1 },
+        'mac-app:cached:home-column': { n: 2, p50: 300, worst: 300, atLeast30s: 0, messagesOff: 0 },
+        'mac-app:cold:home-column': { n: 1, p50: 900, worst: 900, atLeast30s: 1, messagesOff: 0 },
       });
       await fs.writeFile(file, '');
       const empty = JSON.parse((await exec(process.execPath, ['scripts/session-open-report.mjs', '--mac-app', file])).stdout);
@@ -44,10 +44,23 @@ describe('measured chat opens report', () => {
         outsideViewportAtAttach: true })].join('\n'));
       const result = JSON.parse((await exec(process.execPath, ['scripts/session-open-report.mjs', file])).stdout);
       expect(result.groups).toEqual({
-        'mac-app:cached:mount': { n: 0, p50: null, worst: null, atLeast30s: 1 },
-        'mac-app:cached:mount:v2:offscreen:not-visible': { n: 0, p50: null, worst: null, atLeast30s: 0 },
-        'mac-app:cached:mount:v2:offscreen': { n: 1, p50: 5016, worst: 5016, atLeast30s: 0 },
+        'mac-app:cached:mount': { n: 0, p50: null, worst: null, atLeast30s: 1, messagesOff: 0 },
+        'mac-app:cached:mount:v2:offscreen:not-visible': { n: 0, p50: null, worst: null, atLeast30s: 0, messagesOff: 0 },
+        'mac-app:cached:mount:v2:offscreen': { n: 1, p50: 5016, worst: 5016, atLeast30s: 0, messagesOff: 0 },
       });
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  });
+
+  it('counts an open whose messages the page keeps out of the window on its own', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'session-open-report-'));
+    try {
+      const file = path.join(dir, 'opens.log');
+      const row = (outcome: string, ms: number) => JSON.stringify({ subsystem: 'browser',
+        message: '[session-open] first content neutral-session open 1',
+        args: JSON.stringify({ sessionId: 'neutral-session', ms, cache: 'cached', client: 'mac-app', entry: 'home-column', outcome }) });
+      await fs.writeFile(file, [row('content', 200), row('messages-off', 700), row('messages-off', 800)].join('\n'));
+      const result = JSON.parse((await exec(process.execPath, ['scripts/session-open-report.mjs', file])).stdout);
+      expect(result.groups).toEqual({ 'mac-app:cached:home-column': { n: 1, p50: 200, worst: 200, atLeast30s: 0, messagesOff: 2 } });
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   });
 });

@@ -103,8 +103,10 @@ function nothingToShow(attempt: OpenAttempt): boolean {
 
 /**
  * `messages-off`: the open's history is current with no message of it in the window
- * (messagesKeptOff), so no first content comes. Its row says so with what the panel held, and it is
- * no chatOpen sample: left to its timer, an open long done counted as one as slow as the cap.
+ * (messagesKeptOff), so no first content comes. Its row says so with what the panel held, unless the
+ * page hides the chat itself (its thread cards stand in its place): that row says `not-visible`, as
+ * for any hidden chat. Neither is a chatOpen sample: left to its timer, an open long done counted as
+ * one as slow as the cap.
  */
 function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'content' | 'timeout' | 'messages-off'): void {
   if (attempts.get(sessionId) !== attempt) return;
