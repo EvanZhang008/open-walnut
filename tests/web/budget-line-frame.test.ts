@@ -584,7 +584,14 @@ describe('a line stays whole within what the log carries', () => {
     expect(JSON.stringify(tight).length).toBeLessThanOrEqual(760)
     expect(tight.dropped).toEqual(['endedPhases', 'draws', 'loafs+'])
     expect((tight.loafs as Array<{ ms: number }>).map((f) => f.ms)).toEqual([60, 90])
-    expect(fitLine(long, 700).dropped).toEqual(['endedPhases', 'draws', 'loafs+', 'loafs'])
+    // Tighter still: the longest of them alone, and only then none.
+    const one = fitLine(long, 700)
+    expect(one.dropped).toEqual(['endedPhases', 'draws', 'loafs+', 'loafs++'])
+    expect((one.loafs as Array<{ ms: number }>).map((f) => f.ms)).toEqual([90])
+    const none = fitLine(long, 520)
+    expect(none.dropped).toEqual(['endedPhases', 'draws', 'loafs+', 'loafs++', 'loafs'])
+    expect(none).not.toHaveProperty('loafs')
+    expect(none).toMatchObject({ page: long.page, slowCallbacks: long.slowCallbacks })
   })
 
   it('the draws go before what the page handled', () => {

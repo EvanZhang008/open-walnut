@@ -51,8 +51,9 @@ function templateOf(baseUrl: string, routePath: unknown): string {
 export function routeForPage(req: Pick<Request, 'baseUrl' | 'route'>): string | undefined {
   const path: unknown = req.route?.path
   if (typeof path !== 'string') return undefined
-  const plugin = /^\/api\/(?:plugins\/[^/]+|(calendar)\/calendar)(\/.+)?$/.exec(req.baseUrl)
-  const template = templateOf(plugin ? `/api/${plugin[1] ?? 'plugins/:pluginId'}${plugin[2] ? '/*' : ''}` : req.baseUrl, path)
+  // Express matches a mount whatever the case of its letters, and keeps them as the URL had them.
+  const plugin = /^\/api\/(?:plugins\/[^/]+|(calendar)\/calendar)(\/.+)?$/i.exec(req.baseUrl)
+  const template = templateOf(plugin ? `/api/${plugin[1] ? 'calendar' : 'plugins/:pluginId'}${plugin[2] ? '/*' : ''}` : req.baseUrl, path)
   return template === 'unmatched' ? undefined : template
 }
 

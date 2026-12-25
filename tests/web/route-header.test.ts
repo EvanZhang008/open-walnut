@@ -134,6 +134,12 @@ describe('an answer names its route', () => {
     expect(await named('/api/calendar/of/zebra/events/zebra')).toBe('/api/calendar/*/events/:event')
   })
 
+  it('an address written in capitals says no value either', async () => {
+    expect(await named('/api/Plugins/zebra-plugin/of/zebra/events/zebra')).toBe('/api/plugins/:pluginId/*/events/:event')
+    expect(await named('/API/PLUGINS/zebra-plugin/events/zebra')).toBe('/api/plugins/:pluginId/events/:event')
+    expect(await named('/api/Calendar/of/zebra/events/zebra')).toBe('/api/calendar/*/events/:event')
+  })
+
   it('no other mount of the server holds a parameter with a router under it, however its path is written', () => {
     const mounts = [...new Set(files.flatMap(({ f, src }) => mountsWithValue(f, src)))].sort()
     // Each is the plugins' own, or middleware with no route under it (it names none).

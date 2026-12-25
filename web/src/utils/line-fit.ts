@@ -19,9 +19,10 @@ const KEEP_ONE: ReadonlySet<string> = new Set(['afterTimers', 'apiAnswers', 'wsE
 
 /**
  * Least telling first. `x+`: list x cut to its longest items (by `ms`, or the number in its text);
- * a small field that tells much (eventTiming) goes after a big one (loafs).
+ * `x++`: to its longest alone, the long frame the rest of the line is about, before the list goes
+ * whole; a small field that tells much (eventTiming) goes after a big one (loafs).
  */
-export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'afterTimers+', 'apiAnswers+', 'wsEvents+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'afterTimers', 'apiAnswers', 'wsEvents', 'slowCallbacks'] as const;
+export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'afterTimers+', 'apiAnswers+', 'wsEvents+', 'activePhases', 'listWrite', 'loafs++', 'loafs', 'eventTiming', 'page', 'afterTimers', 'apiAnswers', 'wsEvents', 'slowCallbacks'] as const;
 
 const size = (v: unknown): number => JSON.stringify(v).length;
 
@@ -46,10 +47,11 @@ export function fitLine(data: Record<string, unknown>, max = LINE_MAX): Record<s
   const room = () => size({ ...out, dropped: [...dropped, 'slowCallbacks+'] }) <= max;
   for (const name of DROP_ORDER) {
     if (room()) break;
-    if (name.endsWith('+')) {
-      const field = name.slice(0, -1);
+    const cut = /\+{1,2}$/.exec(name)?.[0];
+    if (cut) {
+      const field = name.slice(0, -cut.length);
       const list = out[field];
-      const few = KEEP_ONE.has(field) ? 1 : KEEP_ITEMS;
+      const few = cut === '++' || KEEP_ONE.has(field) ? 1 : KEEP_ITEMS;
       if (Array.isArray(list) && list.length > few) { out[field] = longest(list, few); dropped.push(name); }
       continue;
     }
