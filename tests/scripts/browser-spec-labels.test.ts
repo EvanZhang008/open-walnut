@@ -36,7 +36,7 @@ const BUILT_NAMES: Record<string, string> = {
   'View prompt: Compact replies': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Compact action',
   'View prompt: Close threads you have seen': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Close action',
   'Make a separate request: "does the hose leak"': 'Make a separate request: "<his first words>" (web/src/components/org/RequestCard.tsx regroups), for the question request-response-card.spec.ts seeds',
-  'Put back into Request 2': 'Put back into Request <its number> (web/src/components/org/RequestCard.tsx regroups), for the Request that question was taken out of',
+  'Put back with "Is the hose long enough?"': 'Put back with "<the first words of the Request it was taken out of>" (web/src/components/org/RequestCard.tsx regroups), for the Request request-response-card.spec.ts seeds',
 }
 
 // `getByRole('menuitem', { name: ... })`: the name expression, up to the object's end.
