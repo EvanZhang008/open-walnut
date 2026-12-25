@@ -3,7 +3,7 @@
  *
  * `words_and_decision`: the words of a turn and the decision it put are one message that carries the choices (2026-12-24,
  * the user), as every write stores them now (thread-requests-replies.ts). Which words are a decision's is told by stored
- * facts alone: one write (its chat row or call, or the same time) in one Request; never by how alike they read. The
+ * facts alone: one write (its chat row or call, or the same time, which a later asking keeps of the first) in one Request; never by how alike they read. The
  * decision is the one that stays: its id, number, name, time and choice, with both texts, a paragraph both say once.
  *  - It waits on him: it waits as before, and words he had not read are read with it. Words he pressed on stay their own.
  *  - He chose: his choice stays. Words he never pressed on stay a message of their own.
@@ -11,7 +11,7 @@
  * What would change anything else he has to do, or is named by another message, stays two. All that stay two are named.
  */
 import { hisOwnAct, isTold, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { sameWrite, wordsThenAsk } from './thread-requests-replies.js';
+import { cameWith, wasQuestion, wordsThenAsk } from './thread-requests-replies.js';
 import { countThread, isRaw, refOf, repliesIn, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { standsIn } from './thread-text-stands.js';
 import type { OrgThread } from './threads-model.js';
@@ -52,6 +52,7 @@ export function wordsJoined(kept: Raw, read: ReadBy, now: number, named: Readonl
   const all: Placed[] = [], heads: Raw[] = [];
   withHeads(kept, (h) => { heads.push(h); for (const r of repliesIn(h)) if (isSaid(r) && r.from !== 'opener') all.push({ head: h, r }); return h; });
   const asks = all.filter((x) => x.r.kind === 'ask').reverse();
+  const questions = all.flatMap((x) => (wasQuestion(x.r) ? [x.r] : []));
   let t = asks.length ? read(kept) : undefined;
   if (!t) return out;
   let counts = countThread(kept, t, now);
@@ -60,7 +61,7 @@ export function wordsJoined(kept: Raw, read: ReadBy, now: number, named: Readonl
   // twice too: the newest one has the words, and what was a question itself is no words of another.
   while (asks.length) {
     const at = asks.shift()!, { head, r: ask } = at;
-    const its = all.filter((x) => x.r.kind !== 'ask' && !!x.r.text.trim() && !gone.has(x.r) && !x.r.ask && !x.r.askId && sameWrite(x.r, ask)), here = its.filter((x) => requestOf(x.head) === requestOf(head));
+    const its = all.filter((x) => !wasQuestion(x.r) && !!x.r.text.trim() && !gone.has(x.r) && cameWith(x.r, ask, questions)), here = its.filter((x) => requestOf(x.head) === requestOf(head));
     const from = [...here].filter((x) => !isTold(x.r)).pop() ?? here[here.length - 1];
     const two = (why: (typeof STAY_TWO)[number], of: Said = ask): void => { out.two.push({ reply: refOf(of), why }); };
     if (!from) { if (its.length && !out.joined.some((j) => j.head === head.id && j.into === refOf(ask))) two('they stand in different Requests'); continue; }

@@ -34,10 +34,10 @@ import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
-import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, actSettlesDecision, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileReplies, wasAsked, withoutAsking, type AskedBy } from './thread-requests-replies.js';
+import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -199,6 +199,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
   }
+  for (const e of live) keepWords(e, curThreads, curThreadOf);
+
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null });
 
@@ -240,7 +242,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
       if (takenOff) {
         // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a
         // question the node had taken back, its choices gone, still read "Need you to read" above the words that took it back).
-        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return his ? wasAsked(r, at) : withoutAsking(r, at); }
+        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
         if (!r.keptOpen) return r;
         changed = true;
         const { keptOpen: _taken, ...rest } = r;
@@ -253,6 +255,31 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     });
     if (changed) head.set({ replies: next });
   }
+}
+
+/**
+ * A decision that came with words waited on him before this write, and waits no more after it, with no act of his on it:
+ * its words are his to read, whatever ended the question (a line, another question, a later answer, a merge). The last
+ * look of every write, by the readers' own test (standingAsk). One that did not wait before is left as it was.
+ */
+function keepWords(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>): void {
+  // A thread the write did not touch asks what it asked.
+  if (e.t.closed || e.t === before.get(e.t.id)) return;
+  for (const key of e.keys()) {
+    const head = e.head(key), replies = head?.replies() ?? [];
+    const lone = replies.filter((r) => carriesWords(r) && !r.acted);
+    if (!head || !lone.length) continue;
+    const stands = standingAsk(replies, e.t);
+    const over = lone.filter((r) => r !== stands && waited(r, e, before, threadOf));
+    if (over.length) head.set({ replies: replies.map((r) => (over.includes(r) ? wasAsked(r, r.at) : r)) });
+  }
+}
+/** That decision waited on him before the write, on the thread it was on; a closed one as it waited when it closed. */
+function waited(r: ThreadReply, e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>): boolean {
+  return [...new Set([e.t.id, ...e.msgs.map((m) => threadOf.get(m.id))])].some((id) => {
+    const t = id === undefined ? undefined : before.get(id), open = t && { ...t, closed: undefined };
+    return !!open && requestsOf(open as unknown as RequestThread).some((v) => { const a = standingAsk(v.replies, open); return !!a && a.name === r.name && a.at === r.at && a.id === r.id; });
+  });
 }
 
 /**

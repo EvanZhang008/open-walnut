@@ -16,6 +16,7 @@ import { cardView } from '../../src/core/org/thread-view.js'
 import type { OrgThread as Stored, ThreadsFile } from '../../src/core/org/threads-model.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { seeded } from '../helpers/made-up-threads'
 
 beforeAll(() => { setAnswerBeforeAsk(true); setReplySaid(true) })
 afterAll(() => { setAnswerBeforeAsk(false); setReplySaid(false) })
@@ -76,11 +77,36 @@ describe.each(ORDERS)('%s', (_name, made) => {
     expect(said(t)).toEqual([['answer', BOTH, 2, undefined]])
     expect(statuses(t)).toEqual(['read'])
   })
-  it('asked again in a newer message: that one waits on him alone, the old one is read and stays', () => {
-    const t = write(made(), ask(9, { ask: 'Bark or leaves?', options: [{ label: 'Bark' }, { label: 'Leaves' }], reply: 'The straw is sold out.' }), 9, 'r-2')
-    expect(said(t)).toEqual([['ask', BOTH, 2, 'legacy'], ['ask', 'The straw is sold out.', 2, undefined]])
-    expect(statuses(t)).toEqual(['acknowledged', 'decide'])
+  it.each([['in other words', {}], ['while the card still waits, so with the time of the first', { needsAt: at(5) }]])('asked again %s: the new one waits on him, the old one lost its choices alone and its words are his to read', (_how, more) => {
+    const anew = { ask: 'Bark or leaves?', options: [{ label: 'Bark' }, { label: 'Leaves' }], reply: 'The straw is sold out.', ...more }
+    const t = write(made(), ask(9, anew), 9, 'r-2')
+    expect(said(t)).toEqual([['answer', BOTH, 2, undefined], ['ask', 'The straw is sold out.', 2, undefined]])
+    expect(statuses(t)).toEqual(['read', 'decide'])
+    expect(page(t)).toMatchObject({ decision: 'The straw is sold out.', open: [BOTH] })
+    // And a third time: the first words are no words of it.
+    const third = write(t, ask(12, { ...anew, ask: 'Bark or hay?', reply: 'The leaves are wet.' }), 12, 'r-3')
+    expect(said(third).map((x) => x[1])).toEqual([BOTH, 'The straw is sold out.', 'The leaves are wet.'])
+    expect(statuses(third)).toEqual(['read', 'acknowledged', 'decide'])
   })
+  it('he writes of something else, then the node goes on: its words are still his to read', () => {
+    const t = made(), wrote = write(t, { messages: [...t.messages, { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)
+    const on = write(wrote, { state: 'working', ask: undefined, askId: undefined, options: undefined, needsAt: undefined }, 9, 'r-2')
+    expect([said(on)[0], statuses(on)[0]]).toEqual([['answer', BOTH, 2, undefined], 'read'])
+  })
+  it('the node closes the card and it opens again without the question: its words are still his to read', () => {
+    const gone = { ask: undefined, askId: undefined, options: undefined, needsAt: undefined }
+    const shut = write(made(), { closed: { at: at(9), by: 'agent', how: 'done' } }, 9, 'r-2'), open = write(shut, { closed: undefined, state: 'working', ...gone }, 10, 'r-3')
+    expect(statuses(open)).toEqual(['read'])
+  })
+})
+
+it('joined into a card that waits on another question: its words are still his to read', () => {
+  const from = ORDERS[2]![1](), into = { ...write({ ...asked(), id: 'th-000000000002', tno: 2, messages: [{ id: 'tm-000000000020', at: at(2), text: 'And the plums?', via: 'chat', req: 9, round: 'A' }] }, ask(7, { ask: 'Net or no net?', reply: 'The plums need a net or luck.' }), 7, 'r-7') }
+  const cur = { version: 1, taskId: 'orchard', threads: [into, from] }, moved = from.messages.map((m: Loose) => ({ ...m, mergedFrom: from.id, mergedAt: at(9) }))
+  const next = { ...cur, threads: [{ ...into, messages: [...moved, ...into.messages], updatedAt: at(9) }, { ...from, messages: [], mergedInto: into.id, closed: { at: at(9), by: 'agent', how: 'merged' } }] }
+  const t = withRequests(cur as never, next as never, { node: 'orchard', marks: { req: 20, thread: 3 }, at: at(9) } as never).file.threads[0] as Loose
+  expect(said(t).map((x) => [x[0], x[1]])).toEqual([['answer', BOTH], ['ask', 'The plums need a net or luck.']])
+  expect(statuses(t).sort()).toEqual(['decide', 'read'])
 })
 
 it('"on it" and the decision of one turn are one message', () => {
@@ -103,4 +129,38 @@ it('words and a decision that are each near the cap are kept whole, as one', () 
   expect(replies(made)).toHaveLength(1)
   expect(a.length + b.length).toBeGreaterThan(16_000)
   for (const x of [a, b]) expect(replies(made)[0]!.text).toContain(x)
+})
+
+it('whatever is written after it, with no act of his: words he was told are to read, or stand in the decision that waits', () => {
+  const random = seeded(3), pick = <T,>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)]!
+  const GONE = { ask: undefined, askId: undefined, options: undefined, needsAt: undefined }
+  let withWords = 0, over = 0
+  for (let i = 0; i < 300; i++) {
+    let t = asked(), min = 5, his = 1
+    const told: string[] = [], log: string[] = []
+    for (let k = 0; k < 8; k++, min += 5) {
+      const row = `r-${i}-${k}`, words = `Row ${k} of bed ${i} is dug and raked.`, last = t.messages.at(-1) as Loose
+      const slot = { messages: t.messages.map((m: Loose) => (m === last ? { ...m, answer: { text: words, at: at(min), part: true, sid: 's-1', msgId: row } } : m)) }
+      const anew = ask(min + 1, { ask: `Bark or straw for bed ${k}?`, reply: `Bed ${k} can take two things.`, ...(t.state === 'needs' && random() < 0.5 ? { needsAt: t.needsAt } : {}), ...(random() < 0.3 && t.askId ? { askId: t.askId } : {}) })
+      const act = pick(['told', 'turn', 'turn', 'once', 'ask', 'on', 'his', 'his', 'answered'])
+      log.push(act)
+      if (['told', 'turn', 'once', 'answered'].includes(act) && last.answer) continue
+      if (act === 'told') t = write(t, { ...slot, ...(t.state === 'needs' ? {} : { state: 'working' }) }, min, row)
+      if (act === 'answered') t = write(t, { ...slot, state: 'answered', ...GONE }, min, row)
+      if (act === 'turn') { t = write(t, slot, min, row); t = write(t, anew, min + 1, row) }
+      if (act === 'once') t = write(t, { ...slot, ...anew }, min, row)
+      if (act === 'ask') t = write(t, anew, min + 1, row)
+      if (act === 'on') t = write(t, { state: pick(['working', 'answered']), ...GONE }, min, row)
+      if (act === 'his') t = write(t, { messages: [...t.messages, { id: `tm-${String(100 + ++his).padStart(12, '0')}`, at: at(min), text: `And bed ${k}, is it ready?`, via: 'chat' }] }, min)
+      if (['told', 'turn', 'once', 'answered'].includes(act)) told.push(words)
+      const items = statusItemsOf(t as never).filter((x) => x.item.author === 'node' && ['read', 'decide'].includes(messageStatus(x.item, NOW))).map((x) => x.key)
+      const his_ = replies(t).filter((r) => items.includes(r.id)).map((r) => r.text)
+      // His own later words read an answer there by an older rule: only what he wrote nothing after is held here.
+      for (const w of told) if (!replies(t).some((r) => r.text.includes(w) && r.acted && !['legacy'].includes(r.acted.how))) expect(his_.some((x) => x.includes(w)), `${i}: ${log.join(' ')}: ${w}`).toBe(true)
+    }
+    withWords += replies(t).filter((r) => r.kind === 'ask' && r.from === 'answer').length
+    over += replies(t).filter((r) => r.kind === 'answer' && !!r.ask).length
+  }
+  expect(withWords).toBeGreaterThan(20)
+  expect(over).toBeGreaterThan(20)
 })

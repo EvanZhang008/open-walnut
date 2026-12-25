@@ -10,7 +10,7 @@
  */
 import { CUT_MIN, norm, standsIn } from './thread-text-stands.js';
 import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
-import { sameWrite } from './thread-requests-replies.js';
+import { cameWith, sameWrite, wasQuestion } from './thread-requests-replies.js';
 import { countThread, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { isSaid, mergeOf, messageAt, namesIt, OWED, requestOf, type Placed, type ReadBy, type WordsJoined } from './thread-one-shape-join.js';
 
@@ -34,21 +34,24 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
   // The fullest first: one that stays for another is never taken out after it.
   const list = [...all].sort((a, b) => b.flat.length - a.flat.length || rank(b.r) - rank(a.r));
   const gone = new Set<Raw>();
+  // A later asking keeps the time of the first: two questions are of one write by that only when filed together.
+  const questions = all.flatMap((x) => (wasQuestion(x.r) ? [x.r] : []));
+  const oneWrite = (a: Placed, b: Placed): boolean => (wasQuestion(a.r) && wasQuestion(b.r) ? cameWith(a.r, b.r, questions) && cameWith(b.r, a.r, questions) : sameWrite(a.r, b.r));
   let t: ReturnType<ReadBy>, counts: ReturnType<typeof countThread> | undefined;
   list.forEach((copy, i) => {
     if (copy.r.from === 'opener') return;
     const start = copy.flat.slice(0, CUT_MIN);
-    const holders = list.filter((x, j) => j < i && !gone.has(x.r) && (x.r.kind === 'ask') === (copy.r.kind === 'ask') && (copy.flat.length >= CUT_MIN || sameWrite(x.r, copy.r))
+    const holders = list.filter((x, j) => j < i && !gone.has(x.r) && (x.r.kind === 'ask') === (copy.r.kind === 'ask') && (copy.flat.length >= CUT_MIN || oneWrite(x, copy))
       && (x.flat.includes(start) || x.flat.includes(copy.flat)) && standsIn(copy.r.text, x.r.text));
     if (!holders.length) return;
-    const why = (x: Placed): Why | null => (x.r.from === 'opener' ? 'one is the first post' : !sameWrite(x.r, copy.r) ? 'written apart' : requestOf(x.head) !== requestOf(copy.head) ? 'they stand in different Requests'
+    const why = (x: Placed): Why | null => (x.r.from === 'opener' ? 'one is the first post' : !oneWrite(x, copy) ? 'written apart' : requestOf(x.head) !== requestOf(copy.head) ? 'they stand in different Requests'
       : mergeOf(x.head) !== mergeOf(copy.head) ? 'they came by different merges' : namesIt(copy, x, all, heads, named) ? 'another message names the copy'
         : his(copy.r) && !(his(x.r) && x.r.acted!.how === copy.r.acted!.how) ? 'he acted on the copy alone' : more(copy.r).some((k) => !same(copy.r[k], x.r[k])) ? 'the copy holds more than its words'
           : unread(copy.r) && !unread(x.r) ? 'it would change what he has to do' : null);
     const stays = holders.find((x) => !why(x));
     const two = (w: Why): void => { out.two.push({ reply: refOf(copy.r), why: w }); };
     // The nearest to one message says why they are two: one of the same write, if there is one.
-    if (!stays) { two(why(holders.find((x) => x.r.from !== 'opener' && sameWrite(x.r, copy.r)) ?? holders.find((x) => x.r.from === 'opener') ?? holders[0]!)!); return; }
+    if (!stays) { two(why(holders.find((x) => x.r.from !== 'opener' && oneWrite(x, copy)) ?? holders.find((x) => x.r.from === 'opener') ?? holders[0]!)!); return; }
     t ??= read(kept);
     if (!t) return;
     counts ??= countThread(kept, t, now);

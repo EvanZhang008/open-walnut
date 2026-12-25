@@ -448,10 +448,11 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string): void {
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at) : r)) });
   }
 }
-/** An asking that ended with no choice of his, taken over by a newer one or taken back: history, read. */
-export function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string): ThreadReply { return { ...r, acted: { at, how: 'legacy' } }; }
-/** An asking the node took back, with no newer one in its place: words it came with are still his to read, for he never pressed on them. */
-export function withoutAsking({ keptOpen: _open, ...r }: ThreadReply, at: string): ThreadReply { return carriesWords(r) ? { ...r, kind: 'answer' } : wasAsked(r, at); }
+/**
+ * An asking that ended with no choice of his, taken over by a newer one or taken back: history, read. Words it came with
+ * are settled by his own act on them alone, so they stay his to read whatever ended the question (2026-12-25).
+ */
+export function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string): ThreadReply { return carriesWords(r) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 function holdsAsk(e: Edit): boolean {
@@ -504,6 +505,12 @@ function sameDoor(r: FromWrite, ev: FromWrite): boolean {
   const ids = [r.write, r.msgId].filter(Boolean);
   return ids.includes(ev.write ?? '') || ids.includes(ev.msgId ?? '');
 }
+type Asked = FromWrite & { filedAt: string };
+/** `words` and the decision `ask` came in one write. A later asking keeps the time of the first (above), so a time tells it only of the one filed first: `asks`, all that carry a question. */
+export const cameWith = (words: FromWrite, ask: Asked, asks: ReadonlyArray<Pick<Asked, 'at' | 'filedAt'>>): boolean =>
+  sameDoor(words, ask) || (words.at === ask.at && !asks.some((a) => a.at === ask.at && a.filedAt < ask.filedAt));
+/** It put a question to him once, whatever it is now. */
+export const wasQuestion = (r: Pick<ThreadReply, 'kind' | 'ask' | 'askId'>): boolean => r.kind === 'ask' || !!r.ask || !!r.askId;
 
 /**
  * A write's words on one request, from its several slots, as the replies they are: one for the words
@@ -576,7 +583,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
   const here = (r: ThreadReply): boolean => !r.placed || head.home(r) === target;
   // The words of the write that put the decision, filed apart from it: one message, which carries the choices. The answer before the "on it".
   const itsWords = (): number => {
-    const beside = (r: ThreadReply): boolean => r.kind !== 'ask' && !isOpenerCopy(r) && !actedOn(r) && sameWrite(r, ev) && fits(r, ev);
+    const asks = replies.filter(wasQuestion);
+    const beside = (r: ThreadReply): boolean => !wasQuestion(r) && !isOpenerCopy(r) && !actedOn(r) && cameWith(r, { ...ev, filedAt: at }, asks) && fits(r, ev);
     const news = findLast(replies, (r) => beside(r) && !isTold(r));
     return news >= 0 ? news : findLast(replies, beside);
   };

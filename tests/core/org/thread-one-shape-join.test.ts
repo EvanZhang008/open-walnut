@@ -77,6 +77,16 @@ describe('words and the decision of one write', () => {
     expect(replies.map((r) => [r.id, r.kind, r.text])).toEqual([[ask().id, 'ask', WAYS], [again.id, 'ask', `${WORDS}\n\n${again.text}`]])
     expect(joined.map((j) => j.into)).toEqual([again.id])
   })
+  it.each<[string, Raw]>([
+    ['the first has the words', ask({ at: at(5), write: undefined })],
+    ['none has them when the first is over with an act of his', ask({ at: at(5), write: undefined, acted: { at: at(30), how: 'choice' } })],
+  ])('asked again an hour later, with the time of the first: %s, never the later one', (_name, first) => {
+    const later = ask({ name: 'A3', id: 'rp-0000000000a5', at: at(5), filedAt: at(66), write: undefined, text: 'And which posts for the plums?', askId: 'ask-000000000002' })
+    const raw = thread([words({ write: undefined, msgId: undefined }), first, later], { askId: 'ask-000000000002' }), x = make(raw)
+    expect(x.replies.at(-1)).toEqual(later)
+    expect(x.joined.map((j) => [j.into, j.unread])).toEqual(first.acted ? [] : [[first.id, false]])
+    expect([x.before.unread, x.before.decisions]).toEqual([x.after.unread, x.after.decisions])
+  })
   it('two that one merge brought here are one message as anywhere', () => {
     const by = { mergedFrom: 'th-0000000000b0', mergedAt: at(8) }, raw = thread([words()], {}, [{ id: 'tm-0000000000a9', at: at(2), text: 'And the plums?', via: 'chat', n: 4, req: 1, round: 'A', ...by, replies: [ask()] }])
     Object.assign(raw.messages[0], by)
