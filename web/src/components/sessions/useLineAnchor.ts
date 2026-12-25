@@ -67,6 +67,9 @@
  * same width the line stays where it stands on the screen, not at the same distance from the edge
  * (2026-12-24, QA: "This session's folder is gone" pushed the chat down 170 px, 260 on a phone, under
  * his eyes). A box at its very start makes way for what comes: its first rows are never covered.
+ * Not while a new width still settles (its chase has not ended): the panel's header, wrapped into one
+ * more row some frames after the chat came back narrow, is that width's own layout, and the line keeps
+ * its distance from the edge (2026-12-24: 19 px higher in the box after each round of full screen).
  *
  * Rows WebKit's layer release has out of the layout when the size changes (release-offscreen-layers.ts)
  * keep the height they had in the old size, and the pass that took them puts back a row's top it
@@ -178,6 +181,11 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     let topAtRead = NaN;
     /** `pushedDown` at the last read or resize (NaN until the first). */
     let edge = NaN;
+    /** The box has a new width and has not stood at one size since (its chase runs on): see the header. */
+    let settling = false;
+    /** It ends in the frame after the chase's last: that one's own change of size is told after its frame callback. */
+    let settleRaf = 0;
+    const settled = () => { settleRaf = 0; if (!chasing) settling = false; };
     /** The anchor read at a width the box has left since, and where this hook last left the box:
      *  put back when the box is that wide again (see the header). */
     let origin: { w: number; a: LineAnchor; at: number } | null = null;
@@ -244,6 +252,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (held || chasing || !isShown(shown) || el.clientHeight === 0) return;
       topAtRead = el.scrollTop;
       edge = pushedDown(el);
+      settling = false;
       revertTo = NaN;
       clampTop = NaN;
       following = isAtBottom.current;
@@ -289,6 +298,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       let frames = 0;
       const done = () => {
         chasing = false;
+        if (settling && !settleRaf) settleRaf = requestAnimationFrame(settled);
         const drift = a ? lineAnchorDrift(el, a) : null;
         // At the chat's very start with the width as it was, nothing will ever bring the line lower: what it shows is the place.
         const spent = sameWidth && el.scrollTop <= 0;
@@ -343,7 +353,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // compares the scroll with the place it was drawn at, never with none).
       if (w < 0) { w = nw; h = nh; }
       if (Number.isNaN(topAtRead)) topAtRead = el.scrollTop;
-      if (nw === 0 || nh === 0) return; // hidden: keep the anchor for when it shows again
+      if (nw === 0 || nh === 0) { settling = false; return; } // hidden: keep the anchor for when it shows again
       if (nw === w && nh === h) return;
       // Rows WebKit's layer release has out keep the height they had in the old size: they come
       // back first, so the line is measured and put back in the layout the reader will see (see
@@ -355,7 +365,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       h = nh;
       // How far the box's top edge moved with its width as it was: what comes in over it, or goes (see the header).
       const nowEdge = pushedDown(el);
-      if (!widthChanged && !(nowEdge > edge && el.scrollTop <= 0)) moveEdge(nowEdge);
+      if (widthChanged) settling = true;
+      if (!settling && !(nowEdge > edge && el.scrollTop <= 0)) moveEdge(nowEdge);
       edge = nowEdge;
       if (readRaf) { cancelAnimationFrame(readRaf); readRaf = 0; }
       // A landing holds the box: it put its row back in the new size, and the line is read
@@ -377,7 +388,14 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (widthChanged && origin && Math.abs(origin.w - nw) <= 1) {
         const a = origin.a;
         origin = null;
-        if (lineAnchorDrift(el, a) !== null) { held = null; chase(() => putBack(a), a); return; }
+        if (lineAnchorDrift(el, a) !== null) {
+          held = null;
+          // Also the line for a change of size that comes while it is still being put back: not the other width's.
+          anchor = a;
+          following = false;
+          chase(() => putBack(a), a);
+          return;
+        }
       }
       if (held) {
         const a = held;
@@ -485,6 +503,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       el.removeEventListener('load', readSoon, true);
       el.removeEventListener(ROWS_HELD_EVENT, rowsHeld);
       for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
+      if (settleRaf) cancelAnimationFrame(settleRaf);
       if (readRaf) cancelAnimationFrame(readRaf);
       stopChase();
       runWaiting();

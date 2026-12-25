@@ -113,6 +113,43 @@ describe('the box\'s top edge moves, its width as it was', () => {
     expect(seen()).toBe(was);
   });
 
+  // 2026-12-24: the panel's header took one more row some frames after the chat came back from full screen,
+  // and the line he had stood 19 px higher in the box after each round.
+  it.each([
+    ['where he left it', 0, 1], ['where he left it', 0, 4], ['at a place he scrolled to meanwhile', -300, 1], ['at a place he scrolled to meanwhile', -300, 4],
+  ])('keeps it %s (%i px) through a round to another width whose header wraps again %i frames later', async (_what, by, frames) => {
+    const { c, seen, over, settle } = await open(2050);
+    over(NOTICE);
+    settle();
+    const { width } = c.state;
+    let inBox = seen() - NOTICE;
+    for (let round = 0; round < 2; round++) {
+      c.state.width = width + 400;
+      over(NOTICE - 43);
+      settle();
+      // A push at the other width: the line kept there stands elsewhere in the box than the one kept for the first.
+      over(NOTICE - 30);
+      settle();
+      if (by) {
+        c.box.dispatchEvent(new window.Event('wheel'));
+        c.scrollBy(by);
+        page.frame();
+        inBox = seen() - (NOTICE - 30);
+      }
+      c.state.width = width;
+      over(NOTICE - 19);
+      for (let f = 0; f < frames; f++) page.frame();
+      over(NOTICE);
+      settle();
+      expect(seen() - NOTICE, `round ${round + 1}`).toBe(inBox);
+    }
+    // Settled: what comes over the chat now is a push again, and moves no line.
+    const was = seen();
+    over(NOTICE + 48);
+    settle();
+    expect(seen()).toBe(was);
+  });
+
   it('makes way at the very start of the chat: its first rows are never covered', async () => {
     const { c, seen, over, settle } = await open(0);
     over(NOTICE);
