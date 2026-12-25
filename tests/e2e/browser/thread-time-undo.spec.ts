@@ -207,3 +207,20 @@ for (const width of WIDTHS) {
     expect(await heldThrough(page, low2, () => grows(ID(KIND.up2, width), up2, 'Two stones were cut to fit the bend.')), 'the first whole one').toBeLessThan(1.5)
   })
 }
+
+test('2504: By thread and By conversation stand in the line of List, Tree and Time', async ({ page }) => {
+  await open(page, 2504)
+  // The pane drawn wide, as beside a chat he reads the threads by.
+  const grip = (await page.getByTestId('org-rail-handle').boundingBox())!
+  await page.mouse.move(grip.x + grip.width / 2, 700)
+  await page.mouse.down()
+  await page.mouse.move(grip.x - 700, 700, { steps: 8 })
+  await page.mouse.up()
+  await framesDrawn(page, 8)
+  const middle = async (id: string) => { const b = (await at(page, id).boundingBox())!; return b.y + b.height / 2 }
+  const bar = at(page, 'org-threads').locator('[data-thread-list-bar]').first()
+  console.log(`MEASURE bar ${(await bar.boundingBox())!.width} px wide, ${(await bar.boundingBox())!.height} px tall`)
+  expect((await bar.boundingBox())!.width).toBeGreaterThan(960)
+  await shot(page, at(page, 'org-threads').first(), 'bar-2504')
+  expect(Math.abs(await middle('org-threads-time-conversation') - await middle('org-threads-view-time'))).toBeLessThan(3)
+})

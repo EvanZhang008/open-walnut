@@ -15,6 +15,11 @@
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
+/* A wide row has room for both switches in one line: at the end of the count's own column, which holds the
+   count and its longest note before it from this width on. */
+@container thread-list-bar (min-width: 960px) {
+  .thread-list-bar-line { grid-column: 1; grid-row: 1; justify-self: end; min-height: 28px; align-items: center; }
+}
 /* On a phone each line of the row is a finger tall, and the count stands in its middle: so does the switch beside it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-list-bar-line { min-height: 44px; align-items: center; }
