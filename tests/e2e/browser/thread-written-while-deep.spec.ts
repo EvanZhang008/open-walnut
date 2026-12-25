@@ -43,23 +43,28 @@ const KEYS = Object.keys(CARDS) as Card[]
 const threadId = (w: Walk, c: Card) => `th-0000000d${w.tag}${KEYS.indexOf(c).toString(16)}00`
 const msgId = (w: Walk, c: Card, n: number) => `tm-0000000d${w.tag}${KEYS.indexOf(c).toString(16)}0${n}`
 
-function message(id: string, req: number, minAgo: number, text: string, answer: string) {
+/** `read`: he has read the answer, by his own Acknowledge of it (the act a numbered thread reads, thread-status5.ts). */
+function message(id: string, req: number, minAgo: number, text: string, answer: string, read = false) {
   const when = at(minAgo - 1)
-  return { id, at: at(minAgo), text, via: 'chat', req, round: 'A', answer: { text: answer, at: when, part: true }, replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer' }] }
+  return { id, at: at(minAgo), text, via: 'chat', req, round: 'A', ...(read ? { readAt: when } : {}), answer: { text: answer, at: when, part: true }, replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer', ...(read ? { acted: { at: when, how: 'ack' } } : {}) }] }
 }
 const long = (lines: number) => Array.from({ length: lines }, (_, i) => `Bed ${i + 1}: rake the soil flat, set the string line, and water it in the evening while the ground is still warm.`).join('\n\n')
+/** As many of those lines as a stored reply holds (THREAD_ANSWER_MAX, 16000 characters): of longer words the store files a cut copy, which reads as words of its own. */
+const STORED_LINES = 140
 function cardOf(w: Walk, c: Card) {
   const min = 80 - KEYS.indexOf(c) * 5
+  // A task's own snooze puts away only what he has read (thread-view.ts snoozedNow, 2026-12-24): the decision it snoozes has both answers read.
+  const read = c === 'decide'
   return {
     id: threadId(w, c), title: CARDS[c], titled: true, createdAt: at(120), updatedAt: at(min - 1), by: `task:${lead.task}`, state: 'answered', latest: 'One answer is in, one is new',
     messages: [
-      message(msgId(w, c, 1), 1, min + 5, `What do we do for: ${CARDS[c].toLowerCase()}?`, c === 'into' ? 'Two bags.' : long(w.lines)),
-      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.'),
+      message(msgId(w, c, 1), 1, min + 5, `What do we do for: ${CARDS[c].toLowerCase()}?`, c === 'into' ? 'Two bags.' : long(w.lines), read),
+      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', read),
     ],
     // Two decisions with one message he has read: `back` has its own long words, `work` none, so taken back it has nothing for him to read.
-    ...(c === 'back' || c === 'work' ? { messages: [{ ...message(msgId(w, c, 1), 1, min + 5, 'Do we need both?', c === 'work' ? long(w.lines) : 'One is enough.'), readAt: at(min) }] } : {}),
+    ...(c === 'back' || c === 'work' ? { messages: [message(msgId(w, c, 1), 1, min + 5, 'Do we need both?', c === 'work' ? long(w.lines) : 'One is enough.', true)] } : {}),
     ...(c === 'decide' || c === 'line' || c === 'back' || c === 'work' ? {
-      state: 'needs', needsAt: at(min - 1), askId: `ask-0000000d${w.tag}${KEYS.indexOf(c)}`, ask: 'Which day do we do it?', ...(c === 'work' ? {} : { reply: c === 'back' ? long(w.lines) : 'The ground is dug.', replyIs: 'reply', replyAt: at(min - 1) }),
+      state: 'needs', needsAt: at(min - 1), askId: `ask-0000000d${w.tag}${KEYS.indexOf(c)}`, ask: 'Which day do we do it?', ...(c === 'work' || read ? {} : { reply: c === 'back' ? long(Math.min(w.lines, STORED_LINES)) : 'The ground is dug.', replyIs: 'reply', replyAt: at(min - 1) }),
       options: choiceOptions('Saturday morning', 'Sunday morning').map(({ detail: _d, ...o }, i) => ({ id: `day-${i + 1}`, ...o })),
     } : {}),
   }
@@ -173,7 +178,14 @@ for (const w of WIDTHS) {
     }
     const state = (word: string) => async (it: Locator) => { await expect(it.locator('> .org-thread-head').getByTestId('org-thread-state').filter({ visible: true })).toHaveText(word, { timeout: 15_000 }) }
     await step('close', () => write(request, w, 'close', { close: 'acked', close_why: 'The tap is in and holds water.' }), state('Done'))
-    await step('snooze', () => write(request, w, 'snooze', { snooze: '3d' }), state('Snoozed'))
+    // Since 2026-12-24 (a session's wait is a snooze with a time) a task's own snooze hides nothing he has not read:
+    // with two answers of it unread the card still says Needs you and stays live, naming who wrote the line that came with it.
+    await step('snooze', () => write(request, w, 'snooze', { snooze: '3d', latest: 'The heap cools until Monday' }), async (it) => {
+      await expect(it.getByTestId('org-thread-writer').filter({ visible: true })).toHaveText(`${w.width > 640 ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true, timeout: 15_000 })
+      await state('Needs you')(it)
+      await expect(it).not.toHaveAttribute('data-ack-stay', '')
+    })
+    // A decision with nothing left to read on it is put aside at once, in its place.
     await step('decide', () => write(request, w, 'decide', { snooze: '3d' }), state('Snoozed'))
     await step('move', () => write(request, w, 'move', { to: BESIDE, why: 'It is about the glass house' }, '/move'), state('Moved'))
     await step('merge', () => write(request, w, 'merge', { merge_into: threadId(w, 'into'), left_open: 'none' }), state('Merged'))
@@ -181,7 +193,7 @@ for (const w of WIDTHS) {
     await step('line', () => write(request, w, 'line', { latest: 'The bench goes by the pond' }), async (it) => {
       await expect(it.getByTestId('org-thread-writer').filter({ visible: true })).toHaveText(`${w.width > 640 ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true, timeout: 15_000 })
     })
-    // A decision taken back to work on: its box is drawn anew as words to read; with none, the card is of the folded Working group now.
+    // A decision taken back to work on is history, the words it came with too, so the card is of the folded Working group now.
     const decided = async (it: Locator) => { await expect(it.locator('> .org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Needs you', { timeout: 15_000 }) }
     await step('back', () => write(request, w, 'back', { state: 'working' }), decided)
     await step('work', () => write(request, w, 'work', { state: 'working' }), decided)

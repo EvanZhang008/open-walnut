@@ -84,6 +84,8 @@ async function taskNode(request: APIRequestContext, title: string): Promise<Node
   return { task: task.id, sid }
 }
 const pending = async (request: APIRequestContext, node: Node) => { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid); return id }
+/** A card in progress: its task works on it. One that waits (`pending`) is a timed snooze since 2026-12-24 (900176bcba), in the list of the snoozed. */
+const atWork = (request: APIRequestContext, node: Node) => nodeThread(request, node, 'working')
 const ackHim = (request: APIRequestContext, node: Node, id: string) => call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { close: 'acked' })
 
 async function prepare(page: Page, off: string[] = []): Promise<void> {
@@ -237,7 +239,7 @@ test.afterAll(async ({ request }) => {
 test('R1, the review\'s list: a new card waits behind one dot at its place, the cards he sees stay, a click and Enter land it', async ({ page, request }) => {
   const node = await taskNode(request, 'Beds')
   for (let i = 0; i < 3; i++) await nodeThread(request, node, 'answered')
-  for (let i = 0; i < 2; i++) await pending(request, node)
+  for (let i = 0; i < 2; i++) await atWork(request, node)
   const box = await openPane(page, node, { inProgress: true })
   // The end of his open cards mid-view: the in-progress list starts in view, with its cards below.
   await toOpenEnd(page, box)
@@ -250,7 +252,7 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   expect(inProgress).toHaveLength(2)
   // A new card in progress enters its list first (newest change first): between the fold line and
   // the first in-progress card, both in view.
-  const fresh = await pending(request, node)
+  const fresh = await atWork(request, node)
   const dot = page.locator(`${box} ${HELD_DOT}[data-ids*="${fresh}"]`)
   await expect(dot).toHaveCount(1, { timeout: 15_000 })
   await settled(page, box)
@@ -291,7 +293,7 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   expect(await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)).toEqual(open)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   // The next one by the keyboard: focus on the dot, Enter.
-  const next = await pending(request, node)
+  const next = await atWork(request, node)
   const dot2 = page.locator(`${box} ${HELD_DOT}[data-ids*="${next}"]`)
   await expect(dot2).toHaveCount(1, { timeout: 15_000 })
   // A key pressed first makes the focus a keyboard one (:focus-visible), as Tab to it would.
@@ -345,7 +347,7 @@ test('two sections, a close elsewhere, a jump: what waits lands by his click onl
   const a = await nodeThread(request, node, 'answered')
   const until = new Date(Date.now() + 3 * 86_400_000).toISOString()
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${await nodeThread(request, node, 'answered')}`, { snooze: until })
-  for (let i = 0; i < 2; i++) await pending(request, node)
+  for (let i = 0; i < 2; i++) await atWork(request, node)
   // Something below the in-progress list (the week's closed), so a card landing there pushes it.
   const done = await nodeThread(request, node, 'answered')
   await ackHim(request, node, done)
@@ -362,7 +364,7 @@ test('two sections, a close elsewhere, a jump: what waits lands by his click onl
   await typeIn(page, box, openNow.find((id) => id !== a)!, 'Check the stakes after the wind')
   // Two sections: an open card put aside from another screen (the snoozed list) and a new one in progress.
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${a}`, { snooze: new Date(Date.now() + 5 * 86_400_000).toISOString() })
-  const b = await pending(request, node)
+  const b = await atWork(request, node)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(2, { timeout: 15_000 })
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${a}"]`)).toHaveCount(1)
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${b}"]`)).toHaveCount(1)
@@ -415,7 +417,7 @@ test('two sections, a close elsewhere, a jump: what waits lands by his click onl
   })
   await settled(page, box)
   expect(await page.locator(box).evaluate((el) => el.scrollTop), 'scrolled down: an entering card waits').toBeGreaterThan(1)
-  const c = await pending(request, node)
+  const c = await atWork(request, node)
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${c}"]`)).toHaveCount(1, { timeout: 15_000 })
   expect(await page.locator(sel(box, c)).count()).toBe(0)
   await settled(page, box)
@@ -440,7 +442,7 @@ test('two sections, a close elsewhere, a jump: what waits lands by his click onl
   await typeIn(page, box, mine, ' and the ties')
   // Closed from another screen before it lands: its dot goes, it is never drawn, nothing moves.
   await toOpenEnd(page, box)
-  const d = await pending(request, node)
+  const d = await atWork(request, node)
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${d}"]`)).toHaveCount(1, { timeout: 15_000 })
   await settled(page, box)
   const shown = await cardIds(page, `${box} [data-testid="org-thread"]:not([data-copy])`)
@@ -452,7 +454,7 @@ test('two sections, a close elsewhere, a jump: what waits lands by his click onl
   // A jump to a waiting card: his card in view (the one landed above) becomes part of it (the node files it under the new one), and his
   // click on its parent button asks the list for the waiting card: it lands and comes into view.
   await toOpenEnd(page, box)
-  const e = await pending(request, node)
+  const e = await atWork(request, node)
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${e}"]`)).toHaveCount(1, { timeout: 15_000 })
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${c}`, { branch_of: e }, node.sid)
   const link = page.locator(`${sel(box, c)} [data-testid="org-thread-parent-link"]`)
@@ -819,7 +821,9 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
   const group = await groupOf()
   // The most ordinary flow: he answers one card with its own Send key, then watches for the next.
   await page.locator(`${sel(box, mine)} [data-testid$="follow-send"]`).first().click()
-  await expect(field).not.toBeFocused()
+  // The caret stays in the field while the card does (thread-reply-held.ts, 2026-12-24: keys typed straight on after a send are
+  // kept), and goes with it: read as no field of the card that holds it, for the card may be gone by then.
+  await expect(page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea:focus`)).toHaveCount(0, { timeout: 15_000 })
   await page.mouse.move(5, 5)
   // His own move is over first: the card he answered has left its group (to Working).
   await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered leaves its group' }).not.toBe(group)

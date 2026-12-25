@@ -6,7 +6,7 @@
  *
  *  1. A title, a line, a reply and a state land on the open card, which names the task that wrote.
  *  2. A decision card stored before the rule on what follows a pick takes a title alone.
- *  3. Snoozed, moved, closed, split or merged away, the card stays where it is, greyed, saying what happened.
+ *  3. Snoozed with an unread answer, the card stays live, his to read. Snoozed with all of it read, moved, closed, split or merged away, the card stays where it is, greyed, saying what happened.
  *  4. Its one key takes it back, or goes to the thread it went into; refused, the card stays as it was. Taken again, it greys again.
  *  5. The same for a card of a task below, which leaves the lead's list with its row: its own read says why.
  *  6. The same for the card above a chat, a decision with little room included: its words, its key and its height.
@@ -63,20 +63,28 @@ const TOPS = WALKS.filter((w) => w.theme === 'light')
 const topId = (w: Walk, c: Card) => threadId(w, c).replace('th-0', 'th-1')
 const msgId = (w: Walk, c: Card, n: number) => `tm-0000000e${w.tag}${CARDS.indexOf(c)}0${n}`
 
-function message(id: string, req: number, minAgo: number, text: string, answer: string) {
+/** `read`: he acknowledged its answer, which reads the message and stamps his act on the reply. */
+function message(id: string, req: number, minAgo: number, text: string, answer: string, read = false) {
   const when = at(minAgo - 1)
-  return { id, at: at(minAgo), text, via: 'chat', req, round: 'A', answer: { text: answer, at: when, part: true }, replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer' }] }
+  return {
+    id, at: at(minAgo), text, via: 'chat', req, round: 'A', answer: { text: answer, at: when, part: true }, ...(read ? { readAt: at(minAgo - 2) } : {}),
+    replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer', ...(read ? { acted: { at: at(minAgo - 2), how: 'ack' } } : {}) }],
+  }
 }
+/**
+ * The decision card holds nothing he has not read, its question alone: since 2026-12-24 (900176bcba) a task's
+ * snooze puts aside only what he has read, so a card with an unread answer would stay his to read.
+ */
 function cardOf(w: Walk, c: Card) {
   const min = 60 - CARDS.indexOf(c) * 5
   return {
     id: threadId(w, c), title: TITLES[c], titled: true, createdAt: at(90), updatedAt: at(min - 1), state: 'answered', latest: 'One answer is in, one is new',
     messages: [
-      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.'),
-      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.'),
+      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide'),
+      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', c === 'decide'),
     ],
     ...(c === 'decide' ? {
-      state: 'needs', needsAt: at(min - 1), askId: `ask-0000000e${w.tag}`, ask: 'Which day do we plant the tulips?', reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: at(min - 1),
+      state: 'needs', needsAt: at(min - 1), askId: `ask-0000000e${w.tag}`, ask: 'Which day do we plant the tulips?',
       // As a card stored before the rule on what follows a pick: its choices name only the days.
       options: choiceOptions('Saturday morning', 'Sunday morning').map(({ detail: _d, ...o }, i) => ({ id: `day-${i + 1}`, ...o })),
     } : {}),
@@ -109,7 +117,7 @@ test.beforeAll(async ({ request }) => {
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Trim the hedge ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
   writeLeadThreads(walnutHome, lead.below, [{ ...cardOf(WALKS[0], 'decide'), id: BELOW, askId: 'ask-0000000ee0', title: 'Hedge by the lane', by: `task:${lead.below}`,
-    messages: [message('tm-0000000ee001', 1, 20, 'Is the hedge trimmed?', 'Trimmed along the lane, the gate side is next.')] }])
+    messages: [message('tm-0000000ee001', 1, 20, 'Is the hedge trimmed?', 'Trimmed along the lane, the gate side is next.', true)] }])
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   top.task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard lead ${STAMP}`, project: PROJECT, source: 'local' })).task.id
   made.push(top.task)
@@ -230,9 +238,22 @@ for (const w of WALKS) {
     await expect(it.getByTestId('org-answer-option').first()).toBeEnabled()
     await still(view, 'decide')
 
+    // A card with answers he has not read is snoozed by the other task: it hides nothing of his (thread-view.ts snoozedNow), so
+    // the card stays live where it is, Needs you, naming who wrote.
+    it = await lookAt(page, view, w, 'snooze')
+    const still0 = await tops(view)
+    await write(request, w, 'snooze', { snooze: '3d' })
+    await expect(it.getByTestId('org-thread-writer')).toHaveText(`${wide ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true, timeout: 15_000 })
+    await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
+    await expect(it).not.toHaveAttribute('data-ack-gone', '')
+    await expect(it.getByTestId('org-thread-entry-ack').first(), 'its answers wait for him as before').toBeEnabled()
+    const mine0 = still0[threadId(w, 'snooze')]!
+    const after0 = await tops(view)
+    expect.soft(Object.entries(still0).filter(([id, y]) => y >= mine0 && Math.abs((after0[id] ?? 1e6) - y) > 1), 'the snooze moved no card from his down').toEqual([])
+    await still(view, 'snooze-unread')
+
     // 3. Each way out of the list: the card stays where it is. A press where its Acknowledge was reaches no other card.
     const ways: Array<{ c: Card; data: Record<string, unknown>; tail?: string; words: RegExp; state: string; key: string }> = [
-      { c: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
       { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
       { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: 'Moved', key: 'Show' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), state: 'Done', key: 'Reopen' },
@@ -241,7 +262,8 @@ for (const w of WALKS) {
     ]
     for (const { c, data, tail, ...says } of ways) {
       it = await lookAt(page, view, w, c)
-      const ack = (await it.getByTestId('org-thread-entry-ack').first().boundingBox())!
+      // Its first key: the decision, all read, has its choices and no Acknowledge.
+      const ack = (await it.getByTestId(c === 'decide' ? 'org-answer-option' : 'org-thread-entry-ack').first().boundingBox())!
       const before = await tops(view)
       await write(request, w, c, data, tail)
       await goneInPlace(view, w, c, before, says)
@@ -261,17 +283,17 @@ for (const w of WALKS) {
     await page.unroute(url)
 
     // 4. Its key: Unsnooze and Reopen bring the card back live where it stands; Show goes to the thread it was merged into.
-    for (const c of ['snooze', 'decide', 'close'] as const) {
+    for (const c of ['decide', 'close'] as const) {
       it = card(view, w, c)
       await it.getByTestId('thread-stay-gone-key').click()
       await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
-      await expect(it.getByTestId('org-thread-state')).toHaveText(c === 'decide' ? 'Needs you' : 'Needs you')
+      await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
     }
     await still(view, 'back')
     // Taken a second time, it is greyed a second time.
-    await write(request, w, 'snooze', { snooze: '3d' })
-    await expect(card(view, w, 'snooze')).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
-    await expect(card(view, w, 'snooze').getByTestId('thread-stay-gone-key')).toHaveText('Unsnooze')
+    await write(request, w, 'decide', { snooze: '3d' })
+    await expect(card(view, w, 'decide')).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
+    await expect(card(view, w, 'decide').getByTestId('thread-stay-gone-key')).toHaveText('Unsnooze')
     it = card(view, w, 'merge')
     await it.getByTestId('thread-stay-gone-key').click()
     await expect(card(view, w, 'into')).toHaveAttribute('data-focused', 'true')
