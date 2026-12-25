@@ -18,7 +18,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { setDoneJudgeOverride } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
-import { status5Of } from '../../src/core/org/thread-status5.js'
+import { isTold, validReplies } from '../../src/core/org/thread-requests.js'
+import { questionOwed, status5Of } from '../../src/core/org/thread-status5.js'
 import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 
@@ -37,30 +38,46 @@ afterAll(async () => { setDoneJudgeOverride(null); await stopFlow() })
 
 describe('words that only hand the work on', () => {
   let pots = ''
-  const line = () => `<walnut-card thread="${pots}" state="done" title="Clay pots"/>`
+  const line = (more = '') => `<walnut-card thread="${pots}" state="done"${more} title="Clay pots"/>`
+  /** His next message, and the same words again in the reply to it, under a done line: the card as it is then, and his message on it. */
+  const handedAgain = async (text: string, more?: string) => {
+    await say(text)
+    await questionAfter(await turnEnds(await cliTakes(), `${HANDED}\n\n${line(more)}`))
+    await doneLateSettled(SID)
+    const t = await card(pots), his = t.messages.find((m) => m.text === text)
+    expect(his, 'his message is on the card the reply named').toBeDefined()
+    expect(t.state).not.toBe('answered')
+    return { t, his: his! }
+  }
 
   it('leave the card they are written on at work, his message waiting', async () => {
     await say('Buy a dozen clay pots.')
     const rows = await cliTakes()
     pots = await cardOf(rows[0])
-    await questionAfter(await turnEnds(rows, `${HANDED}\n\n${line()}`))
+    await questionAfter(await turnEnds(rows, `${HANDED}\n\n${line(' needs="nothing"')}`))
     await doneLateSettled(SID)
     expect((await card(pots)).state).not.toBe('answered')
   }, 60_000)
 
-  it('written again under his next message, which joins that card: he still waits for its answer', async () => {
-    await say('And which hose do I need?')
-    const rows = await cliTakes()
-    await questionAfter(await turnEnds(rows, `${HANDED}\n\n${line()}`))
-    await doneLateSettled(SID)
-    const t = await card(pots)
-    const his = t.messages.find((m) => m.text === 'And which hose do I need?')
-    expect(his, 'his message is on the card the reply named').toBeDefined()
-    expect(t.state).not.toBe('answered')
+  it('written again under his next message, which joins that card, with nothing in them for him: his message waits for its answer', async () => {
+    const { t, his } = await handedAgain('And which hose do I need?', ' needs="nothing"')
     // What his page says: the card is at work, and the box of his message waits.
     const s = status5Of(t, Date.now())
     expect(s.thread).toBe('wip')
-    expect(s.boxes[his!.id]).toBe('wip')
+    expect(s.boxes[his.id]).toBe('wip')
+    expect(questionOwed(t), 'his message is owed an answer').toBe(true)
+  }, 60_000)
+
+  it('said as his to read: they ask him to read them, and once he has, the card is at work, never done', async () => {
+    const { t, his } = await handedAgain('And how long should the hose be?')
+    // Not acknowledged is not read, however little they say (reply-said.ts, 2026-12-25): unread words come before work going on.
+    const unread = t.messages.flatMap((m) => validReplies(m.replies).filter((r) => !isTold(r) && !r.acted).map((r) => ({ req: m.req, name: r.name })))
+    expect(status5Of(t, Date.now())).toMatchObject({ thread: 'read', boxes: { [his.id]: 'read' } })
+    const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${pots}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_replies: unread }) })
+    expect(res.status).toBe(200)
+    const after = await card(pots)
+    expect(after.closed).toBeUndefined()
+    expect(status5Of(after, Date.now()).thread, 'nobody answered him').toBe('wip')
   }, 60_000)
 
   it('the answer, when it comes, is what makes it answered', async () => {
