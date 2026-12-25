@@ -14,7 +14,7 @@ import type { MessageParam } from '../../model/model.js'
 import type { DisplayMessageBlock } from '../../core/types.js'
 import type { CompactionResult } from '../../core/chat-history.js'
 import { registerMethod, broadcastEvent } from '../ws/handler.js'
-import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
+import { socketSource } from '../../core/sessions/send-sent-by.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { usageTracker } from '../../core/usage/index.js'
 import * as chatHistory from '../../core/chat-history.js'
@@ -619,7 +619,7 @@ export function registerChatRpc(): void {
   registerMethod('chat', async (payload: unknown) => {
     // The composer's words are the person's only from the person's own socket (ws/rpc-caller.ts), as
     // `session:send` reads it: any other socket's turn is framed as an agent's.
-    const sendSource = rpcCallerIsPerson() ? 'chat' : 'api-agent'
+    const sendSource = socketSource('chat')
     const { message, taskContext, images, imageRefs, source: payloadSource, mode, planModeFirst, planModeOff, agentId: payloadAgentId, conversationId: payloadConvId, sendId } = payload as ChatPayload
     const agentId = payloadAgentId ? validateAgentId(payloadAgentId) : 'general'
     // Resolve the conversation: explicit payload id wins, else the agent's active one.

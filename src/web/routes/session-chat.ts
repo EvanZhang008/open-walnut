@@ -40,6 +40,7 @@ import { attachmentHeaderBlock } from '../../lib/attachment-headers.js'
 import { attributedUnlessAutomated } from '../../core/sessions/send-frame.js'
 import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
 import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
+import { socketSource } from '../../core/sessions/send-sent-by.js'
 import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
@@ -155,9 +156,9 @@ export function registerSessionChatRpc(): void {
       throw new Error('session:send requires sessionId (string) and message (string)')
     }
     // The composer's words are the person's only from the person's own socket (ws/rpc-caller.ts);
-    // any other socket sends as an agent, as a non-person HTTP send does (send-sent-by.ts routeSource).
-    const person = rpcCallerIsPerson()
-    const source = person ? 'ui' : 'api-agent'
+    // any other socket sends as what it is, as a non-person HTTP send does (send-sent-by.ts socketSource).
+    const source = socketSource('ui')
+    const person = source === 'ui'
 
     // Optional pre-assigned uuid for the CLI's own user line. Validated here (the
     // one entry point) so a bad value can never reach the queue or the FIFO

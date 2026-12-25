@@ -32,7 +32,11 @@ import { bus, EventNames, type BusEvent } from '../../../src/core/event-bus.js'
 import { registerSessionChatRpc } from '../../../src/web/routes/session-chat.js'
 import { getQueue, resetCache } from '../../../src/core/session-message-queue.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
-import { queueSentBy } from '../../../src/core/sessions/send-sent-by.js'
+import { queueSentBy, socketSource } from '../../../src/core/sessions/send-sent-by.js'
+import { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js'
+import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
+import { withTestRun } from '../../../src/core/test-run.js'
+import { sendSourceReopensTerminal } from '../../../src/core/phase.js'
 import { withRpcCaller } from '../../../src/web/ws/rpc-caller.js'
 import { setLocalProofModeForTest } from '../../../src/web/routes/local-person-proof.js'
 
@@ -83,6 +87,50 @@ describe('session:send frames the person only from the person\'s socket', () => 
     await withRpcCaller(true, () => call('session:send', { sessionId: sid, message: 'his words' }))
     const [row] = await getQueue(sid)
     expect(row!.sentBy).toBe('person')
+  })
+})
+
+/**
+ * 2026-12-25: a test-run window's composer send went on as `api-agent`, a task's send, so a check
+ * that typed into a finished task's session reopened that task, while the same window's HTTP send
+ * was `test-run`. A stand-in's socket send takes the stand-in's own source, in every proof mode.
+ */
+describe('a stand-in\'s socket sends as the stand-in, never as a task', () => {
+  function queuedSources(): string[] {
+    const seen: string[] = []
+    bus.subscribe('socket-source-test', (e) => {
+      if (e.name === EventNames.SESSION_MESSAGE_QUEUED) seen.push(String((e.data as { source?: string }).source))
+    }, { global: true })
+    return seen
+  }
+
+  for (const mode of ['off', 'observe', 'enforce'] as const) {
+    it(`${mode}: a test run's window, from the person's own socket`, async () => {
+      setLocalProofModeForTest(mode)
+      const sid = await newSession()
+      const seen = queuedSources()
+      await withTestRun('socket-check', () => withRpcCaller(true, () => call('session:send', { sessionId: sid, message: 'typed by a check' })))
+      const [row] = await getQueue(sid)
+      expect(row!.sentBy).toBe('agent')
+      expect(row!.message).toContain('test run socket-check')
+      expect(seen).toEqual([TEST_RUN_SEND_SOURCE])
+    })
+  }
+
+  it('the one rule both socket doors read: the stand-in\'s source, else the person\'s, else an agent\'s', () => {
+    expect(withRpcCaller(true, () => socketSource('ui'))).toBe('ui')
+    expect(withRpcCaller(true, () => socketSource('chat'))).toBe('chat')
+    expect(withRpcCaller(false, () => socketSource('ui'))).toBe('api-agent')
+    for (const person of [true, false]) {
+      expect(withTestRun('socket-check', () => withRpcCaller(person, () => socketSource('ui')))).toBe(TEST_RUN_SEND_SOURCE)
+      expect(withTestRun('socket-check', () => withRpcCaller(person, () => socketSource('chat')))).toBe(TEST_RUN_SEND_SOURCE)
+      expect(withAutomatedClient('webdriver', () => withRpcCaller(person, () => socketSource('ui')))).toBe(AUTOMATED_SEND_SOURCE)
+    }
+  })
+
+  it('neither stand-in source reopens a finished task, as a task\'s own send does', () => {
+    expect(sendSourceReopensTerminal('api-agent')).toBe(true)
+    for (const s of [TEST_RUN_SEND_SOURCE, AUTOMATED_SEND_SOURCE]) expect(sendSourceReopensTerminal(s), s).toBe(false)
   })
 })
 

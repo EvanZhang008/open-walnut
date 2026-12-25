@@ -122,6 +122,18 @@ export function socketIsPerson(): boolean {
   return rpcCallerIsPerson();
 }
 
+/**
+ * routeSource for a socket call: the person's own socket sends as `personSource`, a stand-in (a browser
+ * under automation, a test run) as its own source, as its HTTP send does, and any other socket as an
+ * agent. A stand-in's send is never `api-agent`: that one is a task's send, which reopens a finished
+ * task (phase.ts REOPENING_SEND_SOURCES), and a check's window must not.
+ */
+export function socketSource(personSource: string): string {
+  const standIn = ambientStandIn();
+  if (standIn) return standIn.source;
+  return rpcCallerIsPerson() ? personSource : 'api-agent';
+}
+
 /** The name a request that is not the person's goes by: its stand-in's, else what the CLI says of itself. */
 export function routeSenderLabel(req: RouteRequest): string {
   return ambientStandIn()?.label ?? senderLabel(headerOf(req, SENDER_LABEL_HEADER));

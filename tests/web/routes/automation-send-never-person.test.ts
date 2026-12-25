@@ -67,7 +67,7 @@ const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: strin
   'src/web/routes/session-launch-v1.ts': { calls: 2, reads: [/startRouteSource\('cloud-exec-launch', req\)/, /startRouteSource\('mobile-launch', req\)/], why: 'mobile and cloud launches: startRouteSource' },
   'src/web/routes/session-chat.ts': {
     calls: 5,
-    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = person \? 'ui' : 'api-agent'/, /answerFollowUp\(\{[^}]*\bperson,/, /source: person \? 'web-ui-retry' : 'peer'/],
+    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = socketSource\('ui'\)/, /answerFollowUp\(\{[^}]*\bperson,/, /source: person \? 'web-ui-retry' : 'peer'/],
     why: 'the socket: the upgrade\'s person rule (ws/rpc-caller.ts) on start, continue, send, a letter\'s answer and a retry',
   },
   'src/web/routes/triage-rules-v1.ts': { calls: 2, reads: [/source: 'api-agent',\s*callerLabel: 'Inbox Triage routing rule'/, /message: text, source: 'api-agent'/], why: 'a routed item: a fixed non-person source' },
