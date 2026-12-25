@@ -113,7 +113,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await writeHeldThread(node, id, open)
     await store.patchThread(node, id, { reply: `${'The hedge is on the neighbour\'s side too. '.repeat(120)}`, decision: 'same' } as never, `task:${node}`)
     const before = said(await read(id))
-    expect(before.length).toBeGreaterThan(1)
+    // The words stand on it: under the question, or as its one message where that said its title and no more (2026-12-25).
+    expect(before.at(-1)!.text.length).toBeGreaterThan(4000)
     // A later moment than the words before it: of one millisecond the two are one write's (sameWrite) and join.
     await writeHeldThread(node, id, (cur) => { const r = settleHeldThread(cur, id, kind, outcome, new Date(Date.now() + 1000).toISOString()); return r && { file: r.file, changed: 'settled' as const } })
     const t = await read(id)
