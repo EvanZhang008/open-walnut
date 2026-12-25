@@ -247,16 +247,31 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   await expect(t.top).toHaveAttribute('data-thread-id', N)
   await expect(t.pos).toHaveText('1 / 2')
 
-  // A card he answered: progress of its node ends its grey and leaves it on show, and his arrow lets it go.
+  // A card he answered: progress of its node ends its grey and leaves it on show.
   watch = await watchCard(t, N)
   await t.card(N).getByTestId('org-answer-option').filter({ hasText: 'Buy it' }).click()
   await expect(t.card(N)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
   await nodeSays(request, news.task, N, { reply: 'TS_PROG2 The new net is ordered.', state: 'working' })
   await expect(t.card(N)).toContainText('TS_PROG2', { timeout: 30_000 })
   await inPlace(N, 'progress on a card he answered', '1 / 2')
+  // Words he has not read keep the thread his, whatever its state says (thread-status5.ts; since b7c4eda9e1 the list goes by that alone).
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', N2)
-  await expect(t.pos).toHaveText('1 / 1')
+  await expect(t.pos).toHaveText('2 / 2')
+  // Once he has read them it stands greyed as the other does, and his Clear all puts both away.
+  await t.top.getByTestId('top-thread-prev').click()
+  await expect(t.top).toHaveAttribute('data-thread-id', N)
+  const left = t.card(N).getByRole('button', { name: /^Acknowledge/ })
+  for (let k = 0; k < 4 && await left.count(); k++) {
+    const n = await left.count()
+    await left.last().click()
+    await expect.poll(() => left.count(), 'his press is said on the card').toBeLessThan(n)
+  }
+  await expect(t.card(N)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
+  await expect(t.pos).toHaveText('1 / 2')
+  await t.card(N).getByTestId('thread-ack-stay-clear').first().click()
+  await expect(t.card(N), 'put away').toHaveCount(0, { timeout: 15_000 })
+  await expect(t.card(N2), 'and the other with it').toHaveCount(0)
 })
 
 test('the newest card is on top, whatever it asks; a newer one that comes in while he types leaves the card and his words where they are', async ({ page, request }) => {
