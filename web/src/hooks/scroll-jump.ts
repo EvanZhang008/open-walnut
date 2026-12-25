@@ -22,7 +22,31 @@ export function jumpTo(el: Element, how: ScrollIntoViewOptions): boolean {
   const told = !jumpStays(el, how);
   if (told) tellKeepers(el);
   el.scrollIntoView?.(how);
+  if (told && how.block === 'nearest' && how.behavior !== 'smooth') clearOfPins(el);
   return told;
+}
+
+/**
+ * The rest of a "nearest" jump. Chromium leaves an element that is whole inside the box where it is and reads no
+ * scroll-margin of it, so one under a card's pinned last rows stayed there (2026-12-25: his Reply opened its field
+ * behind the card's own). Only the way still missing, and none for one taller than the room between the pins.
+ */
+function clearOfPins(el: Element): void {
+  const box = scrollerOf(el);
+  if (!box || jumpStays(el, { block: 'nearest' })) return;
+  const { over, under } = pastPins(el, box);
+  if (over > 0 && under > 0) return;
+  box.scrollTop += under > 0 ? under : -over;
+}
+
+/** How far `el`, with its scroll-margin, reaches over the top (`over`) and under the end (`under`) of what `box` shows of its rows: 0 or less, it does not. */
+function pastPins(el: Element, box: Element): { over: number; under: number } {
+  const top = box.getBoundingClientRect().top + (box.clientTop || 0);
+  const pads = getComputedStyle(box), room = getComputedStyle(el), r = el.getBoundingClientRect();
+  return {
+    over: top + (parseFloat(pads.scrollPaddingTop) || 0) - r.top + (parseFloat(room.scrollMarginTop) || 0),
+    under: r.bottom + (parseFloat(room.scrollMarginBottom) || 0) - (top + box.clientHeight - (parseFloat(pads.scrollPaddingBottom) || 0)),
+  };
 }
 
 /**
@@ -88,16 +112,11 @@ export function scrollerOf(el: Element): HTMLElement | null {
 export function jumpStays(el: Element, how: ScrollIntoViewOptions): boolean {
   const box = scrollerOf(el);
   if (!box) return false;
-  // The top of the box's view, and where a row's top stands once scrolled to (its scroll-padding).
-  const top = box.getBoundingClientRect().top + (box.clientTop || 0);
-  const pads = getComputedStyle(box), room = getComputedStyle(el);
-  const edge = top + (parseFloat(pads.scrollPaddingTop) || 0), end = top + box.clientHeight - (parseFloat(pads.scrollPaddingBottom) || 0);
-  const margin = parseFloat(room.scrollMarginTop) || 0;
-  const r = el.getBoundingClientRect();
+  const { over, under } = pastPins(el, box);
   const block = how.block ?? 'start';
-  if (block === 'nearest') return r.top - margin >= edge - 0.5 && r.bottom + (parseFloat(room.scrollMarginBottom) || 0) <= end + 0.5;
+  if (block === 'nearest') return over <= 0.5 && under <= 0.5;
   if (block !== 'start') return false;
-  const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + r.top - margin - edge));
+  const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop - over));
   return Math.abs(to - box.scrollTop) < 0.5;
 }
 

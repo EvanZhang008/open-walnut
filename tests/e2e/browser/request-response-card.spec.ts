@@ -555,6 +555,14 @@ for (const w of WIDTHS) {
     const card = await openCard(page, w, threadId(w, LABELS))
     const box = card.locator('[data-request]')
     await expect(box).toHaveCount(1)
+    // The end of the message stands right on the card's pinned last rows: the field opens whole inside the list and behind
+    // them, where the browser's own scroll into view leaves it (2026-12-25, a window 2504 wide).
+    await box.evaluate((el) => {
+      let list = el.parentElement!
+      while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement!
+      const foot = parseFloat(getComputedStyle(el.closest('[data-testid="org-thread"]')!).getPropertyValue('--keys-foot')) || 0
+      list.scrollTop += el.getBoundingClientRect().bottom - (list.getBoundingClientRect().bottom - foot)
+    })
     await box.getByTestId('org-thread-box-reply').last().click()
     const field = box.locator('textarea')
     await expect(field).toBeFocused()
