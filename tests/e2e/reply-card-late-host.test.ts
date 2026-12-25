@@ -263,7 +263,6 @@ describe('A3: a late end reads its turn\'s messages from the transcript, or tell
     await vi.waitFor(async () => { expect((await answerOf('Where does the rain barrel go?')).answer).toContain('under the shed downpipe') }, { timeout: 15_000, interval: 200 })
     expect(await threadNow(two.thread)).toMatchObject({ state: 'answered', latest: 'Barrel: shed downpipe' })
     expect(await threadNow(three.thread)).toMatchObject({ state: 'working', latest: 'Bird bath: choosing a spot' })
-    await setTag(true, { ...SWITCHES, threads_requests: false })
   }, 120_000)
 
   it('a late end whose transcript cannot be read: its last message\'s lines are written and the session is told which turn was not read', async () => {

@@ -55,9 +55,9 @@ const MISSING = 'your reply holds no card line for thread'
 /** How many times the Stop check's time on a long turn may be its time on a one-message turn (about 1.5 when it was built). */
 const LONG_TURN_TIMES = 5
 
-async function switches(replyIsCard: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: replyIsCard, reply_turn_threads: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(replyIsCardNow()).toBe(replyIsCard) }, { timeout: 5000 })
+async function switches(): Promise<void> {
+  await setTag(true, { reply_turn_threads: true })
+  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 /** The runner wrote these rows to the CLI, as it says before the turn's first words (claude-code-session.ts reportDelivered). */
@@ -67,7 +67,7 @@ let hedge = ''
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Allotment helper', project: 'Allotment' })
-  await switches(false)
+  await switches()
   await say('When should the beech hedge be trimmed?')
   const rows = await cliTakesAndAnswers()
   hedge = await filedUnderNow(rows[0]!)
@@ -80,7 +80,6 @@ afterAll(async () => { await stopFlow() })
 
 describe('the Stop check reads the lines of every message of the turn', () => {
   it('the lead\'s shape (threads_reply_is_card): open mark, words, the apart line, a tool call, a closing sentence: no hold, the placement stored', async () => {
-    await switches(true)
     resetCardNudges()
     await say('Which compost suits the tomato beds?')
     const rows = await cliTakesAndAnswers()

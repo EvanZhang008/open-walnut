@@ -215,7 +215,7 @@ it('the older word waiting is read the same, and thread_update with no time says
 it.each([['with a time', ' until="2h"', 2], ['with none', '', 4]] as const)('a snoozed line that has something for him, %s: his to read first, then put aside, and the session is woken', async (_name, more, hours) => {
   // News beside work is a message of its own he reads (threads_requests), as on his page.
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false }))
   const { task, sid, id, thread } = await newTask(hours + 10)
   await turnEnds(task, sid, `The first coat is on, in the green you chose. The second waits until it is dry.\n\n<walnut-card thread="${id}" state="snoozed" needs="you"${more} latest="The first coat dries"/>`)
   const t = await thread()
@@ -373,7 +373,7 @@ it('a snooze he set stands on another task\'s thread too, whatever line names it
 
 it('a snoozed line on a card with an answer he has not read: it waits with a time, and he still sees the answer until he reads it', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false }))
   const { task, sid, id, thread } = await newTask(53)
   await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="done" latest="The first coat is on"/>`)
   expect((await thread()).state).toBe('answered')
@@ -388,7 +388,7 @@ it('a snoozed line on a card with an answer he has not read: it waits with a tim
 
 it('when his snooze ends the card is his to read again, once: its newest reply is unread; with nothing on it, the session is woken and nothing is added', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id, thread } = await newTask(54)
   const inSight = async () => shownToHim(await thread(), undefined, Date.now() + 4 * 86_400_000)
   await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
@@ -417,7 +417,7 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
 
 it('his Undo of his Snooze puts back what stood before it, a reply he had read stays read; an Unsnooze brings it back unread', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id, thread } = await newTask(58)
   const his = async (body: Record<string, unknown>) => {
     const res = await fetch(`${root}/api/v1/tasks/${task}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -462,7 +462,7 @@ it('his Undo of his Snooze puts back what stood before it, a reply he had read s
 
 it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on it, it is its session\'s to answer', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const unsnooze = async (task: string, id: string) => {
     const res = await fetch(`${root}/api/v1/tasks/${task}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snooze: '' }) })
     expect(res.status).toBe(200)
@@ -490,7 +490,7 @@ it('a wip nobody works on is told to its session once, with why; again only when
   // The statuses are written by hand here: the status pass must not write over them.
   await settleUserStatusSync(); stopUserStatusSync()
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id } = await newTask(60)
   const wip = () => turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" latest="Looking at the paint"/>`)
   /** Its session is between turns; what a pass `min` minutes later tells it. */
@@ -533,7 +533,7 @@ it('a wip is worked on while its task, or one below it, asks him but has somethi
   // The statuses are written by hand here: the status pass must not write over them.
   await settleUserStatusSync(); stopUserStatusSync()
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
-  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const ask = { id: 'status:needs', kind: 'ask', state: 'needs', what: 'Which colour?' }
   const own = { id: 'outliving:background', kind: 'own', state: 'working', what: 'a background command or subagent it started' }
   let n = 61

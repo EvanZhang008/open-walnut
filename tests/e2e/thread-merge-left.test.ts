@@ -180,8 +180,6 @@ describe('a session that merges says what is left open', () => {
       expect(left[0]?.acted).toBeUndefined()
       expect(kept?.closed).toBeUndefined()
     }, { timeout: 5000 })
-    await setFlags({ threads_requests: false })
-    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(false), { timeout: 5000 })
   })
 
   it('the id of a thread merged before asks the same of the thread it names now', async () => {
@@ -194,7 +192,6 @@ describe('a session that merges says what is left open', () => {
 
   it('written by another task with no reply kept by itself, every result on the card is still on it', async () => {
     // The kept card holds two of its own words, the newer unread; the write comes from the task above.
-    expect(threadsRequestsNow()).toBe(false)
     const r = await op('thread_update', { id: 'th-e0000e', merge_into: 'th-e0000f', left_open: 'The gutter bracket is still to buy.' }, parent.sid)
     expect(r.result.merged_on).toMatchObject({ task: child.id })
     const reply = (await stored(child.id, 'th-e0000f'))?.reply ?? ''

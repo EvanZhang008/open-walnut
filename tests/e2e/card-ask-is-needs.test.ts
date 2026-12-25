@@ -36,17 +36,21 @@ const SETTING = 'the night setting of the heater, 12 or 15 degrees'
 /** What the gap read and the ask read read, in order. */
 const firstReads: string[] = []
 const askReads: string[] = []
+/** A read takes the model a moment, so it answers after the turn end's own writes are done, as a real one does. */
+const MODEL_MS = 500
+const modelTime = () => new Promise((r) => setTimeout(r, MODEL_MS))
 const ON = { threads_kept_by_walnut: true, threads_card_full: true, threads_ask_is_needs: true }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery card reader', project: 'Bakery' })
   await setTag(true, ON)
-  setAuditReadOverride('whole', async (input) => { firstReads.push(input); return 'Cannot place: nothing\nWHOLE' })
+  setAuditReadOverride('whole', async (input) => { firstReads.push(input); await modelTime(); return 'Cannot place: nothing\nWHOLE' })
   setAuditReadOverride('ask', async (input) => {
     expect(input.startsWith(ASK_RULES)).toBe(true)
     askReads.push(input)
+    await modelTime()
     const card = /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
-    return /phone/.test(card) ? `ASKS: INPUT: ${CODE}` : /heater/.test(card) ? `ASKS: DECISION: ${SETTING}` : 'NO_ASK'
+    return /heater/.test(card) ? `ASKS: DECISION: ${SETTING}` : /phone/.test(card) ? `ASKS: INPUT: ${CODE}` : 'NO_ASK'
   })
   setAuditReadOverride('confirm', async () => 'NEEDED: OTHER')
 }, 40_000)
@@ -67,9 +71,9 @@ describe('a card written as a result that asks him: its writer is told', () => {
     const rows = await cliTakes()
     id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, [
-      'Nearly.',
+      ASKS,
       '',
-      `<walnut-card thread="${id}" state="answered" title="Card reader" summary="${ASKS}"/>`,
+      `<walnut-card thread="${id}" state="answered" title="Card reader"/>`,
     ].join('\n')))
     await cardFullSettled()
     const t = (await readThreads(flow.taskId)).threads.find((x) => x.id === id)!
@@ -100,7 +104,7 @@ describe('a card written as a result that asks him: its writer is told', () => {
     const rows = await cliTakes()
     const other = await cardOf(rows[0])
     expect(other).not.toBe(id)
-    await questionAfter(await turnEnds(rows, ['Installed.', '', `<walnut-card thread="${other}" state="answered" title="Greenhouse heater" summary="${HEATER}"/>`].join('\n')))
+    await questionAfter(await turnEnds(rows, [HEATER, '', `<walnut-card thread="${other}" state="answered" title="Greenhouse heater"/>`].join('\n')))
     await cardFullSettled()
     expect((await readThreads(flow.taskId)).threads.find((x) => x.id === other)).toMatchObject({ state: 'answered', reply: HEATER })
     expect(firstReads.length).toBe(reads + 1)

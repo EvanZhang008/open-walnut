@@ -97,6 +97,12 @@ const needsCard = (taskId: string, id: string, askId: string, ask: string): OrgT
   reply: REPLY, replyAt: ago(30), reply_by: `task:${taskId}`,
   opener: { text: 'The water tank in the greenhouse is nearly full.', at: ago(31), from: 'node', by: `task:${taskId}` }, messages: [],
 } as OrgThread)
+/** The decision id the stored card shows, the one his press names (the store gives each decision its own). */
+const shownId = async (taskId: string, id: string): Promise<string> => {
+  const askId = (await readThreads(taskId)).threads.find((t) => t.id === id)?.askId
+  expect(askId).toMatch(/^ask-/)
+  return askId!
+}
 const putCard = (taskId: string, card: OrgThread) => writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== card.id), card] }, out: null }))
 const changeCard = (taskId: string, id: string, over: Partial<OrgThread>) =>
   writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, ...over, updatedAt: new Date().toISOString() } as OrgThread : t)) }, out: null }))
@@ -215,7 +221,7 @@ describe('he answers on the followed card', () => {
     await putCard(gate.id, needsCard(gate.id, 'th-9a7e0001', 'ak-gate0001', 'Leave the orchard gate open for the delivery on Thursday morning, or meet the driver yourself?'))
     const w = await refusedWriter('Compost delivery', 'Leave the orchard gate open for the delivery on Thursday morning, or meet the driver yourself?', 'th-9a7e0001')
     expect(await pass()).toEqual([])
-    const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-9a7e0001', ask_id: 'ak-gate0001' })
+    const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-9a7e0001', ask_id: await shownId(gate.id, 'th-9a7e0001') })
     expect(pressed.status, pressed.text).toBeLessThan(300)
     expect((await readThreads(gate.id)).threads.find((t) => t.id === 'th-9a7e0001')!.state).not.toBe('needs')
     expect(await pass()).toEqual([w.id])
@@ -268,7 +274,7 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     const ASK = 'Leave the north gate open for the gravel delivery on Monday morning, or meet the driver yourself?'
     await putCard(k.id, needsCard(k.id, 'th-9a7e0011', 'ak-gate0011', ASK))
     const w = await refusedWriter('Gravel paths', ASK, 'th-9a7e0011')
-    const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-9a7e0011', ask_id: 'ak-gate0011' })
+    const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-9a7e0011', ask_id: await shownId(k.id, 'th-9a7e0011') })
     expect(pressed.status, pressed.text).toBeLessThan(300)
     await changeCard(k.id, 'th-9a7e0011', { state: 'needs', ask: 'Pay the supplier the second half of the gravel bill now, or once the paths are laid?', askId: 'ak-bill0012', needsAt: new Date(Date.now() + 5).toISOString(), options: needsCard(k.id, 'x', 'y', 'z').options })
     const told = await pass()
@@ -315,7 +321,7 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     const tid = (await readThreads(w.id)).threads[0]!.id
     const again = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask: ASK, reply: REPLY, options: OPTIONS, ...KIND, same_ask_reason: 'This is the key of the allotment shed, a different door from the orchard one' }, w.sid)
     expect(again.status).toBeLessThan(300)
-    await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-5bed0001', ask_id: 'ak-shed0001' })
+    await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-5bed0001', ask_id: await shownId(k.id, 'th-5bed0001') })
     const told = await pass()
     expect(told).toEqual([])
   })

@@ -34,12 +34,10 @@ import { getTask } from '../../src/core/task-manager.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
-import { executeOp } from '../../src/ops/executor.js'
-import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
-import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
+import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec1d'
 const SWITCHES = { threads_one_card: true }
@@ -85,12 +83,6 @@ const places = async (): Promise<string[]> => (await readThreads(taskId)).thread
 /** The task's own ask item, as its row and the chat's card show it. */
 const ownAsk = (t: Task | null | undefined) => (t?.user_status?.actions ?? []).filter((i) => i.kind === 'ask')
 const task = async (): Promise<Task> => (await getTask(taskId))!
-
-/** A reply to the session's op, as its CLI makes it. */
-async function threadUpdate(args: Record<string, unknown>): Promise<void> {
-  const r = await executeOp('thread_update', args, { apiBase: `${flow.base}/api/v1`, origin: LOCAL_ORIGIN, callerMode: 'session', callerSid: SID })
-  expect(r.ok, JSON.stringify(r)).toBe(true)
-}
 
 describe('one decision is shown once: a card line and the task\'s own ask', () => {
   let compost = ''
@@ -223,29 +215,9 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     }, { timeout: 10_000, interval: 200 })
   }, 90_000)
 
-  it('switch off: a thread a thread_update put in needs and the same decision as the task\'s ask stay as today', async () => {
-    // Its premise (review 2026-12-15, F5): exactly one open thread can take the ask (compost), so the
-    // place rule puts it there; a case added before this one that leaves another open must close it.
-    expect((await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && t.state !== 'needs' && t.state !== 'waiting').map((t) => t.id)).toEqual([compost])
-    await setTag(false, SWITCHES)
-    await say('Which liner for the pond?')
-    const rows = await cliTakes()
-    const pond = await cardOf(rows[0])
-    await threadUpdate({ id: pond, title: 'Pond liner', state: 'needs', ask: 'Rubber or clay liner for the pond?', reply: 'Rubber or clay liner for the pond? I recommend rubber.', options: choiceOptions('Rubber', 'Clay'), user_kind: 'spending', user_kind_why: 'clay costs twice the budget he set' })
-    flow.statusAnswer = asking('Rubber or clay liner for the pond?', 'Rubber (recommended) | Clay')
-    const endedAt = await turnEnds(rows, 'Rubber is cheaper; clay lasts longer.')
-    const q = await questionAfter(endedAt)
-    expect(q.prompt).not.toContain('already ask him')
-    // Today: the report keeps the ask as the task's own, and the place rule puts it on another open thread.
-    expect((await task()).status_report?.ask).toBe('Rubber or clay liner for the pond?')
-    const held = await places()
-    expect(held).toHaveLength(1)
-    expect(held[0]).not.toBe(pond)
-  }, 40_000)
-
   it('the gardening case: the task asks about the apple trees, a card line about the hedge, both Monday or Tuesday: both are counted, both cards show, and the task still asks', async () => {
     const APPLES = 'Which day should the apple trees be pruned?'
-    // After the switch-off case: on again; the apple trees are the task's next ask.
+    // The apple trees are the task's next ask.
     await setTag(true, SWITCHES)
     await say('When should the apple trees be pruned?')
     let rows = await cliTakes()

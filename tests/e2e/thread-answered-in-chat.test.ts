@@ -85,7 +85,7 @@ describe('a decision he answers in the chat', () => {
       // He answers in the chat, with no tap on the card.
       await say(answer)
       const rows = await cliTakesAndAnswers()
-      const line = `<walnut-card open="${id}"/>\nStarting on it.\n<walnut-card thread="${id}" state="${state}" latest="${latest}"/>`
+      const line = `<walnut-card open="${id}"/>\nStarting on it.\n<walnut-card thread="${id}" state="${state}"${state === 'snoozed' ? ' until="2h"' : ''} latest="${latest}"/>`
       if (writer === 'its own') await questionAfter(await turnEnds(rows, line))
       else {
         await questionAfter(await turnEnds(rows, 'The pond task does it.'))

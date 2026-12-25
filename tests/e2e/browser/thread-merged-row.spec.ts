@@ -2,7 +2,7 @@
  * A merged thread as the user sees it in a lead's Threads (web/src/components/org/MergedThreadRow.tsx,
  * closed-reason.ts; 2026-11-29, the user, paraphrased: a merged thread is closed, archived with a
  * clear reason, and links to where it went), and the card's summary note with a reply as its
- * thread's reply (experiment threads_reply_tag):
+ * thread's reply:
  *
  *  1. two of his threads, one merged into the other: the merged one leaves the open list; in the
  *     closed ones it is one quiet line, its title then "Merged into" the other's title as a link, who
@@ -10,13 +10,12 @@
  *     into, marked; a thread he acknowledged says so in words; the same after a reload; in a 320 px
  *     pane the line wraps inside the pane, a target title of about 110 characters too; at a 390 px
  *     phone width the link, underlined at rest, is at least 44 px tall;
- *  2. a card whose summary is Walnut's stand-in: from the node's latest answer, its note goes with
- *     the experiment on (the reply is the card's text); from his ask in the node's words, it keeps
- *     "What you asked, in <node>'s words" and drops only "has not written a summary yet"; so does
- *     one from the node's own post ("From <node>'s post"). Off: every note as before;
+ *  2. a card whose summary is Walnut's stand-in: from the node's latest answer it has no note (the
+ *     reply is the card's text); from his ask in the node's words it says "What you asked, in <node>'s
+ *     words"; the node's own post stands as the message it is, no stand-in;
  *  3. the merged row's \u00d7 folds it to one line like every card's, and Show brings it back.
- * The fixture is shared, so this file makes its own project and removes what it made; the two
- * experiments only choose what the page draws, so they are pinned on the page (page-flags.ts), never
+ * The fixture is shared, so this file makes its own project and removes what it made; the
+ * experiment only chooses what the page draws, so it is pinned on the page (page-flags.ts), never
  * set on the server.
  */
 import fs from 'node:fs'
@@ -35,8 +34,8 @@ const ids = { lead: '', target: '', merged: '', acked: '', standIn: '', answered
 const LONG_TITLE = `Replace every leaning post of the long north fence along the orchard road before the spring rains ${STAMP}`.padEnd(110, '.')
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
-/** What the page reads for the two experiments: the one card on, the reply tag as a test sets it. */
-const pinned = { threads_one_card: true, threads_reply_tag: false }
+/** What the page reads for the experiment: the one card on. */
+const pinned = { threads_one_card: true }
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(180_000)
@@ -277,32 +276,21 @@ test('at a 390 px phone width the link is underlined and at least 44 px tall to 
   await page.screenshot({ path: `${SHOTS}/thread-merged-row-6-phone-390-${test.info().project.name}.png` })
 })
 
-test('a stand-in from his latest answer has no note with the reply tag on; one from his ask keeps where its words come from', async ({ page }) => {
-  const NOTE = 'has not written a summary yet'
-  for (const on of [false, true]) {
-    pinned.threads_reply_tag = on
-    await openThreads(page)
-    const answer = card(page, ids.answered)
-    const ask = card(page, ids.standIn)
-    const post = card(page, ids.opened)
-    await expect(answer.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
-    await expect(answer.getByTestId('org-thread-reply')).toContainText('Behind the shed')
-    await expect(ask.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
-    await expect(ask.getByTestId('org-thread-reply')).toContainText('three new beds')
-    if (on) {
-      // The reply is the card's text by design: no note.
-      await expect(answer.getByTestId('org-thread-stand-in')).toHaveCount(0)
-      // His ask in the node's words is no answer: where the words come from stays, the summary clause goes.
-      await expect(ask.getByTestId('org-thread-stand-in')).toHaveText(/^What you asked, in .+'s words$/)
-      // The node's own post is no answer to him either: it says it is a post.
-      await expect(post.getByTestId('org-thread-stand-in')).toHaveText(/^From .+'s post$/)
-    } else {
-      await expect(answer.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^From .+'s latest answer; .+ ${NOTE}$`))
-      await expect(ask.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^What you asked, in .+'s words; .+ ${NOTE}$`))
-      await expect(post.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^From .+'s post; .+ ${NOTE}$`))
-    }
-    await shotOf(answer, on ? '8-answer-tag-on' : '7-answer-tag-off')
-    await shotOf(ask, on ? '10-ask-tag-on' : '9-ask-tag-off')
-  }
-  pinned.threads_reply_tag = false
+test('a stand-in from his latest answer has no note; one from his ask keeps where its words come from', async ({ page }) => {
+  await openThreads(page)
+  const answer = card(page, ids.answered)
+  const ask = card(page, ids.standIn)
+  const post = card(page, ids.opened)
+  await expect(answer.getByTestId('org-thread-reply')).toContainText('Behind the shed')
+  await expect(ask.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
+  await expect(ask.getByTestId('org-thread-reply')).toContainText('three new beds')
+  // The reply is the card's text by design: no note.
+  await expect(answer.getByTestId('org-thread-stand-in')).toHaveCount(0)
+  // His ask in the node's words is no answer: where the words come from stays, the summary clause goes.
+  await expect(ask.getByTestId('org-thread-stand-in')).toHaveText(/^What you asked, in .+'s words$/)
+  // The node's own post stands as the message it is: no stand-in beside it.
+  await expect(post).toContainText('the apple saplings arrive on Thursday')
+  await expect(post.getByTestId('org-thread-stand-in')).toHaveCount(0)
+  await shotOf(answer, '7-answer')
+  await shotOf(ask, '8-ask')
 })

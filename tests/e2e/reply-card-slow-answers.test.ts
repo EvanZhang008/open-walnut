@@ -50,6 +50,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { cardOf } from '../helpers/reply-card-flow.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -107,8 +108,9 @@ describe('an answers read that hangs: the line is written and noted before the t
     expect(sent.status).toBe(202)
     const rows = await markProcessing(SID)
     expect(rows).toHaveLength(1)
-    const thread = /th-[0-9a-f]{6,32}/.exec(rows[0].message)![0]
-    const reply = `Six, at four metres apart.\n\n<walnut-card thread="${thread}" state="answered" title="North row apple trees" summary="Six trees, four metres apart."/>`
+    // The session opens a thread for his chat message, as it does now.
+    const thread = await cardOf(rows[0], { base, taskId, sid: SID })
+    const reply = `Six trees, four metres apart.\n\n<walnut-card thread="${thread}" state="answered" title="North row apple trees"/>`
 
     // The CLI wrote its transcript and answered the line; the runner emits the turn's result.
     const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
@@ -130,11 +132,11 @@ describe('an answers read that hangs: the line is written and noted before the t
     // The question the hook armed, at its usual time: it came while the read still hangs, so the
     // slow read did not hold it.
     expect(q.at - endedAt).toBeGreaterThanOrEqual(STATUS_SETTLE_MS - 250)
-    // The answers read started and still hangs: the reply is not under his message.
+    // The answers read started and still hangs.
     expect(q.readsWaiting).toBeGreaterThan(0)
     const t = q.threads.find((x) => x.id === thread)!
-    expect(t.messages[0].answer).toBeUndefined()
-    // The line was written all the same, and the question asks about no thread.
+    // The line was written all the same, its reply under his message, and the question asks about no thread.
+    expect(t.messages[0].answer?.text).toBe('Six trees, four metres apart.')
     expect(t).toMatchObject({ title: 'North row apple trees', titled: true, state: 'answered', reply: 'Six trees, four metres apart.', by: `task:${taskId}` })
     expect([...q.prompt.matchAll(/\bt\d+ "([^"]*)" \(/g)]).toEqual([])
     expect(q.prompt).not.toContain('North row apple trees')

@@ -109,11 +109,6 @@ function leaves(): string[] {
   return out
 }
 const ON = { threads_conversation_status: true, threads_reply_is_card: true, threads_card_boxes: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
-/**
- * Card names with the reply card and the boxes off: since Threads on is one set (2026-12-19), a config
- * reaches this card only by saving those two off (config.yaml experimental.<id>); the rest of the set stays on.
- */
-const NAMES_ONLY = { threads_conversation_status: true, threads_reply_is_card: false, threads_card_boxes: false }
 /** The reply card without the boxes (a saved threads_card_boxes: false): its entries and its "You asked" line draw his messages. */
 const BOXES_OFF = { threads_conversation_status: true, threads_card_boxes: false }
 
@@ -126,7 +121,7 @@ const saidInside = () => Array.from(host.querySelectorAll('*'))
 
 describe('every closed card kind draws its title once', () => {
   for (const [kind, t] of Object.entries(KINDS)) {
-    for (const [fl, on] of [['every switch', ON], ['card names only', NAMES_ONLY], ['boxes off', BOXES_OFF]] as const) {
+    for (const [fl, on] of [['every switch', ON], ['boxes off', BOXES_OFF]] as const) {
       for (const foldable of [false, true]) {
         it(`${kind}, ${fl}, ${foldable ? 'foldable' : 'open'}`, async () => {
           await draw(t as never, on as never, foldable)
@@ -163,7 +158,7 @@ describe('a title-once rule never hides words that are more than the title (revi
     await draw(t as never, ON as never, false)
     expect(leaves().some((x) => x.includes('Closed by Walnut:'))).toBe(false)
   })
-  it.each([['every switch', ON], ['card names only', NAMES_ONLY], ['boxes off', BOXES_OFF]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
+  it.each([['every switch', ON], ['boxes off', BOXES_OFF]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
     const t = { id: 'th-0000000000e3', title: 'Order compost for the bed', titled: true, state: 'working', createdAt: at(2), updatedAt: at(2), messages: [{ id: 'tm-00000000e003', at: at(2), text: 'Order compost for the bed', via: 'chat' }] }
     await draw(t as never, on as never, false)
     const bubbles = Array.from(host.querySelectorAll('[data-testid="org-thread-bubble"]'))
@@ -187,10 +182,10 @@ describe('a title-once rule never hides words that are more than the title (revi
   })
   it('the stand-in footnote shows only with the stand-in words it names', async () => {
     const only = { ...(KINDS.openerTitle as Record<string, unknown>), id: 'th-0000000000e5', opener: { text: 'Mulch the rose beds', at: at(30), from: 'chat', by: 'agent' } }
-    await draw(only as never, NAMES_ONLY as never, false)
+    await draw(only as never, BOXES_OFF as never, false)
     expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'a footnote with no words drawn').toBe(null)
     await act(async () => { root!.unmount() }); root = createRoot(host)
-    await draw(KINDS.openerTitle as never, NAMES_ONLY as never, false)
+    await draw(KINDS.openerTitle as never, BOXES_OFF as never, false)
     expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'the footnote under words drawn').not.toBe(null)
   })
 })

@@ -102,9 +102,9 @@ function fakeSession(sid: string, answers: string[]) {
 }
 
 /** A card of `task` in needs asking `ask`; `press`: he answers it from the Orchard lead's Threads. */
-async function card(task: string, id: string, askId: string, title: string, ask: string): Promise<{ press(chose: string): Promise<void> }> {
+async function card(task: string, id: string, title: string, ask: string): Promise<{ press(chose: string): Promise<void> }> {
   const c = {
-    id, title, titled: true, ask, state: 'needs', askId,
+    id, title, titled: true, ask, state: 'needs',
     options: [{ id: 'o1', label: 'Restart now' }, { id: 'o2', label: CHOSE }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${task}`,
     reply: MORE, replyAt: ago(30), reply_by: `task:${task}`,
     opener: { text: 'The greenhouse pump stalled at noon.', at: ago(31), from: 'node', by: `task:${task}` }, messages: [],
@@ -112,6 +112,8 @@ async function card(task: string, id: string, askId: string, title: string, ask:
   await writeThreadsFor(task, (cur) => ({ file: { ...cur, threads: [...cur.threads, c] }, out: null }))
   return {
     press: async (chose) => {
+      const askId = (await readThreads(task)).threads.find((t) => t.id === id)!.askId!
+      expect(askId).toMatch(/^ask-/)
       expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: chose, thread: id, ask_id: askId })).status).toBeLessThan(300)
       expect((await readThreads(task)).threads.find((t) => t.id === id)?.messages.at(-1)).toMatchObject({ text: chose, answers: { ask_id: askId } })
     },
@@ -131,7 +133,7 @@ beforeAll(async () => {
   // His evening answer: the pump task's card asks; he presses "Wait for the timer" from the lead's Threads.
   pump = (await addTask({ title: 'Greenhouse pump', project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
   await updateTaskRaw(pump, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
-  await (await card(pump, 'th-feed0101', 'ak-pump0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
+  await (await card(pump, 'th-feed0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
 }, 120_000)
 
 // What each session was told, taken by a CLI or not (tests/helpers/session-told.ts).
@@ -256,7 +258,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(first).toHaveBeenCalledTimes(1)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: LATER })
-    await (await card(pump, 'th-feed0102', 'ak-pump0102', 'Old pear tree', LATER)).press('Leave it until spring')
+    await (await card(pump, 'th-feed0102', 'Old pear tree', LATER)).press('Leave it until spring')
     const side = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost'), WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
@@ -315,7 +317,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
 
   it('a card of another team asks it right now: asked once more, with where it is asked', async () => {
     const HEAP = 'Turn the compost heap this weekend, or leave it until the rain stops?'
-    await card(pump, 'th-feed0103', 'ak-pump0103', 'Compost heap turning', HEAP)
+    await card(pump, 'th-feed0103', 'Compost heap turning', HEAP)
     const w = await asker('Leaf mould', 'Mulch')
     const side = w.answer([asking(HEAP, 'Leave it until the rain stops (recommended) | Turn it this weekend'), WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)

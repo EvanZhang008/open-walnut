@@ -30,6 +30,7 @@ import { readMsFor } from '../../src/core/org/thread-view.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -515,6 +516,8 @@ export async function stopHook(tail: string): Promise<{ decision?: string; reaso
 }
 
 export const of = (threads: OrgThread[], id: string) => threads.find((t) => t.id === id)
+/** Every reply the thread holds, under all its requests, in the order his page lists them. */
+export const repliesOf = (t: OrgThread): string[] => requestsOf(t).flatMap((r) => r.replies.map((x) => x.text))
 
 /**
  * He reads `text` before he writes again. The leader stamps an answer with its own time when it

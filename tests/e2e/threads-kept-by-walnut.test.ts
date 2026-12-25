@@ -98,14 +98,6 @@ afterAll(async () => {
 })
 
 describe('Walnut keeps a lead\'s Threads', () => {
-  it('off: a thread whose message has its answer holds nothing, and the status question asks nothing about threads', async () => {
-    await setKept(false)
-    expect(await stopHold()).not.toContain(SEEDS)
-    const fake = fakeSession(() => 'FOR_USER_STATE: working\nFOR_USER_NOW: Comparing seed suppliers.')
-    expect(await askStatus(taskId, SID, Date.now())).toBe(true)
-    expect(fake.askSideQuestion.mock.calls[0][0] as string).not.toContain('FOR_USER_THREAD')
-  })
-
   it('on: no hold, and the answer\'s lines keep both threads by the lead itself', async () => {
     await setKept(true)
     expect(await stopHold()).not.toContain(SEEDS)

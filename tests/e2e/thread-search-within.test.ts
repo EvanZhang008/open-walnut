@@ -57,7 +57,7 @@ beforeAll(async () => {
   orchard = (await ensureProjectLead('Orchard')).id
   gardenCompost = await file(garden, 'Should the compost heap be turned before the frost?')
   gardenClosed = await file(garden, 'Is the old compost bin worth mending?')
-  await patchThread(garden, gardenClosed, { close: 'acked' }, 'human')
+  await patchThread(garden, gardenClosed, { close: 'dropped' }, 'human')
   orchardCompost = await file(orchard, 'Can the apple prunings go on the compost pile?')
   orchardOther = await file(orchard, 'Which compost suits the pear saplings?')
   // Every thread indexed before the cases read it.

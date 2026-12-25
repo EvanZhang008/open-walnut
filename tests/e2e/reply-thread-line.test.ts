@@ -169,7 +169,7 @@ describe('the thread line on the rows clients read', () => {
   it('a renamed thread reads under its new title; a closed one still has its line', async () => {
     await patch(folders, { title: 'Folder names' })
     expect(rowOf(await webRows(), FOLDERS_REPLY)?.thread).toMatchObject({ id: folders, title: 'Folder names' })
-    await fetch(`${base}/api/v1/tasks/${leadId}/threads/${folders}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
+    await fetch(`${base}/api/v1/tasks/${leadId}/threads/${folders}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'dropped' }) })
     expect(rowOf(await phoneRows(), FOLDERS_REPLY)?.thread).toMatchObject({ id: folders, title: 'Folder names', closed: true })
     await fetch(`${base}/api/v1/tasks/${leadId}/threads/${folders}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reopen: true }) })
   })

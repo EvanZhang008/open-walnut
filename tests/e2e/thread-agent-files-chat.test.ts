@@ -94,7 +94,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     const q = await asks('What if my heap is only one metre wide?')
     expect(q.id).not.toBe(compost)
     // (b)'s end named where his two messages went, once, on this next message.
-    expect(q.rows[0]!.message).toContain(`Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
+    expect(q.rows[0]!.message).toContain(`Put on ${compost}: #2 "also fix the tomato label"; #3 "and the acme order".`)
     await questionAfter(await turnEnds(q.rows, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`))
     await vi.waitFor(async () => expect((await joinedTo(q.id)), 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
     const c = (await thread(compost))!
@@ -108,7 +108,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     const p = r.id
     expect(p).not.toBe(compost)
     // (b2)'s end named where his question went, once, on this next message.
-    expect(r.rows[0]!.message).toContain(`Put on ${compost}: "What if my heap is only one metre wide?"`)
+    expect(r.rows[0]!.message).toContain(`Put on ${compost}: #4 "What if my heap is only one metre wide?"`)
     await questionAfter(await turnEnds(r.rows, 'Sunny all week.'))
     await vi.waitFor(async () => expect(await thread(p)).toBeUndefined(), { timeout: 20_000, interval: 100 })
     expect((await listed()).map((x) => x.id)).toEqual([compost])
@@ -116,10 +116,10 @@ describe('his chat message is chat until the agent tracks it', () => {
     expect((await readUserAsks(flow.taskId)).asks.map((a) => a.text)).toContain('thanks, how is the weather')
     // The next message carries the reminder once; the one after it, not again.
     const next = await asks('what about the acme invoice?')
-    expect(next.rows[0]!.message).toContain('On no thread, kept as chat: "thanks, how is the weather"')
+    expect(next.rows[0]!.message).toContain('On no thread, kept as chat: #5 "thanks, how is the weather"')
     await questionAfter(await turnEnds(next.rows, 'It came Monday.'))
     const after = await asks('ok')
-    expect(after.rows[0]!.message).not.toContain('On no thread, kept as chat: "thanks, how is the weather"')
+    expect(after.rows[0]!.message).not.toContain('On no thread, kept as chat: #5 "thanks, how is the weather"')
     await questionAfter(await turnEnds(after.rows, 'Good.'))
   }, 90_000)
 

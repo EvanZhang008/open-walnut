@@ -19,9 +19,13 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
-import { ORG_THREADS_OFF_LINE, ORG_THREADS_ONLY_LINE, TASK_THREADS_LINE, TASK_THREADS_ONLY_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
+import { ORG_THREADS_OFF_LINE, ORG_THREADS_ONLY_LINE_REPLY, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { instructionNoticeFor } from '../../src/core/sessions/instruction-notice.js'
 import { setThreadsModes } from '../../src/core/org/keeps-threads.js'
+
+/** The head of the rules a task's session reads with Threads on, and set to Threads only (which wording runs is the prompt tests' to say). */
+const TASK_RULES = 'he turned Threads on for it, so you keep them.'
+const TASK_ONLY_RULES = 'he set Threads only for it, so you keep them.'
 
 let base = ''
 let taskId = ''
@@ -58,13 +62,15 @@ describe('Threads only', () => {
     setThreadsModes(false)
     const task = await getTask(taskId)
     const onPrompt = defaultInstructions(task)
-    expect(onPrompt).toContain(TASK_THREADS_LINE.trim())
+    expect(onPrompt).toContain(TASK_RULES.trim())
     expect(onPrompt).not.toContain('Threads only')
     setThreadsModes(true)
     const onlyPrompt = defaultInstructions(task)
-    expect(onlyPrompt).toContain(TASK_THREADS_ONLY_LINE.trim())
-    expect(onlyPrompt).not.toContain(TASK_THREADS_LINE.trim())
-    expect(TASK_THREADS_ONLY_LINE).toContain('he set Threads only for it')
+    expect(onlyPrompt).toContain(TASK_ONLY_RULES.trim())
+    expect(onlyPrompt).not.toContain(TASK_RULES.trim())
+    // Where he reads an answer, said only to such a task.
+    expect(onlyPrompt).toContain('his page shows its threads, not your chat')
+    expect(onPrompt).not.toContain('his page shows its threads, not your chat')
     const notice = instructionNoticeFor({ appliedAppendSystemPrompt: onPrompt, engine: 'claude-code' } as never, task, { ignoreTold: false })
     expect(notice).toContain('he set Threads only for it')
   })
@@ -83,7 +89,7 @@ describe('Threads only', () => {
     expect(defaultInstructions(task)).toContain(TASK_THREADS_OFF_LINE.trim())
     expect((await patch({ threads_on: true, threads_only: null })).status).toBe(200)
     task = await getTask(taskId)
-    expect(defaultInstructions(task)).toContain(TASK_THREADS_LINE.trim())
+    expect(defaultInstructions(task)).toContain(TASK_RULES.trim())
   })
 })
 
@@ -107,7 +113,7 @@ describe('a leader\'s Threads modes', () => {
     // Only: its own rules stay, and the Threads only block joins them.
     await fetch(`${base}/api/tasks/${lead.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true, threads_only: true }) })
     const only = defaultInstructions(await getTask(lead.id))
-    expect(only).toContain(ORG_THREADS_ONLY_LINE.trim())
+    expect(only).toContain(ORG_THREADS_ONLY_LINE_REPLY.trim())
     expect(only).toContain('Your Threads (')
     expect(only).not.toContain(ORG_THREADS_OFF_LINE.trim())
     setThreadsModes(false)

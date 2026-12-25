@@ -138,7 +138,8 @@ describe('his reply on a thread that changed before it went', () => {
     await longTurn(trays, 6000)
     const words = 'Leave the trays bare'
     const { message } = await replyHeld(card.id, words, async () => {
-      expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { close: 'acked' })).status).toBe(200)
+      // Dropped: an Acknowledge keeps a card whose words of his wait for an answer (threads-store.ts owedAckKeepsCard).
+      expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { close: 'dropped' })).status).toBe(200)
     })
     expect((await readThreads(trays.taskId)).threads.find((t) => t.id === card.id)?.closed).toBeTruthy()
     await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 30_000, interval: 100 })

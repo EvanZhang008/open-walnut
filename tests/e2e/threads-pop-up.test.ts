@@ -183,7 +183,7 @@ describe('threads pop up', () => {
 
   it('his reply at the leader lands in the owner\'s thread and session; the leaders get one riding line and no message', async () => {
     const askId = (await listOf(plan.taskId)).threads.find((t) => t.id === first.id)!.ask_id
-    expect(askId).toMatch(/^ak-/)
+    expect(askId).toMatch(/^ask-/)
     const before = queuedCount(otherSids())
     const traysBefore = queued.get(trays.sid)?.length ?? 0
     const r = await api<{ thread: OrgThread; message: ThreadMessage; owner: { task_id: string }; delivery: { state: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: 'Get the 72-cell trays, two boxes.', thread: first.id, ask_id: askId })

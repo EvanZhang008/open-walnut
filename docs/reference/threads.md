@@ -930,23 +930,32 @@ kept, and clients are told they are off (`RETIRED_THREADS_EXPERIMENTS`). A choic
 left in the config does nothing, except that one turned on still says the config chose Threads
 (`threadsExperimentOn`).
 
-The Threads plan of 2026-11-25 had parts that are each their own switch, one "Every experiment on"
-never turns on (`ownSwitchOnly`), so each is measured alone. One is left: `threads_reply_tag`
-(the chat reply carries one hidden line and is the thread's reply); `threads_related` and
+Five more ended on, on 2026-12-25: `threads_kept_by_walnut`, `threads_reply_tag`, `threads_one_matter`,
+`threads_reply_is_card` and `threads_requests`. Each reads on exactly when Threads are (`THREADS_ALWAYS_PARTS`), in the
+server, the page and what the phone is told; a choice of one left in the config is not read. The rules
+tell every session with Threads to end its reply with card lines, so a Walnut with one of the first four off
+dropped a decision such a line carried, and told nobody; and one without numbered requests kept a
+decision answered in the chat under Needs you (`opener-answered.ts` reads numbered threads only). Where a section below says what one of them
+does "off", that is what Threads off do; the code of the off side is still there and goes switch by
+switch.
+
+The Threads plan of 2026-11-25 had parts that were each their own switch, one "Every experiment on"
+never turns on (`ownSwitchOnly`), so each was measured alone. `threads_reply_tag` (the chat reply
+carries one hidden line and is the thread's reply) ended on (above); `threads_related` and
 `threads_one_id` were removed on 2026-12-20 (below), and the
 thread check `threads_audit` was removed on 2026-12-18 with `threads_auto_merge` (below, under
 threads_audit). More, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
 `threads_working_by_task` (2026-12-03: a thread whose task is working is Working, not Waiting; below).
-`threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
+`threads_one_matter` (2026-11-30, ended on, above): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made;
 its twin `threads_merge_lossless` was removed on 2026-12-18, its carry kept for everyone).
 `threads_line_words_current` (2026-12-01, its own switch too): a status line's newer words go on a
 card above the result he has not read, and every line with new words that wrote nothing is told to
 its session (below).
-`threads_reply_is_card` (2026-12-02, its own switch too): the chat reply is the thread's card,
+`threads_reply_is_card` (2026-12-02, ended on, above): the chat reply is the thread's card,
 whole, under two titles, the subject and one line of what is newest (below).
 `threads_close_motion` (2026-12-01, its own switch too; the hold 2026-12-04): a card that leaves a
 list, or one answer he acknowledged alone inside a card, turns into a grey box at once (since
@@ -2095,9 +2104,9 @@ wanted (a table of cases). The reply to a thread is its description: one reply, 
 and the card, in Threads on and Threads only alike. On 12-01 he also picked two titles for a card:
 the subject in bold that never changes, one grey line under it that says what is newest.
 
-One switch, `threads_reply_is_card`, off by default and its own (`ownSwitchOnly`): it changes what
-every agent writes and what every card shows. It is in force only while `threads_reply_tag` and
-`threads_one_matter` are on too: one rule, `thread-reply-view.ts` `replyIsCardWith`, which the
+One id, `threads_reply_is_card`, on exactly when Threads are since 2026-12-25 (it changes what every
+agent writes and what every card shows, so it had its own switch first). It is in force only while
+`threads_reply_tag` and `threads_one_matter` are on too, which now come with Threads as well: one rule, `thread-reply-view.ts` `replyIsCardWith`, which the
 server's switch asks and the web asks from the config's flags (`replyIsCardIn`, exported by
 `thread-view.ts`). Off, every part below reads as before, byte for byte. Told with it on: no text the
 Stop check or the turn's end gives names `summary="..."`; a part over its cap is told to say less

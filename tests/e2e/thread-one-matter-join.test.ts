@@ -14,7 +14,6 @@
  *   - the op's join mid-turn carries the turn as the line's does;
  *   - a join onto a thread waiting on his decision, or a node's filing of his free words onto it,
  *     is refused in words that say to leave it apart, and the decision stays as he sees it;
- *   - switch off: today's note (his question its own thread, the join offered as a call).
  *
  * What's real: server, routes, task and threads stores, the send path, the turn end, the card lines,
  * the answers read from the transcript. Mocked: constants, the daemon file reader, the CLI.
@@ -28,8 +27,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
-import { cardOf, cliTakesAndAnswers, filedUnderNow, flow, hintOf, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, hintOf, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import '../../src/ops/index.js'
@@ -42,10 +40,6 @@ const A2 = 'A cut below leaves a stub that dies back; above the bud the wound cl
 const OBJ = 'No, I meant the old branches, not the new shoots'
 const A3 = 'The old branches: take out one in four at the base, the crossing ones first.'
 
-async function switches(one: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: one })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(one) }, { timeout: 5000 })
-}
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
 /** His Threads read as the view reads them: on an isolated server that is when answers are read under his messages. */
@@ -67,7 +61,7 @@ describe('the reply that answers his message joins it to the thread of its subje
   let pear = ''
 
   it('a follow-up question: chat until a thread takes it, the answering reply\'s one line joins it, one card answered', async () => {
-    await switches(true)
+    await setTag(true)
     await say(Q1)
     let rows = await cliTakesAndAnswers()
     // The session opens a thread for it with thread_create from chat (a status answer's line naming his held chat writes nothing; a reply's own line still writes it).
@@ -162,15 +156,4 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect((await thread(decision.id)).messages.map((m) => m.text)).toContain('We can borrow it, I think')
   }, 90_000)
 
-  it('switch off: today\'s note, his question its own thread and no join offered', async () => {
-    await switches(false)
-    await say('Should the cuts be sealed with paint?')
-    const rows = await cliTakesAndAnswers()
-    const id = await cardOf(rows[0])
-    const note = hintOf(rows[0])
-    expect(note).toContain(`filed as new thread ${id}.`)
-    expect(note).not.toContain('for now')
-    expect(note).not.toContain('merge="th-..."')
-    await turnEnds(rows, `No: they heal faster open.\n\n<walnut-card thread="${id}" state="answered" title="Sealing cuts"/>`)
-  }, 60_000)
 })

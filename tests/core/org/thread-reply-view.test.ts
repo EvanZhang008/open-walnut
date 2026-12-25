@@ -85,19 +85,13 @@ describe('the checks that read the description read the reply card', () => {
   })
 })
 
-describe('the switch is in force only with card lines and one matter on', () => {
-  it('the server\'s switch and the web\'s rule agree on every mix of the three', () => {
-    const ids = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const
-    for (let n = 0; n < 8; n++) {
-      const [own, tag, one] = [n & 1, n & 2, n & 4].map(Boolean)
-      setReplyIsCard(own); setReplyTag(tag); setOneMatter(one)
-      const flags = Object.fromEntries(ids.map((id, i) => [id, [own, tag, one][i]]))
-      expect(replyIsCardNow(), JSON.stringify(flags)).toBe(own && tag && one)
-      expect(replyIsCardIn(flags), JSON.stringify(flags)).toBe(own && tag && one)
-    }
-    // "Every experiment on" turns Threads on as the one set (inThreadsSet in the registryVALUES), the three of them in it.
+describe('the reply is the card wherever Threads are on', () => {
+  it('on the page: with Threads, whatever an old choice of its parts says, and never without them', () => {
+    expect(replyIsCardIn({ threads: true })).toBe(true)
+    expect(replyIsCardIn({ threads: true, threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false })).toBe(true)
     expect(replyIsCardIn({ every_experiment: true })).toBe(true)
-    // A test run's own Threads keep the rule from before: each of the three keeps its own switch.
-    expect(replyIsCardIn({ every_experiment: true, threads: true, [THREADS_BY_RUN]: true })).toBe(false)
+    expect(replyIsCardIn({ threads: false, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true })).toBe(false)
+    // A test run's own Threads bring it too.
+    expect(replyIsCardIn({ every_experiment: true, threads: true, [THREADS_BY_RUN]: true })).toBe(true)
   })
 })

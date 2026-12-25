@@ -61,25 +61,25 @@ describe('a real turn end on an isolated server: the line is written before the 
     expect(IS_EPHEMERAL).toBe(true)
   })
 
-  it('a first question: the hint asks for the title in the line, the thread is titled and answered from it, and the question leaves it out', async () => {
+  it('a first question: chat until the session opens its thread, which is titled and answered from the line, and the question leaves it out', async () => {
     await setTag(true)
     await say('How tall should the orchard fence be?')
     const rows = await cliTakes()
     fence = await cardOf(rows[0])
-    // One instruction for the title, in the line: never a thread_update beside it.
-    expect(hintOf(rows[0])).toBe(`filed as new thread ${fence}. End your reply with: <walnut-card thread="${fence}" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own).`)
-    expect(of((await readThreads(taskId)).threads, fence)?.titled).toBeFalsy()
+    // His message is chat until the session tracks it: the hint names no thread and asks for no line of one.
+    expect(hintOf(rows[0])).toMatch(/his message \(#\d+\) is chat until a thread takes it/)
+    expect(hintOf(rows[0])).not.toMatch(/th-[0-9a-f]{6}/)
 
-    const endedAt = await turnEnds(rows, `Two metres keeps the deer out.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence height" summary="Two metres; posts go in Monday."/>`)
+    const endedAt = await turnEnds(rows, `Two metres keeps the deer out; posts go in Monday.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence height" latest="Two metres"/>`)
     const q = await questionAfter(endedAt)
     // Written before the question was built, by the task itself.
-    expect(of(q.threads, fence)).toMatchObject({ title: 'Orchard fence height', titled: true, state: 'answered', reply: 'Two metres; posts go in Monday.', by: `task:${taskId}` })
+    expect(of(q.threads, fence)).toMatchObject({ title: 'Orchard fence height', titled: true, state: 'answered', reply: 'Two metres keeps the deer out; posts go in Monday.', latest: 'Two metres', by: `task:${taskId}` })
     // And the question asks about no thread: the one there is was spoken for.
     expect(listed(q.prompt)).toEqual([])
     expect(q.prompt).not.toContain('Orchard fence height')
     expect(q.prompt).not.toContain('FOR_USER_THREAD:')
-    // No job read the transcript: the reply is not under his message, and the line was written all the same.
-    expect(of(q.threads, fence)?.messages[0].answer).toBeUndefined()
+    // No job read the transcript: the line itself put the reply above it under his message.
+    expect(of(q.threads, fence)?.messages[0].answer?.text).toBe('Two metres keeps the deer out; posts go in Monday.')
   }, 40_000)
 
   // 2026-11-25, the live server: 45 seconds after its start the sweep for reports a restart lost
@@ -89,12 +89,12 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('the same turn end announced again with no words keeps what its lines spoke for', async () => {
     await say('And how far apart do the posts go?', fence)
     const rows = await cliTakes()
-    const endedAt = await turnEnds(rows, `Two and a half metres.\n\n<walnut-card thread="${fence}" state="answered" summary="Two metres tall, posts every 2.5 m."/>`)
+    const endedAt = await turnEnds(rows, `Two and a half metres.\n\n<walnut-card thread="${fence}" state="answered" latest="Two metres tall, posts every 2.5 m."/>`)
     await new Promise((r) => setTimeout(r, 1_000))
     bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: SID, taskId, source: 'restart' }, ['*'], { source: 'report-phase' })
     // The announcement arms the question again: it comes five seconds after that.
     const q = await questionAfter(endedAt + 1_000)
-    expect(of(q.threads, fence)).toMatchObject({ state: 'answered', reply: 'Two metres tall, posts every 2.5 m.' })
+    expect(of(q.threads, fence)).toMatchObject({ state: 'answered', latest: 'Two metres tall, posts every 2.5 m.' })
     expect(cardedNow(taskId, q.threads).has(fence)).toBe(true)
     expect(listed(q.prompt)).toEqual([])
   }, 40_000)
@@ -110,16 +110,11 @@ describe('a real turn end on an isolated server: the line is written before the 
     // A thread that has its title is asked for none.
     expect(hintOf(rows[0])).toContain(`End your reply with: <walnut-card thread="${fence}" state="done"/> (reply state: wip, snoozed, done).`)
 
-    const endedAt = await turnEnds(rows, `Larch: it lasts longer in wet ground. I will look at seed suppliers next.\n\n<walnut-card thread="${fence}" state="answered" summary="Larch posts, two metres."/>`)
+    const endedAt = await turnEnds(rows, `Larch: it lasts longer in wet ground. I will look at seed suppliers next.\n\n<walnut-card thread="${fence}" state="answered" latest="Larch posts, two metres."/>`)
     const q = await questionAfter(endedAt)
-    expect(of(q.threads, fence)).toMatchObject({ state: 'answered', reply: 'Larch posts, two metres.' })
-    // The seeds thread got no line: it is the one thread the question asks about, under the words
-    // he opened it with, and for its title. The fence thread is named only beside it, as the
-    // subject his message before it was about (the question's form is the card's, threads-kept.ts linesAreCards).
-    expect(listed(q.prompt)[0]).toContain('Now order the seeds')
-    expect(listed(q.prompt).slice(1)).toEqual(['Orchard fence height'])
-    expect(q.prompt).toMatch(/t1 "Now order the seeds[^"]*" \([^)]*he wrote in t2 just before it: merge it into one only if it is that subject[^)]*untitled/)
-    expect(q.prompt).toContain('Each untitled thread gets a short title: FOR_USER_THREAD_TITLE: <ref> | <title>.')
+    expect(of(q.threads, fence)).toMatchObject({ state: 'answered', latest: 'Larch posts, two metres.' })
+    // The seeds thread got no line: it is the one thread the question asks about.
+    expect(listed(q.prompt)).toEqual(['Now order the seeds for spring.'])
   }, 40_000)
 
   // 2026-11-25, the live session: its fourth turn was sent back for a line on a thread that turn
@@ -135,22 +130,22 @@ describe('a real turn end on an isolated server: the line is written before the 
     // A reply with the fence line: nothing to send back, the seeds thread included.
     // A reply with the fence line: the card check has nothing to send back, for the seeds thread
     // either (the summaries check, which is not about lines, still names a thread with no summary).
-    const ok = await stopHook(`x\n\n<walnut-card thread="${fence}" state="answered" summary="Posts stand in gravel."/>`)
+    const ok = await stopHook(`x\n\n<walnut-card thread="${fence}" state="answered" latest="Posts stand in gravel."/>`)
     expect(ok.reason ?? '').not.toContain('card line')
     // A reply with no line: held for the fence, where this turn's message went, and for no other thread.
     const held = await stopHook('x\n\nx')
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`your reply holds no card line for thread ${fence} `)
     expect(held.reason).not.toContain(`no card line for thread ${seeds}`)
-    const endedAt = await turnEnds(rows, `In gravel, for drainage.\n\n<walnut-card thread="${fence}" state="answered" summary="Posts stand in gravel."/>`)
+    const endedAt = await turnEnds(rows, `In gravel, for drainage.\n\n<walnut-card thread="${fence}" state="answered" latest="Posts stand in gravel."/>`)
     const q = await questionAfter(endedAt)
-    expect(of(q.threads, fence)?.reply).toBe('Posts stand in gravel.')
+    expect(of(q.threads, fence)?.latest).toBe('Posts stand in gravel.')
   }, 40_000)
 
   it('a decision: the line puts it to him with its choices before the question is built', async () => {
     await say('Which supplier do we take?', seeds)
     const rows = await cliTakes()
-    const endedAt = await turnEnds(rows, `Two suppliers carry them. The choice is yours.\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" summary="${PRICED}" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
+    const endedAt = await turnEnds(rows, `${PRICED}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" latest="Two suppliers, your choice" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     const t = of(q.threads, seeds)!
     expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order', titled: true })
@@ -166,10 +161,6 @@ describe('a real turn end on an isolated server: the line is written before the 
     const rows = await cliTakes()
     const gate = await cardOf(rows[0])
     expect(gate).not.toBe(fence)
-    // The hint names the open threads and gives the merge as the call.
-    expect(hintOf(rows[0])).toContain(`Same subject as an open one: thread_update {"id":"${gate}","merge_into":"th-..."} instead.`)
-    expect(hintOf(rows[0])).not.toMatch(/thread_update merge_into|give it a short title/i)
-
     const merged = await fetch(`${base}/api/v1/tasks/${taskId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ merge_into: fence }) })
     expect(merged.status, await merged.clone().text()).toBe(200)
     const endedAt = await turnEnds(rows, `Inward: the path outside is narrow. This is part of the fence.\n\n<walnut-card thread="${fence}" state="answered"/>`)
@@ -179,7 +170,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     expect(listed(q.prompt).some((title) => title.includes('And the gate'))).toBe(false)
   }, 40_000)
 
-  it('a reaction: once his answer is kept, a line that says he reacted marks it known and closes the thread', async () => {
+  it('his thanks for it in a message about something else reads nothing: a line that says he reacted leaves the answer his to read', async () => {
     await say('What colour for the shed?')
     let rows = await cliTakes()
     shed = await cardOf(rows[0])
@@ -199,10 +190,14 @@ describe('a real turn end on an isolated server: the line is written before the 
     rows = await cliTakes()
     const butt = await cardOf(rows[0])
     expect(butt).not.toBe(shed)
-    endedAt = await turnEnds(rows, `By the shed downpipe.\n\n<walnut-card thread="${shed}" state="done" needs="nothing" seen="yes"/>\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
+    // The shed's line stands above any words, so it carries none.
+    endedAt = await turnEnds(rows, `<walnut-card thread="${shed}" state="done" needs="nothing" seen="yes"/>\n\nBy the shed downpipe.\n\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
     const q = await questionAfter(endedAt)
-    expect(of(q.threads, shed)?.known).toBeTruthy()
-    expect(of(q.threads, shed)?.closed?.how).toBe('acked')
+    // Only an act of his on the card reads it (2026-12-23), never the session's word that he did.
+    const kept = of(q.threads, shed)!
+    expect(kept.known).toBeUndefined()
+    expect(kept.closed).toBeUndefined()
+    expect(kept.messages[0]!.replies?.map((x) => [x.text, !!x.acted])).toEqual([['Green, like the gate.', false]])
     expect(of(q.threads, butt)).toMatchObject({ title: 'Water butt place', titled: true, state: 'answered' })
     for (const title of listed(q.prompt)) expect(['Shed colour', 'Water butt place']).not.toContain(title)
   }, 60_000)
@@ -215,18 +210,18 @@ describe('a real turn end on an isolated server: the line is written before the 
     await say('Make it two coats.', bench)
     expect((await getQueue(SID)).filter((r) => r.status === 'pending')).toHaveLength(1)
 
-    const endedAt = await turnEnds(rows, `Yes, one coat.\n\n<walnut-card thread="${bench}" state="answered" title="Bench paint" summary="One coat."/>`)
+    const endedAt = await turnEnds(rows, `Yes, one coat.\n\n<walnut-card thread="${bench}" state="answered" title="Bench paint" latest="One coat."/>`)
     const q = await questionAfter(endedAt)
     const t = of(q.threads, bench)!
     expect(t.state).not.toBe('answered')
-    expect(t.reply).not.toBe('One coat.')
+    expect(t.latest).not.toBe('One coat.')
     expect(listed(q.prompt).some((title) => title.includes('Should the bench be painted'))).toBe(true)
 
     // The next turn read both: its line is written.
     const next = await cliTakes()
-    const ended2 = await turnEnds(next, `Two coats then.\n\n<walnut-card thread="${bench}" state="answered" title="Bench paint" summary="Two coats."/>`)
+    const ended2 = await turnEnds(next, `Two coats then.\n\n<walnut-card thread="${bench}" state="answered" title="Bench paint" latest="Two coats."/>`)
     const q2 = await questionAfter(ended2)
-    expect(of(q2.threads, bench)).toMatchObject({ state: 'answered', title: 'Bench paint', reply: 'Two coats.' })
+    expect(of(q2.threads, bench)).toMatchObject({ state: 'answered', title: 'Bench paint', latest: 'Two coats.' })
     expect(listed(q2.prompt)).not.toContain('Bench paint')
   }, 60_000)
 
@@ -243,25 +238,11 @@ describe('a real turn end on an isolated server: the line is written before the 
     const q = await questionAfter(endedAt, STATUS_SETTLE_MS + CARDS_WAIT_MAX_MS + 10_000)
     // It waited its whole bound, then asked about the thread: nothing was noted for it yet.
     expect(q.at - endedAt).toBeGreaterThanOrEqual(STATUS_SETTLE_MS + CARDS_WAIT_MAX_MS - 250)
-    expect(of(q.threads, compost)?.titled).toBeFalsy()
+    expect(of(q.threads, compost)?.state).not.toBe('answered')
     expect(listed(q.prompt).some((title) => title.includes('Where does the compost heap go'))).toBe(true)
     // The write goes on: the line is on the thread once it ends.
     await vi.waitFor(async () => {
       expect(of((await readThreads(taskId)).threads, compost)).toMatchObject({ title: 'Compost heap place', titled: true, state: 'answered' })
     }, { timeout: 15_000, interval: 300 })
   }, 60_000)
-
-  it('switch off: the hint asks for no line, a line a session still writes changes no thread, and the question asks about it as today', async () => {
-    await setTag(false)
-    await say('How deep is the pond?')
-    const rows = await cliTakes()
-    const pond = await cardOf(rows[0])
-    expect(rows[0].message).not.toContain('walnut-card')
-    const before = of((await readThreads(taskId)).threads, pond)!
-
-    const endedAt = await turnEnds(rows, `A metre at the middle.\n\n<walnut-card thread="${pond}" state="done" title="Pond depth" summary="One metre."/>`)
-    const q = await questionAfter(endedAt)
-    expect(of(q.threads, pond)).toEqual(before)
-    expect(listed(q.prompt).some((title) => title.includes('How deep is the pond'))).toBe(true)
-  }, 40_000)
 })

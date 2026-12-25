@@ -416,17 +416,14 @@ describe('N1: what is off is named, switch by switch', () => {
     expect(await why({ threads_compact: false })).toBe(`Compact is off: it is turned off for this Walnut. Set ${nameOf('threads_compact')} in config.yaml to turn it on.`)
   })
 
-  it.each(COMPACT_NEEDS.map((id) => [id]))('only %s off: only that switch is named, never one that is on', async (id) => {
-    const said = (await why({ [id]: false }))!
-    expect(said).toBe(`Compact needs one more switch, turned off for this Walnut: set ${nameOf(id)} in config.yaml.`)
-    for (const other of COMPACT_NEEDS) if (other !== id) expect(said, other).not.toContain(nameOf(other))
+  it('the boxed card off: that switch is named', async () => {
+    expect(await why({ threads_card_boxes: false })).toBe(`Compact needs one more switch, turned off for this Walnut: set ${nameOf('threads_card_boxes')} in config.yaml.`)
     expect(await compactOn()).toBe(false)
   })
 
-  it('several off: each is named', async () => {
-    const said = (await why({ threads_reply_is_card: false, threads_one_matter: false }))!
-    expect(said).toBe(`Compact needs 2 more switches, turned off for this Walnut: set ${nameOf('threads_reply_is_card')} and ${nameOf('threads_one_matter')} in config.yaml.`)
-    expect(said).not.toContain(nameOf('threads_card_boxes'))
+  it('an old off of a part that always comes with Threads takes nothing away', async () => {
+    expect(await why({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false })).toBeNull()
+    expect(await compactOn()).toBe(true)
   })
 })
 

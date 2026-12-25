@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, GRADUATED_THREADS_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
+import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, GRADUATED_THREADS_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, THREADS_BY_RUN, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
 import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
@@ -154,7 +154,7 @@ describe('experimental choices', () => {
   });
 
   it('a Threads switch that ended on is told on exactly when Threads are, whatever was stored, and is no registered switch', () => {
-    expect([...GRADUATED_THREADS_EXPERIMENTS].sort()).toEqual(['threads_agent_files', 'threads_chat_first', 'threads_explicit_open']);
+    expect([...GRADUATED_THREADS_EXPERIMENTS].sort()).toEqual(['threads_agent_files', 'threads_chat_first', 'threads_explicit_open', 'threads_kept_by_walnut', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_requests']);
     const ids = new Set(EXPERIMENTAL_FEATURES.map((f) => f.id as string));
     const off = Object.fromEntries(GRADUATED_THREADS_EXPERIMENTS.map((id) => [id, false]));
     for (const id of GRADUATED_THREADS_EXPERIMENTS) {
@@ -168,6 +168,16 @@ describe('experimental choices', () => {
     // An old config that turned one on by hand still chose Threads.
     expect(experimentalEnabled({ threads_chat_first: true }, 'threads')).toBe(true);
     expect(effectiveExperimentalFlags({ threads_chat_first: true }).threads_explicit_open).toBe(true);
+  });
+
+  it.each(['threads_kept_by_walnut', 'threads_reply_tag', 'threads_one_matter', 'threads_reply_is_card', 'threads_requests'] as const)('%s answers what Threads answer, whatever is stored: a reply is never told to end with card lines nothing reads', (id) => {
+    for (const threads of [true, false]) for (const own of [true, false, undefined]) {
+      expect(experimentalEnabled({ threads, [id]: own }, id), `threads ${threads}, own ${own}`).toBe(threads);
+      // A test run's own default for Threads reads it the same way.
+      expect(experimentalEnabled({ threads, [THREADS_BY_RUN]: true, [id]: own }, id), `run, threads ${threads}, own ${own}`).toBe(threads);
+    }
+    expect(experimentalEnabled(undefined, id)).toBe(false);
+    expect(experimentalEnabled({ [id]: false }, id)).toBe(false);
   });
 });
 

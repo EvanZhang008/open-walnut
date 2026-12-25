@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 import { refusedNotWritten } from '../helpers/refused-not-written.js'
+import { cardOf } from '../helpers/reply-card-flow.js'
 import { recordTold } from '../helpers/session-told.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stop'))
@@ -135,6 +136,9 @@ afterAll(async () => {
 })
 
 
+/** The session opens a thread for his chat message `words`, as it does before it writes that thread's line. */
+const openedFor = (words: string) => cardOf({ message: words } as never, { base, taskId, sid: SID })
+
 /** The one note that tells a decision line was not written, taken by the CLI as it would be. */
 const told = recordTold()
 afterAll(() => told.stop())
@@ -150,17 +154,6 @@ async function noteTaken(): Promise<string> {
 describe('the card lines at a turn\'s end', () => {
   /** The thread his queued message opens, mid-way: owed a line from then on. */
   let bench = ''
-
-  it('off: the last lines change nothing in the answer, and a line in them writes nothing', async () => {
-    await setTag(false)
-    fresh()
-    const before = JSON.stringify(await readThreads(taskId))
-    const without = await stop()
-    expect(await stop('x\n\nx')).toEqual(without)
-    expect(await stop(`x\n<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" summary="${PRICED}" options="Larch; Oak" kind="spending" why="oak is twice the budget"/>`)).toEqual(without)
-    expect(JSON.stringify(without)).not.toContain('card line')
-    expect(JSON.stringify(await readThreads(taskId))).toBe(before)
-  })
 
   it('on: a reply with no line for the thread his message went to is held once, with the exact line', async () => {
     await setTag(true)
@@ -259,15 +252,15 @@ describe('the card lines at a turn\'s end', () => {
     const prepared = await prepareHintedSend(SID, record, 'Also: paint the bench.', { sentBy: 'person' })
     await sendMessageToSession(SID, 'Also: paint the bench.', { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
     await prepared.commit()
-    bench = /th-[0-9a-f]{6,32}/.exec(prepared.enqueueText)![0]
     expect((await getQueue(SID)).length).toBe(1)
     // The turn that ends never read it: only the fence is owed.
     const waiting = await stop('x')
     expect(waiting.reason).toContain(cardTagLine(FENCE))
-    expect(waiting.reason).not.toContain(bench)
-    // The CLI takes the line: the next turn's end owes it a line.
+    expect(waiting.reason).not.toContain('paint the bench')
+    // The CLI takes the line and the session opens a thread for it: that turn's end owes it a line.
     const rows = await markNextProcessing(SID)
     await removeProcessed(SID, rows.map((r) => r.id))
+    bench = await openedFor('Also: paint the bench.')
     fresh()
     const read = await stop('x')
     expect(read.reason).toContain(cardTagLine(bench))
@@ -335,18 +328,7 @@ describe('the card lines at a turn\'s end', () => {
     const q = fake.askSideQuestion.mock.calls[0][0] as string
     // The seeds thread's line was written from the reply: it is not listed.
     expect(q).not.toContain('"Spring seed order"')
-    // The bench thread got no line this turn: it is still asked. (The fence thread, spoken for too,
-    // is named only as a subject that untitled thread may belong to.)
-    expect(q).toContain('t1 "Also: paint the bench." (wip, he wrote in')
-    expect(q).not.toMatch(/t1 "Orchard fence"/)
-    // Switch off: every open thread is asked again.
-    await settleStatusQuestion(SID, 10_000)
-    await setTag(false)
-    fake.askSideQuestion.mockClear()
-    expect(await askStatus(taskId, SID, Date.now())).toBe(true)
-    const all = fake.askSideQuestion.mock.calls[0][0] as string
-    expect(all).toContain('"Orchard fence"')
-    expect(all).toContain('"Spring seed order"')
+    expect(q).not.toContain('"Orchard fence"')
   })
 
   it('the turn\'s end waits a moment for a check still running, and what a check holds after that is dropped', async () => {
@@ -422,7 +404,7 @@ describe('the card lines at a turn\'s end', () => {
     // A question of his nobody answered yet: nothing he reacted to, so only his own words close its thread.
     const asked = await prepareHintedSend(SID, record, 'Is the bench paint dry enough to sit on yet?', { sentBy: 'person' })
     await asked.commit()
-    const paint = /th-[0-9a-f]{6,32}/.exec(asked.enqueueText)![0]
+    const paint = await openedFor('Is the bench paint dry enough to sit on yet?')
     const others = [FENCE, bench].filter((id) => id !== paint).map((id) => cardTagLine(id, 'working')).join('\n')
     const wrong = `<walnut-card thread="${paint}" state="done" words="please close the bench thread now"/>`
     expect(JSON.stringify(await stop(`x\n${others}\n${wrong}`))).not.toContain('card line')
@@ -436,15 +418,14 @@ describe('the card lines at a turn\'s end', () => {
     const HIS = 'Never mind the paint, it is dry, close that one.'
     const said = await prepareHintedSend(SID, record, HIS, { sentBy: 'person' })
     await said.commit()
-    const filed = /th-[0-9a-f]{6,32}/.exec(said.enqueueText)![0]
-    const line = `<walnut-card thread="${paint}" state="done" words="${HIS}" summary="The paint is dry; closed as he asked."/>`
+    const line = `<walnut-card thread="${paint}" state="done" words="${HIS}"/>`
     expect((await threadOf(paint)).closed).toBeUndefined()
-    const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${[paint, FENCE, bench].includes(filed) ? '' : `${cardTagLine(filed, 'working')}\n`}${line}` })
+    const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `The paint is dry; closed as he asked.\n\n${line}` })
     // His own message's thread joins the one it closes, so its line has nothing left to write; the closing line itself is taken.
     expect(refusedNotWritten(end.refused).filter((r) => r.thread === paint)).toEqual([])
     const closed = await threadOf(paint)
     expect(closed.closed).toBeDefined()
-    expect(closed.reply).toBe('The paint is dry; closed as he asked.')
+    // Its words under his message are the turn's to file (tests/e2e/reply-card-line.test.ts); this write knows no turn.
     expect(closed.messages.some((m) => m.text === HIS)).toBe(true)
   })
 })

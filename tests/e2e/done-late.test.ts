@@ -38,7 +38,7 @@ beforeAll(async () => {
   // The turn's end waits 300 ms for the read; the read may take 30 s; the model answers once the test lets it.
   setDoneReadTimes({ capMs: 30_000, turnWaitMs: 300 })
   setDoneJudgeOverride(async (input) => {
-    model.calls++
+    if (input.includes(HANDED)) model.calls++
     const ids = input.split('\n').filter((l) => l.startsWith('{')).map((l) => (JSON.parse(l) as { id: string }).id)
     await modelMayAnswer
     return ids.map((id) => JSON.stringify({ id, kind: 'handed', why: 'only passed on' })).join('\n')
@@ -56,8 +56,8 @@ describe('a late Done check verdict', () => {
     await say('Buy a dozen clay pots.')
     const rows = await cliTakes()
     const pots = await cardOf(rows[0])
-    const line = `<walnut-card thread="${pots}" state="answered" title="Clay pots" summary="${HANDED}"/>`
-    const reply = `The nursery task has it.\n\n${line}`
+    const line = `<walnut-card thread="${pots}" state="answered" title="Clay pots"/>`
+    const reply = `${HANDED}\n\n${line}`
     const key = `card-line:${pots}:nothing`
 
     expect(JSON.stringify(await stopHook(reply))).not.toContain('card line')
@@ -90,7 +90,9 @@ describe('a late Done check verdict', () => {
 
     // The same line at the next turn's end (the task owner, 2026-12-12: the verdict always wins): no second
     // read, the kept verdict holds it again, so the card is unchanged, and nothing is told again.
-    const ended2 = await turnEnds(next, `The hose is next.\n\n${line}`)
+    // His new question has its own card and words, so it joins no other.
+    const hose = await cardOf(next[0])
+    const ended2 = await turnEnds(next, `The hose is the blue one, 20 metres long.\n\n<walnut-card thread="${hose}" state="answered" title="Garden hose"/>\n\n${HANDED}\n\n${line}`)
     const asked2 = questionAfter(ended2, 30_000)
     await doneLateSettled(SID)
     await asked2

@@ -69,7 +69,8 @@ function fixture(): OrgThread[] {
   ] as OrgThread[]
 }
 
-const answered = (thread: string, summary: string) => `<walnut-card thread="${thread}" state="answered" summary="${summary}"/>`
+/** A thread's words and its line: the reply above the line is the card. */
+const answered = (thread: string, words: string) => `${words}\n\n<walnut-card thread="${thread}" state="answered"/>`
 
 async function setFlags(doneOn: boolean): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_done_has_result: doneOn } }) })
@@ -143,7 +144,7 @@ describe('a Done card holds something for him', () => {
     judgeByWords()
     model.calls = 0
     const before = await threadOf(POTS)
-    const done = await turnEnd(`x\n\n${answered(POTS, HANDED)}\n${answered(HOSE, 'The 15 m hose fits every bed; the plan is at /tmp/orchard/beds.png')}`)
+    const done = await turnEnd(`${answered(POTS, HANDED)}\n\n${answered(HOSE, 'The 15 m hose fits every bed; the plan is at /tmp/orchard/beds.png')}`)
     expect(model.calls).toBe(1)
     // Both cards in the one call, his last message beside each, between the marker lines.
     expect(model.inputs.at(-1)).toContain(POTS)
@@ -162,22 +163,24 @@ describe('a Done card holds something for him', () => {
     judgeByWords()
     // resetDoneReads above forgot the earlier read: read once now, then never again.
     const calls = model.calls
-    expect(JSON.stringify((await turnEnd(`x\n\n${answered(POTS, HANDED)}`)).refused)).toMatch(/nothing_to_read/)
+    expect(JSON.stringify((await turnEnd(answered(POTS, HANDED))).refused)).toMatch(/nothing_to_read/)
     expect(model.calls).toBe(calls + 1)
-    const again = await turnEnd(`y\n\n${answered(POTS, HANDED)}`)
+    const again = await turnEnd(answered(POTS, HANDED))
     expect(model.calls).toBe(calls + 1)
     expect(again.applied).not.toContain(POTS)
-    const fixed = await turnEnd(`z\n\n${answered(POTS, RESULT)}`)
+    const fixed = await turnEnd(answered(POTS, RESULT))
     expect(model.calls).toBe(calls + 2)
     expect(fixed.applied).toContain(POTS)
-    expect(await threadOf(POTS)).toMatchObject({ state: 'answered', reply: RESULT })
+    const pots = await threadOf(POTS)
+    expect(pots.state).toBe('answered')
+    expect(pots.reply!.startsWith(RESULT)).toBe(true)
   })
 
-  it('a line with no summary or a working line is not read', async () => {
+  it('a line with no words or a working line is not read', async () => {
     fresh()
     judgeByWords()
     const calls = model.calls
-    await turnEnd(`x\n\n${cardTagLine(POTS, 'answered')}\n${cardTagLine(HOSE, 'working')}`)
+    await turnEnd(`${cardTagLine(POTS, 'answered')}\n${cardTagLine(HOSE, 'working')}`)
     expect(model.calls).toBe(calls)
   })
 
@@ -186,19 +189,19 @@ describe('a Done card holds something for him', () => {
     fresh()
     judgeByWords()
     const calls = model.calls
-    const done = await turnEnd(`x\n\n${answered(HOSE, HANDED)}`)
+    const done = await turnEnd(answered(HOSE, HANDED))
     expect(model.calls).toBe(calls)
     expect(done.applied).toContain(HOSE)
-    expect((await threadOf(HOSE)).reply).toBe(HANDED)
+    expect((await threadOf(HOSE)).reply!.startsWith(HANDED)).toBe(true)
   })
 
   it('a read that fails: the line is written as given', async () => {
     await setFlags(true)
     fresh()
     setDoneJudgeOverride(async () => { throw new Error('no model here') })
-    const done = await turnEnd(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`)
+    const done = await turnEnd(answered(POTS, 'Handed on to the potting task.'))
     expect(done.applied).toContain(POTS)
-    expect((await threadOf(POTS)).reply).toBe('Handed on to the potting task.')
+    expect((await threadOf(POTS)).reply!.startsWith('Handed on to the potting task.')).toBe(true)
   }, 30_000)
 
   it('every read is counted on the day row of org/thread-audit.json, by the class it gave', async () => {

@@ -376,7 +376,9 @@ describe('the switch', () => {
     expect(cardStreamIn({ ...on, threads_card_stream: true })).toBe(true)
     // Threads on (inferred from its parts) turns on every part in its set: each switch is held off here by name.
     expect(cardStreamIn({ ...on, threads_card_stream: false })).toBe(false)
-    expect(cardStreamIn({ threads_card_stream: true, threads_reply_is_card: false })).toBe(false)
+    // The reply as the card comes with Threads: an old off of it is not read.
+    expect(cardStreamIn({ threads: true, threads_card_stream: true, threads_reply_is_card: false })).toBe(true)
+    expect(cardStreamIn({ threads: false, threads_card_stream: true })).toBe(false)
   })
 })
 

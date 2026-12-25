@@ -37,7 +37,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { handOffThread } from '../../src/core/org/thread-handoff-run.js'
-import { TASK_THREADS_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
+import { TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
@@ -50,6 +50,9 @@ import { userAwayFrom } from '../../src/core/org/user-away.js'
 import { threadPushContent } from '../../src/core/push/thread-push.js'
 
 const LEADER_SID = '77777777-6666-4777-8888-999999999991'
+/** The head of the rules a task's session reads once its Threads are on (which wording runs is the prompt tests' to say). */
+const TASK_RULES = 'he turned Threads on for it, so you keep them.'
+
 let base = ''
 let leaderId = ''
 let workerId = ''
@@ -98,7 +101,7 @@ describe('Threads on a leader task', () => {
     expect(leader.threads_on).toBeUndefined()
     expect(hintOf(await typeIntoChat('how are the seedlings doing?'))).toBe('')
     expect((await threadsRes()).status).toBe(409)
-    expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_LINE.trim())
+    expect(defaultInstructions(leader)).not.toContain(TASK_RULES.trim())
     // A task that never had Threads pays nothing for them being off.
     expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_OFF_LINE.trim())
   })
@@ -126,7 +129,7 @@ describe('Threads on a leader task', () => {
     })
     expect(upd.status).toBe(200)
     const prompt = defaultInstructions(await getTask(leaderId))
-    expect(prompt).toContain(TASK_THREADS_LINE.trim())
+    expect(prompt).toContain(TASK_RULES.trim())
     expect(prompt).toContain('thread_update')
   })
 
@@ -214,7 +217,7 @@ describe('Threads on a leader task', () => {
     // Told plainly that he turned them off and what to do instead (2026-11-30, the user: "give enough
     // instruction and error message ... the traditional Claude Code kind").
     expect(((await refused.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: 'threads_off', message: expect.stringContaining('Answer him in the chat') })
-    expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_LINE.trim())
+    expect(defaultInstructions(leader)).not.toContain(TASK_RULES.trim())
     expect(defaultInstructions(leader)).toContain(TASK_THREADS_OFF_LINE.trim())
     // Its thread is on no screen now: it holds the worker no more, asks him nothing, buzzes nothing.
     expect((await statusNow()).source).not.toBe('thread')

@@ -515,8 +515,8 @@ describe('his answer settles every card that certainly asks the same decision', 
     reply: `${ask} I recommend the south bed.`, replyAt: ago(79), reply_by: `task:${id}`, opener: { text: 'Another bed question.', at: ago(80), from: 'node', by: `task:${id}` }, messages: [],
   } as OrgThread)
 
-  for (const where of PLACES) for (const [n, on] of [[1, 'the card in needs'], [2, 'the card the task\'s question sits on']] as const) {
-    it(`his press on ${on} settles the other card of that decision id (the question on ${PLACE_NAMES[where]})`, async () => {
+  for (const where of PLACES) for (const [n, on] of [[1, 'the card in needs'], [2, 'the card the task\'s question sat on']] as const) {
+    it(`his press on ${on}: ${n === 1 ? 'it settles the decision everywhere' : 'a stale press, the decision still asks'} (the question on ${PLACE_NAMES[where]})`, async () => {
       const k = `${PLACES.indexOf(where)}${n}`
       const SID = `merge-deadlock-settle-${k}`
       const id = await taskWithSession(`Bean beds ${k}`, SID)
@@ -530,9 +530,12 @@ describe('his answer settles every card that certainly asks the same decision', 
       const alike = lookAlike(id, `th-75b75b${k}`, `Which bed do the broad beans of row ${k} go in, the south bed or the east bed?`)
       await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, alike] }, out: null }))
       await derive(id)
-      // Before: both cards of the decision id wait on him with live buttons, and so does the look-alike.
-      const before = await listed(id)
-      expect(before.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id).sort()).toEqual([place.id, card.id, alike.id].sort())
+      // Before: the decision asks him once, on the card in needs (the task's question leaves the other card);
+      // the look-alike asks its own.
+      await vi.waitFor(async () => {
+        await derive(id)
+        expect((await listed(id)).filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id).sort()).toEqual([card.id, alike.id].sort())
+      }, { timeout: 8000 })
       const target = n === 1 ? card : place
       const other = n === 1 ? place : card
       const words = `Answer to "${n === 1 ? card.ask : ask}": South bed`
@@ -540,7 +543,13 @@ describe('his answer settles every card that certainly asks the same decision', 
       await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.id === target.id)!.messages.filter((m) => m.text === words)).toHaveLength(1), { timeout: 5000 })
       await derive(id)
       const after = await listed(id)
-      // The decision he answered waits on him nowhere: not the card he pressed, not the other card of its id.
+      // A press on the card in needs ends the decision everywhere. One on the card that asks nothing any more (a page
+      // drawn before) is a stale press: his words go to the task, and the decision still asks him where it stands.
+      if (n === 2) {
+        expect(after.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id).sort()).toEqual([card.id, alike.id].sort())
+        expect((await getQueue(SID)).filter((m) => m.message.includes(words))).toHaveLength(1)
+        return
+      }
       expect(after.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id), JSON.stringify(after.map((t) => [t.id, t.state, t.askId]))).toEqual([alike.id])
       // (The card Walnut opened for the question, left with nothing, may be closed and out of the list.)
       for (const t of [target, other]) {

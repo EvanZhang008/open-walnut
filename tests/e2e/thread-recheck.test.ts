@@ -8,8 +8,9 @@
  * thread shows to him through the real route once it stays overdue, and a pending one never does;
  * the lead's own answer on the thread starts a new stretch and takes it off the list; a summary
  * stamps `replyAt` and replaces the older answer on the card; nothing for a team or a session the
- * user stopped, nor while the org is off. And a message of his after a thread's summary holds the
- * lead's turn end (the Stop hook) until it answers it there.
+ * user stopped, nor while the org is off. And a message of his after a thread's summary shows the
+ * card stale until its words are written anew, and the lead's turn end names the thread once when
+ * its reply has no card line for it.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs/promises';
@@ -170,9 +171,9 @@ describe('a thread with no reply for too long', () => {
 
 describe('his message outdates a thread summary', () => {
   // 2026-11-08, the user: "I already replied, but this thread is not updated at all"; "Walnut needs to
-  // make sure it doesn't happen". The lead's Stop hook names the thread until it rewrites the summary.
+  // make sure it doesn't happen". The Stop hook names a thread its reply has no line for (reply-card-stop.ts).
   const stopHook = async (lead: Lead) => {
-    const res = await fetch(`${root}/api/v1/me/open?hook=stop`, { headers: { 'x-walnut-caller-sid': lead.sid } })
+    const res = await fetch(`${root}/api/v1/me/open?hook=stop&last_lines=On%20it.`, { headers: { 'x-walnut-caller-sid': lead.sid } })
     return ((await res.json()) as { stop: { reason?: string; threads?: string[] } | null }).stop
   }
 
@@ -182,17 +183,17 @@ describe('his message outdates a thread summary', () => {
     await run(lead, 'thread_update', { id, title: 'Home PC sign-in', reply: 'Is it you on the home PC?', state: 'answered' })
     expect(await stopHook(lead)).toBeNull()
 
-    await fileThreadMessage(lead.id, { text: 'yes, it is me', via: 'follow-up', threadId: id, at: new Date().toISOString() })
+    await fileThreadMessage(lead.id, { text: 'yes, it is me', via: 'follow-up', threadId: id, sid: lead.sid, at: new Date().toISOString() })
     const held = await stopHook(lead)
-    expect(held?.threads).toEqual([id])
-    expect(held?.reason).toContain(`${id} "Home PC sign-in": his message `)
+    expect(held?.reason).toContain(`no card line for thread ${id} "Home PC sign-in"`)
     const t = (await readThreads(lead.id)).threads.find((x) => x.id === id)!
     expect(cardView(t).summary).toMatchObject({ by: 'node', stale: true })
 
     // A state alone does not count as a rewrite.
     await run(lead, 'thread_update', { id, state: 'working' })
-    expect((await stopHook(lead))?.threads).toEqual([id])
-    // Asked twice for one message of his at most: never an endless loop.
+    expect(cardView((await readThreads(lead.id)).threads.find((x) => x.id === id)!).summary.stale).toBe(true)
+    // Named at most twice for one message of his: never an endless loop.
+    expect((await stopHook(lead))?.reason).toContain(id)
     expect(await stopHook(lead)).toBeNull()
 
     await run(lead, 'thread_update', { id, reply: 'It is you: the read-only check starts now.', state: 'answered' })
@@ -214,7 +215,6 @@ describe('his message outdates a thread summary', () => {
     await fs.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true })
     await fs.writeFile(`${WALNUT_HOME}/org/threads/${lead.id}.json`, JSON.stringify(legacy))
     await run(lead, 'thread_update', { id: 'th-00000000aea1', state: 'answered' })
-    expect((await stopHook(lead))?.threads).toEqual(['th-00000000aea1'])
     const t = (await readThreads(lead.id)).threads[0]
     expect(t.replyAt).toBe(legacy.threads[0].messages[0].answer!.at)
     expect(cardView(t).summary).toMatchObject({ stale: true })
@@ -223,7 +223,7 @@ describe('his message outdates a thread summary', () => {
   it('a worker is never held for threads', async () => {
     const worker = (await addTask({ title: 'Worker', project: 'RcWorker', source: 'local' } as never)).task
     await createSessionRecord('trc-worker', worker.id, 'RcWorker')
-    const res = await fetch(`${root}/api/v1/me/open?hook=stop`, { headers: { 'x-walnut-caller-sid': 'trc-worker' } })
+    const res = await fetch(`${root}/api/v1/me/open?hook=stop&last_lines=On%20it.`, { headers: { 'x-walnut-caller-sid': 'trc-worker' } })
     expect(((await res.json()) as { stop: unknown }).stop).toBeNull()
   })
 })

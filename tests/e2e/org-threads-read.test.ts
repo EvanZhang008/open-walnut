@@ -46,6 +46,7 @@ const HOUR = 3600_000
 const T0 = Date.now()
 const iso = (msAgo: number) => new Date(T0 - msAgo).toISOString()
 const LONG = 'word '.repeat(800).trim()
+const LONG_NEWEST = 'newest '.repeat(600).trim()
 const LONG_UNSEEN = 'unseen '.repeat(600).trim()
 
 function thread(id: string, state: OrgThread['state'], over: Partial<OrgThread> = {}): OrgThread {
@@ -65,8 +66,14 @@ function fixture(): OrgThread[] {
   }) as Partial<OrgThread>
   const open = [
     thread('th-a00001', 'needs'),
-    // He reacted to this answer already (known): a cut read may cut it.
-    thread('th-a00002', 'answered', { ...answered('th-a00002', LONG), known: { through: 'tm-a0000201' } } as Partial<OrgThread>),
+    // He reacted to both answers already (known): a cut read may cut the earlier one, never the newest, which is the card's text.
+    thread('th-a00002', 'answered', {
+      messages: [
+        { id: 'tm-a0000201', at: iso(5 * HOUR), text: 'ask th-a00002', via: 'chat', answer: { text: LONG, at: iso(4 * HOUR) } },
+        { id: 'tm-a0000202', at: iso(3 * HOUR), text: 'and the second bed?', via: 'follow-up', answer: { text: LONG_NEWEST, at: iso(2 * HOUR) } },
+      ],
+      known: { through: 'tm-a0000202', by: 'human', at: iso(HOUR) },
+    } as Partial<OrgThread>),
     // Not reacted to yet: the card shows it, so it stays whole however long.
     thread('th-a00003', 'answered', answered('th-a00003', LONG_UNSEEN)),
     thread('th-a00004', 'working', { watched: { at: iso(HOUR), by: 'human' } } as Partial<OrgThread>),
@@ -132,6 +139,7 @@ describe('reading Threads as the phone does', () => {
     const answer = cut.threads.find((t) => t.id === 'th-a00002')!.messages[0].answer!
     expect(answer.clipped).toBe(true)
     expect(answer.text.length).toBeLessThanOrEqual(101)
+    expect(cut.threads.find((t) => t.id === 'th-a00002')!.messages[1].answer!.text).toBe(LONG_NEWEST)
     const onCard = cut.threads.find((t) => t.id === 'th-a00003')!.messages[0].answer!
     expect(onCard.clipped).toBeUndefined()
     expect(onCard.text).toBe(LONG_UNSEEN)

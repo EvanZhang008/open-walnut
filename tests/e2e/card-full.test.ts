@@ -39,6 +39,8 @@ beforeAll(async () => {
   setAuditReadOverride('whole', async (input) => {
     const card = /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
     read.push(card)
+    // The model takes a moment: the turn end's own writes are done when it answers, as with a real one.
+    await new Promise((r) => setTimeout(r, 500))
     return /2 are left/.test(card) && !/garden-412/.test(card) ? `Cannot place: the 2\nMISSING: ${MISSING}` : 'Cannot place: nothing\nWHOLE'
   })
 }, 40_000)
@@ -59,9 +61,9 @@ describe('an answered card that only counts is written, and its session is told 
     const rows = await cliTakes()
     id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, [
-      'Most are merged.',
+      THIN,
       '',
-      `<walnut-card thread="${id}" state="answered" title="Reviews left" summary="${THIN}"/>`,
+      `<walnut-card thread="${id}" state="answered" title="Reviews left"/>`,
     ].join('\n')))
     await cardFullSettled()
     // Written as given: a stale card is worse than a thin one.
@@ -73,12 +75,12 @@ describe('an answered card that only counts is written, and its session is told 
     expect(view.threads.find((x) => x.id === id)).toMatchObject({ reply: THIN, shown: true })
     // Read once, on what his card shows.
     expect(read.filter((c) => c.includes(THIN))).toHaveLength(1)
-    expect(read[read.length - 1]).toBe(`Title: Reviews left\nSummary:\n${THIN}`)
+    expect(read[read.length - 1]).toContain(`Title: Reviews left\nSummary:\n${THIN}\n`)
     // Told: it rides to the session, and his next message carries it.
     expect(ridingKeys(SID)).toContain(`card-line:${id}:thin`)
     await say('Thanks, which ones?')
     const next = await cliTakes()
-    expect(next[0].message).toContain(fullNote(id, MISSING))
+    expect(next[0].message).toContain(fullNote(id, MISSING, true))
     expect(ridingKeys(SID)).not.toContain(`card-line:${id}:thin`)
     await turnEnds(next, 'Looking.')
   }, 90_000)

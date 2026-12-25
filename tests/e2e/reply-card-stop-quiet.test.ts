@@ -89,22 +89,24 @@ describe('his message on a new subject after answered threads: no turn is sent b
     await readTime('Inward: the path outside is narrow.')
   }, 90_000)
 
-  it('the hook holds nothing, and the question of that turn asks whether he reacted; its answer marks the one he did known', async () => {
-    // The session says he reacted to the fence answer, and gives no line for a thread that did not move.
+  it('the hook holds nothing, and the question of that turn asks no reaction: his words on a new subject read none of the answers before', async () => {
+    // A reaction the question did not ask about is not taken from the status answer either.
     flow.statusAnswer = (prompt) => `FOR_USER_STATE: working\nFOR_USER_THREAD_SEEN: ${refOf(prompt, 'Orchard fence height')}\nFOR_USER_NOW: Planning the garden.`
     const { id: barrel, hook, q } = await newSubject('Two metres is fine, thanks. Now: where does the rain barrel go?', 'By the shed downpipe.', 'Rain barrel place')
     // Nothing about the answers he wrote after, and nothing about a summary: the turn ends.
     expect(hook).toEqual({})
-    // The three answered threads are asked about, quietly: he wrote elsewhere since their answer.
-    for (const title of ['Orchard fence height', 'First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).toContain('he wrote elsewhere since your answer here')
-    expect(q.prompt).toContain('His messages since, newest first: ')
-    expect(q.prompt).toContain('"Two metres is fine, thanks. Now: where does the rain barrel go?"')
-    expect(q.prompt).toContain('FOR_USER_THREAD_SEEN: <ref>, <ref>')
+    // The three answered threads are listed, with no word on a reaction: what he writes elsewhere is none
+    // (reads-nothing.ts); a session that sees one says so itself (seen= on its card line).
+    for (const title of ['Orchard fence height', 'First seeds to sow', 'Gate swing']) {
+      expect(saidOf(q.prompt, title), title).toBeTruthy()
+      expect(saidOf(q.prompt, title), title).not.toContain('he wrote elsewhere')
+    }
+    expect(q.prompt).not.toContain('FOR_USER_THREAD_SEEN')
     // The thread this turn's line spoke for is not asked about.
     expect(refOf(q.prompt, 'Rain barrel place')).toBe('')
-    // The answer cost no chat message: the fence answer is known, the others are as they were.
+    // Each answer waits for him as it was.
     const after = (await readThreads(taskId)).threads
-    expect(of(after, fence)?.known).toBeTruthy()
+    expect(of(after, fence)?.known).toBeUndefined()
     expect(of(after, seeds)?.known).toBeUndefined()
     expect(of(after, gate)?.known).toBeUndefined()
     expect(of(after, barrel)).toMatchObject({ state: 'answered', title: 'Rain barrel place' })
@@ -125,42 +127,13 @@ describe('his message on a new subject after answered threads: no turn is sent b
     await questionAfter(endedAt)
   }, 40_000)
 
-  it('the next new subject: the same, the question lists the answered threads and asks his reaction', async () => {
+  it('the next new subject: the same, the question lists the answered threads and asks no reaction', async () => {
     await setTag(true)
     flow.statusAnswer = WORKING
     const { hook, q } = await newSubject('Next: what goes in the cold frame?', 'Lettuce, from February.', 'Cold frame crops')
     expect(hook).toEqual({})
-    for (const title of ['First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).toContain('he wrote elsewhere since your answer here')
-    expect(q.prompt).toContain('FOR_USER_THREAD_SEEN: <ref>, <ref>')
-    // The one already marked known is asked no reaction again.
-    expect(saidOf(q.prompt, 'Orchard fence height')).not.toContain('he wrote elsewhere')
+    for (const title of ['First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).not.toContain('he wrote elsewhere')
+    expect(q.prompt).not.toContain('FOR_USER_THREAD_SEEN')
   }, 40_000)
 
-  it('with threads_kept_by_walnut on too: the same', async () => {
-    await setTag(true, { threads_kept_by_walnut: true })
-    flow.statusAnswer = WORKING
-    const { hook, q } = await newSubject('And the herb bed, sun or shade?', 'Sun, by the south wall.', 'Herb bed place')
-    expect(hook).toEqual({})
-    for (const title of ['First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).toContain('he wrote elsewhere since your answer here')
-    expect(q.prompt).toContain('FOR_USER_THREAD_SEEN: <ref>, <ref>')
-  }, 40_000)
-
-  it('tag off: the hook names his message that has no reply on its thread, and nothing else about threads', async () => {
-    await setTag(false, { threads_kept_by_walnut: false })
-    await say('Last one: when do we prune the apple trees?')
-    const rows = await cliTakes()
-    const prune = await cardOf(rows[0])
-    await cliAnswers(rows)
-    const held = await stopHook('x\n\nx')
-    expect(held.decision).toBe('block')
-    expect(held.reason).not.toContain('card line')
-    expect(held.reason).toContain('Walnut: before this turn ends, his last message on each of these Threads has no reply on it:')
-    expect(held.reason).toContain(`- ${prune} "Last one: when do we prune the apple trees?": his message `)
-    expect(held.reason).toContain('Answer each on its thread now (thread_update reply, with its state), or state snoozed for one that only went to a team.')
-    // The answers he wrote after are the status question's to ask, never the hook's.
-    for (const id of [seeds, gate]) expect(held.reason).not.toContain(id)
-    flow.statusAnswer = WORKING
-    const endedAt = await turnEnds(rows, 'In late winter.')
-    await questionAfter(endedAt)
-  }, 40_000)
 })

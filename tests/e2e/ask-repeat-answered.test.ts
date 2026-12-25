@@ -77,6 +77,13 @@ async function taskWithSession(title: string, project: string, parent: string, o
   return { id, sid }
 }
 
+/** The decision id the stored card shows, the one his press names (the store gives each decision its own). */
+const shownId = async (taskId: string, id: string): Promise<string> => {
+  const askId = (await readThreads(taskId)).threads.find((t) => t.id === id)?.askId
+  expect(askId).toMatch(/^ask-/)
+  return askId!
+}
+
 /** A card of the task in needs asking ASK with the two choices. */
 const needsCard = (taskId: string, id: string, askId: string, ask = ASK): OrgThread => ({
   id, title: 'Greenhouse pump restart', titled: true, ask, state: 'needs', askId,
@@ -138,12 +145,13 @@ beforeAll(async () => {
   const card = needsCard(pumpTask, 'th-feed0001', 'ak-pump0001')
   cardId = card.id
   await writeThreadsFor(pumpTask, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
-  const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: CHOSE, thread: cardId, ask_id: 'ak-pump0001' })
+  const askId = await shownId(pumpTask, cardId)
+  const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: CHOSE, thread: cardId, ask_id: askId })
   expect(pressed.status, pressed.text).toBeLessThan(300)
   const stored = (await readThreads(pumpTask)).threads.find((t) => t.id === cardId)!
   expect(stored, 'the card is stored on the pump task').toBeDefined()
   expect(stored.state).not.toBe('needs')
-  expect(stored.messages.at(-1)).toMatchObject({ text: CHOSE, answers: { ask_id: 'ak-pump0001' } })
+  expect(stored.messages.at(-1)).toMatchObject({ text: CHOSE, answers: { ask_id: askId } })
 }, 120_000)
 
 afterAll(async () => {
@@ -233,8 +241,9 @@ describe('another team asks the decision he answered', () => {
     const card = needsCard(own.id, 'th-feed0004', 'ak-pump0004', ask)
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Orchard well depth' }] }, out: null }))
     // He presses his choice from the lead's Threads, as in the first case: the press is filed on the task's card.
-    expect((await call('POST', `/api/v1/tasks/${wellsLead}/threads`, { text: 'Wait a season', thread: card.id, ask_id: 'ak-pump0004' })).status).toBeLessThan(300)
-    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Wait a season', answers: { ask_id: 'ak-pump0004' } })
+    const askId = await shownId(own.id, card.id)
+    expect((await call('POST', `/api/v1/tasks/${wellsLead}/threads`, { text: 'Wait a season', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
+    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Wait a season', answers: { ask_id: askId } })
     // Another task asking it is refused: the card is read for everyone else.
     const other = await taskWithSession('Well pump', 'Springs', await teamOf('Springs'))
     const refused = await report(other, ask, wellPicks)
@@ -262,9 +271,10 @@ describe('another team asks the decision he answered', () => {
     const ask = 'Cover the private fig tree with fleece tonight, or leave it open to the frost?'
     const card = needsCard(secret.id, 'th-feed0002', 'ak-pump0002', ask)
     await writeThreadsFor(secret.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Private seal' }] }, out: null }))
-    expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Cover it', thread: card.id, ask_id: 'ak-pump0002' })).status).toBeLessThan(300)
+    const askId = await shownId(secret.id, card.id)
+    expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Cover it', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
     // His press is on the record (so the case below proves the rule, not an empty record).
-    expect((await readThreads(secret.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Cover it', answers: { ask_id: 'ak-pump0002' } })
+    expect((await readThreads(secret.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Cover it', answers: { ask_id: askId } })
     const w = await taskWithSession('Fig tree in the yard', 'Figs', await teamOf('Figs'))
     const tid = await openCard(w, 'Seal')
     const r = await toNeeds(w, tid, ask)
@@ -301,8 +311,9 @@ describe('another team asks the decision he answered', () => {
     const ask = 'Replace the old hive frames this month, or keep them one more season?'
     const card = needsCard(own.id, 'th-feed0005', 'ak-pump0005', ask)
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Hive frames' }] }, out: null }))
-    expect((await call('POST', `/api/v1/tasks/${hivesLead}/threads`, { text: 'Which hive do you mean?', thread: card.id, ask_id: 'ak-pump0005' })).status).toBeLessThan(300)
-    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Which hive do you mean?', answers: { ask_id: 'ak-pump0005' } })
+    const askId = await shownId(own.id, card.id)
+    expect((await call('POST', `/api/v1/tasks/${hivesLead}/threads`, { text: 'Which hive do you mean?', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
+    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Which hive do you mean?', answers: { ask_id: askId } })
     const r = await report(await taskWithSession('Honey shed', 'Clover', await teamOf('Clover')), ask, ['Keep them one more season', 'Replace them this month'])
     expect(r.status, r.text).toBe(200)
     expect(r.text).not.toContain('he chose')
@@ -315,7 +326,7 @@ describe('another team asks the decision he answered', () => {
     const reworded = 'Buy a whole new pond liner now, or keep patching the old one?'
     const card = needsCard(own.id, 'th-feed0006', 'ak-pump0006', first)
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Pond liner' }] }, out: null }))
-    expect((await call('POST', `/api/v1/tasks/${pondsLead}/threads`, { text: 'Patch it this week', thread: card.id, ask_id: 'ak-pump0006' })).status).toBeLessThan(300)
+    expect((await call('POST', `/api/v1/tasks/${pondsLead}/threads`, { text: 'Patch it this week', thread: card.id, ask_id: await shownId(own.id, card.id) })).status).toBeLessThan(300)
     // While the card holds what he answered, another team asking it is refused.
     const held = await report(await taskWithSession('Reed bed', 'Reeds', await teamOf('Reeds')), first, ['Patch it this week', 'Drain the pond first'])
     expect(held.status, held.text).toBe(409)

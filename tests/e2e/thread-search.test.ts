@@ -112,7 +112,7 @@ describe('thread search on a real server', () => {
   }, 40_000)
 
   it('a closed thread is found marked closed; once the sweep deletes it, it is gone', async () => {
-    await patchThread(lead, blueberry, { close: 'acked' }, 'human')
+    await patchThread(lead, blueberry, { close: 'dropped' }, 'human')
     await vi.waitFor(async () => expect((await threadRows('blueberry pine mulch'))[0]?.thread).toMatchObject({ threadId: blueberry, closed: true, done: true }), { timeout: 15_000, interval: 100 })
     expect(await sweepClosedThreads(Date.now() + 8 * 24 * 3600_000)).toBeGreaterThan(0)
     await vi.waitFor(async () => expect(await threadRows('blueberry pine mulch')).toEqual([]), { timeout: 15_000, interval: 100 })

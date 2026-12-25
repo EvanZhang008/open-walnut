@@ -363,10 +363,7 @@ describe('the switch', () => {
     expect(f.name).toBe('Several replies you have not seen on one thread become one card')
     expect(f.summary!.length).toBeLessThanOrEqual(120)
     expect(f.description).toMatch(/Off: every reply is its own box, as before\.$/)
-    // N1: it names every switch it needs, each by the name Settings shows.
-    for (const id of ['threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']) {
-      const name = EXPERIMENTAL_FEATURES.find((x) => x.id === id)!.name
-      expect(f.description, id).toContain(`"${name}"`)
-    }
+    // N1: it names the one switch it needs that can be off, by its name in the registry.
+    expect(f.description).toContain(`"${EXPERIMENTAL_FEATURES.find((x) => x.id === 'threads_card_boxes')!.name}"`)
   })
 })

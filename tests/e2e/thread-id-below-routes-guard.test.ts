@@ -43,7 +43,6 @@ import { orgThreadsCompactV1Router } from '../../src/web/routes/org-threads-comp
 import { threadItemsV1Router } from '../../src/web/routes/thread-items-v1.js'
 import { threadQuestionLinesV1Router } from '../../src/web/routes/thread-question-lines-v1.js'
 import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -346,34 +345,32 @@ const CASES: Record<string, () => Promise<void>> = {
     })
   },
   'POST /org/thread-items': async () => {
-    await requestsOn(async () => {
-      // Artifacts name no message, so no id check stops them: X lives below, so named on either node they are set on X there, Y untouched.
-      const artifacts = [{ kind: 'link', ref: 'https://example.org/trays', title: 'Tray count sheet' }]
-      const f = await fixture()
-      for (const node of [ids.trays, ids.vp]) {
-        await belowUntouched(f.x, () => yUntouched(f, async () => {
-          expect((await api('POST', '/org/thread-items', { node, thread: f.x, artifacts, check: true })).status).toBe(200)
-        }))
-        await yUntouched(f, async () => {
-          const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node, thread: f.x, artifacts })
-          expect(r.status, JSON.stringify(r.json)).toBe(200)
-          expect(r.json.thread.id).toBe(f.x)
-        })
-        expect((await threadOn(ids.trays, f.x))?.artifacts).toEqual(artifacts)
-        expect((await api('POST', '/org/thread-items', { node: ids.trays, thread: f.x, artifacts: null })).status).toBe(200)
-      }
-      // Open here and below: `node` says whose record it is, the VP's own here.
-      const two = await twoOpen()
-      await belowUntouched(two.x, async () => {
-        expect((await api('POST', '/org/thread-items', { node: ids.vp, thread: two.x, artifacts })).status).toBe(200)
+    // Artifacts name no message, so no id check stops them: X lives below, so named on either node they are set on X there, Y untouched.
+    const artifacts = [{ kind: 'link', ref: 'https://example.org/trays', title: 'Tray count sheet' }]
+    const f = await fixture()
+    for (const node of [ids.trays, ids.vp]) {
+      await belowUntouched(f.x, () => yUntouched(f, async () => {
+        expect((await api('POST', '/org/thread-items', { node, thread: f.x, artifacts, check: true })).status).toBe(200)
+      }))
+      await yUntouched(f, async () => {
+        const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node, thread: f.x, artifacts })
+        expect(r.status, JSON.stringify(r.json)).toBe(200)
+        expect(r.json.thread.id).toBe(f.x)
       })
-      expect((await threadOn(ids.vp, two.x))?.artifacts).toEqual(artifacts)
-      // No live thread below by the merged id: it names the thread it went into, as before.
-      const gone = await fixture(false)
-      const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node: ids.vp, thread: gone.x, artifacts })
-      expect(r.status, JSON.stringify(r.json)).toBe(200)
-      expect(r.json.thread.id).toBe(gone.y)
+      expect((await threadOn(ids.trays, f.x))?.artifacts).toEqual(artifacts)
+      expect((await api('POST', '/org/thread-items', { node: ids.trays, thread: f.x, artifacts: null })).status).toBe(200)
+    }
+    // Open here and below: `node` says whose record it is, the VP's own here.
+    const two = await twoOpen()
+    await belowUntouched(two.x, async () => {
+      expect((await api('POST', '/org/thread-items', { node: ids.vp, thread: two.x, artifacts })).status).toBe(200)
     })
+    expect((await threadOn(ids.vp, two.x))?.artifacts).toEqual(artifacts)
+    // No live thread below by the merged id: it names the thread it went into, as before.
+    const gone = await fixture(false)
+    const r = await api<{ thread: Row }>('POST', '/org/thread-items', { node: ids.vp, thread: gone.x, artifacts })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.thread.id).toBe(gone.y)
   },
   'POST /tasks/:id/threads/:thread/question-lines': async () => {
     await requestResponseOn(async () => {
@@ -431,18 +428,7 @@ async function requestResponseOn(call: () => Promise<void>): Promise<void> {
   const set = async (on: boolean) => {
     const r = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: on, threads_reply_tag: on, threads_one_matter: on, threads_box_input: on, threads_card_boxes: on, threads_reply_is_card: on, threads_reply_said: on, threads_request_response: on } }) })
     expect(r.status).toBe(200)
-    await vi.waitFor(() => expect([threadsRequestsNow(), requestResponseNow()]).toEqual([on, on]), { timeout: 5000 })
-  }
-  await set(true)
-  try { await call() } finally { await set(false) }
-}
-
-/** Numbered requests (threads_requests), which the items door needs, on for the call only. */
-async function requestsOn(call: () => Promise<void>): Promise<void> {
-  const set = async (on: boolean) => {
-    const r = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: on } }) })
-    expect(r.status).toBe(200)
-    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(on), { timeout: 5000 })
+    await vi.waitFor(() => expect(requestResponseNow()).toBe(on), { timeout: 5000 })
   }
   await set(true)
   try { await call() } finally { await set(false) }

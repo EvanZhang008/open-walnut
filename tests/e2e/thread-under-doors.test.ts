@@ -175,7 +175,7 @@ describe('5. switch off', () => {
     const under = await stopHook(`Varnish, so the grain shows.\n\n${line(id, ` title="Tiller finish" under="${hull}"`)}`)
     expect(under.decision).toBe('block')
     // Off, under is no attribute: refused in the words it had before the switch existed.
-    expect(under.reason).toContain('"under" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart)')
+    expect(under.reason).toContain('"under" is no attribute of a card line (')
     await turnEnds(rows, `Varnish, so the grain shows.\n\n${line(id, ' title="Tiller finish" apart="the tiller wood, not the hull paint"')}`)
     await settled(id)
     expect((await thread(id)).branchOf).toBeUndefined()

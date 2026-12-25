@@ -113,8 +113,8 @@ describe('the status question keeps the threads', () => {
     const byId = new Map(threads.map((t) => [t.id, t]))
     // The thread the task opened itself ends closed.
     expect(byId.get(OWN)?.closed).toMatchObject({ by: `task:${taskId}` })
-    // His own request is answered, the task's own summary its card; he closes it.
-    expect(byId.get(DONE)).toMatchObject({ state: 'answered', reply: 'The watering alerts are set up in the app.', reply_by: `task:${taskId}` })
+    // His own request has no answer in the task's chat yet: a status line never marks it answered (the answer goes in the reply).
+    expect(byId.get(DONE)).toMatchObject({ state: 'working', reply: 'The watering alerts are set up in the app.', reply_by: `task:${taskId}` })
     expect(byId.get(DONE)?.closed).toBeUndefined()
     // The waiting one is pending; the answer's words are written nowhere.
     expect(byId.get(ROLLOUT)).toMatchObject({ state: 'pending' })

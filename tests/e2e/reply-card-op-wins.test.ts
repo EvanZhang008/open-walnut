@@ -1,8 +1,8 @@
 /**
- * One turn writes a thread through one path (src/core/org/reply-card.ts cardLines, opWroteThisTurn;
- * experiment threads_reply_tag). 2026-11-30, his standing ask: a card line beside a thread_update of
- * the same turn must not change the thread twice. The op is the node's fuller word, so within the
- * turn that called it the line moves no state and writes no summary; the next turn's line writes.
+ * A card line beside a thread_update of the same turn loses neither (src/core/org/reply-card.ts cardLines,
+ * opWroteThisTurn). 2026-11-30, his standing ask: the op is the node's fuller word, so its text is
+ * never replaced. The reply above the line is what he read in the chat, so it is the card's newest
+ * words, and the op's text stands whole under it; the next turn's line writes the card anew.
  *
  * Nothing is called by hand but the op itself, which the session calls through the real route with
  * its own session id, as a CLI's walnut tool does: he types through the phone's send route, the CLI
@@ -19,8 +19,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { ridingKeys } from '../../src/core/sessions/status-riding.js'
-import { yieldedText } from '../../src/core/org/reply-card-told.js'
 import { cardOf, cliTakes, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0a75'
@@ -35,18 +33,18 @@ afterAll(stopFlow)
 
 const fenceNow = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 
-describe('a card line beside the same turn\'s thread_update changes the thread once', () => {
+describe('a card line beside the same turn\'s thread_update keeps both texts on the card', () => {
   let fence = ''
 
   it('a first turn: the line writes the thread', async () => {
     await say('How tall should the orchard fence be?')
     const rows = await cliTakes()
     fence = await cardOf(rows[0])
-    await questionAfter(await turnEnds(rows, `Two metres.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence" summary="Two metres."/>`))
+    await questionAfter(await turnEnds(rows, `Two metres.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence"/>`))
     expect(await fenceNow(fence)).toMatchObject({ state: 'answered', reply: 'Two metres.' })
   }, 40_000)
 
-  it('the session\'s thread_update in the turn, then its line: the card keeps the op\'s summary and state, and the question asks nothing of it', async () => {
+  it('the session\'s thread_update in the turn, then its line: the reply stands first, the op\'s text whole under it, and the question asks nothing of it', async () => {
     await say('When do the posts go in?', fence)
     const rows = await cliTakes()
     // The session calls the op while its turn runs, as itself.
@@ -54,31 +52,30 @@ describe('a card line beside the same turn\'s thread_update changes the thread o
     expect(r.ok, JSON.stringify(r)).toBe(true)
     // What the op stores: the summary, written by no line, with the calling session as its writer.
     expect(await fenceNow(fence)).toMatchObject({ reply: LONG, reply_sid: SID, lineReplyAt: '1970-01-01T00:00:00.000Z', state: 'answered' })
-    const q = await questionAfter(await turnEnds(rows, `Monday.\n\n<walnut-card thread="${fence}" state="working" summary="Posts on Monday."/>`))
-    expect(await fenceNow(fence)).toMatchObject({ reply: LONG, state: 'answered' })
+    const q = await questionAfter(await turnEnds(rows, `The posts go in on Monday.\n\n<walnut-card thread="${fence}" state="working"/>`))
+    const now = await fenceNow(fence)
+    expect(now.state).toBe('answered')
+    expect(now.reply!.startsWith('The posts go in on Monday.')).toBe(true)
+    expect(now.reply).toContain(LONG)
     expect(listed(q.prompt)).not.toContain('Orchard fence')
-    // The line said otherwise, so it is told: the op stands, and a newer word goes in with thread_update (review 2026-11-30).
-    expect(ridingKeys(SID)).toContain(`card-line:${fence}:yielded`)
   }, 40_000)
 
-  it('the review\'s case: the op said "started" early in the turn, the line gives the result; the session hears its op stands', async () => {
+  it('the review\'s case: the op said "started" early in the turn, the line gives the result: he reads the result', async () => {
     await say('Can you put up the gate today?', fence)
     const rows = await cliTakes()
     const r = await executeOp('thread_update', { id: fence, reply: 'Started on the gate.', state: 'working' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)
-    await questionAfter(await turnEnds(rows, `Done.\n\n<walnut-card thread="${fence}" state="answered" summary="Gate is up, photo at /tmp/gate.png."/>`))
-    expect(await fenceNow(fence)).toMatchObject({ reply: 'Started on the gate.', state: 'working' })
-    // His next message carries it to the session.
-    await say('Great, thanks.', fence)
-    const next = await cliTakes()
-    expect(next[0].message).toContain(yieldedText(fence))
-    await questionAfter(await turnEnds(next, `Glad it works.\n\n<walnut-card thread="${fence}" state="answered" summary="Gate is up, photo at /tmp/gate.png."/>`))
+    await questionAfter(await turnEnds(rows, `Gate is up, photo at /tmp/gate.png.\n\n<walnut-card thread="${fence}" state="answered"/>`))
+    const now = await fenceNow(fence)
+    expect(now.state).toBe('answered')
+    expect(now.reply!.startsWith('Gate is up, photo at /tmp/gate.png.')).toBe(true)
+    expect(now.reply).toContain('Started on the gate.')
   }, 60_000)
 
   it('the next turn\'s line writes as before', async () => {
     await say('And the wire?', fence)
     const rows = await cliTakes()
-    await questionAfter(await turnEnds(rows, `Tuesday.\n\n<walnut-card thread="${fence}" state="answered" summary="Wire on Tuesday, after the posts."/>`))
+    await questionAfter(await turnEnds(rows, `Wire on Tuesday, after the posts.\n\n<walnut-card thread="${fence}" state="answered"/>`))
     expect(await fenceNow(fence)).toMatchObject({ reply: 'Wire on Tuesday, after the posts.', state: 'answered' })
   }, 40_000)
 })

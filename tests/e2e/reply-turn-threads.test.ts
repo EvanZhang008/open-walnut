@@ -50,6 +50,7 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { _resetReplyThreadIndexForTesting } from '../../src/core/org/reply-thread-index.js'
 import type { Task } from '../../src/core/types.js'
+import { cardOf } from '../helpers/reply-card-flow.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
 const SID = '77777777-6666-4777-8888-999999999999'
@@ -183,9 +184,9 @@ describe('a reply linked to the threads its turn wrote', () => {
 
   it('a card line read at a real turn end, with or without the messages it streamed: its reply carries the thread, live and after a fresh read', async () => {
     // The turn ends as the runner says it (its result on the bus): the turn-end hook reads the line and writes the thread.
-    const endsWith = async (note: string, words: string, summary: string, streamed: boolean): Promise<Array<{ wroteBy?: string }>> => {
+    const endsWith = async (note: string, words: string, latest: string, streamed: boolean): Promise<Array<{ wroteBy?: string }>> => {
       await writeChat([{ type: 'user', text: peerNote(note) }])
-      const reply = `${words}\n<walnut-card thread="${shed}" state="answered" summary="${summary}"/>`
+      const reply = `${words}\n<walnut-card thread="${shed}" state="answered" latest="${latest}"/>`
       const [msgId] = await writeChat([{ type: 'assistant', text: reply }])
       const heard: Array<{ taskId?: string; wroteBy?: string }> = []
       bus.subscribe('test-card-end', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { taskId?: string; wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
@@ -194,8 +195,8 @@ describe('a reply linked to the threads its turn wrote', () => {
         if (streamed) streams(reply, msgId)
         resultSaid(reply)
         const deadline = Date.now() + 15_000
-        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
-        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
+        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.latest !== latest) await new Promise((r) => setTimeout(r, 100))
+        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ latest, state: 'answered' })
         return heard.filter((d) => d.taskId === leadId)
       } finally {
         bus.unsubscribe('test-card-end')
@@ -223,9 +224,9 @@ describe('a reply linked to the threads its turn wrote', () => {
     // history-parse.ts msgId); and a card line answers ANOTHER thread. `cardAlone`: the turn ends on a
     // message of card lines alone (what a session writes when Walnut sent a missing line back), which
     // the history folds into the reply before it, so the last message streamed has no row of its own.
-    const endsOn = async (cardAlone: boolean, words: string, summary: string): Promise<void> => {
+    const endsOn = async (cardAlone: boolean, words: string, latest: string): Promise<void> => {
       await writeChat([{ type: 'user', text: await typeIntoChat(cardAlone ? 'and the tomato stakes, how tall?' : 'and when do the tomatoes need staking?', tomatoes) }])
-      const line = `<walnut-card thread="${shed}" state="answered" summary="${summary}"/>`
+      const line = `<walnut-card thread="${shed}" state="answered" latest="${latest}"/>`
       const messages = cardAlone ? [words, `${line}\n<walnut-card thread="${tomatoes}" state="answered"/>`] : [`${words}\n${line}`]
       const ids = await writeChat(messages.map((text) => ({ type: 'assistant' as const, text })))
       const heard: Array<{ taskId?: string; wroteBy?: string }> = []
@@ -234,8 +235,8 @@ describe('a reply linked to the threads its turn wrote', () => {
         messages.forEach((delta, i) => streams(delta, ids[i]))
         resultSaid(messages.at(-1))
         const deadline = Date.now() + 15_000
-        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
-        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
+        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.latest !== latest) await new Promise((r) => setTimeout(r, 100))
+        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ latest, state: 'answered' })
         // Live: the change names the session, so its open chat reads its rows again.
         expect(heard.some((d) => d.taskId === leadId && d.wroteBy === SID), `cardAlone: ${cardAlone}`).toBe(true)
       } finally {
@@ -352,7 +353,7 @@ describe('a reply linked to the threads its turn wrote', () => {
     // another thread's line and gives none for his, Walnut's Stop check sends it back (the CLI writes its
     // note, isMeta), the turn goes on with his thread's line; an ordinary turn follows. `after`: what the
     // turn writes after the note (`+`: another Stop hook's note); `onLast`: its reply row is its last message's.
-    const line = (thread: string, summary: string) => `<walnut-card thread="${thread}" state="answered" summary="${summary}"/>`
+    const line = (thread: string, latest: string) => `<walnut-card thread="${thread}" state="answered" latest="${latest}"/>`
     const variants: Array<{ name: string; after: (a: string) => string[]; onLast?: true; shedSays?: string }> = [
       { name: 'his line alone', after: (a) => [line(a, 'A diverter fixes it.')] },
       { name: 'two Stop rounds', after: (a) => [line(a, 'A diverter fixes it.'), '+', line(a, 'A diverter fixes it, fitted today.')] },
@@ -361,9 +362,10 @@ describe('a reply linked to the threads its turn wrote', () => {
     ]
     for (const [k, v] of variants.entries()) {
       await writeChat([{ type: 'user', text: await typeIntoChat(`rain barrel ${k} overflows, what now?`) }])
-      const barrel = (await threads()).find((t) => t.messages.some((m) => m.text.includes(`rain barrel ${k} `)))!.id
       // The CLI took his line and answers it: it leaves the queue before the Stop hook runs.
       await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
+      // The session opens a thread for his chat message in that turn, as it does now.
+      const barrel = await cardOf({ message: `rain barrel ${k} overflows, what now?` } as never, { base, taskId: leadId, sid: SID })
       const summary = v.shedSays ?? `The door latch is oiled, pass ${k}.`
       const m1 = `Fit diverter ${k} on the downpipe.\n${line(shed, `The door latch is oiled, pass ${k}.`)}`
       const ids = await writeChat([{ type: 'assistant', text: m1 }])
@@ -381,7 +383,7 @@ describe('a reply linked to the threads its turn wrote', () => {
       resultSaid(v.after(barrel).at(-1))
       await vi.waitFor(async () => {
         const now = await threads()
-        expect([now.find((t) => t.id === barrel)?.state, now.find((t) => t.id === shed)?.reply], v.name).toEqual(['answered', summary])
+        expect([now.find((t) => t.id === barrel)?.state, now.find((t) => t.id === shed)?.latest], v.name).toEqual(['answered', summary])
       }, { timeout: 15_000, interval: 100 })
       const next = `The seed trays are watered, pass ${k}.`
       const [id3] = await writeChat([{ type: 'user', text: peerNote(`Water the seed trays, pass ${k}.`) }, { type: 'assistant', text: next }])

@@ -215,7 +215,7 @@ describe('a Follow up from one box of a card', () => {
     const hint = hintOf(asRead)
     expect(hint).toContain(' It follows his question "How long should the sourdough prove?".')
     const clause = ' It follows his question "How long should the sourdough prove?".'
-    expect(hint.replace(clause, '')).toMatch(new RegExp(`^a follow-up in thread ${bread.id} "[^"]+", filed there\\. End your reply with: `))
+    expect(hint.replace(clause, '')).toMatch(new RegExp(`^a follow-up in thread ${bread.id} "[^"]+", filed there as #\\d+\\. End your reply with: `))
     // The bytes it adds: the clause alone.
     expect(Buffer.byteLength(hint) - Buffer.byteLength(hint.replace(clause, ''))).toBe(Buffer.byteLength(clause))
   }, 120_000)
@@ -226,7 +226,7 @@ describe('a Follow up from one box of a card', () => {
     const asRead = await send('Thanks, that helps.', { threadId: rye.id })
     const hint = hintOf(asRead)
     expect(hint).not.toContain('It follows')
-    expect(hint).toMatch(new RegExp(`^a follow-up in thread ${rye.id} "[^"]+", filed there\\. End your reply with: `))
+    expect(hint).toMatch(new RegExp(`^a follow-up in thread ${rye.id} "[^"]+", filed there as #\\d+\\. End your reply with: `))
     await expectFiledAsToday(before, 'Thanks, that helps.')
   }, 120_000)
 

@@ -72,12 +72,4 @@ describe('the store files a follow-up by the switch as the config has it now', (
     const filedAt = t.messages.find((m) => m.id === q1)!.answer!.filedAt
     expect(filedAt && Math.abs(Date.parse(filedAt) - Date.now()) < 60_000).toBe(true)
   })
-
-  it('off: nothing is marked and the follow-up reads the answer before it, as before', async () => {
-    await updateConfig({ experimental: { threads_reply_is_card: false } })
-    const { t, q1, q2 } = await askThenFollowUp()
-    expect(t.messages.find((m) => m.id === q2)!.readsNothing).toBeUndefined()
-    expect(t.messages.find((m) => m.id === q1)!.readAt).toBeDefined()
-    expect(cardView(t, new Set(), { reply: true }).entries).toEqual([])
-  })
 })

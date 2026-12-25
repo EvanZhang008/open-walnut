@@ -8,7 +8,6 @@
  *
  *   2. apart="...": two cards, the reason kept, and the duplicate check does not pair them;
  *   4. no other open thread: nothing asked, the mark goes once the session opens a thread for it;
- *   5. switch off: no mark, no hold.
  *
  * What's real: server, routes, task and threads stores, the send path, the Stop check, the turn end,
  * the card lines. Mocked: constants, the daemon file reader, the CLI.
@@ -21,16 +20,11 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-for-n
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { repeatCandidates } from '../../src/core/org/thread-audit-rules.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0a1'
 
-async function switches(one: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: one })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(one) }, { timeout: 5000 })
-}
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
 const openIds = async () => (await threads()).filter((t) => !t.closed && !t.mergedInto && !t.movedTo).map((t) => t.id)
@@ -44,7 +38,7 @@ let pear = ''
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Orchard' })
-  await switches(true)
+  await setTag(true)
   // His first question: alone on the node, nothing to join, nothing asked (4).
   const { rows, id } = await asks('How far back should I cut the pear tree this winter?')
   expect((await thread(id)).forNow).toBeTruthy()
@@ -83,16 +77,3 @@ describe('the reply that answers his message places the thread it opened', () =>
   }, 90_000)
 })
 
-describe('5. switch off', () => {
-  it('no mark, no hold, the thread stays its own', async () => {
-    await switches(false)
-    const { rows, id } = await asks('Should the cuts be sealed with paint?')
-    expect((await thread(id)).forNow).toBeUndefined()
-    const reply = `No: they heal faster open.\n\n<walnut-card thread="${id}" state="answered" title="Sealing cuts"/>`
-    const stop = await stopHook(reply)
-    expect(stop.decision, stop.reason).toBeUndefined()
-    await turnEnds(rows, reply)
-    await vi.waitFor(async () => expect((await thread(id)).state).toBe('answered'), { timeout: 20_000, interval: 200 })
-    expect((await thread(id)).mergedInto).toBeUndefined()
-  }, 60_000)
-})

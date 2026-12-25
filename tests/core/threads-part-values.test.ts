@@ -21,7 +21,7 @@ const PARTS = EXPERIMENTAL_FEATURES.filter((f) => needsThreads(f.id))
 const ownOnly = (f: Feature) => 'ownSwitchOnly' in f && f.ownSwitchOnly === true
 const inSet = (f: Feature) => 'inThreadsSet' in f && f.inThreadsSet === true
 /** The parts that change where or how threads are kept: never turned on by Threads alone. */
-const STORAGE = ['threads_sqlite', 'threads_requests', 'threads_search']
+const STORAGE = ['threads_sqlite', 'threads_search']
 
 /** The rule a part read by before the one set: its saved choice, else Every experiment on unless it keeps its own switch, else its default. */
 function ruleBefore(flags: ExperimentalFlags, f: Feature): boolean {

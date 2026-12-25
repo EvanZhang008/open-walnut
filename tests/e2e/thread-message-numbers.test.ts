@@ -44,18 +44,14 @@ const getThread = async (id: string): Promise<OrgThread> => {
   expect(r.status, JSON.stringify(r.json)).toBe(200)
   return r.json.thread
 }
-async function requestsSwitch(on: boolean): Promise<void> {
-  expect((await api('PUT', '/api/config', { experimental: { threads_requests: on } })).status).toBe(200)
-  await vi.waitFor(() => { expect(threadsRequestsNow()).toBe(on) }, { timeout: 5000 })
-}
-
 beforeAll(async () => {
   // Each post its own thread: no join of the one before it (the same-conversation window).
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  await requestsSwitch(true)
+  // Threads on: the test run's own default, and numbered requests come with them.
+  await vi.waitFor(() => { expect(threadsRequestsNow()).toBe(true) }, { timeout: 5000 })
   lead = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, lead, 'Garden', WALNUT_HOME)
 }, 90_000)
@@ -149,19 +145,4 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
     expect(below.messages[0]!.replies!.find((x) => x.id === rid)!.tldr).toBe('Bark mulch')
   }, 60_000)
 
-  it('with the switch off the door writes nothing (409) and a new message gets no number', async () => {
-    await requestsSwitch(false)
-    try {
-      const posted = await api<{ thread: OrgThread; message: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Is the hose drained for winter?' })
-      expect(posted.status).toBe(201)
-      const t = await getThread(posted.json.thread.id)
-      expect(t.messages.find((m) => m.id === posted.json.message.id)!.n).toBeUndefined()
-      expect(t.nextN).toBeUndefined()
-      const off = await api<{ error?: string; code?: string }>('POST', '/api/v1/org/thread-items', { node: lead, thread: t.id, artifacts: [{ kind: 'cr', ref: 'CR-0007' }] }, asLead)
-      expect(off.status, JSON.stringify(off.json)).toBe(409)
-      expect((await getThread(t.id)).artifacts).toBeUndefined()
-    } finally {
-      await requestsSwitch(true)
-    }
-  }, 60_000)
 })

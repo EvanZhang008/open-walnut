@@ -4,16 +4,14 @@
  * translated: "in what it returns, it adds this tag. Then it is both its reply to me and its reply
  * to the thread").
  *
- *   1. he types in a lead's chat: Walnut files the message under a new thread, and its hint gives
- *      the lead the card line with that thread's id;
- *   2. the lead's reply ends with that line (a state, a title, a summary): when its turn ends the
- *      thread's card holds them, by the lead itself, and the reply is kept under his message;
+ *   1. he types in a lead's chat: the message is chat until the lead opens a thread for it;
+ *   2. the lead's reply ends with that thread's line (a state, a title, one line of what is newest):
+ *      when its turn ends the thread's card holds them and the words above the line, by the lead
+ *      itself, and the reply is kept under his message;
  *   3. he never sees the line: not in the chat the web reads, not in the one the phone reads, not
  *      in the answer kept on the thread;
  *   4. a decision line lands as the thread_update it stands for, and the session's merge call joins two
- *      threads (a merge line with no words of his merges nothing: thread-agent-files-switch.ts mergeLineRefused);
- *   5. the switch off: the hint asks for nothing, a line a session still writes changes no thread,
- *      and it stays hidden everywhere.
+ *      threads (a merge line with no words of his merges nothing: thread-agent-files-switch.ts mergeLineRefused).
  * No CLI runs: the test takes each message out of the queue as a CLI does and writes the chat the
  * way a CLI writes its transcript; the local daemon's file reader is served from the test's own
  * Claude home. The turn ends with the event the runner emits (its destinations too), and the line
@@ -45,12 +43,11 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
-import { cardTagLine } from '../../src/lib/card-tag.js'
 import { beginQuietTurn, endQuietTurn } from '../../src/core/sessions/quiet-turn.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { cardOf } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 const LEAD_SID = '77777777-6666-4777-8888-999999999999'
@@ -127,21 +124,14 @@ async function threads(): Promise<OrgThread[]> {
 }
 const threadOf = async (id: string) => (await threads()).find((t) => t.id === id)!
 /** The thread his message went to: the one its threads hint names (a note riding in front may name others). */
-const filedUnder = (asRead: string): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
-  if (!m) throw new Error(`no thread named in:\n${asRead}`)
-  return m[0]
-}
+const filedUnder = (asRead: string): Promise<string> => cardOf({ message: asRead } as never, { base, taskId: leadId, sid: LEAD_SID })
 
 const FENCE_ASK = 'How tall should the orchard fence be?'
 const FENCE_REPLY = 'Two metres keeps the deer out. The posts go in on Monday.'
 const SEEDS_ASK = 'Now order the seeds for spring.'
-const SEEDS_REPLY = 'Two suppliers carry them. One decision is yours.'
 const SEEDS_SUMMARY = withAfterPick('Larch Seeds delivers in a week within budget; Oak Seeds has more kinds and costs twice as much.')
 const GATE_ASK = 'And the gate, which way should it swing?'
 const GATE_REPLY = 'Inward: the path outside is narrow. This is part of the fence.'
-const SHED_ASK = 'What colour for the shed?'
-const SHED_REPLY = 'Green, like the gate.'
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -165,18 +155,18 @@ describe('a reply is its thread\'s reply', () => {
   let fence = ''
   let seeds = ''
 
-  it('his message is filed, and its hint gives the card line with the thread\'s id', async () => {
+  it('his message is chat until the session opens its thread; the reply\'s line titles and answers it', async () => {
     await setTag(true)
     const asRead = await typeIntoChat(FENCE_ASK)
-    fence = filedUnder(asRead)
-    // A new thread has no title of its own: the line it is asked for carries one.
-    expect(asRead).toContain(`End your reply with: ${cardTagLine(fence).replace('/>', ' title="..."/>')} (reply state: wip, snoozed, done; title: a short one of your own).`)
-    expect(await threadOf(fence)).toMatchObject({ state: 'new' })
-    expect((await threadOf(fence)).titled).toBeFalsy()
+    fence = await filedUnder(asRead)
+    // The hint names no thread: his message is chat until the session tracks it, here before its reply.
+    expect(asRead).toMatch(/his message \(#\d+\) is chat until a thread takes it/)
+    expect(asRead).not.toContain('walnut-card thread="th-')
+    expect((await threadOf(fence)).state).not.toBe('answered')
 
-    await turn(asRead, `${FENCE_REPLY}\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence" summary="Two metres; posts go in Monday."/>`)
+    await turn(asRead, `${FENCE_REPLY}\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence" latest="Two metres; posts go in Monday."/>`)
     await vi.waitFor(async () => {
-      expect(await threadOf(fence)).toMatchObject({ title: 'Orchard fence', titled: true, state: 'answered', reply: 'Two metres; posts go in Monday.', by: `task:${leadId}` })
+      expect(await threadOf(fence)).toMatchObject({ title: 'Orchard fence', titled: true, state: 'answered', reply: FENCE_REPLY, latest: 'Two metres; posts go in Monday.', by: `task:${leadId}` })
     }, { timeout: 20_000, interval: 300 })
   }, 40_000)
 
@@ -194,9 +184,9 @@ describe('a reply is its thread\'s reply', () => {
 
   it('a decision line lands as the thread_update it stands for', async () => {
     const asRead = await typeIntoChat(SEEDS_ASK)
-    seeds = filedUnder(asRead)
+    seeds = await filedUnder(asRead)
     expect(seeds).not.toBe(fence)
-    await turn(asRead, `${SEEDS_REPLY}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" summary="${SEEDS_SUMMARY}" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
+    await turn(asRead, `${SEEDS_SUMMARY}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
     await vi.waitFor(async () => {
       const t = await threadOf(seeds)
       expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order', reply: SEEDS_SUMMARY })
@@ -206,38 +196,36 @@ describe('a reply is its thread\'s reply', () => {
   }, 40_000)
 
   // 2026-11-29, real use: two cards showed him their question twice and nothing else. A decision
-  // line with no summary had written its question over the full summary the thread had.
-  it('a decision line with no summary is never put to him over an earlier result or over nothing; with one it is', async () => {
+  // line with no words of its own had written its question over the full words the thread had.
+  it('a decision line with no words about it is never put to him over an earlier result or over nothing; with them it is', async () => {
     const first = await typeIntoChat('What about a water butt by the shed?')
-    const butt = filedUnder(first)
+    const butt = await filedUnder(first)
     const full = 'A 200 litre butt fits by the shed door and fills from its gutter; the oak one lasts longer and costs 40 more than the plastic one.'
-    await turn(first, `One fits by the shed door.\n\n<walnut-card thread="${butt}" state="answered" title="Water butt" summary="${full}"/>`)
+    await turn(first, `${full}\n\n<walnut-card thread="${butt}" state="answered" title="Water butt"/>`)
     await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full }) }, { timeout: 20_000, interval: 300 })
 
     const second = await typeIntoChat('Fine, get one.')
-    const order = filedUnder(second)
+    const order = await filedUnder(second)
     const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Buy the plastic butt; Buy the oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
-    await turn(second, `One choice is yours.\n\n${line}${order === butt ? '' : `\n<walnut-card thread="${order}" state="working" title="Order the water butt"/>`}`)
-    // The turn's end was read (its reply is under his message), so the line had its chance.
-    await vi.waitFor(async () => { expect((await threadOf(order)).messages.at(-1)?.answer?.text).toBe('One choice is yours.') }, { timeout: 20_000, interval: 300 })
+    // A reply of lines only: no words stand above the decision.
+    await turn(second, `<walnut-card thread="${order}" state="working" title="Order the water butt"/>\n${line}`)
+    // The turn's end was read (the other line's title is written), so the line had its chance.
+    await vi.waitFor(async () => { expect((await threadOf(order)).title).toBe('Order the water butt') }, { timeout: 20_000, interval: 300 })
     await new Promise((r) => setTimeout(r, 1500))
     // Not put to him: what the thread says is its earlier result, not this decision's background. Nothing changed.
     expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full })
     await takeRefusedNote(butt)
-    // The same decision with what it is about: put to him, its summary under the question.
+    // The same decision with what it is about: put to him, those words under the question.
     const SUMMARY = 'The oak butt lasts longer and costs 40 more than the plastic one; both fit by the shed door.'
     const again = await typeIntoChat('So which one do I pick?')
-    const pick = filedUnder(again)
-    await turn(again, `Here is the choice.\n\n${line.replace(' options=', ` summary="${SUMMARY}" options=`)}${pick === butt ? '' : `\n<walnut-card thread="${pick}" merge="${butt}"/>`}`)
-    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?', reply: SUMMARY }) }, { timeout: 20_000, interval: 300 })
+    const pick = await filedUnder(again)
+    await turn(again, `${SUMMARY}\n\n${line}\n<walnut-card thread="${pick}" state="working"/>`)
+    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?', reply: expect.stringContaining(SUMMARY) }) }, { timeout: 20_000, interval: 300 })
 
     const third = await typeIntoChat('And a lid for it?')
-    const lid = filedUnder(third)
+    const lid = await filedUnder(third)
     expect(lid).not.toBe(butt)
-    const LID_REPLY = 'Two lids fit it.'
-    await turn(third, `${LID_REPLY}\n\n<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Buy the hinged lid; Buy the loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
-    // The turn's end was read (its reply is under his message), so the line had its chance.
-    await vi.waitFor(async () => { expect((await threadOf(lid)).messages[0].answer?.text).toBe(LID_REPLY) }, { timeout: 20_000, interval: 300 })
+    await turn(third, `<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Buy the hinged lid; Buy the loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
     await new Promise((r) => setTimeout(r, 1500))
     const after = await threadOf(lid)
     expect(after.state).not.toBe('needs')
@@ -247,9 +235,9 @@ describe('a reply is its thread\'s reply', () => {
 
   it('the session\'s merge call joins his new message to the thread it belongs to', async () => {
     const asRead = await typeIntoChat(GATE_ASK)
-    const gate = filedUnder(asRead)
+    const gate = await filedUnder(asRead)
     expect(gate).not.toBe(fence)
-    await turn(asRead, `${GATE_REPLY}\n\n<walnut-card thread="${gate}" state="answered" summary="The gate swings inward."/>`)
+    await turn(asRead, `${GATE_REPLY}\n\n<walnut-card thread="${gate}" state="answered"/>`)
     await vi.waitFor(async () => { expect((await threadOf(gate)).messages[0]?.answer?.text).toBe(GATE_REPLY) }, { timeout: 20_000, interval: 300 })
     // Merges are calls: the session's thread_update merge_into (a merge= line with no words of his merges nothing).
     const merged = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ merge_into: fence, left_open: 'none' }) })
@@ -262,7 +250,7 @@ describe('a reply is its thread\'s reply', () => {
     // 2026-11-27, real use: a session kept writing the id of a thread that had been merged into
     // another, and each line was refused. The id names the thread it is under: the line is written there.
     const later = await typeIntoChat('When is the gate hung?')
-    await turn(later, `On Tuesday.\n\n<walnut-card thread="${gate}" state="answered" summary="The gate is hung on Tuesday."/>`)
+    await turn(later, `The gate is hung on Tuesday.\n\n<walnut-card thread="${gate}" state="answered"/>`)
     await vi.waitFor(async () => {
       expect(await threadOf(fence)).toMatchObject({ state: 'answered', reply: 'The gate is hung on Tuesday.' })
     }, { timeout: 20_000, interval: 300 })
@@ -276,71 +264,51 @@ describe('a reply is its thread\'s reply', () => {
   // for another, and he asked why two ways. A done line that quotes him closes the thread itself.
   it('a close he asked for is the line itself: done with his words closes it, words he never wrote close nothing', async () => {
     const first = await typeIntoChat('Which hinge for the gate latch?')
-    const latch = filedUnder(first)
-    await turn(first, `A T-hinge.\n\n<walnut-card thread="${latch}" state="answered" title="Gate latch hinge" summary="A T-hinge carries it."/>`)
+    const latch = await filedUnder(first)
+    await turn(first, `A T-hinge.\n\n<walnut-card thread="${latch}" state="answered" title="Gate latch hinge"/>`)
     await vi.waitFor(async () => { expect(await threadOf(latch)).toMatchObject({ state: 'answered', title: 'Gate latch hinge' }) }, { timeout: 20_000, interval: 300 })
     const one = async (id: string) => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`)).json()) as { thread: OrgThread }).thread
 
     // Words he never wrote: the store refuses the close, and the thread stays open.
     const second = await typeIntoChat('And is that hinge rust proof?')
-    const rust = filedUnder(second)
+    const rust = await filedUnder(second)
     const RUST_REPLY = 'It is galvanised.'
     await turn(second, `${RUST_REPLY}\n\n<walnut-card thread="${latch}" state="done" words="please close the latch thread now"/>${rust === latch ? '' : `\n<walnut-card thread="${rust}" state="answered" title="Rust proof hinge" summary="Galvanised."/>`}`)
     await vi.waitFor(async () => { expect((await one(rust)).messages.at(-1)?.answer?.text).toBe(RUST_REPLY) }, { timeout: 20_000, interval: 300 })
     await new Promise((r) => setTimeout(r, 1500))
     expect((await one(latch)).closed).toBeUndefined()
 
-    // His own words, quoted on the line: closed, with the line's summary on the closed card.
+    // His own words, quoted on the line: closed, with the words above the line on the closed card.
     const HIS = 'Good, the latch is all done, close it.'
     // Typed on the latch's card: a chat message right after his last one no longer joins it by its timing.
     const third = await typeIntoChat(HIS, latch)
-    await turn(third, `Closed.\n\n<walnut-card thread="${latch}" state="done" words="${HIS}" summary="A galvanised T-hinge; closed as he asked."/>`)
+    await turn(third, `A galvanised T-hinge; closed as he asked.\n\n<walnut-card thread="${latch}" state="done" words="${HIS}"/>`)
     await vi.waitFor(async () => {
       const t = await one(latch)
       expect(t.id).toBe(latch)
       expect(t.closed).toBeDefined()
-      expect(t.reply).toBe('A galvanised T-hinge; closed as he asked.')
+      expect(t.messages.at(-1)?.answer?.text).toBe('A galvanised T-hinge; closed as he asked.')
     }, { timeout: 20_000, interval: 300 })
-    expect((await webRows()).map((r) => r.text).join('\n')).not.toContain('walnut-card')
+    // Walnut's own notes to the session may name the form of a line; they are no words of its reply.
+    expect((await webRows()).filter((r) => !r.text.startsWith('<walnut-message')).map((r) => r.text).join('\n')).not.toContain('walnut-card')
   }, 90_000)
 
   // A quiet turn (Walnut's own upkeep, sessions/quiet-turn.ts) runs no turn-end hook, so its words
   // are no reply to him and their card lines are never written (session-hooks/derive/session.ts).
   it('a quiet turn\'s card line writes nothing; the same turn end once it is not quiet does', async () => {
     const asRead = await typeIntoChat('Where should the compost bin stand?')
-    const bin = filedUnder(asRead)
-    const line = `<walnut-card thread="${bin}" state="answered" title="Compost bin place" summary="By the hedge."/>`
+    const bin = await filedUnder(asRead)
+    const line = `<walnut-card thread="${bin}" state="answered" title="Compost bin place"/>`
     beginQuietTurn(LEAD_SID, 'idle-compact', 'idle-compaction')
     try {
       await turn(asRead, `By the hedge.\n\n${line}`)
       await new Promise((r) => setTimeout(r, 1500))
-      expect(await threadOf(bin)).toMatchObject({ state: 'new' })
-      expect((await threadOf(bin)).titled).toBeFalsy()
+      expect((await threadOf(bin)).state).not.toBe('answered')
+      expect((await threadOf(bin)).title).not.toBe('Compost bin place')
     } finally {
       endQuietTurn(LEAD_SID, 'test')
     }
     bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: `By the hedge.\n\n${line}`, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
     await vi.waitFor(async () => { expect(await threadOf(bin)).toMatchObject({ title: 'Compost bin place', titled: true, state: 'answered' }) }, { timeout: 20_000, interval: 300 })
-  }, 40_000)
-
-  it('switch off: the hint asks for no line, a line a session still writes changes no thread, and it stays hidden', async () => {
-    await setTag(false)
-    const asRead = await typeIntoChat(SHED_ASK)
-    const shed = filedUnder(asRead)
-    expect(asRead).not.toContain('walnut-card')
-    const before = await threadOf(shed)
-    await turn(asRead, `${SHED_REPLY}\n\n<walnut-card thread="${shed}" state="done" title="Shed colour" summary="Green."/>`)
-    // The turn's end was read (its reply is under his message), so the line had its chance.
-    await vi.waitFor(async () => { expect((await threadOf(shed)).messages[0].answer?.text).toBe(SHED_REPLY) }, { timeout: 20_000, interval: 300 })
-    await new Promise((r) => setTimeout(r, 1500))
-    const after = await threadOf(shed)
-    expect(after.title).toBe(before.title)
-    expect(after.titled).toBeFalsy()
-    expect(after.closed).toBeUndefined()
-    expect(after.reply).not.toBe('Green.')
-    for (const rows of [await webRows(), await phoneRows()]) {
-      expect(rows.find((r) => r.role === 'assistant' && r.text.includes('Green'))?.text).toBe(SHED_REPLY)
-      expect(rows.map((r) => r.text).join('\n')).not.toContain('walnut-card')
-    }
   }, 40_000)
 })

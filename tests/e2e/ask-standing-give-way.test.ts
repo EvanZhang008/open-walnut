@@ -80,7 +80,7 @@ async function worker(title: string, project: string, parent: string): Promise<W
 
 /** A card of `owner` that has asked him `ask` for two days. */
 const card = (owner: string, id: string, ask: string, title = ask.slice(0, 40)): OrgThread => ({
-  id, title, titled: true, ask, state: 'needs', askId: `ak-${id.slice(3)}`, needsAt: ago(2880), createdAt: ago(2890), updatedAt: ago(2880), by: `task:${owner}`,
+  id, title, titled: true, ask, state: 'needs', askId: `ask-${id.slice(3)}`, needsAt: ago(2880), createdAt: ago(2890), updatedAt: ago(2880), by: `task:${owner}`,
   reply: 'The details are on this card. Say which you want.', replyAt: ago(2880), reply_by: `task:${owner}`,
   options: OPTIONS, opener: { text: 'The beds need an answer.', at: ago(2890), from: 'node', by: `task:${owner}` }, messages: [],
 } as OrgThread)
@@ -205,7 +205,7 @@ describe('the pass told it, and it says the same at its turn end', () => {
   })
 
   it('he answers there: one note with his choice, from one mechanism only', async () => {
-    await reply('th-bea50001', 'Wait for March', 'ak-bea50001')
+    await reply('th-bea50001', 'Wait for March', 'ask-bea50001')
     await clocks()
     await clocks()
     const notes = sentTo(follower)
@@ -323,7 +323,7 @@ describe('nothing is hidden on a guess', () => {
   it('the place was answered before it pointed there: the ask stays', async () => {
     const ASK = 'Prune the pear trees before the frost, or after the blossom?'
     const { keeper, follower } = await told('th-9ea40001', ASK, 'Pear pruning')
-    await reply('th-9ea40001', 'Wait for March', 'ak-9ea40001')
+    await reply('th-9ea40001', 'Wait for March', 'ask-9ea40001')
     await turnEnd(follower, ASK, keeper.id)
     await stillAsks(follower, ASK)
     const r = await report(follower, ASK, { same_as: keeper.id })
@@ -426,7 +426,7 @@ describe('the keeper\'s card went somewhere else', () => {
     await moveCard(keeper, next, 'th-30fe0001')
     await twice()
     expect(sentTo(follower)).toEqual([])
-    await reply('th-30fe0001', 'Do it this week', 'ak-30fe0001')
+    await reply('th-30fe0001', 'Do it this week', 'ask-30fe0001')
     await changeCard(next.id, 'th-30fe0001', { state: 'answered' })
     await twice()
     expect(sentTo(follower)).toHaveLength(1)
@@ -439,11 +439,11 @@ describe('the keeper\'s card went somewhere else', () => {
   it('merged into another card and answered there: one note with his choice', async () => {
     const ASK = 'Clip the holly arch before the guests come, or leave it until spring?'
     const { keeper, follower } = await givenWay('th-30fe0002', ASK, 'Holly arch')
-    await putCard(keeper.id, { ...card(keeper.id, 'th-30fe0003', ASK), askId: 'ak-30fe0002', createdAt: ago(5000), needsAt: ago(4990) })
+    await putCard(keeper.id, { ...card(keeper.id, 'th-30fe0003', ASK), askId: 'ask-30fe0002', createdAt: ago(5000), needsAt: ago(4990) })
     await writeThreadsFor(keeper.id, (cur) => ({ file: mergeThreads(cur, 'th-30fe0002', 'th-30fe0003', `task:${keeper.id}`, new Date().toISOString(), { sameDecision: true }).file, out: null }))
     await twice()
     expect(sentTo(follower)).toEqual([])
-    await reply('th-30fe0003', 'Do it this week', 'ak-30fe0002')
+    await reply('th-30fe0003', 'Do it this week', 'ask-30fe0002')
     await changeCard(keeper.id, 'th-30fe0003', { state: 'answered' })
     await twice()
     expect(sentTo(follower)).toHaveLength(1)
@@ -469,7 +469,7 @@ describe('the end note fails to send', () => {
     const ASK = 'Sow the hazel nuts in pots this autumn, or buy whips in the spring?'
     const { keeper, follower } = await givenWay('th-fa110001', ASK, 'Hazel pots')
     await twice()
-    await reply('th-fa110001', 'Do it this week', 'ak-fa110001')
+    await reply('th-fa110001', 'Do it this week', 'ask-fa110001')
     await changeCard(keeper.id, 'th-fa110001', { state: 'answered' })
     failFor.sid = follower.sid
     await runStandingEnded()
@@ -519,7 +519,7 @@ describe('it points at a card of its own team that the write check also had it f
     expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ thread: 'th-0e110001' })
     sent.length = 0
     // Answered on the lead's own card, where `reply` (a press from the lead's view of a subtask's card) does not reach.
-    await replyOnThread({ viewer: orchardLead, node: orchardLead, threadId: 'th-0e110001', text: 'Do it this week', askId: 'ak-0e110001', by: 'human', at: new Date().toISOString() })
+    await replyOnThread({ viewer: orchardLead, node: orchardLead, threadId: 'th-0e110001', text: 'Do it this week', askId: 'ask-0e110001', by: 'human', at: new Date().toISOString() })
     await changeCard(orchardLead, 'th-0e110001', { state: 'answered' })
     await settle()
     await twice()

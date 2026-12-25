@@ -122,21 +122,4 @@ describe('a full answer goes under every earlier message of his with no answer, 
     await answeredWith(q3, 'crossbar of hazel')
   }, 60_000)
 
-  // Review r1, M1: with the reply as the card off (card lines still on), the summary fills nothing new: today's behaviour.
-  it('with threads_reply_is_card off, the node\'s own thread_update leaves a message with no answer as it was', async () => {
-    const q3 = 'Separately, a new subject: do the bean poles need a crossbar?'
-    await patchThread(flow.taskId, home, { answer_off: (await msg(q3)).m.id }, `task:${flow.taskId}`)
-    expect((await msg(q3)).m.answer).toBeUndefined()
-    await setTag(true, { ...FLAGS, threads_reply_is_card: false })
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(false) }, { timeout: 5000 })
-    try {
-      const words = 'Hazel poles two metres tall with a lashed crossbar, the beans tied in each week until they reach the top.'
-      const r = await executeOp('thread_update', { id: home, state: 'answered', reply: words }, { apiBase: `${flow.base}/api/v1`, callerSid: flow.sid, origin: LOCAL_ORIGIN })
-      expect(r.ok, JSON.stringify(r)).toBe(true)
-      await new Promise((r) => setTimeout(r, 1500))
-      expect((await msg(q3)).m.answer, 'no answer filed by the summary with the switch off').toBeUndefined()
-    } finally {
-      await setTag(true, FLAGS)
-    }
-  }, 60_000)
 })

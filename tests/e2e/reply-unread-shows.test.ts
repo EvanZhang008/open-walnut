@@ -12,7 +12,6 @@
  *   3. the result, in a turn he did not start, fills the held answer: the card is his to read again;
  *   4. a Follow up he types on the card, answered under a working line: in his sight, state working;
  *   5. bare holding words ("on it") under a working line: out of his sight, as before;
- *   6. the switch off: the same data reads as today (pending and working out of sight).
  * No CLI runs: the test takes his message out of the queue as a CLI does, writes the chat as a CLI
  * writes its transcript, and gives the turn's end to the bus as the session's runner does. Invented
  * garden data.
@@ -43,7 +42,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const LEAD_SID = '77777777-6666-4777-8888-bbbbbbbbbbbb'
@@ -55,12 +53,6 @@ const SUBSTANCE = 'There are two gates you might mean: the north gate by the bar
 const RESULT = 'Ordered two heavy hinges for the north gate; they arrive on Thursday.'
 const FOLLOW = 'The latch for the south gate is a spring latch, 12 cm, galvanised; the farm shop has two in stock and I have put one aside for you until Friday.'
 const BARE = 'On it, back with the paint shade shortly.'
-
-async function switches(on: boolean): Promise<void> {
-  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: on, threads_working_by_task: true } }) })
-  expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(on) }, { timeout: 5000 })
-}
 
 /** The web send's own steps (a Follow up names its thread), then the line leaves the queue as when a CLI takes it. */
 async function typeIntoChat(text: string, threadId?: string): Promise<string> {
@@ -126,7 +118,8 @@ describe('a reply he has not read keeps its card in front of him', () => {
   let q1 = ''
 
   it('a substantive reply under a waiting line: pending, and his to read', async () => {
-    await switches(true)
+    const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_working_by_task: true } }) })
+    expect(put.status).toBe(200)
     const asRead = await typeIntoChat('Order the parts for the gate')
     gate = await filedUnder(asRead)
     expect(await opens('Gate parts', 'Which gate first, not ordered yet.')).toBe(gate)
@@ -183,10 +176,4 @@ describe('a reply he has not read keeps its card in front of him', () => {
     await vi.waitFor(async () => { expect((await listed(shed)).messages[0].answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     expect(await listed(shed)).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
   }, 60_000)
-
-  it('the switch off: the same data reads as today', async () => {
-    await switches(false)
-    expect(await listed(gate)).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
-    await switches(true)
-  })
 })

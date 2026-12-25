@@ -451,23 +451,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_kept_by_walnut',
-    name: 'Walnut keeps your Threads',
-    description: 'Main, every VP and lead, and every task with Threads answer you in the chat first and stop writing a thread on each of your messages. At the end of each turn Walnut already asks the agent where its work stands; with this on, the same question asks where each open thread stands, and Walnut writes the answer as the thread\'s state, summary and title, and marks an answer known only when the agent says you reacted to it. The agent writes a thread itself only for a decision you must make, a close you asked for, or a merge, split or move.',
-    summary: 'Agents answer you in the chat; Walnut writes each thread\'s state and summary from the agent\'s end-of-turn answer.',
-    default: false,
-    inThreadsSet: true,
-  },
-  {
-    id: 'threads_reply_tag',
-    name: 'A reply is its thread\'s reply',
-    description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before.',
-    summary: 'An agent\'s chat reply carries one hidden line that makes it the thread\'s reply; Walnut writes the card from it.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_hand_quoted',
     name: 'Work handed on with your words takes their thread',
     description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named. It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits.',
@@ -481,15 +464,6 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'Threads benchmark',
     description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). Everything is counted from the threads themselves: no model reads them. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted.',
     summary: 'Counts each day whether your messages opened too many or too few threads, from the threads alone, with no model.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_one_matter',
-    name: 'One matter, one card',
-    description: 'Your chat message stays chat until the agent you talk to tracks it: it opens a thread for a new matter, or its reply joins the open thread it belongs to, so one subject stays one card. Walnut never files your messages by itself, and a decision waiting on you is never joined. Off: each message of yours that names no thread opens a thread of its own, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
-    summary: 'Your chat message stays chat until the agent puts it on the thread it belongs to, or opens one for a new matter.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -528,15 +502,6 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'While "A card that asks you carries what it names" is on, a card an agent hands you as your own decision gets one more read by a small model: does the step send words in your name, and does the card carry those words as they will go out, with the link of where they go? A card with only a summary of them is sent back to add them, at most twice, then it goes as written. A refused close of a task whose own note still names you in an open line no longer puts that line on your Needs you: it goes to the task\'s lead, who settles it. "Every experiment on" does not turn this on: it holds back cards meant for you, so it keeps its own switch. Off: cards are read as before.',
     summary: 'A card asking you to approve a reply in your name shows its exact words and link, not a summary.',
     default: false,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_reply_is_card',
-    name: 'The reply is the card',
-    description: 'An agent answers you once: the reply you read in its chat is also the card of the thread it answers, whole (a table, a list and links included), so the chat and the card never say two different things, in Threads on and Threads only alike. The hidden line at the reply marks which thread it is for; a reply for several threads puts each line under its own part. Each card gets two titles: its subject, which stays as it was first named (your own rename, a split or a merge still change it), and one short line under it with what is newest. Walnut\'s question after the turn only updates that short line, and a reply about something else never replaces a card. It works only while "A reply is its thread\'s reply" and "One matter, one card" are on too. Off: a card shows a summary the agent writes apart, as before.',
-    summary: 'The agent\'s reply in the chat is also its thread\'s card, whole, under the subject and one line of what is newest.',
-    default: false,
-    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -709,7 +674,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_compact',
     name: 'Several replies you have not seen on one thread become one card',
-    description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs four other switches to be on: "A thread card is a stack of boxes, one per follow-up", "The reply is the card", "A reply is its thread\'s reply" and "One matter, one card". Off: every reply is its own box, as before.',
+    description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs one other switch to be on: "A thread card is a stack of boxes, one per follow-up". Off: every reply is its own box, as before.',
     summary: 'Three or more unread replies on one thread are combined into one reply; nothing is marked read, and Undo puts them back.',
     default: false,
     inThreadsSet: true,
@@ -1050,7 +1015,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_card_boxes',
     name: 'A thread card is a stack of boxes, one per follow-up',
     summary: 'Each follow-up of yours is its own box: your words as a chat bubble, its answer under it, its own Acknowledge.',
-    description: 'An open thread card keeps its header and its Follow up box, and between them shows one box per follow-up of yours on a light grey ground, oldest first: your words as the chat\'s own grey bubble on the right (a click shows that message in the chat), the answer whole under it, its time, its own Acknowledge for a real answer and a small menu with Show in chat and Split out. A follow-up with no answer yet says so; holding words ("still looking") carry no Acknowledge and count as seen once the card was on your screen long enough to read them. A decision is the first box, with its buttons. What you acknowledged goes behind one "Earlier" line; nothing is numbered, folded or scrolls inside. Needs the reply as the card (threads_reply_is_card). Off: the card as before.',
+    description: 'An open thread card keeps its header and its Follow up box, and between them shows one box per follow-up of yours on a light grey ground, oldest first: your words as the chat\'s own grey bubble on the right (a click shows that message in the chat), the answer whole under it, its time, its own Acknowledge for a real answer and a small menu with Show in chat and Split out. A follow-up with no answer yet says so; holding words ("still looking") carry no Acknowledge and count as seen once the card was on your screen long enough to read them. A decision is the first box, with its buttons. What you acknowledged goes behind one "Earlier" line; nothing is numbered, folded or scrolls inside. Off: the card as before.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1097,14 +1062,6 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'On a card waiting on your decision, an option you click or an answer you type in the decision\'s own field answers the decision and reads only the box the decision is drawn from. Every other box you have not acknowledged (the first post, answers to earlier questions, an update) stays unread, keeps its own Acknowledge after the greyed stay, and keeps the card with what you still have to read. Choices made before the switch went on keep what they read. Off: your choice reads everything that came before it on the card, as before.',
     default: false,
     inThreadsSet: true,
-  },
-  {
-    id: 'threads_requests',
-    name: 'Threads keep numbered requests and replies',
-    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, WIP, Done) from one rule. Every message of a thread, yours and the agent\'s, also gets its number in that thread (#1, #2) and each reply an id. Threads written before are numbered at their next change. Nothing on screen changes yet. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
-    summary: 'Threads keep numbered requests and named replies underneath; nothing on screen changes yet.',
-    default: false,
-    inThreadsSet: false,
   },
   {
     id: 'threads_reply_said',
@@ -1352,6 +1309,16 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
 ];
 
 /**
+ * Parts of Threads that ended on, still read by id in code (2026-12-25): each reads as Threads do, whatever
+ * its own old choice says. A session is told to answer with card lines wherever Threads are on, so an
+ * install with one of these off would drop a decision its agent asked for, and tell nobody. Numbered
+ * requests (threads_requests) stood in no set, so Threads on without them kept a decision he had
+ * answered in the chat under Needs you (org/opener-answered.ts reads numbered threads only).
+ */
+const THREADS_ALWAYS_PARTS = ['threads_kept_by_walnut', 'threads_reply_tag', 'threads_one_matter', 'threads_reply_is_card', 'threads_requests'] as const;
+const alwaysWithThreads: ReadonlySet<string> = new Set(THREADS_ALWAYS_PARTS);
+
+/**
  * Experiments of Threads that ended on (2026-12-19, the simpler Threads design): the agent alone files
  * his messages (threads_agent_files), his chat message stays chat until the agent opens or joins a
  * thread for it (threads_chat_first), and a thread for his chat is opened by one call
@@ -1360,9 +1327,9 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
  * (threadsExperimentOn), and every client is told each is on exactly when Threads are
  * (effectiveExperimentalFlags), so an older phone or page that reads one by id keeps applying its rule.
  */
-export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = ['threads_agent_files', 'threads_chat_first', 'threads_explicit_open'];
+export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = ['threads_agent_files', 'threads_chat_first', 'threads_explicit_open', ...THREADS_ALWAYS_PARTS];
 
-export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
+export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'] | typeof THREADS_ALWAYS_PARTS[number];
 
 /**
  * The groups Settings, Experimental draws its switches in (2026-12-21, the user: "can u category the
@@ -1534,7 +1501,7 @@ export function withoutRunMark<T>(flags: T): T {
 const threadsByRunOnly = (flags: ExperimentalFlags | undefined): boolean => flags?.[THREADS_BY_RUN] === true;
 
 export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: ExperimentalFeatureId): boolean {
-  if (id === THREADS_EXPERIMENT) return threadsExperimentOn(flags);
+  if (id === THREADS_EXPERIMENT || alwaysWithThreads.has(id)) return threadsExperimentOn(flags);
   const part = needsThreads(id);
   if (part && !threadsExperimentOn(flags)) return false;
   const feature = FEATURE_BY_ID.get(id)!;

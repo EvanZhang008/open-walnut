@@ -76,7 +76,7 @@ afterAll(async () => {
 describe('his words switch a task\'s Threads', () => {
   it('on: his first question is filed as a thread', async () => {
     expect((await getTask(taskId)).threads_on).toBe(true)
-    expect(hintOf(await typeInto(TASK_SID, 'how do interviews expect rate limiting?'))).toMatch(/new thread th-/)
+    expect(hintOf(await typeInto(TASK_SID, 'how do interviews expect rate limiting?'))).toMatch(/his message \(#\d+\) is chat until a thread takes it/)
     expect(await texts(taskId)).toEqual(['how do interviews expect rate limiting?'])
   })
 
@@ -101,7 +101,7 @@ describe('his words switch a task\'s Threads', () => {
     expect(hintOf(await typeInto(TASK_SID, '开回 thread 吧'))).toBe(threadsSwitchedText('on'))
     expect((await getTask(taskId)).threads_on).toBe(true)
     expect(await texts(taskId)).toEqual(['how do interviews expect rate limiting?'])
-    expect(hintOf(await typeInto(TASK_SID, 'one more: caching?'))).toMatch(/thread th-/)
+    expect(hintOf(await typeInto(TASK_SID, 'one more: caching?'))).toMatch(/his message \(#\d+\) is chat until a thread takes it/)
     expect(await texts(taskId)).toContain('one more: caching?')
   })
 

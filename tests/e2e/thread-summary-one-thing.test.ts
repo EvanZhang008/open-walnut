@@ -24,7 +24,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 
 let base = ''
 let leadId = ''
@@ -72,13 +71,6 @@ beforeAll(async () => {
 
 afterAll(async () => { await stopServer() })
 
-/** threads_reply_is_card in force, or not (with the card lines and one matter it needs). */
-async function switches(on: boolean): Promise<void> {
-  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_is_card: on, threads_reply_tag: on, threads_one_matter: on } }) })
-  expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(on) }, { timeout: 5000 })
-}
-
 describe('the summary and the answer it is are one entry, for every client', () => {
   it('the cut list read keeps that answer whole and names it (reply_of); holding words too', async () => {
     const { threads } = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1&answer_max=40`)).json()) as { threads: Row[] }
@@ -101,12 +93,8 @@ describe('the summary and the answer it is are one entry, for every client', () 
     expect(one.thread.reply_of).toBe('tm-b0000101')
   })
 
-  it('a client\'s read sends the summary without its carried earlier note, the note in its own field; an agent\'s read, and every read with the switch off, keep the stored text', async () => {
+  it('a client\'s read sends the summary without its carried earlier note, the note in its own field; an agent\'s read keeps the stored text', async () => {
     type Drawn = Row & { reply?: string; replyEarlier?: string; replyKey?: string }
-    const list = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1`)).json()) as { threads: Drawn[] }).threads.find((t) => t.id === 'th-b00003')!
-    // The switch off: as stored, the note inside the summary (the card without the reply option draws it there).
-    expect((await list()).reply).toContain(NOTE)
-    await switches(true)
     const { threads } = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1&answer_max=40`)).json()) as { threads: Drawn[] }
     const gate = threads.find((t) => t.id === 'th-b00003')!
     expect(gate.reply).toBe('The gate goes on the west side.')
@@ -123,27 +111,19 @@ describe('the summary and the answer it is are one entry, for every client', () 
     expect(job.threads?.find((t) => t.id === 'th-b00003')?.reply).toContain(NOTE)
     const jobOne = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { headers: { 'x-walnut-caller-kind': 'agent' } })).json()) as { thread: Drawn }
     expect(jobOne.thread.reply).toContain(NOTE)
-    await switches(false)
-    expect((await list()).reply).toContain(NOTE)
   })
 
   it('his press on the box of the summary that carries the earlier note, through the PATCH route: both read, and the card with nothing else on it closes', async () => {
-    await switches(true)
-    try {
-      const read = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`)).json()) as { thread: Row & { closed?: unknown } }).thread
-      const before = await read()
-      // The new web sends exactly the item of that box; an older client the same: the note has no item of its own.
-      const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'tm-b0000301', at: before.messages[0]!.answer!.at }] }) })
-      expect(res.status).toBe(200)
-      const after = await read()
-      expect(after.closed).toBeTruthy()
-      // An item for the note alone is no item at all (review round 2 of 2026-12-06: the note has no read state of its own).
-      const own = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00001`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'earlier', at: before.replyAt }] }) })
-      expect(own.status).toBe(400)
-    } finally {
-      // Off whatever happened above, so a failure here never fails the next case too (review round 3, F13).
-      await switches(false)
-    }
+    const read = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`)).json()) as { thread: Row & { closed?: unknown } }).thread
+    const before = await read()
+    // The new web sends exactly the item of that box; an older client the same: the note has no item of its own.
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'tm-b0000301', at: before.messages[0]!.answer!.at }] }) })
+    expect(res.status).toBe(200)
+    const after = await read()
+    expect(after.closed).toBeTruthy()
+    // An item for the note alone is no item at all (review round 2 of 2026-12-06: the note has no read state of its own).
+    const own = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00001`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'earlier', at: before.replyAt }] }) })
+    expect(own.status).toBe(400)
   })
 
   it('a summary that is an answer he read is read: the card is not listed for him', async () => {

@@ -199,7 +199,7 @@ describe('answers_ask from its lead', () => {
     await vi.waitFor(async () => expect((await readThreads(id)).threads.filter((t) => t.askThread)).toHaveLength(1), { timeout: 5000 })
     await derive(id)
     const thread = (await readThreads(id)).threads.find((t) => t.askThread)!
-    expect(askItem(await getTask(id))?.threadId).toBe(thread.id)
+    await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.threadId).toBe(thread.id) }, { timeout: 8000 })
     const r = await fetch(`${base}/api/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ to: id, title: 'Decided for the user', text: 'Bamboo.', answers_ask: true, expect_reply: false }) })
     expect(r.status, await r.clone().text()).toBe(202)
     await derive(id)
@@ -318,7 +318,8 @@ describe('conversion when the experiment is turned on, and back off', () => {
     await setFlag(true)
     await derive(...ids)
     await vi.waitFor(async () => { for (const id of ids) expect((await readThreads(id)).threads.filter((t) => t.reportAsk)).toHaveLength(1) }, { timeout: 5000 })
-    await derive(...ids)
+    // Each ask names its thread once a pass over the task has read the thread just placed.
+    await vi.waitFor(async () => { await derive(...ids); for (const id of ids) expect(askItem(await getTask(id))?.threadId).toBeTruthy() }, { timeout: 8000 })
     for (const [i, id] of ids.entries()) {
       const t = await getTask(id)
       const item = askItem(t)!

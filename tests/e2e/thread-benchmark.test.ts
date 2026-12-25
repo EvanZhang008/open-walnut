@@ -103,8 +103,8 @@ describe('the Threads benchmark', () => {
     // The lead merges the second timetable thread into the first.
     const merged = await executeOp('thread_update', { id: timetableAgain, merge_into: timetable }, session)
     expect(merged.ok, JSON.stringify(merged)).toBe(true)
-    // He closes one in the list himself.
-    const his = await api('PATCH', `/api/v1/tasks/${lead}/threads/${rope}`, { close: 'acked' })
+    // He closes one in the list himself (nothing answered there yet, so it is no Acknowledge).
+    const his = await api('PATCH', `/api/v1/tasks/${lead}/threads/${rope}`, { close: 'dropped' })
     expect(his.status, JSON.stringify(his.json)).toBe(200)
     // He asks for another to be closed, in words on it; the lead closes it quoting them (a node's close names its TL;DR).
     await fileThreadMessage(lead, { text: 'the inspection passed, close this thread', via: 'follow-up', threadId: crane, at: new Date().toISOString() })

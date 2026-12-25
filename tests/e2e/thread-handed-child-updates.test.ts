@@ -137,7 +137,7 @@ describe('a lead hands its card to a task of its team', () => {
   it('the task\'s card line lands on the lead\'s card, no second card is opened, and the lead\'s own list shows the update', async () => {
     resetCardNudges(); resetHeldCards(); resetCarded()
     const child = await getTask(childId) as Task
-    const done = await applyReplyCards({ task: child, sessionId: CHILD_SID, reply: `The trees are pruned.\n\n<walnut-card thread="${CARD}" state="answered" summary="${SUMMARY}"/>` })
+    const done = await applyReplyCards({ task: child, sessionId: CHILD_SID, reply: `${SUMMARY}\n\n<walnut-card thread="${CARD}" state="answered"/>` })
     expect(done.refused).toEqual([])
     expect((await readThreads(childId)).threads.filter((t) => !t.closed)).toEqual([])
     const lead = (await readThreads(leadId)).threads

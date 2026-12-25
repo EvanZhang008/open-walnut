@@ -468,19 +468,4 @@ describe('a reply that hands his request on is no answer to it', () => {
     await vi.waitFor(() => { expect(handedWorkNow()?.(latch)).toEqual({ working: false, at: done.completed_at }) }, { timeout: 10_000, interval: 100 })
   }, 30_000)
 
-  it('the switch off: a hand-off turn\'s reply is the answer, stored as before', async () => {
-    await setTag(true, { ...ON, threads_reply_is_card: false })
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(false) }, { timeout: 5000 })
-    await say('Separately: who mends the shed roof?')
-    const rows = await cliTakes()
-    const shed = await cardOf(rows[0])
-    await tick()
-    await nodePatch(shed, { add_tasks: [worker] })
-    await tick()
-    await turnEnds(rows, HANDOFF)
-    await vi.waitFor(async () => { expect(of(await threads(), shed)!.messages.at(-1)!.answer?.text).toBe(HANDOFF) }, { timeout: 20_000, interval: 300 })
-    const a = of(await threads(), shed)!.messages.at(-1)!.answer!
-    expect(a.interim).toBeUndefined()
-    expect(a.handedTo).toBeUndefined()
-  }, 60_000)
 })

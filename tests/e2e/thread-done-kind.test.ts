@@ -33,7 +33,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 async function switches(settle: boolean): Promise<void> {
-  await setTag(false, { threads_kept_by_walnut: true, threads_close_settled: settle })
+  await setTag(true, { threads_close_settled: settle })
   await vi.waitFor(() => { expect(settleNow()).toBe(settle) }, { timeout: 5000 })
 }
 

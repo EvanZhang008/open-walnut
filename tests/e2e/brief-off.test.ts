@@ -40,7 +40,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { syncAllChoiceThreads, syncBoardChoiceThreads } from '../../src/core/boards/choice-threads.js'
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
-import { briefOffNow } from '../../src/core/org/brief-off.js'
+import { BRIEF_OFF_KEPT_NOTE, briefOffNow } from '../../src/core/org/brief-off.js'
 import { orgRoleLine } from '../../src/core/sessions/session-context.js'
 import { executeOp } from '../../src/ops/index.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -206,7 +206,7 @@ describe('the Brief off', () => {
   it('brief_write answers the off note and writes nothing; brief_read still reads; a person\'s client gets none', async () => {
     const wrote = await op('brief_write', { content: BRIEF.replace('dug', 'watered') }, leadSid)
     expect(wrote.result).toMatchObject({ off: true, written: false })
-    expect(wrote.result.note).toContain('thread_update')
+    expect(wrote.result.note).toBe(BRIEF_OFF_KEPT_NOTE)
     expect((await getTask(leadId)).brief?.text).toContain('The beds are being dug')
     const read = await op('brief_read', {}, leadSid)
     expect(read.result).toMatchObject({ off: true })

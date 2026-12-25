@@ -22,7 +22,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView, sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cardOf, cardsOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2501'
 // Numbered requests: a session opens a thread for one of his two messages of a turn by its number (thread_create messages=["#n"]).
@@ -131,25 +131,4 @@ describe('every question keeps its own answer', () => {
     await questionAfter(endedAt)
   }, 60_000)
 
-  it('the switch off: the whole reply is filed under both messages, as today', async () => {
-    await setTag(true, { ...ON, threads_reply_is_card: false })
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(false) }, { timeout: 5000 })
-    await say('How many rows of onions fit in the north bed?')
-    await say('Separately: when do the hens get their grit?')
-    const rows = await cliTakes()
-    const [onions, hens] = await cardsOf(rows)
-    const ids = [of(await threads(), onions)!.messages.at(-1)!.id, of(await threads(), hens)!.messages.at(-1)!.id]
-    const ONIONS = 'Six rows of onions fit in the north bed.'
-    const HENS = 'The hens get their grit every Sunday.'
-    await turnEnds(rows, `${ONIONS}\n\n${line(onions)}\n\n${HENS}\n\n${line(hens)}`)
-    await vi.waitFor(async () => {
-      const ts = await threads()
-      for (const id of ids) {
-        const a = message(ts, id)?.answer
-        expect(a?.text).toContain(ONIONS)
-        expect(a?.text).toContain(HENS)
-      }
-    }, { timeout: 20_000, interval: 300 })
-    for (const id of ids) expect(message(await threads(), id)!.answer!.part).toBeUndefined()
-  }, 60_000)
 })

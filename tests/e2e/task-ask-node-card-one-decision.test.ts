@@ -333,12 +333,6 @@ const WAYS = {
 } as const
 
 describe('a needs card that certainly asks the task\'s question, beside the question', () => {
-  beforeAll(async () => {
-    // Off, nothing moves the task's question onto the card: the two stand side by side.
-    await setSwitches({ threads_reply_tag: false })
-    await vi.waitFor(() => expect(replyTagNow()).toBe(false), { timeout: 5000 })
-  })
-
   for (const [n, [way, answer]] of Object.entries(WAYS).entries()) {
     it(`his answer by ${way} settles the card in the same write`, async () => {
       const k = `${n + 4}`

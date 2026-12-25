@@ -139,7 +139,7 @@ describe('Threads under a parent', () => {
     const shed = await ask('Paint the shed')
     const shedDoor = await ask('Shed door colour')
     expect((await patch(shedDoor.id, { branch_of: shed.id })).status).toBe(200)
-    expect((await patch(shed.id, { close: 'acked' })).status).toBe(200)
+    expect((await patch(shed.id, { close: 'dropped' })).status).toBe(200)
     // Moved out from under the closed one, then his Undo: it is back there, closed parent or not; a move there is still refused.
     const door = (await list()).threads.find((t: { id: string }) => t.id === shedDoor.id).branchOf
     expect((await patch(shedDoor.id, { branch_of: '' })).status).toBe(200)

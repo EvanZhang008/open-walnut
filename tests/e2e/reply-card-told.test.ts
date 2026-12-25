@@ -72,7 +72,10 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
       '',
       `<walnut-card thread="${gate}" state="working" title="Gate swing"/>`,
       `<walnut-card thread="${seeds}" state="working" title="Seed order"/>`,
-      `<walnut-card thread="${shed}" state="done" title="Shed paint" summary="Painted green."/>`,
+      '',
+      'Painted green.',
+      '',
+      `<walnut-card thread="${shed}" state="done" title="Shed paint"/>`,
     ].join('\n')))
     // He closes the shed thread on his card.
     await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, closed: { how: 'acked', at: new Date().toISOString(), by: 'user' } } : t)) } as typeof cur, out: undefined }))
@@ -86,13 +89,16 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     const q = await questionAfter(await turnEnds(rows, [
       'Larch: it lasts longer in wet ground.',
       '',
-      `<walnut-card thread="${fence}" state="answered" title="Fence posts" summary="Larch posts: they last longer in wet ground."/>`,
+      `<walnut-card thread="${fence}" state="answered" title="Fence posts"/>`,
       // (a) a merge line into the thread he closed: a merge line with no words of his merges nothing (reply-card-merged.ts mergesAsked).
       `<walnut-card thread="${gate}" merge="${shed}"/>`,
       // (b) a decision line with no kind and why.
       BARE_SEEDS(seeds),
       // (c) a result for the shed, closed since.
-      `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
+      '',
+      'Bought a second tin of green for the door.',
+      '',
+      `<walnut-card thread="${shed}" state="answered"/>`,
     ].join('\n')))
     // Nothing of the three was written.
     const now = (await readThreads(flow.taskId)).threads
@@ -123,7 +129,10 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
       '',
       `<walnut-card thread="${gate}" merge="${shed}"/>`,
       BARE_SEEDS(seeds),
-      `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
+      '',
+      'Bought a second tin of green for the door.',
+      '',
+      `<walnut-card thread="${shed}" state="answered"/>`,
     ].join('\n')))
     expect(rowOf(q2.prompt, 'Gate swing')).not.toContain('your card line was not written')
     const again = await cliTakes()

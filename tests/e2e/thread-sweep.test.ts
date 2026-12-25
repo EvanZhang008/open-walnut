@@ -121,7 +121,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await forgetSweepBatches()
-  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_sweep: false }).catch(() => {})
+  await experiments({ threads_card_boxes: false, threads_sweep: false }).catch(() => {})
   await stopServer()
 })
 

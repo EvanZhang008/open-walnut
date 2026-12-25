@@ -27,7 +27,7 @@ vi.mock('../../../src/core/companion-journal.js', async (orig) => ({
 import express from 'express'
 import request from 'supertest'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
-import { BRIEF_OFF_KEPT_NOTE, BRIEF_OFF_NOTE } from '../../../src/core/org/brief-off.js'
+import { BRIEF_OFF_KEPT_NOTE } from '../../../src/core/org/brief-off.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { briefV1Router } from '../../../src/web/routes/brief-v1.js'
 
@@ -50,18 +50,15 @@ afterAll(async () => {
 })
 
 describe('brief_off on a replica: one source for the read and the write', () => {
-  it('the Mac\'s copy turns it off (its own config does not): both say off, with the note the copy\'s settings pick', async () => {
-    // threads_kept_by_walnut is a part of the Threads set: on with Threads unless the copy says false.
-    box.copy = { experimental: { threads: true, brief_off: true, threads_kept_by_walnut: false } }
-    const read = await request(app).get(`/api/v1/tasks/${lead}/brief`).set('x-walnut-caller-sid', SID)
-    expect(read.status).toBe(200)
-    expect(read.body).toMatchObject({ off: true, note: BRIEF_OFF_NOTE })
-    const write = await request(app).put(`/api/v1/tasks/${lead}/brief`).send({ content: '## Needs you\nNone' })
-    expect(write.body).toMatchObject({ off: true, written: false, note: BRIEF_OFF_NOTE })
-
-    box.copy = { experimental: { threads: true, brief_off: true } }
-    expect((await request(app).get(`/api/v1/tasks/${lead}/brief`).set('x-walnut-caller-sid', SID)).body).toMatchObject({ off: true, note: BRIEF_OFF_KEPT_NOTE })
-    expect((await request(app).put(`/api/v1/tasks/${lead}/brief`).send({ content: '## Needs you\nNone' })).body).toMatchObject({ off: true, note: BRIEF_OFF_KEPT_NOTE })
+  it('the Mac\'s copy turns it off (its own config does not): both say off, with the note for Threads Walnut keeps, an old off of that part in the copy not read', async () => {
+    for (const old of [{}, { threads_kept_by_walnut: false }]) {
+      box.copy = { experimental: { threads: true, brief_off: true, ...old } }
+      const read = await request(app).get(`/api/v1/tasks/${lead}/brief`).set('x-walnut-caller-sid', SID)
+      expect(read.status).toBe(200)
+      expect(read.body).toMatchObject({ off: true, note: BRIEF_OFF_KEPT_NOTE })
+      const write = await request(app).put(`/api/v1/tasks/${lead}/brief`).send({ content: '## Needs you\nNone' })
+      expect(write.body).toMatchObject({ off: true, written: false, note: BRIEF_OFF_KEPT_NOTE })
+    }
   })
 
   it('no copy: the write takes nothing (needs_leader), the read answers by the box\'s own config', async () => {

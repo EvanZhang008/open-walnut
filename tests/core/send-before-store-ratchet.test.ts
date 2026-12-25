@@ -381,6 +381,10 @@ const SESSION_READS = {
 const EXPECTED_IO: Record<Kind, Record<string, number>> = {
   worker: {
     ...SESSION_READS,
+    // Its task keeps Threads, always with card lines and numbered requests (2026-12-25): one more look at its session's row.
+    'fs.existsSync sessions.sqlite': 52,
+    'sql sessions.sqlite PRAGMA data_version': 13,
+    'sql sessions.sqlite SELECT sid FROM temp.session_rows_changed': 13,
     // Its session row, read from the database once.
     'sql sessions.sqlite SELECT * FROM sessions WHERE claude_session_id = ?': 1,
     'fs.existsSync tasks/tasks.sqlite': 9,
@@ -389,7 +393,7 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'fs.readFile artifacts/nodes/<lead>/org-rules.md': 1,
     'fs.readFile artifacts/nodes/<main>/org-rules.md': 1,
     'fs.stat artifacts/nodes/<lead>/guidance.md': 1,
-    'fs.stat org/threads/<worker>.json': 3,
+    'fs.stat org/threads/<worker>.json': 2,
     'fs.readFile org/threads/<worker>.json': 1,
   },
   lead: {

@@ -83,7 +83,7 @@ describe('his follow-up joins the card the turn wrote, wherever its line stands'
     expect((await thread(compost))!.messages.map((m) => m.text)).toContain('the heap is one metre wide')
     const next = await asks('it is mostly leaves')
     expect(next.rows[0]!.message).not.toContain('kept as chat')
-    expect(next.rows[0]!.message).toContain(`Put on ${compost}: "the heap is one metre wide"`)
+    expect(next.rows[0]!.message).toContain(`Put on ${compost}: #2 "the heap is one metre wide"`)
     // (c) only the Stop check read its line: the end's own words hold none, the held line is written.
     await stopHook(`x\n\n${line(compost, 'Mostly leaves: add greens.')}\n\nx`)
     await questionAfter(await turnEnds(next.rows, 'Add some greens and keep it damp.'))

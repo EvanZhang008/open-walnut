@@ -133,7 +133,7 @@ describe('threads at any depth', () => {
     // A write on the parent answers with the whole tree counted, as the reads do.
     expect((await patch(garden.id, { title: 'The spring garden' })).json.thread).toMatchObject({ status5: { thread: 'wip' }, treeStatus: 'read' })
     // The middle ones Done: still read above them, with only the open threads listed too.
-    for (const id of [soil.id, beds.id]) expect((await patch(id, { close: 'acked' })).status).toBe(200)
+    for (const id of [soil.id, beds.id]) expect((await patch(id, { close: 'dropped' })).status).toBe(200)
     expect(words(await list(), ids())).toEqual(['read', 'read', 'read', 'read'])
     expect(own(await list(), ids()), 'closed ones are Done by themselves').toEqual(['wip', 'done', 'done', 'read'])
     expect(says((await list('?open=1')).get(garden.id))).toBe('read')
@@ -161,7 +161,7 @@ describe('threads at any depth', () => {
     expect(words(await list(), [id])).toEqual(['wip'])
     await under(id, garden.id)
     expect((await list()).get(seeds.id)).toMatchObject({ branchOf: { id }, rootOf: { id: garden.id } })
-    for (const t of [seeds, bulbs]) expect((await patch(t.id, { close: 'acked' })).status).toBe(200)
+    for (const t of [seeds, bulbs]) expect((await patch(t.id, { close: 'dropped' })).status).toBe(200)
     expect(words(await list(), [id])).toEqual(['done'])
     // Renamed by the op, by its own id.
     const renamed = await executeOp('thread_parent', { parent: id, name: 'Orders for spring' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: SID } as never)

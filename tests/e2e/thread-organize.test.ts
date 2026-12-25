@@ -209,6 +209,8 @@ describe('with the switch on', () => {
   })
 
   it('compact combines the replies he has not seen, and its undo gives the thread back', async () => {
+    // Numbered first, as every thread is at its first write, so the run's own write is all that differs.
+    await store.writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t })) }, out: null }))
     const all = await store.readThreads(lead)
     const before = await stored(COMPACT)
     const r = await run('compact')

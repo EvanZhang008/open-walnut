@@ -105,7 +105,6 @@ describe('a pile of answered threads nothing changed on for days', () => {
     const id = await node('Herb spiral', '5a1e0000-1111-4222-8333-000000000a04')
     await seed(id, [...pile, recent])
     expect(await typeInto('5a1e0000-1111-4222-8333-000000000a04', 'how is the herb spiral going?')).toContain(line)
-    await nodeCloses(true, { threads_kept_by_walnut: false, threads_reply_tag: false })
   }, 60_000)
 
   it('under the count, the node is not asked', async () => {

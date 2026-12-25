@@ -171,6 +171,8 @@ afterAll(async () => {
 
 describe('compact when he asks', () => {
   it('a thread with 2 and one with 3 unread replies are combined; nothing is marked read, no list field moves, the list keeps its order', async () => {
+    // Numbered first, as every thread is at its first write, so the run's own write is all that differs.
+    await store.writeThreadsFor(leadId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t })) }, out: null }))
     const before = { two: await stored(TWO), three: await stored(THREE) }
     const order = await listed()
     const two = await run(TWO)

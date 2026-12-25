@@ -33,7 +33,7 @@ const lineFor = (title: string, state: string, words: string) => (prompt: string
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Garden' })
-  await setTag(false, {})
+  await setTag(true)
 }, 40_000)
 
 afterAll(stopFlow)

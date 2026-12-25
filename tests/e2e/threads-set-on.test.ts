@@ -58,8 +58,9 @@ describe('Threads on by his own switch: the whole set, on a real server', () => 
     expect(got.config.experimental[THREADS_BY_RUN]).toBeUndefined()
     const on = got.experimentalEffective
     for (const part of ['threads_reply_tag', 'threads_reply_is_card', 'threads_one_matter', 'threads_ack_stays', 'threads_card_boxes', 'ack_means_known']) expect(on[part], part).toBe(true)
-    // The storage parts stay out of the set.
-    for (const part of ['threads_sqlite', 'threads_requests', 'threads_search']) expect(on[part], part).toBe(false)
+    // His messages are numbered whenever Threads are on; the storage parts stay out of the set.
+    expect(on.threads_requests).toBe(true)
+    for (const part of ['threads_sqlite', 'threads_search']) expect(on[part], part).toBe(false)
   })
 
   it('the task opens a thread for his question and its card line answers it: written, answered and shown to him', async () => {

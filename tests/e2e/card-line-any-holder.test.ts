@@ -158,8 +158,8 @@ afterAll(async () => {
 })
 
 describe('a task writes a thread another, unrelated task holds', () => {
-  const pumpLine = `<walnut-card thread="${PUMP}" state="answered" summary="The pump runs again: the filter was cleaned and the flow is back to full."/>`
-  const bedsLine = `<walnut-card thread="${BEDS}" state="answered" summary="He picked spring for the marsh beds: the soil is too wet now."/>`
+  const pumpLine = `The pump runs again: the filter was cleaned and the flow is back to full.\n\n<walnut-card thread="${PUMP}" state="answered"/>`
+  const bedsLine = `He picked spring for the marsh beds: the soil is too wet now.\n\n<walnut-card thread="${BEDS}" state="answered"/>`
   const nobodyLine = `<walnut-card thread="${NOBODY}" state="working"/>`
 
   it('the Stop check holds back none of them: the turn\'s end writes or refuses each', async () => {
@@ -173,7 +173,7 @@ describe('a task writes a thread another, unrelated task holds', () => {
   it('at the turn\'s end both lines are written there by the writer, the card waiting on him moved as the line says; the unknown id is gone', async () => {
     fresh()
     const task = await getTask(taskId) as Task
-    const done = await applyReplyCards({ task, sessionId: SID, reply: `The pump runs.\n\n${pumpLine}\n${bedsLine}\n${nobodyLine}` })
+    const done = await applyReplyCards({ task, sessionId: SID, reply: `${pumpLine}\n\n${bedsLine}\n${nobodyLine}` })
     const pump = await on(otherId, PUMP)
     expect(pump).toMatchObject({ state: 'answered', reply: 'The pump runs again: the filter was cleaned and the flow is back to full.' })
     expect(await on(otherId, BEDS)).toMatchObject({ state: 'answered', reply: 'He picked spring for the marsh beds: the soil is too wet now.' })
@@ -223,7 +223,7 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect(done.refused.filter((r) => r.thread === LILY1)).toEqual([])
     expect((await on(otherId, LILY1)).mergedInto?.id).toBe(LILY2)
     fresh()
-    await applyReplyCards({ task, sessionId: SID, reply: `Thinning both.\n\n<walnut-card thread="${LILY1}" state="working" summary="Thinning the pads by the bridge and by the reeds together."/>` })
+    await applyReplyCards({ task, sessionId: SID, reply: `Thinning the pads by the bridge and by the reeds together.\n\n<walnut-card thread="${LILY1}" state="working"/>` })
     expect((await on(otherId, LILY2)).reply).toBe('Thinning the pads by the bridge and by the reeds together.')
   })
 

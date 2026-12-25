@@ -28,7 +28,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { applyOwedAnswer, readUserAsks } from '../../src/core/sessions/user-asks.js'
-import { readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
@@ -140,14 +140,13 @@ describe('after a compaction, a message of his', () => {
     const byHim = await hisMessage(t, design('tulips'))
     const read = await answered(t, bySession, 'working')
     const pressed = await answered(t, byHim)
-    // A later message of his, on a card of its own: enough for a session's ack_answer to go through.
-    await new Promise((r) => setTimeout(r, readMsFor(RESULT) + 200))
     await newerMessages(t)
     const patch = (id: string, body: unknown, sid?: string) => call(`/api/v1/tasks/${t.id}/threads/${id}`, 'PATCH', body, sid)
 
-    // It reads the answer while the card says working, then says the result is in: the card holds a read result, by no press of his.
-    await patch(bySession.id, { ack_answer: read.id, ack_answer_at: read.at }, t.sid)
+    // Its result is in, and read by no press of his: as a session read one before 2026-12-23, kept on the thread as it was.
     await patch(bySession.id, { state: 'answered' }, t.sid)
+    await writeThreadsFor(t.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id !== bySession.id ? x : { ...x, messages: x.messages.map((m) => (m.id !== read.id ? m : { ...m,
+      readAt: read.at, replies: m.replies?.map((r) => ({ ...r, acted: { at: new Date().toISOString(), how: 'ack' as const } })) })) })) }, out: null }))
     const actOf = async (id: string) => (await threadOf(t, id)).messages[0]!.replies?.find((r) => r.kind === 'answer')?.acted
     expect(await actOf(bySession.id)).toMatchObject({ how: 'ack' })
     expect((await actOf(bySession.id))!.by).toBeUndefined()
