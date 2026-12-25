@@ -288,5 +288,17 @@ for (const s of PICTURED) {
     await expect(choices.first()).toBeEnabled()
     await expect(card.getByText(`${half} too`)).toHaveCount(1)
     await still(page, '7-question-came', s)
+    // His answer in words, then more words begun: the answer stays in sight all the while.
+    const answer = `Net it at dusk ${s.w}`
+    await field2.click()
+    await page.keyboard.type(answer)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await nowOf()).messages.some((m) => m.text === answer), { timeout: 30_000 }).toBe(true)
+    expect((await nowOf()).state).not.toBe('needs')
+    await page.keyboard.type('And')
+    await expect(field2).toHaveValue('And')
+    await expect(card.getByText(answer).filter({ visible: true })).toHaveCount(1)
+    await expect(card.getByText(`${half} too`).filter({ visible: true })).toHaveCount(1)
+    await still(page, '8-answered-types-on', s)
   })
 }

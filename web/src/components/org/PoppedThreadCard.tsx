@@ -337,7 +337,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Words begun for a question no longer open go as a reply: said here while the field shows them, as under the node's own cards' field.
   const target = words.showing && words.begun ? sendTargetOf(words.begun, openAsk.current, drawnBoxes()) : null;
   const goneLine = target && target.to !== 'decision' && target.gone ? targetLineOf(true, words.begun, openAsk.current, target) : null;
-  const underField = keysBelow ? <FieldLine to={{ task_id: owner.task_id, title: below.title }} note={goneLine ? { text: goneLine } : saidLine} /> : goesTo;
+  const underField = keysBelow ? <FieldLine to={{ task_id: owner.task_id, title: below.title }} note={saidLine ?? (goneLine ? { text: goneLine } : null)} /> : goesTo;
   // The card's one field, the same element whether the card waits on his decision or not, so an answer that ends the decision as he
   // types takes nothing from him. In its decision box only with the keys elsewhere (HeldField); else at the card's end, his one
   // reply place, usable in its stay too (the task owner, 2026-12-18).

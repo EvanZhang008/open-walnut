@@ -236,6 +236,25 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
   })
 })
 
+describe.each(CARDS)('words he sent from the foot of %s', (card) => {
+  beforeEach(() => { which = card })
+  // 2026-12-24: he sent two and typed on, and both were nowhere on the card while the server had them.
+  it.each([['answers to read', READ], ['a decision open', row({ ...ASKS, messages: MESSAGES.map((m) => ({ ...m, via: 'chat' })) })]] as const)('two in a row, then more words, with %s: both read on the card all the while', async (_what, t) => {
+    await draw(t)
+    const both = (when: string) => expect([times('First, the ladder'), times('Then the net')], when).toEqual([1, 1])
+    await say('First, the ladder')
+    await say('Then the net')
+    both('sent')
+    await type('And')
+    both('as he types on')
+    const mine = (id: string, text: string) => ({ id, at: iso(0), text, via: 'follow-up', re: WATERED, sameAs: WATERED, req: 2, round: 'A', readsNothing: true })
+    await draw({ ...t, state: 'working', updatedAt: iso(1), messages: [...t.messages, mine('tm-0c0000000011', 'First, the ladder'), mine('tm-0c0000000012', 'Then the net')] } as Thread)
+    both('filed')
+    await type('')
+    both('the field empty again')
+  })
+})
+
 describe.each(CARDS)('a line he began before a question came, on %s', (card) => {
   beforeEach(() => { which = card })
   it.each([['two answers to read', MESSAGES.map((m) => ({ ...m, via: 'chat' }))], ['nothing else on the card', []]] as const)('with %s: it goes as a reply that names its box, and the question stays open', async (_what, messages) => {

@@ -202,7 +202,7 @@ describe('the card field follows words that come any way (review r3 finding 1)',
     expect(targetLine()).toBe(REPLY_LINE)
   })
 
-  it('a keystroke while a send is on its way: once it is taken, the new words keep a lock and a line', async () => {
+  it('a keystroke while a send is on its way: once it is taken, the new words keep a lock, and the line still says what he sent', async () => {
     let release!: (ok: boolean) => void
     const sent: string[] = []
     const follow: Follow = (_id, text) => { sent.push(text); return new Promise<boolean>((r) => { release = r }) }
@@ -217,8 +217,8 @@ describe('the card field follows words that come any way (review r3 finding 1)',
     await act(async () => { release(true) })
     await vi.waitFor(() => expect(lockStored(), 'the new words take a lock').toEqual({ to: 'reply' }))
     expect(field()!.value, 'his new words stay in the field').toBe('And the hedge?')
-    expect(targetLine(), 'with a line').toBe(REPLY_LINE)
-    expect(lockStored(), 'and a lock').toEqual({ to: 'reply' })
+    expect(sendingLine()?.textContent, 'what he sent stays in sight under them').toContain('How deep around the stems?')
+    expect(lockStored(), 'and the lock stays').toEqual({ to: 'reply' })
   })
 })
 

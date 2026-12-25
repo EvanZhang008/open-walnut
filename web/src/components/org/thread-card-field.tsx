@@ -65,7 +65,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
   // What the words in it were begun for, kept beside the draft, so a reload and another window keep it (card-field-lock.ts).
   // Words under the card's key with no lock: an older version's Follow up kept them there, a follow-up.
   const field = useFieldLock(t.id, open, () => ({ box: replyBoxOf(drawnOr()), card: cardNow() }), lockOf(null));
-  const { lock, words, showing } = field;
+  const { lock, words } = field;
   const openNow = useRef(open);
   openNow.current = open;
   // The line his last send showed, its room kept (hidden) while the card stays where his press left it
@@ -79,7 +79,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
   greyedNow.current = greyed;
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
-  // His reply in that slot from his Send on (the field emptied; words he types again take it back), marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
+  // His reply in that slot from his Send on (the field emptied), marked, as he types on too (2026-12-25: he typed again, and what he had sent was nowhere on the card), till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
   const reply = useFieldSaid(t, boxes, slot);
   // In a list that holds his presses his answer greys the card as it stood at his press: the decision draws no answered
   // line there, so this field's note says his words for it too, or they were nowhere (the user, 2026-12-23).
@@ -118,7 +118,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
       answers={() => sendTargetOf(field.at(), openNow.current, drawnOr()).to === 'decision'}
-      note={reply.text && reply.mark && !showing ? { text: reply.text, mark: reply.mark, earlier: reply.earlier } : line ? { text: line } : room}
+      note={reply.text && reply.mark ? { text: reply.text, mark: reply.mark, earlier: reply.earlier } : line ? { text: line } : room}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         if (value.trim()) setKept(null);

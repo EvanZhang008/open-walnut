@@ -195,7 +195,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); reply\.failed\(sent\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
     // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
-    expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark, earlier: reply\.earlier \} : line \? \{ text: line \} : room\}/)
+    expect(src).toMatch(/note=\{reply\.text && reply\.mark \? \{ text: reply\.text, mark: reply\.mark, earlier: reply\.earlier \} : line \? \{ text: line \} : room\}/)
     // Nothing to say: the slot's room, hidden, never no slot (the first word moves nothing below).
     expect(src).toMatch(/const room = \{ text: [^\n]*hidden: true \};/)
     expect(fs.readFileSync('web/src/components/org/thread-card-answer.tsx', 'utf8')).not.toMatch(/SendingLine|useSending/)
