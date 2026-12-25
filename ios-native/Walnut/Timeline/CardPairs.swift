@@ -49,6 +49,8 @@ enum CardPairs {
         var current = -1
         /// Threads opened a second time: the next end line of each is not read.
         var again: [String] = []
+        /// Threads whose opening stood right over their own line: a later line of one takes the words above it.
+        var had: [String] = []
         /// The words now are a pair's that is not read (a thread opened again, a malformed opening).
         var broken = false
         /// Each message's card line with words, oldest first: its thread, its part and whether its
@@ -60,6 +62,12 @@ enum CardPairs {
         var goesOn = false
     }
 
+    /// `before` with the threads this message's lines closed right under their own opening (the server's `withHad`). Pure.
+    static func had(_ before: [String], _ lines: [String], _ spans: [CardTagLines.Span]) -> [String] {
+        spans.filter { $0.line != nil }.compactMap { group(named, tagOf(lines, $0)) }
+            .reduce(into: before) { if !$0.contains($1) { $0.append($1) } }
+    }
+
     /// Whether one whole card tag is an opening line (the server's `openingOf`): nil for an end
     /// line or any other tag. Pure.
     static func openingOf(_ tag: String) -> Opening? {
@@ -68,6 +76,22 @@ enum CardPairs {
         guard let value = group(openAttr, flat), !InternalLines.test(hasThread, flat) else { return nil }
         guard InternalLines.test(aloneShape, flat), InternalLines.test(threadID, value) else { return .fault }
         return .thread(value)
+    }
+
+    /// The spans with each opening that opens nothing (only blank lines between it and its own
+    /// thread's end line) made one with that line (the server's `withoutEmptyOpenings`). Pure.
+    static func withoutEmptyOpenings(_ lines: [String], _ spans: [CardTagLines.Span]) -> [CardTagLines.Span] {
+        var out: [CardTagLines.Span] = []
+        for s in spans {
+            if let over = out.last, over.closed, s.closed, case .thread(let thread)? = openingOf(tagOf(lines, over)),
+               group(named, tagOf(lines, s)) == thread,
+               lines[(over.end + 1)..<s.start].allSatisfy({ InternalLines.trimmed($0).isEmpty }) {
+                out[out.count - 1] = CardTagLines.Span(start: over.start, end: s.end, closed: true, open: false, line: s.start)
+            } else {
+                out.append(s)
+            }
+        }
+        return out
     }
 
     /// A thread's words whole: what an earlier message left open, then these, by the turn's one rule (the server's `segWords`). Pure.
@@ -140,6 +164,8 @@ enum CardPairs {
             c.broken = false
             // A tag that never closed is not read: it takes no thread's words.
             guard s.closed, let thread = group(named, tagOf(lines, s)) else { continue }
+            // Its own opening right over it, in a later message than a double opening of its thread: it is read.
+            if s.line != nil, !openedHere.contains(thread) { c.again.removeAll { $0 == thread } }
             if let again = c.again.firstIndex(of: thread) { c.again.remove(at: again); continue }
             let line = cardLine(tagOf(lines, s))
             if let seg = c.segs.firstIndex(where: { $0.thread == thread && !$0.taken }) {
@@ -149,12 +175,16 @@ enum CardPairs {
                 continue
             }
             if let line { read.append(Read(line: line, words: "")) }
-            // Its pair closed in an earlier message: this line's part is the words above it here (the turn's rule joins them).
-            guard let closed = c.segs.firstIndex(where: { $0.thread == thread && $0.taken }),
-                  !inside, !wasBroken, !openedHere.contains(thread), !takenHere.contains(thread) else { continue }
+            // Its pair closed in an earlier message, or its own opening right over it opened nothing: this line's
+            // part is the words above it here (the turn's rule joins them).
+            let closed = c.segs.firstIndex { $0.thread == thread && $0.taken }
+            // Another thread's words are open, stopped by a line in between: these may still be that thread's.
+            let amid = s.line != nil && c.segs.contains { $0.thread != thread && !$0.taken }
+            guard closed != nil || s.line != nil || c.had.contains(thread), !amid, !inside, !wasBroken, !openedHere.contains(thread), !takenHere.contains(thread) else { continue }
             let words = InternalLines.trimmed(lines[from..<s.start].map(InternalLines.bare).joined(separator: "\n"))
             guard !words.isEmpty else { continue }
-            c.segs[closed] = Seg(thread: thread, chunks: [words], taken: true)
+            let seg = Seg(thread: thread, chunks: [words], taken: true)
+            if let closed { c.segs[closed] = seg } else { c.segs.append(seg) }
             takenHere.insert(thread)
             // Its card line was read above with no words: this line's part is these.
             if let line { read[read.count - 1] = Read(line: line, words: words) }
@@ -163,6 +193,7 @@ enum CardPairs {
         flush()
         c.pieces += pieces(read, ends: spans.indices.filter { opening[$0] == nil }.count)
         c.openedInMessage = openedHere.sorted()
+        c.had = had(c.had, lines, spans)
         c.goesOn = false
         return c
     }
@@ -247,7 +278,7 @@ enum CardPairs {
 
     /// A span's whole text, its lines' "\r" ends left out (the server's `tagOf`).
     static func tagOf(_ lines: [String], _ s: CardTagLines.Span) -> String {
-        lines[s.start...s.end].map(InternalLines.bare).joined(separator: "\n")
+        lines[(s.line ?? s.start)...s.end].map(InternalLines.bare).joined(separator: "\n")
     }
 
     private static func group(_ re: NSRegularExpression, _ s: String) -> String? {

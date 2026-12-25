@@ -300,6 +300,35 @@ describe('a reply that opens its threads', () => {
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${heap}`))).toEqual([])
   }, 60_000)
 
+  // 2026-12-24, real use: 17 of 19 answers written so were on no card, and nothing said why.
+  it('each answer first, its opening and line right under it: every answer is on its card, nothing told; words inside another thread\'s are told in full', async () => {
+    const texts = ['Which side of the shed gets the water butt?', 'What do I plant along the north fence?']
+    const answers = ['The south side: the gutter there takes the whole roof.', 'Ferns and hostas: it is in shade until four.']
+    const rows: string[][] = []
+    const ids: string[] = []
+    for (const text of texts) { await say(text); const r = await cliTakes(); rows.push(r); ids.push(await cardOf(r[0])) }
+    expect(new Set(ids).size).toBe(2)
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden bed.'
+    const under = (id: string) => [cardOpenLine(id), cardTagLine(id)]
+    await questionAfter(await resultEnds(rows.flat(), [answers[0], '', ...under(ids[0]!), '', answers[1], '', ...under(ids[1]!)].join('\n')))
+    await vi.waitFor(async () => {
+      const file = await readThreads(flow.taskId)
+      expect(ids.map((id) => of(file.threads, id)!.messages.map((m) => m.answer?.text))).toEqual(answers.map((x) => [x]))
+    }, { timeout: 10_000, interval: 200 })
+    const openingTold = (id: string) => ridingKeys(SID).filter((k) => k.startsWith(`card-line:${id}:opening`)).map((k) => ridingLine(SID, k))
+    expect(ids.flatMap(openingTold)).toEqual([])
+
+    // Written inside words that are another thread's, whose own line never comes: on no card, and the agent is told what to do.
+    await say('And the gate, when is it painted?')
+    const gate = await cliTakes()
+    const third = await cardOf(gate[0])
+    const lost = ['The gate is painted on Friday.', 'Two coats, a day apart.']
+    await questionAfter(await resultEnds(gate, [cardOpenLine(ids[0]!), ...lost, ...under(third)].join('\n')))
+    await vi.waitFor(() => { expect(openingTold(third).join('')).toContain('the opening line goes above the words, not under them; the 2 lines above it went on no card') }, { timeout: 10_000, interval: 200 })
+    const after = of((await readThreads(flow.taskId)).threads, third)!
+    expect(JSON.stringify(after)).not.toContain(lost[1])
+  }, 90_000)
+
   it('the prompt names the opening line', async () => {
     expect(defaultInstructions((await getTask(flow.taskId))!)).toContain(CARD_OPEN_FORM)
   })

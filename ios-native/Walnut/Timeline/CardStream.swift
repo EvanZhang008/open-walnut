@@ -57,7 +57,7 @@ enum CardStream {
     static func read(_ text: String, _ carry: CardPairs.Carry) -> CardPairs.Carry {
         let src = CardOpenInline.alone(text)
         let lines = InternalLines.lines(src)
-        let spans = InternalLines.has(src, head) ? CardTagLines.spans(lines) : []
+        let spans = InternalLines.has(src, head) ? CardPairs.withoutEmptyOpenings(lines, CardTagLines.spans(lines)) : []
         // A message with no tag still goes on the words a thread opened in an earlier one.
         if spans.isEmpty { return CardPairs.pairs(lines, [], [], carry) }
         let opening = spans.map { $0.closed ? CardPairs.openingOf(CardPairs.tagOf(lines, $0)) : nil }
@@ -82,6 +82,7 @@ enum CardStream {
             if s.closed, let line = CardPairs.cardLine(CardPairs.tagOf(lines, s)) { read.append(.init(line: line, words: last, bare: text.isEmpty)) }
         }
         c.pieces += CardPairs.pieces(read, ends: spans.count)
+        c.had = CardPairs.had(c.had, lines, spans)
         return c
     }
 

@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { cardOpenLine, cardTagLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
+import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
 import { joinTurnWords, pieceOf, readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
 import { stripInternalLines } from '../../src/lib/internal-lines.js'
 
@@ -329,6 +330,98 @@ describe('a turn read as one (card-turn.ts): a pair may span its messages', () =
 // Review round 2, L6: a session that forgets one thread's opening is told which thread it is and
 // where its words went, so it can give them again; and the turn reads by pairs from its first
 // opening on, so words after a closed pair are no card's in the next message as in the same one.
+/**
+ * 2026-12-24, real use: an agent wrote each answer first, then the opening and the line right under it, and 17 of 19
+ * answers were on no card. Such an opening opens nothing: its line reads as one written with no opening.
+ */
+describe('an opening right over its own line', () => {
+  const FENCE = 'The fence is up.', TULIPS = 'The tulips wait.', PEAS = 'The peas are in.'
+  const under = (id: string, state = 'answered') => reply(cardOpenLine(id), end(id, state))
+  const lost = (id: string, lines: string) => [id, `${id}: the opening line goes above the words, not under them; the ${lines} above it went on no card: give them again between its opening line and its line`]
+  const told = (r: ReturnType<typeof turn>) => r.faults.map((f) => [f.thread, f.error])
+
+  it.each<[string, string[], Array<[string, string]>]>([
+    ['one answer above it, of several lines', [FENCE, '', TULIPS, under(A)], [[A, `${FENCE}\n\n${TULIPS}`]]],
+    ['a blank line between the two', [FENCE, cardOpenLine(A), '', end(A)], [[A, FENCE]]],
+    ['the opening at the end of the words\' own line', [`${FENCE} ${cardOpenLine(A)}`, end(A)], [[A, FENCE]]],
+    ['two threads, each written so: each its own words', [FENCE, under(A), TULIPS, under(B, 'working')], [[A, FENCE], [B, TULIPS]]],
+    ['beside a thread written the right way, before it', [cardOpenLine(A), FENCE, end(A), TULIPS, under(B)], [[A, FENCE], [B, TULIPS]]],
+    ['beside a thread written the right way, after it', [FENCE, under(A), cardOpenLine(B), TULIPS, end(B)], [[A, FENCE], [B, TULIPS]]],
+    ['nothing above it but another thread\'s pair: that thread\'s words stay its own', [cardOpenLine(A), FENCE, end(A), under(B)], [[A, FENCE], [B, '']]],
+    ['the first of two lines of its thread, the words above the second', [under(A, 'working'), FENCE, end(A)], [[A, FENCE]]],
+  ])('%s', (_name, lines, want) => {
+    const text = reply(...lines)
+    expect(turn(text)).toEqual({ parts: [want], faults: [] })
+    expect(readCardTags(text, { reply: true }).errors.filter((x) => !x.startsWith('2 card lines name'))).toEqual([])
+    // The chat draws the same words on the same cards, and no word twice or lost.
+    const pieces = chatCardPieces(text) ?? []
+    expect(pieces.flatMap((p) => (p.kind === 'card' ? [[p.thread, p.text]] : []))).toEqual(want.filter(([, words]) => words))
+    expect(pieces.map((p) => p.text).join('\n')).not.toContain('walnut-card')
+    // The live card never shows other words than the stored one.
+    for (const p of cardStreamParts([text])) expect(want).toContainEqual([p.thread, p.words])
+  })
+
+  it('words that are another thread\'s never move: under them, open or lost, the line takes none', () => {
+    expect(turn(reply(cardOpenLine(A), FENCE, under(B), end(A)))).toEqual({ parts: [[[B, ''], [A, FENCE]]], faults: [] })
+    const open = turn(reply(cardOpenLine(A), FENCE, TULIPS, under(B)))
+    expect(open.parts).toEqual([[[B, '']]])
+    expect(told(open)[0]![0]).toBe(A)
+    expect(told(open)[1]).toEqual(lost(B, '2 lines'))
+  })
+
+  // Review of 2026-12-26: a line in between stopped A's words, and "three" went on B's card with nothing told.
+  it('another thread\'s words still open, stopped by a line in between, never go on its card: told', () => {
+    const r = turn(reply(cardOpenLine(A), FENCE, under(C), TULIPS, under(B), PEAS, end(A)))
+    expect(r.parts).toEqual([[[C, ''], [B, ''], [A, FENCE]]])
+    expect(told(r)).toEqual([lost(B, 'line')])
+  })
+
+  // The same review: the first message's pair held no words, and the next message's line under words took none.
+  it.each<[string, string[], Array<[string, string]>]>([
+    ['before a full pair', [under(C), reply(FENCE, end(C), cardOpenLine(B), TULIPS, end(B))], [[C, FENCE], [B, TULIPS]]],
+    ['after a full pair', [under(C), reply(cardOpenLine(B), TULIPS, end(B), FENCE, end(C))], [[B, TULIPS], [C, FENCE]]],
+    ['the full pair in the first message', [reply(cardOpenLine(B), TULIPS, end(B), under(C)), reply(FENCE, end(C))], [[C, FENCE]]],
+    ['alone', [under(C), reply(FENCE, end(C))], [[C, FENCE]]],
+  ])('its thread\'s line in a later message still takes the words above it: %s', (_name, msgs, want) => {
+    const r = turn(...msgs)
+    expect(r.parts[1]).toEqual(want)
+    expect(r.faults).toEqual([])
+  })
+
+  it('after a message that opened its thread twice, the first words there are its part, as below any opening of a later message', () => {
+    const r = turn(reply(cardOpenLine(A), FENCE, cardOpenLine(A), TULIPS), under(A))
+    expect(r.parts[1]).toEqual([[A, FENCE]])
+    expect(r.faults.map((f) => f.error)).toEqual([expect.stringContaining('was opened twice in one reply')])
+  })
+
+  it('below an opening that names no thread the words are on no card, and that fault alone is told', () => {
+    const r = turn(reply('<walnut-card open="the fence"/>', FENCE, under(B)))
+    expect(r.parts).toEqual([[[B, '']]])
+    expect(r.faults).toHaveLength(1)
+  })
+
+  it('across the turn\'s messages', async () => {
+    // Opened in an earlier message: its words there and above the line are one part.
+    expect(turn(reply(cardOpenLine(A), FENCE), reply(TULIPS, under(A))).parts[1]).toEqual([[A, `${FENCE}\n\n${TULIPS}`]])
+    // Beside another thread's pair of an earlier message, as in the same one.
+    expect(turn(reply(cardOpenLine(A), FENCE, end(A)), reply(PEAS, under(B)))).toEqual({ parts: [[[A, FENCE]], [[B, PEAS]]], faults: [] })
+    // The answer in one message, the two lines alone in the next: read as the line alone is.
+    const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
+    const { setCardStream } = await import('../../src/core/org/card-stream-switch.js') as unknown as { setCardStream: (on: boolean) => void }
+    setCardStream(true)
+    try {
+      expect(partsFromTurn([{ thread: A, state: 'answered' }], [FENCE, under(A)])[0]!.part).toBe(FENCE)
+      expect(partsFromTurn([{ thread: A, state: 'answered' }], [FENCE, end(A)])[0]!.part).toBe(FENCE)
+      // One that opened words is never filed whole.
+      expect(partsFromTurn([{ thread: B, state: 'answered' }], [TULIPS, reply(cardOpenLine(A), FENCE, end(A), end(B))]).find((c) => c.thread === B)!.part ?? '').toBe('')
+    } finally { setCardStream(false) }
+  })
+
+  it('still names every thread it opens, for a reader of stored lines whose words were cut out', () => {
+    expect(readCardTags(under(A), { reply: true }).opens).toEqual([A])
+  })
+})
+
 describe('a line of a thread the turn never opened', () => {
   const faults = (msgs: string[]) => readCardTurn(msgs, { reply: true }).flatMap((r) => (r.faults ?? []).map((f) => [f.thread, f.error]))
 

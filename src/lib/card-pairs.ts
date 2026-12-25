@@ -17,6 +17,12 @@
  *    turn, in that message or a later one: then A's own line keeps its words, as without it (review
  *    answer-once r1, B1). Decided when the pair is settled (A opened again, or the turn's last
  *    message), so a claim of an earlier message is granted in its own read (`granted`, card-turn.ts);
+ *  - an opening with nothing but blank lines between it and its own thread's end line opens nothing
+ *    (withoutEmptyOpenings; 2026-12-24, real use: answers written above such a pair, 17 of 19 of them on
+ *    no card): the line is read as one written with no opening, and takes the words above it back to
+ *    the tag before it (card-tag.ts partRanges). In a reply that opens other threads too, only words
+ *    outside every thread's words: those of another thread, or below a malformed opening, stay where
+ *    they are, and the reply is told that an opening goes above its words;
  *  - every other end line takes no words: text outside every thread's words is no card's.
  * The faults, each putting the words it bounds on no card, told once (CardFault), never the whole
  * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
@@ -73,6 +79,31 @@ export function openingOf(tag: string): Opening {
   return { thread };
 }
 
+/** A span's tag, its lines joined. Pure. */
+export const tagText = (lines: readonly string[], s: CardSpan): string => lines.slice(s.line ?? s.start, s.end + 1).map(bare).join('\n');
+
+/**
+ * The spans with each opening that opens nothing (only blank lines between it and its own thread's end
+ * line) made one with that line, for every reader that asks whose words are whose. Pure.
+ */
+export function withoutEmptyOpenings(lines: readonly string[], spans: readonly CardSpan[]): CardSpan[] {
+  const out: CardSpan[] = [];
+  for (const s of spans) {
+    const over = out[out.length - 1];
+    const o = over?.closed && s.closed ? openingOf(tagText(lines, over)) : null;
+    const own = o && 'thread' in o && NAMED.exec(tagText(lines, s))?.[1] === o.thread && !lines.slice(over!.end + 1, s.start).some((l) => l.trim());
+    if (own) out[out.length - 1] = { ...s, start: over!.start, line: s.start };
+    else out.push(s);
+  }
+  return out;
+}
+
+/** `carry` with the threads this message's lines closed right under their own opening. The same one when there are none. Pure. */
+export function withHad(carry: PairCarry, lines: readonly string[], spans: readonly CardSpan[]): PairCarry {
+  const had = spans.flatMap((s) => (s.line === undefined ? [] : [NAMED.exec(tagText(lines, s))![1]!])).filter((t) => !carry.had?.includes(t));
+  return had.length ? { ...carry, had: [...new Set([...(carry.had ?? []), ...had])] } : carry;
+}
+
 /** What a turn's earlier messages leave open for the next one (readCardTurn). */
 export interface PairCarry {
   /** Each thread opened so far: its words, a chunk per message, and whether its end line took them. */
@@ -85,9 +116,11 @@ export interface PairCarry {
   /**
    * Lines of threads never opened, told at the turn's end: `inside`, the line stood in the words of
    * thread `into` (lost only when that thread's line never comes); else its words went on `into`'s
-   * card, or on no card ('').
+   * card, or on no card (''). `above`: its opening stood right over it, under so many lines with words.
    */
-  unopened: Array<{ thread: string; into: string; inside: boolean }>;
+  unopened: Array<{ thread: string; into: string; inside: boolean; above?: number }>;
+  /** Threads whose opening stood right over their own line (withoutEmptyOpenings): a later line of one takes the words above it, as a thread's whose pair closed. */
+  had?: string[];
   /** The span before the next one was an end line that took this thread's words, with nothing between ('' otherwise). */
   justTook: string;
   /** An opening of the turn was malformed: that fault is told, never a missing opening beside it. */
@@ -147,7 +180,7 @@ export const segWords = (seg: { chunks: readonly string[]; before?: string }): s
  * this is the turn's last message, so a thread's words with no end line are a fault. Pure.
  */
 export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true, mergeCloses = false, noClaim: ReadonlySet<number> = new Set()): Pairs {
-  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.broken ? { broken: true } : {}), ...(carry.msg !== undefined ? { msg: carry.msg } : {}), ...(carry.claims?.length ? { claims: carry.claims.map((x) => ({ ...x })) } : {}) };
+  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.had ? { had: carry.had } : {}), ...(carry.broken ? { broken: true } : {}), ...(carry.msg !== undefined ? { msg: carry.msg } : {}), ...(carry.claims?.length ? { claims: carry.claims.map((x) => ({ ...x })) } : {}) };
   const outside: string[] = [];
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
@@ -234,19 +267,27 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     const tag = s.closed ? tagOf(s) : '';
     const named = s.closed ? NAMED.exec(tag)?.[1] : undefined;
     if (named === undefined) return;
+    // Its own opening right over it opened nothing: read as a line with no opening.
+    const bareLine = s.line !== undefined;
+    // Written in a later message than a double opening of its thread, it is read (review r5, M1), as below any opening there.
+    if (bareLine && !openedHere.has(named)) c.again = c.again.filter((t) => t !== named);
     const again = c.again.indexOf(named);
     if (again >= 0) { c.again.splice(again, 1); dropped.add(n); return; }
     const seg = c.segs.find((x) => x.thread === named && !x.taken);
     const closed = seg ? undefined : c.segs.find((x) => x.thread === named && x.taken);
     const words = lines.slice(from, s.start).map(bare).join('\n').trim();
-    if (closed && !inside && !wasBroken && !openedHere.has(named) && !takenHere.has(named) && words) {
-      // Its pair closed in an earlier message: this line's part is the words above it here (F1; card-turn.ts joins them).
+    // Another thread's words are open, stopped by a line in between: these may still be that thread's.
+    const amid = bareLine && c.segs.some((x) => x.thread !== named && !x.taken);
+    const had = !!c.had?.includes(named);
+    if ((closed || ((bareLine || had) && !seg)) && !amid && !inside && !wasBroken && !openedHere.has(named) && !takenHere.has(named) && words) {
+      // Its pair closed in an earlier message, or none was opened: this line's part is the words above it here (F1; card-turn.ts joins them).
       outside.splice(outAt);
       owners.fill(named, from, s.start);
-      Object.assign(closed, { chunks: [words], taken: true, before: undefined });
+      if (closed) Object.assign(closed, { chunks: [words], taken: true, before: undefined });
+      else c.segs.push({ thread: named, chunks: [words], taken: true });
       takenHere.add(named);
       c.justTook = named;
-      parts[n] = segText(closed);
+      parts[n] = words;
       return;
     }
     // A merge line standing in its target's open words closes that pair: they are the merged thread's answer
@@ -263,9 +304,11 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     }
     if (!seg) {
       // A thread this turn never opened (see the header): told at the turn's end, with where its words went.
-      const unopened = !c.malformed && !c.segs.some((x) => x.thread === named) && !NO_WORDS.test(tag) && !c.unopened.some((u) => u.thread === named);
-      if (unopened && inside) c.unopened.push({ thread: named, into: inside, inside: true });
-      else if (unopened && RESULT.test(tag)) c.unopened.push({ thread: named, into: took, inside: false });
+      const above = bareLine ? lines.slice(from, s.start).filter((l) => l.trim()).length : undefined;
+      // Under its own opening it lost words only when some stand above both.
+      const unopened = (!bareLine || !!above) && !c.malformed && (bareLine || !had) && !c.segs.some((x) => x.thread === named) && !NO_WORDS.test(tag) && !c.unopened.some((u) => u.thread === named);
+      if (unopened && inside) c.unopened.push({ thread: named, into: inside, inside: true, ...(above ? { above } : {}) });
+      else if (unopened && (above || RESULT.test(tag))) c.unopened.push({ thread: named, into: took, inside: false, ...(above ? { above } : {}) });
       return;
     }
     // Its own line: a merge line's claim on these words is void (B1).
@@ -288,8 +331,9 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       // Its line stood in words its thread's own line later took: those were that thread's, nothing lost.
       if (u.inside && into?.taken) continue;
       const went = !u.inside && into ? `went on ${into.thread}'s card` : 'went on no card';
+      if (u.above) { faults.push({ thread: u.thread, error: `${u.thread}: the opening line goes above the words, not under them; the ${u.above === 1 ? 'line' : `${u.above} lines`} above it ${went}: give them again between its opening line and its line` }); continue; }
       faults.push({ thread: u.thread, error: `${u.thread} has a line but no opening line <walnut-card open="${u.thread}"/> before its words: the words for it ${went}; give its words again between its opening line and its line` });
     }
   }
-  return { parts, dropped, faults, carry: c, outside: outside.join('\n').trim(), owners };
+  return { parts, dropped, faults, carry: withHad(c, lines, spans), outside: outside.join('\n').trim(), owners };
 }

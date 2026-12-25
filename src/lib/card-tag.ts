@@ -82,7 +82,7 @@
  */
 import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
-import { openingOf, cardPairs, carryActive } from './card-pairs.js';
+import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenings } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { CONTINUES_MAX, requestPlaces, saidPlaces } from './card-said-places.js';
@@ -275,7 +275,8 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
  * tag (`end` is `start`), a line that cannot be read. `open`: no end yet, and the text ended within
  * CARD_SPAN_MAX lines of the start, so more of a reply that still streams may close it.
  */
-export interface CardSpan { start: number; end: number; closed: boolean; open: boolean }
+/** `line`: where the tag itself starts, for an end line whose own opening stands right above it (card-pairs.ts withoutEmptyOpenings). */
+export interface CardSpan { start: number; end: number; closed: boolean; open: boolean; line?: number }
 
 /**
  * Whether a line may start a card tag: a whole one, or one that opens and does not close on this
@@ -372,8 +373,9 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const src = alone.text;
   const moved = alone.inline.length ? { inline: alone.inline } : {};
   const lines = src.split('\n');
-  const spans = src.includes(HEAD) ? cardSpans(lines) : [];
-  const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
+  const written = src.includes(HEAD) ? cardSpans(lines) : [];
+  const spans = withoutEmptyOpenings(lines, written);
+  const tagOf = (s: CardSpan) => tagText(lines, s);
   if (!spans.length) {
     // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
     const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true, !!opts.mergeCloses) : null;
@@ -459,8 +461,9 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     }
   });
   const card = owner.map((n) => n >= 0);
-  const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(refusedPlain.length ? { plainRefused: refusedPlain } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  // Every opening as written: a reader of stored lines, their words left out, sees a full pair with nothing in it.
+  const opens = [...new Set(written.map((s) => (s.closed ? openingOf(tagText(lines, s)) : null)).flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(refusedPlain.length ? { plainRefused: refusedPlain } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

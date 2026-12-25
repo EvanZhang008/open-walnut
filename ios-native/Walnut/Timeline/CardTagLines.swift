@@ -56,6 +56,8 @@ enum CardTagLines {
         let end: Int
         let closed: Bool
         let open: Bool
+        /// Where the tag itself starts, for an end line whose own opening stands right above it (`CardPairs.withoutEmptyOpenings`).
+        var line: Int? = nil
     }
 
     /// A line that starts as a card tag (the server's card-tag.ts `startsAsCardLine`): at most three

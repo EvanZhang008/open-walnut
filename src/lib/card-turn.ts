@@ -84,9 +84,12 @@ export function turnJoinsRow(reads: readonly Pick<CardRead, 'cards'>[]): { joine
   return joined.length ? { joined } : {};
 }
 
-/** Whether any message of the turn holds an opening line: then no reader files the whole reply on a card. Pure. */
+/**
+ * Whether an opening line of the turn opened a thread's words: then no reader files the whole reply on a card. One right
+ * over its own thread's line opened nothing (card-pairs.ts withoutEmptyOpenings): a turn of such lines reads as one with none. Pure.
+ */
 export function turnOpensCards(reads: readonly CardRead[]): boolean {
-  return reads.some((r) => !!r.opens?.length);
+  return reads.some((r) => !!r.opens?.length && !!r.carry?.segs.length);
 }
 
 /**

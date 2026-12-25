@@ -129,6 +129,8 @@ const NOT_A_READER: Record<string, string> = {
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
   'card-stream.ts endLines': 'says which threads the turn\'s first line answers or ends, through the same read as cardStreamParts: no text for a screen',
   'card-pairs.ts openingOf': 'judges one whole tag',
+  'card-pairs.ts withoutEmptyOpenings': 'says which spans the readers of whose words are whose go by: no text for a screen',
+  'card-pairs.ts withHad': 'remembers thread ids for the turn\'s next message: no text for a screen',
   'card-pairs.ts cardPairs': 'says which words each thread holds, across a turn\'s messages (part 7)',
   'card-turn.ts readCardTurn': 'reads each message of a turn through readCardTags: cards and parts, no text for a screen',
   'card-turn.ts turnOpensCards': 'answers yes or no',
@@ -607,7 +609,9 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     // The chat's thread cards (card-chat-pieces.ts, threads_chat_cards) place each thread's part by
     // the same pairs (cardPairs `owners`), and keep only the threads the reader reads.
     expect([...new Set(callsOf('cardPairs'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
-    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
+    // Its own module asks it which openings opened nothing, and both readers go by those spans.
+    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-pairs.ts', 'src/lib/card-tag.ts'])
+    expect([...new Set(callsOf('withoutEmptyOpenings'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
     expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
     // Less underApart (threads_followup_joins), mergeCloses (a merge line closing its target's pair, card-pairs.ts) and

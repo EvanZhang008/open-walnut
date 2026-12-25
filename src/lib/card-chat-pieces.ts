@@ -36,7 +36,7 @@
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { takesTurnWords } from './card-turn.js';
-import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
+import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
@@ -74,9 +74,9 @@ const shownWords = (text: string): string => stripTurnMarker(text).trim();
  */
 function replyLines(raw: string, streaming: boolean): { lines: string[]; spans: CardSpan[] } {
   let lines = openingsAlone(raw).text.split('\n');
-  let spans = cardSpans(lines);
+  let spans = withoutEmptyOpenings(lines, cardSpans(lines));
   const open = streaming ? spans.find((s) => s.open) : undefined;
-  if (open) { lines = lines.slice(0, open.start); spans = cardSpans(lines); }
+  if (open) { lines = lines.slice(0, open.start); spans = withoutEmptyOpenings(lines, cardSpans(lines)); }
   return { lines, spans };
 }
 
@@ -93,7 +93,7 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
   if (!raw.includes(HEAD)) return null;
   const { lines, spans } = replyLines(raw, streaming);
   if (!spans.length) return null;
-  const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
+  const tagOf = (s: CardSpan) => tagText(lines, s);
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
   // Each end line read alone: the card it gives, and the thread it names even when refused.
   const alone = spans.map((s, n) => (s.closed && opening[n] === null ? readCardTags(tagOf(s), CARD_STREAM_READ) : null));
@@ -152,6 +152,16 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
     };
     for (const n of firsts) place(n, (m) => !pairs.dropped.has(m), false);
     for (const n of agains) place(n, () => true, true);
+    // A line right under its own opening took the words above both (card-pairs.ts withoutEmptyOpenings): its thread's card.
+    spans.forEach((s, n) => {
+      const from = n ? spans[n - 1].end + 1 : 0;
+      const thread = namedBy(n);
+      if (s.line === undefined || used.has(n) || !thread || from >= s.start || pairs.owners[from] !== thread) return;
+      const tag = lineOf(n);
+      used.add(n);
+      parts.set(`${n}`, { thread, ended: true, ...(tag ? { tag } : {}) });
+      owner.fill(`${n}`, from, s.start);
+    });
   } else {
     const ranges = partRanges(lines, spans);
     // A plain state line the whole reply's read refuses for another of its thread (card-merge-line.ts plainLineRead, the

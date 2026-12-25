@@ -6514,17 +6514,11 @@
     ]
   },
   {
-    "label": "an end line with no words, then another: the first is read, empty",
+    "label": "an opening right over its own line, then words and another line: the line with words is read",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"wip\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "two plain lines of one thread beside another thread's pair",
@@ -6613,6 +6607,186 @@
         "closed": true
       }
     ]
+  },
+  {
+    "label": "an opening right over its own line, the words above both",
+    "texts": [
+      "The raised bed takes 40 cm of soil.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": []
+  },
+  {
+    "label": "the same with a blank line between, beside a full pair before it",
+    "texts": [
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\nThe raised bed takes 40 cm of soil.\n\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      },
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same before a full pair",
+    "texts": [
+      "The raised bed takes 40 cm of soil.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      },
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same in another thread's open words, which stay its own",
+    "texts": [
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same in a later message than a full pair",
+    "texts": [
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\nThe raised bed takes 40 cm of soil.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      },
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\nThe raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same for words an earlier message left open",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.",
+      "Two parts topsoil, one part compost.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same with another thread's words open, stopped by a line in between: they stay on no card",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same with nothing above it, then its line under words in the next message, before a full pair",
+    "texts": [
+      "<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-2c3d4e5f6071",
+        "words": "Two parts topsoil, one part compost.",
+        "closed": true
+      },
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same, the next message's line after the full pair",
+    "texts": [
+      "<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      },
+      {
+        "thread": "th-2c3d4e5f6071",
+        "words": "Two parts topsoil, one part compost.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same, the full pair in the first message",
+    "texts": [
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      },
+      {
+        "thread": "th-2c3d4e5f6071",
+        "words": "Two parts topsoil, one part compost.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same after a message that opened its thread twice",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nTwo parts topsoil, one part compost.",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same below a malformed opening",
+    "texts": [
+      "<walnut-card open=\"bed\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": []
   },
   {
     "label": "the line state wip, alone",
@@ -18297,11 +18471,6 @@
     ],
     "parts": [
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      },
-      {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
         "closed": true
@@ -18435,11 +18604,6 @@
     ],
     "parts": [
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": false
-      },
-      {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
         "closed": true
@@ -18448,6 +18612,11 @@
         "thread": "th-2c3d4e5f6071",
         "words": "",
         "closed": true
+      },
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "",
+        "closed": false
       }
     ]
   },
@@ -18492,11 +18661,6 @@
     ],
     "parts": [
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      },
-      {
         "thread": "th-2c3d4e5f6071",
         "words": "",
         "closed": false
@@ -18512,7 +18676,7 @@
       {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
-        "closed": false
+        "closed": true
       },
       {
         "thread": "th-1b2c3d4e5f60",
@@ -18548,14 +18712,14 @@
         "closed": true
       },
       {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "Two parts topsoil, one part compost.",
-        "closed": false
-      },
-      {
         "thread": "th-1b2c3d4e5f60",
         "words": "",
         "closed": true
+      },
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Two parts topsoil, one part compost.",
+        "closed": false
       }
     ]
   },
@@ -18644,11 +18808,6 @@
         "thread": "th-2c3d4e5f6071",
         "words": "",
         "closed": false
-      },
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
       }
     ]
   },
@@ -18702,7 +18861,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
+        "words": "The raised bed takes 40 cm of soil.\n\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
         "closed": true
       },
       {
@@ -18926,7 +19085,7 @@
     "parts": [
       {
         "thread": "th-2c3d4e5f6071",
-        "words": "The raised bed takes 40 cm of soil.",
+        "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n\nThe raised bed takes 40 cm of soil.",
         "closed": true
       },
       {
@@ -19124,7 +19283,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "",
+        "words": "Two parts topsoil, one part compost.",
         "closed": true
       },
       {
@@ -19150,17 +19309,17 @@
     ],
     "parts": [
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
-        "closed": false
-      },
-      {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
         "closed": false
       },
       {
         "thread": "th-2c3d4e5f6071",
+        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
+        "closed": false
+      },
+      {
+        "thread": "th-1b2c3d4e5f60",
         "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
         "closed": false
       }
@@ -19216,13 +19375,7 @@
       "<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"done\" latest=\"x\"/>\n<walnut-about tasks=\"task-garden1\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-0a1b2c3d4e5f\" latest=\"x\"/>",
       "<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\" latest=\"x\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"done\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 59",
@@ -19362,11 +19515,6 @@
     ],
     "parts": [
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      },
-      {
         "thread": "th-0a1b2c3d4e5f",
         "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
         "closed": true
@@ -19416,11 +19564,6 @@
       "<walnut-card thread=\"th-2c3d4e5f6071\" state=\"needs\" latest=\"x\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"needs\" latest=\"x\"/>"
     ],
     "parts": [
-      {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
-        "closed": true
-      },
       {
         "thread": "th-1b2c3d4e5f60",
         "words": "",
@@ -19630,7 +19773,7 @@
     "parts": [
       {
         "thread": "th-1b2c3d4e5f60",
-        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
+        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n\n<walnut-about tasks=\"task-garden1\"/>",
         "closed": true
       },
       {
@@ -19715,13 +19858,7 @@
     "texts": [
       "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n\n<walnut-about tasks=\"task-garden1\"/>\n\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\" latest=\"x\"/>\n<walnut-about tasks=\"task-garden1\"/>\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"done\" latest=\"x\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 92",
@@ -19739,7 +19876,7 @@
       {
         "thread": "th-2c3d4e5f6071",
         "words": "",
-        "closed": false
+        "closed": true
       },
       {
         "thread": "th-1b2c3d4e5f60",
@@ -19775,13 +19912,7 @@
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"x\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-2c3d4e5f6071\" merge=\"th-0a1b2c3d4e5f\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\nThe raised bed takes 40 cm of soil.\nTwo parts topsoil, one part compost."
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 97",
@@ -19852,13 +19983,13 @@
     ],
     "parts": [
       {
-        "thread": "th-0a1b2c3d4e5f",
+        "thread": "th-2c3d4e5f6071",
         "words": "",
         "closed": true
       },
       {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
         "closed": true
       }
     ]
@@ -20161,13 +20292,13 @@
     ],
     "parts": [
       {
-        "thread": "th-2c3d4e5f6071",
-        "words": "<walnut-about tasks=\"task-garden1\"/>",
+        "thread": "th-1b2c3d4e5f60",
+        "words": "",
         "closed": false
       },
       {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
+        "thread": "th-2c3d4e5f6071",
+        "words": "<walnut-about tasks=\"task-garden1\"/>",
         "closed": false
       }
     ]
@@ -20381,13 +20512,7 @@
     "texts": [
       "<walnut-card open=\"th-1b2c3d4e5f60\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"update\" latest=\"x\"/>\nTwo parts topsoil, one part compost.\nTwo parts topsoil, one part compost.\n"
     ],
-    "parts": [
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 135",
@@ -20395,13 +20520,7 @@
       "\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"waiting\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-2c3d4e5f6071\" latest=\"x\"/>\n\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\" latest=\"x\"/>\nTwo parts topsoil, one part compost.",
       "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-1b2c3d4e5f60\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 136",
@@ -20599,11 +20718,6 @@
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-2c3d4e5f6071\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"x\"/>"
     ],
     "parts": [
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      },
       {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
@@ -20915,11 +21029,6 @@
         "thread": "th-1b2c3d4e5f60",
         "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
         "closed": false
-      },
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "The raised bed takes 40 cm of soil.",
-        "closed": true
       }
     ]
   },
@@ -20930,13 +21039,7 @@
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
       "<walnut-card thread=\"th-2c3d4e5f6071\" merge=\"th-0a1b2c3d4e5f\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"waiting\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 166",
@@ -21042,11 +21145,6 @@
         "thread": "th-2c3d4e5f6071",
         "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
         "closed": false
-      },
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
       }
     ]
   },
@@ -21056,13 +21154,7 @@
       "The raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"x\"/>\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"x\"/>",
       "<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"waiting\" latest=\"x\"/>\nThe raised bed takes 40 cm of soil."
     ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 174",
@@ -21203,13 +21295,7 @@
     "texts": [
       "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n<walnut-about tasks=\"task-garden1\"/>\n\n<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" merge=\"th-2c3d4e5f6071\" latest=\"x\"/>\n\n\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 184",
@@ -21425,7 +21511,7 @@
       },
       {
         "thread": "th-2c3d4e5f6071",
-        "words": "",
+        "words": "<walnut-about tasks=\"task-garden1\"/>",
         "closed": true
       }
     ]
@@ -21476,11 +21562,6 @@
       "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\" latest=\"x\"/>\n<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"needs\" latest=\"x\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"x\"/>"
     ],
     "parts": [
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      },
       {
         "thread": "th-2c3d4e5f6071",
         "words": "",
@@ -21533,7 +21614,7 @@
       {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
-        "closed": false
+        "closed": true
       },
       {
         "thread": "th-1b2c3d4e5f60",
@@ -21869,13 +21950,7 @@
     "texts": [
       "<walnut-card open=\"th-2c3d4e5f6071\"/>\n\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"working\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 229",
@@ -22051,7 +22126,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "",
+        "words": "The raised bed takes 40 cm of soil.",
         "closed": true
       },
       {
@@ -22138,13 +22213,7 @@
     "texts": [
       "<walnut-card thread=\"th-2c3d4e5f6071\" state=\"working\" latest=\"x\"/>\n\n\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\n\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"done\" latest=\"x\"/>\n\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"done\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-1b2c3d4e5f60",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 244",
@@ -22200,11 +22269,6 @@
     ],
     "parts": [
       {
-        "thread": "th-2c3d4e5f6071",
-        "words": "Two parts topsoil, one part compost.",
-        "closed": false
-      },
-      {
         "thread": "th-1b2c3d4e5f60",
         "words": "",
         "closed": true
@@ -22212,6 +22276,11 @@
       {
         "thread": "th-0a1b2c3d4e5f",
         "words": "",
+        "closed": false
+      },
+      {
+        "thread": "th-2c3d4e5f6071",
+        "words": "Two parts topsoil, one part compost.",
         "closed": false
       }
     ]
@@ -22307,13 +22376,7 @@
       "<walnut-card thread=\"th-2c3d4e5f6071\" state=\"waiting\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"needs\" latest=\"x\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"update\" latest=\"x\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-2c3d4e5f6071\" latest=\"x\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"update\" latest=\"x\"/>\n",
       "<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"waiting\" latest=\"x\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>\nWater daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n<walnut-card open=\"th-2c3d4e5f6071\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"update\" latest=\"x\"/>"
     ],
-    "parts": [
-      {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
-        "closed": true
-      }
-    ]
+    "parts": []
   },
   {
     "label": "random turn 254",
@@ -22554,11 +22617,6 @@
     ],
     "parts": [
       {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
-        "closed": true
-      },
-      {
         "thread": "th-0a1b2c3d4e5f",
         "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.\n\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
         "closed": false
@@ -22706,12 +22764,12 @@
     ],
     "parts": [
       {
-        "thread": "th-2c3d4e5f6071",
-        "words": "",
+        "thread": "th-1b2c3d4e5f60",
+        "words": "Water daily \ud83c\udf31\ud83d\udca7 and mulch \u2764\ufe0f.",
         "closed": false
       },
       {
-        "thread": "th-1b2c3d4e5f60",
+        "thread": "th-2c3d4e5f6071",
         "words": "",
         "closed": false
       }
@@ -22905,11 +22963,6 @@
         "thread": "th-1b2c3d4e5f60",
         "words": "",
         "closed": true
-      },
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
       }
     ]
   },
@@ -22943,7 +22996,7 @@
       {
         "thread": "th-1b2c3d4e5f60",
         "words": "",
-        "closed": true
+        "closed": false
       }
     ]
   },

@@ -67,6 +67,25 @@ function randomTurns(n: number): Array<{ label: string; texts: string[] }> {
 }
 
 /**
+ * An opening right over its own line opens nothing (2026-12-24; src/lib/card-pairs.ts withoutEmptyOpenings): the line takes
+ * the words above it, but for another thread's. The phone's port (CardPairs.swift `withoutEmptyOpenings`) reads them the same way.
+ */
+const emptyOpeningInputs: Array<{ label: string; texts: string[] }> = [
+  { label: 'an opening right over its own line, the words above both', texts: [lines(WORDS, cardOpenLine(A), end(A))] },
+  { label: 'the same with a blank line between, beside a full pair before it', texts: [lines(cardOpenLine(B), HOSE, end(B), WORDS, '', cardOpenLine(A), '', end(A))] },
+  { label: 'the same before a full pair', texts: [lines(WORDS, cardOpenLine(A), end(A), cardOpenLine(B), HOSE, end(B))] },
+  { label: 'the same in another thread\'s open words, which stay its own', texts: [lines(cardOpenLine(B), HOSE, cardOpenLine(A), end(A), end(B))] },
+  { label: 'the same in a later message than a full pair', texts: [lines(cardOpenLine(B), HOSE, end(B)), lines(CJK, WORDS, cardOpenLine(A), end(A))] },
+  { label: 'the same for words an earlier message left open', texts: [lines(cardOpenLine(A), WORDS), lines(MORE, cardOpenLine(A), end(A))] },
+  { label: 'the same with another thread\'s words open, stopped by a line in between: they stay on no card', texts: [lines(cardOpenLine(A), WORDS, cardOpenLine(C), end(C), MORE, cardOpenLine(B), end(B), HOSE, end(A))] },
+  { label: 'the same with nothing above it, then its line under words in the next message, before a full pair', texts: [lines(cardOpenLine(C), end(C)), lines(MORE, end(C), cardOpenLine(B), HOSE, end(B))] },
+  { label: 'the same, the next message\'s line after the full pair', texts: [lines(cardOpenLine(C), end(C)), lines(cardOpenLine(B), HOSE, end(B), MORE, end(C))] },
+  { label: 'the same, the full pair in the first message', texts: [lines(cardOpenLine(B), HOSE, end(B), cardOpenLine(C), end(C)), lines(MORE, end(C))] },
+  { label: 'the same after a message that opened its thread twice', texts: [lines(cardOpenLine(A), WORDS, cardOpenLine(A), MORE), lines(cardOpenLine(A), end(A))] },
+  { label: 'the same below a malformed opening', texts: [lines('<walnut-card open="bed"/>', WORDS, cardOpenLine(A), end(A))] },
+]
+
+/**
  * Two plain state lines of one thread in one message (2026-12-15, review dupline r1 N2): the reader keeps one, the first
  * with words above it, else the first (src/lib/card-merge-line.ts plainLineRead), where it refused both before. The phone's
  * port (ios-native CardPairs.swift `pieces`) reads them the same way, from cases.json, which they join (`inputs`).
@@ -78,7 +97,7 @@ const plainTwiceInputs: Array<{ label: string; texts: string[] }> = [
   { label: 'a working line, the tasks line, a second working line with title and apart: the first is read', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), '<walnut-about tasks="task-garden1"/>', `<walnut-card thread="${A}" state="working" title="Raised bed" apart="the hose is another matter"/>`)] },
   { label: 'a working line, words after the pair, an answered line: the first is read, the words after are no card\'s', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
   { label: 'the same, in a later message of the turn', texts: [lines(cardOpenLine(A), 'Let me measure.', cardTagLine(A, 'working')), lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
-  { label: 'an end line with no words, then another: the first is read, empty', texts: [lines(cardOpenLine(A), cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'an opening right over its own line, then words and another line: the line with words is read', texts: [lines(cardOpenLine(A), cardTagLine(A, 'working'), MORE, end(A))] },
   { label: 'two plain lines of one thread beside another thread\'s pair', texts: [lines(cardOpenLine(B), HOSE, end(B), cardOpenLine(A), WORDS, cardTagLine(A, 'waiting'), end(A))] },
   // A message with no opening reads each line's part as the text above it, and a line with only blank lines above it
   // shares the part above: those are not its own words (review dupline r2, R1), so the later line with words is read.
@@ -270,6 +289,7 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   ...prefixes('streaming one pair with CJK', lines('Checking.', cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming an inline opening with emoji', lines(`${cardOpenLine(B)}${EMOJI}`, `<walnut-card thread="${B}"`, ' state="answered"/>')),
   ...plainTwiceInputs,
+  ...emptyOpeningInputs,
   ...fewWordsInputs,
   ...prefixes('streaming a message with no opening, a working line right below another thread\'s', lines(HOSE, cardTagLine(B, 'working'), cardTagLine(A, 'working'), WORDS, end(A))),
   ...randomTurns(300),
