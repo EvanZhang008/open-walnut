@@ -1,14 +1,14 @@
 /** Who keeps a draft's attachments as boxes of it come, go and are used (components/common/kept-files-keeper.ts). */
 import { describe, expect, it } from 'vitest'
-import { claimKeptKey, releaseKeptKey, takeKeptKey, type FilesBox } from '../../web/src/components/common/kept-files-keeper'
+import { claimKeptKey, offerKept, releaseKeptKey, takeKeptKey, type FilesBox } from '../../web/src/components/common/kept-files-keeper'
 
 let n = 0
 /** A box that claims the key when told it is free, and gives it up when `lets` says so. */
-function box(key: string, lets: (used: boolean) => boolean = () => true) {
+function box(key: string, lets: (used: boolean) => boolean | 'later' = () => true) {
   const b: FilesBox & { keeps: boolean } = {
     id: Symbol(`box ${n++}`), keeps: false,
     onFree: () => { b.keeps = claimKeptKey(key, b) },
-    give: (used) => { if (!lets(used)) return false; b.keeps = false; return true },
+    give: (used) => { const gives = lets(used); if (gives === true) b.keeps = false; return gives },
   }
   return b
 }
@@ -40,5 +40,22 @@ describe('one box keeps the attachments of a draft', () => {
     a.keeps = claimKeptKey('k3', a)
     expect([takeKeptKey('k3', b, false), a.keeps]).toEqual([false, true])
     expect([takeKeptKey('k3', b, true), a.keeps]).toEqual([true, false])
+  })
+
+  it('one still on its way up goes to the box that asked once it is there, and to none that has gone', () => {
+    let up = true
+    const [a, b, c] = [box('k4', () => (up ? 'later' : true)), box('k4'), box('k4')]
+    a.keeps = claimKeptKey('k4', a)
+    expect([takeKeptKey('k4', b, false), a.keeps]).toEqual([false, true])
+    up = false
+    offerKept('k4', a.id)
+    expect([a.keeps, b.keeps]).toEqual([false, true])
+    up = true
+    a.keeps = takeKeptKey('k4', a, true)
+    expect(takeKeptKey('k4', c, false)).toBe(false)
+    releaseKeptKey('k4', c.id)
+    up = false
+    offerKept('k4', a.id)
+    expect([a.keeps, c.keeps]).toEqual([true, false])
   })
 })

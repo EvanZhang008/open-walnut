@@ -6,25 +6,29 @@
  *
  * The keeper changes in two ways, and the attachments go with it:
  *   - it goes away, or shows another draft: a box still showing the draft is told (`onFree`);
- *   - a box asks for them (takeKeptKey): his words were drawn in a new place, or he uses that box.
- *     The keeper gives them up unless it must not (`give`).
+ *   - a box asks for them (takeKeptKey), as it is drawn and as he uses it: every box, or one that lent them
+ *     when it went could never have them back, and sent the words alone. The keeper gives them up unless it
+ *     must not (`give`); while one is still on its way up it says so, and the box gets them once it is there (offerKept).
  */
 export interface FilesBox {
   id: symbol;
   /** Nobody keeps the key now: claim it, and bring the attachments back. */
   onFree: () => void;
-  /** Lets the attachments go to another box; false keeps them. `used`: he is in that other box now. */
-  give: (used: boolean) => boolean;
+  /** Lets the attachments go to another box; false keeps them, 'later' until an upload ends. `used`: he is in that other box now. */
+  give: (used: boolean) => boolean | 'later';
 }
 
 const keepers = new Map<string, FilesBox>();
 const waiting = new Map<string, Map<symbol, FilesBox>>();
+/** The last box that asked for a key while its keeper's upload ran. */
+const asked = new Map<string, { box: FilesBox; used: boolean }>();
 
 const wait = (key: string, box: FilesBox): void => { waiting.set(key, (waiting.get(key) ?? new Map<symbol, FilesBox>()).set(box.id, box)); };
 function stopWaiting(key: string, id: symbol): void {
   const boxes = waiting.get(key);
   boxes?.delete(id);
   if (boxes?.size === 0) waiting.delete(key);
+  if (asked.get(key)?.box.id === id) asked.delete(key);
 }
 function keep(key: string, box: FilesBox): true {
   stopWaiting(key, box.id);
@@ -46,10 +50,21 @@ export function takeKeptKey(key: string | null | undefined, box: FilesBox, used:
   if (!key) return false;
   const keeper = keepers.get(key);
   if (keeper && keeper.id !== box.id) {
-    if (!keeper.give(used)) return false;
+    const gave = keeper.give(used);
+    if (gave === 'later') asked.set(key, { box, used });
+    if (gave !== true) return false;
+    asked.delete(key);
     wait(key, keeper);
   }
   return keep(key, box);
+}
+
+/** The keeper `id` has every attachment of `key` whole: they go to the box that asked meanwhile. */
+export function offerKept(key: string | null | undefined, id: symbol): void {
+  const next = key ? asked.get(key) : undefined;
+  if (!key || !next || keepers.get(key)?.id !== id) return;
+  asked.delete(key);
+  if (takeKeptKey(key, next.box, next.used)) next.box.onFree();
 }
 
 export function releaseKeptKey(key: string | null | undefined, id: symbol): void {

@@ -41,7 +41,7 @@ const ALWAYS = () => true;
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note, answers, movedHere = false }: {
+export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note, answers }: {
   threadId: string; title: string;
   /**
    * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
@@ -53,8 +53,6 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   placeholder?: string;
   /** Where its words wait, where it is a field of its own kind (the decision's: decisionDraftKey). */
   draft?: string;
-  /** That draft was begun in another field (thread-box-draft.ts messageOf). */
-  movedHere?: boolean;
   /** The node's own task: its session's commands on /, where a file goes, and left out of @. */
   owner: Task | undefined;
   onSend: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
@@ -119,7 +117,6 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
         holdHeight={cardHeld || !!held}
         holdOnSend={mayHold}
-        movedHere={movedHere}
         {...(answers ? { answers } : {})}
         // "Sent to" holds until he types again (a send empties the box, which is no new words).
         {...(onWords || goesTo ? { onValueChange: (v: string) => { if (v) { typedOn.current = true; setSentTo(false); } onWords?.(v); } } : {})}

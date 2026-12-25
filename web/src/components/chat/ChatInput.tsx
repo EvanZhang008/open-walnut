@@ -45,7 +45,7 @@ import { keepCommandFirst } from './leading-command';
 import { placePrefill, type PrefillMode } from './prefill-place';
 import type { ComposerControlsBarHandle } from './ComposerControlsBar';
 import { IMAGE_ACCEPT, MAX_IMAGES, pastedImageFiles } from '@/components/common/image-attachments';
-import { claimKeptKey, releaseKeptKey, takeKeptKey, type FilesBox } from '@/components/common/kept-files-keeper';
+import { claimKeptKey, offerKept, releaseKeptKey, takeKeptKey, type FilesBox } from '@/components/common/kept-files-keeper';
 import { keptAttachmentsKey, parseSavedAttachments, savedAttachments, sentImages, useComposerAttachments, type ComposerAttachment } from '@/components/common/composer-attachments';
 import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
@@ -406,8 +406,6 @@ interface ChatInputProps {
   onValueChange?: (text: string) => void;
   /** Plain "@Name" spans drawn as pills (a topic's members, TopicComposer); keep it stable (useMemo). */
   namedPills?: NamedSpans;
-  /** Attachments another box of this draft keeps come to this one: as he uses it, or already as it is drawn. */
-  filesFollow?: 'used' | 'drawn';
   /** Let an EMPTY composer send. Only an owner that gives '' a meaning sets it: a
    *  bound draft sends its task's title, a fork just branches. Enter counts too. */
   allowEmptySend?: boolean;
@@ -508,7 +506,7 @@ function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: 
   if (waitsForComposition(dictationRef.current)) landAfterComposition(end);
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills, filesFollow }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -769,7 +767,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
         give: (used) => {
           // Not from under his caret, nor one still on its way up or out: the store has no whole copy of it.
           if (!used && containerRef.current?.contains(document.activeElement)) return false;
-          if (sendingAttachmentsRef.current || attachmentItemsRef.current.some((a) => a.status !== 'done')) return false;
+          if (sendingAttachmentsRef.current) return false;
+          if (attachmentItemsRef.current.some((a) => a.status !== 'done')) return 'later';
           keepsKeyRef.current = false;
           attachments.clear();
           return true;
@@ -778,7 +777,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       filesBoxRef.current = box;
       keepsKeyRef.current = claimKeptKey(draftKey, box);
       if (keepsKeyRef.current) bringBack();
-      else if (filesFollow === 'drawn') takeFiles(false);
+      else takeFiles(false);
     }
 
     if (!mountedRef.current) {
@@ -819,6 +818,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     const sending = sendingAttachmentsRef.current;
     if (now.length === 0 && sending && sending.key === key) return;
     writeKeptAttachments(key, now);
+    if (attachments.items.every((a) => a.status === 'done')) offerKept(key, keeperRef.current);
   }, [attachments.items, acceptsFiles]);
 
   // Typed in another window or on another device (utils/drafts.ts): shown here
@@ -2397,7 +2397,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       className={`chat-input-container${compact ? ' is-compact' : ''}${dragOver ? ' drag-over' : ''}`}
       // Only while blocked: a composer that can send renders exactly as before.
       data-send-blocked={sendBlocked ? 'true' : undefined}
-      {...(filesFollow ? { onFocusCapture: () => takeFiles(true), onPointerDownCapture: () => takeFiles(true) } : {})}
+      onFocusCapture={() => takeFiles(true)}
+      onPointerDownCapture={() => takeFiles(true)}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
