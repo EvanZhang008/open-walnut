@@ -725,7 +725,9 @@ function prune(threads: OrgThread[], at: string): OrgThread[] {
   // A closed thread still holding a reply of his on its way, or a finished close he has not read, stays (closedKept);
   // so does one a thread hangs under, read off the links here: a delete is for good, so no stored mark decides it.
   const parents = parentIds(threads);
-  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t) && !parents.has(t.id)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
+  // The record of a merge that can be taken back is no closed card of his: in its week the cap neither counts nor takes it.
+  const undoes = (t: OrgThread) => !!t.mergeKept && mergedAway(t) && !expired(t);
+  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t) && !parents.has(t.id) && !undoes(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
   // The cap takes none that held a thread this week: his Undo of that puts it back under one that is here.
   const drop = new Set([...closed.filter(expired), ...closed.filter((t) => !t.heldUntil).slice(CLOSED_KEPT)].map((t) => t.id));
   return drop.size ? threads.filter((t) => !drop.has(t.id)) : threads;
