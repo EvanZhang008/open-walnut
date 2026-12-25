@@ -169,7 +169,7 @@ describe('each Response of a Request', () => {
       const row = { ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E10' ? { ...r, acted: { how: act, at: at(20) } } : r)) }, yes] }
       const t = { ...row, status5: status5Of(row as never, NOW) } as never
       const e = eachOf(t, { messages: [his] as never }, { text: SAID[9]![2], at: at(60) } as never)
-      return eachWord(e.status!, e.replied)
+      return eachWord(e.status!, e.ended, e.replied)
     }
     expect([how('reply'), how('ack')]).toEqual(['Replied', 'Acknowledged'])
   })
