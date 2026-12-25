@@ -769,6 +769,20 @@ describe('the hold is the style\'s, read in the source', () => {
     expect(beyond, 'an endless animation on another pseudo-element is not paused by the mark: add it to styles/held-motion.css').toEqual([]);
   });
 
+  it('no endless animation of the stylesheets changes a box\'s size or place in the layout: let go inside an observer of sizes, it changes none that is watched', () => {
+    const PAINTS = /^(opacity|transform|translate|rotate|scale|background|background-color|background-position|color|box-shadow|filter|stroke-dashoffset|animation-timing-function|--[\w-]+)$/;
+    const sheets = walk(WEB, ['.css']).map((file) => ({ file, css: readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') }));
+    const changes = new Map<string, Set<string>>();
+    for (const { css } of sheets) for (const [, name, body] of css.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)/g)) {
+      const props = changes.get(name!) ?? changes.set(name!, new Set()).get(name!)!;
+      for (const [, prop] of body!.matchAll(/[{;]\s*([\w-]+)\s*:/g)) props.add(prop!);
+    }
+    const endless = sheets.flatMap(({ file, css }) => scanCss(file, css)).filter((d) => /^(-webkit-)?animation$/.test(d.prop) && /\binfinite\b/.test(d.value));
+    const named = new Set(endless.flatMap((d) => d.value.match(/[\w-]+/g) ?? []).filter((word) => changes.has(word)));
+    expect(named.size, 'keyframes that run without end (the rule is judged with members)').toBeGreaterThan(30);
+    expect([...named].flatMap((name) => [...changes.get(name)!].filter((prop) => !PAINTS.test(prop)).map((prop) => `${name}: ${prop}`))).toEqual([]);
+  });
+
   // The mark is an attribute written at every hide and every show. It moves no box and changes no
   // word, so an observer that watches every attribute, to measure or to read again, leaves it out.
 

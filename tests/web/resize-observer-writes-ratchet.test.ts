@@ -47,7 +47,7 @@ const SELF_ONLY: Record<string, { count: number; why: string }> = {
   'web/src/components/sessions/cut-cue.ts': { count: 1, why: 'data-cut on the observed rows, which only shows a chevron inside them' },
   'web/src/components/common/useShiftClickGuard.ts': { count: 1, why: 'data-settling, which changes opacity only' },
   'web/src/hooks/useSheetInHost.ts': { count: 1, why: 'variables on the sheet, an absolutely placed box inside the observed host' },
-  'web/src/utils/hidden-motion.ts': { count: 2, why: 'the mark of held motion comes off what scrolled or moved into view: it pauses and plays animations and moves no box' },
+  'web/src/utils/hidden-motion.ts': { count: 2, why: 'the mark of held motion comes off what came into view, and its animation is given its start time back: an endless animation changes how a box is painted, never its size (hidden-motion.test.ts reads the keyframes of each), so no watched box is told of again' },
   'web/src/components/sessions/useSessionHeaderFit.ts': { count: 1, why: 'paints at once only when the row itself resized (its items, deeper, are delivered in the same pass); an item that resized waits a frame' },
 }
 
