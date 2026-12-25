@@ -39,6 +39,9 @@ TARGET = "WalnutUITests"
 # A class CI has not timed yet: about the mean of a test that runs on the offline pairing
 # (36 such tests took 2,400 s in run 42735468568; one that skips takes about a second).
 DEFAULT_SECONDS_PER_TEST = 60.0
+# Walks: a picture of every step for reviewers, run by name (scripts/ios-fleet-test.sh --github --video ui
+# -- -only-testing:WalnutUITests/<Class>). They check nothing, so no CI run spends its Mac on them.
+WALKS = {"ThreadsWalkUITests"}
 
 # A declaration at the top level of a file (column 0): where one type's source ends and the
 # next one's begins. Attributes may lead it on the same line.
@@ -163,7 +166,9 @@ def plan(shards, skip_args, ui_dir=UI_DIR, times_path=TIMES):
     skip = {cls for cls, test in skips if test is None}
     skipped_tests = {(cls, test) for cls, test in skips if test is not None}
     times = read_times(times_path)
-    classes = {c: t for c, t in test_classes(ui_dir).items() if c not in skip}
+    held = test_classes(ui_dir)
+    skip |= WALKS & set(held)
+    classes = {c: t for c, t in held.items() if c not in skip}
     share = sum(weight(c, t, times) for c, t in classes.items()) / shards
     units = []
     for c, tests in classes.items():

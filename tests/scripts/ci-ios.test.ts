@@ -573,7 +573,8 @@ describe('the one build of the app and its UI tests a run makes', () => {
 })
 
 describe('the UI shards of the iOS job', () => {
-  const skips = () => skipped(job.env?.IOS_CI_SKIP_UI, 'WalnutUITests')
+  // ci-shard.py WALKS: walks for reviewers, run by name.
+  const skips = () => [...skipped(job.env?.IOS_CI_SKIP_UI, 'WalnutUITests'), 'ThreadsWalkUITests']
 
   it('run every UI class with tests that IOS_CI_SKIP_UI does not leave out, each on one shard', () => {
     const plan = shardPlan(uiShards())
