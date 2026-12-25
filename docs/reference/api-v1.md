@@ -1551,7 +1551,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   change left it is what it was, everything written since stays. What each step left of each
   thread it changed is written down in `org/threads-before-wip/made/`, one file beside each copy, and the way back is read from there alone (`core/org/thread-one-shape-back.ts`). Its report adds `written_down`
   `{ nodes, copies, failed }` (`failed`: nodes whose threads, copy or way back cannot be read; taking one of them back is `409 not_written_down` when its way back is missing) and `unlike`: each message that is not as its copy and the way back say
-  (`{ node, thread, reply, what }`, `nodes` by name, a count for each `what`; `written on since` is no fault, the others may be). `202 { running: true }` past 8 s; `GET` answers `{ running,
+  (`{ node, thread, reply, what }`, `nodes` by name, a count for each `what`; `written on since` is no fault, the others may be). `{ dry_run: true, step: "merged_replies", nodes? }` counts the replies a merge
+  took from him before 2026-12-25 (`core/org/thread-merged-lost.ts`), read from a closed record, those copies or the data folder's own git history, and writes nothing (`409 dry_run_only` for a write or a restore of it): `merges` (`read` by place, `far`, `no_source`), `replies` by where
+  their words stand now, `lost` (ids and times), `nodes.not_reached` past its 15 minutes. `202 { running: true }` past 8 s; `GET` answers `{ running,
   report }` of the last run. Ids and numbers only. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],

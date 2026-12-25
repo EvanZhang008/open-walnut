@@ -28,6 +28,7 @@ import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { messagesIn, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
 import { inShape, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type ShapeStep } from './thread-one-shape-steps.js';
+import { mergedLost, type LostReport } from './thread-merged-lost.js';
 import type { OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadTaskIds } from './threads-store.js';
 import type { Rewritten, StoredThreads } from './threads-sync.js';
@@ -205,9 +206,9 @@ async function writeOne(node: string, now: number, todo: readonly string[], note
 const UNREADABLE = 'its threads cannot be read';
 
 let running: Promise<unknown> | null = null;
-let last: ShapeReport | BackReport | { failed: string } | null = null;
+let last: ShapeReport | BackReport | LostReport | { failed: string } | null = null;
 /** One at a time; `last` is kept for a caller whose wait ran out. */
-function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promise<T> {
+function alone<T extends ShapeReport | BackReport | LostReport>(run: () => Promise<T>): Promise<T> {
   if (running) throw new ShapeRefused(409, 'running', 'A run is under way: GET /api/v1/org/threads-one-shape says when it is done.');
   const p = run().then((r) => { last = r; return r; }, (err: unknown) => { last = { failed: err instanceof Error ? err.message : String(err) }; throw err; }).finally(() => { running = null; });
   running = p.catch(() => undefined);
@@ -417,5 +418,18 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
   if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, backDry: { at, step, nodes } }); } else { kept.taken = step; await keep(kept); }
   out.ms = Date.now() - t0;
   log.task.info('org threads: one shape taken back', { by: o.by, dryRun: out.dry_run, step, ...out.nodes, ...out.messages, ms: out.ms });
+  return out;
+});
+
+/** How long the look for replies lost by a merge may take, all in all. */
+const LOST_MS = 15 * 60_000;
+/** The replies a merge took from him (thread-merged-lost.ts), in numbers alone: nothing is written. */
+export const findMergedReplies = (o: { nodes?: readonly string[]; by?: string } = {}): Promise<LostReport> => alone(async () => {
+  const kept = await readKept(), all = (await threadTaskIds()).sort(), nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
+  const out = await mergedLost({
+    all, nodes, deadline: Date.now() + LOST_MS, stopping: notStopping, stored: async (n) => (await storedThreads(n)).stored,
+    copies: (n) => { const d = kept.nodes[n]; return (d?.copies ?? []).map((name) => ({ file: path.join(dir(), name), at: madeOn(d!, name).at })); },
+  });
+  log.task.info('org threads: replies lost by a merge counted', { by: o.by, lost: out.lost.count, merges: out.merges.all, read: out.merges.read, notReached: out.nodes.not_reached.length, ms: out.ms });
   return out;
 });

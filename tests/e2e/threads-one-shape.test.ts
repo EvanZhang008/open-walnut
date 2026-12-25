@@ -66,5 +66,9 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect(back.status, back.text).toBe(200)
   expect(back.body.after).toEqual(dry.body.before)
   expect(await words()).toBe(before)
+  // What a merge took from him is only counted: no write of it goes.
+  const lost = await call('POST', SHAPE, { dry_run: true, step: 'merged_replies' })
+  expect([lost.status, lost.body.step, lost.body.merges.all, lost.body.lost.count]).toEqual([200, 'merged_replies', 0, 0])
+  for (const o of [{ dry_run_at: lost.body.at }, { restore: 'all', dry_run: true }]) expect((await call('POST', SHAPE, { ...o, step: 'merged_replies' })).body.error.code).toBe('dry_run_only')
   for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
 })

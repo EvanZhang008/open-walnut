@@ -83,6 +83,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-write.ts > saidIn': 'threads_requests: which box says a reply he acted on; it compares the words shown, holding words or not, and decides nothing on whether they answer him',
   'src/core/org/thread-requests-write.ts > actOnKnown': 'his read mark on an answer goes onto the reply that holds it: a mark he has already, copied; the reading an agent claims for him leaves holding words out by itself (heldReply)',
   'src/core/org/thread-press-replies.ts > pressedReplies': 'which messages have a place the old read marks can name at all, holding words or not; whether they answer him is not its call',
+  'src/core/org/thread-merged-lost.ts > standsNow': 'whether the words of a reply a merge took still stand anywhere on the kept thread, holding words too: a count, nothing is written',
   'src/core/org/thread-one-shape.ts > countThread': 'counts the texts a thread stores before and after the change, holding words too, so that none is lost',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
