@@ -108,7 +108,7 @@
   .org-request-state { min-width: 96px; line-height: 20px; }
   .org-request-line-key, .org-request-fold-key { min-height: 44px; }
   /* What his press leaves (Undo, Clear all) is as wide as the row here: the time gives way to it. */
-  .org-request-foot:has(.thread-ack-stay-label) > .org-request-when { display: none; }
+  .org-request-foot:has(> .org-request-foot-end > .thread-ack-stay-label) > .org-request-when { display: none; }
 }
 /* On a phone his Undo is 44 px tall for real (buttons.css): the row a press puts it in is that tall before it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

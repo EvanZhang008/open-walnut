@@ -30,7 +30,7 @@ import { setBoardHtml } from '../../src/core/boards/board-store.js'
 import { syncBoardChoiceThreads } from '../../src/core/boards/choice-threads.js'
 import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
-import { getQueue } from '../../src/core/session-message-queue.js'
+import { recordTold } from '../helpers/session-told.js'
 
 const I_DO = 'Turn the pump up, I do it'
 const YOU_DO = 'Turn the pump up, you click it yourself'
@@ -45,6 +45,7 @@ const TYPED = 'Why is it so low? Tell me before you touch it.'
 const OWN = { user_kind: 'user_own', user_kind_why: 'It is his own water' }
 
 let base = ''
+let told: ReturnType<typeof recordTold>
 let leadId = ''
 let n = 0
 
@@ -69,7 +70,7 @@ async function taskWithSession(title: string, threads: boolean): Promise<{ id: s
 async function readBy(sid: string, words: string): Promise<string> {
   let row: string | undefined
   await vi.waitFor(async () => {
-    row = (await getQueue(sid)).map((m) => m.message).filter((m) => m.includes(words)).at(-1)
+    row = (await told.told(sid, (m) => m.includes(words))).at(-1)
     expect(row).toBeTruthy()
   }, { timeout: 10_000, interval: 100 })
   return row!
@@ -85,6 +86,7 @@ async function derive(id: string): Promise<void> {
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  told = recordTold()
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   leadId = (await addTask({ title: 'Garden lead', project: 'Garden' })).task.id
@@ -92,6 +94,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  told.stop()
   await stopServer()
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
