@@ -109,7 +109,7 @@ import { KeepReading } from './keep-reading';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
-import { WordsAtEnd, replyFromBox, type BoxReplyTo } from './thread-box-reply';
+import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { ThreadNews, useTimeTurn } from './thread-news';
 import { inTime, threadsByTime, wordsAt } from './thread-time-model';
@@ -581,7 +581,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
         <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={beside.boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: true } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />}
-          {...(boxInput ? { slot: fieldSlot.slot, field: <>{boxReply && <WordsAtEnd t={t} boxes={boxes} to={boxReply} />}<CardField t={t} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} slot={fieldSlot} /></> } : {})} />
+          {...(boxInput ? { slot: fieldSlot.slot, field: <CardField t={t} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} slot={fieldSlot} reply={boxReply} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />

@@ -28,7 +28,7 @@ import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
 import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
-import { useDecisionWordsBack } from './thread-box-reply';
+import { useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
@@ -40,13 +40,16 @@ import { asBegun, forgetBegun, noteBegun } from './words-begun';
 /** The draft key of the field that holds the focus in this window, if any. */
 const focusedKey = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute?.('data-draft-key') ?? null;
 
-export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
+export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to }: {
   t: OrgThread; owner: Task | undefined; leave: CardLeave; onFollowUp: NonNullable<OnFollowUp>;
   /** The card's boxes (useCardBoxes): the newest one that takes words, as drawn, takes a reply. */
   boxes: CardBoxes<OrgThreadMessage>;
   /** The card's slot (useCardFieldSlot), provided around its boxes: the open decision registers there. */
   slot: ReturnType<typeof useCardFieldSlot>;
+  /** How a Reply of the card is sent: his words on a thread merged into it, over this field (useWordsAtEnd). */
+  reply: BoxReplyTo | null;
 }) {
+  const brought = useWordsAtEnd(t, boxes, to);
   const key = cardDraftKey(t.id);
   const toKey = cardTargetKey(t.id);
   // The lock kept beside the draft, as stored (undefined: none): the one read of it.
@@ -146,7 +149,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   // first word brings fills it in and moves nothing below (2026-12-23, the live page: the card below went
   // down about 20 px at the first word he dictated). The words it would show, so it is as tall as they are.
   const room = { text: kept && staying ? kept : targetLineOf(true, lock, open, target) ?? '', hidden: true };
-  return (
+  return (<>
+    {brought}
     <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={places.length > 0}
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
@@ -199,5 +203,5 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         if (greyedNow.current) setKept(shown);
         return ok;
       }} />
-  );
+  </>);
 }

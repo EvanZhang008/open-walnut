@@ -110,7 +110,7 @@
 /* Its edge stands before it is focused, so focused it turns a clear grey: --border-strong over --border was no change he
    could see (2026-12-23: "click this reply not working at all"). Its own 1 px edge only, no ring (UI rule 19). */
 .org-thread :is(.org-thread-follow, .org-answer-words) .wn-input { --input-focus-edge: var(--fg-muted); }
-/* Words of a merged thread stand on that ground too (thread-box-reply.tsx WordsAtEnd). */
+/* Words of a merged thread stand on that ground too (thread-box-reply.tsx useWordsAtEnd). */
 .org-thread.is-boxed > :is(.org-thread-follow.is-card-field, .org-thread-box-reply) { --input-fill: var(--input-fill-on-ground); }
 /* On a card taller than its list the field stays at the list's bottom edge while any of the card's body
    is in view (QA round 3 of 2026-12-21: with a tall card's middle in view its field was out of view on 46

@@ -147,13 +147,13 @@ function MoreReply({ t, b, to, run, draft }: { t: OrgThread; b: Box; to: BoxRepl
  * (endsIn). Each in a field of its own key, for as long as the card is drawn. They go where the card's own field's
  * would, and read nothing: what he had before him was the other thread.
  */
-export function WordsAtEnd({ t, boxes, to }: { t: OrgThread; boxes: CardBoxes<OrgThreadMessage>; to: BoxReplyTo }) {
+export function useWordsAtEnd(t: OrgThread, boxes: CardBoxes<OrgThreadMessage>, to: BoxReplyTo | null): ReactNode {
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   useSyncExternalStore(onDraftKeys, () => endsIn(t, all).join('\n'));
   const drawn = useRef<string[]>([]);
   drawn.current = [...new Set([...drawn.current.filter((k) => broughtTo(t, k) && !draftIn(t, all, k)), ...endsIn(t, all)])];
   const b: Box = { key: '', ackId: replyBoxOf(boxes)?.ackId ?? 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };
-  return <>{drawn.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={[b]} draft={k} />)}</>;
+  return to && drawn.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={[b]} draft={k} />);
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
