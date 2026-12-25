@@ -96,10 +96,10 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   };
 }
 
-/** A greyed box's label. It alone reads the list's Clear all, which changes at each of his presses: a box not greyed draws nothing for it. */
+/** A greyed box's label. It alone reads the list's Clear all, which changes at each of his presses: a box not greyed, or whose keys went to a later press, draws nothing for it. */
 function BoxStayLabel({ last = 1, undo, final = false, ...props }: { scope: string; word?: string; final?: boolean; undo?: () => void; last?: number }) {
-  const clear = useStayClear();
-  return <StayLabel on place="end" clear={last ? clear : null} final={!!last && final} {...(last && undo ? { undo } : {})} {...props} />;
+  const clear = useStayClear(!!last);
+  return <StayLabel on place="end" clear={clear} final={!!last && final} {...(last && undo ? { undo } : {})} {...props} />;
 }
 
 /** The word a card greyed whole says of his press: what he chose, snoozed, followed up or folded, else "Acknowledged". Pure. */
@@ -197,7 +197,7 @@ function quietControls(card: HTMLElement): () => void {
  */
 export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; threadId: string; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
-  const last = useLastHere(threadId), all = useStayClear(cardGreyed(m, threadId)), clear = last ? all : null;
+  const last = useLastHere(threadId), clear = useStayClear(!!last && cardGreyed(m, threadId));
   // Another's write took it: what happened to it, where his own word would stand.
   const gone = m.stays.get(threadId)?.gone;
   if (gone) return <GoneLabel threadId={threadId} gone={gone} place={place} />;
@@ -279,7 +279,7 @@ export function UndoneWord() {
  * `place`: `end` in the decision's last row, where its status and keys are (threads_keys_below); else at the start of its choices. */
 export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: string; place?: 'start' | 'end' }) {
   const m = useAckStaysFor(threadId);
-  const last = useLastHere(threadId, DECISION_BOX), all = useStayClear(boxGreyed(m, threadId, DECISION_BOX)), clear = last ? all : null;
+  const last = useLastHere(threadId, DECISION_BOX), clear = useStayClear(!!last && boxGreyed(m, threadId, DECISION_BOX));
   const alone = useContext(BoxAloneContext);
   // Drawn with no card around it (ThreadTimeList.tsx) there is no tools row, so what CardStayTools says there is said here.
   if (alone && cardGreyed(m, threadId) && typedOf(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place={place} />;
@@ -482,7 +482,7 @@ function DecisionStayTools({ m, threadId }: { m: AckStays; threadId: string }) {
 
 /** The label of a card held by his typed reply. */
 function TypedStayLabel({ m, threadId, place }: { m: AckStays; threadId: string; place: 'start' | 'end' | 'tools' }) {
-  const last = useLastHere(threadId), all = useStayClear(), clear = last ? all : null;
+  const last = useLastHere(threadId), clear = useStayClear(!!last);
   const undo = useContext(AckUndoContext);
   const can = !!undo && !!undoOf(m, threadId);
   // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
