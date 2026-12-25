@@ -1028,8 +1028,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const named = namedId ? file.threads.find((t) => t.id === namedId) : undefined;
   // His words to a letter this card holds no more (another question took its place, or it ended): about that letter alone,
   // as words typed in one box are about that box. They answer and read nothing of what the card asks now (2026-12-25: a
-  // line on the old letter took a new question, which he had never answered, off Needs you).
-  const toOldLetter = input.via === 'letter' && !!named && !(liveHeld(named, 'letter') && named.letter!.id === input.letter);
+  // line on the old letter took a new question, which he had never answered, off Needs you). A row that names no letter is
+  // about the one the card holds.
+  const toOldLetter = input.via === 'letter' && !!named && !(liveHeld(named, 'letter') && (input.letter === undefined || named.letter!.id === input.letter));
   // Typed in one box of its card (threads_box_input): kept or refused below, it never reads more than
   // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
   const inBox = (input.via === 'follow-up' && input.re !== undefined) || toOldLetter;
@@ -1165,7 +1166,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
     // his answer in the decision's own field reads the entries its box names too (round 4, D2).
     const next: OrgThread = answers ? { ...boxFollowUpOn(added, decisionReads(added, boxSeen), input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
-      : box || (inBox && !reopened && target.state !== 'needs')
+      : box || (inBox && !toOldLetter && !reopened && target.state !== 'needs')
       ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.

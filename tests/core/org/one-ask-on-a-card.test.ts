@@ -140,6 +140,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const own = await store.fileThreadMessage(node, { text: 'Peas', via: 'follow-up', at: new Date(Date.now() + 1000).toISOString(), threadId: item.threadId })
       expect(own.thread.state).toBe('working')
       expect(waits(await card())).toEqual([])
+      // The result came and he writes under the old letter once more: his agent's turn again, never words on a done card.
+      await store.patchThread(node, item.threadId, { state: 'answered', reply: 'The peas are sown and watered in.' } as ThreadPatch, by())
+      const again = await store.fileThreadMessage(node, { text: 'Tell the neighbour about the hedge.', via: 'letter', letter: item.id, at: new Date(Date.now() + 2000).toISOString(), threadId: item.threadId })
+      expect(again.thread.state).toBe('working')
     })
 
     it('the item ends with nothing else asked: the card closes, and Walnut\'s own line about it is not his to read', async () => {
