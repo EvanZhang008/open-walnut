@@ -131,7 +131,7 @@ import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
-import { answerLeanWhenAsked, pageAsked } from './threads-page-answer.js'
+import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
 import { threadsPage } from '../../ops/threads-page.js'
 
 export const orgThreadsV1Router = Router()
@@ -150,7 +150,7 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // `known` with `delta=1` (the web's list): what changed since the answer it holds, read off the threads as everything below shaped them.
   answerDeltaWhenAsked(req, res)
   // `rows=lean` (thread_list, an agent's read): the page's threads as rows, made of them as everything below shaped them.
-  answerLeanWhenAsked(req, res)
+  answerPageWhenAsked(req, res)
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
   const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)

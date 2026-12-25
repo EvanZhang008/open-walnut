@@ -24,7 +24,7 @@ import { executeOp, getOp } from '../../src/ops/index.js'
 import { agentAnswer } from '../../src/ops/answer.js'
 import { withOutcome } from '../../src/ops/outcome.js'
 import { fitPage, nextPageCall, pageBudget, pageWords, receiptBase, THREAD_LIST_PAGE, threadRow, type Page, type ThreadLike } from '../../src/ops/org-answer-shapes.js'
-import { askLean } from '../../src/ops/threads-page.js'
+import { askLean, PAGE_BYTES_MAX } from '../../src/ops/threads-page.js'
 
 type Row = Record<string, unknown> & { id: string }
 type Answer = Record<string, unknown> & { threads: Row[]; page?: Page }
@@ -85,6 +85,20 @@ describe('one page, cut on the server', () => {
     expect(page.text).not.toContain('Look at row 1, part 0. Look at row 1, part 0. Look at row 1, part 0. Look at row 1, part 0. Look')
     // A page of whole threads is those threads as the whole list gives them.
     expect(threads.json.threads).toEqual(whole.json.threads.slice(0, 5))
+  })
+
+  it('whole threads: no page is over its bytes, and the pages reach every thread once, whole', async () => {
+    const seen: string[] = []
+    let offset: number | undefined = 0
+    while (offset !== undefined) {
+      const { text, json } = await read(`?rows=whole&limit=100&offset=${offset}`)
+      expect(Buffer.byteLength(text)).toBeLessThan(PAGE_BYTES_MAX * 1.2)
+      expect(json.page!.shown).toBe(json.threads.length)
+      for (const t of json.threads) { seen.push(t.id); expect((t.messages as unknown[]).length).toBe(10) }
+      offset = json.page!.next_offset
+    }
+    const all = (await read()).json.threads.map((t) => t.id)
+    expect(seen).toEqual(all)
   })
 
   it('narrows by ids and state before it cuts, and says which ids are not there', async () => {

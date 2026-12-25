@@ -8,7 +8,7 @@
  *
  *   rows=lean    each thread as thread_list's short row (org-answer-shapes.ts threadRow), with its
  *                messages, cut to body_max, only for bodies=1
- *   rows=whole   each thread as the read always gave it
+ *   rows=whole   each thread as the read always gave it, as many as fit PAGE_BYTES_MAX (page.next_offset goes on)
  *
  * A read with no `rows` (the web, the phone, a program) is the whole list, as before. Pure, no I/O.
  */
@@ -22,6 +22,11 @@ type Listed = { id: string; state?: string; closed?: unknown; messages?: unknown
 export const ROWS_FORMS = ['lean', 'whole'] as const
 export type RowsForm = typeof ROWS_FORMS[number]
 export const LIST_STATES = [...THREAD_STATES, 'open', 'closed'] as const
+/**
+ * The most bytes of one page of whole threads: the rest is on the next page (2026-12-25: pages of 0.5 to 1.2 MB, a few
+ * long threads each, never reached a host behind a slow link). A single longer thread is still a page, whole.
+ */
+export const PAGE_BYTES_MAX = 256 * 1024
 /** The most threads of one page, and the most ids one read names. */
 export const PAGE_THREADS_MAX = 100
 export const PAGE_IDS_MAX = 50
@@ -52,6 +57,14 @@ export function threadsPage(body: unknown, ask: PageAsk): Obj & { threads: Liste
   const { rows, page } = pageOf(all.filter((t) => (!ids || ids.includes(t.id)) && (!state || inState(t, state))), ask, THREAD_LIST_PAGE)
   const missing = ids?.filter((id) => !all.some((t) => t.id === id)) ?? []
   return { ...b, page, open_count: all.filter((t) => !t.closed).length, ...(missing.length ? { missing } : {}), threads: rows }
+}
+
+/** A page of whole threads held to PAGE_BYTES_MAX: the first ones that fit, at least one, and where the next page starts. */
+export function wholePage<T extends Obj & { threads: Listed[]; page: Page }>(body: T): T {
+  let bytes = 0
+  const fits = body.threads.findIndex((t, i) => (bytes += Buffer.byteLength(JSON.stringify(t))) > PAGE_BYTES_MAX && i > 0)
+  if (fits < 0) return body
+  return { ...body, threads: body.threads.slice(0, fits), page: { ...body.page, shown: fits, next_offset: body.page.offset + fits } }
 }
 
 /** A listed thread as its row; one that came as its row stays as it is. */

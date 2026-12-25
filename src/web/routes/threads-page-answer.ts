@@ -7,7 +7,7 @@
  * `rowsPage`: the same cut for the reports that hold one row per thread of the whole store.
  */
 import type { Request, Response } from 'express'
-import { LIST_STATES, leanPage, PAGE_IDS_MAX, PAGE_THREADS_MAX, ROWS_FORMS, type PageAsk, type RowsForm, type threadsPage } from '../../ops/threads-page.js'
+import { LIST_STATES, leanPage, wholePage, PAGE_IDS_MAX, PAGE_THREADS_MAX, ROWS_FORMS, type PageAsk, type RowsForm, type threadsPage } from '../../ops/threads-page.js'
 import { pageOf, type Page } from '../../ops/org-answer-shapes.js'
 import { RouteError } from './board-v1.js'
 
@@ -47,14 +47,15 @@ export function rowsPage<T>(req: Request, rows: readonly T[]): { rows: T[]; page
 }
 
 /**
- * With `rows=lean`, each thread of the page as its row. Wrapped inside what shapes the threads
+ * With `rows=lean`, each thread of the page as its row; with `rows=whole`, as many as one page may weigh. Wrapped inside what shapes the threads
  * (org-threads-v1.ts shapeAnswer), so a row says the status5 the whole thread carries.
  */
-export function answerLeanWhenAsked(req: Request, res: Response): void {
-  if (req.method !== 'GET' || req.query.rows !== 'lean') return
+export function answerPageWhenAsked(req: Request, res: Response): void {
+  if (req.method !== 'GET' || req.query.rows === undefined) return
   const send = res.json.bind(res)
   res.json = (body: unknown) => {
     const b = body as ReturnType<typeof threadsPage>
-    return send(b?.page && Array.isArray(b.threads) ? leanPage(b, pageAsked(req) ?? {}) : body)
+    if (!b?.page || !Array.isArray(b.threads)) return send(body)
+    return send(req.query.rows === 'lean' ? leanPage(b, pageAsked(req) ?? {}) : wholePage(b))
   }
 }
