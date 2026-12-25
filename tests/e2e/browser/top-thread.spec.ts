@@ -173,9 +173,10 @@ test.beforeAll(async ({ request }) => {
   ids.lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(ids.lead)
   ids.leadSid = await startSession(request, ids.lead)
-  // Oldest first, so the newest change of each kind is the last made.
-  for (const title of ['Trays or pots', 'Release the Mac app']) ids.needs.push(await needsThread(request, ids.lead, ids.leadSid, `${title} ${STAMP}`))
+  // Oldest first. What needs him is one group, the newest first whether he decides or reads (2026-12-23), so the two
+  // that ask him are made last and lead the list.
   for (const title of ['Soil test', 'Seed order', 'Greenhouse vents']) ids.read.push(await readThread(request, ids.lead, `${title} ${STAMP}`))
+  for (const title of ['Trays or pots', 'Release the Mac app']) ids.needs.push(await needsThread(request, ids.lead, ids.leadSid, `${title} ${STAMP}`))
 
   // A task with Threads on, a letter to answer and one thread to read.
   ids.task = (await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Lease terms ${STAMP}`, project: PROJECT, source: 'local' })).task.id
@@ -211,7 +212,7 @@ test('on a VP: the top is the Threads list\'s first, steps through all of them, 
   await expect(page.getByTestId('org-pill-threads')).toHaveAttribute('data-threads', '5', { timeout: 30_000 })
   await expect(paneCards(page)).toHaveCount(5)
   const paneIds = await paneCards(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
-  // The ones that need him lead the list, newest first, then the ones to read.
+  // The newest first, whatever each asks of him.
   expect(paneIds).toEqual([...ids.needs].reverse().concat([...ids.read].reverse()))
   await expect(chat.getByTestId('session-top')).toHaveCount(0)
   await expect(top).toHaveCount(0)
