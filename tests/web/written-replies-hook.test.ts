@@ -428,6 +428,29 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(unread.current).toBe(false)
   })
 
+  it('a whole read asked before a turn ended holds up no read of its last row; one asked after it does', async () => {
+    const rows = chat(0, 5)
+    const early = writtenReadSent('s-garden')
+    await draw('s-garden', rows, null, false)
+    await advance(1000)
+    expect(tailRead, 'it brings these rows').not.toHaveBeenCalled()
+    await draw('s-garden', rows, null, true)
+    // The page asks its whole read anew as the turn ends: that one waits its turn behind the first.
+    const queued = writtenReadSent('s-garden')
+    tailRead.mockImplementation(async () => ({ messages: served(rows) }))
+    await advance(300)
+    expect(tailRead, 'the lines a turn ends with are not in it').toHaveBeenCalledTimes(1)
+    // Once more for a line written late.
+    await advance(3000)
+    expect(tailRead).toHaveBeenCalledTimes(2)
+    await act(async () => { early([], 'stopgap'); queued([], 'stopgap') })
+    const more = chat(0, 6)
+    writtenReadSent('s-garden')
+    await draw('s-garden', more)
+    await advance(3000)
+    expect(tailRead, 'that one brings them').toHaveBeenCalledTimes(2)
+  })
+
   it('a chat says whether it reads them, before its own reads go out: one that draws cards does, one drawn plain does not, one whose task is not known yet leaves it open', async () => {
     on.hidden = false; on.cards = undefined
     await draw('s-unknown', chat(0, 2))

@@ -49,7 +49,7 @@ import { afterPaintOrSoon } from '@/utils/after-paint';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
-import { askOrder, noteChatReadsWritten, onWrittenAnswers, writtenAnswersOf, type WrittenAnswer } from '@/cache/written-answers';
+import { askOrder, noteChatReadsWritten, onWrittenAnswers, writtenAnswersOf, writtenReadOut, type WrittenAnswer } from '@/cache/written-answers';
 import { PAGE_HOPS, changedSince, heldByAnswer, marksAfter, marksOf, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { ChatCardsThreads } from './chat-cards-threads';
 
@@ -368,17 +368,19 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // A wait that began before these rows ends as they are committed: over between the commit and the effect below,
   // it took their text in the frame that first drew them (seen in recorded opens, 2026-12-24).
   useLayoutEffect(() => { const w = work.current; if (w.taking) w.taking = {}; }, [rows]);
-  // Asks for what is still to be read, after a moment; nothing while one of the open's own reads is on its way.
+  // Asks for what is still to be read, after a moment; nothing while one of the open's own reads is on its way,
+  // unless a turn ended since one still out was asked: it has none of that turn's lines, and the one asked after it is later still.
   const ask = useLeanCallback((sessionId: string) => {
     const w = work.current;
-    if (!needRef.current || w.timer !== undefined || w.ac || writtenAnswersOf(sessionId).waiting) return;
+    const held = () => writtenReadOut(sessionId) > endAt.current;
+    if (!needRef.current || w.timer !== undefined || w.ac || held()) return;
     w.timer = setTimeout(() => {
       w.timer = undefined;
       // What the open brought comes before any read of its own: what that leaves is asked after it.
       if (w.taking) return;
       const want = needRef.current;
       // The open's own read went out meanwhile: what it does not bring is asked when it is in.
-      if (!want || writtenAnswersOf(sessionId).waiting) return;
+      if (!want || held()) return;
       // Only rows no read can reach are unread: they fall back, no request.
       if (want.tail === 0 && !want.before) { settle(sessionId, want, want.ids, NO_ROWS, askOrder); return; }
       const ac = new AbortController();

@@ -33,15 +33,16 @@ export const askOrder = (): number => ++order;
 /** What a chat's reader sees: the answers held, the one asked last at the end, and whether one is on its way. */
 export interface WrittenAnswers { list: readonly WrittenAnswer[]; waiting: boolean }
 
-interface Entry { seen: WrittenAnswers; sent: number; timer?: ReturnType<typeof setTimeout> }
+/** `sent`: the reads on their way, by when each was asked. */
+interface Entry { seen: WrittenAnswers; sent: Set<number>; timer?: ReturnType<typeof setTimeout> }
 const NONE: WrittenAnswers = { list: [], waiting: false };
 const entries = new Map<string, Entry>();
 const listeners = new Map<string, Set<() => void>>();
 const tell = (sessionId: string) => { for (const listener of [...(listeners.get(sessionId) ?? [])]) listener(); };
 
 function put(sessionId: string, entry: Entry, list: readonly WrittenAnswer[]): void {
-  entry.seen = { list, waiting: entry.sent > 0 };
-  if (list.length === 0 && entry.sent === 0) { clearTimeout(entry.timer); if (entries.get(sessionId) === entry) entries.delete(sessionId); }
+  entry.seen = { list, waiting: entry.sent.size > 0 };
+  if (list.length === 0 && entry.sent.size === 0) { clearTimeout(entry.timer); if (entries.get(sessionId) === entry) entries.delete(sessionId); }
   tell(sessionId);
 }
 
@@ -76,14 +77,14 @@ export function chatReadsWritten(sessionId: string): boolean {
  * reader reads the rows of an answer not held as it always did.
  */
 export function writtenReadSent(sessionId: string): (rows: readonly SessionHistoryMessage[], what: 'current' | 'screen' | 'stopgap') => SessionHistoryMessage[] {
-  const entry: Entry = entries.get(sessionId) ?? { seen: NONE, sent: 0 };
+  const entry: Entry = entries.get(sessionId) ?? { seen: NONE, sent: new Set() };
   entries.delete(sessionId);
   entries.set(sessionId, entry);
-  entry.sent++;
   const asked = askOrder();
+  entry.sent.add(asked);
   put(sessionId, entry, entry.seen.list);
   return (rows, what) => {
-    entry.sent--;
+    entry.sent.delete(asked);
     const usable = rows.length > 0 && (what === 'current' || (what === 'screen' && (!experimentalOn('chat_hidden_parts') || rows.some((m) => m.asides?.length))));
     // Dropped meanwhile (forgetWrittenAnswers): the transcript was rewritten since it was asked.
     if (entries.get(sessionId) === entry) {
@@ -94,7 +95,7 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
       put(sessionId, entry, usable ? [...entry.seen.list, { rows, asked: what === 'screen' ? 0 : asked }].sort((a, b) => a.asked - b.asked).slice(-2) : entry.seen.list);
       for (const [sid, old] of entries) {
         if (entries.size <= HELD_SESSIONS) break;
-        if (old !== entry && old.sent === 0) put(sid, old, []);
+        if (old !== entry && old.sent.size === 0) put(sid, old, []);
       }
     }
     return withoutAssistantRawText(rows);
@@ -104,6 +105,12 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
 /** The session's answers as they stand now. */
 export function writtenAnswersOf(sessionId: string): WrittenAnswers {
   return entries.get(sessionId)?.seen ?? NONE;
+}
+
+/** When the oldest of the session's reads still on their way was asked (askOrder): one asked later comes in after it. 0: none is. */
+export function writtenReadOut(sessionId: string): number {
+  const [oldest = 0] = entries.get(sessionId)?.sent ?? [];
+  return oldest;
 }
 
 /**
