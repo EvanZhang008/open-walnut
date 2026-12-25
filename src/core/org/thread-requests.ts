@@ -18,13 +18,13 @@
  *
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
-import type { ReadableVersion } from './thread-message-types.js';
+import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-fields.js';
+import { validWriter, type ItemFields, type ItemThreadFields, type ReplyItemFields } from './thread-message-fields.js';
 
 /** What a reply is: news while the work goes on, the result, or a decision for him. One that only tells how the work goes is an `update` marked `told`. */
 export const REPLY_KINDS = ['update', 'answer', 'ask'] as const;
@@ -58,6 +58,8 @@ export interface ThreadReply extends ReplyItemFields {
    * unread, no key. An act of his takes that mark's place. Stored as the kind `working` before 2026-12-24.
    */
   told?: true;
+  /** Marked unread again by name or id (thread-ack-undo.ts unreadAgain), when and by whom: from then on nothing counts it as `told`; only an act on it reads it. */
+  unread?: { at: string; by: ThreadWriter };
   /** The node's words, whole (capped like an answer). */
   text: string;
   from: ReplySource;
@@ -268,8 +270,8 @@ export const isTold = (r: { told?: boolean } | undefined): boolean => r?.told ==
 export const actedOn = (r: Pick<ThreadReply, 'acted'>): ThreadReply['acted'] => (r.acted?.how === 'told' ? undefined : r.acted);
 
 /** A reply that says `says` now: `told` and its mark come and go together, and an act on it stays. The same object when nothing changes. */
-export function sayingNow<T extends Pick<ThreadReply, 'kind' | 'told' | 'at' | 'acted'>>(r: T, says: ReplySays): T {
-  const told = isTold(says) && says.kind === 'update';
+export function sayingNow<T extends Pick<ThreadReply, 'kind' | 'told' | 'at' | 'acted' | 'unread'>>(r: T, says: ReplySays): T {
+  const told = isTold(says) && says.kind === 'update' && !r.unread;
   const act = actedOn(r);
   const acted = act ?? (told ? { at: r.at, how: 'told' as const } : undefined);
   if (r.kind === says.kind && isTold(r) === told && ('told' in r) === told && r.acted?.how === acted?.how && r.acted?.at === acted?.at) return r;
@@ -316,6 +318,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
+  if (x.unread !== undefined && !(x.unread && isTime(x.unread.at) && validWriter(x.unread.by))) { const { unread: _bad, ...rest } = out; out = rest; }
   return sayingNow(out, says as ReplySays);
 }
 

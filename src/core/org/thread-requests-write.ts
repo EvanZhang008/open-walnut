@@ -68,6 +68,8 @@ export interface RequestActs {
   agent?: true;
   /** His own press of Acknowledge on this card (threads-store.ts pressActs): each reply it reads says so (ThreadReply.acted `by`). */
   pressed?: true;
+  /** With `pressed`: the press's own time, which its acts take, so its Undo finds them by it at any age (thread-ack-undo.ts unreadAgain). */
+  at?: string;
 }
 
 export interface WithRequestsOpts {
@@ -193,10 +195,10 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
-      const before = curThreads.get(o.acts.thread);
-      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at, !!o.acts.pressed);
+      const before = curThreads.get(o.acts.thread), pressAt = o.acts.at ?? o.at;
+      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, pressAt, !!o.acts.pressed);
       if (e && acting(e) && o.acts.known) actOnKnown(e, !!o.acts.agent, shared);
-      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared, !!o.acts.pressed);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, pressAt, !!o.acts.agent, shared, !!o.acts.pressed);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);

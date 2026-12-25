@@ -27,6 +27,7 @@ import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import type { AckSkipped } from '../../../src/core/org/threads-store.js'
@@ -88,6 +89,39 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(requestsOf(now).map((r) => [r.status, r.replies[0]!.acted])).toEqual([['fyi', undefined], ['fyi', undefined]])
     expect(now.messages[0]!.readAt).toBeUndefined()
     await expect(store.patchThread(NODE, t.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+  })
+
+  it('an Acknowledge of any age goes back: by the name of its reply, and by its Undo once the record is gone', async () => {
+    const t = await twoAnswered()
+    const press = async () => (await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')).ackUndo!.at(-1)!
+    // Days later no record of the press is left.
+    const forget = () => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map(({ ackUndo: _gone, ...x }) => x) }, out: null }))
+    const unread = async () => requestsOf(await read(t.id)).map((r) => [r.status, r.replies[0]!.acted])
+    for (const target of [() => ({ boxes: ['#1 A1'] }), (at: string) => ({ at, boxes: ['#1 A1'] })]) {
+      const { at } = await press()
+      await forget()
+      await store.patchThread(NODE, t.id, { unack: target(at) }, 'human')
+      expect(await unread()).toEqual([['fyi', undefined], ['fyi', undefined]])
+      expect((await read(t.id)).messages[0]!.readAt).toBeUndefined()
+      // Unread already: named by its reply nothing changes, and no Undo of a press is left.
+      const again = store.patchThread(NODE, t.id, { unack: target(at) }, 'human')
+      if ('at' in target(at)) await expect(again).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+      else expect((await again).messages[0]!.readAt).toBeUndefined()
+    }
+    await expect(store.patchThread(NODE, t.id, { unack: {} }, 'human')).rejects.toMatchObject({ code: 'bad_input', status: 400 })
+  })
+
+  it('a card his last Acknowledge closed opens again with the message he brings back, and says it is his to read', async () => {
+    const t = await twoAnswered()
+    const closed = await store.patchThread(NODE, t.id, { close: 'acked' }, 'human')
+    expect(closed.closed).toBeTruthy()
+    const back = await store.patchThread(NODE, t.id, { unack: { boxes: ['#2 B1'] } }, 'human')
+    expect(back.closed).toBeUndefined()
+    const now = await read(t.id), s = status5Of(now as never, Date.now())
+    expect(s.thread).toBe('read')
+    expect(requestsOf(now).map((r) => s.messages[r.replies[0]!.id!])).toEqual(['acknowledged', 'read'])
+    // Read again, the card ends as any last Acknowledge ends it.
+    expect((await store.patchThread(NODE, t.id, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human')).closed).toBeTruthy()
   })
 
   it('its Undo after the node filed a newer reply under the same request: the reply he pressed is unread in both layers, the new one stays (round 3, N4)', async () => {

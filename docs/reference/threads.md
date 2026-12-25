@@ -452,6 +452,11 @@ yet. "Every experiment on" turns it on.
   questions joined by mistake come apart by the agent's `same=""` as he says so, or in the card's "...": "Make a
   separate request" takes the pointer off and keeps where it pointed (`apartFrom`), "Put back into Request 1"
   restores it (`request-apart.ts`; POST `/tasks/:id/threads/:thread/split` with `within`: `apart` or `back`).
+  What was read there can be unread again (2026-12-25): `unack: { boxes: ["rp-..."] }` (its id, or its name `"#57 A1"`)
+  with no time takes off exactly those replies whatever read them: his Acknowledge however old, his words to it, or
+  their place among words that only tell how the work goes (`told`). Each keeps when and by whom (`unread`), and no
+  later write counts it as `told` again (`thread-ack-undo.ts` unreadAgain, `thread-requests.ts` sayingNow). Its status
+  is his to read, so the thread's follows, and a card that had ended opens. Never a decision.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top
@@ -963,9 +968,10 @@ a drop) leaves on the thread while greyed cards stay (`ackUndo`, 15 minutes, at 
 never served, never undone, and gone from what is stored at the next write of the node, on the
 database and the JSON file alike; a reader gets only each record's time and boxes, one shared object
 per stored version), only where it still stands as the press left it, so the node's writes since stay,
-an earlier or a newer press stays as it is, and a second Undo, an Undo out of reach or one with nothing
+an earlier or a newer press stays as it is, and a second Undo or one with nothing
 left to take back is refused (`409 undo_gone`, the page says "Too late to undo." and offers no Undo for
-that press again; the last case drops its record). A record holds the values the press changed: ids,
+that press again; the last case drops its record). A press whose record is out of reach goes back by the replies it
+read, whose acts have its time (`unreadAgain`), so only one that left nothing to take back is refused. A record holds the values the press changed: ids,
 times and marks, and node text the press removed (the option labels and ask of a card it closed, the
 latest line it took off), kept because the close deletes them; never his own words. A press whose own
 write merged the card away (a join that waited on his decision) records nothing, and a card merged or

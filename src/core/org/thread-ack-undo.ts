@@ -38,11 +38,19 @@
  * what is stored, on either store (withoutStaleRecords, threads-store.ts mutateThreads). A reader is
  * sent only each record's time and boxes. An older release spreads the unknown field and keeps it
  * unread (normalizeThread), so a file it wrote reads the same. Pure.
+ *
+ * A record is the exact way back for the minutes a slip is noticed in. An Acknowledge of any age goes
+ * back by what it left on the replies themselves (unreadAgain; 2026-12-25, the user: "if I change it from
+ * ack back"): each named reply loses his act, so its status is his to read again, and a card that had
+ * ended opens. By name ("Mark unread" in a message's menu), or, for a press whose record is gone, every
+ * reply that press read (its act has the press's time).
  */
 import type { OrgThread } from './threads-model.js';
+import type { ThreadWriter } from './thread-message-types.js';
 import { mergedAway } from './thread-merged-record.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
-import { cardView } from './thread-view.js';
+import { reopened } from './thread-closed-by.js';
+import { cardView, exchangesOf } from './thread-view.js';
 import type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 import { actedOn, replyBox, requestsOf, sayingNow, type RequestThread, type ThreadReply } from './thread-requests.js';
 export type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
@@ -162,7 +170,7 @@ export function validAckUndo(v: unknown, now: number = Date.now()): AckUndo[] {
 const sameBoxes = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
 /** The record `target` names on `t`, if it still has it in reach at `now`. Pure. */
-export function pressRecord(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): AckUndo | undefined {
+export function pressRecord(t: OrgThread, target: AckUndoTarget & { at: string }, now: number = Date.now()): AckUndo | undefined {
   return inReach(t.ackUndo, now).find((r) => r.at === target.at && (target.boxes === undefined || sameBoxes(r.boxes, target.boxes)));
 }
 
@@ -315,18 +323,64 @@ function ackBack(t: OrgThread, r: AckUndo, out: Record<string, unknown>): boolea
 
 /**
  * `t` with the press `target` names taken back: each field and read mark it changed, back as it was,
- * where it still stands as the press left it. `undone`: false when `t` holds no such record (taken back
- * already, never filed, or out of reach), and `t` is returned as it is. `reopened`: the press's close is
+ * where it still stands as the press left it, or the replies it names marked unread (unreadAgain). `undone`:
+ * false when `t` holds neither (taken back already, never filed), and `t` is returned as it is. `reopened`: the press's close is
  * gone; `told`: the node had been told of what the press did (its close, or Acknowledged). Pure.
  */
-export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): Undone {
-  const rec = goneAway(t) ? undefined : pressRecord(t, target, now);
-  if (!rec) return { thread: t, undone: false, reopened: false, told: false };
+export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now(), by: ThreadWriter = 'human'): Undone {
+  if (goneAway(t)) return { thread: t, undone: false, reopened: false, told: false };
+  const { at, boxes } = target;
+  const mark = { at: new Date(now).toISOString(), by };
+  if (at === undefined) return unreadAgain(t, (r, name) => !!boxes?.some((b) => b === r.id || b === name), mark);
+  const rec = pressRecord(t, { ...target, at }, now);
+  // A record of that press naming other boxes: no press he made.
+  if (!rec && inReach(t.ackUndo, now).some((r) => r.at === at)) return { thread: t, undone: false, reopened: false, told: false };
+  if (!rec) return unreadAgain(t, (r) => r.acted?.at === at && (r.acted.how === 'ack' || r.acted.how === 'close'), mark);
   return backUnderEnd(t, rec) ?? pressBack(t, rec);
 }
 
+type Holder = { id?: string; req?: number; reqNode?: string; replies?: ThreadReply[] };
+
+/**
+ * `t` with each reply `which` picks unread: his act on it gone, however old, or its place among the words that only
+ * tell how the work goes (`told`), and the read mark of the same words. `mark` keeps when and by whom. Unread again, they leave no card ended: a close goes, and an Acknowledged one is answered as before it.
+ * Never a decision: his answer to one is no Acknowledge. Pure.
+ */
+function unreadAgain(t: OrgThread, which: (r: ThreadReply, name?: string) => boolean, mark: NonNullable<ThreadReply['unread']>): Undone {
+  const times = new Set<string>();
+  let already: true | undefined;
+  const back = <M extends object>(m: M): M => {
+    const { req, reqNode, replies } = m as Holder;
+    if (!replies) return m;
+    const next = replies.map((r) => {
+      if (r.kind === 'ask' || !which(r, req === undefined ? undefined : replyBox({ req, ...(reqNode ? { node: reqNode } : {}), name: r.name }))) return r;
+      if (!r.acted) { already = true; return r; }
+      times.add(r.at);
+      const { acted: _his, told: _told, ...rest } = r;
+      return { ...rest, unread: mark };
+    });
+    return next.some((r, i) => r !== replies[i]) ? { ...m, replies: next } : m;
+  };
+  const messages = t.messages.map(back), opener = t.opener && back(t.opener);
+  if (!times.size) return { thread: t, undone: false, reopened: false, told: false, ...(already ? { already } : {}) };
+  const unread = new Set(exchangesOf(t).flatMap((x) => (x.answer && times.has(x.answer.at) ? x.messages.map((m) => m.id) : [])));
+  // A close read everything with no mark on each: open again, what he did not bring back has its own.
+  const ended = !!t.closed || !!t.ackedAt;
+  const acted = (at: string | undefined): boolean => ended && !!at && [t.opener as Holder | undefined, ...(t.messages as Holder[])].some((m) => !!m?.replies?.some((r) => r.at === at && actedOn(r)));
+  const own = { ...(acted(t.opener?.at) ? { opener: t.opener!.at } : {}), ...(acted(t.replyAt) ? { description: t.replyAt! } : {}), ...t.entriesRead };
+  const marks = Object.fromEntries(Object.entries(own).filter(([, at]) => !times.has(at)));
+  const readAt = (m: OrgThread['messages'][number]): string | undefined => (unread.has(m.id) ? undefined : m.readAt ?? (ended && m.answer ? (m as Holder).replies?.find((r) => r.at === m.answer!.at && actedOn(r))?.acted?.at : undefined));
+  const { ackedAt, ackedResult: _r, ackDone: _d, ackPlaced: _p, entriesRead: _e, ...rest } = t;
+  const next: OrgThread = {
+    ...rest, ...(opener ? { opener } : {}), ...(Object.keys(marks).length ? { entriesRead: marks } : {}),
+    messages: messages.map((m) => { const at = readAt(m); if (at === m.readAt) return m; const { readAt: _at, ...bare } = m; return at ? { ...bare, readAt: at } : bare; }),
+    ...(ackedAt && t.state === 'pending' ? { state: 'answered' as const } : {}),
+  };
+  return { thread: t.closed ? reopened(next, t.updatedAt) : next, undone: true, reopened: !!t.closed, told: !!t.closed?.told || !!ackedAt };
+}
+
 /** What an Undo made of the thread (undoPress). */
-interface Undone { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean }
+interface Undone { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean; /** Each reply it names is unread now: nothing to do. */ already?: true }
 
 /** `t` with the press `rec` alone taken back (undoPress). */
 function pressBack(t: OrgThread, rec: AckUndo): Undone {

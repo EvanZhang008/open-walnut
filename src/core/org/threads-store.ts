@@ -1177,7 +1177,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
-    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });
@@ -1253,15 +1253,17 @@ function recordOn(id: string, at: string, boxes: readonly string[]): NonNullable
 }
 
 /** The refusal of an Undo whose press has no record left (out of reach, taken back already, never filed) or nothing left to take back. */
-export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be taken back (its time ran out, it was taken back already, or everything it changed changed since).';
+export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be taken back (it was taken back already, or everything it changed changed since).';
 
 /**
  * His Undo of one press (thread-ack-undo.ts undoPress): only what that press changed goes back, as
  * it was, where it still stands as the press left it. It goes alone. Whoever sends it for him (his
  * page, his phone, an agent or a session acting for him) is answered the same and named in the log
  * (`by`): the press it names is his, the record says so, and a node's session that sends it takes
- * back his act just as his own click would (no refusal by role). A press with no record in reach
- * (taken back already, never filed, older than ACK_UNDO_MS, or a thread merged or moved away since) is
+ * back his act just as his own click would (no refusal by role). Older than its record, it goes back by the
+ * replies it read, and so do replies named with no time ("Mark unread"), those counted as
+ * progress (`told`) too; named again while unread, nothing changes. One that left nothing to take back
+ * (taken back already, never filed, or a thread merged or moved away since) is
  * refused `undo_gone`, nothing written; one whose every change was changed again since is refused the
  * same, its record dropped.
  * Put back last (mutateThreads `last`), after every wrapper, so none reads it as a move of its own:
@@ -1272,13 +1274,16 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
   const { unack, ...others } = patch;
   if (Object.keys(others).length) throw new ThreadError('bad_input', 400, `unack goes alone (it takes back one press as it was), not with ${Object.keys(others).join(', ')}.`);
   const target = unack as AckUndoTarget;
-  if (!target || typeof target !== 'object' || typeof target.at !== 'string' || !Number.isFinite(Date.parse(target.at)) || (target.boxes !== undefined && !(Array.isArray(target.boxes) && target.boxes.every((b) => typeof b === 'string')))) {
-    throw new ThreadError('bad_input', 400, 'unack must be { "at": "<the press\'s time>", "boxes": ["tm-...", ...] } (boxes left out: the card\'s own Acknowledge).');
+  const boxesOk = target?.boxes === undefined || (Array.isArray(target.boxes) && target.boxes.every((b) => typeof b === 'string'));
+  const named = target?.at === undefined ? !!target?.boxes?.length : typeof target.at === 'string' && Number.isFinite(Date.parse(target.at));
+  if (!boxesOk || !named) {
+    throw new ThreadError('bad_input', 400, 'unack must be { "at": "<the press\'s time>", "boxes": ["tm-...", ...] } (boxes left out: the card\'s own Acknowledge), or { "boxes": ["rp-..." or "#3 A1", ...] } to mark those replies unread, whatever read them.');
   }
-  const result = { undone: false, told: false, changed: false };
+  const result = { undone: false, told: false, changed: false, already: false };
+  const ms = Date.now();
   const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
     const t = made.threads.find((x) => x.id === id);
-    const r = t ? undoPress(t, target) : null;
+    const r = t ? undoPress(t, target, ms, by) : null;
     result.undone = !!r?.undone;
     result.told = !!r?.told;
     if (!r?.undone) return made;
@@ -1292,12 +1297,16 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
   const thread = await mutateThreads(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === id);
     if (!t) throw new ThreadError('no_thread', 404, `No thread ${id}.`);
-    if (!undoPress(t, target).undone) throw new ThreadError('undo_gone', 409, UNDO_GONE);
+    const r = undoPress(t, target, ms, by);
+    // Unread already: what was asked for stands, and nothing changes.
+    result.already = !!r.already && target.at === undefined;
+    if (!r.undone && !result.already) throw new ThreadError('undo_gone', 409, UNDO_GONE);
     return { file: cur, out: t };
   }, { last, heard: false });
+  if (result.already && !result.undone) return thread;
   emit({ taskId, kind: 'updated', threadId: id });
   if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
-  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at });
+  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at, boxes: target.boxes });
   if (result.told) await (await import('./thread-ack.js')).rideToNode(taskId, id, undoLine(thread));
   return thread;
 }
@@ -1310,9 +1319,9 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
  * session's marks no holding words he must read himself (`agent`), and its close reads nothing of his. A known mark
  * (`known`: he went on from what was said) marks what it read as he read it, by his words.
  */
-function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
+function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, at: string, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
   const human = by === 'human';
-  const agent = human ? { pressed: true as const } : { agent: true as const };
+  const agent = human ? { pressed: true as const, at } : { agent: true as const };
   // Replies acknowledged by name on the retired request view: those alone, beside anything else the
   // patch named itself (`namedSeen`: never the old entries of the named replies, which would read more of their requests);
   // his Acknowledge that was the card's last read, its close: every request on it.
