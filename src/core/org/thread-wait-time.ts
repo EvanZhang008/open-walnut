@@ -21,10 +21,11 @@
  * Asked by the store for every write that is a session's own word (threads-store.ts: a thread_create or
  * thread_update of its own, a card line, a line of its status answer), whatever door it came through. Not a
  * wait of the session's: a write of Walnut's own that sets a thread aside, one that waits while another task
- * asks him, one folded under a new decision, one whose work the node says goes on (ackPlaced). Whatever else left a
+ * asks him, one folded under a new decision, one whose work the node says goes on (placed so since his Acknowledge, and he wrote nothing since: isKnown). Whatever else left a
  * thread waiting with no time (one from before this rule, his Acknowledge of the news on it), the step of the
  * snoozes finds it and gives it one (waitsUntimed, thread-wait-settle.ts), so none is ever without.
  */
+import { isKnown, placedSinceAck } from './thread-known.js';
 import { snoozeDueAt } from './thread-snooze-due.js';
 import { threadStatus, type Status5Thread } from './thread-status5.js';
 import { newsSince } from './thread-view.js';
@@ -47,7 +48,7 @@ export function waitRuns(t: OrgThread, nowMs: number): string | null {
 
 /** `t` waits, and the wait is its session's: not one where another task asks him, folded under a new decision, or whose work the node says goes on. Pure. */
 const itsWait = (t: OrgThread): boolean =>
-  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !t.foldedUnder && t.ackPlaced?.to !== 'working';
+  t.state === 'pending' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && !t.foldedUnder && !(isKnown(t) && placedSinceAck(t)?.to === 'working');
 
 /** `t` reads as waiting, on his page and by its node's word, with no time to come: none was set, or it ended. What he has not read keeps it his, so it is not yet waiting. Pure. */
 export function waitsUntimed(t: OrgThread): boolean {

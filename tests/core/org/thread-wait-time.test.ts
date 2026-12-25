@@ -160,7 +160,8 @@ describe('a thread that waits with no time', () => {
     ['closed', { closed: { at: iso(0), by: ME, why: 'done' } as never }, false],
     ['another task asks him there', { askOwner: { task: 'beds', at: iso(0) } as never }, false],
     ['folded under a new decision', { foldedUnder: 'th-shed00002' as never }, false],
-    ['its work goes on by the node\'s word', { ackPlaced: { to: 'working', by: 'node', at: iso(0) } as never }, false],
+    ['its work goes on by the node\'s word', { ackedAt: iso(0), ackPlaced: { to: 'working', by: 'node', at: iso(0) } as never }, false],
+    ['its work went on by the node\'s word, and he wrote since', { ackedAt: iso(-2), ackPlaced: { to: 'working', by: 'node', at: iso(-1) } as never }, true],
   ])('%s', (_name, more, want) => {
     const t = { ...T, ...more } as OrgThread
     expect(waitsUntimed(t)).toBe(want)
