@@ -25,6 +25,7 @@ import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model
 import * as store from '../../../src/core/org/threads-store.js'
 import { status5Of, threadStatus } from '../../../src/core/org/thread-status5.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
+import { EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 const NODE = 'node-held-his'
@@ -119,5 +120,23 @@ describe.each([['the files', false], ['the database', true]])('kept in %s', (_na
     const asked = await read(t.id)
     expect(asksHim(asked)).toEqual([['decide', 'Deliver to the shed or the porch?']])
     expect(threadStatus(asked as never, Date.now())).toBe('decide')
+  })
+
+  it('a result another card brings in by a merge is his to read, his own answer beside it is not', async () => {
+    const other = await store.fileThreadMessage(NODE, { text: 'Is the bench clear?', via: 'chat', at: at(0) })
+    await store.patchThread(NODE, other.thread.id, { state: 'answered', reply: 'The bench is clear; the old pots went to the shed.' } as never, 'agent')
+    const t = await endedBy('letter', { kind: 'his', words: 'You answered: 72 cells' })
+    await store.fileThreadMessage(NODE, { text: 'Order them this week, please.', via: 'follow-up', threadId: t.id, at: at(20) })
+    await store.mergeThread(NODE, other.thread.id, t.id, 'human')
+    const joined = await read(t.id)
+    expect(asksHim(joined)).toEqual([['read', 'The bench is clear; the old pots went to the shed.']])
+    expect(threadStatus(joined as never, Date.now())).toBe('read')
+  })
+
+  it('a note of the node\'s under his own words is a message of its own, his to read; his words are not', async () => {
+    const note = 'The old pots went to the shed, by the door.'
+    const t = await endedBy('letter', { kind: 'his', words: `You answered: 72 cells\n\n${EARLIER_LABEL.en} ${note}` })
+    expect(repliesOf(t).find((r) => r.text === 'You answered: 72 cells')?.acted).toMatchObject({ how: 'reply' })
+    expect(asksHim(t)).toEqual([['read', note]])
   })
 })
