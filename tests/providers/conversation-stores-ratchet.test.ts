@@ -23,7 +23,7 @@ const MAY_HOLD = /transcript|stream|conversation|chat|thread|history|session|jou
 
 /** Manifest ids whose files hold conversation text: a bulk read of each is refused. */
 const HOLDS_CONVERSATIONS = [
-  'sessions-db', 'sessions-dir', 'user-asks', 'side-questions', 'org.threads-db', 'org.threads-backup', 'voice-archive',
+  'sessions-db', 'sessions-dir', 'user-asks', 'side-questions', 'org.threads-db', 'org.threads-backup', 'org.threads-before-wip', 'voice-archive',
   'conversations', 'chat-history', 'conversation-bodies', 'search-index', 'cache.search-replica-db', 'cache.thread-search-db',
   'cache.history', 'cache.host-answers', 'cache.history-tail-windows', 'cache.projections', 'cache.transcripts', 'cache.replica',
   'local.ai', 'tmp.stt-recordings', 'tmp.stt-takes', 'tmp.recordings', 'recordings-legacy', 'stt-debug-legacy', 'tmp.streams', 'tmp.offline-host', 'tmp.host-replica',
