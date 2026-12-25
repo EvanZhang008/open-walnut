@@ -48,11 +48,11 @@
 .org-thread[data-ack-stay],
 .org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-waits], [data-waits] *)),
 [data-ack-stay-box],
-[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-needs-him], [data-needs-him] *)) {
   color: var(--ack-stay-words) !important;
 }
 .org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-waits], [data-waits] *)),
-[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-needs-him], [data-needs-him] *)) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
@@ -109,6 +109,10 @@
 [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices) {
   visibility: hidden;
 }
+/* A message in a greyed box he has not read (news on the way to a decision he made: EachResponse.tsx) stays live, its
+   words and its key: his choice was no answer to it. */
+[data-ack-stay-box] [data-needs-him] { color: var(--fg); }
+[data-ack-stay-box] [data-needs-him] .org-thread-entry-ack { visibility: visible; }
 /* A decision's choices stay in sight under the grey, as keys that are off (2026-12-12 UI review r2): he
    reads what he chose among, never a blank band where they stood. They wear the family's one off look
    (grey fill, grey words: actions/ask-card.css, the family's home; quietControls marks them
@@ -144,7 +148,7 @@
    Send to AI) is quiet all the same. What sits in the stay's own label (its Undo, Clear all, Reopen,
    the "Moved to" link) is the label's to open: never taken here, so no rule there leans on the
    sheets' order (the same as stay-label.tsx isLive). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]):not([data-stay-live], [data-stay-live] *, .thread-ack-stay-label, .thread-ack-stay-label *) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]):not([data-stay-live], [data-stay-live] *, [data-ack-stay-box] [data-needs-him] *, .thread-ack-stay-label, .thread-ack-stay-label *) {
   pointer-events: none;
   cursor: default;
 }

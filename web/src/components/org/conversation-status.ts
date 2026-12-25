@@ -200,6 +200,27 @@ export function withSnoozesOf(held: ThreadConversations | null, now: ThreadConve
   return { ...held, requests, of: { ...held.of, ...(opener ? { opener } : {}), status5: { ...held.of.status5, messages: { ...was, ...Object.fromEntries(moved.map((id) => [id, is[id]!])) } } } };
 }
 
+/**
+ * `held`, a card's conversations as at his press on one of its messages, with every message of the node that came since as
+ * `now` says it: his press holds what he had before him, never what he has not seen. `held` itself with none. Pure.
+ */
+export function withWhatCame(held: ThreadConversations | null, now: ThreadConversations | null): ThreadConversations | null {
+  if (!held?.of || !now?.of || held === now) return held;
+  // By name and time: a reply written before ids gets its id with the node's next write.
+  const name = (r: ThreadReply): string => `${r.name} ${r.at}`;
+  const had = new Map(held.requests.flatMap((r) => r.replies.map((x) => [name(x), x] as const)));
+  const was = new Map(held.requests.flatMap((r) => r.messageIds.map((id) => [id, r] as const)));
+  const fresh = now.requests.filter((r) => r.replies.some((x) => !had.has(name(x))));
+  if (!fresh.length) return held;
+  const replaced = new Set(fresh.flatMap((r) => r.messageIds.flatMap((id) => was.get(id) ?? [])));
+  const posts = fresh.some((r) => !r.messageIds.length);
+  const requests = [...held.requests.filter((r) => !replaced.has(r) && !(posts && !r.messageIds.length)), ...fresh.map((r) => ({ ...r, replies: r.replies.map((x) => had.get(name(x)) ?? x) }))];
+  const { messages, boxes } = now.of.status5;
+  const came = fresh.flatMap((r) => r.replies.flatMap((x) => (x.id && !had.has(name(x)) ? [x.id] : [])));
+  const only = <V,>(all: Record<string, V> | undefined, ids: readonly string[]) => Object.fromEntries(ids.flatMap((id) => (all?.[id] !== undefined ? [[id, all[id]]] : [])));
+  return { ...held, requests, of: { ...held.of, status5: { ...held.of.status5, messages: { ...held.of.status5.messages, ...only(messages, came) }, boxes: { ...held.of.status5.boxes, ...only(boxes, fresh.flatMap((r) => r.messageIds)) } } } };
+}
+
 /** The statuses that ask something of him, the five-status' and today's rule's, a card's or a message's; and those of an answer on its way. */
 const ASKS_HIM: ReadonlySet<HeadStatus | BoxStatus> = new Set<HeadStatus | BoxStatus>(['decide', 'read', 'needs', 'fyi']);
 const AT_WORK: ReadonlySet<BoxStatus> = new Set<BoxStatus>(['wip', 'working']);

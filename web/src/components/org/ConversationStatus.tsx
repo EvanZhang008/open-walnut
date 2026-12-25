@@ -9,7 +9,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
 import { endedWord } from './decision-ended';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { headLeft } from './stay-head-part';
 import { DECISION_BOX, type AckStays } from './ack-stay';
@@ -86,11 +86,11 @@ function useConversationsNow(t: OrgThread | undefined): ThreadConversations | nu
   return useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
 }
 
-/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). A message he puts aside, or brings back, says so at once all the same (withSnoozesOf). */
+/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). A message he puts aside, or brings back, says so at once all the same (withSnoozesOf), and one that comes since is his to read at once (withWhatCame). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const now = useConversationsNow(t);
   const held = useStayHeld(t?.id ?? '', now, { grey: true });
-  return useMemo(() => withSnoozesOf(held, now), [held, now]);
+  return useMemo(() => withWhatCame(withSnoozesOf(held, now), now), [held, now]);
 }
 
 /**

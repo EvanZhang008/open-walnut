@@ -81,8 +81,9 @@ describe('the words of a greyed card stay live', () => {
     expect(label).toMatch(/\bSTAY_LIVE_SELECTOR\b/)
     expect(label).toMatch(/\bSTAY_QUIET_SELECTOR\b/)
     const css = fs.readFileSync('web/src/styles/thread-ack-stay.css', 'utf8')
-    // Taken from what is not live: neither the words nor the stay's own label (stay-label.tsx isLive reads both).
-    expect(css).toContain(`:not([${LIVE_ATTR}], [${LIVE_ATTR}] *, .thread-ack-stay-label, .thread-ack-stay-label *)`)
+    // Taken from what is not live: neither the words, nor a message in a greyed box he has not read, nor the stay's own label (stay-label.tsx isLive reads all three).
+    expect(label).toContain('[data-ack-stay-box] [data-needs-him], ')
+    expect(css).toContain(`:not([${LIVE_ATTR}], [${LIVE_ATTR}] *, [data-ack-stay-box] [data-needs-him] *, .thread-ack-stay-label, .thread-ack-stay-label *)`)
     // Given back to the live, but a quiet part: the marked element itself or inside it (isLive's closest()).
     expect(css).toContain(`:is([${LIVE_ATTR}], [${LIVE_ATTR}] *):not(:disabled, [${QUIET_ATTR}], [${QUIET_ATTR}] *) { pointer-events: auto; }`)
     expect(css).toContain(`:is([${QUIET_ATTR}], [${QUIET_ATTR}] *) {`)

@@ -36,7 +36,7 @@ describe('the Requests of a thread', () => {
   it('a Request stands where its first box stands; a decision keeps its own box', () => {
     const line = ['m1', 'm2', 'm3', 'm5'].map((id) => ({ b: box(id, t) }))
     expect(runsOf(line, (b) => runOfBox(heads, b as Box)).map((r) => r.map((x) => x.b.key))).toEqual([['m1', 'm3'], ['m2'], ['m5']])
-    expect(runOfBox(heads, box('m3', t, { kind: 'decision' }))).toBe('m3')
+    expect(runOfBox(heads, box('m3', t, { kind: 'decision' }))).toBe('decision m3')
   })
   it('words on their way to the thread are a Request of their own', () => {
     expect(requestHeads(thread([{ ...m('m1', 57), replies: [{ name: 'A1', at: '1', filedAt: '1', kind: 'answer', text: 'Yes.', from: 'answer' }] } as never, m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })

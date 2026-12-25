@@ -28,7 +28,6 @@ export function cameSince(row: OrgThread, seen: { id: string; at: string }): boo
   return !!at && at > seen.at;
 }
 
-const TO_DO: ReadonlySet<string> = new Set(['read', 'decide']);
 const NONE_SHARED: ReadonlySet<string> = new Set();
 /**
  * The node's own words the decision of `t` stands with (its summary, its first post), which his answer to it reads: what
@@ -99,9 +98,10 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   // decision's is settled by the thread's state below. Any other such one, unread: not known.
   if (hit.some((x) => !x.key && !((marked && x.boxes?.some((b) => ids.has(b))) || x.boxes?.includes(DECISION_KEY)))) return null;
   const keys = new Set(hit.flatMap((x) => x.key ?? []));
-  // The old read marks know one entry of a box: with a message left to read or to decide in it, they close nothing.
-  const waits = !card && items.some((x) => !hit.includes(x) && TO_DO.has(messageStatus(x.item, now)));
-  const read = marked?.closed && !t.closed && waits ? { ...marked, closed: undefined, state: t.state } as unknown as OrgThread : marked ?? t;
+  // The old marks know one answer of each message, so they close a card with another one of it still unread; the server does
+  // not (threads-store.ts leavesUnread): read then as open, and closed only with nothing left on it.
+  const { closed: closes, ...openStill } = marked ?? t;
+  const read = closes && !t.closed ? { ...openStill, state: t.state } as OrgThread : marked ?? t;
   if (read.closed) return read;
   const openerId = (read.opener as { id?: string } | undefined)?.id;
   const act = <M extends object>(m: M): M => {
@@ -111,6 +111,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   };
   const opener = read.opener ? act(read.opener) : undefined;
   const acted = { ...read, messages: read.messages.map(act), ...(opener ? { opener } : {}) } as OrgThread;
+  if (closes && !statusItemsOf(acted as unknown as Status5Thread).some((x) => ['read', 'decide'].includes(messageStatus(x.item, now)))) return marked!;
   // His answer makes it the node's move, as the store draws his words at once (thread-drawn-now.ts heardOn).
   return answered ? heardOn(acted, undefined, undefined, at) : acted;
 }

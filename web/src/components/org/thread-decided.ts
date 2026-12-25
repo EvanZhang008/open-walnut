@@ -19,6 +19,7 @@ import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
+import { besideDecided } from './beside-decided';
 import { typedIn, type StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
@@ -94,7 +95,10 @@ export const besidePictures = (placed: readonly Placed[], earlier: Box[]): Box[]
   return pictures.length ? earlier.filter((b) => !pictures.some((d) => inPicture(d, b))).map((b) => pictures.reduce((x, d) => bareBeside(d, x), b)) : earlier;
 };
 
-/** `drawn` with the decisions he answered on the drawn card `card` of thread `t` in their places. `before`: what the card drew before this. */
+/**
+ * `drawn` with the decisions he answered on the drawn card `card` of thread `t` in their places, and what came since on a message one was
+ * asked under in boxes of its own (beside-decided.ts): no two of them have one key. `before`: what the card drew before this.
+ */
 export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, stay: Stay | undefined, drawn: readonly Box[], parts: DecisionParts, before: LastDrawn | null): Placed[] {
   let cards = KEPT.get(store);
   if (!stay) cards?.delete(card);
@@ -123,7 +127,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   const asks = !said && t.state === 'needs' && !t.closed ? questionOf(t) : null;
   const shown = kept.filter((d) => questionOf(d.row) !== asks);
   const open = drawn.find((b) => b.kind === 'decision' && !now);
-  let out: Placed[] = drawn.flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
+  let out: Placed[] = drawn.flatMap((b) => besideDecided(b, shown, t)).flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
   for (const d of shown) {
     out = out.filter((x) => !!x.decided || !inPicture(d, x.b)).map((x) => { const b = x.decided ? x.b : bareBeside(d, x.b); return b === x.b ? x : { ...x, b }; });
     const live = d === now;

@@ -107,6 +107,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { askingIn, STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
+import { besideDecided } from './beside-decided';
 import { isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
@@ -190,7 +191,8 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const lead = !leads.length ? null : heads ? <RequestAsked bubbles={leads} heads={heads} t={t} now={now} onShow={onShow} /> : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
   // What it answered him before it asked (request-more-answers.ts).
   const more = b.more ? besideOwn(b) : null;
-  const answers = !more ? null : heads ? <MessagesOver b={b} t={t} now={now} tasks={tasks} words={drawWords} leave={leave} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
+  // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you".
+  const answers = !more ? null : heads ? <MessagesOver b={b} t={t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread} now={now} tasks={tasks} words={drawWords} leave={leave} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
   const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;
@@ -589,9 +591,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const list = useAckStaysList();
   const drawnAs = useId(), card = useContext(ThreadCardId) ?? drawnAs;
   const lastPlaced = useRef<LastDrawn | null>(null);
-  const placed = below && !compact ? placeDecided(list, card, t, stay, held, parts ?? {}, lastPlaced.current) : null;
+  // Each answer's own key by what the card holds of it through his stay (useConversations), as every other box's.
+  const asHeld = conv?.of ? { ...t, status5: conv.of.status5 } as OrgThread : t;
+  const placed = below && !compact ? placeDecided(list, card, asHeld, stay, held, parts ?? {}, lastPlaced.current) : null;
   // Read words behind the drawn boxes that a decision he answered here says already (thread-decided.ts) come up with the page drawn anew, never beside it.
-  before = placed ? besidePictures(placed, boxes.earlier) : boxes.earlier;
+  const pictures = placed?.flatMap((x) => x.decided ?? []) ?? [];
+  before = (placed ? besidePictures(placed, boxes.earlier) : boxes.earlier).flatMap((b) => (pictures.length ? besideDecided(b, pictures, asHeld) : b));
   lastPlaced.current = placed && { placed, earlier: before, parts: parts ?? {} };
   const drawn = placed ? placed.map((x) => x.b) : held;
   // The card's one field files a reply under the box he sees (review r2 finding 5): the boxes as drawn, in a list, never compact.

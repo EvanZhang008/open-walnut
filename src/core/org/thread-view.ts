@@ -843,8 +843,17 @@ export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
   const s = t.snoozed;
   if (!s || t.closed || !(Date.parse(s.until) > now)) return false;
   if (newsSince(t, s.at)) return false;
-  return !s.by || s.by === 'human' || !staysToRead(t, now);
+  const his = !s.by || s.by === 'human';
+  return his ? !repliedSince(t, s.at) : !staysToRead(t, now);
 }
+/**
+ * A result or an update the node filed in one of his Requests after `at`, on a line of its own. It ends a snooze of his as an answer of
+ * its chat does (2026-12-25: a second result on a thread he had snoozed stayed under the grey till the snooze ran out). Never a node's
+ * own wait: its progress lines would end that, and the wake at its time with it (thread-snooze-due.ts).
+ */
+const repliedSince = (t: { opener?: unknown; messages: readonly unknown[] }, at: string): boolean =>
+  [t.opener, ...t.messages].some((h) => ((h as { replies?: ReadonlyArray<{ at: string; kind?: unknown; told?: unknown }> } | undefined)?.replies ?? []).some((r) => r.at > at && (r.kind === 'answer' || r.kind === 'update') && !r.told));
+
 /** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
 export const staysToRead = (t: ViewThread, now: number = Date.now()): boolean => hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t);
 

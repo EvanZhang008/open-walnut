@@ -80,6 +80,20 @@ describe('a snoozed thread', () => {
     expect(updateThread(s3, id, { state: 'answered', reply: 'Done: option 2.' }, 'task:lead-1', at(10)).file.threads[0].snoozed).toBeUndefined()
   })
 
+  it('a result or an update filed in one of his Requests ends a snooze of his, never a node\'s own wait nor what tells him nothing', () => {
+    const { f, id } = answered()
+    const wrote = (file: ThreadsFile, min: number, more: object = {}) => { const t = file.threads[0]!; return { ...t, messages: t.messages.map((m) => ({ ...m, replies: [{ name: 'A2', at: at(min), filedAt: at(min), kind: 'answer', text: 'It costs about the same.', from: 'summary', ...more }] })) } as never }
+    const his = snooze(f, id, at(600)), its = snooze(f, id, at(600), 'task:lead-1')
+    expect(snoozedNow(his.threads[0]!, ms(10))).toBe(true)
+    expect(snoozedNow(wrote(his, 9), ms(10))).toBe(false)
+    expect(snoozedNow(wrote(his, 9, { kind: 'update' }), ms(10))).toBe(false)
+    // There as he snoozed it, a progress line, a question's own row (its state ends the snooze).
+    expect(snoozedNow(wrote(his, 4), ms(10))).toBe(true)
+    expect(snoozedNow(wrote(his, 9, { kind: 'update', told: true }), ms(10))).toBe(true)
+    // The node's own wait wakes it at its time, whatever progress it writes meanwhile, once he has read that.
+    expect(snoozedNow(wrote(its, 9, { acted: { how: 'ack', at: at(9) } }), ms(10))).toBe(true)
+  })
+
   it('tidying the summary or the title while snoozed keeps it snoozed', () => {
     const { f, id } = answered()
     const s = snooze(f, id, at(600))

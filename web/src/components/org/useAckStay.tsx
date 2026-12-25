@@ -275,8 +275,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // whole once the server says it read it (stayLastBox, boxPressAnswered; 2026-12-08 review R1).
     const box = opts?.box;
     const whole = how === 'ack' && box === undefined;
-    const last = how === 'ack' && box !== undefined && seen.length > 0;
-    const boxes = row && (how === null || last) && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
+    // Never with a message of the card still his beside it (elseWaits): a card's other unread answers were greyed "Acknowledged" with it.
+    const boxAck = how === 'ack' && box !== undefined && seen.length > 0;
+    const last = boxAck && !(row && elseWaits(latest.current, threadId, undefined, row, seen));
+    const boxes = row && (how === null || boxAck) && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
     const at = Object.fromEntries(seen.map((a) => [a.id, a.at]));
     // His Snooze on a list that holds every press: the card greys "Snoozed" in place (staySnoozed), never taken away.
     const snooze = every && how === 'snooze' && !!row;

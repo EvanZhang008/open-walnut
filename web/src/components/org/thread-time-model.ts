@@ -195,8 +195,9 @@ export function withAnswered(list: readonly Conversation[], was: Map<string, Con
     if (!t) was.delete(id);
     else if (here.get(id)?.b?.kind !== 'decision') kept.set(id, { ...c, t, read: true });
   }
-  if (!kept.size && !beside.size) return [...list];
-  const on = (t: OrgThread) => [...kept].flatMap(([id, c]) => (c.t === t ? [was.get(id)!] : []));
+  if (!was.size && !beside.size) return [...list];
+  // One he answered whose item asks the next question by now too: its picture stands over that.
+  const on = (t: OrgThread) => [...was.values()].filter((c) => c.t.id === t.id && c.t.owner?.task_id === t.owner?.task_id);
   const live = list.flatMap((c) => {
     if (!c.b || c.b.kind === 'decision') return [c];
     const asked = on(c.t), said = asked.length && c.b.messages.length ? withoutAsked(c, asked) : c;
