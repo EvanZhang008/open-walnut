@@ -17,6 +17,7 @@ import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
+import { paintedBeforeWrite } from '@/utils/write-after-paint';
 import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
@@ -510,7 +511,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // the page's row may be stale, the node having rewritten that box since he saw it (2026-12-08 review R1).
     const view = (t: OrgThread) => optimistic(t, patch, node.read ?? [t]);
     let mark = predicted && !opts?.held ? markLeft(taskId, threadId, predicted, view, card) : undefined;
-    if (mark) await afterPaint();
+    if (mark) await paintedBeforeWrite();
     // A read of this card while others are still out (two boxes read in one press, or two quick
     // presses of his): the list draws every reply they read, never only the last write's.
     const read = readGoesOut(node.reads, threadId, patch);

@@ -15,7 +15,7 @@
  */
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
-import { afterPaint } from '@/utils/after-paint';
+import { paintedBeforeWrite } from '@/utils/write-after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
@@ -84,7 +84,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
       const held = settle ? undefined : state.hold?.(threadId, how, words, pictures);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
-      if (settle) await afterPaint();
+      if (settle) await paintedBeforeWrite();
       const r = await send().catch((): WordsSent => false);
       const ok = typeof r === 'boolean' ? r : r.ok;
       const saved = typeof r === 'boolean' ? undefined : r.saved;

@@ -21,7 +21,7 @@
  */
 import { createContext, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { afterPaintOrSoon } from '@/utils/after-paint';
+import { writeAfterPaint } from '@/utils/write-after-paint';
 import { NO_STAYS, cardGreyed, type AckStays, type Stay } from './ack-stay';
 
 export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void) => () => void }
@@ -50,11 +50,9 @@ export interface StaysModel {
   settled: (from: StaysHeld, to: StaysHeld, again: boolean) => void;
 }
 
-/** A frame is drawn after his press: none in a hidden tab, where nothing waits for one. */
-const frameComes = (): boolean => typeof requestAnimationFrame === 'function' && document.visibilityState !== 'hidden';
-
-/** A list's model, `first` its set at the start. Built here, so it holds no render of the list (useLeanCallback.ts). */
-export function staysModel(first: StaysHeld): StaysModel {
+/** A list's model, `first` its set at the start. Built here, so it holds no render of the list (useLeanCallback.ts).
+ *  `kept`: told the set at his press, before any frame: a card taken down in that frame comes back greyed (AckStayOpts.keep). */
+export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): StaysModel {
   let now = first;
   const cards = new Set<() => void>(), lists = new Set<() => void>();
   const tell = (whom: Set<() => void>) => { for (const fn of [...whom]) fn(); };
@@ -67,10 +65,9 @@ export function staysModel(first: StaysHeld): StaysModel {
   };
   let acts: Array<() => void> | null = null;
   const soon = (act?: () => void) => {
-    if (!acts && !frameComes()) { act?.(); tell(lists); return; }
     if (acts) { if (act) acts.push(act); return; }
     acts = act ? [act] : [];
-    afterPaintOrSoon(() => { const due = acts ?? []; acts = null; for (const fn of due) fn(); tell(lists); });
+    writeAfterPaint(() => { const due = acts ?? []; acts = null; for (const fn of due) fn(); tell(lists); });
   };
   const listen = (whom: Set<() => void>) => (fn: () => void) => { whom.add(fn); return () => { whom.delete(fn); }; };
   return {
@@ -78,7 +75,7 @@ export function staysModel(first: StaysHeld): StaysModel {
     cards: { get: () => now.m, subscribe: listen(cards) },
     latest: { get current() { return now.m; } },
     set: (f) => { if (change(f)) tell(lists); },
-    press: (f) => { if (change(f)) soon(); },
+    press: (f) => { if (change(f)) { kept?.(now.m); soon(); } },
     afterPress: (act) => new Promise((done) => soon(() => done(act()))),
     settled: (from, to, again) => {
       if (now !== from) return;

@@ -150,6 +150,7 @@ const SETTLE_ROUNDS = 8;
 
 /** The greyed sets kept by name (AckStayOpts.keep): one that ends leaves nothing. */
 const keptStays = new Map<string, AckStays>();
+const keepAs = (name: string) => (m: AckStays): void => { if (m.stays.size) keptStays.set(name, m); else keptStays.delete(name); };
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
@@ -172,7 +173,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // threads_keys_below: a box's own Reply keeps what he sent drawn where he wrote it (thread-box-reply.tsx), so the stay need not draw it.
   const sentInBox = useKeysBelow();
   // The greyed set, one copy for the list and its cards (ack-stay-store.tsx): his press draws its card first (`setPressed`), the list right after.
-  const [model] = useState(() => staysModel({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }));
+  const [model] = useState(() => staysModel({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }, opts?.keep ? keepAs(opts.keep) : undefined));
   const { set: setHeld, press: setPressed, latest } = model;
   const held = useSyncExternalStore(model.held.subscribe, model.held.get);
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
@@ -209,9 +210,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const keep = opts?.keep;
-  useLayoutEffect(() => {
-    if (keep) { if (m.stays.size) keptStays.set(keep, m); else keptStays.delete(keep); }
-  });
+  useLayoutEffect(() => { if (keep) keepAs(keep)(m); });
   // His Snooze writes still out, by card (its Undo waits for one).
   const snoozing = useRef(new Map<string, Promise<boolean>>());
   // The time his last Snooze put each card aside to: as he sent it, then as the server answered. Its Undo names it (`snooze_undo`).

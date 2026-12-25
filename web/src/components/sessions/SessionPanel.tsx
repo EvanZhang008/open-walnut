@@ -250,7 +250,7 @@ import { SessionReaderPane } from './SessionReaderPane';
 import { SessionReaderContext } from './reader-split';
 import { useReaderSplit } from './useReaderSplit';
 import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
-import { afterPaint } from '@/utils/after-paint';
+import { writeAfterPaint } from '@/utils/write-after-paint';
 import { useVoiceConversation, type VoiceSendOptions } from '@/hooks/useVoiceConversation';
 import { VoiceKeys, VoiceReadingLine, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
@@ -3548,7 +3548,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // One mark per frame, however many keys: the ones typed meanwhile find it queued.
     if (!unread || readSoonRef.current) return;
     readSoonRef.current = true;
-    void afterPaint().then(() => { readSoonRef.current = false; markRead(); });
+    writeAfterPaint(() => { readSoonRef.current = false; markRead(); });
   };
 
   return (

@@ -55,6 +55,8 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'components/drawing/DrawingWorkspace.tsx': 'local',
   // Only removes this tab's heartbeat from localStorage, so a later tab may adopt its drafts at once.
   'components/drawing/drawing-store.ts': 'local',
+  // His presses still waiting for their frame (Acknowledge, Undo, his words on a card): thread PATCHes through the client.
+  'utils/write-after-paint.ts': 'client',
   // A box of holding words read and then left at pagehide: its seen mark is a thread PATCH through the client.
   'components/org/thread-seen-write.ts': 'client',
 }

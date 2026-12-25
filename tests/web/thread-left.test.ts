@@ -65,6 +65,8 @@ beforeAll(() => {
 })
 beforeEach(async () => {
   vi.useFakeTimers()
+  // A page draws frames: a press's write waits for one (utils/write-after-paint.ts).
+  Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => setTimeout(f, 0) })
   vi.setSystemTime(Date.parse('2026-12-01T08:01:00.000Z'))
   api.pending = []
   api.patches = []
