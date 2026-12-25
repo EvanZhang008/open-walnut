@@ -1,14 +1,16 @@
 /**
  * Every way a card can stop asking him is an end the task that waits on it is told
  * (src/core/sessions/card-end.ts). Read from what the card, its task and the record it left show,
- * over every state and close there is, so a new one fails here until its end has words.
+ * over every state and close there is, so a new one fails here until its end has words. And the one
+ * rule for whether a note may tell a task that card's words (mayBeToldIn).
  * The notes themselves: tests/e2e/ask-card-ended.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { cardEnd, endsForGood, endWords, type CardEnd } from '../../../src/core/sessions/card-end.js'
+import { cardEnd, endsForGood, endWords, mayBeToldIn, type CardEnd } from '../../../src/core/sessions/card-end.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
 import { THREAD_CLOSE_HOWS } from '../../../src/core/org/thread-types.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import type { Task } from '../../../src/core/types.js'
 
 const at = '2026-12-24T08:00:00.000Z'
 const open = { phase: 'IN_PROGRESS', status: 'in_progress' } as const
@@ -52,5 +54,45 @@ describe('how a card a task waits on ended', () => {
     expect(new Set(ends.map(endWords)).size).toBe(ends.length)
     expect(endWords({ how: 'merged' })).toBe('was merged into a card in another place')
     expect(endWords({ how: 'moved' })).toBe('was moved to another place')
+  })
+})
+
+describe('whether a note may tell a task the words of a card', () => {
+  const PROJECTS = { Garden: { source: 'local' as const }, Orchard: { source: 'local' as const }, Allotment: { source: 'tracker' as never } }
+  const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, project: 'Garden', source: 'local', ...over } as Task)
+  const MARK = { sync_hold: { target: 'local', state: 'private', by: 'user', at } } as Partial<Task>
+  const told = (writer: Task, holder: Task | undefined, listed: Task[] = [], tasks = listed.map((t) => t.id)) =>
+    mayBeToldIn(writer, 'holder', tasks, { byId: new Map([writer, ...(holder ? [holder] : []), ...listed].map((t) => [t.id, t] as const)), projects: PROJECTS })
+
+  const HOLDERS: Array<[string, Partial<Task>, Partial<Task>, { plain: boolean; marked: boolean }]> = [
+    ['the same project', {}, {}, { plain: true, marked: true }],
+    ['the same project in another case', {}, { project: 'gARDEN ' }, { plain: true, marked: true }],
+    ['another project', {}, { project: 'Orchard' }, { plain: true, marked: false }],
+    // The Inbox is where a task with no project lives: two such tasks are in no project together.
+    ['no project, both', { project: '' }, { project: '' }, { plain: true, marked: false }],
+    ['the Inbox, both', { project: 'Inbox' }, { project: 'inbox' }, { plain: true, marked: false }],
+    ['no project, the holder alone', {}, { project: '' }, { plain: true, marked: false }],
+  ]
+  it.each(HOLDERS)('%s: without the mark, and with it on the holder, on a task the card lists, or on the reader', (_, writer, holder, want) => {
+    expect(told(task('w', writer), task('holder', holder))).toBe(want.plain)
+    expect(told(task('w', writer), task('holder', { ...holder, ...MARK }))).toBe(want.marked)
+    expect(told(task('w', writer), task('holder', holder), [task('listed', { project: 'Orchard', ...MARK })])).toBe(want.marked)
+    expect(told(task('w', { ...writer, ...MARK }), task('holder', holder))).toBe(want.marked)
+  })
+
+  it('a project that syncs: its lead is kept from the service, and its own team is told the lead\'s cards all the same', () => {
+    const lead = task('holder', { project: 'Allotment' })
+    expect(told(task('w', { project: 'Allotment', source: 'tracker' as never }), lead)).toBe(true)
+    expect(told(task('w'), lead)).toBe(false)
+  })
+
+  it('the holder is gone from the store, or a task its card lists is: the holder decides, whatever the mark', () => {
+    for (const over of [{}, MARK]) expect(told(task('w', over), undefined)).toBe(false)
+    expect(told(task('w'), task('holder', MARK), [], ['gone'])).toBe(true)
+    expect(told(task('w'), task('holder', { project: 'Orchard' }), [], ['gone'])).toBe(false)
+  })
+
+  it('the reader is gone from the store: no project is known to be theirs', () => {
+    expect(mayBeToldIn(task('w'), 'holder', [], { byId: new Map([['holder', task('holder', MARK)]]), projects: PROJECTS })).toBe(false)
   })
 })

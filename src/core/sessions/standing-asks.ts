@@ -54,7 +54,7 @@ import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { log } from '../../logging/index.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { experimentCache } from '../experimental-cache.js';
-import { meaningCandidates, privacyAllows, repeatLevel, type HisAnswer, type RepeatLevel } from '../ask-repeat.js';
+import { meaningCandidates, repeatLevel, type HisAnswer, type RepeatLevel } from '../ask-repeat.js';
 import { keepersFor, pairKey, placeKey, retells, sameTaskKeepers, standingOrder } from '../ask-standing.js';
 import { askKey, sameAskReworded, sameAskText, type TreeAsk } from '../same-ask.js';
 import type { Task } from '../types.js';
@@ -66,7 +66,7 @@ import { askTakenOf } from '../org/ask-taken-report.js';
 import { pressOf } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
-import { cardEnd, endWords, readCard, threadsReader, TRY_AGAIN, type CardEnd } from './card-end.js';
+import { cardEnd, endWords, mayBeToldIn, readCard, threadsReader, TRY_AGAIN, type CardEnd } from './card-end.js';
 import { signInCardOver } from './letter-pointer.js';
 import { followPick } from './pick-follow.js';
 import { askedNowOf, followedPlace, type AskedNow } from './standing-follow.js';
@@ -629,7 +629,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const card = threads?.find((x) => x.id === there.threadId);
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const signIn = gone && card ? await signInCardOver(task, card).catch(() => 'unknown' as const) : null;
-        const words = privacyAllows(task, { tasks: [...new Set([m.node, node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
+        const words = mayBeToldIn(task, node, [m.node, ...(card?.tasks ?? [])], now);
         // How it ended stays on the mark when his words are there: the task asking it again is refused once (standing-ended-mark.ts).
         const how = ended.how === 'answered' || ended.how === 'spoke'
           ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }

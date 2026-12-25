@@ -35,7 +35,7 @@ import { cardAsk, endedInstead, type DecisionPointer, type PointedAsk } from '..
 import { askKey, type SameAskFold } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
-import { quoted } from './card-end.js';
+import { mayBeToldIn, quoted } from './card-end.js';
 import { movePointer } from './report-set.js';
 import { standingPassKnownOff } from './standing-asks.js';
 import { passReader } from './standing-reads.js';
@@ -144,11 +144,11 @@ async function tellApart(task: Task, ref: DecisionPointer & { apart: Apart }, no
   if (!owner || !to || to.inTurn) return false;
   const told = { ...ref, told_at: new Date().toISOString() };
   if (!(await movePointer(task.id, ref, told))) return false;
-  const tells = (ids: readonly string[]): boolean => privacyAllows(task, { tasks: [...new Set([owner.id, ...ids])] }, now.byId, now.projects);
-  const may = tells(asks.flatMap(wordsFrom));
+  // Down a chain the ask is on another holder than the owner: each is asked about by its own.
+  const may = mayBeToldIn(task, owner.id, [], now) && asks.every((a) => mayBeToldIn(task, a.id, a.tasks, now));
   // Beside what was read: he may have answered the decision on another card filed since, before a pass came to that.
   const ended = ref.apart === 'ended' ? [] : endedInstead(owner, await rowsOf(owner), ref).filter((t) => !asks.some((a) => a.card === t.id));
-  const newer = ended.find((t) => tells(t.tasks ?? []));
+  const newer = ended.find((t) => mayBeToldIn(task, owner.id, t.tasks, now));
   const at = asks[0] ? now.byId.get(asks[0].id) : undefined;
   const note = apartNote(owner, { how: ref.apart, named: may, ...(ended.length ? { ended: newer?.id ?? '' } : {}), ...(at ? { at } : {}), ...(at?.org_role && asks[0]!.card ? { card: asks[0]!.card } : {}), ...(may && asks[0] ? { ask: asks[0].ask } : {}) });
   if (await sendPointerNote(task, to.sid, note, { holder: owner.id, end: 'apart', how: ref.apart })) return true;

@@ -321,17 +321,23 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told()).toHaveLength(1)
   })
 
-  it('a card whose words this task may not read: told that another pick stands and where to read it, never the words', async () => {
-    await followed(other.id, await open())
-    await press('Replace the sheet')
-    await runStandingEnded(Date.now() + 5000)
-    await store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => ({ ...t, tasks: ['a-task-that-is-gone'] })) } }))
-    await press('Patch it')
-    await runCardAnswers()
-    expect(told()).toHaveLength(2)
-    expect(told()[1]).toContain(`Another pick of his stands now on the card ${CARD} of the task ${roof.id}`)
-    expect(told()[1]).not.toMatch(/Patch it|Replace the sheet|shed roof/i)
-  })
+  for (const team of [false, true]) {
+    it(`the card lists a private task by then, and the task that was told is of ${team ? 'the same project: told the words' : 'another project: told that another pick stands and where to read it, never the words'}`, async () => {
+      await followed(other.id, await open())
+      await press('Replace the sheet')
+      await runStandingEnded(Date.now() + 5000)
+      const listed = await taskWithSession('Surprise bed')
+      await updateTaskRaw(listed.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
+      if (!team) await updateTaskRaw(other.id, { project: 'Hedges' } as never, { source: 'test' })
+      await store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => ({ ...t, tasks: [listed.id] })) } }))
+      await press('Patch it')
+      await runCardAnswers()
+      expect(told()).toHaveLength(2)
+      if (team) return expect(told()[1]).toContain(`Another pick of his stands now on the card ${CARD} "The shed roof" of "Shed roof" (${roof.id}), which you were told of: it was "Replace the sheet", it is now "Patch it".`)
+      expect(told()[1]).toContain(`Another pick of his stands now on the card ${CARD} of the task ${roof.id} than the one you were told of: thread_get {"id":"${CARD}","task":"${roof.id}"} reads it.`)
+      expect(told()[1]).not.toMatch(/Patch it|Replace the sheet|shed roof/i)
+    })
+  }
 
   it('the card moved to another task since: the change he makes there is told', async () => {
     await followed(other.id, await open())

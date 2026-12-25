@@ -377,19 +377,22 @@ describe('nothing is hidden on a guess', () => {
 })
 
 describe('the place turned private since it was told', () => {
-  it('it gives way, and no word of that place is copied onto it', async () => {
-    const ASK = 'Book the village carpenter for the shed roof before the rains, or patch it ourselves?'
-    const { keeper, follower } = await told('th-5ced0001', ASK, 'Shed roof')
-    await updateTaskRaw(keeper.id, { title: 'Cedar plan', sync_hold: { reason: 'private', at: new Date().toISOString() } } as never, { source: 'test' })
-    const own = 'The gutter job cannot start until you have said who does the roof.'
-    await turnEnd(follower, own, keeper.id)
-    await gaveWay(follower, keeper)
-    const t = await getTask(follower.id)
-    const copied = JSON.stringify([t.user_status, t.status_report])
-    expect(copied).not.toContain('Cedar plan')
-    expect(copied).not.toContain('village carpenter')
-    expect(t.user_status?.waitingOn).toContain(keeper.id)
-  })
+  for (const team of [false, true]) {
+    it(`it gives way, and no word of what that place asks is copied onto it, ${team ? 'its title only, to a task of the same project' : 'nor its title to a task of another project'}`, async () => {
+      const ASK = team ? 'Have the thatcher mend the summer house, or lay felt on it ourselves?' : 'Book the village carpenter for the shed roof before the rains, or patch it ourselves?'
+      const { keeper, follower } = await told(`th-5ced000${team ? 2 : 1}`, ASK, team ? 'Summer house' : 'Shed roof')
+      await updateTaskRaw(keeper.id, { title: 'Cedar plan', sync_hold: { reason: 'private', at: new Date().toISOString() } } as never, { source: 'test' })
+      if (team) await updateTaskRaw(follower.id, { project: 'Orchard' } as never, { source: 'test' })
+      const own = team ? 'The bench inside stays wet until you have said who mends it.' : 'The gutter job cannot start until you have said who does the roof.'
+      await turnEnd(follower, own, keeper.id)
+      await gaveWay(follower, keeper)
+      const t = await getTask(follower.id)
+      const copied = JSON.stringify([t.user_status, t.status_report])
+      expect(copied.includes('Cedar plan')).toBe(team)
+      expect(copied).not.toMatch(/village carpenter|thatcher/)
+      if (!team) expect(t.user_status?.waitingOn).toContain(keeper.id)
+    })
+  }
 })
 
 /** Told, and given way at its turn end. */

@@ -237,8 +237,8 @@ const report = (id: string, sid: string, ask: string, more: Record<string, unkno
   call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask, ask_more: REPLY, ask_kind: 'single', ask_options: [{ label: 'I am at the computer (recommended)' , recommended: true, detail: 'It stops at once' }, { label: 'Not tonight', detail: 'It runs until morning' }], ...KIND, ...more }, sid)
 const statusOfNow = async (id: string) => { await syncUserStatuses(new Set([id])).catch(() => {}); await settleUserStatusSync(); return (await getTask(id)).user_status }
 /** `w` follows what `node` asks now, as the store reads it. */
-async function follow(title: string, node: string, threadId = ''): Promise<{ id: string; sid: string }> {
-  const w = await taskWithSession(title, 'Allotment', allotmentLead)
+async function follow(title: string, node: string, threadId = '', team = false): Promise<{ id: string; sid: string }> {
+  const w = await (team ? taskWithSession(title, 'Orchard', orchardLead) : taskWithSession(title, 'Allotment', allotmentLead))
   const place = (await openAsksNow())!.open.find((a) => a.node === node && a.threadId === threadId)
   expect(place, 'the place is open before the probe').toBeTruthy()
   await followed(w.id, place!)
@@ -516,6 +516,24 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
         : /It no longer waits on him there: that card asks him nothing any more: its task settled it or put it aside, and no answer of his is recorded there\.\n/)
     })
   }
+
+  it('a follower of the same project reads the end of a private task\'s card, which lists a private task, in the very words of a card with no mark at all', async () => {
+    const told: string[] = []
+    for (const [i, marked] of [true, false].entries()) {
+      const card = `th-c00a000${i}`
+      const [k, p] = [await taskWithSession('Berry nets', 'Orchard', orchardLead), await taskWithSession('Family matter', 'Orchard', orchardLead)]
+      await putCard(k.id, needsCard(k.id, card, `ak-nets000${i}`, 'Hang the berry nets on new posts, or tie them to the old fence?'))
+      const w = await follow('Raspberry canes', k.id, card, true)
+      if (marked) for (const t of [k, p]) await updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
+      await changeCard(k.id, card, { closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' }, state: 'answered', options: undefined, title: 'Birthday surprise', tasks: [p.id] } as never)
+      expect(await pass()).toEqual([w.id])
+      const note = sent[0]!.text
+      expect(note).toContain(`you were told the user is asked "Hang the berry nets on new posts, or tie them to the old fence?" on the card ${card} of Berry nets (${k.id}), and to leave that decision to it.`)
+      expect(await runRead(note, w.sid)).toMatchObject({ ok: true, id: card })
+      told.push(note.replaceAll(k.id, 'KEEPER').replaceAll(card, 'CARD').replace(/\d\d-\d\d \d\d:\d\d/g, 'WHEN'))
+    }
+    expect(told[0]).toBe(told[1])
+  })
 
   it('every end of a place whose words may not be told: no call that reads it, and what to do instead', () => {
     const at = '2026-12-22T10:00:00.000Z'

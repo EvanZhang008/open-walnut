@@ -5,12 +5,13 @@
  * runStandingEnded wakes the task once, and nothing else of the pointer tells it anything. Not one
  * word of that place's question is copied onto the task, and its title only where it may be told.
  */
-import { asksOnceOn, privacyAllows } from '../ask-repeat.js';
+import { asksOnceOn } from '../ask-repeat.js';
 import { asksHim } from '../org/ask-alike.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
+import { mayBeTold } from './card-end.js';
 import { endedHow, standingTellOn, standingPassKnownOff } from './standing-asks.js';
 import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
@@ -66,8 +67,7 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
     const keeper = byId.get(there.node!);
     if (!keeper || keeper.id === task.id || !asksThere(there, keeper, threads)) continue;
     const card = threads?.find((t) => t.id === there.threadId);
-    const { getStoreProjects } = await import('../task-manager.js');
-    const told = privacyAllows(task, { tasks: [...new Set([m.node!, keeper.id, ...(card?.tasks ?? [])])] }, byId, await getStoreProjects());
+    const told = await mayBeTold(task, keeper.id, [m.node!, ...(card?.tasks ?? [])], all);
     return { node: keeper.id, with: m.with, ...(told ? {} : { quiet: true }) };
   }
   return null;

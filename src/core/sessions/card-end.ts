@@ -10,7 +10,9 @@
  * The end is read from what the card, its task and the record it left SHOW, never from who wrote it:
  * a new way to close, merge or move a card ends it here too (tests/core/sessions/card-end.test.ts).
  */
+import { privacyAllows, type OpenNow } from '../ask-repeat.js';
 import { withoutCredentials } from '../credential-text.js';
+import { isInboxProject, sameProject } from '../inbox-project.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
 import { decisionReply } from '../org/thread-answer-facts.js';
@@ -135,10 +137,22 @@ function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | 
     : { card: { ...card, messages: [] as ThreadMessage[] } as OrgThread, lost: [...its, ...lost] };
 }
 
-/** Whether `task` may be told the words of the place `node` whose card lists `tasks` (ask-repeat.ts privacyAllows). */
+/**
+ * Whether a note may tell `task` the words of the place `node` whose card lists `tasks`: the one rule of
+ * every note (tests/core/told-card-one-rule-guard.test.ts). A task of the holder's own project may,
+ * whatever mark the card carries: the private mark says that a task is not sent to the service its project
+ * syncs to, never that the team beside it may not read it (2026-12-25: a lead's own team was told of
+ * its cards by ids alone). The Inbox is no project here. Any other task may where privacyAllows does. Pure.
+ */
+export function mayBeToldIn(task: Task, node: string, tasks: readonly string[] | undefined, now: Pick<OpenNow, 'byId' | 'projects'>): boolean {
+  const [own, holder] = [now.byId.get(task.id), now.byId.get(node)];
+  if (own && holder && !isInboxProject(own.project) && sameProject(own.project, holder.project)) return true;
+  return privacyAllows(task, { tasks: [...new Set([node, ...(tasks ?? [])])] }, now.byId, now.projects);
+}
+
+/** mayBeToldIn over the store as it is now. */
 export async function mayBeTold(task: Task, node: string, tasks: readonly string[] | undefined, all: readonly Task[]): Promise<boolean> {
-  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
-  return privacyAllows(task, { tasks: [...new Set([node, ...(tasks ?? [])])] }, tasksByIdOf(all), await getStoreProjects());
+  return mayBeToldIn(task, node, tasks, { byId: tasksByIdOf(all), projects: await (await import('../task-manager.js')).getStoreProjects() });
 }
 
 /** The place a card went to: by name, or nothing where `task` may not be told it (mayBeTold), and the note then says "another place". */

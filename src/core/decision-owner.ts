@@ -18,6 +18,7 @@ import { askedInstead, askedOnThrough, cardAsk, cardNow, cardPointed, cardStillA
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { replyTagNow } from './org/reply-card-switch.js';
+import { mayBeTold } from './sessions/card-end.js';
 import { standingPassKnownOff } from './sessions/standing-asks.js';
 import { passReader } from './sessions/standing-reads.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
@@ -405,8 +406,7 @@ export async function unboundReason(task: Task, sameAs: string, all: readonly Ta
 /** The card the refused id was merged into, while that one asks him and `task` may be told of it. Whether it is the same decision nobody read: the task reads it itself. */
 async function mergedAndAsks(task: Task, named: string, { owner, card }: { owner: Task; card: OrgThread }, all: readonly Task[]): Promise<string | undefined> {
   if (card.id === named || finished(owner) || !cardStillAsks(card)) return undefined;
-  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('./ask-repeat.js'), import('./task-manager.js')]);
-  return privacyAllows(task, { tasks: [owner.id, ...(card.tasks ?? [])] }, tasksByIdOf(all), await getStoreProjects()) ? card.id : undefined;
+  return await mayBeTold(task, owner.id, card.tasks, all) ? card.id : undefined;
 }
 
 interface Unbound { code: string; say: string }

@@ -15,10 +15,9 @@ import { hisRepliesSince, pointsAtCard } from '../org/card-pointer.js';
 import { optionOf, pickNow, type PickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
-import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
-import { cardName, quoted, type ThreadsOf } from './card-end.js';
+import { cardName, mayBeTold, quoted, readCard, type ThreadsOf } from './card-end.js';
 import { followedPlace } from './standing-follow.js';
 import type { PickFollow } from './task-record-types.js';
 
@@ -72,15 +71,9 @@ export async function endPick(taskId: string, node: string, threadId: string): P
     .catch((err: unknown) => log.task.warn('pick follow: not ended', { taskId, threadId, error: err instanceof Error ? err.message : String(err) }));
 }
 
-/** Whether the words of `card` may be told to `task` (the privacy rule, ask-repeat.ts). */
-async function mayTell(task: Task, node: string, card: OrgThread, all: readonly Task[]): Promise<boolean> {
-  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
-  return privacyAllows(task, { tasks: [...new Set([node, ...(card.tasks ?? [])])] }, tasksByIdOf(all), await getStoreProjects());
-}
-
 /** The note. `was`: what the task was told; none: that message is gone. `said`: his whole words, when they are more than the option. `hidden`: the card's words may not be told to it. Pure. */
 export function pickNote(card: OrgThread, node: string, all: readonly Task[], was: string | undefined, now: string | undefined, hidden: boolean, said?: string): { from: string; note: string; body: string } {
-  const read = `thread_get {"id":"${card.id}","task":"${node}"} reads it`;
+  const read = `${readCard(card.id, node)} reads it`;
   if (!now) return {
     from: 'Walnut: his decision was changed', note: 'he took back his pick on a card you were told of',
     body: [
@@ -132,7 +125,7 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
     ? { pick_follows: cur.pick_follows.map((x) => (on(x, f.node, f.threadId) ? { ...x, pick: next } : x)) } : null));
   // Marked first: two passes never send two notes.
   if (!(await move(f.pick, pick)) || !to) return false;
-  const hidden = !(await mayTell(task, node, card, all));
+  const hidden = !(await mayBeTold(task, node, card.tasks, all));
   if (!(await sendPointerNote(task, to.sid, pickNote(card, node, all, was, now?.label, hidden, now && moreThan(now) ? now.by.text : undefined), { holder: node, threadId: card.id, pick: true }))) {
     await move(pick, f.pick);
     return false;

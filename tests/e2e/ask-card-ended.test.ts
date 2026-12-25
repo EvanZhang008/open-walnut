@@ -13,9 +13,10 @@
  * A new ending goes in ENDINGS: the class fails while one leaves the subtask waiting with no note and
  * no ask back on him.
  *
- *   hidden   the card listed a private task and took another title after the subtask pointed at it: every
- *            note and line names it by ids alone and hands no call that reads it; its twin, which lists an
- *            ordinary task, says today's words
+ *   READERS  the card listed another task and took another title after the subtask pointed at it. A subtask
+ *            of another project, with a private task on the card: every note and line names it by ids alone
+ *            and hands no call that reads it. One of the holder's own project: today's words, and the very
+ *            same ones whether the holder and that task carry the private mark or not
  *
  * What's real: server, task store, threads store, the report route, the status sync. Mocked:
  * constants, the Claude CLI (no session runs), the send into a session (kept, to read the note).
@@ -148,7 +149,8 @@ const away = (c: Case) => updateSessionRecord(c.s.sid, { archived: true } as nev
 const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
 const closes = (closed: () => NonNullable<OrgThread['closed']>) => (c: Case) => editCard(c.holder, c.th, (t) => ({ ...t, closed: closed() }))
 const moves = (over: Record<string, unknown>, pointerOnly: boolean) => async (c: Case) => {
-  const to = await keeper(`Greenhouse plan ${c.th}`, over, false)
+  // An ordinary task is of the team; one that hides is of no project, so nobody shares one with it.
+  const to = await keeper(`Greenhouse plan ${c.th}`, over, !Object.keys(over).length)
   await popUp(pointerOnly)
   await moveThread({ threadId: c.th, from: { task: c.holder, title: 'Planner' }, to: { task: to, title: `Greenhouse plan ${c.th}` }, by: `task:${c.holder}`, kind: 'hand' })
   await popUp(false)
@@ -355,6 +357,7 @@ describe('a card merged twice', () => {
     const hidden = await keeper('Greenhouse surprise', PRIVATE, false)
     const c = await told(false)
     await writesUnheard(c, 'Garlic, all of it.')
+    await toAnotherProject(c)
     await mergeTwice(c, { noWayBack: true, last: { tasks: [hidden] } })
     await hears(c)
     expect(notes(c)).toHaveLength(2)
@@ -451,9 +454,19 @@ describe('the notes of an ended card', () => {
 
 const TITLE = 'Surprise bed plan'
 const SECRET = 'Buy the swing for the surprise bed.'
-/** The card gains a task the subtask may be told of or not, and a title that says that matter. */
-async function lists(c: Case, hides: boolean, over: Partial<OrgThread> = {}): Promise<void> {
-  const other = await keeper('Swing for the surprise', hides ? PRIVATE : {}, false)
+/** Who reads the card: `stranger` is of another project than its holder, and the card lists a private task; `team` is of the holder's, and that task and the holder are private; `plain` is of it, and nothing is. */
+type Reader = 'stranger' | 'team' | 'plain'
+const READERS: Array<{ who: Reader; hides: boolean; which: string }> = [
+  { who: 'stranger', hides: true, which: 'of another project, where the card lists a private task,' },
+  { who: 'team', hides: false, which: 'of the same project, where the holder and a listed task are private,' },
+  { who: 'plain', hides: false, which: 'of the same project, where nothing is private,' },
+]
+const toAnotherProject = (c: Case) => updateTaskRaw(c.s.id, { project: 'Hedges' } as never, { source: 'test' })
+/** The card gains a task, and a title that says that matter. */
+async function lists(c: Case, who: Reader, over: Partial<OrgThread> = {}): Promise<void> {
+  const other = await keeper('Swing for the surprise', who === 'plain' ? {} : PRIVATE, false)
+  if (who === 'team') await updateTaskRaw(c.holder, PRIVATE as never, { source: 'test' })
+  if (who === 'stranger') await toAnotherProject(c)
   await editCard(c.holder, c.th, (t) => ({ ...t, title: TITLE, tasks: [c.s.id, other], ...over }))
 }
 const byIds = (c: Case) => `ard ${c.th} of the task ${c.holder}`
@@ -465,26 +478,26 @@ const tellsNothing = (text: string) => {
 const lineOf = async (c: Case) => (await sameAskQuestionFor(c.s.id)).split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
 /** Gone from the list, nothing is known of the card any more: its task alone is asked about. */
 const unknown = (how: string) => how.startsWith('gone from')
-const HIDES = [{ hides: true, which: 'may no longer be told' }, { hides: false, which: 'may be told' }]
+/** Words with the ids and the number of their own case taken out: two cases told the same read the same. */
+const sameFor = (c: Case, text: string) => text.replace(/\b[0-9a-z]{8}-[0-9a-f]{4}\b/g, 'ID').replaceAll(c.th.slice(-4), 'NNNN').replace(/\d\d(:\d\d)+/g, 'HH')
 
 describe('a card that lists another task and has another title since', () => {
-  /** One subtask that may no longer be told the card and one that may, each on its own card, and both cards end so. */
-  async function both(start: () => Promise<Case>, end: (c: Case) => Promise<unknown>): Promise<[hidden: Case, shown: Case]> {
-    const [hidden, shown] = [await start(), await start()]
-    await lists(hidden, true)
-    await lists(shown, false)
-    await end(hidden)
-    await end(shown)
+  /** One subtask of each kind, each on its own card, and the cards end so. */
+  async function each(start: () => Promise<Case>, end: (c: Case) => Promise<unknown>): Promise<[hidden: Case, team: Case, plain: Case]> {
+    const cases = [await start(), await start(), await start()] as [Case, Case, Case]
+    for (const [i, c] of cases.entries()) await lists(c, READERS[i]!.who)
+    for (const c of cases) await end(c)
     await settle()
-    return [hidden, shown]
+    return cases
   }
 
   it.each(ENDINGS)('$how: the note that nothing more came', async ({ how, end, later, says }) => {
-    const [hidden, shown] = await both(told, end)
+    const [hidden, shown, plain] = await each(told, end)
     await clock(later)
-    for (const c of [hidden, shown]) expect(notes(c)).toHaveLength(2)
+    for (const c of [hidden, shown, plain]) expect(notes(c)).toHaveLength(2)
     const note = notes(shown)[1]!
     expect(note).toMatch(says)
+    expect(sameFor(shown, note)).toBe(sameFor(plain, notes(plain)[1]!))
     if (!/is no longer there/.test(note)) {
       expect(note).toContain(`The c${byName(shown)}, which you said asks your decision, `)
       expect(note).toContain('after what you were told: "What would each cost?".')
@@ -496,9 +509,10 @@ describe('a card that lists another task and has another title since', () => {
   })
 
   it.each(ENDINGS)('$how: the line that says why its own ask is back', async ({ how, end, says }) => {
-    const [hidden, shown] = await both(pointing, end)
+    const [hidden, shown, plain] = await each(pointing, end)
     await clock(HOUR)
     const [byId, why] = [await lineOf(hidden), await lineOf(shown)]
+    expect(sameFor(shown, why)).toBe(sameFor(plain, await lineOf(plain)))
     for (const line of [byId, why]) expect(line).toContain('and he wrote nothing there to it, so your own ask is before him again: keep it only if you still need it')
     expect(why).toMatch(new RegExp(says.source.replace(/^, /, 'That card ').replace(/\\\.[\s\S]*$/, '')))
     if (!/is no longer there/.test(why)) expect(why).toContain(`You had left this decision to c${byName(shown)}. That card `)
@@ -507,9 +521,9 @@ describe('a card that lists another task and has another title since', () => {
     tellsNothing(byId)
   })
 
-  it.each(HIDES)('and still asks the decision, his answer there: a subtask that $which reads his words, for they are to its decision', async ({ hides }) => {
+  it.each(READERS)('and still asks the decision, his answer there: a subtask $which reads his words, for they are to its decision', async ({ who, hides }) => {
     const c = await pointing()
-    await lists(c, hides)
+    await lists(c, who)
     await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
     await settle()
     await vi.waitFor(() => expect(notes(c)).toHaveLength(1), { timeout: 5000 })
@@ -528,9 +542,9 @@ describe('a card that lists another task and has another title since', () => {
     if (hides) tellsNothing(notes(c)[1]!)
   })
 
-  it.each(HIDES)('a long answer is cut: a subtask that $which is told where the start of it is', async ({ hides }) => {
+  it.each(READERS)('a long answer is cut: a subtask $which is told where the start of it is', async ({ who, hides }) => {
     const c = await pointing()
-    await lists(c, hides)
+    await lists(c, who)
     await writesUnheard(c, `Garlic. ${'Water it well. '.repeat(40)}`)
     await editCard(c.holder, c.th, (t) => ({ ...t, closed: { how: 'acked', at: now(), by: 'human' } }))
     await hears(c)
@@ -544,9 +558,9 @@ describe('a card that lists another task and has another title since', () => {
 
   // Settled with no question of its own: a Follow up there names no decision, and nothing says it is still about this one.
   const settled = { ask: undefined, askId: undefined, state: 'answered', reply: 'The swing is on its way.' } as Partial<OrgThread>
-  it.each(HIDES)('and asks him nothing now, he writes there: a subtask that $which', async ({ hides }) => {
+  it.each(READERS)('and asks him nothing now, he writes there: a subtask $which is told so', async ({ who, hides }) => {
     const c = await told()
-    await lists(c, hides, settled)
+    await lists(c, who, settled)
     await tick()
     await fileThreadMessage(c.holder, { text: SECRET, images: [], via: 'follow-up', threadId: c.th, at: now(), key: `late-${c.th}` })
     await vi.waitFor(() => expect(notes(c)).toHaveLength(2), { timeout: 5000 })
@@ -556,12 +570,12 @@ describe('a card that lists another task and has another title since', () => {
     tellsNothing(note)
   })
 
-  it.each(HIDES)('his answer to the decision, then words on what the card is about by now: a subtask that $which', async ({ hides }) => {
+  it.each(READERS)('his answer to the decision, then words on what the card is about by now: a subtask $which is told both', async ({ who, hides }) => {
     const c = await pointing()
     await away(c)
     await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
     await tick()
-    await lists(c, hides, settled)
+    await lists(c, who, settled)
     await fileThreadMessage(c.holder, { text: SECRET, images: [], via: 'follow-up', threadId: c.th, at: now(), key: `both-${c.th}` })
     await hears(c)
     expect(notes(c)).toHaveLength(1)
@@ -574,6 +588,7 @@ describe('a card that lists another task and has another title since', () => {
   it('a private card was merged into it, with his words on that: only what he wrote on the card itself is quoted', async () => {
     const c = await pointing()
     await away(c)
+    await toAnotherProject(c)
     const other = await keeper('Swing for the surprise', PRIVATE, false)
     const from = c.th.replace('ce0d', 'ce7d')
     await tick()
@@ -587,10 +602,10 @@ describe('a card that lists another task and has another title since', () => {
   })
 
   for (const left of ['closed', 'open'] as const) {
-    it.each(HIDES)(`asked in other words, he replied to those and nobody read it, then the card is left ${left}: the line of a subtask that $which never says he wrote nothing`, async ({ hides }) => {
+    it.each(READERS)(`asked in other words, he replied to those and nobody read it, then the card is left ${left}: the line of a subtask $which never says he wrote nothing`, async ({ who, hides }) => {
       const c = await pointing()
       const askId = `ask-f${c.th.slice(4)}`
-      await lists(c, hides, { ask: 'Hang the swing in the pear tree?', askId, state: 'needs', needsAt: now() })
+      await lists(c, who, { ask: 'Hang the swing in the pear tree?', askId, state: 'needs', needsAt: now() })
       await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: SECRET, askId, by: 'human', at: now() })
       if (left === 'closed') await editCard(c.holder, c.th, (t) => ({ ...t, closed: { how: 'dropped', at: now(), by: 'agent', told: true } }))
       await settle()
@@ -609,14 +624,15 @@ describe('a card that lists another task and has another title since', () => {
   }
 })
 
-it('a VP of a project that syncs is itself kept from that service, so none of its cards may be told: his answer still reaches the subtask that waits on one', async () => {
-  await ensureProject('Orchard', 'tracker' as never)
-  const vp = (await ensureProjectLead('Orchard')).id
-  expect((await getTask(vp)).sync_hold).toBeTruthy()
-  const c = await pointing({ holder: vp, project: 'Orchard', task: { source: 'local' } })
-  await updateTaskRaw(c.s.id, { source: 'tracker', sync_hold: undefined } as never, { source: 'test' })
+it.each([true, false])('a VP of a project that syncs is itself kept from that service (%s: it is; else an ordinary lead): its team reads his answer on its card, and which card that is, just the same', async (syncs) => {
+  const project = syncs ? 'Orchard' : 'Vineyard'
+  if (syncs) await ensureProject(project, 'tracker' as never)
+  const vp = (await ensureProjectLead(project)).id
+  expect(!!(await getTask(vp)).sync_hold).toBe(syncs)
+  const c = await pointing({ holder: vp, project, task: { source: 'local' } })
+  if (syncs) await updateTaskRaw(c.s.id, { source: 'tracker', sync_hold: undefined } as never, { source: 'test' })
   await replyOnThread({ viewer: vp, node: vp, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
   await settle()
   await vi.waitFor(() => expect(notes(c)).toHaveLength(1), { timeout: 5000 })
-  expect(notes(c)[0]).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nHe wrote there: "Garlic, all of it."\n`)
+  expect(notes(c)[0]).toContain(`He replied on card ${c.th} "${c.ask.slice(0, 40)}" of "${(await getTask(vp)).title}" (${vp}), which you said asks your decision.\nHe wrote there: "Garlic, all of it."\n`)
 })
