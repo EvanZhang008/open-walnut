@@ -262,7 +262,9 @@ test('pinning the column before it goes still closes it, and the Undo brings it 
   await waitTickHeld(page)
   await col(page, 'a').locator('.session-panel-lock').click()
   await expect(col(page, 'a').locator('.session-panel-lock')).toHaveClass(/is-locked/)
-  const pinnedOrder = await order(page)                      // the pin moved it to the right
+  // The pin slides it to the right; the screen says so once the slide is over.
+  const pinnedOrder = ['b', 'c', 'a'].map(SID)
+  await expect.poll(async () => (await order(page)).join()).toBe(pinnedOrder.join())
   await releaseTick(page)
 
   await expect(col(page, 'a')).toHaveCount(0, { timeout: 15_000 })
