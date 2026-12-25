@@ -136,6 +136,20 @@ export function earlierTurnAnswer(was: ThreadAnswer | undefined, own: TurnOwn | 
   return !own.texts.some((t) => folded(t).includes(head));
 }
 
+/**
+ * The node as it stood before the chat's read filed this turn's own whole reply (earlierTurnAnswer
+ * tells whose it is): what the turn's end reads its lines against, so the read and the end give one
+ * result in either order. A session's first turn has no start to count from, so only a message that
+ * still waits is its own (reply-part.ts turnMessages): with the whole reply filed first, the line's
+ * words went under no message. For reading only, never written back. Pure.
+ */
+export function beforeOwnReply(file: ThreadsFile, own: TurnOwn | undefined, again?: string): ThreadsFile {
+  const owns = (m: ThreadMessage): boolean => !!m.answer && !m.answer.part && !isInterim(m) && m.via !== 'letter' && !earlierTurnAnswer(m.answer, own, again);
+  const waiting = ({ answer: _own, ...m }: ThreadMessage): ThreadMessage => m;
+  if (!file.threads.some((t) => t.messages.some(owns))) return file;
+  return { ...file, threads: file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (owns(m) ? waiting(m) : m)) })) };
+}
+
 /** How much of a stored reply's start a turn's own messages must hold, its spaces folded. */
 const SAME_WORDS_HEAD = 160;
 /** A stored reply shorter than this (folded) cannot be told from a later turn's words: it stays. */

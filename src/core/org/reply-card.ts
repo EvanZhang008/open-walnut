@@ -66,7 +66,7 @@ import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type
 import { underAlready, underHisClose } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
-import type { TurnOwn } from './thread-answer-write.js';
+import { beforeOwnReply, type TurnOwn } from './thread-answer-write.js';
 import type { ForNowTurn } from './thread-for-now.js';
 import { fenceTurn, fencedTurn, queuedLines, queuedUnread, type QueuedLines } from './reply-queued.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
@@ -376,6 +376,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     let nowFile = await store.readThreads(task.id);
     // Every decision and close of the turn stands: what of his words waited for one joins now, so the words filed next find his message.
     if (x.joinHis) nowFile = await x.joinHis(nowFile, true);
+    nowFile = beforeOwnReply(nowFile, x.own, x.again); // the Threads read may have filed this turn's whole reply first
     const lines = cardLines(nowFile, cards, x.saw, bound, await (await import('./card-full.js')).lineSummaryMax(), x.turn, x.newer, x.said, x.held);
     refuse(...lines.refused);
     spoke = lines.spoke; x.unwritten.push(...lines.unwritten);

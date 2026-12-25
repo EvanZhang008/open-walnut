@@ -55,7 +55,7 @@ import { cutEnd } from '../text-cut.js';
 import { actMarked, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
 import { continuedMessageIds } from './thread-requests-said.js';
-import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
+import { beforeOwnReply, earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { endsMatter, heldFills, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { asksOwnAnswer, fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import { closesNow } from './reply-card-decision.js';
@@ -350,7 +350,7 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
     if (hit && hit.node !== x.taskId) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
   }
   // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
-  for (const [node, cards] of nodes) await filePartAnswers({ ...x, elsewhere: undefined, taskId: node, file: await store.readThreads(node), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  for (const [node, cards] of nodes) await filePartAnswers({ ...x, elsewhere: undefined, taskId: node, file: beforeOwnReply(await store.readThreads(node), x.own, x.again), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
 }
 
 export async function filePartAnswers(x: {

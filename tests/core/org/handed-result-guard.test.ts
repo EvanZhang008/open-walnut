@@ -205,6 +205,7 @@ const WORDS_ONLY: Record<string, string> = {
   'src/core/org/thread-answered-readable.ts > readableOn': 'whether a card holds something for him to read: holding words are none; whether his question still waits is cardView, which asks the rule',
   'src/core/org/thread-hand-quote.ts > quoteSettleDecision': 'whether a judged whole answer stands under his quoted words: holding words are not one',
   'src/core/org/thread-answer-ack.ts > ackOwedState': 'which of the questions still owed wait on a hand-off (Waiting after his press); which are owed at all is owesHim over cardView `asks`, which asks the rule',
+  'src/core/org/thread-answer-write.ts > beforeOwnReply': 'which whole reply this turn wrote itself, taken off for the turn\'s own read of its lines; holding words stay, and which messages still wait is asked of that view by turnMessages (waitsForAnswer)',
   'src/core/org/thread-handed-on.ts > heldAfterHandOff': 'the writer reshapes the reply being filed into holding words; one already holding is left as it is',
   'src/core/org/thread-handed-settle.ts > settledFillsOf': 'a cheap first look for settled holding words; which of them a result answers is handedFills, which asks resultOfHandOff',
   'src/core/org/thread-handed-settle.ts > versionOf': 'the version key of the threads with a hand-off row: which rows to read again, never whether they wait',

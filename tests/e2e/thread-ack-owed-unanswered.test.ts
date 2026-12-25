@@ -53,7 +53,8 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import '../../src/ops/index.js'
 
-const LEAD_SID = '77777777-6666-4777-8888-cccccccccccc'
+/** The session the helpers below play: the lead's, and in the last case one that had no turn yet. */
+let leadSid = '77777777-6666-4777-8888-cccccccccccc'
 let base = ''
 let leadId = ''
 
@@ -69,32 +70,33 @@ async function switches(): Promise<void> {
 
 /** The web send's own steps (a Follow up names its thread), then the line leaves the queue as when a CLI takes it. */
 async function typeIntoChat(text: string, threadId?: string): Promise<string> {
-  const record = await getSessionByClaudeId(LEAD_SID)
-  const prepared = await prepareHintedSend(LEAD_SID, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
-  await sendMessageToSession(LEAD_SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
+  const record = await getSessionByClaudeId(leadSid)
+  const prepared = await prepareHintedSend(leadSid, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
+  await sendMessageToSession(leadSid, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
-  const rows = await markNextProcessing(LEAD_SID)
+  const rows = await markNextProcessing(leadSid)
   expect(rows).toHaveLength(1)
-  await removeProcessed(LEAD_SID, rows.map((r) => r.id))
-  expect(await getQueue(LEAD_SID)).toEqual([])
+  await removeProcessed(leadSid, rows.map((r) => r.id))
+  expect(await getQueue(leadSid)).toEqual([])
   return rows[0].message
 }
 
 let seq = 0
 /** The chat as a CLI writes it, and the turn's end as the runner gives it to the bus. */
-async function turn(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+async function turn(rows: Array<{ type: 'user' | 'assistant'; text: string }>, beforeEnd?: () => Promise<void>): Promise<void> {
   const lines = rows.map((r) => {
     seq += 1
     return {
-      type: r.type, uuid: `${LEAD_SID.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
+      type: r.type, uuid: `${leadSid.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
       message: r.type === 'user' ? { role: 'user', content: [{ type: 'text', text: r.text }] } : { id: `msg-${seq}`, role: 'assistant', content: [{ type: 'text', text: r.text }] },
     }
   })
   const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
   await fs.mkdir(dir, { recursive: true })
-  await fs.appendFile(path.join(dir, `${LEAD_SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  await fs.appendFile(path.join(dir, `${leadSid}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
   const reply = rows.filter((r) => r.type === 'assistant').map((r) => r.text).join('\n\n')
-  bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: reply, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+  await beforeEnd?.()
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: leadSid, taskId: leadId, result: reply, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
 }
 
 type Listed = OrgThread & { shown: boolean; counted: boolean; group?: string; stands?: string }
@@ -109,18 +111,18 @@ async function ack(id: string, seen: Array<{ id: string; at: string }>): Promise
 }
 /** His send while the turn runs: filed and queued, the CLI has not taken it yet. */
 async function typeQueued(text: string, threadId: string): Promise<string> {
-  const record = await getSessionByClaudeId(LEAD_SID)
-  const prepared = await prepareHintedSend(LEAD_SID, record, text, { sentBy: 'person', threadId })
-  await sendMessageToSession(LEAD_SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
+  const record = await getSessionByClaudeId(leadSid)
+  const prepared = await prepareHintedSend(leadSid, record, text, { sentBy: 'person', threadId })
+  await sendMessageToSession(leadSid, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
-  const q = await getQueue(LEAD_SID)
+  const q = await getQueue(leadSid)
   expect(q).toHaveLength(1)
   return q[0]!.message
 }
 /** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
 const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
 /** The lead's session opens a thread for his chat of this turn with thread_create from chat: the door that opens a thread for his held chat (a status answer's line naming it writes nothing; a reply's own line still writes it). */
-const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: LEAD_SID })
+const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: leadSid })
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -129,8 +131,8 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   leadId = (await ensureProjectLead('Orchard')).id
-  await createSessionRecord(LEAD_SID, leadId, 'Orchard', WALNUT_HOME)
-  await updateSessionRecord(LEAD_SID, { process_status: 'stopped' })
+  await createSessionRecord(leadSid, leadId, 'Orchard', WALNUT_HOME)
+  await updateSessionRecord(leadSid, { process_status: 'stopped' })
 }, 90_000)
 
 afterAll(async () => {
@@ -167,7 +169,7 @@ describe('his Acknowledge never closes a card that still owes him an answer', ()
     expect(await filedUnder(asked)).toBe(posts)
     expect((await listed(posts)).state).toBe('working')
     // The turn that answers it: the node's thread_update first, its chat reply read only at the turn's end.
-    const r = await executeOp('thread_update', { id: posts, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
+    const r = await executeOp('thread_update', { id: posts, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: leadSid, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const t = await listed(posts)
     q2 = t.messages[1]!.id
@@ -227,7 +229,7 @@ describe('his question sent while the turn answering the first one runs', () => 
     // The node, in that same turn, sets the card answered before the turn ends: the card has nothing for him to
     // read yet (no summary, no answer under a message of his), so the store refuses it and tells the session why;
     // the turn's own answered line below writes it with its words.
-    const r = await executeOp('thread_update', { id: shed, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
+    const r = await executeOp('thread_update', { id: shed, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: leadSid, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(false)
     expect(JSON.stringify(r)).toMatch(/nothing_to_read/)
     expect((await listed(shed)).state).not.toBe('answered')
@@ -256,8 +258,8 @@ describe('his question sent while the turn answering the first one runs', () => 
   })
 
   it('the next turn takes his queued question and answers it: his to read, one press closes it', async () => {
-    const rows = await markNextProcessing(LEAD_SID)
-    await removeProcessed(LEAD_SID, rows.map((r) => r.id))
+    const rows = await markNextProcessing(leadSid)
+    await removeProcessed(leadSid, rows.map((r) => r.id))
     await turn([{ type: 'user', text: queued }, { type: 'assistant', text: `${COATS}\n\n<walnut-card thread="${shed}" state="answered" summary="Two coats, a day apart."/>` }])
     await vi.waitFor(async () => { expect((await listed(shed)).messages[1]!.answer?.text).toBe(COATS) }, { timeout: 20_000, interval: 300 })
     const t = await listed(shed)
@@ -265,5 +267,24 @@ describe('his question sent while the turn answering the first one runs', () => 
     expect(t).toMatchObject({ state: 'answered', shown: true, group: 'read' })
     await ack(shed, [{ id: q2, at: t.messages[1]!.answer!.at }])
     expect((await listed(shed)).closed?.how).toBe('acked')
+  }, 60_000)
+})
+
+describe('the page reads the chat before the turn\'s end files its lines, in a session\'s first turn', () => {
+  it('the words above the line are still that card\'s answer', async () => {
+    leadId = (await ensureProjectLead('Meadow')).id
+    leadSid = '77777777-6666-4777-8888-dddddddddddd'
+    await createSessionRecord(leadSid, leadId, 'Meadow', WALNUT_HOME)
+    await updateSessionRecord(leadSid, { process_status: 'stopped' })
+    const asRead = await typeIntoChat('Which wood should the gate be?')
+    const gate = await filedUnder(asRead)
+    expect(await opens('Gate wood', 'Cedar, answered.')).toBe(gate)
+    await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${CEDAR}\n\n<walnut-card thread="${gate}" state="answered" summary="Cedar gate."/>` }], async () => {
+      // His page open on the task: its read files the whole reply first.
+      await vi.waitFor(async () => { expect((await listed(gate)).messages[0]?.answer?.text).toContain(CEDAR) }, { timeout: 20_000, interval: 300 })
+      expect((await listed(gate)).messages[0]!.answer!.part).toBeUndefined()
+    })
+    await vi.waitFor(async () => { expect((await listed(gate)).messages[0]!.answer).toMatchObject({ text: CEDAR, part: true }) }, { timeout: 20_000, interval: 300 })
+    expect(await listed(gate)).toMatchObject({ state: 'answered', shown: true, counted: true, group: 'read' })
   }, 60_000)
 })

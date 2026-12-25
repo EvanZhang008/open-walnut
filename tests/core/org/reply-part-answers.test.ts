@@ -11,7 +11,7 @@ import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/cor
 import { cardOpenLine, cardTagLine, readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { linesByMessage } from '../../../src/core/org/turn-words.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
+import { beforeOwnReply, SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
 import { overdueLine, OVERDUE_SHOW_MS, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -190,6 +190,27 @@ describe('a later turn\'s part never replaces an earlier turn\'s answer', () => 
     const again = setAnswers(card, new Map([[q, { text: SEEDS, at: at(9), msgId: 'msg-b' }]])).file
     expect(msgs(again, fence)[0].answer).toMatchObject({ text: FENCE, part: true })
     expect(msgs(again, fence)).toHaveLength(1)
+  })
+
+  it('a session\'s first turn (no start known), the read filed its whole reply first: the part still takes its place; an earlier turn\'s answer stays', () => {
+    const { f, id, q1 } = oneQuestion()
+    const FIRST = { upTo: at(10) }
+    const reply = line(id, FENCE)
+    const own: TurnOwn = { ids: ['msg-turn1'], texts: [reply] }
+    const end = (file: ThreadsFile, turnOwn: TurnOwn) => {
+      const seen = beforeOwnReply(file, turnOwn)
+      return setAnswers(file, byMessage(partAnswers(seen, cardsOf(reply), SAW, FIRST, FIRST.upTo, undefined, undefined, turnOwn)), { upTo: FIRST.upTo, own: turnOwn }).file
+    }
+    const whole: ThreadAnswer = { text: FENCE, at: at(9), msgId: 'msg-turn1' }
+    const readFirst = end(setAnswers(f, new Map([[q1, whole]])).file, own)
+    const endFirst = setAnswers(end(f, own), new Map([[q1, whole]])).file
+    expect(msgs(readFirst, id)[0].answer).toMatchObject({ text: FENCE, at: at(10), part: true })
+    expect(msgs(readFirst, id)[0].answer).toEqual(msgs(endFirst, id)[0].answer)
+    // The same whole reply, another turn's: it stays.
+    const read = setAnswers(f, new Map([[q1, whole]])).file
+    const later: TurnOwn = { ids: ['msg-turn2'], texts: [reply] }
+    expect(beforeOwnReply(read, later)).toBe(read)
+    expect(msgs(end(read, later), id)[0].answer).toEqual(whole)
   })
 
   it('W3: the read stored a message the reply-language check sent back, rewritten by the turn: the part takes its place', () => {

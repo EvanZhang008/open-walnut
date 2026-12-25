@@ -67,6 +67,7 @@ const FILE_ANSWER: Record<string, string> = {
  */
 const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
+  'src/core/org/thread-answer-write.ts beforeOwnReply': 'takes this turn\'s own whole reply off a view its end reads its lines against, never written back: no other answer is given',
   'src/core/org/act-reply-read.ts readActReplies': 'marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
@@ -155,6 +156,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-answer-refs.ts storedMessages': 'reads a stored copy back whole: the answer it already held',
     'src/core/org/act-reply-read.ts readActReplies': 'adds forAct to the stored answer it read, only while the card still holds it: never new words',
     'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
+    'src/core/org/thread-answer-write.ts beforeOwnReply': 'takes an answer off a view for reading, never one stored',
     'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
     'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
@@ -173,8 +175,8 @@ describe('every answer filed under a message goes through the rule that keeps a 
     const rule = write.slice(write.indexOf('export function fileAnswer('))
     expect(rule).toMatch(/const replaces = !!was && replacesAnswer\(m, was, a, opts\);/)
     expect(rule.match(/\breplaces\s*=/g)).toHaveLength(1)
-    // The part's own pick of messages and the rule ask the same question.
-    expect(sites(/\bearlierTurnAnswer\(/g, /function earlierTurnAnswer\(/)).toEqual(['src/core/org/reply-part-answers.ts partAnswers', 'src/core/org/thread-answer-write.ts replacesAnswer'])
+    // The part's own pick of messages, the view its turn's end reads (beforeOwnReply) and the rule ask the same question.
+    expect(sites(/\bearlierTurnAnswer\(/g, /function earlierTurnAnswer\(/)).toEqual(['src/core/org/reply-part-answers.ts partAnswers', 'src/core/org/thread-answer-write.ts beforeOwnReply', 'src/core/org/thread-answer-write.ts replacesAnswer'])
     // A call of an answer writer (setAnswers, setThreadAnswers, fileAnswer) that hands a `replace`, on one line.
     expect(sites(/\b(?:setAnswers|setThreadAnswers|fileAnswer)\([^\n]*\breplace:/g)).toEqual(Object.keys(ASKS_REPLACE).sort())
   })

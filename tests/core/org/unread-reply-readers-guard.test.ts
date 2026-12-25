@@ -87,6 +87,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-answer-write.ts > whyKept': 'the writer: why fileAnswer kept a message as it was, by fileAnswer\'s own checks, for the store\'s skip log; it decides nothing of his sight',
   'src/core/org/thread-answer-earlier.ts > fullAnswer': 'the owed rule (filing): whether an answer reads on its own, so a full answer is filed under every earlier message of his still owed one; it decides where an answer is filed, never what is unread for him',
   'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
+  'src/core/org/thread-answer-write.ts > beforeOwnReply': 'the turn\'s end: the node as it stood before the chat\'s read filed this turn\'s own whole reply (holding words stay), read to file its lines, never what he sees',
   'src/core/org/thread-answer-write.ts > sameEndPart': 'the writer: whether one end\'s part is already filed on the thread (holding or not, as it was filed)',
   'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',
   'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words filed before threads_holding_ack came on are read (heldBeforeSwitch); unreadReplyOf reads that `known`',
