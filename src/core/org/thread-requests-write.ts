@@ -32,6 +32,7 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { choseOn, pickedIn } from './thread-picked.js';
+import { wroteSince, type RepickThread } from './thread-repick.js';
 import { personsReply } from './thread-answer-facts.js';
 import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
@@ -606,8 +607,13 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
 }
 
 type AskedAgain = (e: Edit, askId: string, since: string) => boolean;
-/** The thread, as it was before the write, asked the decision `askId` after `since`: itself, or the task's own question it shows. */
-const askedAgain = (t: OrgThread | undefined, askId: string, since: string): boolean => (t?.state === 'needs' && t.askId === askId && (t.needsAt ?? '') > since) || (t?.reportAsk?.id === askId && t.reportAsk.at > since);
+/**
+ * The thread, as it was before the write, asked the decision `askId` after `since`: itself, or the task's own question it
+ * shows. That one's place keeps its first time when the task asks on with no pause (placeAsk), so a word of the agent since
+ * tells it too: his page drew the question then, or his answer would not carry its id.
+ */
+const askedAgain = (t: OrgThread | undefined, askId: string, since: string): boolean => (t?.state === 'needs' && t.askId === askId && (t.needsAt ?? '') > since)
+  || (!!t && t.reportAsk?.id === askId && (t.reportAsk.at > since || wroteSince(t as unknown as RepickThread, since)));
 
 /** The newest asking of the decision `askId` on the thread: the one his new pick is on, for one id may be asked with other choices. */
 function newestAsk(e: Edit, askId: string): { key: string; r: ThreadReply } | undefined {
