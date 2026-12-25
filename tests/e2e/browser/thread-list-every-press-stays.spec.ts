@@ -293,8 +293,8 @@ const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __dr
  * spot, out of sight, the list's content moves while the window holds: measured here, never in content
  * coordinates (the lead 2026-12-10).
  */
-async function watchWindow(page: Page, card: string, next: string): Promise<void> {
-  await page.evaluate(([card, next, sel, copySel]) => {
+async function watchWindow(page: Page, card: string, next: string, reads: string): Promise<void> {
+  await page.evaluate(([card, next, sel, copySel, reads]) => {
     const live = (id: string) => document.querySelector<HTMLElement>(sel.replace('ID', id))
     const copy = () => document.querySelector<HTMLElement>(copySel.replaceAll('ID', card))
     const spotEl = () => copy() ?? live(card)
@@ -305,11 +305,15 @@ async function watchWindow(page: Page, card: string, next: string): Promise<void
     const inSight = (r: DOMRect) => r.bottom > view.top && r.top < view.bottom
     const all = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))]
     const tops = new Map(all.filter((el) => el.dataset.threadId !== card && inSight(el.getBoundingClientRect())).map((el) => [el.dataset.threadId!, el.getBoundingClientRect().top]))
-    // The spot is the edge of it he sees: its top, or its bottom when the list's view cut its top (a
-    // card taller than the phone's view, read at its foot: holding a top out of sight left the view
-    // empty, 2026-12-11 at 390 px). `edge` reads it every frame.
+    // The spot is the edge of it he sees: its top, or, where the list's view cut its top (a card taller than the phone's
+    // view, read at its foot), what he reads in it over his field (`reads`): once he sent, his message and its answer grow
+    // below that (the rule of 2026-12-23, "this page must be static"; before it the card's bottom was held here, which
+    // pushed the words he read up). `edge` reads it every frame.
     const cut = spotEl()!.getBoundingClientRect().top < view.top
-    const edge = (el: HTMLElement) => (cut ? el.getBoundingClientRect().bottom : el.getBoundingClientRect().top)
+    const read = (el: HTMLElement) => el.querySelector(reads)?.getBoundingClientRect()
+    const seen = read(spotEl()!)
+    if (cut && !(seen && seen.top >= view.top && seen.bottom <= view.bottom)) throw new Error('what he reads is not in view as the watch starts')
+    const edge = (el: HTMLElement) => (cut ? read(el)?.top ?? NaN : el.getBoundingClientRect().top)
     const spot0 = edge(spotEl()!)
     // The copy is one line in the old place (D2, 2026-12-11): the cards below it rise as it shrinks, once;
     // nothing he looks at jumps: the cards above and the spot hold, and no card below ever goes down.
@@ -332,14 +336,16 @@ async function watchWindow(page: Page, card: string, next: string): Promise<void
       const s = spotEl()
       if (!s || !live(next)) d.gone++
       else {
-        d.spot = Math.max(d.spot, Math.round(Math.abs(edge(s) - spot0)))
+        // What he reads gone from the card is a stray as well, never a frame not read.
+        const off = Math.abs(edge(s) - spot0)
+        d.spot = Math.max(d.spot, Number.isNaN(off) ? 9_999 : Math.round(off))
         // The card below in the window (its content move less the list's scroll): never down.
         d.scroll = Math.max(d.scroll, Math.round((content() - c0) - (box.scrollTop - s0)))
       }
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  }, [card, next, cardSel('ID'), '[data-testid="thread-leaving"][data-leaving-id="ID"], [data-testid="thread-leaving"]:has([data-leaving-id="ID"])'] as const)
+  }, [card, next, cardSel('ID'), '[data-testid="thread-leaving"][data-leaving-id="ID"], [data-testid="thread-leaving"]:has([data-leaving-id="ID"])', reads] as const)
 }
 /**
  * The key he is about to press, and a card beside the one he presses, brought into the list's view
@@ -471,9 +477,10 @@ for (const width of WIDTHS) {
       await expect(page.locator(`[data-testid="thread-leaving"][data-leaving-id="${pressed}"], [data-testid="thread-leaving"]:has([data-leaving-id="${pressed}"])`), 'its leave is over').toHaveCount(0, { timeout: 15_000 })
       const below = page.locator(`[data-testid="org-thread"][data-thread-id="${next}"]:not([data-copy])`)
       const topOf = async () => Math.round((await below.boundingBox())?.y ?? NaN)
-      // Its leave is one glide of the rows below (260 ms): with its keys at the bottom no copy stands for it, so it is read here.
-      let settled = await topOf()
-      await expect.poll(async () => { const was = settled; settled = await topOf(); return settled === was }, { timeout: 5_000, intervals: [250] }).toBe(true)
+      // Its leave is one glide of the rows below (260 ms): with its keys at the bottom no copy stands for it, so it is read here,
+      // once the card below stood still for 30 frames (two reads a few ms apart were one frame of the glide: 462 px, at rest at 288).
+      expect(await boxAtRest(page, `[data-testid="org-thread"][data-thread-id="${next}"]:not([data-copy])`), 'the card below it came to rest').toBe(true)
+      const settled = await topOf()
       expect(Number.isFinite(settled), 'the card below it is drawn').toBe(true)
       await page.waitForTimeout(moveNoteMs() + 500)
       expect(await line.count(), 'still no line where it stood').toBe(0)
@@ -671,7 +678,7 @@ for (const width of WIDTHS) {
     const send = card.getByTestId('org-thread-follow-send')
     await toSight(page, send, pressed, next)
     const h0 = (await card.boundingBox())!.height
-    await watchWindow(page, pressed, next)
+    await watchWindow(page, pressed, next, '[data-testid="org-thread-history"]')
     await send.click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
     await page.waitForTimeout(1_500)
