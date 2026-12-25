@@ -18,11 +18,15 @@ vi.mock('../../../src/core/org/thread-one-shape.js', async (original) => {
   return { ...is, countThread: (kept: Raw, ...rest: [never, number]) => { const n = is.countThread(kept, ...rest); return oneMore.id && kept.id === oneMore.id && !n.working ? { ...n, unread: n.unread + 1 } : n } }
 })
 
-/** The steps' code, gone: whoever still makes a step stops here. */
-const steps = vi.hoisted(() => ({ gone: false }))
+/** `gone`: no step has code, whoever still makes one stops here. `before`: a server that still made words and their decision one message. */
+const steps = vi.hoisted(() => ({ gone: false, before: false }))
 vi.mock('../../../src/core/org/thread-one-shape-steps.js', async (original) => {
   const is = await original<typeof import('../../../src/core/org/thread-one-shape-steps.js')>()
-  return { ...is, inShape: (...a: Parameters<typeof is.inShape>) => { if (steps.gone) throw new Error('no step is made here'); return is.inShape(...a) } }
+  const asBefore = (await import('../../helpers/words-with-their-decision.js')).withWordsAndDecision(is.inShape)
+  return {
+    ...is, stillMade: (s: string) => steps.before || is.stillMade(s),
+    inShape: (...a: Parameters<typeof is.inShape>) => { if (steps.gone) throw new Error('no step is made here'); return (steps.before ? asBefore : is.inShape)(...a) },
+  }
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -89,6 +93,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   beforeEach(async () => {
     _atNodeWriteForTesting(null)
     steps.gone = false
+    steps.before = false
     // No file of the test before is still being written while its folder goes.
     await flushThreadsExports().catch(() => {})
     _forgetThreadsSyncForTesting()
@@ -253,6 +258,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   })
 
   it('a step added later is made on the nodes the first is done on, and both are taken back', async () => {
+    steps.before = true
     const TWO = { steps: ['told', 'words_and_decision'] } as const
     const nodes = made(14), row = { write: 'row-1', msgId: 'row-1' }, said = 'The straw is dry.', ways = 'Bark or straw now?'
     const pair = {
@@ -301,6 +307,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   })
 
   it('three steps, each taken back alone: a decision that took its words in and then went as a copy comes back with both', async () => {
+    steps.before = true
     const nodes = made(17), row = { write: 'row-1', msgId: 'row-1' }, said = 'The straw is dry.', ways = 'Bark or straw for the long bed this winter?'
     const asked = { kind: 'ask', from: 'ask', ask: 'Bark?', options: ['Bark', 'Straw'], askId: 'ask-00000000beda' }
     const chain = {
@@ -347,6 +354,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const earlier = step === 'said_once' ? 'words_and_decision' : 'told'
     const cases = (['before', 'after'] as const).flatMap((side) => (['bed-a', 'bed-b'] as const).flatMap((node) => [false, true].flatMap((goneOn) => [step, 'told' as const].map((to) => [side, node, goneOn ? 'gone on with' : 'left there', to] as const))))
     it.each(cases)('%s the write of %s, %s, then taken back to before %s: each message once, as it was', async (side, node, then, to) => {
+      steps.before = true
       const nodes = made(18), row = { write: 'row-1', msgId: 'row-1' }, said = 'The straw for the long bed is dry and stands in the shed.'
       for (const [i, n] of ['bed-a', 'bed-b'].entries()) {
         const at = { at: ago(7), filedAt: ago(7), ...row }, first = ago(10), r = (k: number, over: Raw) => ({ name: `A${k}`, id: `rp-00000000c${i}0${k}`, n: k + 1, ...at, ...over })
@@ -370,6 +378,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   })
 
   it('the marks of the first live run, which named no step beside a copy, keep their way back', async () => {
+    steps.before = true
     const nodes = made(16)
     await lay(nodes)
     const old = await stored()
@@ -422,18 +431,20 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const written = path.join(WALNUT_HOME, BEFORE_DIR, 'made')
 
     it('each step is taken back from it alone, its code gone', async () => {
+      steps.before = true
       await lay(three())
       const states: unknown[] = [await stored()]
       for (const step of NAMES) { const { wrote } = await both({ step }); if (step !== 'told') expect(wrote.by_step[step]!.joined).toBeGreaterThanOrEqual(2); states.push(await stored()) }
       steps.gone = true
       for (const [i, step] of [...NAMES.entries()].reverse()) {
         const back = await undo(step)
-        expect([back.step, back.written_down.now, back.written_down.failed, back.unlike.count, back.messages.kept_as_now]).toEqual([step, 0, [], 0, 0])
+        expect([back.step, back.written_down.failed, back.unlike.count, back.messages.kept_as_now]).toEqual([step, [], 0, 0])
         expect(await stored(), step).toEqual(states[i])
       }
       await expect(runOneShape({ dryRun: true })).rejects.toThrow('no step is made here')
     })
     it('all steps of one run, the same', async () => {
+      steps.before = true
       await lay(three())
       const old = await stored()
       await both()
@@ -441,25 +452,39 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       await undo('told')
       expect(await stored()).toEqual(old)
     })
-    it('a run from before it was written down: the first dry run writes it, touches no thread, and it is enough from then on', async () => {
+    it('the step whose code is gone: taken back on the server of today, and never made again', async () => {
+      steps.before = true
       await lay(three())
-      const old = await stored()
       await both({ step: 'told' })
       const told = await stored()
-      await both()
-      const all = await stored(), first = Object.fromEntries(await Promise.all((await fsp.readdir(written)).map(async (x) => [x, await fsp.readFile(path.join(written, x), 'utf8')])))
-      await fsp.rm(written, { recursive: true })
-      const dry = await takeOneShapeBack('all', { dryRun: true })
-      expect(dry.written_down).toEqual({ nodes: Object.keys(JSON.parse(await fsp.readFile(copy('run.json'), 'utf8')).nodes).length, copies: Object.keys(first).length, now: Object.keys(first).length, failed: [] })
-      expect([await stored(), dry.unlike.count]).toEqual([all, 0])
-      for (const [x, text] of Object.entries(first)) expect(JSON.parse(await fsp.readFile(path.join(written, x), 'utf8')), x).toEqual(JSON.parse(text))
-      steps.gone = true
-      await undo('words_and_decision')
+      expect((await both({ step: 'words_and_decision' })).wrote.by_step.words_and_decision!.joined).toBe(2)
+      const then = await stored()
+      steps.before = false
+      // Its marks stand: nothing more is to be made, and the step asked for by name is refused.
+      const { wrote } = await both()
+      expect([wrote.steps, Object.keys(wrote.by_step)]).toEqual([['told', 'said_once'], ['said_once']])
+      for (const o of [{ dryRun: true }, { dryRunAt: ago(0) }]) await expect(runOneShape({ ...o, step: 'words_and_decision' })).rejects.toMatchObject({ status: 409, code: 'step_is_over' })
+      await undo('said_once')
+      expect(await stored()).toEqual(then)
+      const back = await undo('words_and_decision')
+      expect([back.unlike.count, back.messages]).toEqual([0, { back: 4, kept_as_now: 0 }])
       expect(await stored()).toEqual(told)
-      await undo('told')
-      expect(await stored()).toEqual(old)
+      await both()
+      expect(JSON.stringify(await stored())).toContain('rp-00000000d002')
+    })
+    it('a copy whose way back is not written down: named, refused, and no step is made to know it', async () => {
+      await lay(three())
+      await both()
+      const all = await stored()
+      await fsp.rm(path.join(written, 'bed-b.json'))
+      const dry = await takeOneShapeBack(['bed-a'], { dryRun: true })
+      expect(dry.written_down).toMatchObject({ failed: ['bed-b'] })
+      await expect(takeOneShapeBack(['bed-b'], { dryRun: true })).rejects.toMatchObject({ status: 409, code: 'not_written_down' })
+      expect(await stored()).toEqual(all)
+      expect(await fsp.readdir(written)).not.toContain('bed-b.json')
     })
     it('what is written down, held against the threads of today: each message that is otherwise, with its node and why', async () => {
+      steps.before = true
       await lay(three())
       const old = await stored()
       expect((await both()).wrote.by_step).toHaveProperty('said_once')
@@ -480,6 +505,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       expect(JSON.stringify(await takeOneShapeBack('all', { dryRun: true }))).not.toMatch(/straw|shed|barrow/i)
     })
     it('a join that is not written down on an earlier copy is told, each message of it', async () => {
+      steps.before = true
       await lay(three())
       await both({ step: 'words_and_decision' })
       const joined = (await stored() as Raw), was = await fsp.readdir(written)

@@ -14,7 +14,36 @@ import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
 import { wasQuestion } from './thread-requests-replies.js';
 import { hisTimes, saidTwice } from './thread-said-twice.js';
 import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
-import { isSaid, mergeOf, messageAt, namesIt, OWED, requestOf, type Placed, type ReadBy, type WordsJoined } from './thread-one-shape-join.js';
+import type { OrgThread } from './threads-model.js';
+
+export type ReadBy = (kept: unknown) => OrgThread | undefined;
+/** The merge that brought a message here: what he had read by then is told by it, so it is never mixed with another's. */
+const mergeOf = (h: Raw): string => JSON.stringify([h.mergedFrom ?? null, h.mergedAt ?? null]);
+/** Which Request a head and what stands under it are of: the one place this change asks. */
+const requestOf = (h: Raw): string => JSON.stringify([h.reqNode ?? null, h.req ?? h.id ?? null]);
+export interface WordsJoined { made: Raw; joined: Joined[]; two: Array<{ reply: string; why: string; question?: true }>; /** Characters both texts said, kept once. */ twice: number }
+
+const isStr = (x: unknown): x is string => typeof x === 'string';
+type Said = Raw & ThreadReply;
+/** A message of the node, and the message of his (or first post) it stands under. */
+interface Placed { head: Raw; r: Said }
+/** A message of the node as a reader takes it. */
+const isSaid = (r: Raw): r is Said => isStr(r.text) && isStr(r.at) && isStr(r.name) && isStr(r.kind);
+/** Every id a message of the node names as what it replies to. */
+export function namedOn(threads: readonly unknown[]): Set<string> {
+  const out = new Set<string>();
+  const see = (x: Raw): void => { const to = x.replyTo as { id?: unknown } | undefined; if (isStr(to?.id)) out.add(to.id); };
+  for (const t of threads) if (isRaw(t)) withHeads(t, (h) => { see(h); repliesIn(h).forEach(see); return h; });
+  return out;
+}
+
+/** Another message names `r` and not `stays`: by its name under one Request, by its id anywhere on the node (`named`), or by its time. */
+const namesIt = ({ head, r }: Placed, stays: Placed, all: readonly Placed[], heads: readonly Raw[], named: ReadonlySet<string>): boolean =>
+  heads.some((h) => Array.isArray(h.reReplies) && h.reReplies.includes(r.name) && !h.reReplies.includes(stays.r.name))
+  || all.some((x) => x.r !== stays.r && x.r !== r && ((x.r.replaces === r.name && requestOf(x.head) === requestOf(head)) || (x.r.acted?.in === r.at && stays.r.at !== r.at)))
+  || (isStr(r.id) && named.has(r.id));
+
+const OWED = ['decisions', 'unanswered'] as const;
 
 export const SAID_TWICE = ['one is the first post', 'they stand in different Requests', 'they came by different merges', 'his_between', 'short_after_long', 'another message names the copy', 'the copy holds more than its words', 'it would change what he has to do'] as const;
 type Why = (typeof SAID_TWICE)[number];
@@ -98,3 +127,9 @@ export const copiesStand = (kept: Raw, made: Raw, joined: readonly Joined[]): bo
   const [was, is, copy] = [messageAt(kept, j.head, j.into), messageAt(made, j.head, j.into), messageAt(kept, j.from, j.gone)];
   return !!was && !!is && !!copy && same(was, is) && standsIn(String(copy.text), String(is.text));
 });
+/** The message of the node `ref` names under `head`. */
+function messageAt(t: Raw, head: unknown, ref: string): Raw | undefined {
+  let out: Raw | undefined;
+  withHeads(t, (h) => { if (h.id === head) out = repliesIn(h).find((r) => refOf(r) === ref) ?? out; return h; });
+  return out;
+}

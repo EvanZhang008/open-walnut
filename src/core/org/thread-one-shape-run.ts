@@ -27,7 +27,7 @@ import fs from 'node:fs/promises';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { messagesIn, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
-import { inShape, namedOn, SHAPE_STEPS as STEPS, type InShape, type ShapeStep } from './thread-one-shape-steps.js';
+import { inShape, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type ShapeStep } from './thread-one-shape-steps.js';
 import type { OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadTaskIds } from './threads-store.js';
 import type { Rewritten, StoredThreads } from './threads-sync.js';
@@ -96,7 +96,7 @@ export interface BackReport {
   dry_run: boolean; at: string; ms: number; /** The step taken back, with those after it. */ step: ShapeStep; nodes: { all: number; taken_back: number; none: number };
   messages: { back: number; kept_as_now: number }; threads_gone_since: number; before: ShapeCounts; after: ShapeCounts;
   /** The way back as it is written down, of every node: how many copies have it, and how many got it now (made by the steps' code once more). */
-  written_down: { nodes: number; copies: number; now: number; /** Nodes whose copy or threads cannot be read: no way back is written down. */ failed: string[] };
+  written_down: { nodes: number; copies: number; /** Nodes whose threads, copy or way back cannot be read. */ failed: string[] };
   /** Before anything is taken back: each message that is not as its copy and the way back say, with its node and why; those that may tell of a wrong way back first. */
   unlike: Listed<MessageRef & { what: Unlike }> & { nodes: string[]; what: Record<string, number> };
 }
@@ -123,10 +123,10 @@ async function sliced<T>(xs: readonly T[], f: (x: T) => void): Promise<void> {
 const readBy = (read: StoredThreads['read'], t: unknown): OrgThread | undefined => { try { return read(t); } catch { return undefined; } };
 
 /** One node brought to today's shape, in memory: the stored threads, those that change put anew. null: its file or rows cannot be read. */
-async function work(node: string, now: number, steps: readonly string[], kept?: StoredThreads): Promise<Worked | null> {
+async function work(node: string, now: number, steps: readonly string[]): Promise<Worked | null> {
   let is: StoredThreads;
   // Why is never told: a parser's own words can hold a piece of the text.
-  try { is = kept ?? await storedThreads(node); } catch { return null; }
+  try { is = await storedThreads(node); } catch { return null; }
   const threads: unknown[] = [], ids = new Set<string>();
   const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [] };
   const named = namedOn(threadsIn(is.stored));
@@ -216,7 +216,8 @@ function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promi
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
 export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone. */ step?: ShapeStep; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
-  const asked = o.steps ?? STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined);
+  if (o.step && !stillMade(o.step)) throw new ShapeRefused(409, 'step_is_over', `The step ${o.step} is made no more: it can only be taken back.`);
+  const asked = o.steps ?? STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter(stillMade);
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
   const all = (await threadTaskIds()).sort();
   let nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
@@ -312,21 +313,17 @@ function tell(out: ShapeReport, threads: Worked['made']): void {
 /** One copy with its way back: its threads by key, and what each step did to one. */
 interface Back { threads: Map<string, Raw>; undos: (key: string) => Undo[] }
 /**
- * The way back of every copy a run still may be taken back to, written down where it is not yet: a copy from before it was
- * (2026-12-25) has the steps made on it once more, by the code that made them. A node that cannot be read is named, and stops only its own way back.
+ * The way back of every copy a run still may be taken back to, as it was written down when the steps were made: no step is
+ * made again to know it. A node whose copy or way back cannot be read is named, and stops only its own way back.
  */
 async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_down']; nodes: string[]; of: (node: string, name: string) => Promise<Back> }> {
-  const counts: BackReport['written_down'] = { nodes: 0, copies: 0, now: 0, failed: [] }, nodes: string[] = [];
+  const counts: BackReport['written_down'] = { nodes: 0, copies: 0, failed: [] }, nodes: string[] = [];
   const stagesAt = async (node: string, name: string): Promise<{ stored: unknown; stages: Stage[] }> => {
-    const stored = await readJsonFile<unknown>(path.join(dir(), name), null, { readErrors: 'throw' }), hash = hashOf(stored);
+    const stored = await readJsonFile<unknown>(path.join(dir(), name), null, { readErrors: 'throw' });
     if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
-    const had = await readStages(dir(), name, hash), { steps, at } = madeOn(kept.nodes[node]!, name), todo = steps.filter((s) => !had?.some((x) => x.step === s));
-    if (!todo.length) return { stored, stages: had! };
-    const w = await work(node, Date.parse(at), steps, { stored, read: (await storedThreads(node)).read });
-    if (!w) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
-    await writeStages(dir(), name, hash, stagesOf(w, steps), STEPS);
-    counts.now++;
-    return { stored, stages: (await readStages(dir(), name, hash))! };
+    const stages = await readStages(dir(), name, hashOf(stored)), not = madeOn(kept.nodes[node]!, name).steps.filter((s) => !stages?.some((x) => x.step === s));
+    if (!stages || not.length) throw new ShapeRefused(409, 'not_written_down', `What ${not.join(', ')} made of the copy ${name} is not written down: ${node} is as it was.`);
+    return { stored, stages };
   };
   for (const [node, d] of Object.entries(kept.nodes)) {
     if (d.undone || !d.copies.length) continue;
@@ -360,7 +357,7 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
     nodes = nodes.filter((n) => dry.nodes.includes(n));
   }
   const out: BackReport = { dry_run: !!o.dryRun, at, ms: 0, step, nodes: { all: nodes.length, taken_back: 0, none: 0 }, messages: { back: 0, kept_as_now: 0 }, threads_gone_since: 0, before: NO_COUNTS, after: NO_COUNTS,
-    written_down: { nodes: 0, copies: 0, now: 0, failed: [] }, unlike: { ...listed([]), nodes: [], what: {} } };
+    written_down: { nodes: 0, copies: 0, failed: [] }, unlike: { ...listed([]), nodes: [], what: {} } };
   const down = await writtenDown(kept);
   out.written_down = down.counts;
   const unlike: Array<MessageRef & { what: Unlike }> = [];

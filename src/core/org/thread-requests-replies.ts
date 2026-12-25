@@ -490,7 +490,7 @@ export function bothTexts(a: string, b: string): string {
 }
 const inTurn = (first: string, then: string): string => [first.trimEnd(), ...paragraphsOf(then).filter((p) => !standsIn(p, first))].join('\n\n');
 /** The same for words and the decision they came with: the words first, then what he decides. */
-export const wordsThenAsk = (words: string, ask: string): string => (standsIn(words, ask) ? ask : standsIn(ask, words) ? words : inTurn(words, ask));
+const wordsThenAsk = (words: string, ask: string): string => (standsIn(words, ask) ? ask : standsIn(ask, words) ? words : inTurn(words, ask));
 /** One text of two replies, by what they are. */
 const textOf = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: ReplyKind }): string =>
   ((a.kind === 'ask') === (b.kind === 'ask') ? bothTexts(a.text, b.text) : a.kind === 'ask' ? wordsThenAsk(b.text, a.text) : wordsThenAsk(a.text, b.text));
@@ -522,7 +522,7 @@ function sameDoor(r: FromWrite, ev: FromWrite): boolean {
 }
 type Asked = FromWrite & { filedAt: string };
 /** `words` and the decision `ask` came in one write. A later asking keeps the time of the first (above), so a time tells it only of the one filed first: `asks`, all that carry a question. */
-export const cameWith = (words: FromWrite, ask: Asked, asks: ReadonlyArray<Pick<Asked, 'at' | 'filedAt'>>): boolean =>
+const cameWith = (words: FromWrite, ask: Asked, asks: ReadonlyArray<Pick<Asked, 'at' | 'filedAt'>>): boolean =>
   sameDoor(words, ask) || (words.at === ask.at && !asks.some((a) => a.at === ask.at && a.filedAt < ask.filedAt));
 /** It put a question to him once, whatever it is now. */
 export const wasQuestion = (r: Pick<ThreadReply, 'kind' | 'ask' | 'askId'>): boolean => r.kind === 'ask' || !!r.ask || !!r.askId;

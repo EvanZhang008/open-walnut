@@ -3,11 +3,13 @@
  * leave (thread-one-shape-run.ts writes them). A step added later is made on the nodes the earlier ones are done on. Pure.
  */
 import { countThread, COUNTED, faultsOf, same, shaped, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
-import { namedOn, textsStand, wordsJoined, type ReadBy, type WordsJoined } from './thread-one-shape-join.js';
-import { copiesStand, saidOnce } from './thread-one-shape-once.js';
+import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
+/** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
 export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
+/** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
+export const stillMade = (step: string): boolean => step !== 'words_and_decision';
 
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
 export interface InShape {
@@ -20,7 +22,7 @@ export interface InShape {
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
   COUNTED.filter((k) => is[k] !== was[k] && !free.includes(k)).map((k) => ({ what: k, before: was[k], after: is[k] }));
 
-/** `named`: thread-one-shape-join.ts namedOn of the thread's node. The same thread, time and steps make the same. */
+/** `named`: thread-one-shape-once.ts namedOn of the thread's node. The same thread, time and steps make the same. */
 export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], named: ReadonlySet<string>): InShape {
   const t = read(kept), before = countThread(kept, t, now);
   const out: InShape = { made: kept, changes: false, before, after: before, faults: [], read: !!t, stages: [], joined: [], two: [], twice: 0, by: [] };
@@ -44,7 +46,6 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     // The Request view that is no longer drawn counts a decision he made as work in hand, words before it or not.
     took(step, w.made, (after) => [...unlike(want, after, ['requests_wip']), ...(stand(from) ? [] : [{ what: 'a text of a message' }])], w.joined);
   };
-  if (steps.includes('words_and_decision')) { const w = wordsJoined(out.made, read, now, named); joins('words_and_decision', w, (from) => textsStand(from, w.made, w.joined)); }
   if (steps.includes('said_once')) { const w = saidOnce(out.made, read, now, named); joins('said_once', w, (from) => copiesStand(from, w.made, w.joined)); }
   return out;
 }
