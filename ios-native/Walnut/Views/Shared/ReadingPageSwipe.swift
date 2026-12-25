@@ -64,6 +64,9 @@ final class ContentPopHold: NSObject, UIGestureRecognizerDelegate {
 
     /// One pan per window, whichever views ask.
     static func install(on window: UIWindow) {
+        #if DEBUG && targetEnvironment(simulator)
+        UITestTouchHitch.followTouches(on: window)
+        #endif
         guard !(window.gestureRecognizers ?? []).contains(where: { $0.delegate === shared }) else { return }
         let pan = UIPanGestureRecognizer()
         pan.delegate = shared

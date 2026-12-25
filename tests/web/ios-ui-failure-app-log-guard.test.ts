@@ -79,6 +79,10 @@ describe('a failing paired UI test carries the app\'s own log lines', () => {
     expect(hitch).toMatch(/AppLog\.debug\("touch", "landed"/)
     expect(hitch).toMatch(/static func holdIfAsked\(_ touch: UITouch, in view: UIView\) \{\s*logLanding\(touch, in: view\)/)
     expect(read('Walnut/Views/Shared/ReadingPageSwipe.swift')).toMatch(/UITestTouchHitch\.holdIfAsked\(touch, in: view\)/)
+    // CI 2026-12-25 (run 51780873098): the all-day switch got the tap and stayed off, and the log did not
+    // say how the finger lifted or which gesture had taken it.
+    expect(hitch).toMatch(/AppLog\.debug\("touch", "lifted"/)
+    expect(read('Walnut/Views/Shared/ReadingPageSwipe.swift')).toMatch(/UITestTouchHitch\.followTouches\(on: window\)/)
     const edge = read('Walnut/Views/Shared/EdgeSwipeBack.swift')
     for (const line of ['edge drag landed', 'edge drag not judged: a finger is down', 'edge drag claim', 'edge swipe', 'edge drag lifted']) {
       expect(edge, line).toContain(`AppLog.info("nav", "${line}"`)
