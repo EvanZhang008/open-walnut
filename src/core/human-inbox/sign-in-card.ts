@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
-import { credentialAfterFold, credentialScopes, type CredentialAsk } from './credential-ask.js';
+import { credentialAfterFold, credentialScopes, signInAskOpen, type CredentialAsk } from './credential-ask.js';
 import { inSignInRound, signInMachines } from './sign-in-round.js';
 import { SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardWords, signInTitle, type CardWords, type LetterClock } from './walnut-letters/sign-in-words.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
@@ -44,8 +44,8 @@ export function isSignInCard(t: Pick<OrgThread, 'id' | 'opener'>): boolean {
  * a letter left open for weeks opens none. Pure.
  */
 export function owesSignIn(l: LetterRecord, now: number, cardAt?: number): boolean {
-  if (!l.credentialAsk || l.signInDoneAt || l.archived || l.settled || l.answered) return false;
-  return credentialScopes(l.credentialAsk).some((s) => inSignInRound(l, s, now) || (cardAt !== undefined && inSignInRound(l, s, cardAt)));
+  if (!signInAskOpen(l) || l.signInDoneAt || l.settled) return false;
+  return credentialScopes(l.credentialAsk!).some((s) => inSignInRound(l, s, now) || (cardAt !== undefined && inSignInRound(l, s, cardAt)));
 }
 
 /** The letters a card shows. */
