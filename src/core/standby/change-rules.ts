@@ -116,7 +116,8 @@ export function changeRuleOf(rel: string, o: { db: boolean; appendOnly: boolean 
 export const LEADER_DIRS: Readonly<Record<string, 'whole' | 'git'>> = {
   tasks: 'whole', 'session-queue-spool': 'whole', 'user-asks': 'whole', 'side-questions': 'whole',
   'private-tasks': 'whole', 'op-calls': 'whole', 'offline-conflicts': 'whole', org: 'whole',
-  'org.threads-before-wip': 'whole', 'org-reflection': 'whole', 'human-inbox': 'whole', boards: 'whole', topics: 'whole', 'topic-mail': 'whole', drawings: 'whole', memory: 'whole', artifacts: 'whole', notes: 'whole',
+  'org.threads-before-wip': 'whole', 'org-reflection': 'whole', 'human-inbox': 'whole', boards: 'whole', topics: 'whole',
+  'topic-mail': 'whole', drawings: 'whole', memory: 'whole', artifacts: 'whole', notes: 'whole',
   'knowledge-legacy': 'whole', 'agent-memory-legacy': 'whole', 'agent-skills-legacy': 'whole',
   skills: 'whole', commands: 'whole', actions: 'whole', repositories: 'whole',
   'obsidian-config': 'whole', 'voice-archive': 'whole', conversations: 'whole',

@@ -154,16 +154,18 @@ test('the old Threads list: each conversation its own status, the head the threa
   await card.getByTestId('org-thread-history').click()
   await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
   await expect(word(box(M.fyi))).toHaveText('Needs you')
-  await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
   await expect(word(box(M.working)), 'work under way is the thread\'s word, never a message\'s').toHaveCount(0)
   // The Done one is behind Earlier too: it says Done.
   await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
   await expect(word(box(M.done))).toHaveText('Done')
-  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too).
+  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too), less the one still worked on.
   const entries = card.getByTestId('org-thread-entry')
   const n = await entries.count()
   expect(n).toBeGreaterThan(2)
-  for (let i = 0; i < n; i++) await expect(word(entries.nth(i)), `box ${i} (${await entries.nth(i).getAttribute('data-entry')})`).toHaveCount(1)
+  for (let i = 0; i < n; i++) {
+    const id = await entries.nth(i).getAttribute('data-entry')
+    await expect(word(entries.nth(i)), `box ${i} (${id})`).toHaveCount(id === M.working ? 0 : 1)
+  }
   // Everything the card had is still there: the answer's words, the title.
   await expect(box(M.fyi)).toContainText('three times as deep')
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
