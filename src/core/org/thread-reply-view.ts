@@ -54,6 +54,25 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
 /** Words with every run of white space as one space: how a description and an answer are compared (the one copy). */
 export const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
+/** Words this long or longer, a part of a longer note, are the same words; a short "Done." there may be another's. */
+const PART_MIN = 40;
+
+/**
+ * `note` without each run of its paragraphs that is one of `said`, whole; '' when nothing else is in it.
+ * Only the very same words go: a longer or changed text stays. Pure.
+ */
+export function unsaidOf(note: string, said: ReadonlyArray<string | undefined>): string {
+  const cut = (s: string): string[] => s.split(/\n[^\S\n]*\n/).map((p) => p.trim()).filter(Boolean);
+  let left = cut(note);
+  for (const s of said) {
+    const own = cut(s ?? '');
+    if (!own.length || (own.length !== left.length && flat(s!).length < PART_MIN)) continue;
+    const at = left.findIndex((_, i) => i + own.length <= left.length && own.every((p, k) => flat(left[i + k]!) === flat(p)));
+    if (at >= 0) left = [...left.slice(0, at), ...left.slice(at + own.length)];
+  }
+  return left.length === cut(note).length ? note : left.join('\n\n');
+}
+
 /** The label of the earlier note a card keeps under newer words (thread-one-matter.ts withEarlier, the reply's own: cardView). */
 export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;
 /** The label in the card's own language. Pure. */

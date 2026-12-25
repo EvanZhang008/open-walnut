@@ -79,7 +79,7 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   /**
    * When that merge brought it here. His Acknowledge, his later message and the known mark on this card
    * read only what stood on it then: one made before this never read this message's answer
-   * (thread-view.ts joinedCardAt). Taken off with `mergedFrom`. Absent on a merge made before
+   * (choice-card-at.ts joinedCardAt). Taken off with `mergedFrom`. Absent on a merge made before
    * 2026-12-24: read as it was. An older release keeps it as it is.
    */
   mergedAt?: string;

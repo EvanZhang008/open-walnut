@@ -126,6 +126,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle-run.ts > newestAnswerAt': 'the time of the newest thing the node said, for the sweep\'s bound',
   'src/core/org/thread-settle.ts > answerUnseen': 'answers he has not reacted to, for a shared answer or a proof unseen: waitsOnHim asks the held fact first',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule reads the exchanges after waitsOnHim, which keeps every card with a held question',
+  'src/core/org/thread-view.ts > carriedNoteText': 'takes the words an answer already says out of the earlier note: holding or not, they are drawn as that answer',
   'src/core/org/thread-view.ts > newsAt': 'the time of the newest thing on the card',
   'src/core/org/thread-view.ts > sharedAnswers': 'a part (holding or not) is never shared: the check skips it by its part mark',
   'src/core/org/thread-view.ts > summaryOwed': 'an answer newer than the summary, for a summary gone stale',

@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
+import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost, unsaidOf } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredSince } from './answered-since.js';
@@ -33,7 +33,7 @@ import { NO_ANSWER_YET } from './thread-card-words.js';
 import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
-import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
+import { joinedCardAt, newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -498,15 +498,6 @@ function hostNow<M extends ViewMessage>(card: ViewThread<M>, exchanges: readonly
  * it, so one Enter read the reply and left a box no key could read. Pure.
  */
 export const hisOpener = (o: { by?: string } | null | undefined): boolean => o?.by === 'human';
-
-/**
- * When a merge brought `m` onto this card, or '' for one that was always here: his Acknowledge, his
- * later message and the known mark on this card read only what stood on it then, so an answer that came
- * from another thread is read by those made after it came (2026-12-24, the user lost what he had not
- * read at a merge). What he had read on its own card came along as its mark (thread-answer-ack.ts
- * ackAsMarks). Pure.
- */
-export const joinedCardAt = (m: { mergedAt?: string }): string => m.mergedAt ?? '';
 
 /** When a merge put the summary on this card (OrgThread.replyJoined), or '' for one written here. Pure. */
 const summaryJoinedAt = (t: Pick<ViewThread, 'reply' | 'replyJoined'>): string =>
@@ -1058,10 +1049,13 @@ function summaryUnreadNow(t: ViewThread): boolean {
  * The earlier note a write carried with the summary (thread-reply-view.ts carriedNote: the result it
  * replaced while he had not seen it), kept beside the summary or in its end. It has no read state of
  * its own: it is read exactly when its summary is (summaryUnread), as every client draws it (review
- * round 2 of 2026-12-06). Pure.
+ * round 2 of 2026-12-06). What an answer or the first post on the card says is that box, never the
+ * note's too: two merges in a row join both cards' answers in one note, and each came back unread,
+ * the one he had acknowledged with it (2026-12-24). Pure.
  */
 export function carriedNoteText(t: ViewThread): string | undefined {
-  return (earlierNoteOf(t) ?? carriedNote(t).note)?.trim() || undefined;
+  const note = (earlierNoteOf(t) ?? carriedNote(t).note)?.trim();
+  return note ? unsaidOf(note, [t.opener?.text, ...t.messages.map((m) => m.answer?.text)]) || undefined : undefined;
 }
 
 /**

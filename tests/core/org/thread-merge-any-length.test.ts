@@ -421,6 +421,28 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(readMarks(after).messages).toEqual(readMarks(bare).messages)
   })
 
+  it('two merges in a row draw each answer once, and what he had read stays read', () => {
+    const POSTS = 'The pears stay even on the wire, and every row was tied three times this week.'
+    const WIRE = 'The wire is tight at each post.\n\nThe smith tied it twice, so it holds until the spring.'
+    const PATH = 'The path is dry now, and the gravel comes on Thursday with the same van.'
+    const base = opened(INTO, POSTS, 10, true, { opener: { text: POSTS, at: at(9), from: 'node', by: BY } as OrgThread['opener'] })
+    const file = fileOf(card(FROM, PATH, 20), card('th-0000000c9e07', WIRE, 20), base)
+    const one = mergeThreads(file, FROM, INTO, BY, JOINED, {}).file
+    const two = mergeThreads(one, 'th-0000000c9e07', INTO, BY, JOINED, {})
+    const w = leftWrite(two.thread, { id: 'th-0000000c9e07' }, 'The smith waits for a word.')!
+    const t = updateThread(two.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread
+    for (const x of [two.thread, t]) {
+      const card = cardView(x, new Set(), { reply: true })
+      const b = boxesOfCard(x as Parameters<typeof boxesOfCard>[0], card, new Set(), false, Date.parse(JOINED))
+      const all = [...b.open, ...b.earlier].map((y) => [y.text, ...(y.messages ?? []).map((m) => m.answer?.text)].join('\n')).join('\n')
+      const note = historyOf(x as Parameters<typeof historyOf>[0], card, exchangesOf(x)).map((h) => h.text).join('\n')
+      for (const said of [POSTS, WIRE, PATH]) expect(note).not.toContain(said)
+      for (const said of [WIRE, PATH]) expect(all).toContain(said)
+      // A first post is no answer; both answers that came are unread, the post he acknowledged is not.
+      expect(unreadReplies(x).filter((y) => y.answer).map((y) => y.answer!.text).sort()).toEqual([PATH, WIRE])
+    }
+  })
+
   it('stays unread after more merges than the card remembers ids', () => {
     let t = merged(card(FROM, 'The wire is tight.', 1), kept0())
     for (let i = 0; i < 24; i++) t = merged(card(`th-0000000d${String(i).padStart(4, '0')}`, `Row ${i} is weeded.`, 2, true), t)

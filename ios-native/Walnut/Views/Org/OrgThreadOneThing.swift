@@ -160,10 +160,30 @@ extension OrgThreadEntries {
     }
 
     /// The earlier note that goes with the summary: the one kept beside it, else the one in its end
-    /// (server carriedNoteText). It has no read state of its own: it is read when the summary is. Pure.
+    /// (server carriedNoteText). It has no read state of its own: it is read when the summary is. What an
+    /// answer or the first post on the card says is that box, never the note's too. Pure.
     static func carriedNoteText(_ t: OrgThread) -> String? {
-        let n = (earlierNote(t) ?? carriedNote(t).note)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n?.isEmpty == false ? n : nil
+        guard let n = (earlierNote(t) ?? carriedNote(t).note)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty else { return nil }
+        let left = unsaid(n, [t.opener?.text] + t.messages.map { $0.answer?.text })
+        return left.isEmpty ? nil : left
+    }
+
+    /// `note` without each run of its paragraphs that is one of `said`, whole (server unsaidOf). A part
+    /// shorter than 40 (UTF-16) stays: a short "Done." there may be another's. Pure.
+    static func unsaid(_ note: String, _ said: [String?]) -> String {
+        func cut(_ s: String) -> [String] {
+            s.replacingOccurrences(of: "\\n[^\\S\\n]*\\n", with: "\u{0}", options: .regularExpression)
+                .components(separatedBy: "\u{0}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        let all = cut(note)
+        var left = all
+        for s in said {
+            let own = cut(s ?? "")
+            guard !own.isEmpty, own.count <= left.count, own.count == left.count || flat(s!).utf16.count >= 40 else { continue }
+            guard let at = (0...(left.count - own.count)).first(where: { i in own.indices.allSatisfy { flat(left[i + $0]) == flat(own[$0]) } }) else { continue }
+            left.removeSubrange(at..<(at + own.count))
+        }
+        return left.count == all.count ? note : left.joined(separator: "\n\n")
     }
 
     /// The summary as a client is sent it (server drawnSummary): without the carried note, which goes

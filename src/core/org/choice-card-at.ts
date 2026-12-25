@@ -14,7 +14,16 @@
  *   summary onto this one (thread-merge-carry.ts), so then it is not known to have been on his card.
  * Unknown reads as "not on his card": the card is listed as it was before this experiment. Pure.
  */
-import { joinedCardAt, type CardEntry, type ViewMessage } from './thread-view.js';
+import type { CardEntry, ViewMessage } from './thread-view.js';
+
+/**
+ * When a merge brought `m` onto this card, or '' for one that was always here: his Acknowledge, his
+ * later message and the known mark on this card read only what stood on it then, so an answer that came
+ * from another thread is read by those made after it came (2026-12-24, the user lost what he had not
+ * read at a merge). What he had read on its own card came along as its mark (thread-answer-ack.ts
+ * ackAsMarks). Pure.
+ */
+export const joinedCardAt = (m: { mergedAt?: string }): string => m.mergedAt ?? '';
 
 /** What the rule reads of a thread: its messages and when each thread merged into it joined. */
 export interface ChoiceCardThread<M extends ViewMessage> {
