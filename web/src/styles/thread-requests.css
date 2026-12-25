@@ -60,7 +60,7 @@
 .org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
 /* What it offered, one under the other as he saw them, none to press: the one he picked is outlined and says so. */
 .org-request-words > .org-answer-options { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
-.org-request-words > .org-answer-options > * { justify-content: flex-start; }
+.org-request-words > .org-answer-options > .btn { justify-content: flex-start; }
 .org-request-words > .org-answer-options > [data-chosen] { color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg-muted); }
 .org-request-words > .org-answer-options > [data-chosen]::after { content: 'Your pick'; margin-inline-start: auto; white-space: nowrap; font-size: var(--font-size-sm); }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
