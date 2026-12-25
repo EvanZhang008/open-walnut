@@ -213,7 +213,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/hosts/joined-twins.ts': { max: 2, why: 'one machine joined twice: connection setup' },
   'src/core/hosts/mac-tools-place.ts': { max: 1, why: 'the cloud box is a Linux instance, never a Mac: it is no candidate for work that needs a Mac\'s tools, over any link kind' },
   'src/core/hosts/daemon-twins.ts': { max: 1, why: 'which alias of one daemon carries the machine: a host-network row only while the host network is on; every alias keeps working' },
-  'src/core/hosts/link.ts': { max: 3, why: 'which connection a host gets: the connection machinery; a door row gets a door target and link() refuses it with the door sentence' },
+  'src/core/hosts/link.ts': { max: 4, why: 'which connection a host gets: the connection machinery; a door row gets a door target and link() refuses it with the door sentence, so reachableHosts leaves it out of a background pass' },
   'src/core/hosts/placement.ts': { max: 1, why: 'automatic picks leave the small, paid cloud box out' },
   'src/core/hosts/host-loads.ts': { max: 2, why: 'the Move to host menu lists the cloud box beside every host (hostLoads cloudBox); the automatic picks leave it out' },
   'src/core/hosts/ssh-cert-expiry-alert.ts': { max: 1, why: 'an alert about SSH certificates: SSH only by nature' },
