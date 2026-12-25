@@ -321,7 +321,7 @@
       "rank": null,
       "ms": 99
     },
-    "hp-tax-2025": {
+    "hp-yearly-form": {
       "pass": false,
       "rank": null,
       "ms": 13
@@ -341,7 +341,7 @@
       "rank": null,
       "ms": 79
     },
-    "hp-brokerage-account": {
+    "hp-provider-account": {
       "pass": false,
       "rank": null,
       "ms": 19

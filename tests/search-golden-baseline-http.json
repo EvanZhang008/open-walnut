@@ -1,0 +1,473 @@
+{
+  "backend": "http",
+  "params": [],
+  "generatedAt": "2026-12-25T01:08:10.074Z",
+  "aggregate": {
+    "queries": 76,
+    "passed": 6,
+    "right": 44,
+    "recall10": 0.5571428571428572,
+    "mrr": 0.4009,
+    "top1": 0.625,
+    "p50LatencyMs": 562,
+    "p90LatencyMs": 955
+  },
+  "perQuery": {
+    "org-name-current": {
+      "pass": true,
+      "right": true,
+      "rank": null,
+      "ms": 161
+    },
+    "org-name-legacy": {
+      "pass": true,
+      "right": true,
+      "rank": null,
+      "ms": 974
+    },
+    "ident-task-id-exact": {
+      "pass": true,
+      "right": true,
+      "rank": null,
+      "ms": 3
+    },
+    "ident-task-id-prefix": {
+      "pass": true,
+      "right": true,
+      "rank": 1,
+      "ms": 3
+    },
+    "ident-commit-sha-full": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 1144
+    },
+    "ident-commit-sha-prefix-live": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 599
+    },
+    "ident-cr-number-live": {
+      "pass": false,
+      "right": true,
+      "rank": 3,
+      "ms": 622
+    },
+    "gvr-reconciler-failure": {
+      "pass": false,
+      "right": true,
+      "rank": 3,
+      "ms": 692
+    },
+    "camel-component-exact": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 448
+    },
+    "camel-component-subwords": {
+      "pass": false,
+      "right": true,
+      "rank": 4,
+      "ms": 485
+    },
+    "camel-kebab-channel-live": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 986
+    },
+    "camel-kebab-subwords": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 615
+    },
+    "cjk-search-index-fix": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 673
+    },
+    "cjk-search-quality": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 408
+    },
+    "cjk-orphan-pods": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 764
+    },
+    "cjk-calendar-view": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 496
+    },
+    "mixed-timeout-retry-live": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 666
+    },
+    "mixed-qmd-quality": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 734
+    },
+    "mixed-reconciler-timeout": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 1027
+    },
+    "mixed-title-not-indexed": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 443
+    },
+    "para-duplicate-gvr": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 644
+    },
+    "para-slack-cron": {
+      "pass": false,
+      "right": true,
+      "rank": 3,
+      "ms": 908
+    },
+    "para-client-retry": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 834
+    },
+    "para-ddb-lambda-timeout": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 627
+    },
+    "para-stale-pods": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 728
+    },
+    "transcript-bad-record-mac": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 905
+    },
+    "transcript-tcc-calendar": {
+      "pass": false,
+      "right": true,
+      "rank": 9,
+      "ms": 591
+    },
+    "transcript-fifo-wedge": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 669
+    },
+    "junk-burst-echo": {
+      "pass": false,
+      "right": true,
+      "rank": null,
+      "ms": 565
+    },
+    "junk-echo-token": {
+      "pass": false,
+      "right": true,
+      "rank": null,
+      "ms": 452
+    },
+    "hv-go-highlight": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 463
+    },
+    "hv-quarter-call": {
+      "pass": false,
+      "right": true,
+      "rank": 4,
+      "ms": 311
+    },
+    "hv-pin-drag": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 356
+    },
+    "hv-notification-redesign": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 426
+    },
+    "hv-files-viewer": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 436
+    },
+    "hv-session-naming": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 477
+    },
+    "hv-audio-transcribe": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 432
+    },
+    "hv-victoria-trip": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 183
+    },
+    "hp-letter-issues": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 645
+    },
+    "hp-yearly-form": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 494
+    },
+    "hp-results-followup": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 591
+    },
+    "hp-walnut-cloud": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 562
+    },
+    "hp-clouddev-incident": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 690
+    },
+    "hp-provider-account": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 300
+    },
+    "hp-issue11-server": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 562
+    },
+    "ht-orgchart-typo": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 543
+    },
+    "ht-notification-feed": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 751
+    },
+    "ht-insurance-provider": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 506
+    },
+    "ht-project-name-typo": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 546
+    },
+    "ht-sesion-naming": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 558
+    },
+    "hp-agent-not-responding": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 586
+    },
+    "hp-docx-file-feature": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 539
+    },
+    "hp-docx-word-preview": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 461
+    },
+    "hm-docx-office-mixed": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 368
+    },
+    "hr-question-upload-download": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 866
+    },
+    "hr-question-cook-rice": {
+      "pass": false,
+      "right": true,
+      "rank": 10,
+      "ms": 489
+    },
+    "hr-typo-notification-feed": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 676
+    },
+    "hr-typo-split-website-deploy": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 544
+    },
+    "hr-inflect-loose-alarms": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 513
+    },
+    "hr-prefix-floss": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 373
+    },
+    "hr-prefix-rare-last-word": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 534
+    },
+    "hr-version-separators": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 363
+    },
+    "hr-version-prefixed": {
+      "pass": false,
+      "right": true,
+      "rank": 2,
+      "ms": 391
+    },
+    "hr-full-width": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 5319
+    },
+    "hr-title-head": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 1787
+    },
+    "hr-exact-title": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 610
+    },
+    "hr-compound-kb-sync-cron": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 679
+    },
+    "hr-typo-crowded-neighbours": {
+      "pass": false,
+      "right": true,
+      "rank": 1,
+      "ms": 668
+    },
+    "hv-describes-deliverables": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 955
+    },
+    "hr-prefix-first-name": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 678
+    },
+    "hr-prefix-first-three-words": {
+      "pass": false,
+      "right": true,
+      "rank": 10,
+      "ms": 374
+    },
+    "hr-prefix-first-rare-word": {
+      "pass": false,
+      "right": true,
+      "rank": 4,
+      "ms": 965
+    },
+    "pw-own-words-rollback": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 526
+    },
+    "pw-own-words-typo": {
+      "pass": true,
+      "right": true,
+      "rank": 2,
+      "ms": 233
+    },
+    "pw-own-words-right-spelling": {
+      "pass": false,
+      "right": false,
+      "rank": null,
+      "ms": 460
+    },
+    "transcript-file-written-long-ago": {
+      "pass": true,
+      "right": true,
+      "rank": 1,
+      "ms": 462
+    }
+  }
+}
