@@ -465,7 +465,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   await expect(menu).toBeVisible()
   await expect(line).toHaveText(COMPACT_FAILED_WORDS)
   await expect(row).toBeEnabled()
-  await expect(row).not.toContainText('WIP')
+  await expect(row).not.toContainText('Working')
   await expect(card.getByTestId('org-thread-layer-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
   // The line and the open menu together (1280 px, light).
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
