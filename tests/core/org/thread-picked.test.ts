@@ -121,7 +121,7 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
       const was = await read(id)
       await settle(outcome, 6)
       expect(await read(id)).toEqual(was)
-      await settle({ kind: 'his', words: 'You answered: Sow now', pick: { id: 'now', label: 'Sow now' } }, 7)
+      await settle({ kind: 'his', words: 'You answered: Sow now', pick: { id: 'now', label: 'Sow now' }, ...(kind === 'choice' ? { asks: ASK } : {}) }, 7)
       expect(await acted(id)).toEqual([{ at: at(7), how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
     }
   })
@@ -155,12 +155,31 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     await sync()
     const id = choiceThreadId(NODE, 'beans'), was = await acted(id)
     expect(was.map((a) => a?.pick)).toEqual([{ id: 'wait', label: 'Wait' }])
-    for (const [options, option] of [['net:Net,fleece:Fleece', 'net'], ['now:Net,wait:Fleece', 'now']] as const) {
+    for (const [options, option] of [['net:Net,fleece:Fleece', 'net'], ['now:Net,wait:Fleece', 'now'], ['now:Sow now,wait:Wait', 'now']] as const) {
       await board('Net or fleece over the beds?', options)
       await setBoardChoice(NODE, 'beans', { option })
       await sync()
       expect(await acted(id), options).toEqual(was)
     }
+    await setBoardChoice(NODE, 'beans', { option: 'wait' }, { writer: { by: 'task:lead', by_name: 'Lead' }, overrideUser: true } as never)
+    await sync()
+    expect(await acted(id), 'what another task answers there').toEqual(was)
+  })
+
+  it('a Board choice with no title: the pick its thread ends with is kept, and one on other options under its id changes nothing', async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database, brief_off: true } })
+    const sync = () => syncBoardChoiceThreads(NODE, [{ id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', threads_on: true }] as never)
+    const board = (options: string) => setBoardHtml(NODE, `<html><body><walnut-choice id="beans" options="${options}"></walnut-choice></body></html>`, { by: by() })
+    await board('a:Oak,b:Ash')
+    await sync()
+    await setBoardChoice(NODE, 'beans', { option: 'a' })
+    await sync()
+    const id = choiceThreadId(NODE, 'beans'), was = await acted(id)
+    expect(was.map((a) => a?.pick)).toEqual([{ id: 'a', label: 'Oak' }])
+    await board('a:Brass,b:Steel')
+    await setBoardChoice(NODE, 'beans', { option: 'b' })
+    await sync()
+    expect(await acted(id)).toEqual(was)
   })
 
   it('a Board choice whose options were reworded, or added to, under the same question keeps the one he picks there now', async () => {

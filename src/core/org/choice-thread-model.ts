@@ -23,8 +23,8 @@ const TITLE_MAX = 120;
 const OPTIONS_MAX = 8;
 const LABEL_MAX = 200;
 
-/** What a Board choice asks, as its thread says it. */
-export const choiceAsks = (title: string | undefined): string => clip(title?.trim() || 'Answer the choice on its Board.', TITLE_MAX);
+/** What a Board choice asks, as its thread says it; none with no title. */
+export const choiceAsks = (title: string | undefined): string | undefined => clip(title?.trim() ?? '', TITLE_MAX) || undefined;
 
 /** The one thread id of a Board choice's thread. */
 export function choiceThreadId(board: string, choiceId: string): string {
@@ -91,7 +91,7 @@ export function choiceOutcome(answer: { option: string; label?: string; text?: s
   const said = [answer.option ? (answer.label || answer.option) : '', answer.text?.trim() ? `“${clip(answer.text, 300)}”` : ''].filter(Boolean).join(' ');
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
-  if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}` };
+  if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}`, ...(asks ? { asks } : {}) };
   return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...(asks ? { asks } : {}) };
 }
 

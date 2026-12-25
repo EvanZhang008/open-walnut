@@ -41,26 +41,35 @@ function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
   return asks.find((r) => JSON.stringify(r.choices) === its) ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
 }
 
-/** How a letter or Board choice ended, as far as its question keeps it: his pick, and what the item's own page asks now (`asks`). */
+/** How a letter or Board choice ended, as far as its question keeps it: his pick, and the title the Board asks it under now (`asks`; none on a Board choice with no title, or on a letter). */
 interface ItemEnd { kind: string; pick?: Picked; asks?: string }
+type Question = Pick<ThreadReply, 'ask' | 'text' | 'choices' | 'options'>;
 
 const plain = (words: string): string => words.replace(/\s+/g, ' ').trim();
 
+/** The Board asks `q` still, by its title: its page may ask something else under the same id later, with the same Yes and No. */
+const asksStill = (q: Question, asks: string | undefined): boolean => !!asks && [q.ask, q.text].some((w) => typeof w === 'string' && plain(w) === plain(asks));
+
+/** `said`, words written as a Board choice ended (choice-thread-model.ts choiceOutcome), name the option `label`, alone or with his own words after it. */
+const saysPick = (said: string | undefined, label: string): boolean => said === `You answered: ${label}` || !!said?.startsWith(`You answered: ${label} \u201c`);
+
 /**
- * `pick`, when it answers the question `q` of a letter or Board choice: a Board's page may ask something else under the
- * same id later, and a pick on that is none on this question. The page still asks it in the same words (`asks`): any
- * option there is one of it, its label reworded or itself added since. In other words, or unknown: one `q` was asked
- * with, by its label. An answer kept with no label says the option's id.
+ * His pick on the item of `kind`, when it surely answers its question `q`; THE one rule, live and in the repair. The Board
+ * asks it still by its title: any option there, its label reworded or itself added since. Else the thread's own last words
+ * about it (`said`) must name the pick, and `q` must have been asked with it. A letter never asks something else: one it was
+ * asked with. An answer kept with no label says the option's id.
  */
-export function pickOffered(q: Pick<ThreadReply, 'ask' | 'text' | 'choices' | 'options'>, pick: Picked | undefined, asks: string | undefined): Picked | undefined {
-  const choices = choicesOf(q), same = !!asks && [q.ask, q.text].some((w) => typeof w === 'string' && plain(w) === plain(asks));
-  return pick && (same || !choices.length || choices.some((c) => c.label === pick.label || (pick.id === pick.label && c.id === pick.id))) ? pick : undefined;
+export function pickOn(q: Question, kind: HeldKind, end: Pick<ItemEnd, 'pick' | 'asks'>, said?: string): Picked | undefined {
+  const { pick } = end, choices = choicesOf(q);
+  if (!pick || asksStill(q, end.asks)) return pick;
+  const offered = !choices.length || choices.some((c) => c.label === pick.label || (pick.id === pick.label && c.id === pick.id));
+  return offered && (kind === 'letter' || saysPick(said, pick.label)) ? pick : undefined;
 }
 
-/** `t` with the question of its letter or Board choice settled as the item ended (`end`). */
-export function itemPicked(t: OrgThread, kind: HeldKind, end: ItemEnd, at: string): OrgThread {
+/** `t` with the question of its letter or Board choice settled as the item ended (`end`). `said`: the words its thread ends with. */
+export function itemPicked(t: OrgThread, kind: HeldKind, end: ItemEnd, at: string, said?: string): OrgThread {
   const q = itemQuestion(t, kind);
-  return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOffered(r, pickIn(end), end.asks)) : r)) : t;
+  return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said)) : r)) : t;
 }
 
 /** The option of his that an item's end names; none when he wrote back, or it was not he who answered. */
@@ -70,7 +79,8 @@ export const pickIn = (end: ItemEnd): Picked | undefined => (end.kind === 'his' 
 export function itemPickMoved(t: OrgThread, kind: HeldKind, end: ItemEnd): boolean {
   if (end.kind !== 'his' && end.kind !== 'for_him') return false;
   const q = itemQuestion(t, kind), acted = q?.acted, kept = acted?.pick, now = pickIn(end);
-  if (!q || (now && !pickOffered(q, now, end.asks))) return false;
+  // Its last words are of the pick it holds: only the Board still asking it makes another answer there one on it.
+  if (!q || (kind === 'choice' && !asksStill(q, end.asks)) || (now && !pickOn(q, kind, end))) return false;
   return acted?.how === 'choice' && (kept && (kept.id ?? kept.label)) !== (now && (now.id ?? now.label));
 }
 

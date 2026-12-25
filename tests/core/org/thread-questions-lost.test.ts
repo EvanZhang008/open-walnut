@@ -225,6 +225,19 @@ it('a Board choice that asks something else under its id since: what he picked t
   expect(repliesOf((await stored())[0]!).find((r) => r.kind === 'ask')!.acted!.pick).toEqual({ id: 'a', label: 'Oak posts' })
 })
 
+it.each([
+  ['another title with the same Yes and No', 'Shall I paint the gate?', 'y:Yes,n:No', 'n', 'Shall I cut the old hedge?', [['y', 'Yes'], ['n', 'No']], 'Yes', undefined],
+  ['no title, and other options', undefined, 'a:Brass,b:Steel', 'b', 'Answer the choice on its Board.', [['a', 'Oak'], ['b', 'Ash']], 'Oak', undefined],
+  ['no title, and the pick its thread ends with', undefined, 'a:Oak,b:Ash', 'b', 'Answer the choice on its Board.', [['a', 'Oak'], ['b', 'Ash']], 'Ash \u201cThe tall one.\u201d', { id: 'b', label: 'Ash' }],
+  ['a title reworded, and the pick its thread ends with', 'Shall I cut the old hedge now?', 'y:Yes,n:No', 'y', 'Shall I cut the old hedge?', [['y', 'Yes'], ['n', 'No']], 'Yes', { id: 'y', label: 'Yes' }],
+] as Array<[string, string | undefined, string, string, string, Array<[string, string]>, string, Raw | undefined]>)('a pick on a Board choice goes back only where it surely answers that question: %s', async (_name, title, options, option, ask, asked, ended, want) => {
+  await setBoardHtml('bed-a', `<html><body><walnut-choice id="posts"${title ? ` title="${title}"` : ''} options="${options}"></walnut-choice></body></html>`, { by: 'task:bed-a' }); await setBoardChoice('bed-a', 'posts', { option })
+  const older = question({ ask, text: ask, options: undefined, askId: undefined, acted: undefined, choices: asked.map(([id, label]) => ({ label, id })) })
+  await put('bed-a', [thread({ title: ask, reply: `You answered: ${ended}`, choice: { board: 'bed-a', id: 'posts', done: true, options: asked.map(([value, label]) => ({ value, label })) }, messages: [his({ replies: [older] })] })])
+  await both()
+  expect(repliesOf((await stored())[0]!).filter((r) => r.kind === 'ask').map((r) => r.acted?.pick)).toEqual([want])
+})
+
 it('what changed between the dry run and the write is left as it is now: a question that came back by itself, one he answered anew', async () => {
   await put('bed-a', [asking()]); version(25); await put('bed-a', [thread()])
   const gone = await dry(), now = thread({ messages: [his({ replies: [said(2, 'Two would do.'), question({ acted: { at: at(40), how: 'choice', pick: { label: 'Oak' } }, choices: WHOLE })] }), pick()] })

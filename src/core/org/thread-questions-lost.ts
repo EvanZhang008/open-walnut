@@ -20,7 +20,7 @@ import type { LostInput } from './thread-merged-lost.js';
 import { isRaw, refOf, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import type { HeldKind } from './held-marks.js';
 import type { ItemAnswer } from './thread-item-answers.js';
-import { pickedIn, pickOffered } from './thread-picked.js';
+import { pickedIn, pickOn } from './thread-picked.js';
 import { saysMore, type Asked, type Questions } from './thread-questions-back.js';
 import type { ThreadReply } from './thread-requests.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -212,7 +212,7 @@ export async function questionsLost(o: QuestionsInput): Promise<{ report: Questi
       const id = idOf(r.askId), next = asks.filter((x) => x !== r && idOf(x.askId) === id && String(x.at) > String(r.at)).map((x) => String(x.at)).sort()[0];
       const m = kind ? undefined : saidOn(t, id, { from: r.at, until: next, acted: act.at }), a = kind ? await o.itemAnswer(kind, raw(t[kind])).catch(() => null) : null;
       const its = kind ? storedChoices(r.choices) ?? itemOf(t, r) : [];
-      const pick = kind ? pickOffered({ ask: isStr(r.ask) ? r.ask : undefined, text: isStr(r.text) ? r.text : '', choices: its }, a?.pick, a?.asks) : m && pickedIn(r as unknown as ThreadReply, m as never), at = kind ? a?.at : m?.at;
+      const pick = kind ? pickOn({ ask: isStr(r.ask) ? r.ask : undefined, text: isStr(r.text) ? r.text : '', choices: its }, kind, a ?? {}, isStr(t.reply) ? t.reply : undefined) : m && pickedIn(r as unknown as ThreadReply, m as never), at = kind ? a?.at : m?.at;
       if (pick && isStr(at)) { out.picks_unsaid.found[kind ? 'item' : 'took']++; itsOf(node, t).picks.push({ reply: refOf(r), source: kind ? 'item' : 'took', at, pick, ...(isStr(act.at) ? { acted: act.at } : {}) }); }
       else if (m || a) out.picks_unsaid.own_words++; else out.picks_unsaid.no_record++;
     }

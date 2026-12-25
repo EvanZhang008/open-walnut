@@ -133,7 +133,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     const about = ref ? resolveChoiceRef(ref, allIds) : undefined;
     const input = {
       choice: {
-        board: owner, id, title: choiceAsks(spec.title), options: spec.options,
+        board: owner, id, title: choiceAsks(spec.title) ?? 'Answer the choice on its Board.', options: spec.options,
         ...(about ? { task: about } : {}), ...(spec.recommended ? { recommended: spec.recommended } : {}),
       },
       by: `task:${owner}` as const, at,

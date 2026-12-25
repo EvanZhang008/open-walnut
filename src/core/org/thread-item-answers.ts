@@ -6,7 +6,7 @@ import type { HeldKind } from './held-marks.js';
 import { pickIn } from './thread-picked.js';
 import type { Picked } from './thread-ask-choices.js';
 
-/** `pick`: none when he wrote back, another task answered, or nobody did. `asks`: what a Board asks there now. */
+/** `pick`: none when he wrote back, another task answered, or nobody did. `asks`: the title a Board asks it under now. */
 export interface ItemAnswer { pick?: Picked; at?: string; asks?: string }
 
 /** The answer of the item `mark` names; null when its record is gone. */
@@ -23,5 +23,5 @@ export async function itemAnswer(kind: HeldKind, mark: { id?: unknown; board?: u
   const board = await getBoard(mark.board), answer = board?.choices?.[mark.id];
   if (!board || !answer) return null;
   const specs = choiceSpecs(board.html), spec = Object.hasOwn(specs, mark.id) ? specs[mark.id] : undefined;
-  return { pick: pickIn(choiceOutcome(answer)), at: answer.at, ...(spec ? { asks: choiceAsks(spec.title) } : {}) };
+  return { pick: pickIn(choiceOutcome(answer)), at: answer.at, asks: choiceAsks(spec?.title) };
 }
