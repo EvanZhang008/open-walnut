@@ -101,7 +101,7 @@ const watering = () => {
 }
 
 /** A decision he made: the thread keeps what it asked beside the words that explained it, and his choice after them. */
-const CHOSE = 5
+const CHOSE = 8
 const chosen = () => {
   const m = (n: number) => msg(1280, CHOSE, n)
   const q = asked(m(1), 1, 80, 'the shed roof leaks again', 'A patch lasts one winter and costs 40 euros. A new sheet lasts ten years and costs 300.', { asks: 'What do we do about the leaking roof?' }, { read: true })

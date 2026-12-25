@@ -17,6 +17,9 @@ export const FIXTURE_SEEN_SINCE = '2000-01-01T00:00:00.000Z'
  * The store's marks are kept; written only while its `since` is not that old yet.
  */
 export function writeLeadThreads(walnutHome: string, task: string, threads: unknown[]): void {
+  // Two threads with one id draw a second card at the next render, which pushes what a walk measures (2026-12-24).
+  const ids = threads.map((t) => (t as { id: string }).id), twice = ids.filter((id, i) => ids.indexOf(id) !== i)
+  if (twice.length) throw new Error(`fixture threads share an id: ${twice.join(', ')}`)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads }))
   const file = `${walnutHome}/org/card-seen.json`
