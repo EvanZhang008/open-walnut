@@ -81,7 +81,7 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     const id = await asked()
     await pick(id, 'Wait')
     const first = (await acted(id))[0]!
-    await new Promise((r) => setTimeout(r, 5))
+    for (const at = Date.now(); Date.now() === at;) { /* the next pick has a time of its own */ }
     await pick(id, 'Sow now', await again(id))
     expect((await acted(id))[0]!.pick).toEqual({ id: 'now', label: 'Sow now' })
     await store.noteWordsTakenBack(NODE, `qm-${n}-Sow now`)
