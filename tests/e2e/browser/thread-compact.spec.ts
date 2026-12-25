@@ -692,8 +692,9 @@ test('his Follow up in the card\'s field, filed under the combined box, reads th
     const left = card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"][data-ack-id]:not([data-ack-stay-box])')
     await expect(left.nth(0)).toContainText(SAID[0]!)
     await expect(left.nth(1)).toContainText(SAID[1]!)
-    // His words are on the card, waiting for their answer.
-    await expect(card.getByTestId('org-thread-bubble').filter({ hasText: FOLLOW })).toHaveCount(1)
+    // His words are on the card, once: in the line under the field while the greyed reply stands, no box of their own (351bc05e0c).
+    await expect(own.getByTestId('org-thread-sending')).toContainText(FOLLOW)
+    await expect(card.getByText(FOLLOW)).toHaveCount(1)
     await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await page.mouse.move(0, 0)
     await framesDrawn(page, 6)
