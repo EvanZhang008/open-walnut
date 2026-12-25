@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TurnWrite } from '../../../src/core/org/turn-write-mark.js'
 import { clipTo } from '../../../src/core/org/thread-answer-max.js'
-import { requestCounts, requestsOf, standingAsk, TOLD } from '../../../src/core/org/thread-requests.js'
+import { requestsOf, standingAsk, TOLD } from '../../../src/core/org/thread-requests.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { messageStatus, status5Of, statusItemsOf, threadStatus } from '../../../src/core/org/thread-status5.js'
 
 const NODE = 'node-garden'
 const T = 'th-abababab0001'
@@ -21,6 +21,9 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const msg = (id: string, min: number, text: string): ThreadMessage => ({ id, at: at(min), text, via: 'chat' })
 const start = (messages: ThreadMessage[]): ThreadsFile => write({ version: 1, taskId: NODE, threads: [] }, () => ({ id: T, title: 'Bed 3', state: 'working', messages, createdAt: at(1), updatedAt: at(1) } as OrgThread), 1)
 const get = (f: ThreadsFile) => f.threads.find((t) => t.id === T)!
+const NOW = T0 + 900 * 60_000
+/** How many decisions wait on him. */
+const decisions = (f: ThreadsFile) => statusItemsOf(get(f)).filter((x) => messageStatus(x.item, NOW) === 'decide').length
 function write(f: ThreadsFile, change: (t: OrgThread) => OrgThread, min: number, turn?: Partial<TurnWrite>, tells = false): ThreadsFile {
   const t = change(get(f) as OrgThread)
   return withRequests(f, { ...f, threads: [t] }, { node: NODE, marks: { req: 9, thread: 9 }, at: at(min), ...(turn ? { turn: { sid: S, at: at(min), ...turn } } : {}), ...(tells ? { said: [{ thread: T, ...TOLD }] } : {}) }).file
@@ -99,7 +102,7 @@ describe('an old answer a longer reply holds, from before answers were marked', 
     const before = { ...f, threads: [old] }
     const after = write(before, (t) => ({ ...t, title: 'Bed three' }), 60)
     expect(said(after)).toEqual([['A1', `${FIRST} ${SECOND}`]])
-    expect(requestCounts(get(after))).toEqual(requestCounts(old))
+    expect(threadStatus(get(after) as never, NOW)).toBe(threadStatus(old as never, NOW))
     expect(status5Of(get(after), T0)).toEqual(status5Of(old, T0))
     expect(get(after).messages[0]!.answer!.text).toBe(SECOND)
   })
@@ -169,7 +172,7 @@ describe('a decision asked again in other words', () => {
     expect(now).toMatchObject({ kind: 'ask', ask: AGAIN, replaces: 'A1' })
     expect(now!.acted).toBeUndefined()
     expect(stands(f)).toBe('A2')
-    expect(requestCounts(get(f))).toEqual({ needs: 1, fyi: 0, working: 0, done: 0 })
+    expect(decisions(f)).toBe(1)
     // One box asks him, none shows the old words as new.
     const s = status5Of(get(f), T0 + 900 * 60_000)
     expect(s.thread).toBe('decide')
@@ -212,7 +215,7 @@ describe('a decision asked again in other words', () => {
       f = write(f, (t) => ({ ...ask(30)(t), needsAt: at(30), by: 'agent' } as OrgThread), 30)
       const all = requestsOf(get(f)).map((r) => [r.status, r.replies.filter((x) => x.kind === 'ask').map((x) => x.acted?.how)])
       expect(all, id || 'no id').toEqual([[expect.not.stringMatching('needs'), ['legacy']], ['needs', [undefined]]])
-      expect(requestCounts(get(f)).needs).toBe(1)
+      expect(decisions(f)).toBe(1)
     }
   })
 
@@ -222,7 +225,7 @@ describe('a decision asked again in other words', () => {
       let f = write(asked(), needs(ASK, 5), 5, { row: 'msg-1' })
       f = write(f, second, 5.1, { row: 'msg-1' })
       expect(requestsOf(get(f))[0]!.replies.map((r) => [r.ask, r.options])).toEqual(kept)
-      expect(requestCounts(get(f)).needs).toBe(1)
+      expect(decisions(f)).toBe(1)
     }
   })
 })

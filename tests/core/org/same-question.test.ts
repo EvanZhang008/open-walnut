@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { headsOf } from '../../../src/core/org/same-question.js'
 import { withRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
-import { requestCounts, requestsOf, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { threadStatus } from '../../../src/core/org/thread-status5.js'
+import { requestsOf, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 
 const T = 'th-eeeeee000031'
 const OTHER = 'th-eeeeee000032'
@@ -72,7 +73,7 @@ describe('grouping is the drawing\'s alone', () => {
     const [plainOnes, grouped] = [three(), three([undefined, 'tm-a00001', 'tm-a00002'])].map((t) => t as unknown as RequestThread)
     expect(requestsOf(grouped!).map((r) => [r.no, r.status])).toEqual([[1, 'done'], [2, 'done'], [3, 'fyi']])
     expect(plain(requestsOf(grouped!))).toEqual(plain(requestsOf(plainOnes!)))
-    expect(requestCounts(grouped!)).toEqual(requestCounts(plainOnes!))
+    expect(threadStatus(grouped as never, Date.parse(at(600)))).toBe(threadStatus(plainOnes as never, Date.parse(at(600))))
   })
 })
 

@@ -379,7 +379,7 @@ yet. "Every experiment on" turns it on.
   writes over it, this build writes again): 0.6.46 keeps every new field through its rewrites, and
   the next write here numbers what 0.6.46 added, after the marks.
 - **The one status rule**: `requestStatus` (Needs you, WIP, Done) in
-  `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
+  `src/core/org/thread-requests.ts`, browser-safe; a thread's own word is read from its messages (`threadStatus`, next).
 - **The five statuses** (stage 2 of his thread design, `threads_conversation_status`):
   `src/core/org/thread-status5.ts`, browser-safe. A message is decide (the node's decision with
   choices, its own, the thread's, or the buttons of the letter or Board choice the thread holds,
@@ -1532,7 +1532,7 @@ is never the listing one, so it never backs it. The lookup is a parameter, never
 read inside the rule: a caller that gives none (an older client, the counts) gets today's groups, and
 the switch is read the way `thread-done-kind.ts` reads its own (`setWorkingByTaskRead`: the server's
 config cache in `thread-at-work-switch.ts`, the web's experiment flag in `at-work-switch.ts`). The
-counts (`threadsForHim`, `requestCounts`) never take it: a task being at work moves a thread only
+count (`threadsForHim`) never takes it: a task being at work moves a thread only
 between Working and Waiting, and neither counts for him. The callers that pass it: the
 `GET /api/v1/thread-states` route (a Board card's chip), `groupThreads` in the Threads list, the card
 badge (`thread-badge.ts`, through `useAtWork`), and the chat top's "N working" (`workingThreads`). The

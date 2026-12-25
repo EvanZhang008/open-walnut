@@ -12,7 +12,8 @@ import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
 import { boxFollowUpOn } from '../../../src/core/org/thread-box-follow-up.js'
 import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { actedOn, parseAckReplies, requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { threadStatus } from '../../../src/core/org/thread-status5.js'
+import { actedOn, parseAckReplies, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
 
 const NODE = 'node-garden'
@@ -154,7 +155,7 @@ describe('replies', () => {
     const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
     expect(r.replies.map((x) => [x.name, x.kind, x.ask, x.replaces, !!x.acted])).toEqual([['A1', 'ask', 'Feed or repot?', undefined, true], ['A2', 'ask', 'Feed or repot first?', 'A1', false]])
     expect(r.status).toBe('needs')
-    expect(requestCounts(get(f, 'th-eeeeee000001'))).toEqual({ needs: 1, fyi: 0, working: 0, done: 0 })
+    expect(threadStatus(get(f, 'th-eeeeee000001') as never, Date.parse(at(600)))).toBe('decide')
   })
 
   it('a decision with unread news on the same request: the request is Needs you', () => {

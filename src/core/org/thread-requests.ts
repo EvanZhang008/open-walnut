@@ -8,9 +8,9 @@
  * Stored on the records that already move with every merge, split and move: a request's messages
  * carry its number (`req`), its first message (the head) its round and its replies; a request the
  * node opened is its opener. A thread holds a number of its own (`tno`) and NO status: each request
- * has one, derived by the one rule here (requestStatus) from what is stored, and a thread shows the
- * counts of its requests (requestCounts). Server, web and phone read the same answer (the phone reads
- * the server's).
+ * has one, derived by the one rule here (requestStatus) from what is stored. The thread's own word is
+ * read from its messages (thread-status5.ts threadStatus), the same on server, web and phone (the phone
+ * reads the server's).
  *
  * A thread written before the switch (no numbers yet) reads as requests derived from its exchanges
  * (thread-view.ts exchangesOf), each with its one answer as its reply: it reads as it did. The write
@@ -600,13 +600,6 @@ export function openerReply(o: { text: string; at: string; sid?: string; host?: 
     ...(o.sid ? { sid: o.sid } : {}), ...(o.host ? { host: o.host } : {}),
     ...(read ? { acted: { at: o.at, how: 'legacy' as const } } : {}),
   };
-}
-
-/** How many of a thread's requests stand in each status: a thread's own "status" is only this. Pure. */
-export function requestCounts(t: RequestThread): Record<RequestStatus, number> {
-  const out: Record<RequestStatus, number> = { needs: 0, fyi: 0, working: 0, done: 0 };
-  for (const r of requestsOf(t)) out[r.status]++;
-  return out;
 }
 
 /** At most this many replies one Acknowledge names by name (`ack_replies`). */
