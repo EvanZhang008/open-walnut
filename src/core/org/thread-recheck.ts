@@ -54,7 +54,7 @@ import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
 import { standingLine } from '../hints/standing-lines.js';
 import { UNSEEN_HEAD, UNSEEN_HEAD_SHORT, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
-import { atWorkOrAbove, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipTold, wipToldMark, type WipLeft } from './thread-wip-left.js';
+import { tasksAtWork, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipTold, wipToldMark, type WipLeft } from './thread-wip-left.js';
 
 /** The send source of the threads reminder's notes (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_RECHECK_SOURCE = 'thread-recheck';
@@ -385,7 +385,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     const records = settle.recordsOnce();
     // The reasons beside the overdue clock that are on (NOTE_REASONS): once per pass.
     const reasons = await noteReasonsOn();
-    const working = atWorkOrAbove(all);
+    const working = await tasksAtWork(all);
     for (const node of nodes) {
       let file = await store.readThreads(node.id).catch(() => null);
       if (!file?.threads.length) continue;

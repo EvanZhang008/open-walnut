@@ -524,3 +524,34 @@ it('a wip nobody works on is told to its session once, with why; again only when
   await updateTaskRaw(below, { phase: 'COMPLETE', status: 'done' } as never)
   expect(await toldAt(16)).toHaveLength(1)
 }, 60_000)
+
+it('a wip is worked on while its task, or one below it, asks him but has something of its own going on', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const ask = { id: 'status:needs', kind: 'ask', state: 'needs', what: 'Which colour?' }
+  const own = { id: 'outliving:background', kind: 'own', state: 'working', what: 'a background command or subagent it started' }
+  let n = 61
+  for (const where of ['itself', 'a subtask'] as const) for (const goes of ['background work', 'own trigger', 'outside trigger'] as const) {
+    const { task, sid, id } = await newTask(++n)
+    await turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" latest="Looking at the paint"/>`)
+    const worker = where === 'itself' ? task : (await addTask({ title: 'Shed door', project: `Shed${n}`, source: 'local', parent_task_id: task } as never)).task.id
+    const asks = async (lines: unknown[]) => {
+      await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+      for (const t of new Set([task, worker])) await updateTaskRaw(t, { user_status: { state: 'needs', ask: 'Which colour?', at: new Date().toISOString(), ...(t === worker && lines.length > 1 ? { lines } : {}) } } as never)
+    }
+    const told = async () => runThreadRecheck(Date.now() + 5 * 60_000)
+    let trigger: string | undefined
+    if (goes !== 'background work') {
+      const out = await executeOp('trigger_create', { name: 'Shed watch', description: 'Watches the shed.', run: 'echo \'{"fire":false}\'', every: '1h', prompt: 'Look at the shed.', session: worker, ...(goes === 'own trigger' ? { watches: 'own' } : {}) }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid })
+      if (!out.ok) throw new Error(out.message)
+      trigger = (out.result as { id: string }).id
+    }
+    await asks(goes === 'background work' ? [ask, own] : [ask])
+    expect(await told(), `${goes} of ${where}`).not.toContain(task)
+    if (trigger) await executeOp('trigger_delete', { id: trigger }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid })
+    await asks([ask])
+    expect(await told(), `${goes} of ${where}, over`).toContain(task)
+    await asks([ask])
+    expect(await told(), `${goes} of ${where}, told`).not.toContain(task)
+  }
+}, 120_000)

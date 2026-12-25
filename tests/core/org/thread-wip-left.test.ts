@@ -8,6 +8,8 @@ import { setConversationStatus } from '../../../src/core/org/conversation-status
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { emptyThreads, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { taskLines } from '../../../src/core/task-lines.js'
+import type { UserStatus, UserStatusInput } from '../../../src/core/user-status.js'
 import { atWorkOrAbove, wipLeftDue, wipLeftLine, wipToldMark } from '../../../src/core/org/thread-wip-left.js'
 
 const NODE = 'task-garden'
@@ -28,9 +30,32 @@ const wip = (over: Partial<OrgThread> = {}): OrgThread => ({
 const due = (t: OrgThread, working: ReadonlySet<string> | undefined = NOBODY, min = 10) => wipLeftDue(t as never, NODE, working as never, T0 + min * MIN, 10 * MIN)
 
 describe('who is at work', () => {
+  const task = (id: string, status: Record<string, unknown>, parent?: string) => ({ id, phase: 'NEED_ACTION', user_status: status, ...(parent ? { parent_task_id: parent } : {}) }) as never
+  const NONE = new Map<string, unknown[]>()
+
   it('a task at work, and every task above it', () => {
-    const task = (id: string, state: string, parent?: string) => ({ id, phase: 'IN_PROGRESS', user_status: { state }, ...(parent ? { parent_task_id: parent } : {}) }) as never
-    expect([...atWorkOrAbove([task('a', 'waiting'), task('b', 'waiting', 'a'), task('c', 'working', 'b'), task('d', 'needs')])].sort()).toEqual(['a', 'b', 'c'])
+    expect([...atWorkOrAbove([task('a', { state: 'waiting' }), task('b', { state: 'waiting' }, 'a'), task('c', { state: 'working' }, 'b'), task('d', { state: 'needs' })], NONE)].sort()).toEqual(['a', 'b', 'c'])
+  })
+
+  /** The lines the status itself derives for a task that asks him, with this going on beside it. */
+  const asks = (input: Partial<UserStatusInput>) => {
+    const status = { state: 'needs', ask: 'Which colour?' } as UserStatus
+    return { ...status, lines: taskLines({ phase: 'NEED_ACTION', processStatus: 'idle', ...input } as UserStatusInput, status, T0) }
+  }
+  it.each<[string, Partial<UserStatusInput>, string[], boolean]>([
+    ['a background command or a subagent of its session runs', { outliving: ['background'] }, [], true],
+    ['its agent team works', { outliving: ['team'] }, [], true],
+    ['a build it watches runs', { ownWorkTriggers: ['CI run'] }, ['CI run'], true],
+    ['a trigger of its own work is armed, that work idle by its last check', {}, ['Mac queue'], true],
+    ['a trigger watches something outside', { triggers: ['a reply'] }, ['a reply'], true],
+    ['nothing of it runs', {}, [], false],
+  ])('it asks him and %s: it and the task above it', (_what, input, armed, works) => {
+    const tasks = [task('lead', asks({})), task('worker', asks(input), 'lead')]
+    expect([...atWorkOrAbove(tasks, new Map(armed.length ? [['worker', armed]] : []))].sort()).toEqual(works ? ['lead', 'worker'] : [])
+  })
+
+  it('a finished task is not at work, whatever trigger it left', () => {
+    expect(atWorkOrAbove([{ id: 'a', phase: 'COMPLETE', user_status: { state: 'done' } } as never], new Map([['a', ['x']]])).size).toBe(0)
   })
 })
 

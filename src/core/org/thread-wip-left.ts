@@ -19,15 +19,33 @@ import type { OrgThread } from './threads-model.js';
 import { threadOverdue } from './thread-view.js';
 import type { Task } from '../types.js';
 
-/** The tasks at work now, and every task above one: a lead whose worker works has its threads worked on. Pure. */
-export function atWorkOrAbove(tasks: readonly Pick<Task, 'id' | 'parent_task_id' | 'phase' | 'user_status'>[]): WorkingTasks {
+type WorkTask = Pick<Task, 'id' | 'parent_task_id' | 'phase' | 'user_status'>;
+
+/**
+ * Something of the task runs or wakes it by itself: its status is Working, or beside another status (it asks him) one of
+ * its lines (task-lines.ts) is a turn or its own work (a background command, a subagent, a build it watches), or it has
+ * an armed trigger, whatever that watches. Pure.
+ */
+const goesOn = (t: WorkTask, triggers: ReadonlyMap<string, readonly unknown[]>): boolean => {
+  const state = userStateOf(t);
+  return state !== 'done' && (state === 'working' || !!t.user_status?.lines?.some((l) => l.state === 'working') || !!triggers.get(t.id)?.length);
+};
+
+/** The tasks at work now, and every task above one: a lead whose worker works has its threads worked on. `triggers`: the armed ones by task. Pure. */
+export function atWorkOrAbove(tasks: readonly WorkTask[], triggers: ReadonlyMap<string, readonly unknown[]>): WorkingTasks {
   const up = new Map(tasks.map((t) => [t.id, t.parent_task_id]));
   const out = new Set<string>();
   for (const t of tasks) {
-    if (userStateOf(t) !== 'working') continue;
+    if (!goesOn(t, triggers)) continue;
     for (let id: string | undefined = t.id; id && !out.has(id); id = up.get(id)) out.add(id);
   }
   return out;
+}
+
+/** atWorkOrAbove now, with the armed triggers as the status pass reads them. */
+export async function tasksAtWork(tasks: readonly WorkTask[]): Promise<WorkingTasks> {
+  const { armedTriggersByTask } = await import('../user-status-sync.js');
+  return atWorkOrAbove(tasks, await armedTriggersByTask());
 }
 
 /** What stands: his newest message there (none: its first post), and the numbers of his requests the agent holds with "on it". */
