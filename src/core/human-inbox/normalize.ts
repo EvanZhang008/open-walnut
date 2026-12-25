@@ -137,6 +137,7 @@ function normalizeSettled(raw: unknown): { settled?: LetterSettled } {
       reason: s.reason.slice(0, 400),
       at: typeof s.at === 'number' ? s.at : 0,
       ...normalizeBy(s.by),
+      ...(s.replaced === true ? { replaced: true as const } : {}),
     },
   };
 }

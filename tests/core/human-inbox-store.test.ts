@@ -29,6 +29,7 @@ import {
   LetterError,
   agentReply,
   answerLetter,
+  endLetterQuietly,
   getLetter,
   humanReply,
   humanInboxPaths,
@@ -37,6 +38,7 @@ import {
   setArchived,
   setPinned,
   setRead,
+  settleLetter,
 } from '../../src/core/human-inbox/store.js';
 import {
   LETTER_BODY_MAX_BYTES,
@@ -565,6 +567,26 @@ describe('human inbox store — words written back reach the status readers', ()
     seen.length = 0;
     await humanReply(record.id, { text: 'Go ahead', clientId: 'c-1' });
     expect(seen.filter((e) => e.name === 'human-inbox:state')).toHaveLength(0);
+  });
+});
+
+describe('his press on a letter that was settled', () => {
+  const ask = () => sendLetter(letterInput({ type: 'action_required', actions: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }] }));
+
+  it('still counts when nothing took its place: a Deny on an ask Walnut settled by itself lands', async () => {
+    const { id } = await ask();
+    await settleLetter(id, { reason: 'Allowed by itself: it is the machine the task runs on' });
+    expect((await answerLetter(id, { actionId: 'deny' })).answered).toMatchObject({ actionId: 'deny' });
+  });
+
+  it('is refused when another question took its place, after a rewrite of the store too', async () => {
+    const { id } = await ask();
+    (await endLetterQuietly(id, { reason: 'Another question took its place' }))();
+    await setRead(id, true);
+    await settleLetter(id, { reason: 'Its task is over' });
+    expect((await getLetter(id))!.settled).toMatchObject({ replaced: true });
+    await expect(answerLetter(id, { actionId: 'allow' })).rejects.toMatchObject({ code: 'settled', status: 409 });
+    expect((await getLetter(id))!.answered).toBeUndefined();
   });
 });
 

@@ -26,6 +26,8 @@ export interface LetterSettled {
   at: number;
   /** The task that settled it; absent when Walnut did (its task completed). */
   by?: LetterAnsweredBy;
+  /** Another question took its place on its card (org/held-over.ts): no press of it is taken any more. */
+  replaced?: true;
 }
 
 /** Body is either ready-made HTML or markdown the reader renders. */

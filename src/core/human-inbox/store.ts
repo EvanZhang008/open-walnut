@@ -1587,8 +1587,8 @@ function settleReason(reason: string): string {
   return flat.length > SETTLE_REASON_MAX_CHARS ? `${flat.slice(0, SETTLE_REASON_MAX_CHARS)}…` : flat;
 }
 
-function settleOne(letter: LetterRecord, reason: string, by?: LetterAnsweredBy): void {
-  letter.settled = { reason, at: Date.now(), ...(by ? { by } : {}) };
+function settleOne(letter: LetterRecord, reason: string, by?: LetterAnsweredBy, replaced = false): void {
+  letter.settled = { reason, at: Date.now(), ...(by ? { by } : {}), ...(replaced || letter.settled?.replaced ? { replaced: true } : {}) };
   setArchivedFlag(letter, true, 'settled');
   // Already in the archive: it keeps its place, and now says why it is closed.
   letter.archivedReason = 'settled';
@@ -1632,7 +1632,7 @@ export async function endLetterQuietly(id: string, input: { reason: string; by?:
   const its = (letter: LetterRecord) => letter.id === id;
   const ended = await withStoreWhere(its, (store) => {
     if (store.letters.some((l) => its(l) && l.answered && l.answered.actionId !== WITHDRAWN_ACTION_ID)) throw new LetterError('it was answered a moment ago: read the answer first', 'already_answered', 409);
-    return store.letters.filter(open).map((letter) => { settleOne(letter, reason, input.by); return letter.id; });
+    return store.letters.filter(open).map((letter) => { settleOne(letter, reason, input.by, true); return letter.id; });
   });
   return () => announceSettled(ended);
 }
@@ -1691,8 +1691,10 @@ export async function answerLetter(
         409,
       );
     }
-    // An old page or phone may still show its buttons: brought back to the inbox it asks again (setArchivedFlag).
-    if (letter.settled) throw new LetterError(`Letter ${id} asks nothing any more: ${letter.settled.reason}`, 'settled', 409);
+    // An old page or phone may still show its buttons. Under another question a press means that one, so it is no answer
+    // here; brought back to the inbox the letter asks again (setArchivedFlag). Settled for any other reason, his answer
+    // still counts: a Deny on an ask Walnut had allowed by itself takes that permission back (hosts/exec-grants.ts).
+    if (letter.settled?.replaced) throw new LetterError(`Letter ${id} asks nothing any more: ${letter.settled.reason}`, 'settled', 409);
     const action = letter.actions?.find(a => a.id === actionId);
     if (!action) throw invalid(`Unknown actionId: ${actionId}`);
     const at = Date.now();
