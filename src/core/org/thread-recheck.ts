@@ -33,6 +33,7 @@ import { doorTimerFloorMs } from '../leader/switch/doors.js';
 import { loopFailed, watchLoop } from '../watch-guard/loops.js';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { log } from '../../logging/index.js';
+import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
@@ -41,7 +42,8 @@ import { sharedAnswers, threadOverdue, type ThreadOverdue } from './thread-view.
 import { cutEnd } from '../text-cut.js';
 import { heldOwed, owesNothingSince } from './answered-since.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
-import { nextSnoozeEnd, onSnoozeSet, putOffSnoozes } from './thread-snooze-times.js';
+import { defaultNodes, nextSnoozeEnd, onSnoozeSet, putOffSnoozes, unsettle } from './thread-snooze-times.js';
+import { parkClock } from './thread-wait-settle.js';
 import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -464,7 +466,17 @@ export function startThreadRecheck(): { stop: () => void } {
   const plan = AsyncResource.bind(arm);
   plan();
   onSnoozeSet(plan);
+  // A task parked, or back from its park: the times nobody chose go by its own clock, or by theirs again (thread-wait-settle.ts).
+  const parks = new Map<string, string>();
+  bus.subscribe('thread-default-waits', (event) => {
+    const task = (event.data as { task?: Task } | undefined)?.task;
+    if (!task || !defaultNodes(task.id).length) { if (task) parks.delete(task.id); return; }
+    const park = String(parkClock(task));
+    if (parks.get(task.id) === park) return;
+    parks.set(task.id, park);
+    unsettle(task.id, 0);
+  }, { global: true, interest: [EventNames.TASK_UPDATED] });
   const first = setTimeout(() => { void readAllSnoozes().catch((err) => log.task.warn('org threads: snoozes not read at the start', { error: err instanceof Error ? err.message : String(err) })); }, FIRST_SNOOZE_READ_MS);
   first.unref?.();
-  return { stop: () => { stopped = true; onSnoozeSet(null); clearTimeout(first); beat.stop(); if (timer) clearTimeout(timer); timer = null; } };
+  return { stop: () => { stopped = true; onSnoozeSet(null); bus.unsubscribe('thread-default-waits'); clearTimeout(first); beat.stop(); if (timer) clearTimeout(timer); timer = null; } };
 }

@@ -109,8 +109,10 @@ export const refusal = {
   until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
   shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true }),
+  /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
+  hisSnooze: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}`, reason: `${c.thread}: ${words}`, standing: true }),
   /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
-  noUntil: (c: CardTag, hours: number): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} h to look at it again, as for every snoozed line without one, so nothing waits forgotten. Say until="2d" on the line to choose.`, standing: true }),
+  noUntil: (c: CardTag, hours: number): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} h to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */

@@ -44,6 +44,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   merge: () => [refusal.merge({ ...card, merge: 'th-bbbbbbbbbbbb' }, new Error('it waits on his decision'))],
   until: () => [refusal.until({ ...card, state: 'waiting', until: '2026-01-01' }, new Error('snooze "2026-01-01" is not in the future.'))],
   noUntil: () => [refusal.noUntil({ ...card, state: 'waiting' }, 4)],
+  hisSnooze: () => [refusal.hisSnooze({ ...card, state: 'waiting', until: '4h' }, 'He put this thread aside himself until 2026-12-28T08:00:00.000Z: that stands, and you are woken then.')],
   shortUntil: () => [refusal.shortUntil({ ...card, state: 'waiting', until: '1m' }, 'A snooze you set lasts at least 5 minutes.')],
   under: () => [refusal.under({ ...card, under: 'th-bbbbbbbbbbbb' }, new Error('threads_layers is off'))],
   close: () => [refusal.close(card, new Error('he did not ask to close it'))],

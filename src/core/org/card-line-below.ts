@@ -30,8 +30,8 @@ import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { carrierOf } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
-import { snoozeRaisedNote } from './thread-snooze-times.js';
-import { WAIT_HOURS, waitNote } from './thread-wait-time.js';
+import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
+import { defaultWaitHours, waitNote } from './thread-wait-time.js';
 import type { Task } from '../types.js';
 
 /**
@@ -168,9 +168,11 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
-        else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, WAIT_HOURS));
+        else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, defaultWaitHours(after.snoozed!.byDefault!)));
         const raised = snoozeRaisedNote(after, patch.snooze, by);
         if (raised) refuse(refusal.shortUntil(c, raised));
+        const his = hisSnoozeNote(after, patch.snooze, by);
+        if (his) refuse(refusal.hisSnooze(c, his));
         await tellHolder(node, task.id, t, after);
       }
       refuse(...saidOut.map(refusal.said));

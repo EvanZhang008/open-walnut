@@ -49,7 +49,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
-import { shownToHim } from '../../../src/core/org/thread-view.js'
+import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { runThreadRecheck, startThreadRecheck, THREAD_RECHECK_SCAN_MS } from '../../../src/core/org/thread-recheck.js'
 import { moveThreadIn, SNOOZE_MIN_MS } from '../../../src/core/org/threads-model.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -101,6 +101,16 @@ describe('a snooze that ends', () => {
     expect(nextSnoozeEnd()).toBeNull()
     for (const min of [31, 60, 600]) expect(await run(min)).toEqual([])
     expect(sends).toHaveLength(1)
+  })
+
+  it('the reply reminder counts from the wake, not from before the snooze', async () => {
+    const { thread: { id } } = await fileThreadMessage('garden', { text: 'please water the roses', via: 'chat', at: new Date().toISOString() })
+    await snooze('garden', id, 120)
+    const overdue = async (min: number) => { const o = threadOverdue(await thread('garden', id), T0 + min * MIN); return o && Date.parse(o.dueAt) <= T0 + min * MIN ? o : null }
+    expect(await overdue(119)).toBeNull()
+    await run(120)
+    expect(await overdue(121)).toBeNull()
+    expect(await overdue(120 + REPLY_DUE_MS / MIN)).toMatchObject({ why: 'reply', unanswered: true })
   })
 
   it('a reply written with the snooze does not end it; one written after it does', async () => {

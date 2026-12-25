@@ -157,7 +157,7 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
    */
   entriesRead?: { opener?: string; description?: string };
   /** He put it aside until `until` (threads-model.ts ThreadSnoozed). */
-  snoozed?: { until: string; at: string; by?: string };
+  snoozed?: { until: string; at: string; by?: string; ended?: { at: string; pending?: true } };
   /** He (or the node) watches it: it is in his Watching group too (threads-model.ts ThreadWatched). */
   watched?: { at: string; by?: string };
   /** The node's summary, when it was last rewritten (`replyAt`; absent on threads written before 2026-11-07). */
@@ -1187,6 +1187,9 @@ function overdueBy(t: ViewThread & { state: string }, now: number, deadline: str
     if (t.by && t.by !== 'human' && t.updatedAt && t.updatedAt > last) last = t.updatedAt;
   }
   if (!last) return null;
+  // Its snooze ended and the session was woken then: that wake has the reply clock's time, never a second note on its heels.
+  const ended = why === 'reply' ? t.snoozed?.ended : undefined;
+  if (ended && !ended.pending && ended.at > last) last = ended.at;
   const at = Date.parse(last);
   const deadlineMs = Date.parse(deadline ?? '');
   const beforeDue = deadlineMs - NEEDS_QUIET_MS;

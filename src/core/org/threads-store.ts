@@ -32,7 +32,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
@@ -1155,7 +1155,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       next = kept;
     }
     // The session's own word that it waits: it has a time (thread-wait-time.ts).
-    if (door.author) next = withWaitTime(next, by, at, before ?? undefined);
+    if (door.author) next = withWaitTime(next, by, at, { was: before ?? undefined, fresh: !!rest.reply?.trim() });
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
     // threads_layers: the thread it branched from, checked against the file as it is now;
     // what is below it goes with it (thread-layers.ts withBranch).
@@ -1725,6 +1725,16 @@ export async function noteSnoozesEnded(taskId: string, ended: ReadonlyArray<{ id
   await mutateThreads(taskId, (cur) => ({ file: markSnoozesEnded(cur, ended, mark), out: undefined }), { keepsChatOnly: true });
 }
 
+/** The time of a wait nobody chose, given or moved (thread-wait-time.ts, thread-wait-settle.ts). No word of anyone's, so nothing else of the thread changes. */
+export async function putDefaultWaits(taskId: string, next: (t: OrgThread) => ThreadSnoozed | undefined): Promise<void> {
+  if (isFollower()) return;
+  const moved = await mutateThreads(taskId, (cur) => {
+    const file = putSnoozes(cur, next);
+    return { file, out: file.threads.filter((t, i) => t !== cur.threads[i]).map((t) => t.id) };
+  }, { keepsChatOnly: true });
+  for (const threadId of moved) emit({ taskId, kind: 'updated', threadId });
+}
+
 /** Walnut asked the node how these threads' unread replies are shown (thread-unseen-ask.ts). Quiet: nothing the user sees changed. */
 export async function noteThreadsUnseenTold(taskId: string, marks: ReadonlyMap<string, ThreadUnseenTold>): Promise<void> {
   if (!marks.size || isFollower()) return;
@@ -1821,7 +1831,7 @@ export async function writeOwnThreads(
   }, { spoke, ...(said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {}) });
   /** A line that says it waits has a time (thread-wait-time.ts). */
   function waitTimed(file: ThreadsFile, id: string, was?: OrgThread): ThreadsFile {
-    return { ...file, threads: file.threads.map((t) => (t.id === id ? withWaitTime(t, by, at, was) : t)) };
+    return { ...file, threads: file.threads.map((t) => (t.id === id ? withWaitTime(t, by, at, { was }) : t)) };
   }
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);

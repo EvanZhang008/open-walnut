@@ -3,7 +3,7 @@
  * (threads-store.ts mutateThreads) tells the timer (thread-recheck.ts startThreadRecheck), so a session is
  * woken at that time (thread-snooze-wake.ts) and not at the next pass. The threads' own files stay the record.
  */
-import { movedAway, parseSnoozeUntil, SNOOZE_MIN_MS, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { hisSnoozeRuns, movedAway, parseSnoozeUntil, SNOOZE_MIN_MS, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
 import { newsSince } from './thread-view.js';
 
@@ -24,16 +24,22 @@ export function snoozeDueAt(t: OrgThread): number | null {
 const ends = new Map<string, number>();
 /** node -> who set its snoozes that still have to end, each with the soonest end. */
 const setters = new Map<string, ReadonlyMap<string, number>>();
+/** node -> the tasks whose sessions left a thread of it waiting with no time (thread-wait-time.ts), each with those threads' times. */
+const defaults = new Map<string, ReadonlyMap<string, string>>();
+/** task -> when its defaults are to be looked at together (thread-wait-settle.ts). */
+const unsettled = new Map<string, number>();
 /** No step has anything to do before this, whatever is due (holdSnoozes). */
 let heldUntil = 0;
 let sooner: (() => void) | null = null;
 
 /** What `file` still holds to do, kept by node: called on every write of a node's threads, and on the first read. */
 export function noteSnoozes(node: string, file: Pick<ThreadsFile, 'threads'>): void {
+  noteDefaults(node, file);
   const by = new Map<string, number>();
   for (const t of file.threads) {
     const at = snoozeDueAt(t);
-    if (at !== null) by.set(t.snoozed!.by, Math.min(at, by.get(t.snoozed!.by) ?? at));
+    // A default that took its parked task's own clock wakes nobody (thread-wait-settle.ts).
+    if (at !== null && !t.snoozed!.clock) by.set(t.snoozed!.by, Math.min(at, by.get(t.snoozed!.by) ?? at));
   }
   if (by.size) setters.set(node, by); else setters.delete(node);
   const due = file.threads.reduce<number | null>((min, t) => { const at = snoozeDueAt(t); return at !== null && (min === null || at < min) ? at : min; }, null);
@@ -43,8 +49,40 @@ export function noteSnoozes(node: string, file: Pick<ThreadsFile, 'threads'>): v
   sooner?.();
 }
 
+/** The defaults of `node`, by the task that left them; a task whose defaults changed has them looked at together. */
+function noteDefaults(node: string, file: Pick<ThreadsFile, 'threads'>): void {
+  const now = new Map<string, string>();
+  for (const t of file.threads) {
+    const s = t.snoozed;
+    if (!s?.byDefault || s.ended || !s.by.startsWith('task:') || snoozeDueAt(t) === null) continue;
+    const task = s.by.slice(5);
+    now.set(task, `${now.get(task) ?? ''} ${t.id}@${s.until}${s.clock ? 'c' : ''}`);
+  }
+  const was = defaults.get(node);
+  if (now.size) defaults.set(node, now); else defaults.delete(node);
+  for (const [task, is] of now) if (was?.get(task) !== is) unsettle(task, 0);
+}
+/** The nodes that hold a default of `taskId`. */
+export const defaultNodes = (taskId: string): string[] => [...defaults].filter(([, by]) => by.has(taskId)).map(([node]) => node);
+/** `taskId`'s defaults are looked at together at `at` (ms). */
+export function unsettle(taskId: string, at: number): void {
+  if (unsettled.has(taskId) && unsettled.get(taskId)! <= at) return;
+  unsettled.set(taskId, at);
+  sooner?.();
+}
+/** The tasks whose defaults are to be looked at by `nowMs`: those asked for, and those with one due. Taken once. */
+export function takeUnsettled(nowMs: number): string[] {
+  const due = [...unsettled].filter(([, at]) => at <= nowMs).map(([task]) => task);
+  for (const task of due) unsettled.delete(task);
+  if (nowMs >= heldUntil) for (const node of snoozesDueAt(nowMs)) for (const task of defaults.get(node)?.keys() ?? []) if (!due.includes(task)) due.push(task);
+  return due;
+}
+
 /** The soonest time a pass has something to do here, or null. */
-export const nextSnoozeEnd = (): number | null => (ends.size ? Math.max(heldUntil, Math.min(...ends.values())) : null);
+export const nextSnoozeEnd = (): number | null => {
+  const all = [...(ends.size ? [Math.max(heldUntil, Math.min(...ends.values()))] : []), ...unsettled.values()];
+  return all.length ? Math.min(...all) : null;
+};
 /** Called when a write set a time: the pass plans its next run again. */
 export function onSnoozeSet(fn: (() => void) | null): void { sooner = fn; }
 
@@ -69,6 +107,7 @@ export function putOffSnooze(node: string, nowMs: number, ms = SNOOZE_RETRY_MS):
 /** What is due at `nowMs` and cannot be dealt with now is looked at again after SNOOZE_RETRY_MS, never at once: a run must not spin. */
 export function putOffSnoozes(nowMs = Date.now()): void {
   for (const node of snoozesDueAt(nowMs)) putOffSnooze(node, nowMs);
+  for (const [task, at] of unsettled) if (at <= nowMs) unsettled.set(task, nowMs + SNOOZE_RETRY_MS);
 }
 
 /** What the session is told when the store made its snooze longer than it `asked` (threads-model.ts SNOOZE_MIN_MS), or none. Pure. */
@@ -79,5 +118,11 @@ export function snoozeRaisedNote(t: OrgThread, asked: string | undefined, by: st
     ? `A snooze you set lasts at least ${SNOOZE_MIN_MS / 60_000} minutes, for each one is a turn of yours: you are woken at ${s.until}.` : undefined;
 }
 
+/** What the session is told when the thread it gave a time is one he put aside himself, whose time stands (threads-model.ts hisSnoozeRuns), or none. Pure. */
+export function hisSnoozeNote(t: OrgThread, asked: string | undefined, by: string): string | undefined {
+  if (asked === undefined || by === 'human' || !hisSnoozeRuns(t, t.updatedAt)) return undefined;
+  return `He put this thread aside himself until ${t.snoozed!.until}: that stands, and you are woken then.`;
+}
+
 /** For tests: forget the times of this process. */
-export function _resetSnoozesForTesting(): void { ends.clear(); setters.clear(); heldUntil = 0; sooner = null; }
+export function _resetSnoozesForTesting(): void { ends.clear(); setters.clear(); defaults.clear(); unsettled.clear(); heldUntil = 0; sooner = null; }

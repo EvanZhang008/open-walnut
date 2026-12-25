@@ -2,8 +2,18 @@
  * A session's waiting is a snooze (2026-12-24, the user: wait and snooze are the same, a session and a
  * person both use it, and when it runs out the session is told to look again). So a thread a session leaves
  * waiting (pending) always has a time: the one it gave (thread_update `snooze`, a card line's `until`), the
- * one that still runs, or WAIT_HOURS from now. At that time the session is woken (thread-snooze-wake.ts), so
- * nothing waits with nobody to look at it.
+ * one that still runs, or a default. At that time the session is woken (thread-snooze-wake.ts), so nothing
+ * waits with nobody to look at it.
+ *
+ * THE one place that says which times are a default (ThreadSnoozed.byDefault) and what one is worth. A time
+ * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
+ *  - it is longer each time nothing came of it: WAIT_STEPS, back to the first once something changes (his
+ *    message, words for him, work on it, a time that was chosen);
+ *  - the defaults of one session end together, at the latest of them: one wake, not one each;
+ *  - a task that is parked (WAITING) has a clock or a trigger of its own that brings it back: its defaults take
+ *    that time (`clock`) and wake nobody, so the park stays (thread-wait-settle.ts);
+ *  - with nobody to wake it ends in silence: nothing is said to him, no other task is woken for it.
+ * A snooze of his is his: no write of a session changes one that still runs (threads-model.ts hisSnoozeRuns).
  *
  * Asked by the store for every write that is a session's own word (threads-store.ts: a thread_create or
  * thread_update of its own, a card line, a line of its status answer), whatever door it came through. Not a
@@ -12,11 +22,15 @@
  * waits since before this rule has no time until its next such write, so no crowd of sessions wakes at once.
  */
 import { snoozeDueAt } from './thread-snooze-times.js';
-import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
+import { newsSince } from './thread-view.js';
+import type { OrgThread, ThreadPatch, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 
-/** How long a wait lasts that was given no time. */
-export const WAIT_HOURS = 4;
-const WAIT_MS = WAIT_HOURS * 60 * 60_000;
+/** How many hours a default lasts: the first, and each one after a wake of which nothing came. */
+export const WAIT_STEPS = [4, 12, 24] as const;
+const HOUR_MS = 60 * 60_000;
+/** How long the `n`th default in a row lasts. */
+export const defaultWaitHours = (n: number): number => WAIT_STEPS[Math.min(Math.max(n, 1), WAIT_STEPS.length) - 1]!;
+export const defaultWaitMs = (n: number): number => defaultWaitHours(n) * HOUR_MS;
 
 /** The time `t`'s snooze still has to run at `nowMs`, or null: none, over, or ended by news. Pure. */
 export function waitRuns(t: OrgThread, nowMs: number): string | null {
@@ -24,23 +38,42 @@ export function waitRuns(t: OrgThread, nowMs: number): string | null {
   return due !== null && !t.snoozed!.ended && due > nowMs ? t.snoozed!.until : null;
 }
 
+/** The session `by`'s default on `t` that has yet to end, or undefined. Pure. */
+export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | undefined {
+  const s = t.snoozed;
+  return s?.byDefault && !s.ended && (!by || s.by === by) && snoozeDueAt(t) !== null ? s : undefined;
+}
+
+/** Which default in a row the next one on `t` is: one more after a default that ran its course with nothing new since. */
+function nextDefault(t: OrgThread, by: ThreadWriter, fresh: boolean): number {
+  const s = t.snoozed;
+  if (fresh || !s?.byDefault || s.by !== by || newsSince(t, s.at)) return 1;
+  return Math.min(s.byDefault + (s.ended ? 1 : 0), WAIT_STEPS.length);
+}
+
+/** What the store knows of a write beside its result: the thread before it, and whether it has words for him. */
+export interface WaitWrite { was?: OrgThread | undefined; fresh?: boolean }
+
 /**
- * `t` as a session's write at `at` leaves it (`was`: before the write). Waiting, it has a time. Back at work after a
- * wait, that wait is over, else his page reads Snoozed while the work goes on. Itself when neither. Pure.
+ * `t` as a session's write at `at` leaves it. Waiting, it has a time. Back at work after a wait of the session's own,
+ * that wait is over, else his page reads Snoozed while the work goes on. Itself when neither. Pure.
  */
-export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, was?: OrgThread): OrgThread {
+export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, fresh = false }: WaitWrite = {}): OrgThread {
   if (!by.startsWith('task:') || t.closed || t.movedTo || t.mergedInto) return t;
   if (was?.state === 'pending' && t.state === 'working' && t.snoozed?.by === by && t.snoozed.at === was.snoozed?.at) {
     const { snoozed: _over, ...atWork } = t;
     return atWork;
   }
-  if (t.state !== 'pending') return t;
-  if (t.askOwner || t.foldedUnder || t.ackPlaced?.to === 'working' || waitRuns(t, Date.parse(at))) return t;
-  return { ...t, snoozed: { until: new Date(Date.parse(at) + WAIT_MS).toISOString(), at, by } };
+  if (t.state !== 'pending' || t.askOwner || t.foldedUnder || t.ackPlaced?.to === 'working') return t;
+  const running = waitRuns(t, Date.parse(at));
+  // One that runs stays, but a long default with words for him now is a short one again.
+  if (running && !(fresh && t.snoozed!.by === by && (t.snoozed!.byDefault ?? 0) > 1)) return t;
+  const n = nextDefault(t, by, fresh);
+  return { ...t, snoozed: { until: new Date(Date.parse(at) + defaultWaitMs(n)).toISOString(), at, by, byDefault: n } };
 }
 
 /** What the call that left `t` waiting with no time is answered (`patch`: what it asked), or none. Pure. */
 export function waitNote(t: OrgThread, patch: Pick<ThreadPatch, 'snooze'>, by: ThreadWriter): string | undefined {
-  if (patch.snooze?.trim() || !by.startsWith('task:') || t.state !== 'pending' || t.closed || t.snoozed?.by !== by || t.snoozed.at !== t.updatedAt) return undefined;
-  return `No time given: you are woken in ${WAIT_HOURS} h (${t.snoozed.until}) to look at it again. Give snooze ("2d") to choose the time.`;
+  if (patch.snooze?.trim() || !t.snoozed?.byDefault || t.closed || t.snoozed.by !== by || t.snoozed.at !== t.updatedAt) return undefined;
+  return `No time given: you are woken in ${defaultWaitHours(t.snoozed.byDefault)} h (${t.snoozed.until}) to look at it again, or when your task's own wait ends if it is parked. Give snooze ("2d") to choose the time.`;
 }

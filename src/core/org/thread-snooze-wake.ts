@@ -46,7 +46,9 @@ import { withEarlierCut } from './thread-one-matter.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
-import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, snoozeDueAt, snoozesDueAt } from './thread-snooze-times.js';
+import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, SNOOZE_RETRY_MS, snoozeDueAt, snoozesDueAt, takeUnsettled, unsettle } from './thread-snooze-times.js';
+import { settleDefaultWaits } from './thread-wait-settle.js';
+import { defaultWaitHours } from './thread-wait-time.js';
 import { sharedAnswers, shownToHim } from './thread-view.js';
 
 /** Every node's snoozes, read once at the start: the times a restart forgot. */
@@ -115,11 +117,12 @@ export interface EndedSnooze { node: string; thread: OrgThread; shown?: true }
 /** The note's line for one thread, as the session `target` reads it. Pure. */
 export function snoozeLine({ node, thread: t, shown }: EndedSnooze, target: string, nowMs: number): string {
   const s = t.snoozed!;
+  const next = s.byDefault ? defaultWaitHours(s.byDefault + 1) : 0;
   const who = s.by === `task:${target}` ? 'you' : s.by === 'human' ? 'he' : 'another task';
   const task = node === target ? '' : `"task":"${node}",`;
-  const head = `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now. `;
+  const head = `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${s.byDefault ? `you left it snoozed ${agoWords(nowMs - Date.parse(s.at))} with no time` : `${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now`}. `;
   if (shown) return `${head}It is in front of him again. Check whether what it says still holds: if not, bring it up to date with thread_update {${task}"id":"${t.id}"}; if it does, leave it, for writing it again would only repeat it to him.`;
-  return `${head}Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"done","reply":"<the result>"}. Still too early: the same call with "state":"snoozed","snooze":"<until when>" instead, and you are woken again then.`;
+  return `${head}Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"done","reply":"<the result>"}. Still too early: the same call with "state":"snoozed","snooze":"<until when>" instead, and you are woken again then${next ? ` (with no time: in ${next} h)` : ''}.`;
 }
 
 /** The note a session is woken with: its threads whose time came. Pure. */
@@ -151,13 +154,13 @@ async function sessionOf(taskId: string, all: readonly Task[], stoppedTeams: Rea
   return !failed ? { why: 'no_session' } : isRecoverableSessionError(failed) ? { later: true } : { why: 'failed' };
 }
 
-/** Who goes on with `t` of `node`: the task that set its snooze, else the holder. */
+/** Who goes on with `t` of `node`: the task that set its snooze, else the holder; for a time nobody chose, that task alone. */
 async function wokenFor(node: string, t: OrgThread, all: readonly Task[], stoppedTeams: ReadonlySet<string>): Promise<{ taskId: string; found: Woken }> {
   if (!keepsThreads(all.find((x) => x.id === node))) return { taskId: node, found: { why: 'threads_off' } };
   const by = t.snoozed!.by;
   const setter = by.startsWith('task:') ? by.slice(5) : node;
   const found = await sessionOf(setter, all, stoppedTeams);
-  return 'why' in found && setter !== node ? { taskId: node, found: await sessionOf(node, all, stoppedTeams) } : { taskId: setter, found };
+  return 'why' in found && setter !== node && !t.snoozed!.byDefault ? { taskId: node, found: await sessionOf(node, all, stoppedTeams) } : { taskId: setter, found };
 }
 
 /** The card says, in a message of its own, that its time came and nobody goes on with it. What it said before stays: a reply of its own when each is kept by itself, else under these words. */
@@ -175,12 +178,22 @@ const dueSince = (w: Wake): number => Math.min(...w.due.map((d) => Date.parse(d.
 
 /** One step: every thread whose time came by `nowMs` is dealt with, or put off. Returns the tasks woken. Never throws but when the store cannot be read at all. */
 export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): Promise<string[]> {
+  const unsettled = takeUnsettled(nowMs);
+  if (!unsettled.length && !snoozesDueAt(nowMs).length) return [];
+  const again = (): void => { for (const id of unsettled) unsettle(id, nowMs + SNOOZE_RETRY_MS); putOffSnoozes(nowMs); };
+  // Not this server's to write any more.
+  if (homeWritesStopped()) { again(); return []; }
+  // The doors are closed for a leader switch: the times stay, and the timer's floor (doorTimerFloorMs) is long meanwhile.
+  if (doorsClosed()) { for (const id of unsettled) unsettle(id, nowMs); return []; }
+  for (const id of unsettled) {
+    try { await settleDefaultWaits(id, all.find((t) => t.id === id), nowMs); } catch (err) {
+      unsettle(id, nowMs + SNOOZE_RETRY_MS);
+      log.task.warn('org threads: the default waits of a task not put right', { taskId: id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  // After it: a default may have a later time now.
   const nodes = snoozesDueAt(nowMs);
   if (!nodes.length) return [];
-  // Not this server's to write any more.
-  if (homeWritesStopped()) { putOffSnoozes(nowMs); return []; }
-  // The doors are closed for a leader switch: the times stay, and the timer's floor (doorTimerFloorMs) is long meanwhile.
-  if (doorsClosed()) return [];
   const store = await import('./threads-store.js');
   const { teamOf } = await import('../sessions/team-stop.js');
   const stoppedTeams = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
@@ -196,7 +209,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
       for (const t of file.threads) {
         const dueAt = snoozeDueAt(t);
         if (dueAt === null || dueAt > nowMs) continue;
-        if (Date.parse(t.snoozed!.until) < tooOld) { done.push(t); continue; }
+        // Its task's own clock woke the session: this one is over with it.
+        if (Date.parse(t.snoozed!.until) < tooOld || t.snoozed!.clock) { done.push(t); continue; }
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);
         if ('later' in found) later = true;
         else if ('target' in found) {
@@ -207,7 +221,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
           wake.due.push({ node, thread: t, ...(t.snoozed!.by === 'human' && shownToHim(t, shared, nowMs) ? { shown: true as const } : {}) });
           wakes.set(key, wake);
         } else {
-          if (!shownToHim(t, shared, nowMs)) await sayNobody(node, t, found.why);
+          if (!t.snoozed!.byDefault && !shownToHim(t, shared, nowMs)) await sayNobody(node, t, found.why);
           done.push(t);
         }
       }
@@ -250,7 +264,7 @@ async function sendWake({ taskId, target, due, note }: Wake, nowMs: number): Pro
     const at = new Date(nowMs).toISOString();
     // Recorded first as on its way, so a failed send is tried again later, not on every pass.
     await mark({ at, pending: true, note: id });
-    await sendThreadNote(sid, snoozeWakeMessage(due, taskId, nowMs), taskId, { afterTurn: true, endsWait: true, messageId: id });
+    await sendThreadNote(sid, snoozeWakeMessage(due, taskId, nowMs), taskId, { afterTurn: true, ...(due.some((d) => !d.thread.snoozed!.byDefault) ? { endsWait: true } : {}), messageId: id });
     await mark({ at });
     log.task.info('org threads: a snooze ended, session woken', { taskId, sessionId: sid, threads: due.map((d) => d.thread.id) });
     return 'sent';

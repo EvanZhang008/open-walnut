@@ -1837,7 +1837,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && by !== 'human') next.needsAt = at;
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
-  if (patch.snooze !== undefined) {
+  // One he set and that still runs is his: only he moves it or ends it (news took it off above).
+  if (patch.snooze !== undefined && (by === 'human' || !hisSnoozeRuns(next, at))) {
     if (!patch.snooze.trim()) delete next.snoozed;
     else {
       if (cur.closed && !patch.reopen) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: there is nothing to snooze.`);
@@ -2574,10 +2575,16 @@ export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, Thr
   }) };
 }
 
-/** The snooze of a merged thread: of the two that still run at `at`, the nearer, set anew by the merge so what it brought in is no news that ends it. Pure. */
+/** A snooze he set on `t` still runs at `at`. Pure. */
+export function hisSnoozeRuns(t: OrgThread, at: string): boolean {
+  const s = t.snoozed;
+  return s?.by === 'human' && !s.ended && s.until > at && !newsSince(t, s.at);
+}
+
+/** The snooze of a merged thread: of the two that still run at `at`, his own first, else the nearer, set anew by the merge so what it brought in is no news that ends it. Pure. */
 function mergedSnooze(into: OrgThread, from: OrgThread, at: string): ThreadSnoozed | undefined {
   const s = [into, from].filter((t) => t.snoozed && !t.snoozed.ended && t.snoozed.until > at && !newsSince(t, t.snoozed.at)).map((t) => t.snoozed!)
-    .sort((a, b) => a.until.localeCompare(b.until))[0];
+    .sort((a, b) => Number(b.by === 'human') - Number(a.by === 'human') || a.until.localeCompare(b.until))[0];
   return s && { ...s, at };
 }
 
@@ -2585,6 +2592,12 @@ function mergedSnooze(into: OrgThread, from: OrgThread, at: string): ThreadSnooz
 export function markSnoozesEnded(file: ThreadsFile, ended: ReadonlyArray<{ id: string; until: string }>, mark: NonNullable<ThreadSnoozed['ended']>): ThreadsFile {
   const until = new Map(ended.map((e) => [e.id, e.until]));
   return { ...file, threads: file.threads.map((t) => (t.snoozed && t.snoozed.until === until.get(t.id) ? { ...t, snoozed: { ...t.snoozed, ended: mark } } : t)) };
+}
+
+/** The snoozes `next` answers for a thread put in place of its own; undefined leaves it. Pure. */
+export function putSnoozes(file: ThreadsFile, next: (t: OrgThread) => ThreadSnoozed | undefined): ThreadsFile {
+  const threads = file.threads.map((t) => { const s = next(t); return s && s !== t.snoozed ? { ...t, snoozed: s } : t; });
+  return threads.some((t, i) => t !== file.threads[i]) ? { ...file, threads } : file;
 }
 
 /** The node was told these closes (the threads hint). */

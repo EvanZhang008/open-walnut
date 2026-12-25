@@ -8,13 +8,15 @@ import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('thread-wait-time'))
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { fileThreadMessage, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
+import { hisSnoozeNote } from '../../../src/core/org/thread-snooze-times.js'
+import { fileThreadMessage, noteSnoozesEnded, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { WAIT_HOURS, waitNote } from '../../../src/core/org/thread-wait-time.js'
-import type { ThreadPatch } from '../../../src/core/org/threads-model.js'
+import { defaultWaitHours, waitNote } from '../../../src/core/org/thread-wait-time.js'
+import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
+import { mergeThreads, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
 
 /** What makes his reading of each reply his own (a reply is the card's words). */
 const SWITCHES = [setReplyTag, setOneMatter, setReplyIsCard]
@@ -22,6 +24,7 @@ const NODE = 'garden'
 const ME = `task:${NODE}` as const
 const T0 = Date.UTC(2026, 11, 24, 8, 0)
 const HOUR = 3_600_000
+const FIRST = defaultWaitHours(1)
 const at = (h: number) => vi.setSystemTime(T0 + h * HOUR)
 const iso = (h: number) => new Date(T0 + h * HOUR).toISOString()
 const thread = async (id: string) => (await readThreads(NODE)).threads.find((t) => t.id === id)!
@@ -38,8 +41,8 @@ describe('a thread a session leaves waiting has a time', () => {
     ['a line of its own', async () => { const id = await asked(); await writeOwnThreads(NODE, () => ({ writes: [{ id, patch: { state: 'pending' } }], opens: [] }), ME); return id }],
   ])('%s with none given: four hours', async (_door, wait) => {
     const t = await thread(await wait())
-    expect(t).toMatchObject({ state: 'pending', snoozed: { until: iso(WAIT_HOURS), at: iso(0), by: ME } })
-    expect(waitNote(t, {}, ME)).toContain(`woken in ${WAIT_HOURS} h`)
+    expect(t).toMatchObject({ state: 'pending', snoozed: { until: iso(FIRST), at: iso(0), by: ME } })
+    expect(waitNote(t, {}, ME)).toContain(`woken in ${FIRST} h`)
   })
 
   it('the time it gave stands, and so does one that still runs, his too', async () => {
@@ -62,14 +65,14 @@ describe('a thread a session leaves waiting has a time', () => {
     await patchThread(NODE, id, { known: 'all' }, 'human')
     expect((await thread(id)).snoozed).toBeUndefined()
     await mine(id, { latest: 'Still drying' })
-    expect((await thread(id)).snoozed?.until).toBe(iso(100 + WAIT_HOURS))
+    expect((await thread(id)).snoozed?.until).toBe(iso(100 + FIRST))
   })
 
   it('back at work its wait is over, and his own snooze is not', async () => {
     const id = await asked()
     await mine(id, { state: 'pending' })
     at(1)
-    expect((await mine(id, { latest: 'Still drying' })).snoozed?.until).toBe(iso(WAIT_HOURS))
+    expect((await mine(id, { latest: 'Still drying' })).snoozed?.until).toBe(iso(FIRST))
     expect((await mine(id, { state: 'working' })).snoozed).toBeUndefined()
     await mine(id, { state: 'pending' })
     await writeOwnThreads(NODE, () => ({ writes: [{ id, patch: { state: 'working' } }], opens: [] }), ME)
@@ -109,4 +112,76 @@ it('its wait hides nothing he has not read: the card stands until he does, and t
     // His own press puts it aside read or not.
     expect(snoozedNow({ ...t, snoozed: { ...t.snoozed!, by: 'human' } })).toBe(true)
   } finally { for (const on of SWITCHES) on(false) }
+})
+
+describe('a time nobody chose is longer each time nothing came of it', () => {
+  /** The wake at its end, as thread-snooze-wake.ts marks it. */
+  const woken = async (id: string) => noteSnoozesEnded(NODE, [{ id, until: (await thread(id)).snoozed!.until }], { at: new Date().toISOString() })
+  const hours = async (id: string) => { const s = (await thread(id)).snoozed!; return (Date.parse(s.until) - Date.parse(s.at)) / HOUR }
+  const waited = async () => {
+    const id = await asked()
+    await mine(id, { state: 'pending' })
+    const got = [await hours(id)]
+    for (const h of [5, 20, 50]) { at(h); await woken(id); await mine(id, { state: 'pending', latest: `Still drying at ${h}` }); got.push(await hours(id)) }
+    return { id, got }
+  }
+  it('4, 12, 24 and 24 hours', async () => { expect((await waited()).got).toEqual([4, 12, 24, 24]) })
+
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['his message', async (id) => fileThreadMessage(NODE, { text: 'and the door too', via: 'chat', at: new Date().toISOString(), threadId: id })],
+    ['words for him', async (id) => mine(id, { state: 'pending', reply: 'The first coat is on.' })],
+    ['work on it', async (id) => mine(id, { state: 'working' })],
+    ['a time that was chosen', async (id) => { await mine(id, { snooze: '2h' }); at(80) }],
+  ])('and 4 again after %s', async (_what, change) => {
+    const { id } = await waited()
+    at(75)
+    await woken(id)
+    await change(id)
+    vi.setSystemTime(Date.now() + 1000)
+    await mine(id, { state: 'pending' })
+    expect(await hours(id)).toBe(FIRST)
+  })
+})
+
+describe('a snooze he set is his', () => {
+  it('no time, default or state of a session changes one that runs, and its merge into another thread neither', async () => {
+    const id = await asked()
+    await patchThread(NODE, id, { snooze: '3d' }, 'human')
+    const his = (await thread(id)).snoozed
+    for (const patch of [{ state: 'pending', snooze: '4h' }, { snooze: '9d' }, { snooze: '' }, { state: 'pending' }, { state: 'working' }] as ThreadPatch[]) {
+      at(1)
+      const t = await mine(id, patch)
+      expect(t.snoozed, JSON.stringify(patch)).toEqual(his)
+      if (patch.snooze !== undefined) expect(hisSnoozeNote(t, patch.snooze, ME)).toContain(his!.until)
+    }
+    const other = await asked()
+    await mine(other, { state: 'pending' })
+    for (const [from, into] of [[id, other], [other, id]] as const) {
+      expect(mergeThreads(await readThreads(NODE), from, into, ME, new Date().toISOString()).thread.snoozed).toMatchObject({ until: his!.until, by: 'human' })
+    }
+    await patchThread(NODE, id, { snooze: '' }, 'human')
+    expect((await thread(id)).snoozed).toBeUndefined()
+  })
+  it('one that is over is no longer in the way', async () => {
+    const id = await asked()
+    await patchThread(NODE, id, { snooze: '1h' }, 'human')
+    at(2)
+    expect((await mine(id, { state: 'pending' })).snoozed).toMatchObject({ by: ME, byDefault: 1 })
+  })
+})
+
+describe('the defaults of one session, looked at together', () => {
+  const w = (id: string, h: number, more: Partial<ThreadSnoozed> = {}) => ({ id, s: { until: iso(h), at: iso(0), by: ME, byDefault: 1, ...more } as ThreadSnoozed })
+  const times = (m: Map<string, ThreadSnoozed>) => Object.fromEntries([...m].map(([id, s]) => [id, [(Date.parse(s.until) - T0) / HOUR, !!s.clock]]))
+  it.each([
+    ['end together, at the latest', [w('a', 4), w('b', 5)], undefined, 0, { a: [5, false] }],
+    ['one due now waits for the later one', [w('a', 4), w('b', 5)], undefined, 4, { a: [5, false] }],
+    ['a parked task: the clock it comes back by', [w('a', 4), w('b', 5)], iso(48), 0, { a: [48, true], b: [48, true] }],
+    ['parked with a trigger and no clock: a due one waits on', [w('a', 4)], null, 4, { a: [28, false] }],
+    ['back from the park early: its own length, from now', [w('a', 48, { clock: true })], undefined, 6, { a: [10, false] }],
+    ['the clock has come: over, and left as it is', [w('a', 48, { clock: true })], undefined, 48, {}],
+    ['nothing to change', [w('a', 5), w('b', 5)], undefined, 1, {}],
+  ] as const)('%s', (_name, waits, park, h, want) => {
+    expect(times(settledWaits(waits, park, T0 + h * HOUR))).toEqual(want)
+  })
 })

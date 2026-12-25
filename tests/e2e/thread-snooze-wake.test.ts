@@ -18,7 +18,8 @@ import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
-import { SNOOZE_RETRY_MS } from '../../src/core/org/thread-snooze-times.js'
+import { SNOOZE_RETRY_MS, unsettle } from '../../src/core/org/thread-snooze-times.js'
+import { sweepWaitUntil } from '../../src/core/task-wait-until.js'
 import { IN_TURN_MS } from '../../src/core/org/thread-snooze-wake.js'
 import { snoozedNow } from '../../src/core/org/thread-view.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
@@ -75,12 +76,13 @@ it('after he takes the snooze off, nobody is woken', async () => {
 
 it('a session in a turn is not told; what that turn closes is over, and what it leaves is told once it is out', async () => {
   const [closes, leaves] = [await putAside(3), await putAside(4)]
-  for (const { sid } of [closes, leaves]) await updateSessionRecord(sid, { process_status: 'running' } as never)
+  // `embedded`: a running row with no process of its own, so the server's check for dead processes leaves it running.
+  for (const { sid } of [closes, leaves]) await updateSessionRecord(sid, { process_status: 'running', provider: 'embedded' } as never)
   const at = Math.max(closes.until, leaves.until)
   expect(await runThreadRecheck(at)).toEqual([])
   const res = await fetch(`${root}/api/v1/tasks/${closes.lead}/threads/${closes.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'dropped' }) })
   expect(res.status).toBe(200)
-  for (const { sid } of [closes, leaves]) await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+  for (const { sid } of [closes, leaves]) await updateSessionRecord(sid, { process_status: 'stopped', provider: undefined } as never)
   expect(await runThreadRecheck(at + IN_TURN_MS)).toEqual([leaves.lead])
   expect(await wakesOf(closes.sid)).toHaveLength(0)
   expect(await wakesOf(leaves.sid)).toHaveLength(1)
@@ -235,4 +237,125 @@ it('a wip line after a snoozed one ends the wait: nobody is woken for it', async
   expect((await thread()).snoozed).toBeUndefined()
   await runThreadRecheck(until)
   expect(await wakesOf(sid)).toHaveLength(0)
+})
+
+describe('a time nobody chose', () => {
+  const HOUR = 3_600_000
+  const aside = (id: string, more = '') => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed"${more} latest="The first coat dries"/>`
+  /** Through his own route, as a park of a real task is written. */
+  const put = async (task: string, fields: Record<string, unknown>) => {
+    const res = await fetch(`${root}/api/v1/tasks/${task}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) })
+    expect(res.status, await res.clone().text()).toBe(200)
+  }
+
+  it('on a parked task takes the clock it comes back by and wakes nobody; the park stays, and its clock wakes it once', async () => {
+    const { task, sid, id, thread } = await newTask(40)
+    await put(task, { phase: 'WAITING', wait_until: '48h' })
+    const clock = (await getTask(task)).wait_until!
+    await turnEnds(task, sid, aside(id))
+    await runThreadRecheck()
+    expect((await thread()).snoozed).toMatchObject({ until: new Date(clock).toISOString(), clock: true, byDefault: 1 })
+    for (const h of [4, 12, 24, 47]) await runThreadRecheck(Date.now() + h * HOUR)
+    expect(await wakesOf(sid)).toHaveLength(0)
+    expect(await getTask(task)).toMatchObject({ phase: 'WAITING', wait_until: clock })
+    const before = (await told.rowsTo(sid)).length
+    await sweepWaitUntil(Date.parse(clock))
+    await runThreadRecheck(Date.parse(clock) + 1)
+    // Within the reply clock of that wake no reminder follows it.
+    await runThreadRecheck(Date.parse(clock) + HOUR / 3)
+    const rows = (await told.rowsTo(sid)).slice(before)
+    expect(rows.map((r) => r.source)).toEqual(['wait-until'])
+    expect(await wakesOf(sid)).toHaveLength(0)
+  })
+
+  it('has its own length again when the park ends early', async () => {
+    const { task, sid, id, thread } = await newTask(41)
+    await put(task, { phase: 'WAITING', wait_until: '48h' })
+    await turnEnds(task, sid, aside(id))
+    await runThreadRecheck()
+    expect((await thread()).snoozed?.clock).toBe(true)
+    await put(task, { phase: 'IN_PROGRESS' })
+    // On an ephemeral server no task event is heard: a write on the thread has it looked at again.
+    unsettle(task, 0)
+    await runThreadRecheck()
+    const s = (await thread()).snoozed!
+    expect(s.clock).toBeUndefined()
+    expect((Date.parse(s.until) - Date.now()) / HOUR).toBeCloseTo(4, 1)
+  })
+
+  it.each([
+    ['its task is complete', async (task: string, _sid: string) => { await updateTaskRaw(task, { phase: 'COMPLETE' } as never) }],
+    ['he stopped its session', async (_task: string, sid: string) => { await updateSessionRecord(sid, { process_status: 'stopped', status_changed_by: 'user', status_reason: 'user_stopped' } as never) }],
+  ])('ends in silence when %s: no message to him, no session started; a time the session chose says so as before', async (what, end) => {
+    const n = what.includes('complete') ? 42 : 44
+    const quiet = await newTask(n), chose = await newTask(n + 1)
+    await turnEnds(quiet.task, quiet.sid, aside(quiet.id))
+    await turnEnds(chose.task, chose.sid, aside(chose.id, ' until="4h"'))
+    for (const x of [quiet, chose]) await end(x.task, x.sid)
+    const was = await quiet.thread()
+    await runThreadRecheck(Date.now() + 5 * HOUR)
+    const now = await quiet.thread()
+    expect(now.snoozed?.ended).toBeTruthy()
+    expect({ ...now, snoozed: undefined }).toEqual({ ...was, snoozed: undefined })
+    expect(await wakesOf(quiet.sid)).toHaveLength(0)
+    expect((await chose.thread()).state).toBe('answered')
+    expect(await wakesOf(chose.sid)).toHaveLength(0)
+  })
+
+  it('is one for all threads of the session: written at different times, they wake it once, with one note', async () => {
+    const { task, sid, id, thread } = await newTask(46)
+    const more = await Promise.all(['the fence', 'the gate'].map(async (x) => (await fileThreadMessage(task, { text: `paint ${x} when it is dry`, via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })).thread.id))
+    for (const t of [id, ...more]) { await turnEnds(task, sid, aside(t)); await new Promise((r) => setTimeout(r, 30)) }
+    await runThreadRecheck()
+    const until = Date.parse((await thread()).snoozed!.until)
+    expect(new Set((await readThreads(task)).threads.map((t) => t.snoozed?.until)).size).toBe(1)
+    await runThreadRecheck(until - 1)
+    expect(await wakesOf(sid)).toHaveLength(0)
+    await runThreadRecheck(until)
+    await runThreadRecheck(until + HOUR)
+    const sent = await wakesOf(sid)
+    expect(sent).toHaveLength(1)
+    for (const t of [id, ...more]) expect(sent[0].message).toContain(t)
+  })
+
+  it('is longer after a wake that brought nothing new, and the first length again once there are words for him', async () => {
+    const { task, sid, id, thread } = await newTask(47)
+    const hours = async () => { const s = (await thread()).snoozed!; return Math.round((Date.parse(s.until) - Date.parse(s.at)) / HOUR) }
+    await turnEnds(task, sid, aside(id))
+    const got = [await hours()]
+    for (const latest of ['Still drying', 'Drying still']) {
+      await runThreadRecheck(Date.parse((await thread()).snoozed!.until))
+      await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+      await turnEnds(task, sid, `Not dry yet.\n\n<walnut-card thread="${id}" state="snoozed" latest="${latest}"/>`)
+      got.push(await hours())
+    }
+    expect(got).toEqual([4, 12, 24])
+    expect((await wakesOf(sid))[0].message).toContain('in 12 h')
+    await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
+    expect(await hours()).toBe(4)
+  })
+})
+
+it('a snooze he set stands: a line with a time, one with none, and a session\'s thread_update leave it', async () => {
+  const { task, sid, id, thread } = await newTask(50)
+  await patchThread(task, id, { snooze: '3d' }, 'human')
+  const his = (await thread()).snoozed
+  const first = await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The first coat dries"/>`)
+  expect((await thread()).snoozed).toEqual(his)
+  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('He put this thread aside himself') }))
+  await turnEnds(task, sid, `Still.\n\n<walnut-card thread="${id}" state="snoozed" latest="Still drying"/>`)
+  const out = await executeOp('thread_update', { id, title: 'Shed', snooze: '4h' }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid })
+  expect(JSON.stringify(out)).toContain('He put this thread aside himself')
+  expect((await thread()).snoozed).toEqual(his)
+})
+
+it('a snooze he set stands on another task\'s thread too, whatever line names it', async () => {
+  const { task, id, thread } = await newTask(51)
+  const writer = await newTask(52)
+  await patchThread(task, id, { snooze: '3d' }, 'human')
+  const his = (await thread()).snoozed
+  const first = await turnEnds(writer.task, writer.sid, `The shed paint dries too.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The shed dries"/>`)
+  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('He put this thread aside himself') }))
+  await turnEnds(writer.task, writer.sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" latest="The shed dries still"/>`)
+  expect(await thread()).toMatchObject({ latest: 'The shed dries still', snoozed: his })
 })
