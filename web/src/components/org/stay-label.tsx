@@ -39,7 +39,9 @@ export function useLastHere(threadId: string, ackId?: string): number {
   const one = useExperimental('threads_request_response');
   const alone = useContext(BoxAloneContext) && ackId !== undefined;
   return useAckStaysOf((m) => {
-    if (!one || !(cardGreyed(m, threadId) || boxGreyed(m, threadId, ackId))) return 1;
+    if (!(cardGreyed(m, threadId) || boxGreyed(m, threadId, ackId))) return 1;
+    // A card of plain messages: once the last press greyed it whole, its foot has the keys, and an earlier press its word.
+    if (!one) return !alone && readBefore(m, threadId, ackId) ? 0 : 1;
     if (alone) return readBy(pressNaming(m, threadId, ackId)) || 1;
     // Nothing of it greyed: the same answer at every press, so no press on another card draws this one.
     const last = lastPress(m);
