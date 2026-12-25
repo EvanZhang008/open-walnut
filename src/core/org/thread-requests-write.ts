@@ -836,9 +836,9 @@ function actOnKnown(e: Edit, agent: boolean, shared: () => ReadonlySet<string>):
  * gets none here: its replies are filed, read marks and all, by the write's own numbering
  * (withRequests). `after` itself when no reply was marked. Pure but for the switch heldReply reads.
  */
-export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent: boolean, shared: () => ReadonlySet<string>): OrgThread {
+export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent: boolean, shared: () => ReadonlySet<string>, named = false): OrgThread {
   const e = new Edit(after);
-  actOnPress(e, before, seen, at, agent, shared);
+  actOnPress(e, before, seen, at, agent, shared, false, named);
   return e.changed ? e.t : after;
 }
 
@@ -963,7 +963,7 @@ export function exchangeKeys(e: Edit, box: string): string[] {
 }
 
 /** News while the work goes on (thread-answer-facts.ts heldForHisAct), read from what the reply keeps: words that only tell are none. Pure but for the switch. */
-function heldReply(r: ThreadReply): boolean {
+export function heldReply(r: ThreadReply): boolean {
   return r.from === 'answer' && r.kind === 'update' && !isTold(r) && heldForHisAct({ interim: true, news: true, text: r.text, at: r.at, filedAt: r.filedAt });
 }
 

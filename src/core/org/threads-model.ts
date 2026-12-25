@@ -1558,7 +1558,7 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
 }
 
 /** `at`: when the node last spoke in it; or `unread`: his earlier message whose answer is still his to read. */
-function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> }, words?: string): ThreadError {
+export function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> }, words?: string): ThreadError {
   const quoted = !!words?.trim();
   // He has not written since (the time rule), or went on from a later answer only.
   const why = (typeof at === 'string'

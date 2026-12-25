@@ -339,18 +339,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
 
-    it('a session\'s press names no reply for him', async () => {
+    it('a session\'s press with no word of his since reads no reply for him', async () => {
       await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: true } })
       const { id, box } = await readThenMore()
       await store.patchThread(NODE, id, { ack_answers: [box] }, 'agent').catch(() => undefined)
       expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
 
-    it('with the switch off, nothing is read by it', async () => {
+    it('with the switch off his press reads it all the same: the status says unread, so a press on it is never refused', async () => {
       await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: false } })
       const { id, box } = await readThenMore()
-      await store.patchThread(NODE, id, { ack_answers: [box] }, 'human').catch(() => undefined)
-      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
+      await store.patchThread(NODE, id, { ack_answers: [box] }, 'human')
+      expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', 'ack'])
     })
   })
 
@@ -437,7 +437,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the beans?', via: 'chat', at: ago(20), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside them, on the same canes.', at: ago(19) }]]))
     // He wrote to the node since (on another thread): a session may acknowledge on his word.
-    await store.fileThreadMessage(NODE, { text: 'Ok, I will buy the canes on Saturday.', via: 'chat', at: ago(10) })
+    // After the replies were filed, which is now, whatever time they were said at: what was filed after his word he cannot have seen.
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will buy the canes on Saturday.', via: 'chat', at: ago(-10) })
     const t = await read(q1.thread.id)
     let told: AckSkipped = []
     await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 2, name: 'B1' }] }, 'agent', undefined, { told: (s) => { told = s } })
@@ -459,7 +460,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   ])('a session\'s Acknowledge (%s) marks both layers by one rule (round 3, N6)', async (_way, patch) => {
     const t = await twoAnswered()
     // He wrote to the node since (on another thread): a session may acknowledge on his word.
-    await store.fileThreadMessage(NODE, { text: 'Ok, I will move the bin on Saturday.', via: 'chat', at: ago(10) })
+    // After the replies were filed, which is now, whatever time they were said at: what was filed after his word he cannot have seen.
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will move the bin on Saturday.', via: 'chat', at: ago(-10) })
     await store.patchThread(NODE, t.id, patch(t) as never, 'agent')
     const now = await read(t.id)
     expect(now.messages[0]!.readAt, 'the old read mark').toBeTruthy()

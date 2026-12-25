@@ -2334,7 +2334,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   thread_changed`; in `ack_answers` it is skipped and stays on the card, the rest are read), as are
   a message with no answer or only holding words (`409 no_answer`), one already read (`409
   already_read`) and an id not on the thread (`404 no_message`); `ack_answers` is refused only when
-  none could be read. An older server ignores `ack_answer_at`, and answers `ack_answers` sent alone
+  none could be read. A press is judged by the replies that stand in the box it names (additive,
+  2026-12-25): one he has not acted on is read even when the message's answer was read before, and
+  `already_read` is said only when none is unread. `ack_answer` and `ack_answers` may also name one
+  reply, by its id (`"rp-..."`) or its name (`"#4 A2"`). An older server ignores `ack_answer_at`, and answers `ack_answers` sent alone
   with `400 bad_request` (nothing to change): a client falls back to `close: "acked"` there.
   His `close: "acked"` on a card with a question on holding words (the switch on) reads the answers
   the card draws and leaves it open, the question still waiting and its `state` back to `working`

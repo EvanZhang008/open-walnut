@@ -82,6 +82,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts > checkClose': [3, 'the node\'s word before his plain reaction (an answer or a first post), and the first post and last answer a close needs read'],
   'src/core/org/threads-model.ts > knownThrough': [1, 'each answer a known mark covers'],
   'src/core/org/threads-model.ts > updateThread': [2, 'answers a known mark reads, and the answers an acknowledge covers'],
+  'src/core/org/threads-store.ts > barredFor': [1, 'one stored reply by its own words, which carry no earlier note (thread-requests-replies.ts withoutNote)'],
   'web/src/components/org/thread-box-seen.ts > useBoxSeen': [1, 'holding words seen on screen, not the summary: a box of the card and one time he asked in a Request'],
 }
 

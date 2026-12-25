@@ -36,7 +36,7 @@ function body(f: string, name: string): string {
 /** "No answer" refusals that ask another question: is there an answer of the node's to acknowledge (never whether the thread may close). */
 const NO_ANSWER_ELSEWHERE: Record<string, { n: number; why: string }> = {
   'src/core/org/thread-answer-ack.ts': { n: 2, why: 'ackAnswerOn: the message named has no answer, or only bare holding words, to acknowledge' },
-  'src/core/org/threads-store.ts': { n: 2, why: 'his own press on an owed card with nothing to acknowledge (owedAckKeepsCard), and ack_replies naming none unread' },
+  'src/core/org/threads-store.ts': { n: 3, why: 'his own press on an owed card with nothing to acknowledge (owedAckKeepsCard), ack_replies naming none unread, and a press that names a decision by its own name (pressRefused)' },
 }
 
 /**

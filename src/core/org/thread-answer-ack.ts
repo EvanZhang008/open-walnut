@@ -88,6 +88,8 @@ const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 /** The node's own entries on a card (thread-card-entries.ts CardEntry.kind), named in ack_answers by kind. */
 export const NODE_ENTRY_IDS = ['opener', 'description'] as const;
 const NODE_ENTRIES: ReadonlySet<string> = new Set(NODE_ENTRY_IDS);
+/** One reply by itself: its id, or its name as thread-requests.ts replyBox writes it (`#4 A2`). Judged by thread-press-replies.ts. */
+const REPLY_NAMES = /^(rp-[\w-]{1,40}|\S{0,128}#\d{1,9} [A-Z]{1,4}\d{1,6})$/;
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
 /**
@@ -101,7 +103,7 @@ export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
   for (const x of v) {
     if (!x || typeof x !== 'object') return null;
     const { id, at } = x as { id?: unknown; at?: unknown };
-    if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id)) || !(ISO(at) || (at === '' && NODE_ENTRIES.has(id)))) return null;
+    if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id) || REPLY_NAMES.test(id)) || !(ISO(at) || (at === '' && NODE_ENTRIES.has(id)))) return null;
     out.push({ id, at: at as string });
   }
   return out;
@@ -292,7 +294,7 @@ export interface AckFields { ack_answer?: string; ack_answer_at?: string; ack_an
 /** What the store decided from the card read before the write's lock (threads-store.ts ackLastIsClose): the answers named, as sent, and whether they are the card's close. */
 /** `own`: his own one-box press (ownBoxPress); `skipped`: what the press named that is not read; `none`: it reads nothing. */
 /** `skipped`: what the press named that was not read, and why (`he_has_it`: holding words only his own act reads, threads-model.ts heldNamedOf). */
-export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' }>; none?: boolean; /** The press named replies: asked again under the lock whether it leaves one unread. */ leaves?: (t: ViewThread) => boolean }
+export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' | 'not_reacted' }>; none?: boolean; /** The press named replies: asked again under the lock whether it leaves one unread. */ leaves?: (t: ViewThread) => boolean }
 
 /**
  * The patch of his press as the card is under the write's lock (threads-store.ts patchThread). The

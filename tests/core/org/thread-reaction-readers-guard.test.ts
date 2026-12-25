@@ -107,6 +107,7 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
     'src/core/org/threads-model.ts > checkClose': 'a node closes on his reaction since: a receipt',
     'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
     'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
+    'src/core/org/threads-store.ts > barredFor': 'a session acknowledges a reply to him he reacted to since it stood on his card: a receipt',
     'src/core/org/thread-capture.ts > threadsTidyOf': 'a thread to tidy because he reacted to its answer: a receipt',
     'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an answer he read by a later message anywhere on the node is no unreacted answer: a receipt',
   },

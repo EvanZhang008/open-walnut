@@ -32,7 +32,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
@@ -40,10 +40,10 @@ import {
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { wordsTakenBack } from './thread-take-back.js';
-import { leavesUnread } from './thread-press-replies.js';
-import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
+import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
+import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
-import { ACK_REPLIES_MAX, actedOn, replyBox } from './thread-requests.js';
+import { ACK_REPLIES_MAX, actedOn, replyBox, type ThreadReply } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -56,8 +56,11 @@ import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
-import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, owesHim, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, OWN_PRESS_TAKEN, owesHim, ownBoxPress, owedCardAck, type AckPlan, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
+import { heldForHisAct } from './thread-answer-facts.js';
+import { sameEnd } from './one-reply.js';
+import { says } from './thread-text-stands.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
@@ -944,17 +947,26 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   // How the press is read is decided here; nothing of it is written.
   delete rest.ack_skip_stale;
   const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads), own);
-  if (!acked.ok && named?.length) return byName();
+  if ((!acked.ok || acked.none) && named?.length) return byName();
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
   const told = [...held, ...acked.skipped];
   const skipped = told.length ? { skipped: told } : {};
   // His press read nothing (its one entry filed anew since he saw it): nothing of it is written (patchThread).
   if (acked.none) return { seen, fields: {}, closes: false, own, ...skipped, none: true };
   const fields = { ...(rest.ack_answer !== undefined ? { ack_answer: rest.ack_answer } : {}), ...(rest.ack_answer_at !== undefined ? { ack_answer_at: rest.ack_answer_at } : {}), ...(rest.ack_answers !== undefined ? { ack_answers: rest.ack_answers } : {}) };
-  // A press that names its replies closes the card only when no other reply is left: the old marks know one answer of each message.
-  const closes = ackClosesCard(cur, acked) && !rest.close && !(named?.length && leavesUnread(cur, named, seen));
+  // A press closes the card only when it leaves no reply unread, whichever box that stands in: the old marks know one answer
+  // of each message. Asked of the card as the press leaves it, its replies marked as the write marks them (pressActsOn).
+  const shared = sharedAnswers(file.threads);
+  const leaves = (t: OrgThread): boolean => {
+    const read = ackAnswersOn(t, seen, at, shared, own);
+    if (!read.ok) return leavesUnread(t, named ?? []);
+    const entries = Object.fromEntries(seen.flatMap((s) => ((s.id === 'opener' || s.id === 'description') && s.at ? [[s.id, s.at]] : [])));
+    const after = { ...t, messages: read.messages, entriesRead: { ...t.entriesRead, ...read.entriesRead, ...entries } };
+    return leavesUnread(pressActsOn(t, after, seen, at, by !== 'human', () => shared, !!named?.length), named ?? []);
+  };
+  const closes = ackClosesCard(cur, acked) && !rest.close && !leaves(cur);
   if (closes) { delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked'; }
-  return { seen, fields, closes, own, ...skipped, ...(named?.length ? { leaves: (t: object) => leavesUnread(t, named, seen) } : {}) };
+  return { seen, fields, closes, own, ...skipped, leaves: (t) => leaves(t as OrgThread) };
 }
 
 /**
@@ -997,8 +1009,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...rest } = patch;
   // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
-  const byBox = await repliesOfPress(taskId, id, rest, by) ?? [];
-  const ackReplies = [...(namedReplies ?? []), ...byBox.filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];
+  const byBox = await repliesOfPress(taskId, id, rest, by, { replies: !!namedReplies?.length, more: !!door.items || patchCarriesMore({ ...patch, ack_replies: undefined }) });
+  const ackReplies = [...(namedReplies ?? []), ...(byBox?.replies ?? []).filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
@@ -1022,12 +1034,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // Replies named beside it are marked whatever the old entries say.
   const carriesMore = () => patchCarriesMore(rest) || !!named?.replies.length || !!door.items || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
   let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined || named?.replies.length ? await ackLastIsClose(taskId, id, rest, at, by, carriesMore(), named?.replies) : null;
-  const told = [...(named?.skipped ?? []), ...(ackPlan?.skipped ?? [])];
+  const told = [...(byBox?.skipped ?? []), ...(named?.skipped ?? []), ...(ackPlan?.skipped ?? [])];
   if (told.length) door.told?.(told);
   // A press that reads nothing (its one entry filed anew since he saw it; a node's naming only holding
   // words he has to read) writes nothing of it: with nothing else in the patch, no change, no
   // `updatedAt`, no event, the card as it is with what was skipped. Anything else in the patch goes on.
-  if (ackPlan?.none) {
+  if (ackPlan?.none || byBox?.none) {
     delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; delete rest.ack_skip_stale;
     ackPlan = null;
     const now = carriesMore() ? undefined : (await readThreads(taskId)).threads.find((t) => t.id === id);
@@ -1209,21 +1221,62 @@ function pressBoxesOf(p: ThreadPatch): string[] | null {
 }
 
 /**
- * threads_request_response: his press on a box read by its message's mark and unread by its replies names those replies
- * (thread-press-replies.ts), and `rest` keeps what the old marks still read. None otherwise.
+ * Why a write by `by` may not read a reply for him; his own press: never. A session's rests on his word: his words asking
+ * for it, after the reply stood on his card (`filedAt`: what was filed since he cannot have seen), or, for an answer to
+ * him, what he wrote to the node since. The node's own first post or summary is read on his words alone, as updateThread
+ * asks for its entries. Holding words only his own act reads.
  */
-async function repliesOfPress(taskId: string, id: string, rest: ThreadPatch, by: ThreadWriter): Promise<ThreadPatch['ack_replies']> {
-  if (by !== 'human' || !rest.ack_answers?.length) return undefined;
-  const { getConfig } = await import('../config-manager.js');
-  if (!experimentalEnabled((await getConfig()).experimental, 'threads_request_response')) return undefined;
+function barredFor(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words: string | undefined): (r: ThreadReply) => PressRefusal | undefined {
+  if (by === 'human') return () => undefined;
+  const asked = closeAskOf(t, words)?.at;
+  return (r) => {
+    // An answer that came by a card line is filed as a summary; the message it answers keeps the same words of the same
+    // turn's end (two writes of one end differ by a moment).
+    const kept = t.messages.find((m) => !!m.answer && sameEnd(m.answer.at, r.at) && says(m.answer.text, r.text))?.answer;
+    if (heldReply(r) || heldForHisAct(kept)) return 'he_has_it';
+    const stood = r.filedAt > r.at ? r.filedAt : r.at;
+    return (asked && stood <= asked) || ((r.from === 'answer' || kept) && reactedSince(file, r)) ? undefined : 'not_reacted';
+  };
+}
+
+/**
+ * The replies a press reads by the box it names, whoever presses and however he names it (thread-press-replies.ts, the
+ * one judge), and `rest` keeps what the old marks still read. A press none of whose names reads anything is refused
+ * here, but his own on one box, which is taken and reads nothing (thread-answer-ack.ts ackAnswersOn `own`).
+ */
+async function repliesOfPress(taskId: string, id: string, rest: ThreadPatch, by: ThreadWriter, beside: { replies: boolean; more: boolean }): Promise<{ replies: NonNullable<ThreadPatch['ack_replies']>; skipped: AckSkipped; none?: true } | null> {
+  const seen = ackSeenOf(rest);
+  if (!seen?.length) return null;
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
-  if (!cur || cur.closed) return undefined;
-  const { pressedReplies } = await import('./thread-press-replies.js');
-  const { answers, replies } = pressedReplies(cur, rest.ack_answers, sharedAnswers(file.threads));
-  if (!replies.length) return undefined;
-  if (answers.length) rest.ack_answers = answers; else { delete rest.ack_answers; delete rest.ack_skip_stale; }
-  return replies.slice(0, ACK_REPLIES_MAX);
+  if (!cur || (cur.closed && !seen.some((s) => namesReply(s.id)))) return null;
+  const { answers, replies, refused = [] } = pressedReplies(cur, seen, sharedAnswers(file.threads), barredFor(file, cur, by, rest.user_words));
+  const none = !replies.length && !answers.length;
+  // The old marks refuse every name in the same words, and no reply says otherwise: their rule speaks, for it also knows what
+  // is taken all the same (his own first post, an answered card with nothing left on it: thread-answer-ack.ts ackAnswersOn).
+  if (none && refused.every((r) => r.message !== undefined)) return null;
+  // Taken all the same: his own one box, a press that names replies beside it, and words that are his to read beside another change.
+  const goesOn = beside.replies || (ownBoxPress(by, rest) && OWN_PRESS_TAKEN.has(refused[0]?.code as AckRefusal)) || (beside.more && refused.every((r) => r.code === 'he_has_it'));
+  if (none && !goesOn) throw pressRefused(id, refused[0]!, rest.user_words);
+  // Only the old marks read it: they say themselves what they skip.
+  if (!replies.length && !none && !seen.some((s) => namesReply(s.id))) return null;
+  delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers;
+  if (answers.length) rest.ack_answers = answers; else delete rest.ack_skip_stale;
+  return { replies: replies.slice(0, ACK_REPLIES_MAX), skipped: refused.map(({ id: box, code }) => ({ id: box, code })), ...(none ? { none } : {}) };
+}
+
+/** A press that names what it may not read, or what is not there to read, in words. */
+function pressRefused(threadId: string, no: NonNullable<Pressed['refused']>[number], words: string | undefined): ThreadError {
+  const at = `${no.id} in thread ${threadId}`;
+  if (no.message) return new ThreadError(no.code, no.code === 'no_message' ? 404 : 409, no.message);
+  switch (no.code) {
+    case 'not_reacted': return notReacted('acknowledged', no.at ?? '', words);
+    case 'he_has_it': return new ThreadError('he_has_it', 409, `Thread ${threadId}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+    case 'thread_changed': return new ThreadError('thread_changed', 409, `What stands at ${at} came after he saw it: it stays on his card for him to read.`);
+    case 'no_message': return new ThreadError('no_message', 404, `No reply ${at}: name one as the thread lists it now.`);
+    case 'no_answer': return new ThreadError('no_answer', 409, `${at} is a decision: his choice settles it, never an Acknowledge.`);
+    default: return new ThreadError('already_read', 409, `The reply ${at} is read already: nothing is left to acknowledge on it.`);
+  }
 }
 
 /** Greyed cards stay (threads_ack_stays): the only place his Undo is drawn, so the only time a press is recorded. */
@@ -1365,9 +1418,8 @@ function shownOut<R>(out: R | undefined): R | undefined {
  *   request moved away, another node's number) or a decision is told `no_message` / `no_answer`, and a
  *   press none of whose names any request holds is refused 409 no_message (one naming only decisions
  *   is a 200 that writes nothing and tells them);
- * - a session's, on his word only, marks only what the old rules let it read (as `ack_answers` does): a
- *   reply whose old entry is unread now and not holding words he must read himself; the rest is told
- *   (`he_has_it`, `already_read`, ...). Naming nothing it may read is refused: 409 he_has_it when it
+ * - a session's, on his word only (barredFor), marks each reply unread by its own act that is not holding
+ *   words he must read himself; the rest is told (`he_has_it`, `already_read`, `not_reacted`, ...). Naming nothing it may read is refused: 409 he_has_it when it
  *   named his holding words, else 409 no_answer.
  */
 async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullable<ThreadPatch['ack_replies']>, rest: ThreadPatch, by: ThreadWriter): Promise<{ replies: NamedReply[]; skipped: AckSkipped }> {
@@ -1379,15 +1431,20 @@ async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullab
   const asksInWords = human && await (await import('./thread-status5-served.js')).conversationStatusOn();
   const reads: Array<import('./thread-requests-ack.js').NamedRead> = cur ? namedRepliesRead(cur, named, sharedAnswers(file.threads), { asksInWords }) : named.map((n) => ({ n, box: replyBox(n), code: 'no_message' as const }));
   const hisRead = (r: import('./thread-requests-ack.js').NamedRead) => !!r.reply && !r.other && (r.reply.kind !== 'ask' || !!r.ask || !!r.seen);
-  const ok = reads.filter((r) => (human ? hisRead(r) : !!r.seen && !r.held && !r.other && !(r.reply && actedOn(r.reply))));
+  // A session's, by the reply's own act as his is (never by the old mark of its message), on his word.
+  const barred = cur ? barredFor(file, cur, by, rest.user_words) : undefined;
+  const sessionNo = (r: import('./thread-requests-ack.js').NamedRead): PressRefusal | undefined => (r.held ? 'he_has_it' : !r.reply || r.other ? r.code ?? 'no_message' : actedOn(r.reply) ? 'already_read' : r.reply.kind === 'ask' && !r.seen ? 'no_answer' : barred?.(r.reply));
+  const ok = reads.filter((r) => (human ? hisRead(r) : !sessionNo(r)));
   const skipped: AckSkipped = reads
     .filter((r) => !ok.includes(r) && !(human && hisRead(r)))
-    .map((r) => ({ id: r.box, code: !human && r.held ? 'he_has_it' : r.code ?? 'already_read' }));
+    .map((r) => ({ id: r.box, code: human ? r.code ?? 'already_read' : sessionNo(r) ?? r.code ?? 'already_read' }));
   // His press naming only decisions (held by a request, never read by an Acknowledge): a 200 that
   // says so in `skipped`, nothing written; one naming nothing any request holds is refused.
   if (human && !reads.some((r) => r.reply)) throw new ThreadError('no_message', 409, `No request on thread ${id} holds a reply named in ack_replies (${reads.map((r) => r.box).join(', ')}): reload the thread and acknowledge the replies it shows now.`);
   if (!ok.length && !human) {
-    if (reads.some((r) => r.held)) throw new ThreadError('he_has_it', 409, `Thread ${id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+    if (reads.some((r) => sessionNo(r) === 'he_has_it')) throw new ThreadError('he_has_it', 409, `Thread ${id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+    const unmet = reads.find((r) => sessionNo(r) === 'not_reacted');
+    if (unmet) throw notReacted('acknowledged', unmet.reply!.at, rest.user_words);
     throw new ThreadError('no_answer', 409, `None of the replies named in ack_replies is unread on thread ${id}: there is nothing of his to acknowledge.`);
   }
   const seen = ok.map((r) => r.seen).filter((x): x is NonNullable<typeof x> => !!x);
