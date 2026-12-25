@@ -566,16 +566,16 @@ test.describe('Tasks', () => {
     await expectBoxMic(page, 'task-detail-add-note', input, input.locator('xpath=..'))
   })
 
-  test('the "+ Task" form has the mic beside its title and its note', async ({ page }) => {
+  test('the "+ Task" form has the mic beside its title and its description', async ({ page }) => {
     test.setTimeout(120_000)
     await openTasksPage(page)
     await page.locator('.tp-newtask-btn').click()
     const form = page.locator('form.task-form-modal')
     await expect(form).toBeVisible()
     const title = form.locator('#task-title')
-    const note = form.locator('#task-note')
+    const description = form.locator('#task-description')
     await expectBoxMic(page, 'task-form-title', title, title.locator('xpath=..'))
-    await expectBoxMic(page, 'task-form-note', note, note.locator('xpath=..'))
+    await expectBoxMic(page, 'task-form-description', description, description.locator('xpath=..'))
     await form.getByRole('button', { name: 'Cancel' }).click()
     await expect(form).toHaveCount(0)
   })

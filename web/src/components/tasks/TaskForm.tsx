@@ -15,7 +15,8 @@ export interface TaskFormData {
   /** '' = Inbox (no project). */
   project: string;
   due_date: string;
-  note: string;
+  /** The words under the title, what and why: the task's description, saved with the create. */
+  description: string;
 }
 
 interface TaskFormProps {
@@ -32,15 +33,17 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
   // it, Save or Add drops it, and so does Cancel.
   const form = useDraftValue<TaskFormData>(draftKey('task-form', initial?.id ?? 'new'), {
     title: initial?.title ?? '', priority: initial?.priority ?? 'none', project: initial?.project ?? '',
-    due_date: initial?.due_date ?? '', note: '',
+    due_date: initial?.due_date ?? '', description: '',
   });
-  const { title, priority, project, due_date: dueDate, note } = form.value;
+  const { title, priority, project, due_date: dueDate } = form.value;
+  // A draft kept by an older build called these words `note`.
+  const description = form.value.description ?? (form.value as { note?: string }).note ?? '';
   const field = <K extends keyof TaskFormData>(k: K) => (v: TaskFormData[K]) => form.setValue((f) => ({ ...f, [k]: v }));
   const setTitle = field('title');
   const setPriority = field('priority');
   const setProject = field('project');
   const setDueDate = field('due_date');
-  const setNote = field('note');
+  const setDescription = field('description');
   const cancel = () => { form.clear(); onCancel(); };
   // A task with an id is being edited; one that only names its project is still a new task.
   const editing = Boolean(initial?.id);
@@ -50,15 +53,19 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
   const [error, setError] = useState('');
   const titleBox = useRef<HTMLInputElement | null>(null);
   const titleMic = useRef<BoxMicHandle | null>(null);
-  const noteBox = useRef<HTMLTextAreaElement | null>(null);
-  const noteMic = useRef<BoxMicHandle | null>(null);
+  const descBox = useRef<HTMLTextAreaElement | null>(null);
+  const descMic = useRef<BoxMicHandle | null>(null);
+  // One create per press: a second press while the first is on its way adds nothing.
+  const sending = useRef(false);
   const projectMic = useRef<BoxMicHandle | null>(null);
 
   const submitNow = () => {
     // The title's `required` is off while words are coming, so the browser's own prompt is asked here.
     if (!title.trim()) { titleBox.current?.reportValidity(); return; }
+    if (sending.current) return;
+    sending.current = true;
     titleMic.current?.clear();
-    noteMic.current?.clear();
+    descMic.current?.clear();
     const sentKey = form.key;
     setError('');
     void Promise.resolve(onSubmit({
@@ -66,13 +73,13 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
       priority,
       project: project.trim(),
       due_date: dueDate,
-      note: note.trim(),
+      description: description.trim(),
     })).then(() => form.clear(sentKey), (err: unknown) => {
       setError(err instanceof Error && err.message ? err.message : 'The task was not added. Try again.');
-    });
+    }).finally(() => { sending.current = false; });
   };
   // Save while a mic records waits for the final words, then submits.
-  const gate = useSendAfterDictation([titleMic, noteMic, projectMic], submitNow);
+  const gate = useSendAfterDictation([titleMic, descMic, projectMic], submitNow);
   const wordsComing = gate.micBusy || gate.waiting;
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -150,21 +157,21 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
           </datalist>
         </div>
 
-        {!initial && (
+        {!editing && (
           <div className="form-group">
-            <label htmlFor="task-note">Note</label>
+            <label htmlFor="task-description">Description</label>
             <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
               <textarea
-                ref={noteBox}
-                id="task-note"
+                ref={descBox}
+                id="task-description"
                 data-draft-key={form.key ?? undefined}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Optional note…"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional: what and why…"
                 rows={3}
                 style={{ flex: 1 }}
               />
-              <BoxMic boxRef={noteBox} text={note} setText={setNote} handleRef={noteMic} />
+              <BoxMic boxRef={descBox} text={description} setText={setDescription} handleRef={descMic} />
             </div>
           </div>
         )}

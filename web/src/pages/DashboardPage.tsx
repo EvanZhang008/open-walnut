@@ -331,6 +331,8 @@ export function DashboardPage() {
       priority: data.priority,
       project: data.project || undefined,
       due_date: data.due_date || undefined,
+      // In the create itself: one write, so the words are saved or the form stays open with them.
+      description: data.description || undefined,
     });
     setShowForm(false);
   }, [create]);
