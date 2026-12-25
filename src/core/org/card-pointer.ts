@@ -223,6 +223,16 @@ export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMe
   return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(decisionNamedIn(m)));
 }
 
+/**
+ * Whether one of those replies is to the pointed decision for certain: it names it, or it was written
+ * on that card while the card still asks it. Else it may be about what the card is about by now: it names
+ * none and the card was settled with no question of its own, or a merge brought it from another card.
+ */
+export function repliesToPointed(card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean {
+  if (ref.decisionId && decisionNamedIn(m)?.toLowerCase() === ref.decisionId.toLowerCase()) return true;
+  return sameAsPointed(card, ref) && (!m.mergedFrom || m.mergedFrom === ref.thread);
+}
+
 /** hisRepliesSince as the words alone. */
 export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[] =>
   hisRepliesSince(card, ref).map((m) => m.text.replace(/\s+/g, ' ').trim());

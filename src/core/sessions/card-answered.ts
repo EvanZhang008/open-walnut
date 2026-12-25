@@ -18,12 +18,12 @@
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
-import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
-import { decisionNamedIn, decisionReply } from '../org/thread-answer-facts.js';
+import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, repliesToPointed, type DecisionPointer } from '../org/card-pointer.js';
+import { decisionNamedIn } from '../org/thread-answer-facts.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
-import { cardName, endWords, endsForGood, mayBeTold, pointedCard, quoted, readCard, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
+import { cardFor, endWords, endsForGood, mayBeTold, pointedCard, quoted, readCard, repliedUnread, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
 import type { CardFollow } from './task-record-types.js';
 
 /** His words on the card, at most this many characters: the newest end, where a long answer says what it decides. */
@@ -50,12 +50,6 @@ const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointer
 /** His words on a followed card the task was not told, to the decision it follows. */
 const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && !m.repick);
 
-/** He replied there since the task was told, to none of what it follows: the card asked in other words, and no pass read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). */
-function repliedUnread(card: OrgThread, f: CardFollow, held: DecisionPointer | undefined): boolean {
-  const its = untold(card, f);
-  return held?.apart !== 'other' && card.messages.some((m) => decisionReply(m) && m.at > f.at && !m.repick && !its.includes(m));
-}
-
 /** The session a note to `task` goes into, or null: none yet, a team he stopped (team_stop), an Org node while the org is off. */
 export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
   if (all.some((t) => t.team_stop?.members?.some((m) => m.id === task.id))) return null;
@@ -68,8 +62,8 @@ export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{
   return session?.claudeSessionId ? { sid: session.claudeSessionId, inTurn: session.process_status === 'running' } : null;
 }
 
-/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread; `untellable`: this task may not be told what those are, so the note neither names the card's title nor sends it there). */
-interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words'; untellable?: boolean }
+/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread). `ref`: the decision his words are to. */
+interface CardNews { ref: DecisionPointer; replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words' }
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
 export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]): { words: string; cut: boolean } {
@@ -81,7 +75,7 @@ export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]):
 /** What the task does about a card that ended with no new words of his it could be told. `readIt`: the call that reads the card, none where it may not be told it. */
 function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): string {
   if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
-  const first = !readIt ? '' : end.how !== 'merged' && end.how !== 'moved' ? `Read it first (${readIt}). ` : end.to ? 'Read the card it went into first. ' : '';
+  const first = end.how === 'merged' || end.how === 'moved' ? (end.to ? 'Read the card it went into first. ' : '') : readIt ? `Read it first (${readIt}). ` : '';
   // A place it may not be told is never one to go and read: only the ask is left to it.
   const ask = unread && !first ? 'If you still need your decision, ask him yourself, as a new one'
     : `${unread ? first : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
@@ -89,11 +83,17 @@ function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): str
   return endsForGood(end) ? `${ask}: nothing on that card will wake you for it.` : `${ask}. What he writes on that card later still reaches you.`;
 }
 
-function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread, untellable }: CardNews): { from: string; note: string; body: string } {
-  const place = untellable ? `card ${card.id} of the task ${node}` : cardName(card, node, all);
-  const readIt = readCard(card.id, node);
+/**
+ * The note. `told`: the task may be told that card now (mayBeTold); else it names the card by ids alone,
+ * hands no call that reads it and quotes nothing of it, but for his words that are to its own decision for
+ * certain (repliesToPointed): what it waits for, and all a task gets from the card of a lead whose project
+ * syncs, which is itself kept from that service. Pure.
+ */
+function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, replies, again, end, before, unread }: CardNews, told: boolean): { from: string; note: string; body: string } {
+  const place = cardFor(card, node, all, told);
+  const readIt = told ? readCard(card.id, node) : undefined;
   if (!replies.length && end) {
-    const told = before?.length ? `: "${wordsOf(before).words}"` : '';
+    const wrote = told && before?.length ? `: "${wordsOf(before).words}"` : '';
     const other = unread === 'other_words';
     const changed = end.how === 'changed';
     return {
@@ -102,14 +102,15 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
         `The ${place}, which you said asks your decision, ${other && changed ? 'has asked him in other words since' : endWords(end)}.`,
         other ? `${changed ? 'He' : 'It had asked him in other words, he'} replied there after you were told, and nobody read whether that was to your decision.`
           : unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
-          : `He wrote nothing there to your decision after what you were told${told}.`,
-        whatNow(end, !!unread, untellable ? undefined : readIt),
+          : `He wrote nothing there to your decision after what you were told${wrote}.`,
+        whatNow(end, !!unread, readIt),
       ].join('\n'),
     };
   }
-  const { words, cut } = wordsOf(replies);
+  const his = told ? replies : replies.filter((m) => repliesToPointed(card, ref, m));
+  const { words, cut } = wordsOf(his);
   // He changed his pick before the task heard of any: which of these words stands.
-  const changed = replies.find((m) => m.repick);
+  const changed = his.find((m) => m.repick);
   const pick = changed && pickNow(card as unknown as RepickThread, decisionNamedIn(changed))?.label;
   // The card is read where it was: the call would find nothing of it there once it left.
   const readable = !end || end.how === 'closed' || end.how === 'changed';
@@ -117,7 +118,9 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
     from: 'Walnut: your decision was answered', note: `he ${again ? 'wrote again' : 'answered'} on the card you pointed at`,
     body: [
       `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`,
-      `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readable ? `: ${readIt} reads the whole` : ''})` : ''}`,
+      his.length
+        ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${!readable ? '' : readIt ? `: ${readIt} reads the whole` : ': ask that task for the whole (task_send)'})` : ''}${his.length < replies.length ? ' He wrote more there: ask that task what (task_send).' : ''}`
+        : 'Ask that task what he wrote (task_send).',
       ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
       // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
       end
@@ -129,9 +132,11 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
   };
 }
 
-/** What the task is told about a card, sent. False: not delivered. */
-const sendNews = (task: Task, sid: string, card: OrgThread, node: string, all: readonly Task[], news: CardNews): Promise<boolean> =>
-  sendPointerNote(task, sid, noteOf(card, node, all, news), { holder: node, threadId: card.id, again: !!news.again, words: news.replies.length, end: news.end?.how ?? null });
+/** What the task is told about a card, ready to send: whether it may be told that card is asked here, once a note, and before the caller marks it told. The send's false: not delivered. */
+async function newsFor(task: Task, sid: string, card: OrgThread, node: string, all: readonly Task[], news: CardNews): Promise<() => Promise<boolean>> {
+  const note = noteOf(card, node, all, news, await mayBeTold(task, node, card.tasks, all));
+  return () => sendPointerNote(task, sid, note, { holder: node, threadId: card.id, again: !!news.again, words: news.replies.length, end: news.end?.how ?? null });
+}
 
 /** The one send about a place into the session of a task that pointed at it: a card, or a letter (letter-answered.ts). `about`: ids and counts for the log. False: not delivered. */
 export async function sendPointerNote(task: Task, sid: string, { body, ...attrs }: { from: string; note: string; body: string }, about: Record<string, string | number | boolean | null>): Promise<boolean> {
@@ -205,11 +210,12 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   if (!to) return false;
   // One still open is told as answered: how it stands then is its task's next word (tellFollowed).
   const over = endsForGood(end);
+  const send = await newsFor(task, to.sid, card, ref.taskId, all, { ref, replies, ...(over ? { end } : {}) });
   // Marked first: two passes never send two notes.
   const { markCardAnswerTold } = await import('./report-set.js');
   const toldAt = new Date().toISOString();
   if (!(await markCardAnswerTold(taskId, ref.thread, toldAt))) return false;
-  if (!(await sendNews(task, to.sid, card, ref.taskId, all, { replies, ...(over ? { end } : {}) }))) {
+  if (!(await send())) {
     await markCardAnswerTold(taskId, ref.thread, toldAt, true);
     return false;
   }
@@ -253,11 +259,13 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   if (!to || (!replies.length && to.inTurn)) return false;
   const { quiet: _told, ...open } = f;
   const next = over ? undefined : replies.length ? { ...open, at: newestAt(replies) } : { ...f, quiet: true as const };
-  const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
-    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, f, held) ? { unread: 'other_words', untellable: !(await mayBeTold(task, f.node, card.tasks, all)) } : {}) };
+  const its = pointerOf(f);
+  const news: CardNews = replies.length ? { ref: its, replies, again: true, ...(over ? { end } : {}) }
+    : { ref: its, replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, its, held?.apart) ? { unread: 'other_words' } : {}) };
+  const send = await newsFor(task, to.sid, card, f.node, all, news);
   // Marked first: two passes never send two notes.
   if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
-  if (await sendNews(task, to.sid, card, f.node, all, news)) return true;
+  if (await send()) return true;
   await swapFollow(task.id, f.node, f.threadId, next?.at, f);
   return false;
 }

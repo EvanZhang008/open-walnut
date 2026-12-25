@@ -13,6 +13,7 @@
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
+import { decisionReply } from '../org/thread-answer-facts.js';
 import { closedByHim } from '../org/thread-closed-by.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
@@ -73,6 +74,16 @@ export const readCard = (threadId: string, node: string): string => `thread_get 
 export const cardName = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all: readonly Task[]): string =>
   `card ${card.id}${card.title ? ` "${quoted(card.title, 80)}"` : ''} of ${taskName(node, all)}`;
 
+/** The card as a task that may be told it now (`told`, mayBeTold) reads it, else by ids alone: its title and its task's are words of what it is about. */
+export const cardFor = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all: readonly Task[], told: boolean): string =>
+  (told ? cardName(card, node, all) : `card ${card.id} of the task ${node}`);
+
+/** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and no pass read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). `apart`: read, and another decision. */
+export function repliedUnread(card: OrgThread, ref: DecisionPointer, apart: DecisionPointer['apart']): boolean {
+  const its = hisRepliesSince(card, ref);
+  return apart !== 'other' && card.messages.some((m) => decisionReply(m) && m.at > (ref.at ?? '') && !m.repick && !its.includes(m));
+}
+
 /**
  * Which messages of `now`, the card that `threadId` was merged into, came from it. A message names the
  * last card a merge brought it from, so after a second merge its way back is read from what the cards
@@ -110,13 +121,15 @@ function cameFrom(now: OrgThread, threadId: string, left: OrgThread | undefined,
  * his words are read against. A record that keeps no question leaves it empty, so a reply that names
  * no decision still counts (card-pointer.ts goneOn). A merge whose record is gone is still known by
  * the card it went into (OrgThread.wasBy); with no time it left at, no word is certain. `lost`: words
- * from then that may have been on it.
+ * from then that may have been on it. A record that does not keep which tasks it listed takes those of
+ * the card now, so its title is never told as if it listed none (mayBeTold).
  */
 function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | undefined, records: readonly OrgThread[]): { card: OrgThread; lost: ThreadMessage[] } {
   const was = now?.wasBy?.[threadId];
   const at = [left?.movedTo?.at, left?.mergedInto?.at].filter((x): x is string => !!x).sort()[0] ?? was?.at;
   const { its, lost } = !now ? { its: left?.messages ?? [], lost: [] } : now.id === threadId ? { its: now.messages, lost: [] } : cameFrom(now, threadId, left, records);
-  const card = { ...(left?.mergeKept?.from ?? left), id: threadId, title: left?.title ?? was?.title ?? '' };
+  const from = left?.mergeKept?.from ?? left;
+  const card = { ...from, id: threadId, title: left?.title ?? was?.title ?? '', tasks: from?.tasks ?? now?.tasks };
   return at
     ? { card: { ...card, messages: its.filter((m) => m.at < at) } as OrgThread, lost: lost.filter((m) => m.at < at) }
     : { card: { ...card, messages: [] as ThreadMessage[] } as OrgThread, lost: [...its, ...lost] };
