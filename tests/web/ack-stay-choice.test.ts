@@ -237,7 +237,7 @@ describe('his choice on a decision', () => {
     }
   })
 
-  it('greys the decision box alone when the card draws another box with its own Acknowledge, and the whole card when it draws none', async () => {
+  it('greys the decision box alone while a drawn Acknowledge or the status list says something is left, and the whole card when neither does', async () => {
     // Its answers all read on the row, but a node update box on the card still carries its Acknowledge: it stays his to read.
     const t = decision('th-basil0000011')
     await draw([t], true, { [t.id]: [{ id: 'description', at: iso(-11) }] })
@@ -245,12 +245,18 @@ describe('his choice on a decision', () => {
     expect(cardGreyed(out!.greyed, t.id), 'not the whole card: a live Acknowledge is left in it').toBe(false)
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
     await advance(ACK_STAY_MS)
-    // An answer the row reads as unread, read on the card as drawn (its known mark): no box carries an Acknowledge, so the card greys whole.
+    // The status list says an answer is unread, though the card noted no key of it: never greyed over (2026-12-25, a whole card greyed with an update unread on it).
     const u = decision('th-basil0000012', true)
     await draw([u], true, { [u.id]: [] })
     await act(async () => { out!.state.leave!(u.id, 'choice', NOW, 'card-1') })
-    expect(cardGreyed(out!.greyed, u.id)).toBe(true)
-    expect(choseWordOf(out!.greyed, u.id)).toBe(choseWord(NOW))
+    expect(cardGreyed(out!.greyed, u.id)).toBe(false)
+    expect(boxGreyed(out!.greyed, u.id, DECISION_BOX)).toBe(true)
+    await advance(ACK_STAY_MS)
+    const w = decision('th-basil0000018')
+    await draw([w], true, { [w.id]: [] })
+    await act(async () => { out!.state.leave!(w.id, 'choice', NOW, 'card-1') })
+    expect(cardGreyed(out!.greyed, w.id)).toBe(true)
+    expect(choseWordOf(out!.greyed, w.id)).toBe(choseWord(NOW))
   })
 
   it('a card greyed whole by his choice stays so when the list holds it out of his view and then lists it again, nothing newer for him on it', async () => {
