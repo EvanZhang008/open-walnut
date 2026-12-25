@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useCallback, useRef } from 'react';
 import { afterPhoneOverlayBacks } from './usePhoneOverlayHistory';
 import { registerModalOrder } from './useOverlayLayer';
+import { afterPaint } from '@/utils/after-paint';
 
 /**
  * Ref-counted body scroll lock — multiple overlapping modals
@@ -129,17 +130,22 @@ export function useModalOverlay(onClose: () => void) {
   // already open (the one that opens is none of them).
   const atOpen = useRef<{ opener: HTMLElement | null; before: Set<Element> } | null>(null);
   if (!atOpen.current) {
+    // What had the keyboard is known by what it can do: a page under test may have no HTMLElement.
+    const had = typeof document === 'undefined' ? null : document.activeElement as HTMLElement | null;
     atOpen.current = typeof document === 'undefined' ? { opener: null, before: new Set() } : {
-      opener: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      opener: had && typeof had.focus === 'function' ? had : null,
       before: new Set(Array.from(document.querySelectorAll(MODAL_PANEL))),
     };
   }
 
   useEffect(() => {
-    // A turn later: the dialog's portal and its own autofocus are in the page by then. A timer, as
-    // useDialogFocus has: the tests' page has no animation frames.
-    const turn = setTimeout(() => {
-      if (typeof document === 'undefined') return;
+    // Once the dialog's first frame is drawn (its portal and its own autofocus are in the page by
+    // then): which panel is on screen is read after that frame, where the read lays nothing out
+    // again. In a timer before it, the read laid the page out inside the press that opened the
+    // dialog (tests/web/background-pass-waits-ratchet.test.ts).
+    let closed = false;
+    void afterPaint().then(() => {
+      if (closed || typeof document === 'undefined') return;
       // Only a dialog on screen (a page without layout, as the tests' has, hides none).
       const panels = Array.from(document.querySelectorAll<HTMLElement>(MODAL_PANEL))
         .filter((p) => typeof p.getClientRects !== 'function' || p.getClientRects().length > 0);
@@ -150,9 +156,9 @@ export function useModalOverlay(onClose: () => void) {
       // rewrites className when a class of the panel changes.
       panel.setAttribute('data-modal-focus', '');
       panel.focus({ preventScroll: true });
-    }, 0);
+    });
     return () => {
-      clearTimeout(turn);
+      closed = true;
       const giveBack = (): void => {
         if (typeof document === 'undefined') return;
         modalFocusBack(document.activeElement, document.body, atOpen.current?.opener ?? null)?.focus({ preventScroll: true });
