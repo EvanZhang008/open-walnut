@@ -51,7 +51,7 @@ export async function startBundle(data: StartData, read: { sourceScope?: 'shared
     }
   }
   const native = !isAcpEngine(data.engine)
-  if (native && data.taskId) {
+  if (native) {
     try {
       const { toolListingNamesForSpawn } = await sessionPort().launch.loadToolListingKey()
       const names = await toolListingNamesForSpawn({ sid: data.preassignedSessionId ?? null, taskId: data.taskId, profile: data.profile, host: data.host })

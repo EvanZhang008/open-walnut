@@ -110,8 +110,12 @@ A list never waits on a slow link where the host has one. The order in which a s
 A whole catalog too slow for its caller still goes up, unless another one is going up already, so the
 host has it for the next ask (`src/providers/daemon-connection.ts` `catalogsGoingUp`). Behind a slow
 link, a session can still begin with no Walnut tool where the host has none of the lists it may use:
-a host never given one, a router whose own list is not there (nothing stands in for a router's), a
-session with no task, or one brought back after its file was swept.
+a host never given one, a router whose own list is not there (nothing stands in for a router's), or a
+session brought back after its file was swept. A session with no task (a side thread, a fork) lists
+everything, so its names are the whole list's, then the roles' (2026-12-25: named none, three began
+with no Walnut tool). A session that starts while its host's Walnut restarts has its tools too: the
+stopping server leaves `bin/walnut` for the next one, so the MCP server starts and waits
+(`src/providers/daemon-restart-mark.ts`).
 
 A session keeps the list it read at its MCP server's start: turning the experiment on or off
 reaches it at its next start. A stored profile from before this change has no `WALNUT_MCP_ROLE`,

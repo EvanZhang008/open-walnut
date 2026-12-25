@@ -78,7 +78,7 @@ describe('the name of a session\'s tool list', () => {
     expect(seen.size).toBe(answers)
   })
 
-  it('the spawner names a session by its own task and profile, never a record not written yet; with no task, none', async () => {
+  it('the spawner names a session by its own task and profile, never a record not written yet; with no task, by the whole list', async () => {
     const noLegacy = async () => undefined
     const lead = { id: 't-lead', org_role: 'lead' }
     const listing = { flagOn: async () => true, task: async () => lead }
@@ -98,7 +98,9 @@ describe('the name of a session\'s tool list', () => {
     const legacyRouter = { ...policy, task: async (id: string) => (id === 't-old-router' ? { id, org_role: 'router' } : { id: 't-new' }) }
     expect(await toolListingNamesForSpawn({ sid: 'sess-l', taskId: 't-new' }, { policy: legacyRouter, listing: { ...listing, task: async () => ({ id: 't-new' }) }, walnut: W, legacyOf: async () => 't-old-router' }))
       .toEqual([toolListingKey(ROUTER_AREA_OPS, undefined, W)])
-    expect(await toolListingNamesForSpawn({ sid: 'sess-x', taskId: null }, deps)).toEqual([])
+    // No task (a side thread, a fork): 2026-12-25, three of them began with no Walnut tool behind a slow link,
+    // for they were named no list and waited for the whole catalog.
+    expect(await toolListingNamesForSpawn({ sid: 'sess-x', taskId: null }, deps)).toEqual(toolListingNames(undefined, undefined, W))
   })
 
   it('after its own list, a role\'s session may start with one that covers it, then the nearest; never a router\'s, never another Walnut\'s', async () => {
@@ -113,8 +115,7 @@ describe('the name of a session\'s tool list', () => {
       const names = toolListingNames(undefined, listing, W)
       expect(names[0]).toBe(toolListingKey(undefined, listing, W))
       expect(new Set(names).size).toBe(names.length)
-      // Every session of a role has a stand-in; one with no role is given everything, and nothing covers that.
-      if (!listing) { expect(names).toHaveLength(1); continue }
+      // Every session has a stand-in, one with no role too: a list on disk beats no Walnut tool at all.
       expect(names.length).toBeGreaterThanOrEqual(3)
       // Each name is one the hub gives this Walnut's sessions, with the same threads switch.
       for (const n of names) {

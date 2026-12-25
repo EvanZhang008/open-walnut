@@ -59,23 +59,30 @@ const STAND_IN_ROLES: Readonly<Record<ListingRole, readonly ListingRole[]>> = {
 
 /**
  * The names of the lists a session may start with while its own cannot come, the best first: its
- * own, then (a role's session only) one that covers it, then the nearest. A task's plugin is covered
- * by an org list, which holds every plugin's tools. A router's own ops have no stand-in: its list is
- * short on purpose.
+ * own, then one that covers it, then the nearest. A task's plugin is covered by an org list, which
+ * holds every plugin's tools. A session listed everything (no task: a side thread, a fork; an unknown
+ * task) takes the longest role's list first. A router's own ops have no stand-in: its list is short
+ * on purpose.
  */
 export function toolListingNames(areaOps: ReadonlySet<string> | undefined, listing: ToolListing | undefined, walnut: ListingWalnut = thisWalnut()): string[] {
   const own = toolListingKey(areaOps, listing, walnut)
-  if (areaOps || !listing) return [own]
-  const bare = (role: ListingRole): ToolListing => ({ role, ...(listing.threads === false ? { threads: false as const } : {}) })
-  const roles: ListingRole[] = [...(listing.plugins?.length ? ['org' as const] : []), listing.role, ...STAND_IN_ROLES[listing.role]]
+  if (areaOps) return [own]
+  const bare = (role: ListingRole): ToolListing => ({ role, ...(listing?.threads === false ? { threads: false as const } : {}) })
+  const roles: ListingRole[] = listing
+    ? [...(listing.plugins?.length ? ['org' as const] : []), listing.role, ...STAND_IN_ROLES[listing.role]]
+    : ['org', ...STAND_IN_ROLES.org]
   return [...new Set([own, ...roles.map((role) => toolListingKey(undefined, bare(role), walnut))])]
 }
 
 /**
  * The list names of a session that starts, from what its spawner holds (its task and profile), read
  * as the gateway reads them for `listing: 'role'` (the experiment's switch, the task's role and
- * plugin, a router's marks). `sid`: null for a start whose session has no id yet. None with no task,
- * or when anything cannot be read: the session then starts with no host list.
+ * plugin, a router's marks). `sid`: null for a start whose session has no id yet. None when anything
+ * cannot be read: the session then starts with no host list.
+ *
+ * 2026-12-25: a session with no task was named none, so three side threads on a dev box behind a slow
+ * link sent their first request with no Walnut tool: the whole list (425 KB, 257 tools) came 2 s after
+ * the 15 s they waited, with an earlier copy of it on that host's disk under this very name.
  */
 export async function toolListingNamesForSpawn(
   input: { sid: string | null; taskId: string | null | undefined; profile?: SessionProfile | null; host?: string | null },
@@ -87,8 +94,7 @@ export async function toolListingNamesForSpawn(
     legacyOf?: (sid: string) => Promise<string | undefined>
   } = {},
 ): Promise<string[]> {
-  const { taskId } = input
-  if (!taskId) return []
+  const taskId = input.taskId ?? ''
   // A start with no id yet is read as the session it will be: every read below goes by its task and profile.
   const sid = input.sid || 'a-session-that-starts'
   try {
@@ -101,7 +107,7 @@ export async function toolListingNamesForSpawn(
     const legacyTaskId = input.sid ? await legacyOf(input.sid).catch(() => undefined) : undefined
     const record = { taskId, profile: input.profile ?? undefined, ...(legacyTaskId ? { legacyTaskId } : {}) }
     const areaOps = await areaOpsForCaller(sid, { ...GATEWAY_POLICY_DEPS, ...over.policy, session: async () => record })
-    const listing = areaOps ? undefined : await listingRoleForCaller(sid, { ...TOOL_LISTING_DEPS, ...over.listing, session: async () => ({ taskId }) })
+    const listing = areaOps || !taskId ? undefined : await listingRoleForCaller(sid, { ...TOOL_LISTING_DEPS, ...over.listing, session: async () => ({ taskId }) })
     return toolListingNames(areaOps, listing, over.walnut ?? thisWalnut(!input.host || input.host === '__local__'))
   } catch {
     return []

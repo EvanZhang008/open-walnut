@@ -54,10 +54,11 @@ export class StartBundles {
   private readonly current = new AsyncLocalStorage<string>()
   constructor(private readonly now: () => number = Date.now) {}
 
-  put(startId: string, taskId: string, bundle: StartBundle, sid?: string): void {
-    if (!startId || !taskId) return
+  /** `taskId`: '' or none for a start with no task (a side thread, a fork), whose bundle only that start reads (`own`). */
+  put(startId: string, taskId: string | null | undefined, bundle: StartBundle, sid?: string): void {
+    if (!startId) return
     this.byStart.delete(startId)
-    this.byStart.set(startId, { taskId, bundle, ...(sid ? { sid } : {}), until: this.now() + BUNDLE_MAX_MS })
+    this.byStart.set(startId, { taskId: taskId ?? '', bundle, ...(sid ? { sid } : {}), until: this.now() + BUNDLE_MAX_MS })
   }
 
   /** Run `fn` as start `startId`: the reads it makes answer from its own bundle first. */
@@ -91,6 +92,13 @@ export class StartBundles {
 
   get(taskId: string | undefined): StartBundle | null {
     return this.entry(taskId)?.bundle ?? null
+  }
+
+  /** The bundle of the start this read is made inside (`run`), with or without a task. */
+  own(): StartBundle | null {
+    const mine = this.current.getStore()
+    const e = mine ? this.byStart.get(mine) : undefined
+    return e && e.until > this.now() ? e.bundle : null
   }
 
   /** The session id the start in flight for `taskId` named (its preassigned id), if any. */
@@ -368,7 +376,7 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
       // first given is kept as its own (walnut-mcp-stdio.ts firstList).
       loadToolListingKey: async () => {
         const { WALNUT_MCP_LISTING_ENV, listNamesOf } = await import('../../lib/tool-list-name.js')
-        return { WALNUT_MCP_LISTING_ENV, toolListingNamesForSpawn: async ({ taskId }) => listNamesOf(o.bundles.get(taskId ?? undefined)?.toolLists) }
+        return { WALNUT_MCP_LISTING_ENV, toolListingNamesForSpawn: async ({ taskId }) => listNamesOf((taskId ? o.bundles.get(taskId) : o.bundles.own())?.toolLists) }
       },
     },
     messages: {

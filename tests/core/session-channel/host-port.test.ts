@@ -206,6 +206,11 @@ describe('launch and messages', () => {
     expect(await toolListingNamesForSpawn({ sid: 'sid-o', taskId: 'task-other' })).toEqual([])
     bundles.put('start-m', 'task-m', { hintsApplied: true })
     expect(await toolListingNamesForSpawn({ sid: 'sid-m', taskId: 'task-m' })).toEqual([])
+    // A start with no task (a side thread, a fork) reads its own bundle, and no other start's (2026-12-25).
+    bundles.put('start-n', '', { toolLists: names, hintsApplied: true })
+    expect(await bundles.run('start-n', () => toolListingNamesForSpawn({ sid: null, taskId: null }))).toEqual(names)
+    expect(await bundles.run('start-m', () => toolListingNamesForSpawn({ sid: null, taskId: null }))).toEqual([])
+    expect(await toolListingNamesForSpawn({ sid: null, taskId: null })).toEqual([])
   })
 
   it('a bundle a start never cleared goes after its safety bound, never while a start of a few minutes runs', async () => {
