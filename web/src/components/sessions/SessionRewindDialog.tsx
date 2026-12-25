@@ -255,7 +255,7 @@ export function SessionRewindDialog({
           </div>
         )}
 
-        {error && <div className="rewind-dialog-error">{error}</div>}
+        {error && <div className="wn-form-error rewind-dialog-error">{error}</div>}
 
         <div className="app-modal-actions wn-dialog-foot">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>

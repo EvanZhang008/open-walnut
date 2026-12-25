@@ -176,7 +176,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
         {isEdit ? 'Edit agent' : cloneFrom ? 'Clone agent' : 'New agent'}
       </h3>
       <form onSubmit={handleSubmit}>
-        {error && <div className="agent-form-error">{error}</div>}
+        {error && <div className="wn-form-error agent-form-error">{error}</div>}
         {isBuiltinEdit && (
           <div className="agent-form-info">
             This is a built-in agent. Saving keeps your version beside the original, and &quot;Reset to Default&quot; brings the original back.

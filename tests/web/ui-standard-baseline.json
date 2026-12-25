@@ -95,7 +95,7 @@
   "rawColour": {
     "apps/mail/mail-compose.css": 3,
     "apps/mail/mail-reader.css": 12,
-    "apps/mail/mail.css": 3,
+    "apps/mail/mail.css": 2,
     "components/chat/camera/camera-dock.css": 13,
     "components/chat/drawing-pad.css": 5,
     "components/drawing/drawing-workspace.css": 1,
@@ -114,7 +114,7 @@
     "styles/devices-ways.css": 2,
     "styles/doc-comments.css": 6,
     "styles/filter-toolbar-base.css": 3,
-    "styles/globals.css": 133,
+    "styles/globals.css": 129,
     "styles/highlights.css": 160,
     "styles/human-inbox.css": 3,
     "styles/link-hover-card.css": 3,

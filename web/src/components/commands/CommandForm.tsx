@@ -76,7 +76,7 @@ export function CommandForm({ command, onSave, onCancel }: CommandFormProps) {
     <form onSubmit={handleSubmit} className="cmd-form page-card">
       <h3 className="cmd-form-title">{isEditing ? `Edit /${command.name}` : 'New command'}</h3>
 
-      {error && <div className="cmd-form-error">{error}</div>}
+      {error && <div className="wn-form-error cmd-form-error">{error}</div>}
 
       <div className="cmd-form-section">
         <div className="form-row">

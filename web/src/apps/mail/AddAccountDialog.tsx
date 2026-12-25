@@ -275,7 +275,7 @@ export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
             ))}
 
             {failure && (
-              <div className="mail-setup-error" data-testid="mail-add-error">
+              <div className="wn-form-error" data-testid="mail-add-error">
                 {/* The generic hint only when nothing more specific is on screen. With a service
                     chosen, its own sentence IS the credential sentence, and the two can flatly
                     contradict each other: Outlook.com's says an app password is refused, while this

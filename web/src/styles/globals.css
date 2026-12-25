@@ -13089,14 +13089,18 @@ html .task-kebab-section-label.wn-menu-heading {
   margin-bottom: 16px;
 }
 
-.cron-form-error {
+/* A form or dialog that could not save says why in one box, the same in every form: red words on
+   the state's faint ground (--error-subtle, standard.md "State"), no edge of its own. A place adds
+   only its gap. Guard: tests/web/form-error-family.test.ts. */
+.wn-form-error {
   padding: 8px 12px;
-  background: rgba(255, 59, 48, 0.08);
-  color: var(--error);
   border-radius: var(--radius-sm);
+  background: var(--error-subtle);
+  color: var(--error);
   font-size: var(--font-size-md);
-  margin-bottom: 12px;
+  overflow-wrap: anywhere;
 }
+.cron-form-error { margin-bottom: 12px; }
 
 .cron-form-section {
   margin-bottom: 16px;
@@ -13379,14 +13383,7 @@ html .task-kebab-section-label.wn-menu-heading {
   margin-bottom: 16px;
 }
 
-.agent-form-error {
-  padding: 8px 12px;
-  background: rgba(255, 59, 48, 0.08);
-  color: var(--error);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-md);
-  margin-bottom: 12px;
-}
+.agent-form-error { margin-bottom: 12px; }
 
 .agent-form-info {
   padding: 8px 12px;
@@ -15423,15 +15420,7 @@ html .model-picker-col-title.wn-menu-heading {
   color: var(--fg);
   margin: 0 0 16px;
 }
-.cmd-form-error {
-  padding: 8px 12px;
-  margin-bottom: 12px;
-  background: rgba(255, 59, 48, 0.08);
-  color: var(--error);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-}
+.cmd-form-error { margin-bottom: 12px; }
 .cmd-form-section {
   margin-bottom: 16px;
   padding-bottom: 16px;
@@ -15914,21 +15903,6 @@ td.usage-share-col {
   color: inherit;
   opacity: 0.7;
   margin-left: auto;
-}
-
-.execute-plan-error {
-  margin-top: 8px;
-  padding: 6px 10px;
-  font-size: var(--font-size-sm);
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 8%, transparent);
-  border-radius: var(--radius-xs);
-}
-
-.execute-plan-started {
-  font-size: var(--font-size-sm);
-  color: #0d9488;
-  margin: 0;
 }
 
 /* ── Session action chips (Plan / Notes / Messages) in meta bar ── */
@@ -18061,15 +18035,7 @@ a.tag-chip:hover .tag-chip-value,
   font-size: var(--font-size-2xl);
 }
 
-.repo-form-error {
-  padding: 8px 12px;
-  margin-bottom: 16px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--error) 10%, transparent);
-  border: 1px solid var(--error);
-  color: var(--error);
-  font-size: var(--font-size-md);
-}
+.repo-form-error { margin-bottom: 16px; }
 
 .repo-form-row {
   display: flex;
@@ -24698,12 +24664,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   color: var(--error);
 }
 
-.cal-event-form-error-box {
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--error) 9%, transparent);
-}
-
 .cal-event-form-footer {
   display: flex;
   justify-content: flex-end;
@@ -26646,14 +26606,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 }
 .rewind-dialog-file-base { flex: none; color: var(--fg); }
 .rewind-dialog-file-more { color: var(--fg-muted); }
-.rewind-dialog-error {
-  margin-top: 12px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-md);
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 10%, transparent);
-}
+.rewind-dialog-error { margin-top: 12px; }
 
 /* ─── Shared right-click menu (components/common/ContextMenu.tsx) ───────────
    One skin for every surface that replaces the browser's context menu. Looks

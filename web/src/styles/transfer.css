@@ -54,11 +54,7 @@
 
 .xfer-message { margin-top: 0; resize: vertical; min-height: 52px; font: inherit; font-size: var(--font-size-md); }
 
-.xfer-error {
-  margin-top: 10px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: var(--font-size-md);
-  color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent);
-  overflow-wrap: anywhere;
-}
+.xfer-error { margin-top: 10px; }
 .xfer-actions { align-items: center; margin-top: 14px; }
 .xfer-hint { flex: 1; min-width: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 

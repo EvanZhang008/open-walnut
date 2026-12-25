@@ -267,7 +267,7 @@ export function EventCreateForm({
         {misordered && <div className="cal-event-form-error">End must be after start.</div>}
       </div>
 
-      {error && <div className="cal-event-form-error cal-event-form-error-box">{error}</div>}
+      {error && <div className="wn-form-error">{error}</div>}
       <div className="cal-event-form-footer">
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => { titleDraft.clear(); onClose(); }}>Cancel</button>
         <button

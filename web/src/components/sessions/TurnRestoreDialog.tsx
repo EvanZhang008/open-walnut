@@ -110,7 +110,7 @@ export function TurnRestoreDialog({ sessionId, snapshot, label, turnRunning, onC
         {turnRunning && plan && count > 0 && (
           <div className="rewind-dialog-hint turn-restore-running">A turn is running. Restore after it ends.</div>
         )}
-        {error && <div className="rewind-dialog-error">{error}</div>}
+        {error && <div className="wn-form-error rewind-dialog-error">{error}</div>}
         <div className="app-modal-actions wn-dialog-foot">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
           <button

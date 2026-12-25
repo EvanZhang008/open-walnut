@@ -356,7 +356,7 @@ export function RepoForm({ editSlug, onSave, onCancel }: RepoFormProps) {
         <h2>{editSlug ? 'Edit repository' : 'Add repository'}</h2>
       </div>
 
-      {error && <div className="repo-form-error">{error}</div>}
+      {error && <div className="wn-form-error repo-form-error">{error}</div>}
 
       {/* Name + auto-slug */}
       <div className="repo-form-row">

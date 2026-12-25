@@ -849,7 +849,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
                     Remove check
                   </button>
                 </div>
-                {checkTest.error && <div className="cron-form-error routine-check-test">{checkTest.error}</div>}
+                {checkTest.error && <div className="wn-form-error cron-form-error routine-check-test">{checkTest.error}</div>}
                 {checkTest.result && (
                   <div className={`routine-check-test ${checkTest.result.error ? 'error' : checkTest.result.wouldFire ? 'fired' : 'quiet'}`}>
                     <div className="routine-check-test-verdict">
@@ -893,7 +893,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
 
           {/* Always in sight at the dialog's bottom edge, with what the last Save answered. */}
           <div className="routine-form-footer">
-            {error && <div className="cron-form-error routine-save-error" role="alert">{error}</div>}
+            {error && <div className="wn-form-error cron-form-error routine-save-error" role="alert">{error}</div>}
             <div className="form-actions">
               <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>Cancel</button>
               <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>

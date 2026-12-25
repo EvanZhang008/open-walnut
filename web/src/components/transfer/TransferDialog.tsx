@@ -224,7 +224,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           Same task, same conversation: only where and how it runs changes.{options?.source ? ` ${sourceLine(options)}.` : ''}
         </div>
         <div className="xfer-body">{body}</div>
-        {error && <div className="xfer-error" role="alert" data-testid="xfer-error">{error}</div>}
+        {error && <div className="wn-form-error xfer-error" role="alert" data-testid="xfer-error">{error}</div>}
         <div className="app-modal-actions xfer-actions wn-dialog-foot">
           {blocker && options?.source && !busy && <span className="xfer-hint" data-testid="xfer-hint">{blocker}</span>}
           {busy && <span className="xfer-hint">You can close this. Walnut opens the task's session when it is ready.</span>}

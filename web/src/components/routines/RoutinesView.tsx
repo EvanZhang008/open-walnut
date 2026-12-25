@@ -276,7 +276,7 @@ export function RoutinesView({ compact = false, head }: {
         />
       )}
 
-      {error && <div className="cron-form-error">{error}</div>}
+      {error && <div className="wn-form-error cron-form-error">{error}</div>}
 
       {empty ? (
         <EmptyState size="section" title="No routines yet" hint="Describe what you want automated above." testId="routines-empty" />

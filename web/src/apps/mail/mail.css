@@ -859,13 +859,7 @@
 
 .mail-setup-steps li { padding-left: 1px; }
 
-.mail-setup-error {
-  padding: 10px 12px;
-  border: 1px solid var(--error);
-  border-radius: var(--radius-sm);
-  background: rgba(255, 59, 48, 0.08);
-}
-
+/* The failed sign-in's box is the family's (.wn-form-error, globals.css); its two lines keep their own words. */
 .mail-setup-error-lead { margin: 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); line-height: 1.45; }
 .mail-setup-error-detail { margin: 6px 0 0; font-size: var(--font-size-sm); color: var(--fg-secondary); line-height: 1.45; overflow-wrap: anywhere; }
 
