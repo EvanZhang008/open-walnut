@@ -2404,8 +2404,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   some says it could not read them.
 - Where a thread lives, by its id alone (additive, 2026-12-15, for the web's thread id links,
   experiment `thread_id_links`): `GET /api/v1/threads/:id/holder` → `200 { thread_id, task_id,
-  title, closed, tasks, no_view? }`, the node that holds it now (a closed thread too), with the ids of
-  the tasks it lists (`tasks`, `[]` for none; added 2026-12-25) and `no_view: true`
+  title, closed, no_view? }`, the node that holds it now (a closed thread too), with `no_view: true`
   when nothing can show that task's Threads (it never had a chat and is no Org node; added
   2026-12-16, so a client says so instead of selecting the task); `404 no_thread` when no node
   holds it, `404 task_gone` when the task that holds it was deleted (its threads stay behind; added
