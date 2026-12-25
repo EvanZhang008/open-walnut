@@ -294,7 +294,7 @@ export function SessionNotesBar({ noteState, expanded, onToggleExpanded, onColla
           {expanded && (
             <MicButton size="sm" onTranscribe={(text) => handleChange(note ? note + ' ' + text : text)} />
           )}
-          <button type="button" className="session-notes-action" onClick={expanded ? collapse : onToggleExpanded}>
+          <button type="button" className={expanded ? 'btn btn-sm btn-link' : 'btn btn-sm btn-link btn-link-quiet'} onClick={expanded ? collapse : onToggleExpanded}>
             {expanded ? 'Done' : 'Edit'}
           </button>
         </span>

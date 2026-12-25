@@ -1865,22 +1865,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .session-notes-heading-actions { display: flex; align-items: center; }
 .session-notes-heading { justify-content: space-between; gap: 8px; min-height: 22px; }
 .session-notes-label { font-size: var(--font-size-sm); font-weight: 600; letter-spacing: 0.01em; color: var(--fg-muted); }
-.session-notes-heading-actions { gap: 4px; flex-shrink: 0; margin-right: -6px; }
+.session-notes-heading-actions { gap: 8px; flex-shrink: 0; }
 .session-notes-heading-actions .mic-btn { min-width: 22px; height: 22px; padding: 0 4px; }
 .session-notes-heading-actions .mic-btn svg { width: 13px; height: 13px; }
-.session-notes-action {
-  padding: 2px 6px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.session-notes.is-editing .session-notes-action { color: var(--accent-text); font-weight: 500; }
-.session-notes-action:hover { background: var(--bg-hover); color: var(--fg); }
-.session-notes-action:focus-visible,
 .session-notes-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .session-notes-toggle {

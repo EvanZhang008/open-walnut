@@ -65,7 +65,7 @@ const STILL_HAND_MADE: string[] = [
   'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',
   'project-scripts-add',
   'session-diff-rendered-lineno',
-  'session-notes-action', 'stale-build-pill-action',
+  'stale-build-pill-action',
   'task-kebab-walnut-pick', 'thread-stack-back',
   'top-thread-whole', 'topic-chip-host',
   'unpaired-notice-text-btn',
