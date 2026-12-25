@@ -97,8 +97,8 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) test(`${width
   await expect(older).toBeEnabled()
   await page.screenshot({ path: info.outputPath(`${width}-2-result.png`) })
 
-  await key.click()
   const unread = async () => { const all = await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json(); const s = all.threads.find((t: { id: string }) => t.id === id).status5.messages as Record<string, string>; return Object.keys(s).filter((k) => s[k] === 'read') }
+  await key.click()
   await expect.poll(unread, { message: 'it reads that one alone' }).toEqual(['rp-000000080001'])
   await expect(result).toBeVisible()
   await expect(box).toContainText('Acknowledged')

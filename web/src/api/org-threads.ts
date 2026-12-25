@@ -46,6 +46,8 @@ export interface OrgThreadMessage {
   node_wrote_since?: true;
   /** Typed in one box of the card (threads_box_input): that box's ack id; it read that box alone (src/core/org/thread-box-follow-up.ts). */
   re?: string;
+  /** The one reply he wrote it on (src/core/org/threads-model.ts fileMessage). */
+  replyTo?: { thread: string; id: string };
   /** Typed in one box, kept when that box is gone and `re` with it (src/core/org/reads-nothing.ts typedInBox). */
   inBox?: true;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */

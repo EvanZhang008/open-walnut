@@ -327,9 +327,14 @@ function piecesOf(t: OrgThread, b: Box): Piece[] {
   return [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
 }
 
-/** Those he had read when the card first drew them, in a Request that still held one he had not: a press of his folds none under his eyes. */
+/**
+ * Those he had read when the card first drew them, in a Request that still held one he had not: a press of his folds none
+ * under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
+ * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came).
+ */
 function useReadAsDrawn(pieces: readonly Piece[], holds: boolean): (x: Piece) => boolean {
   const was = useRef(new Map<string, boolean>());
-  for (const x of pieces) if (!was.current.has(x.key)) was.current.set(x.key, holds && x.each.status === 'acknowledged');
-  return (x) => !!was.current.get(x.key) && x.each.status === 'acknowledged';
+  const by = (x: Piece) => x.each.own?.id ?? x.key;
+  for (const x of pieces) if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
+  return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';
 }

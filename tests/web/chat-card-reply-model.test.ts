@@ -65,7 +65,7 @@ describe('what the card shows after his Reply', () => {
   const CARD = 'card-dd'
   const NONE: ReadonlyMap<string, string> = new Map()
   const MINE: Msg = { id: 'tm-00000000dd12', at: at(10), text: 'Can it wait until the weekend?', via: 'follow-up', re: 'tm-00000000dd11', key: 'send-1' }
-  const shown = (t: OrgThread, row: { at: string; turnAt?: string; box?: string | null } = ROW, sends = NONE, card = CARD) => sentRepliesOf(t, row, card, sends).map((r) => [r.m.id, r.waits])
+  const shown = (t: OrgThread, row: Parameters<typeof sentRepliesOf>[1] = ROW, sends = NONE, card = CARD) => sentRepliesOf(t, row, card, sends).map((r) => [r.m.id, r.waits])
 
   it('after the send, as stored (a reload, a second window): his words, waiting for an answer', () => {
     expect(shown(thread(T_ID, [ASKED, MINE]))).toEqual([['tm-00000000dd12', true]])
@@ -106,6 +106,20 @@ describe('what the card shows after his Reply', () => {
     // The same card once a newer summary took the place of its words (in no box any more): the span it had is closed.
     const newer = thread(T_ID, [{ ...MINE, re: 'description' }], { reply: 'The pump is primed.', replyAt: at(12), by: 'agent' })
     expect(shown(newer, { at: ROW_AT, box: null })).toEqual([])
+  })
+
+  it('words that name the reply he wrote them on: under that card after a reload, never under the newest one, which he left alone', () => {
+    const NEWER = 'The pump is primed again.'
+    const reply = (id: string, name: string, text: string, when: string) => ({ id, name, at: when, filedAt: when, kind: 'answer', text, from: 'line', placed: true })
+    const t = thread(T_ID, [
+      { ...ASKED, req: 1, round: 'A', replies: [reply('rp-drip', 'A1', ANSWER, ROW_AT), reply('rp-pump', 'A2', NEWER, at(15))] } as Msg,
+      { ...MINE, req: 1, replyTo: { thread: T_ID, id: 'rp-drip' } } as Msg,
+    ])
+    const older = { at: ROW_AT, replies: [{ id: 'rp-drip', at: ROW_AT }] }, newest = { at: at(15), replies: [{ id: 'rp-pump', at: at(15) }] }
+    expect(shown(t, older).map(([id]) => id)).toEqual(['tm-00000000dd12'])
+    expect(shown(t, newest)).toEqual([])
+    // What the card's part is on the thread says that reply, and his next Reply names it.
+    expect(replyTargetOf(t, EMPTY, NOW, 'tm-00000000dd11', older.replies)).toEqual({ threadId: T_ID, re: 'tm-00000000dd11', reply: older.replies[0] })
   })
 
   it('words he typed in the chat itself: the chat draws them as his own row, never under a card; nor his pick on a decision', () => {

@@ -91,7 +91,7 @@ import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressNames, pressUndoOf, lostChoiceOf, takenBackOf, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressNames, pressUndoOf, lostChoiceOf, takenBackOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -116,6 +116,8 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
 export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
+/** A part no reply records: his words that name a reply are never under it. */
+const NO_REPLIES: NonNullable<PartAnswer['replies']> = [];
 /** A `kept` card with a newer one below: its line never says the thread's state now. */
 const PAST_LINE = { kind: 'line', words: UPDATED_WORDS, link: 'latest' } as const;
 /** A finished part of a reply whose turn goes on: its line is stored when the turn ends, and its keys come with it. */
@@ -325,7 +327,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const elsewhere = elsewhereWord(at);
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   // One of another task has its keys only: words to it go from its own card, which the title opens.
-  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [here, t, standing?.foot, shared, now, answer?.box]);
+  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, answer?.replies) : null), [here, t, standing?.foot, shared, now, answer?.box, answer?.replies]);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
   const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });
@@ -334,7 +336,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const undelivered = useContext(ChatUndelivered);
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
-  const reply = useCardReply({ t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread, chose: chose !== undefined });
+  const reply = useCardReply({ t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: answer?.replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);

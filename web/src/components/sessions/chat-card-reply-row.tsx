@@ -62,7 +62,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     if (!sessionId) return false;
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
-    // From a box: no `at`, no `seen`, so the server reads nothing with it and replying never acknowledges.
+    // From a box: the one reply this card is, so the server reads that one; none recorded, no `at` and no `seen`, and it reads nothing.
     // The field empties at his Enter: the card draws his words on their way until the answer (chatReplies.sending).
     // One Reply on its way per card: a second Enter before the server took the first sends nothing and
     // keeps its words in the field (FollowUp's "Not sent" line says why), so no second entry takes the first one's id.
@@ -77,14 +77,14 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
       if (!typingOutside(ref.current)) setRefocus((n) => n + 1);
       onSettled(false);
     };
-    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id, at))
+    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re, ...(target.reply ? { at: target.reply.at, reply: target.reply.id } : {}) } : undefined, (id) => chatReplies.add(cardKey, id, at))
       .catch((e: unknown) => { back(); throw e; });
     // Taken: this send settles, and only it (a row he opened again stays, with his focus and his words).
     if (ok) { chatReplies.went(cardKey, at); onSettled(true); }
     else back();
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
-  }, [sessionId, send, target.threadId, re, cardKey, chat, onReopen, onSending, onSettled]);
+  }, [sessionId, send, target.threadId, target.reply, re, cardKey, chat, onReopen, onSending, onSettled]);
   return (
     <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" hidden={!open}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>

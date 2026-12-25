@@ -20,6 +20,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { OrgThread } from '@/api/org-threads';
+import type { ReplyRef } from '@/components/org/drawn-keys';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { MESSAGE_KEYS } from '@/components/org/message-keys';
@@ -37,7 +38,7 @@ export const ChatOwnWordsContext = createContext<readonly OwnWords[] | null>(nul
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
 /** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
-export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread, chose = false }: {
+export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, replyRefs, cardKey, partThread, chose = false }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
   /** The chat's threads: a Reply on a closed card is filed as a thread that follows it, and is read from there. */
@@ -49,6 +50,8 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   turnAt?: string | undefined;
   /** The box of the thread's card this part is (null: in none). */
   box: string | null;
+  /** The replies this part is, by their own ids (PartAnswer.replies). */
+  replyRefs?: readonly ReplyRef[] | undefined;
   cardKey: string;
   /** The thread the part named (the card's thread may be another now, merged into it): its next card bounds the span too. */
   partThread: string;
@@ -65,7 +68,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   // refused one comes back with his words (2026-12-15 review: the row stayed open under the hood, so
   // the key said expanded, its press closed a row he could not see, and the accept closed the next one).
   const [held, setHeld] = useState(0);
-  const { replies, fromHere, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
+  const { replies, fromHere, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt, replies: replyRefs }, cardKey);
   const keyRef = useRef<HTMLButtonElement>(null);
   // The hold's release (holdAtCard): given back once the row is gone (shut, nothing on its way from it),
   // the next frame, so a chat still near its end follows it again.
@@ -119,10 +122,10 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
-function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; fromHere: ReadonlySet<string>; going: PendingReply | null; went: boolean } {
+function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined; replies: readonly ReplyRef[] | undefined }, cardKey: string): { replies: SentReply[]; fromHere: ReadonlySet<string>; going: PendingReply | null; went: boolean } {
   const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
-  const { at, turnAt, box, nextAt } = row;
-  const replies = useMemo(() => (t ? sentRepliesOf(t, { at, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined) : []), [t, threads, at, turnAt, box, nextAt, cardKey, sends]);
+  const { at, turnAt, box, nextAt, replies: named } = row;
+  const replies = useMemo(() => (t ? sentRepliesOf(t, { at, turnAt, box, nextAt, replies: named }, cardKey, sends, threads ?? undefined) : []), [t, threads, at, turnAt, box, nextAt, named, cardKey, sends]);
   const fromHere = useMemo(() => new Set(replies.filter((r) => (sends.get(r.m.id) ?? (r.m.key ? sends.get(r.m.key) : undefined)) === cardKey).map((r) => r.m.id)), [replies, sends, cardKey]);
   // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
   const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));

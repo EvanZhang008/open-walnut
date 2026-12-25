@@ -96,3 +96,25 @@ it('counts two left, gives way to the last one\'s own key with its room kept, an
   expect([key(), room()], 'he comes back').toEqual([null, 0])
   expect(host.textContent).toContain('Bed 1 is dug.')
 })
+
+it('one he just acknowledged stays open with its Undo when the next answer comes in its Request', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  /** One Request with `n` answers; `read`: those he acknowledged. */
+  const one = (n: number, read: readonly number[]) => {
+    const words = (i: number) => `Row ${i} is raked and level.`
+    const t = { id: 'th-0a1b2c3d4f08', title: 'Rows', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f11', at: at(50), text: 'Rake the rows.', title: 'Rows', via: 'chat', by: 'human', req: 1, round: 'A',
+      replies: Array.from({ length: n }, (_, k) => k + 1).map((i) => ({ name: `A${i}`, id: `rp-0a1b2c3d4e1${i}`, at: at(40 - i), filedAt: at(40 - i), kind: 'answer', text: words(i), from: 'summary', placed: true, ...(read.includes(i) ? { acted: { how: 'ack', at: at(1) } } : {}) })) }] }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const says = (i: number) => host.textContent!.split(`Row ${i} is raked and level.`).length - 1
+  await draw(one(2, []))
+  expect([says(1), says(2)]).toEqual([1, 1])
+  server = one(2, [2])
+  const keys = host.querySelectorAll('[data-testid="org-response-ack"]')
+  await act(async () => { keys[keys.length - 1]!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await draw(server)
+  expect([says(1), says(2)], 'greyed in its place').toEqual([1, 1])
+  server = one(3, [2])
+  await draw(server)
+  expect([says(1), says(2), says(3)], host.textContent!).toEqual([1, 1, 1])
+})

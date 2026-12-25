@@ -15,12 +15,15 @@ import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 type Box = CardBox<OrgThreadMessage>;
 export type DrawnKey = { id: string; at: string; words: string };
 
-/** The replies the words of `b` are, as a press names them: its own first, whether it is read or not, so the name of the key is the same before his press and after it. `unread`: one of them is his to read. None: no reply records them. */
-export function drawnKeys(t: OrgThread, b: Pick<Box, 'key' | 'ackId' | 'messages' | 'text' | 'at' | 'live' | 'more' | 'kind' | 'ack'>): { keys: DrawnKey[]; unread: boolean } {
+/** One reply of the thread, by its own id, as a send from it names it (core/org/box-ref.ts `reply`). */
+export type ReplyRef = { id: string; at: string };
+
+/** The replies the words of `b` are, as a press names them: its own first, whether it is read or not, so the name of the key is the same before his press and after it. `unread`: one of them is his to read. None: no reply records them. `replies`: the same by their own ids, for a Reply. */
+export function drawnKeys(t: OrgThread, b: Pick<Box, 'key' | 'ackId' | 'messages' | 'text' | 'at' | 'live' | 'more' | 'kind' | 'ack'>): { keys: DrawnKey[]; unread: boolean; replies: ReplyRef[] } {
   const { before, after } = besideOwn(b as Box);
   const each = [ownWords(b as Box), ...before, ...after].map((p) => eachOf(t, b, p));
   const keys = new Map(each.flatMap((e) => [...(e.own ? [e.own] : []), ...e.acks]).map((k) => [k.id, k]));
-  return { keys: [...keys.values()], unread: each.some((e) => e.acks.length > 0) };
+  return { keys: [...keys.values()], unread: each.some((e) => e.acks.length > 0), replies: each.flatMap((e) => e.reply ?? []) };
 }
 
 /** `boxes` with each open one's key naming what it draws. `held`: the thread's conversations as the card holds them through his stay, so his press takes no key's name away. */

@@ -27,7 +27,7 @@ import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/c
 import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { drawnKeys } from '@/components/org/drawn-keys';
+import { drawnKeys, type ReplyRef } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
@@ -39,7 +39,7 @@ import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 
 /** The answer a part is on its thread's card: what its Acknowledge sends (null: nothing to acknowledge), and its box. */
-export interface PartAnswer { box: string; ack: { id: string; at: string; words?: string } | null; /** The same words under another message of his, read by the same press. */ also?: Array<{ id: string; at: string; words?: string }>; /** What a press names where replies record these words (org/drawn-keys.ts), read or not. */ names?: readonly string[]; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string }
+export interface PartAnswer { box: string; ack: { id: string; at: string; words?: string } | null; /** The same words under another message of his, read by the same press. */ also?: Array<{ id: string; at: string; words?: string }>; /** What a press names where replies record these words (org/drawn-keys.ts), read or not. */ names?: readonly string[]; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string; /** With threads_request_response: the replies these words are, by their own ids: what his Reply here names, and how it is found again (chat-card-reply-model.ts). */ replies?: readonly ReplyRef[] }
 
 /** Words compared by their start, as the reply index finds an answer's row. */
 const HEAD_CHARS = 80;
@@ -283,7 +283,7 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     const named = byReply ? drawnKeys(t, hit.b as CardBox<OrgThreadMessage>) : null;
     const old = hit.open ? hit.b.ack ?? seen : null;
     const [own, ...also] = named && (old || named.unread) ? named.keys : [];
-    const answer: PartAnswer = { box: hit.b.key, ack: own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}) };
+    const answer: PartAnswer = { box: hit.b.key, ack: own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), ...(named ? { replies: named.replies } : {}) };
     if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
     const ids = [hit.b.ackId, ...(answer.names ?? [])];
     const readAt = (at: number): boolean => ids.some((id) => ackRead(t, id, at));
