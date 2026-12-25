@@ -52,3 +52,32 @@ export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, 
   }
   return out;
 }
+
+/** Where he typed a message: the box and the replies of it he named. */
+interface TypedIn { re?: string; reReplies?: readonly string[] }
+/**
+ * His message `m` may join the request of `prev` right before it: a line typed in no box, which goes by time, or one
+ * typed in `prev`'s own box, or in the same box as `prev` (same `re` and the same reply names). Words typed in another
+ * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
+ * Request 2, asked later and not answered yet). Pure.
+ */
+export function joinsAfter(prev: TypedIn & { id: string }, m: TypedIn): boolean {
+  if (!m.re) return !m.reReplies?.length;
+  const a = prev.reReplies ?? [], b = m.reReplies ?? [];
+  return (prev.id === m.re && !b.length) || (prev.re === m.re && a.length === b.length && b.every((n) => a.includes(n)));
+}
+
+/** What the page knows of the messages on a thread when he sends another. */
+type OnThread = AskedMessage & TypedIn & { answer?: unknown; replies?: readonly unknown[] };
+/**
+ * The request his words `m`, typed in a box, will be in once filed (thread-requests-write.ts numberRequests), for the page
+ * that draws them before the server has them: the one before them, while nothing answered it, else one of their own, whose
+ * number is a guess that only this thread's others do not have. Unnumbered they were drawn as a Request in the Request
+ * (2026-12-25: a second name and a second "No reply yet", 59 px that went away once they were filed). Pure.
+ */
+export function requestToBe(messages: readonly OnThread[], m: TypedIn): { req: number; reqNode?: string; joins?: true } {
+  const prev = messages[messages.length - 1];
+  const waits = (r: OnThread) => !messages.some((x) => x.req === r.req && x.reqNode === r.reqNode && (!!x.answer || !!x.replies?.length));
+  if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(prev, m) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
+  return { req: Math.max(0, ...messages.map((x) => x.req ?? 0)) + 1 };
+}

@@ -197,10 +197,10 @@ export function placeInList(el: Element, top = el.getBoundingClientRect().top): 
   const list = scrollerOf(el);
   return { top, list, listTop: list?.getBoundingClientRect().top ?? 0 };
 }
-/** The place of the end of `el`: null while it is not on the screen of its list. */
+/** The place of the end of `el`: null while it is not on the screen of its list. A few px under the edge count as on it: a row pinned over that end hides them. */
 export function endInList(el: Element): Place | null {
   const { bottom } = el.getBoundingClientRect(), at = placeInList(el, bottom), view = at.list?.getBoundingClientRect();
-  return view && bottom > view.top && bottom <= view.bottom + 1 ? { ...at, end: true } : null;
+  return view && bottom > view.top && bottom <= view.bottom + 8 ? { ...at, end: true } : null;
 }
 
 /**

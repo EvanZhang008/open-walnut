@@ -23,6 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
+import { joinsAfter } from './same-question.js';
 import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
@@ -486,18 +487,6 @@ function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
   const named = replies.find((x) => x.kind === 'ask' && m.reReplies!.includes(x.name));
   const r = named && newestOfChain(replies, named);
   return key && r ? { key, name: r.name } : null;
-}
-
-/**
- * His message `m` may join the request of `prev` right before it: a line typed in no box, which goes by time, or one
- * typed in `prev`'s own box, or in the same box as `prev` (same `re` and the same reply names). Words typed in another
- * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
- * Request 2, asked later and not answered yet). Pure.
- */
-function joinsAfter(prev: Pick<Msg, 'id' | 're' | 'reReplies'>, m: Pick<Msg, 're' | 'reReplies'>): boolean {
-  if (!m.re) return !m.reReplies?.length;
-  const a = prev.reReplies ?? [], b = m.reReplies ?? [];
-  return (prev.id === m.re && !b.length) || (prev.re === m.re && a.length === b.length && b.every((n) => a.includes(n)));
 }
 
 /** The question his words `m` were typed in the box of: his message there they are read under (`sameAs`, same-question.ts headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */

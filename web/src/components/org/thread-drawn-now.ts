@@ -13,6 +13,7 @@ import { answersReadOn, type AckSeen } from './thread-left';
 import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
+import { requestToBe } from '../../../../src/core/org/same-question';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /**
@@ -52,6 +53,9 @@ export const guessFiled = (m: OrgThread['messages'][number], messages: readonly 
 /** The question of his he typed in the box of, whose Request his words are part of: as the server files them (thread-requests-write.ts askedIn). None for a box of the node's own words. */
 export const askedOn = (messages: readonly OrgThread['messages'][number][], re: string): { sameAs?: string } => (messages.some((m) => m.id === re && !(m as { reactsTo?: unknown }).reactsTo) ? { sameAs: re } : {});
 
+/** The request his words typed in box `re` are filed in: the one before them, or one of their own under the question of that box. */
+const inRequest = (messages: OrgThread['messages'], re: string) => { const { joins, ...to } = requestToBe(messages, { re }); return joins ? to : { ...askedOn(messages, re), ...to }; };
+
 /**
  * A thread he just wrote on, as the server files it: working (the node's move), its held ask
  * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
@@ -68,7 +72,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
   // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
   const pick = !box && t.state === 'needs' && choiceReadsRead();
-  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const, ...askedOn(rest.messages, box.re) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
+  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const, ...inRequest(rest.messages, box.re) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : (words?.trim() || box?.pictures) && !filedFor(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;

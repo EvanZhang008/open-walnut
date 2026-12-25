@@ -66,7 +66,10 @@ function List({ t }: { t: Thread }) {
   const drawn = list.state.threads![0]!
   return h(MemoryRouter, null, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable: false } as never)) as never)
 }
-const draw = (t: Thread) => act(async () => { const { owner, ...own } = t; root!.render(h(List, { t: which === CARDS[1] ? { ...t, owner } : own as Thread })) })
+/** Each case has a thread of its own: what the list holds greyed is kept by thread. */
+let no = 0
+const threadNow = () => `th-0c${String(no).padStart(10, '0')}`
+const draw = (row: Thread) => act(async () => { const t = { ...row, id: threadNow() } as Thread, { owner, ...own } = t; root!.render(h(List, { t: which === CARDS[1] ? { ...t, owner } : own as Thread })) })
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
 const times = (text: string, el: Element = host) => el.textContent!.split(text).length - 1
 const request = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)!
@@ -87,7 +90,7 @@ beforeAll(() => {
 })
 afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
 beforeEach(() => {
-  went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]
+  no++; went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -99,7 +102,19 @@ afterEach(async () => { await act(async () => { root!.unmount() }); document.bod
 const foot = () => fields.get(which === CARDS[1] ? 'org-thread-popped-input' : 'org-thread-follow-input')!
 const type = (text: string) => act(async () => { foot().typed(text) })
 /** He sends `text` from the foot; the composer empties as it does. */
-const say = async (text: string, images?: unknown[]) => { await type(text); let broke: unknown; await act(async () => { void foot().send(text, images).catch((e: unknown) => { broke = e }); foot().typed('') }); await act(async () => {}); if (broke) throw broke }
+const say = async (text: string, images?: unknown[]) => {
+  await type(text)
+  let broke: unknown
+  const n = went.length
+  await act(async () => {
+    void foot().send(text, images).catch((e: unknown) => { broke = e })
+    foot().typed('')
+    // On its way once the card has painted (useLeaveCard.ts).
+    for (let i = 0; i < 100 && went.length === n && !broke; i++) await new Promise((done) => { setTimeout(done, 1) })
+  })
+  await act(async () => {})
+  if (broke) throw broke
+}
 /** The task's own words ask: the decision's box, and both answers before it wait with their keys. */
 const ASKS = { reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(0), state: 'needs', needsAt: iso(0), updatedAt: iso(0), askId: 'ask-0c1', ask: 'Net the row now?', options: [{ id: 'o-1', label: 'Net it' }, { id: 'o-2', label: 'Leave it' }] }
 
@@ -163,6 +178,7 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
       expect(times(SAID, request(2)), `${when}: in its Request`).toBe(1)
       expect(times(SAID), `${when}: once on the card`).toBe(1)
       expect(host.querySelectorAll('[data-request]').length, `${when}: no Request more`).toBe(n)
+      expect(request(2).querySelectorAll('.org-request-name').length, `${when}: under its Request's one name`).toBe(1)
       if (images) expect(request(2).querySelector('.chat-image-preview img')?.getAttribute('src'), when).toBe('data:image/png;base64,AAAA')
     }
     let take = () => {}
@@ -204,6 +220,8 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     await say(SAID)
     await say('And the rope')
     expect([times(SAID, request(2)), times('And the rope', request(2))]).toEqual([1, 1])
+    // The server puts lines sent with no answer between them in one request: drawn as two, the list went up by a height that then left.
+    expect([request(2).querySelectorAll('.org-request-name').length, times('No reply yet', request(2))]).toEqual([1, 1])
     expect(went.map((w) => w.box?.re)).toEqual([WATERED, WATERED])
   })
   it('one moved to another card later never comes back from here', async () => {

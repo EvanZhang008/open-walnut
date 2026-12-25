@@ -28,6 +28,7 @@ import { withRequestWords } from '../../../src/core/org/request-words-write.js'
 import { requestHomes } from '../../../src/core/org/thread-requests-said.js'
 import { withinThread } from '../../../src/core/org/request-apart.js'
 import { requestHeads } from '../../../web/src/components/org/request-runs'
+import { heardOn } from '../../../web/src/components/org/thread-drawn-now'
 
 let NODE = 'garden', n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -73,6 +74,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await cap.commit({ told: false })
     return threadHintText(cap.hint)
   }
+  it.each([['answered', 'By July.'], ['not answered yet', undefined]] as const)('the page draws his words, before they are filed, in the request the server files them in: Request 2 %s, typed in either box, two in a row', async (_what, plums) => {
+    const { id, one, two } = await garden(plums)
+    for (const [re, words] of [[two, 'Check the ladder'], [two, 'And the rope'], [one, 'Which gate?'], [one, 'The low one?']] as const) {
+      const before = await read(id), drawn = heardOn(before, undefined, words, new Date().toISOString(), { re, seen: null }).messages
+      await write(id, words, re)
+      const filed = (await read(id)).messages, last = filed.at(-1)!
+      expect(last.text).toBe(words)
+      /** The messages his words share a request with, and the question they are read under. */
+      const mates = (all: typeof filed) => { const mine = all.at(-1)!; return [all.slice(0, -1).filter((x) => x.req === mine.req).map((x) => x.id), mine.sameAs] }
+      expect(mates(drawn), `${words}, in ${re === one ? 'Request 1' : 'Request 2'}`).toEqual(mates(filed))
+    }
+  })
   /** Each message of his with its number, and the question the page reads it under after a reload. */
   async function drawn(id: string) {
     const t = await read(id), heads = requestHeads(t as never)
