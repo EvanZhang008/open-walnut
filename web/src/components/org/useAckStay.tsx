@@ -32,7 +32,7 @@ import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFol
 import { pressRecordOf } from './ack-stay-place';
 import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 export { pressRecordOf };
-import { dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
+import { asideRefused, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
 import { useKeysBelow } from './keys-below';
 import { useLetGoOnInput } from './let-go-input';
@@ -324,7 +324,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
         if (wasTo) snoozedTo.current.set(threadId, wasTo); else snoozedTo.current.delete(threadId);
         setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
       }
-      if (aside && !ok) setHeld((h) => { const s = h.m.stays.get(threadId); return !s || !placeOnly(s) ? h : { key: h.key, m: stay ? { ...h.m, stays: new Map(h.m.stays).set(threadId, stay) } : dropStay(h.m, threadId) }; });
+      if (aside && !ok) setHeld((h) => ({ key: h.key, m: asideRefused(h.m, threadId, stay) }));
       if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
       else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
       else if (oneBox && moved && !none) {

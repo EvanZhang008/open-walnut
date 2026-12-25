@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { cssColorToRgba } from './css-color'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
@@ -85,7 +86,7 @@ const groupsTop = (page: Page) => page.evaluate((rail) => document.querySelector
 
 /** What he reads of the card now. */
 async function seen(card: Locator) {
-  return card.evaluate((el) => {
+  const { names, ...rest } = await card.evaluate((el) => {
     const c = el as HTMLElement
     const state = c.querySelector<HTMLElement>('[data-testid="org-thread-head"] [data-testid="org-thread-state"], [data-testid="org-thread-state"]')
     const shown = (e: HTMLElement | null) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0
@@ -103,11 +104,11 @@ async function seen(card: Locator) {
         stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey'),
       })),
       // The names of its Requests something can be read through: each stays in sight over its words, so it has a ground of its own, and nothing of its Request is drawn over it but its last row, whose keys he presses.
-      seeThrough: Array.from(c.querySelectorAll<HTMLElement>('.is-request:not(.is-line) > .org-request-title')).flatMap((n) => {
+      names: Array.from(c.querySelectorAll<HTMLElement>('.is-request:not(.is-line) > .org-request-title')).map((n) => {
         const r = n.getBoundingClientRect(), x = r.left + 60, at = document.elementFromPoint(x, r.top + 24);
         const ground = getComputedStyle(n).backgroundColor, name = (n.innerText ?? '').replace(/\s+/g, ' ').trim();
-        const over = at && n.parentElement!.contains(at) && !n.contains(at) && !at.closest('.org-thread-entry-meta') ? `${name}: under ${at.className}` : null;
-        return [...(/^rgb\(|^color\([^/]*\)$/.test(ground) ? [] : [`${name}: ${ground}`]), ...(over ? [over] : [])];
+        const under = at && n.parentElement!.contains(at) && !n.contains(at) && !at.closest('.org-thread-entry-meta') ? at.className : null;
+        return { name, ground, under };
       }),
       acks: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).filter((b) => shown(b.querySelector<HTMLElement>('[data-testid="org-thread-entry-ack"]'))).map((b) => b.dataset.ackId ?? ''),
       state: shown(state) ? (state!.innerText || state!.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : null,
@@ -120,6 +121,9 @@ async function seen(card: Locator) {
       below: (() => { const all = Array.from(c.closest('[data-testid="org-rail"]')?.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])') ?? []); return all.slice(all.indexOf(c) + 1, all.indexOf(c) + 4).map((x) => x.getBoundingClientRect().top) })(),
     }
   })
+  // One he can read the words below through, or one something of its Request lies over.
+  const seeThrough = names.flatMap((n) => [...(cssColorToRgba(n.ground)[3] === 1 ? [] : [`${n.name}: ${n.ground}`]), ...(n.under ? [`${n.name}: under ${n.under}`] : [])])
+  return { ...rest, seeThrough }
 }
 type Seen = Awaited<ReturnType<typeof seen>>
 /** What message `id` says of itself in sight, and the status of each answer in it. */

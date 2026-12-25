@@ -166,7 +166,16 @@ function replyOn(id: string, words: string) {
 async function mountPane(): Promise<string[]> {
   await act(async () => { root!.render(createElement(Pane)) })
   await settle()
-  return cardsDrawn()
+  // The pane draws its cards a few at a time, the ones furthest down last. On a loaded host the last of them came after this
+  // and were read as drawn by the update (2026-12-25: "of 57", then the 3 missing ones): wait till a round draws none.
+  const all = new Set(cardsDrawn())
+  for (let quiet = 0; quiet < 2;) {
+    await settle(40, 2)
+    const more = cardsDrawn()
+    quiet = more.length ? 0 : quiet + 1
+    for (const id of more) all.add(id)
+  }
+  return [...all].sort()
 }
 
 /** The bed the made-up thread's work is about: a task:updated of it reads the node again. */

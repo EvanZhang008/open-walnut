@@ -20,6 +20,13 @@ export function dropStay(m: AckStays, id: string): AckStays {
   return stays.size ? { ...m, stays } : NO_STAYS;
 }
 
+/** The server refused to put a message aside: the place that press held (ack-stay-place.ts stayAside) is as before it, or gone. Pure. */
+export function asideRefused(m: AckStays, id: string, was: Stay | undefined): AckStays {
+  const s = m.stays.get(id);
+  if (!s || !placeOnly(s)) return m;
+  return was ? { ...m, stays: new Map(m.stays).set(id, was) } : dropStay(m, id);
+}
+
 /**
  * The model once the list reads `live` (the node's rows as the store draws them; `listed`: the ids
  * his view lists among them now): every greyed card with news leaves the set (see above; with
