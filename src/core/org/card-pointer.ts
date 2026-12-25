@@ -52,10 +52,14 @@ export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString
   };
 }
 
-/** Whether the card asks the very decision the pointer was set on: by id when both have one, else by the words. */
+/**
+ * Whether the card asks the very decision the pointer was set on: the same id, or the same words. A
+ * card he wrote on that asks the same thing again gets a new id (thread-popup-rules.ts
+ * keepThreadDecisions), so another id under the same words is that decision asked again.
+ */
 function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
   const id = cardDecisionIdOf(card);
-  return ref.decisionId && id ? id.toLowerCase() === ref.decisionId.toLowerCase() : askKey(cardWords(card)) === ref.askKey;
+  return (!!ref.decisionId && id?.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(cardWords(card)) === ref.askKey;
 }
 
 /**
@@ -80,7 +84,7 @@ export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMe
   const same = sameAsPointed(card, ref);
   const holds = !goneOn(card, ref);
   const names = (id: string | undefined): boolean => (!!id && id.toLowerCase() === ref.decisionId?.toLowerCase())
-    || (isDecisionId(id) ? !ref.decisionId && same : holds);
+    || (isDecisionId(id) ? same && (!ref.decisionId || id.toLowerCase() === cardDecisionIdOf(card)?.toLowerCase()) : holds);
   return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id));
 }
 

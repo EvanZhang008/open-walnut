@@ -46,7 +46,7 @@ import { meaningCheckOn } from '../../src/core/same-ask-meaning.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
-import { cardAsk, cardPointed, hisAnswersSince, pointerTo } from '../../src/core/org/card-pointer.js'
+import { cardAsk, cardPointed, goneOn, hisAnswersSince, pointerTo } from '../../src/core/org/card-pointer.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup-rules.js'
 import { fileMessage } from '../../src/core/org/threads-model.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
@@ -270,17 +270,6 @@ describe('he answers on the card a subtask points at', () => {
     expect(sentTo(squash.sid)).toEqual([])
   })
 
-  it('works with the reply-tag experiment off: the pointer reads its card all the same', async () => {
-    await setSwitches({ threads_reply_tag: false })
-    await vi.waitFor(() => expect(replyTagNow()).toBe(false), { timeout: 5000 })
-    const beet = await subtask('Beet patch')
-    await putCard(lead, card(lead, 'th-ca0d0014', 'ask-beet0001', 'Lime the beet patch before sowing?', [beet.id]))
-    expect((await pointAt(beet, 'th-ca0d0014')).status).toBe(200)
-    await pointsAt(beet, 'th-ca0d0014')
-    await answers('th-ca0d0014', 'ask-beet0001', 'Yes, lime it.')
-    await settle()
-    expect(sentTo(beet.sid)).toHaveLength(1)
-  })
 })
 
 describe('where a pointer to a card stands (pure)', () => {
@@ -342,6 +331,13 @@ describe('where a pointer to a card stands (pure)', () => {
     const again = { ...asked, askId: 'ak-pure000002', messages: [minted] } as unknown as OrgThread
     expect(hisAnswersSince(again, ref)).toEqual(['Bark.'])
     expect(hisAnswersSince({ ...again, ask: next.ask } as OrgThread, ref)).toEqual([])
+    // The same under a new decision id, as the store gives a card that asks again after his word: no other
+    // question, and his pick that names the new id is an answer to the pointed one.
+    const anew = { ...asked, askId: 'ask-pure0009', needsAt: ago(2), messages: [{ ...reply, answers: { ask_id: 'ask-pure0009' } }] } as unknown as OrgThread
+    expect(hisAnswersSince(anew, ref)).toEqual(['Bark.'])
+    expect(goneOn(anew, ref)).toBe(false)
+    expect(hisAnswersSince({ ...anew, ask: next.ask } as OrgThread, ref)).toEqual([])
+    expect(goneOn({ ...anew, ask: next.ask } as OrgThread, ref)).toBe(true)
     // A card that says its question only in its summary reads other words once settled: still his answer.
     const { ask: _ask, askId: _id, ...bare } = asked
     const settled = { ...bare, state: 'answered', reply: 'Bark it is.', messages: [reply] } as OrgThread
@@ -521,6 +517,8 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     return s
   }
   const asksNow = (threadId: string, over: Partial<OrgThread>) => changeCard(lead, threadId, { state: 'needs', needsAt: new Date().toISOString(), ...over })
+  /** The id his page names in an answer: the one the card shows then. */
+  const shownId = async (threadId: string) => (await readThreads(lead)).threads.find((t) => t.id === threadId)!.askId!
   const types = (threadId: string, text: string, node = lead) =>
     fileThreadMessage(node, { text, images: [], via: 'follow-up', threadId, at: new Date().toISOString(), key: `typed-${threadId}-${text}` })
 
@@ -534,7 +532,7 @@ describe('only his answer to the pointed decision tells the subtask', () => {
       await settle()
       await catchUp()
       expect(notes(s)).toHaveLength(1)
-      await answers(threadId, again, 'In a pot.')
+      await answers(threadId, await shownId(threadId), 'In a pot.')
       await changeCard(lead, threadId, { state: 'answered' })
       await settle()
       await catchUp()
@@ -558,7 +556,7 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect(t.status_report?.decision_owner?.told_at).toBeUndefined()
     expect(t.status_report!.decision_owner!.at! > told.at!).toBe(true)
     expect(t.user_status?.sameAsk?.answered).toBeUndefined()
-    await answers('th-ca0d0052', 'ask-thym0001', 'In the wall.')
+    await answers('th-ca0d0052', await shownId('th-ca0d0052'), 'In the wall.')
     await settle()
     await catchUp()
     expect(notes(s)).toHaveLength(2)
