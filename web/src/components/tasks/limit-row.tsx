@@ -7,6 +7,7 @@
 import { useEffect, useState, type HTMLAttributes } from 'react';
 import type { Task } from '@open-walnut/core';
 import { limitRowLine, limitWordsSayTime, type LimitRowLine, type LimitTone } from './limit-row-words';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useEvent } from '@/hooks/useWebSocket';
 import '@/styles/status-sections.css';
 
@@ -56,7 +57,8 @@ export function LimitLine({ line, className, ...host }: { line: LimitRowLine; cl
 /** One task's usage-limit wait as last announced (`gone` once it closed), ahead of its stored
  *  status. Subscribes only while the task has a limit. */
 export function useLimitLive(taskId: string, limit: Limit | undefined): string | undefined {
-  const [live, setLive] = useState<string | undefined>(undefined);
+  // At mount the effect below clears what is clear already: a call React would keep (useSetOnChange).
+  const [live, setLive] = useSetOnChange<string | undefined>(undefined);
   useEvent('session:usage-limit', (data) => {
     if (!limit) return;
     const d = data as { taskId?: string; usageLimit?: { state?: string } | null } | null;
@@ -65,7 +67,7 @@ export function useLimitLive(taskId: string, limit: Limit | undefined): string |
   });
   // A stored limit that is gone or new (a new stop) reads from the stored words again.
   const key = limit ? `${limit.resetsAt ?? ''}|${limit.auto}` : '';
-  useEffect(() => { setLive(undefined); }, [key]);
+  useEffect(() => { setLive(undefined); }, [key, setLive]);
   return limit ? live : undefined;
 }
 
