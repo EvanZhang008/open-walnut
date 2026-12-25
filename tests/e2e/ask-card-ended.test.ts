@@ -275,13 +275,21 @@ describe('a subtask waits on a card nobody wrote on, and the card is', () => {
   })
 })
 
-/** The card merged into a second one, and that into a third: `undo` as Organize merges, which keeps what takes a merge back. */
-async function mergeTwice(c: Case, { undo, last = {} }: { undo?: true; last?: Partial<OrgThread> } = {}): Promise<string> {
+/**
+ * A merge as stored before every merge could be taken back (2026-12-25): the same merge, its record with no way
+ * back on it (MergeKept). Cards merged then still read so.
+ */
+async function mergeWithNoWayBack(node: string, from: string, into: string): Promise<void> {
+  await mergeThread(node, from, into, 'human', { sameDecision: true })
+  await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => { if (t.id !== from) return t; const { mergeKept: _wayBack, ...old } = t; return old }) }, out: null }))
+}
+/** The card merged into a second one, and that into a third. `noWayBack`: both are old merges. */
+async function mergeTwice(c: Case, { noWayBack, last = {} }: { noWayBack?: true; last?: Partial<OrgThread> } = {}): Promise<string> {
   const [second, third] = ['ce4d', 'ce5d'].map((x) => c.th.replace('ce0d', x)) as [string, string]
   await putCard(c.holder, card(c.holder, second, 'Order the bulbs from the market?', { title: 'Market order', needsAt: ago(40), createdAt: ago(41) }))
   await putCard(c.holder, card(c.holder, third, 'Which shed holds the tools?', { title: 'Tool shed', needsAt: ago(50), createdAt: ago(51), ...last }))
   for (const [from, into] of [[c.th, second], [second, third]] as const) {
-    await mergeThread(c.holder, from, into, 'human', { sameDecision: true, ...(undo ? { undo } : {}) })
+    await (noWayBack ? mergeWithNoWayBack(c.holder, from, into) : mergeThread(c.holder, from, into, 'human', { sameDecision: true }))
     await tick()
   }
   return third
@@ -300,7 +308,7 @@ describe('a card merged twice', () => {
   it('his words are read through the card between, when that merge kept the way back', async () => {
     const c = await told(false)
     await away(c)
-    const third = await mergeTwice(c, { undo: true })
+    const third = await mergeTwice(c)
     await hears(c)
     expect(notes(c)).toHaveLength(2)
     expect(notes(c)[1]).toContain(`was merged into card ${third} "Tool shed"`)
@@ -308,16 +316,26 @@ describe('a card merged twice', () => {
 
     const late = await pointing()
     await writesUnheard(late, 'Garlic, all of it.')
-    await mergeTwice(late, { undo: true })
+    await mergeTwice(late)
     await hears(late)
     expect(notes(late)).toHaveLength(1)
     expect(notes(late)[0]).toContain('He wrote there: "Garlic, all of it."')
   })
 
-  it('words that cannot be traced are never "he wrote nothing": the note says so and sends it to the card first', async () => {
+  it('what he wrote after the subtask was told is in the note, word for word, and only that', async () => {
     const c = await told(false)
     await writesUnheard(c, 'Garlic, all of it.')
-    const third = await mergeTwice(c)
+    await mergeTwice(c)
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    expect(notes(c)[1]).toContain('Only his new words: "Garlic, all of it."')
+    expect(notes(c)[1]).not.toContain(NOT_READ)
+  })
+
+  it('an old merge, with no way back: words that cannot be traced are never "he wrote nothing": the note says so and sends it to the card first', async () => {
+    const c = await told(false)
+    await writesUnheard(c, 'Garlic, all of it.')
+    const third = await mergeTwice(c, { noWayBack: true })
     await hears(c)
     expect(notes(c)).toHaveLength(2)
     const note = notes(c)[1]!
@@ -333,7 +351,7 @@ describe('a card merged twice', () => {
     const hidden = await keeper('Greenhouse surprise', PRIVATE, false)
     const c = await told(false)
     await writesUnheard(c, 'Garlic, all of it.')
-    await mergeTwice(c, { last: { tasks: [hidden] } })
+    await mergeTwice(c, { noWayBack: true, last: { tasks: [hidden] } })
     await hears(c)
     expect(notes(c)).toHaveLength(2)
     const note = notes(c)[1]!
@@ -346,7 +364,7 @@ describe('a card merged twice', () => {
   it('before the subtask was told: its own ask is back, and the line does not say he wrote nothing', async () => {
     const c = await pointing()
     await writesUnheard(c, 'Garlic, all of it.')
-    const third = await mergeTwice(c)
+    const third = await mergeTwice(c, { noWayBack: true })
     await hears(c)
     expect((await getTask(c.s.id)).user_status).toMatchObject({ state: 'needs' })
     const why = (await sameAskQuestionFor(c.s.id)).split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
@@ -361,11 +379,11 @@ describe('a card merged twice', () => {
     await away(c)
     const said = now()
     await tick()
-    const third = await mergeTwice(c)
+    const third = await mergeTwice(c, { noWayBack: true })
     // A third card, merged straight there: his reply on it is from before this one left.
     const other = c.th.replace('ce0d', 'ce6d')
     await putCard(c.holder, card(c.holder, other, 'Sharpen the spade?', { title: 'Spade', state: 'new', messages: [{ id: `tm-${other.slice(3)}`, at: said, text: 'Yes, sharpen it.', via: 'follow-up' }] as never }))
-    await mergeThread(c.holder, other, third, 'human', { sameDecision: true })
+    await mergeWithNoWayBack(c.holder, other, third)
     await hears(c)
     expect(notes(c)).toHaveLength(2)
     expect(notes(c)[1]).toContain('He wrote nothing there to your decision after what you were told')
