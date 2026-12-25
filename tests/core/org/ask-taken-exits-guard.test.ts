@@ -142,6 +142,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-merge-carry.ts': [],
   // A new thread that only groups others, made closed: no card that waited on him, no exit.
   'src/core/org/thread-layers.ts': [],
+  // It asks, on a copy at work, whether an unread reply alone keeps the card in his sight (leftReplyStands), and stores no thread: no exit.
+  'src/core/org/thread-merge-carry.ts': [],
   // What a merge leaves open: a card in needs gets the words with no state (leftWrite), so it stays in needs; these are for a card in no needs.
   'src/core/org/thread-merge-left.ts': ['state:answered', 'state:pending', 'state:working'],
   'src/core/org/thread-merge-way.ts': ['state:working', 'askOwner'],

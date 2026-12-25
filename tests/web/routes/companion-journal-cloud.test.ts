@@ -470,6 +470,12 @@ describe('a restart', () => {
       _resetKnownTaskRowsForTesting()
       _resetTaskReplicaStoreForTesting()
       _resetCompanionJournalForTesting()
+      // The Mac does not answer yet: the 60 s sweep that comes now sends nothing and keeps the op. (Left on the
+      // answer the old process waits for, a sweep in this window hung on it, and the one below only joined it:
+      // red on a slow runner, 2026-12-25.)
+      relayOverride = (async () => ({ ok: false, failure: { kind: 'bridge_offline', message: 'the Mac is away', notSent: true } })) as Relay
+      await flushTaskQueue()
+      expect(await queuedFor(id)).toHaveLength(1)
       // The Mac is back with a row of its own, and its copy has no such task.
       macRows = [...macRows, task(D, 'Acme delta')]
       await round()
@@ -480,7 +486,7 @@ describe('a restart', () => {
         if (action === 'server.tasks.apply') applied.push((params as { op: { task: { id: string } } }).op.task.id)
         return { ok: true, result: { applied: true, reason: 'created' } }
       }) as Relay
-      await flushTaskQueue()
+      await waitFor(async () => { await flushTaskQueue(); return applied.includes(id) }, 'the op to reach the Mac')
       expect(applied.filter((x) => x === id)).toEqual([id])
       expect(await queuedFor(id)).toEqual([])
     } finally {
