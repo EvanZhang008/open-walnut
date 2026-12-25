@@ -109,6 +109,8 @@ describe('every route that takes an op id goes through the shared path', () => {
       /^app\.use\('\/api\/pastes', pastesRouter\)/, /^app\.use\('\/api', diskGuardMiddleware\)/,
       // The automation scope (middleware/automated-client.ts): it applies nothing, it only marks the request.
       /^app\.use\('\/api', await \(await import\('\.\/middleware\/automated-client\.js'\)\)\.automatedClientMiddleware\(\)\)/,
+      // The test-run scope (middleware/test-run.ts): the same, mounted beside it so both stand-ins are marked before any reader.
+      /^app\.use\('\/api', await \(await import\('\.\/middleware\/test-run\.js'\)\)\.testRunMiddleware\(\)\)/,
       // The app a request came from (middleware/send-client.ts): it applies nothing, it only marks the request.
       /^app\.use\('\/api', \(await import\('\.\/middleware\/send-client\.js'\)\)\.sendClientMiddleware\)/,
       // Machine-to-machine doors (not /api): each keeps its own dedupe (a journal's seq and op id, the witness records).

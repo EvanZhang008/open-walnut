@@ -69,7 +69,7 @@ describe('the raw passes of the send framing', () => {
       'if (walnutCommandFor(source, text)) return text;',
       'return buildWalnutMessage({',
     ]);
-    expect(returns('frameForSource')).toEqual(['return isPersonSource(source) ? text : frameAsWalnut(text, source, automatedLabel());']);
+    expect(returns('frameForSource')).toEqual(['return isPersonSource(source) ? text : frameAsWalnut(text, source, ambientStandIn()?.label);']);
     expect(returns('frameStartText')).toEqual([
       'if (!readsAsPerson(text)) return text;',
       // A session's start: that task's peer note.
