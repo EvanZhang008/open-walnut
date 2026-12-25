@@ -52,6 +52,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/reply-card.ts patchThread': [1, PLACE],
   'src/core/org/reply-card-until.ts patchThread': [1, 'quiet: the time a snoozed line waits until, alone: the line\'s own write, inside writtenByTurn, links it'],
   'src/core/org/reply-card-until.ts putDefaultWaits': [1, 'quiet: the time Walnut gives a snoozed line that names none, alone: the line\'s own write, inside writtenByTurn, links it'],
+  'src/core/org/thread-snooze-wake.ts putDefaultWaits': [1, 'quiet: the next time nobody chose, left by the timer\'s wake: no words, no turn wrote it'],
   'src/core/org/thread-wait-settle.ts putDefaultWaits': [1, 'quiet: moves the end of times nobody chose, on the timer: no words, no turn wrote it'],
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],

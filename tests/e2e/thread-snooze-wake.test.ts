@@ -266,6 +266,15 @@ describe('a time nobody chose', () => {
     const rows = (await told.rowsTo(sid)).slice(before)
     expect(rows.map((r) => r.source)).toEqual(['wait-until'])
     expect(await wakesOf(sid)).toHaveLength(0)
+    // The session said nothing of the thread: it waits on, and by the clock again once the task is parked again.
+    expect((await thread()).snoozed).toMatchObject({ byDefault: 2 })
+    expect((await thread()).snoozed?.ended ?? (await thread()).snoozed?.clock).toBeUndefined()
+    await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+    await put(task, { phase: 'IN_PROGRESS' })
+    await put(task, { phase: 'WAITING', wait_until: '72h' })
+    unsettle(task, 0)
+    await runThreadRecheck()
+    expect((await thread()).snoozed).toMatchObject({ until: new Date((await getTask(task)).wait_until!).toISOString(), clock: true })
   })
 
   it('has its own length again when the park ends early', async () => {

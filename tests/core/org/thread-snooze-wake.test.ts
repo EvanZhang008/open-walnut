@@ -312,6 +312,17 @@ describe('a snooze that ends', () => {
     expect(sends[0].text).toContain(tulips)
   })
 
+  it('a time nobody chose goes on after its wake, longer each time, until the session or he writes', async () => {
+    const id = (await fileThreadMessage('garden', { text: 'please water the roses', via: 'chat', at: new Date().toISOString() })).thread.id
+    await patchThread('garden', id, { state: 'pending' }, 'task:garden', undefined, { author: true })
+    const woken: number[] = []
+    for (let h = 1; h <= 66; h++) if ((await run(h * 60)).length) woken.push(h)
+    expect(woken).toEqual([4, 16, 40, 64])
+    expect(sends[0].text).toContain('Nothing new: leave it, and you are woken again in at most 12 h')
+    await patchThread('garden', id, { state: 'answered', reply: 'The roses are watered.' }, 'task:garden', undefined, { author: true })
+    for (let h = 67; h <= 100; h++) expect(await run(h * 60)).toEqual([])
+  })
+
   it.each([['nosession', () => {}, 'Its task has no session'], ['beds', () => { failed.set('beds', { errorKind: 'terminal' }) }, 'Its session failed']] as const)(
     'a time nobody chose on a thread of %s, whose session is gone: the card says so', async (task, setup, says) => {
       setup()

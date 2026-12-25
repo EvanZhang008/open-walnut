@@ -9,12 +9,12 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('thread-wait-time'))
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { hisSnoozeNote } from '../../../src/core/org/thread-snooze-times.js'
-import { fileThreadMessage, noteSnoozesEnded, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, putDefaultWaits, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { defaultWaitHours, waitNote } from '../../../src/core/org/thread-wait-time.js'
+import { defaultWaitHours, waitNote, nextWait } from '../../../src/core/org/thread-wait-time.js'
 import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
 import { mergeThreads, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
 
@@ -115,8 +115,8 @@ it('its wait hides nothing he has not read: the card stands until he does, and t
 })
 
 describe('a time nobody chose is longer each time nothing came of it', () => {
-  /** The wake at its end, as thread-snooze-wake.ts marks it. */
-  const woken = async (id: string) => noteSnoozesEnded(NODE, [{ id, until: (await thread(id)).snoozed!.until }], { at: new Date().toISOString() })
+  /** The wake at its end, as thread-snooze-wake.ts leaves the thread. */
+  const woken = async (id: string) => putDefaultWaits(NODE, (t) => (t.id === id ? nextWait(t, Date.now()) : undefined))
   const hours = async (id: string) => { const s = (await thread(id)).snoozed!; return (Date.parse(s.until) - Date.parse(s.at)) / HOUR }
   const waited = async () => {
     const id = await asked()

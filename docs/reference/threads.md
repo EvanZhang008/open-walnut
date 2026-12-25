@@ -2801,13 +2801,14 @@ unread stayed under Waiting with nobody told.
   refuses (passed, over a year) is told to the session, and the thread gets the default.
 - **A session's wait always has a time** (`thread-wait-time.ts`): a thread a session writes as snoozed (`pending`),
   by whatever door, keeps the time that runs, else ends in 4 hours, and the receipt says so (a card line's once a
-  session). Such a time is a default (`snoozed.byDefault`, how many in a row): after a wake with nothing new the
-  next is 12 hours, then 24 each, and 4 again once he wrote or there are words for him. A thread that waited from before has no time until the session's next write on it, so no crowd wakes.
+  session). Such a time is a default (`snoozed.byDefault`, how many in a row). It goes on: its wake leaves the next
+  one on the thread, 12 hours, then 24 each, so a session with nothing new writes nothing, and one that said nothing
+  of the thread forgets nothing. It is 4 again once he wrote or there are words for him. A thread that waited from before has no time until the session's next write on it, so no crowd wakes.
   A wip line after its own snoozed line ends that wait.
 - **A default wakes nothing that has its own clock** (`thread-wait-settle.ts`): the defaults of one session end
   together, at the earliest of them: one wake looks at them all, none waits past its time, and the session is told
   "in at most 4 h". While its task is parked they take the time the task
-  comes back by (`snoozed.clock`), end with it in silence, and the park stays; a task parked on a trigger alone
+  comes back by (`snoozed.clock`), wake nobody, go on after it, and the park stays; a task parked on a trigger alone
   hears nothing of them. For a task that is complete or that he stopped a default ends in silence: no message to
   him, no other task woken; when the session failed or is gone the card says so. A time a session chose keeps the rules above.
 - **His snooze is his** (`hisSnoozeRuns`): while it runs, no line, `thread_update`, default or merge of a session

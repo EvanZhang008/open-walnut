@@ -106,7 +106,7 @@ export interface ThreadSnoozed {
   by: ThreadWriter;
   /** Its time came and was dealt with (thread-snooze-wake.ts: a session woken, or nobody to wake), when; `pending`: the wake is on its way, in the note `note` (its id: sent again, the queue takes it once). */
   ended?: { at: string; pending?: true; note?: string };
-  /** Nobody chose this time: a session left the thread waiting without one (thread-wait-time.ts). How many such in a row. */
+  /** Nobody chose this time: a session left the thread waiting without one (thread-wait-time.ts). How many such in a row: its wake leaves the next one. */
   byDefault?: number;
   /** With `byDefault`: the time is that of the clock its parked task comes back by, so it wakes nobody (thread-wait-settle.ts). */
   clock?: true;

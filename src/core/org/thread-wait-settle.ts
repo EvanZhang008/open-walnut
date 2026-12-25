@@ -32,7 +32,7 @@ export function settledWaits(waits: ReadonlyArray<{ id: string; s: ThreadSnoozed
     out.set(w.id, { ...s, until, ...(clock ? { clock: true as const } : {}) });
   };
   if (park) { for (const w of waits) put(w, park, true); return out; }
-  // The clock it had taken has woken its session: over, for nobody is woken twice.
+  // The clock it had taken wakes its session now: the step gives it its next one (thread-snooze-wake.ts goOn).
   const live = waits.filter((w) => !(w.s.clock && Date.parse(w.s.until) <= nowMs));
   if (!live.length) return out;
   const own = (w: { s: ThreadSnoozed }): number => (w.s.clock ? nowMs + defaultWaitMs(w.s.byDefault ?? 1) : Date.parse(w.s.until));

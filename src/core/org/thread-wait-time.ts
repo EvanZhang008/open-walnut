@@ -7,8 +7,9 @@
  *
  * THE one place that says which times are a default (ThreadSnoozed.byDefault) and what one is worth. A time
  * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
- *  - it is longer each time nothing came of it: WAIT_STEPS, back to the first once something changes (his
- *    message, words for him, work on it, a time that was chosen);
+ *  - it goes on until something changes (his message, words for him, work on it, a time that was chosen): each
+ *    wake leaves the next one on the thread, a longer one (WAIT_STEPS), so a session with nothing new writes
+ *    nothing, and a thread it left without a word is not forgotten;
  *  - the defaults of one session end together, at the earliest of them: one wake, not one each, and none waits past
  *    its time (at the latest of them, new ones coming all day held the old ones for ever);
  *  - a task that is parked (WAITING) has a clock or a trigger of its own that brings it back: its defaults take
@@ -48,11 +49,12 @@ export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | 
   return s?.byDefault && !s.ended && (!by || s.by === by) && snoozeDueAt(t) !== null ? s : undefined;
 }
 
-/** Which default in a row the next one on `t` is: one more after a default that ran its course with nothing new since. */
-function nextDefault(t: OrgThread, by: ThreadWriter, fresh: boolean): number {
+/** The default after the one on `t`, whose session is woken at `nowMs`: a longer one. None once it is closed or something came. Pure. */
+export function nextWait(t: OrgThread, nowMs: number): ThreadSnoozed | undefined {
   const s = t.snoozed;
-  if (fresh || !s?.byDefault || s.by !== by || newsSince(t, s.at)) return 1;
-  return Math.min(s.byDefault + (s.ended ? 1 : 0), WAIT_STEPS.length);
+  if (!s?.byDefault || t.closed || newsSince(t, s.at)) return undefined;
+  const n = Math.min(s.byDefault + 1, WAIT_STEPS.length);
+  return { until: new Date(nowMs + defaultWaitMs(n)).toISOString(), at: new Date(nowMs).toISOString(), by: s.by, byDefault: n };
 }
 
 /** What the store knows of a write beside its result: the thread before it, and whether it has words for him. */
@@ -72,7 +74,8 @@ export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, 
   const running = waitRuns(t, Date.parse(at));
   // One that runs stays, but a long default with words for him now is a short one again.
   if (running && !(fresh && t.snoozed!.by === by && (t.snoozed!.byDefault ?? 0) > 1)) return t;
-  const n = nextDefault(t, by, fresh);
+  const s = t.snoozed;
+  const n = !fresh && s?.byDefault && s.by === by && !newsSince(t, s.at) ? s.byDefault : 1;
   return { ...t, snoozed: { until: new Date(Date.parse(at) + defaultWaitMs(n)).toISOString(), at, by, byDefault: n } };
 }
 
