@@ -258,6 +258,18 @@ describe('two answers of one question, each acknowledged by its own press', () =
     expect(undoOf(m, ID, '#1 A1')).toEqual(FIRST)
   })
 
+  it('under a first post an agent wrote the newest words have a box of their own: one of the two taken back, the other stays', () => {
+    const said = ['One bed has water.', 'Two have.', 'All three have.']
+    const row = { ...CARD, reply: said[2], messages: [], opener: { at: iso(-10), by: 'agent', text: 'Water at noon', req: 1, replies: said.map((text, i) => (
+      { id: `rp-${i}`, name: `A${i + 1}`, at: iso(i - 9), filedAt: iso(i - 9), kind: 'answer', text, from: i === 2 ? 'summary' : 'opener' })) } } as unknown as OrgThread
+    const older = { at: iso(1), boxes: ['#1 A1', '#1 A2', 'opener'] }, newest = { at: iso(2), boxes: ['#1 A3', 'description'] }
+    const m = pressFiled(boxPressAnswered(stayLastBox(pressFiled(stayBoxes(NO_STAYS, row, older.boxes, T0), ID, older), row, newest.boxes, T0 + 1000), ID, true, T0 + 2000), ID, newest)
+    const left = (press: typeof older) => [...older.boxes, ...newest.boxes].filter((b) => boxGreyed(undoStay(m, ID, press), ID, b))
+    expect(cardGreyed(m, ID)).toBe(true)
+    expect(left(older)).toEqual(newest.boxes)
+    expect(left(newest)).toEqual(older.boxes)
+  })
+
   it('a box of another Request stays as he left it', () => {
     const m = undoStay(pressFiled(stayBoxes(both(), ASK, [B], T0 + 3000), ID, { at: iso(3), boxes: [B] }), ID, FIRST)
     expect(greyed(m)).toEqual(['#1 A2', B])
