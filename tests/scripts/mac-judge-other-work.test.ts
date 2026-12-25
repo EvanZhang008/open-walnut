@@ -5,6 +5,7 @@
  * (an account `sam`, made-up pids, paths and ids): the shapes are the ones the run's gate printed.
  */
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { macWatch } from '../../scripts/leader-switch/mac-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
@@ -56,6 +57,19 @@ const judge = (before: string, after: string, over: Record<string, string> = {},
 const prodCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: the production processes are the same/.test(x.name))!
 const otherNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /process\(es\) of other work came or went/.test(x.name))
 
+/** The watch during the run: its answer to a sample that reads `after`, from the first gate `before` (lsof names no program there). */
+const watchKind = (before: string, after: string) => {
+  const later = parseGate(after).rows
+  const w = macWatch({ root: '/private/tmp/wrb-x', uid: 501, snapshot: () => snapshotFromRows(later, { uid: 501, selfPid: -1 }), rows: () => later, listening: () => null, gate: () => before, keep: () => {} })
+  w.watchStart({ gateSha256: createHash('sha256').update(before).digest('hex') })
+  return w.watchSample().kind
+}
+/** Every way to start a server by hand: each name package.json installs (and the script and source it runs) with each command that serves, aliases too. */
+const repo = (f: string) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+const BIN_NAMES = Object.keys((JSON.parse(repo('package.json')) as { bin: Record<string, string> }).bin)
+const SERVE_VERBS = [...repo('src/commands/index.ts').matchAll(/\.command\('([a-z-]+)'\)((?:\s*\.alias\('[a-z-]+'\))*)/g)].filter((m) => m[1] === 'web' || m[1]!.endsWith('-server')).flatMap((m) => [m[1]!, ...[...m[2]!.matchAll(/'([a-z-]+)'/g)].map((x) => x[1]!)])
+const SERVES = SERVE_VERBS.flatMap((v) => [...BIN_NAMES.flatMap((n) => [`${n} ${v}`, `node /opt/homebrew/bin/${n} ${v} --port 4000`, `bun /x/open-walnut/bin/${n}.js ${v}`]), `bun /x/open-walnut/dist/cli.js ${v}`, `bun /x/open-walnut/src/cli.ts ${v}`])
+
 describe('the production verdict judges the production server and its daemons, not other work (run c509f8)', () => {
   it('red: other work coming and going (a host_exec job, the trunk follower, an ssh control master, a session\'s Walnut CLI call) is a NOTE naming each, not a production change', () => {
     const c = judge(gate([...PROD, ...OTHER, ...SESSION_CLI.slice(0, 2)], { tz: TZ_LA }), gate([...PROD, ...SESSION_CLI], { tz: TZ_LA }))
@@ -99,9 +113,15 @@ describe('the production verdict judges the production server and its daemons, n
     expect(prodCheck(judge(at(undefined, PROD), at(undefined, [...PROD, ...young]))).ok).toBe(false)
     // What replaces the production, or serves beside it under another name, counts at any age.
     for (const cmd of [`bash ${H}/open-walnut/scripts/dev-prod.sh`, `bash -e -x ${H}/open-walnut/scripts/deploy-web.sh`, `node ${H}/open-walnut/scripts/web-swap.mjs x`, `/bin/sh ${H}/Library/Caches/Walnut/apply-update.sh 140 /Applications/Walnut.app`,
-      `${H}/.local/share/open-walnut/versions/1.2.3/walnut update --auto`, 'walnut-core walnut daemon update --scope cron', `bun ${H}/open-walnut/dist/cli.js web --port 4000`, `${H}/open-walnut/versions/1.2.3/walnut web --port 4000`, `${H}/open-walnut/daemon-binaries/daemon-darwin-arm64 --service`]) {
+      `${H}/.local/share/open-walnut/versions/1.2.3/walnut update --auto`, 'walnut-core walnut daemon update --scope cron', `bun ${H}/open-walnut/dist/cli.js web --port 4000`, `${H}/open-walnut/versions/1.2.3/walnut web --port 4000`, `${H}/open-walnut/daemon-binaries/daemon-darwin-arm64 --service`,
+      'node /opt/homebrew/bin/open-walnut web --port 4000', 'bun /x/open-walnut/dist/cli.js serve --port 4000', '/opt/homebrew/bin/walnut serve', 'bun /x/open-walnut/src/cli.ts web', ...SERVES]) {
       expect(prodCheck(judge(at(TZ_LA, PROD), at(TZ_LA, [...PROD, row(763, 1, 'Mon Dec  7 19:50:00 2026', cmd)]))).ok, cmd).toBe(false)
+      expect(watchKind(at(TZ_LA, PROD), at(TZ_LA, [...PROD, row(763, 1, 'Mon Dec  7 19:50:00 2026', cmd)])), `the watch: ${cmd}`).not.toBe('same')
     }
+    expect(SERVE_VERBS).toEqual(expect.arrayContaining(['web', 'serve']))
+    expect(BIN_NAMES.length).toBeGreaterThan(1)
+    // The watch during the run lets the same young programs through as the judge.
+    expect(watchKind(at(TZ_LA, PROD), at(TZ_LA, [...PROD, ...young]))).toBe('same')
     for (const cmd of ['/private/var/folders/xx/T/stage-2/dist-bin/walnut-darwin-arm64 --port 4000', `${H}/.local/share/open-walnut/daemon/versions/bbb222/daemon --service`, `${H}/.local/state/open-walnut/net/bin/walnut-net-0.4.0 run`]) {
       const x = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(761, 1, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
       expect(prodCheck(x).ok, cmd).toBe(false)
@@ -130,11 +150,7 @@ describe('the production verdict judges the production server and its daemons, n
       expect(prodCheck(judge(at(rows()), at(rows({ again: pid }), pid === 110 ? 1010 : 110))).ok, `started again: ${cmd}`).toBe(false)
       // The watch during the run too, from the first gate's own port holders.
       for (const now of [rows({ without: pid }), rows({ again: pid })]) {
-        const raw = at(rows())
-        const later = parseGate(at(now)).rows
-        const w = macWatch({ root: '/private/tmp/wrb-x', uid: 501, snapshot: () => snapshotFromRows(later, { uid: 501, selfPid: -1 }), rows: () => later, listening: () => null, gate: () => raw, keep: () => {} })
-        w.watchStart({ gateSha256: createHash('sha256').update(raw).digest('hex') })
-        expect(w.watchSample().kind, `the watch: ${cmd}`).not.toBe('same')
+        expect(watchKind(at(rows()), at(now)), `the watch: ${cmd}`).not.toBe('same')
       }
     }
   })
@@ -262,7 +278,7 @@ describe('the production verdict judges the production server and its daemons, n
     const helpers: Array<[number, string]> = [
       [140, `${APP}/Frameworks/Walnut Helper (Renderer).app/Contents/MacOS/Walnut Helper (Renderer) --type=renderer --lang=en`], [140, `${APP}/Frameworks/Walnut Helper (GPU).app/Contents/MacOS/Walnut Helper (GPU) --type=gpu-process`],
       [1, `${APP}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler --no-rate-limit`], [140, `${APP}/Helpers/Walnut Dictation.app/Contents/MacOS/Walnut Dictation`],
-      [140, `${APP}/MacOS/Walnut --app-core`], ...['--calendar-bridge list', '--reader-bridge read /x', '--desktop-update-bridge status'].map((a): [number, string] => [110, `${APP}/MacOS/Walnut ${a}`]),
+      ...['--calendar-bridge list', '--reader-bridge read /x', '--desktop-update-bridge status'].map((a): [number, string] => [110, `${APP}/MacOS/Walnut ${a}`]),
     ]
     for (const [ppid, cmd] of helpers) {
       const h = row(141, ppid, late, cmd)
@@ -271,6 +287,7 @@ describe('the production verdict judges the production server and its daemons, n
     }
     expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))).ok, 'the app quit').toBe(false)
     expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...PROD, row(150, 1, late, `${APP}/MacOS/Walnut`)], { tz: TZ_LA }))).ok, 'the app started again').toBe(false)
+    expect(prodCheck(judge(gate([...all, row(141, 140, late, `${APP}/MacOS/Walnut --app-core`)], { tz: TZ_LA }), gate(all, { tz: TZ_LA }))).ok, 'the core the app keeps').toBe(false)
     expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...all, row(150, 1, late, `${APP}/MacOS/Walnut --session-host -- /x --calendar-bridge`)], { tz: TZ_LA }))).ok, 'a session host').toBe(false)
     expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...all, row(150, 110, late, `${APP}/MacOS/Walnut --desktop-update-bridge restart 140:aa:bb`)], { tz: TZ_LA }))).ok, 'the app about to be replaced').toBe(false)
     // lsof may list the framework the app loads before its own program.
@@ -287,12 +304,13 @@ describe('the production verdict judges the production server and its daemons, n
   it('a session\'s `walnut mcp` and a test\'s throwaway server come and go with no deploy, wherever they hang; a server with a port of its own, or that names none, is still a change', () => {
     const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'
     const late = 'Mon Dec  7 19:50:00 2026'
-    const side = [`${BIN} /$bunfs/root/walnut mcp`, `${BIN} web --ephemeral`, `${BIN} /$bunfs/root/walnut web --_ephemeral-child`, '/opt/homebrew/bin/bun /x/open-walnut/dist/cli.js web --ephemeral']
+    const side = [`${BIN} /$bunfs/root/walnut mcp`, `${BIN} web --ephemeral`, `${BIN} /$bunfs/root/walnut web --_ephemeral-child`, '/opt/homebrew/bin/bun /x/open-walnut/dist/cli.js web --ephemeral', 'node /opt/homebrew/bin/walnut serve --ephemeral', 'bun /x/open-walnut/src/cli.ts web --ephemeral']
     for (const cmd of side) for (const ppid of [1, 110]) {
       const p = row(131, ppid, late, cmd)
       const came = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, p], { tz: TZ_LA }))
       expect(prodCheck(came).ok, `came below ${ppid}: ${cmd}`).toBe(true)
       expect(prodCheck(judge(gate([...PROD, p], { tz: TZ_LA }), gate([...PROD], { tz: TZ_LA }))).ok, `went below ${ppid}: ${cmd}`).toBe(true)
+      expect(watchKind(gate([...PROD], { tz: TZ_LA }), gate([...PROD, p], { tz: TZ_LA })), `the watch below ${ppid}: ${cmd}`).toBe('same')
       if (ppid === 1) expect(otherNote(came)!.files!.join(' ')).toMatch(/pid 131 .*(walnut mcp|throwaway server)/)
     }
     for (const cmd of [`${BIN} web`, `${BIN} web --port 3456`, `${BIN} web --ephemeral --port 3456`, `${BIN} web --port=3456 --ephemeral`, `${BIN} web --log /x/--ephemeral`, `${BIN} serve mcp`, '/opt/homebrew/bin/bun /x/open-walnut/dist/cli.js web'])

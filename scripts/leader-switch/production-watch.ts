@@ -90,10 +90,20 @@ export interface ClassifyOptions {
  */
 export const LASTING_S = 600
 /**
+ * Walnut's command line by every name it starts under (package.json's bin, its script, its source) and its commands that serve
+ * (src/commands/index.ts, aliases too). mac-judge-other-work.test.ts reads both files, so a new name or alias fails there.
+ */
+const WALNUT_CLI = String.raw`(?:cli\.(?:js|ts)|(?:open-)?walnut(?:\.js)?)`
+const SERVE_VERB = '(?:web|serve|host-server|session-server)'
+/**
  * What replaces the production or serves beside it under another name, counted at any age: a deploy's own scripts started by hand, an update
  * of the app, the server or the daemon, and a server or daemon run from the repository or a release.
  */
-const LEADS_TO_PRODUCTION = /(?:^|[/\s])(?:scripts\/(?:dev-prod|deploy-web)\.sh|web-swap\.mjs|publish-serve-root-dist\.mjs|apply-update\.sh)(?:\s|$)|(?:^|[/\s])walnut (?:daemon )?update(?:\s|$)|(?:cli\.js|\/walnut) web(?:\s|$)|\/daemon-(?:darwin|linux)-\S+ --service(?:\s|$)/
+const LEADS_TO_PRODUCTION = new RegExp([
+  String.raw`(?:^|[/\s])(?:scripts/(?:dev-prod|deploy-web)\.sh|web-swap\.mjs|publish-serve-root-dist\.mjs|apply-update\.sh)(?:\s|$)`,
+  String.raw`(?:^|[/\s])${WALNUT_CLI}(?: --?\S+)* (?:(?:daemon )?update|${SERVE_VERB})(?:\s|$)`,
+  String.raw`/daemon-(?:darwin|linux)-\S+ --service(?:\s|$)`,
+].join('|'))
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
@@ -103,12 +113,12 @@ const PRODUCTION_SHAPES: readonly RegExp[] = [/\/walnut-(darwin|linux)-(arm64|x6
 /**
  * What Walnut.app starts and ends by itself all the time, never the production: its page, GPU and crash processes and its helper
  * (Contents/Frameworks, Contents/Helpers: a page opened or closed starts or ends one), and its main binary asked one question by the
- * server or the app (the calendar, a protected file, the update's status, `--app-core`). By the command: lsof may name the framework the
+ * server or the app (the calendar, a protected file, the update's status). `--app-core` is none: the app keeps it for its whole life. By the command: lsof may name the framework the
  * app loads as its program. `--desktop-update-bridge restart` replaces the app. The app, `--session-host` and the
  * server's resident programs (walnut-activity, wherever it ships) are not among them.
  */
 const isAppHelper = (p: SnapProc) => (/^\S*\/Walnut\.app\/Contents\/(?:Frameworks|Helpers)\//.test(p.cmd) && !PRODUCTION_RESIDENT(p)) ||
-  /^\S*\/Walnut\.app\/Contents\/MacOS\/Walnut --(?:calendar-bridge|reader-bridge|app-core|desktop-update-bridge (?:status|probe))( |$)/.test(p.cmd)
+  /^\S*\/Walnut\.app\/Contents\/MacOS\/Walnut --(?:calendar-bridge|reader-bridge|desktop-update-bridge (?:status|probe))( |$)/.test(p.cmd)
 /** The desktop program itself (Walnut.app's main binary, not its --session-host helpers, which are in a holder's start chain). */
 const isDesktopApp = (p: SnapProc) => (/\/Walnut\.app\/Contents\/MacOS\/Walnut$/.test(p.program) || /^\S*\/Walnut\.app\/Contents\/MacOS\/Walnut( |$)/.test(p.cmd)) && !isAppHelper(p) && !/ --session-host( |$)/.test(` ${p.cmd} `)
 /** Whether any of these words (a program path, the first words of a command) is a production program. */
@@ -206,15 +216,18 @@ const serverHelper = (p: SnapProc) => {
   return ownMcp(a)
 }
 /**
- * A program of the server's own binary (or its cli.js) that no production is, whatever is above it, or null: a session's tool process
+ * A program of the server's own binary (or its command line under any name) that no production is, whatever is above it, or null: a session's tool process
  * (`mcp`, below the agent that asked), and the throwaway server of a test (`web --ephemeral` and its child, a copy of the data in a temp
  * folder, a port of its own). Both came by themselves on the person's Mac with no deploy (2026-12-25). A port given makes it a server.
  */
-const TEST_SERVER = /^\S+(?: \S+)? web(?: \S+)* --(?:_ephemeral-child|ephemeral)(?: |$)/
+const TEST_SERVER = /^\S+(?: \S+)? (?:web|serve)(?: \S+)* --(?:_ephemeral-child|ephemeral)(?: |$)/
+const CLI_FILE = new RegExp(`(?:^|/)${WALNUT_CLI}$`)
 export const sideProgram = (p: { program: string; cmd: string }): string | null => {
-  const a = p.cmd.trim().split(/\s+/).slice(1)
-  if (SERVER_BINARY.test(p.program) && ownMcp(a)) return "an agent session's `walnut mcp`"
-  const server = SERVER_BINARY.test(p.program) || /^\S*(?:bun|node)$/.test(p.cmd.split(' ')[0]!) && /\/cli\.js$/.test(a[0] ?? '')
+  const [first = '', ...a] = p.cmd.trim().split(/\s+/)
+  // lsof read no program (the process was gone by then): the command's own first word says which it is.
+  const binary = SERVER_BINARY.test(p.program || first)
+  if (binary && ownMcp(a)) return "an agent session's `walnut mcp`"
+  const server = binary || CLI_FILE.test(first) || (/(?:^|\/)(?:bun|node)$/.test(first) && CLI_FILE.test(a[0] ?? ''))
   return server && TEST_SERVER.test(p.cmd) && !/ --port(?: |=)/.test(p.cmd) ? "a test's throwaway server (web --ephemeral)" : null
 }
 /**

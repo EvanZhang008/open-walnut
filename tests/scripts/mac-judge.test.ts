@@ -208,6 +208,8 @@ describe('dialogs', () => {
     const at = rows[0]!.start
     expect(dialogShaped(rows, at + 1).map((d) => d.pid)).toEqual([31])
     expect(dialogShaped(rows, at + KEYCHAIN_WAITS_S).map((d) => d.pid)).toEqual([30, 31])
+    // One that says it starts well after the clock is not young.
+    expect(dialogShaped(rows, at - KEYCHAIN_WAITS_S).map((d) => d.pid)).toEqual([30, 31])
     // With no time given nothing is young: it counts.
     expect(dialogShaped(rows).map((d) => d.pid)).toEqual([30, 31])
     const comm = [{ pid: 30, name: '/usr/bin/security' }, { pid: 31, name: '/x/SecurityAgent' }, { pid: 32, name: '/usr/bin/security' }]

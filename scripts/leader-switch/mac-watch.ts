@@ -14,9 +14,10 @@
  * tests/scripts/mac-judge-on-mac.test.ts holds the whitelist (WATCH_ANSWER_KEYS, WATCH_PROC_KEYS, DIALOG_KEYS).
  */
 import { createHash } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { CodedError, errorText } from './mac-codes.js'
 import { classifyProcs, LOG_ONLY, parseSnapshot, type FirstGate } from './production-watch.js'
-import { dialogShaped, gateJobPids, firstGate, newDialogs, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, sessionPids, snapshotFromRows, withoutTurns, type DeployShape, type DialogProc } from './mac-judge.js'
+import { dialogShaped, gateJobPids, firstGate, KEYCHAIN_WAITS_S, keychainJustAsked, newDialogs, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, sessionPids, snapshotFromRows, withoutTurns, type DeployShape, type DialogProc } from './mac-judge.js'
 import type { ProcRow } from './mac-proc.js'
 
 /** Where the operator stages the GO gate's output in the root (S2 copies it there; the agent reads it as its "before"). */
@@ -51,6 +52,9 @@ export interface WatchMachine {
   gate: () => string | null
   /** Append to (or write) a file of the root's run/ folder: the full lines stay on the Mac. */
   keep: (name: 'procs-during.txt' | 'procs-changed.txt' | 'dialogs.txt' | 'procs-before.txt', text: string, append: boolean) => void
+  /** The clock (ms) and a wait on it; a test's own, else the machine's. */
+  now?: () => number
+  wait?: (ms: number) => Promise<void>
 }
 
 interface WatchState {
@@ -151,9 +155,17 @@ export function macWatch(m: WatchMachine) {
       return answer(v.kind, now)
     },
     /** The dialog or sound programs that were not there at the start: pid and kind only. */
-    dialogWatch: (): DialogAnswer[] => {
+    dialogWatch: async (): Promise<DialogAnswer[]> => {
       if (!s) throw new CodedError('watch-not-started', 'dialogWatch: no watchStart yet')
-      const fresh = newDialogs(s.dialogBase, dialogShaped(m.rows(), Date.now() / 1000))
+      const base = s.dialogBase
+      const nowS = () => (m.now ?? Date.now)() / 1000
+      const rows = m.rows()
+      let fresh = newDialogs(base, dialogShaped(rows, nowS()))
+      // A `security` that just started: only one that waits for an answer is still there a moment later.
+      if (!fresh.length && keychainJustAsked(rows, nowS())) {
+        await (m.wait ?? sleep)(KEYCHAIN_WAITS_S * 1000)
+        fresh = newDialogs(base, dialogShaped(m.rows(), nowS()))
+      }
       if (fresh.length) keep('dialogs.txt', `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.what}`).join(' | ')}\n`, true)
       return fresh.map((d) => ({ pid: d.pid, kind: kindOfDialog(d) }))
     },

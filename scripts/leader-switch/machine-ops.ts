@@ -629,7 +629,7 @@ export const OPS = {
    */
   watchStart: (o?: WatchStartArgs): WatchAnswer => agentWatch().watchStart(o),
   watchSample: (): WatchAnswer => agentWatch().watchSample(),
-  dialogWatch: (): DialogAnswer[] => agentWatch().dialogWatch(),
+  dialogWatch: (): Promise<DialogAnswer[]> => agentWatch().dialogWatch(),
   /** This machine's addresses other than loopback (the NAT evidence: this computer's dials to them). */
   addresses: async (): Promise<string[]> => (await import('./isolation.js')).nonLoopbackAddresses(),
   /**

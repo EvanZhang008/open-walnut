@@ -390,7 +390,7 @@ export interface DialogProc { pid: number; start: number; what: string }
 /**
  * `security` draws no window itself: a keychain question is SecurityAgent's, and `security` waits for its answer. Read without a question
  * it ends at once (gh reads its token so: 5 in 10 minutes on the person's Mac, each under a second), so with the time given it counts
- * from this age on.
+ * from this age on. A start more than that ahead of the clock is no young one: it counts.
  */
 const KEYCHAIN_RE = /^(?:\/\S*\/)?security(?: |$)/
 export const KEYCHAIN_WAITS_S = 5
@@ -398,7 +398,10 @@ export const KEYCHAIN_WAITS_S = 5
  * Not a shell by the text of its -c: a security agent's long script names such programs in it (2026-12-25, a compliance script on the
  * person's Mac), and one it starts has a row of its own, by its own name.
  */
-export const dialogShaped = (rows: ProcRow[], nowS?: number): DialogProc[] => rows.filter((r) => DIALOG_RE.test(r.cmd) && !SHELL_TEXT_RE.test(r.cmd) && !(nowS !== undefined && KEYCHAIN_RE.test(r.cmd) && nowS - r.start < KEYCHAIN_WAITS_S)).map((r) => ({ pid: r.pid, start: r.start, what: r.cmd.slice(0, 120) }))
+const youngKeychain = (r: ProcRow, nowS: number) => KEYCHAIN_RE.test(r.cmd) && Math.abs(nowS - r.start) < KEYCHAIN_WAITS_S
+/** Whether a `security` too young to count is there: the mid-run watch looks again KEYCHAIN_WAITS_S later (one that waits for an answer is still there). */
+export const keychainJustAsked = (rows: ProcRow[], nowS: number): boolean => rows.some((r) => youngKeychain(r, nowS))
+export const dialogShaped = (rows: ProcRow[], nowS?: number): DialogProc[] => rows.filter((r) => DIALOG_RE.test(r.cmd) && !SHELL_TEXT_RE.test(r.cmd) && !(nowS !== undefined && youngKeychain(r, nowS))).map((r) => ({ pid: r.pid, start: r.start, what: r.cmd.slice(0, 120) }))
 /** The ones that were not there at the gate. */
 export function newDialogs(baseline: DialogProc[], now: DialogProc[]): DialogProc[] {
   const was = new Set(baseline.map((d) => `${d.pid} ${d.start}`))

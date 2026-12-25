@@ -222,17 +222,33 @@ describe('the agent\'s watch: production and dialogs judged on the Mac, whitelis
     expect(x.kept['procs-changed.txt']).toContain(TASK_PATH)
     expect(x.kept['procs-during.txt']).toContain(TITLE)
   })
-  it('answers pid and a fixed kind per new dialog or sound program; the program\'s text stays on the Mac', () => {
+  it('answers pid and a fixed kind per new dialog or sound program; the program\'s text stays on the Mac', async () => {
     const x = mac(GATE_W)
     const w = macWatch(x.m)
     w.watchStart({ gateSha256: sha })
-    expect(w.dialogWatch()).toEqual([])
+    expect(await w.dialogWatch()).toEqual([])
     x.set(`${PROD}\n${WORK}\n${row(420, 1, `/usr/bin/osascript -e display alert "${TITLE}" ${UUID}`, 'Thu Dec  3 12:00:00 2026')}\n${row(421, 1, `/usr/bin/afplay ${TASK_PATH}/${SHORT}.aiff`, 'Thu Dec  3 12:00:00 2026')}`)
-    const fresh = w.dialogWatch()
+    const fresh = await w.dialogWatch()
     expect(fresh).toEqual([{ pid: 420, kind: 'dialog' }, { pid: 421, kind: 'sound' }])
     for (const d of fresh) expect(Object.keys(d).sort()).toEqual([...DIALOG_KEYS].sort())
     noPlanted(sent(fresh))
     expect(x.kept['dialogs.txt']).toContain(TITLE)
+  })
+  it('red: a security that just started is looked at again: one still there waits for an answer (a keychain question open for 10 s is always seen), one that ended is none', async () => {
+    const at = (s: number) => row(430, 1, '/usr/bin/security find-generic-password -w', `Thu Dec  3 12:00:0${s} 2026`)
+    const born = parsePs(at(0))[0]!.start * 1000
+    for (const stays of [true, false]) {
+      const x = mac(GATE_W)
+      let now = born + 1000
+      const waits: number[] = []
+      x.m.now = () => now
+      x.m.wait = async (ms) => { waits.push(ms); now += ms; if (!stays) x.set(`${PROD}\n${WORK}`) }
+      const w = macWatch(x.m)
+      w.watchStart({ gateSha256: sha })
+      x.set(`${PROD}\n${WORK}\n${at(0)}`)
+      expect(await w.dialogWatch()).toEqual(stays ? [{ pid: 430, kind: 'dialog' }] : [])
+      expect(waits).toEqual([5000])
+    }
   })
   it('the fake Mac (no gate) takes its own snapshot as the before', () => {
     const x = mac(null)
@@ -242,14 +258,14 @@ describe('the agent\'s watch: production and dialogs judged on the Mac, whitelis
     expect(x.kept['procs-before.txt']).toContain(PROMPT)
     noPlanted(sent(a))
   })
-  it('red: a file of the root that cannot be written never costs the verdict (a full disk), for the production and the dialog watch', () => {
+  it('red: a file of the root that cannot be written never costs the verdict (a full disk), for the production and the dialog watch', async () => {
     const x = mac(GATE_W)
     x.m.keep = () => { throw Object.assign(new Error(`ENOSPC: ${TASK_PATH}`), { code: 'ENOSPC' }) }
     const w = macWatch(x.m)
     expect(w.watchStart({ gateSha256: sha }).kind).toBe('same')
     x.set(`${PROD.replace(/^ {2}110 .*$/m, row(111, 1, '/Applications/Walnut.app/Contents/MacOS/walnut-server --port 3456', 'Thu Dec  3 11:00:00 2026'))}\n${WORK}\n${row(420, 1, '/usr/bin/osascript -e display alert "x"', 'Thu Dec  3 12:00:00 2026')}`)
     expect(w.watchSample().kind).toBe('abort')
-    expect(w.dialogWatch()).toEqual([{ pid: 420, kind: 'dialog' }])
+    expect(await w.dialogWatch()).toEqual([{ pid: 420, kind: 'dialog' }])
   })
   it('a version is a build id (sha256) or a released number of a versions/<v>/ folder, never a task id, a UUID or another part of a path', () => {
     const at = (v: string) => versionOf(`/Users/x/.local/share/open-walnut/daemon/versions/${v}/daemon`)
