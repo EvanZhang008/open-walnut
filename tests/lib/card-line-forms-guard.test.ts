@@ -39,10 +39,10 @@ const ATTRS: string[] = (() => {
   return [...new Set([...names, ...Object.keys(CARD_ALIASES), ...(opening ? [opening] : [])])]
 })()
 
-/** Every rules text that may teach a card line: each exported string, and the one-tag rules in each reply mode. */
+/** Every rules text that may teach a card line: each exported string, and the whole card rules. */
 const RULE_TEXTS: string[] = [
   ...Object.values(rules).filter((v): v is string => typeof v === 'string'),
-  ...([false, true, 'stream'] as const).map((mode) => rules.threadsOneTagRules('this chat', '', mode)),
+  rules.threadsRules('this chat', ''),
   CARD_TAG_FORM, CARD_OPEN_FORM,
 ]
 /** The card lines the rules teach, their placeholders made real (a value "..." stays a value). */

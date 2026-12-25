@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { DONE_DAY_MS, DONE_KINDS_CLAUSE, doneDayPassed, doneKind, setDoneKindRead, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
+import { DONE_DAY_MS, doneDayPassed, doneKind, setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
 import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { doneDayFile, setSettle } from '../../../src/core/org/thread-settle.js'
@@ -91,11 +91,6 @@ describe('the node says which kind it is, and its word stands', () => {
     expect(updateThread(file, t.id, { state: 'working' }, `task:${TASK}`, at(5)).thread.doneAt).toBeUndefined()
   })
 
-  it('the texts a node reads say the two kinds with the switch on, and are the same with it off', () => {
-    const old = 'answered: the result he asked for is in; done: finished'
-    expect(withDoneKinds(old, false)).toBe(old)
-    expect(withDoneKinds(old, true)).toBe(`answered: ${DONE_KINDS_CLAUSE.answered}; done: ${DONE_KINDS_CLAUSE.done}`)
-  })
 })
 
 describe('it counts for nothing, in a group of its own', () => {

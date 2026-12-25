@@ -12,8 +12,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { applyDescription } from '../../../src/core/org/thread-latest-write.js'
 import { THREAD_DESCRIPTION_MAX } from '../../../src/core/org/threads-model-facts.js'
-import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
-import { withAgentFiles } from '../../../src/core/sessions/session-context.js'
+import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { MIGRATION_NOTES, MIGRATION_NOTE_MAX_BYTES } from '../../../src/core/sessions/migration-notes.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
@@ -111,9 +111,10 @@ describe('the one line', () => {
 
 describe('the rule and the note', () => {
   it('the card rule says thread_create, and its receipt\'s list of the other open threads', () => {
-    const text = withAgentFiles(`x ${ONE_MATTER_TAG_RULE} y`)
-    expect(text).toContain(AGENT_OPENS_TAG_RULE)
-    expect(text).not.toContain('offered id')
+    for (const [name, text] of Object.entries(THREADS_RULE_FORMS)) {
+      expect(text, name).toContain(AGENT_OPENS_TAG_RULE)
+      expect(text, name).not.toContain('offered id')
+    }
     expect(AGENT_OPENS_TAG_RULE).toContain('lists your other open threads')
     expect(AGENT_OPENS_TAG_RULE).not.toContain('call it again')
   })

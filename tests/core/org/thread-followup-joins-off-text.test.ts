@@ -18,13 +18,11 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-followup-joins-off-text'))
 
 import { listOps } from '../../../src/ops/index.js'
-import { UNDER_ASKS } from '../../../src/core/org/thread-asks.js'
-import { ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_JOINS, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { joinedWords } from '../../../src/core/org/thread-followup-joins.js'
 
 /** Words only the switch's on text says: each is checked to be in that text, so the list cannot go stale. */
-const ON_ONLY = ['under="th-..." apart=', 'branch_of, separate_reason', `only ${UNDER_ASKS} goes under`, 'separate piece of work', 'with separate_reason']
-const ON_TEXT = [ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, joinedWords({ id: 'th-0a0a0a0a0a01', messages: [] }, { id: 'th-0a0a0a0a0a02', title: 'Beech hedge' })].join('\n')
+const ON_ONLY = ['separate piece of work', 'with separate_reason', 'under= with apart=']
+const ON_TEXT = joinedWords({ id: 'th-0a0a0a0a0a01', messages: [] }, { id: 'th-0a0a0a0a0a02', title: 'Beech hedge' })
 
 /** Every description an op shows a session: its own and each argument's. */
 function opTexts(): Array<{ where: string; text: string }> {
@@ -51,8 +49,4 @@ describe('threads_followup_joins off: the text every session reads is as before 
     expect(arg('thread_update')).toBe(arg('thread_create'))
   })
 
-  it('the always-loaded rules the switch off picks say none of them', () => {
-    const off = [ONE_MATTER_TAG_RULE, ONE_MATTER_OP_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE].join('\n')
-    expect(ON_ONLY.filter((w) => off.includes(w))).toEqual([])
-  })
 })

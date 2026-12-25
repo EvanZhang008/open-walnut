@@ -137,7 +137,7 @@ describe('every block of a composed prompt is within its cap, every prompt withi
 describe('a named rule never leaves the prompt it belongs to', () => {
   it('finds the rules (the scan reads them)', async () => {
     const names = (await namedRules()).map(([n]) => n)
-    for (const n of ['THREAD_ONE_PLACE_RULE', 'PROOF_IN_PLACE_RULE', 'AWAY_INBOX_LINE', 'BRIEF_LINE', 'THREADS_LINE', 'TEAM_CHARTER', 'WORK_PLACE_RULE', 'TASK_ROUTING_CONTRACT']) {
+    for (const n of ['THREAD_ONE_PLACE_RULE', 'PROOF_IN_PLACE_RULE', 'AWAY_INBOX_LINE', 'BRIEF_LINE', 'TASK_THREADS_LINE', 'TEAM_CHARTER', 'WORK_PLACE_RULE', 'TASK_ROUTING_CONTRACT']) {
       expect(names, n).toContain(n)
     }
   })

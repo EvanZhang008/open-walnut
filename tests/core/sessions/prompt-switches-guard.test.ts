@@ -2,9 +2,8 @@
  * Every experiment switch the prompt builder reads synchronously is read from the config before a
  * prompt is built (prompt-inputs.ts readSwitches).
  *
- * 2026-12-01: the Threads rules name what `answered` and `done` mean in one of two wordings, by
- * threads_close_settled (session-context.ts settleNow). Only the leader's status sync set that
- * switch, so in the seconds after each restart, and always on a replica, a prompt was built with
+ * 2026-12-01: the Threads rules had two wordings by one switch, and only the leader's status sync set
+ * that switch, so in the seconds after each restart, and always on a replica, a prompt was built with
  * the other wording: sessions were told their Threads rules had changed, and back, 21 times in one
  * night, with nothing changed. The same class was reported on 2026-11-24 for the Threads switch.
  *
@@ -12,9 +11,7 @@
  *   called in readSwitches with that switch's own experiment id, so a NEW switch read there fails
  *   here until it is read with the others;
  * - the reported case: with the switch on in the config and nothing but a prompt build having run,
- *   the switch is read and the switch sync changes nothing. The rules for card lines, the ones a task
- *   gets, name both kinds of done in one wording since 2026-12-24 (thread-rules.ts LINE_FACTS), so
- *   turning this switch changes no word of them either.
+ *   the Threads rules carry the wording of the switch (threads_card_full), and setting it again changes nothing.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -28,12 +25,12 @@ import { addTask } from '../../../src/core/task-manager.js';
 import { updateConfig } from '../../../src/core/config-manager.js';
 import { parseInstructions } from '../../../src/core/sessions/instruction-diff.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
-import { noteSettleSwitch } from '../../../src/core/org/thread-settle-run.js';
-import { setSettle, settleNow } from '../../../src/core/org/thread-settle.js';
-import { LINE_FACTS } from '../../../src/core/org/thread-rules.js';
+import { cardFullNow, setCardFull } from '../../../src/core/org/card-full-switch.js';
 import type { Config } from '../../../src/core/types.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
+/** The sentence the card rules say only while the card read is off (thread-rules.ts withCardRead). */
+const CARD_READ_CATCHES = 'Write to him as "you"';
 const read = (rel: string): string => fsSync.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /**
@@ -45,15 +42,7 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   // Threads as a whole: off, no prompt names them (tests/e2e/threads-off.test.ts).
   threadsOnNow: { setter: 'setThreadsOn', id: 'threads' },
   askThreadsNow: { setter: 'setAskThreadsSwitch', id: 'ask_threads' },
-  threadsKeptNow: { setter: 'setThreadsKept', id: 'threads_kept_by_walnut' },
-  replyTagNow: { setter: 'setReplyTag', id: 'threads_reply_tag' },
-  replyIsCardNow: { setter: 'setReplyIsCard', id: 'threads_reply_is_card' },
-  cardStreamNow: { setter: 'setCardStream', id: 'threads_card_stream' },
-  oneMatterNow: { setter: 'setOneMatter', id: 'threads_one_matter' },
-  settleNow: { setter: 'setSettle', id: 'threads_close_settled' },
   briefOffNow: { setter: 'setBriefOff', id: 'brief_off' },
-  threadsLayersNow: { setter: 'setThreadsLayers', id: 'threads_layers' },
-  followUpJoinsNow: { setter: 'setFollowUpJoins', id: 'threads_followup_joins' },
   // Stage 3d: the line's word on its reply is one sentence of the card rules (session-context.ts withSaid).
   replySaidNow: { setter: 'setReplySaid', id: 'threads_reply_said' },
   // His messages the agent says are one question: one sentence after the one above (thread-rules.ts REQUEST_RULE).
@@ -105,40 +94,36 @@ describe('every switch the prompt builder reads is read before a prompt is built
   });
 });
 
-describe('the Threads rules are the same from the first prompt built, whatever the close switch says', () => {
+describe('the wording of the Threads rules follows the config from the first prompt built', () => {
   beforeEach(async () => {
     await fs.rm(WALNUT_HOME, { recursive: true, force: true });
     await fs.mkdir(WALNUT_HOME, { recursive: true });
     // As after a restart: nothing has read the switch yet.
-    setSettle(false);
+    setCardFull(false);
   });
 
   const threadsRules = async (taskId: string) => parseInstructions((await buildSessionContext(taskId)).systemPrompt).blocks.get('task-threads')!;
 
-  it('with the switch on, before any switch sync ran, the switch is read and the sync changes nothing', async () => {
-    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: true } } as Partial<Config>);
+  it('leaves out what the card read catches with the switch on, before anything else read it, and setting it again changes nothing', async () => {
+    await updateConfig({ experimental: { task_threads: true, threads_card_full: true } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
     const cold = await threadsRules(task.id);
-    expect(settleNow()).toBe(true);
-    expect(cold.words.join(' ')).toContain(LINE_FACTS.trim());
-    // The status sync reads the switch later: the same words, the same version, nothing to tell a session.
-    noteSettleSwitch(true);
+    expect(cardFullNow()).toBe(true);
+    expect(cold.words.join(' ')).not.toContain(CARD_READ_CATCHES);
+    // The switch is set again later: the same words, the same version, nothing to tell a session.
+    setCardFull(true);
     const warm = await threadsRules(task.id);
     expect(warm.version).toBe(cold.version);
     expect(warm.words).toEqual(cold.words);
   });
 
-  it('with the switch off, it is read again whatever was read before, and the rules are the same words', async () => {
-    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: true } } as Partial<Config>);
+  it('says it with the switch off, whatever was read before', async () => {
+    await updateConfig({ experimental: { task_threads: true, threads_card_full: false } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
-    const on = await threadsRules(task.id);
-    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_close_settled: false } } as Partial<Config>);
     // A value left from before (another process's sync, an earlier config).
-    setSettle(true);
-    const off = await threadsRules(task.id);
-    expect(settleNow()).toBe(false);
-    // A card line says both kinds of done itself (state= with needs=), so turning the switch tells no session anything.
-    expect(off.version).toBe(on.version);
-    expect(off.words).toEqual(on.words);
+    setCardFull(true);
+    const rules = await threadsRules(task.id);
+    expect(cardFullNow()).toBe(false);
+    expect(rules.words.join(' ')).toContain(CARD_READ_CATCHES);
   });
 });

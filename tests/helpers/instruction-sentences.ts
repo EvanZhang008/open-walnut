@@ -11,19 +11,15 @@
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureId } from '../../src/core/experimental.js'
 import { setReplyTag, replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard, replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { setCardStream, cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { setBriefOff, briefOffNow } from '../../src/core/org/brief-off.js'
 import { setOneMatter, oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../../src/core/org/ask-threads.js'
 import {
   askThreadsNow, setThreadsForEveryTask, setThreadsModes, setThreadsOn, threadsForEveryTask, threadsModesOn, threadsOnNow,
 } from '../../src/core/org/keeps-threads.js'
-import { setThreadsKept, threadsKeptNow } from '../../src/core/org/threads-kept.js'
-import { setSettle, settleNow } from '../../src/core/org/thread-settle.js'
 import { setThreadsRequests, threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { setReplySaid, replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { setRequestResponse, requestResponseNow } from '../../src/core/org/request-response-switch.js'
-import { setFollowUpJoins, setThreadsLayers, followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { setNodeCloses, nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { setPureLeaderSwitch, pureLeaderNow } from '../../src/core/org/pure-leader-switch.js'
 import { setCardFull, cardFullNow } from '../../src/core/org/card-full-switch.js'
@@ -41,18 +37,13 @@ export const PROMPT_SWITCHES: ReadonlyArray<{ id: ExperimentalFeatureId; set: (o
   { id: 'task_threads', set: setThreadsForEveryTask, now: threadsForEveryTask },
   { id: 'threads_modes', set: setThreadsModes, now: threadsModesOn },
   { id: 'ask_threads', set: setAskThreadsSwitch, now: askThreadsNow },
-  { id: 'threads_kept_by_walnut', set: setThreadsKept, now: threadsKeptNow },
   { id: 'threads_reply_tag', set: setReplyTag, now: replyTagNow },
   { id: 'threads_reply_is_card', set: setReplyIsCard, now: replyIsCardNow },
-  { id: 'threads_card_stream', set: setCardStream, now: cardStreamNow },
   { id: 'brief_off', set: setBriefOff, now: briefOffNow },
   { id: 'threads_one_matter', set: setOneMatter, now: oneMatterNow },
-  { id: 'threads_close_settled', set: setSettle, now: settleNow },
   { id: 'threads_requests', set: setThreadsRequests, now: threadsRequestsNow },
   { id: 'threads_reply_said', set: setReplySaid, now: replySaidNow },
   { id: 'threads_request_response', set: setRequestResponse, now: requestResponseNow },
-  { id: 'threads_layers', set: setThreadsLayers, now: threadsLayersNow },
-  { id: 'threads_followup_joins', set: setFollowUpJoins, now: followUpJoinsNow },
   { id: 'threads_node_closes_finished', set: setNodeCloses, now: nodeClosesNow },
   { id: 'pure_leader', set: setPureLeaderSwitch, now: pureLeaderNow },
   { id: 'threads_card_full', set: setCardFull, now: cardFullNow },

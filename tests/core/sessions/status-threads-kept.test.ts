@@ -20,13 +20,10 @@ import { asksThreads, listForQuestion, placesAskOnThread, planThreadWrites, read
 import { readStatusReport } from '../../../src/core/session-hooks/builtins.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { orgRoleLine, defaultInstructions, AWAY_INBOX_KEPT_LINE, THREADS_KEPT_LINE, THREADS_KEPT_OFF_LINE, TASK_THREADS_KEPT_LINE, TASK_THREADS_LINE } from '../../../src/core/sessions/session-context.js'
-import { THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, PROOF_IN_PLACE_RULE, THREADS_OPEN_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE } from '../../../src/core/org/thread-rules.js'
 import { briefOffNote, setBriefOff } from '../../../src/core/org/brief-off.js'
 import { threadRecheckBody } from '../../../src/core/org/thread-recheck.js'
 import { orgStartMessage } from '../../../src/core/org/org-autostart.js'
-import { STATUS_QUESTION, THREAD_LINE_CHANNEL } from '../../../src/lib/internal-lines.js'
-import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js'
+import { STATUS_QUESTION } from '../../../src/lib/internal-lines.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 22, 20, min)).toISOString()
 afterEach(() => { setThreadsKept(false); setBriefOff(false) })
@@ -223,33 +220,6 @@ describe('the writes, under the model\'s own checks', () => {
 })
 
 describe('what a thread keeper reads', () => {
-  const lead = { id: 'lead-1', title: 'Garden VP', org_role: 'lead' as const }
-  const task = { id: 't-1', title: 'Seed order', threads_on: true }
-  const perTurn = [THREADS_SUMMARY_RULE, THREADS_PENDING_RULE, THREADS_KNOWN_RULE, THREAD_ONE_PLACE_RULE]
-
-  it('on: every prompt variant carries the kept rule and none of the rules that ask for a write each turn', () => {
-    setThreadsKept(true)
-    const variants: Array<[string, string]> = []
-    for (const off of [false, true]) {
-      setBriefOff(off)
-      variants.push([`lead, brief ${off ? 'off' : 'on'}`, orgRoleLine(lead as never)], [`main, brief ${off ? 'off' : 'on'}`, orgRoleLine({ ...lead, org_role: 'main' } as never)])
-    }
-    variants.push(['task', orgRoleLine(task as never)], ['THREADS_KEPT_LINE', THREADS_KEPT_LINE], ['THREADS_KEPT_OFF_LINE', THREADS_KEPT_OFF_LINE], ['TASK_THREADS_KEPT_LINE', TASK_THREADS_KEPT_LINE])
-    variants.push(['AWAY_INBOX_KEPT_LINE', AWAY_INBOX_KEPT_LINE])
-    for (const [name, text] of variants) {
-      if (name === 'AWAY_INBOX_KEPT_LINE') { expect(text).toContain(THREAD_ONE_PLACE_KEPT_RULE); expect(text).not.toContain(THREAD_ONE_PLACE_RULE); continue }
-      expect(text, name).toContain(THREADS_KEPT_RULE)
-      expect(text, name).toContain(PROOF_IN_PLACE_RULE)
-      expect(text, name).toContain(THREADS_OPEN_RULE)
-      for (const rule of perTurn) expect(text, `${name} still asks for a write each turn`).not.toContain(rule)
-    }
-  })
-  it('off: as before', () => {
-    for (const text of [orgRoleLine(lead as never), orgRoleLine(task as never)]) {
-      expect(text).not.toContain(THREADS_KEPT_RULE)
-      for (const rule of perTurn) expect(text).toContain(rule)
-    }
-  })
   it('every other note a thread keeper reads asks for no write each turn', () => {
     setThreadsKept(true)
     setBriefOff(true)
@@ -261,61 +231,6 @@ describe('what a thread keeper reads', () => {
       // Where the lines go, said plainly (2026-11-24: "at this turn's end" was read as the end of the reply).
       expect(text, name).toContain(STATUS_QUESTION)
     }
-  })
-  it('every text that asks a thread\'s line says where it goes: Walnut\'s status question, never the reply (2026-11-24)', () => {
-    setThreadsKept(true)
-    // Said in full once, in the rule: after the turn, and in the reply only when he asks (review 2026-11-25).
-    expect(THREADS_KEPT_RULE).toContain(THREAD_LINE_CHANNEL)
-    expect(THREAD_LINE_CHANNEL).toMatch(/in your reply only if he asks/)
-    expect(THREAD_LINE_CHANNEL).not.toMatch(/never/)
-    for (const [name, text] of [['kept rule', THREADS_KEPT_RULE], ['one place, kept', THREAD_ONE_PLACE_KEPT_RULE], ['task threads', TASK_THREADS_LINE], ['task threads, kept', TASK_THREADS_KEPT_LINE]] as const) {
-      expect(text, name).toContain(STATUS_QUESTION)
-      expect(text, name).not.toMatch(/at (?:the|this|each|every) turn(?:'s)? end|at the end of (?:the|this|each|your) turn/i)
-    }
-  })
-  // 2026-11-25 (threads_reply_tag, org/reply-card-switch.ts): the one line a reply may hold is the
-  // thread's card line, and only with that switch on. Off, the texts above stand as they are.
-  it('with the card line on, the rule puts a thread\'s line in the reply as that one tag; off, no text names it', async () => {
-    const { setReplyTag } = await import('../../../src/core/org/reply-card-switch.js')
-    const { THREADS_TAG_RULE } = await import('../../../src/core/org/thread-rules.js')
-    const { TASK_THREADS_TAG_LINE } = await import('../../../src/core/sessions/session-context.js')
-    const { CARD_TAG_FORM } = await import('../../../src/lib/card-tag.js')
-    setThreadsKept(true)
-    try {
-      for (const [name, text] of [['kept rule', THREADS_KEPT_RULE], ['one place, kept', THREAD_ONE_PLACE_KEPT_RULE], ['task threads', TASK_THREADS_LINE], ['task threads, kept', TASK_THREADS_KEPT_LINE], ['lead', orgRoleLine(lead as never)], ['task', orgRoleLine(task as never)]] as const) {
-        expect(text, name).not.toContain('walnut-card')
-      }
-      setReplyTag(true)
-      for (const [name, text] of [['tag rule', THREADS_TAG_RULE], ['task threads, tag', TASK_THREADS_TAG_LINE], ['lead', orgRoleLine(lead as never)], ['task', orgRoleLine(task as never)]] as const) {
-        expect(text, name).toContain(CARD_TAG_FORM)
-        // The status question is still named, for the threads a reply gave no line.
-        expect(text, name).toContain(STATUS_QUESTION)
-        // "In your reply only if he asks" is the rule this one replaces.
-        expect(text, name).not.toContain(THREAD_LINE_CHANNEL)
-        // Still no report field in a reply: the tag is the only form.
-        expect(text, name).not.toMatch(/FOR_USER_/)
-        // The Threads texts themselves (a role's other rules are not theirs to judge) put nothing "at the turn's end".
-        if (name.includes('tag')) expect(text, name).not.toMatch(/at (?:the|this|each|every) turn(?:'s)? end|at the end of (?:the|this|each|your) turn/i)
-      }
-    } finally {
-      setReplyTag(false)
-    }
-  })
-  it('a running lead hears the switch: the old Threads rules are told as no longer in force', () => {
-    const lead = { id: 'lead-1', title: 'Garden VP', org_role: 'lead' as const }
-    const before = parseInstructions(defaultInstructions(lead as never))
-    setThreadsKept(true)
-    const after = parseInstructions(defaultInstructions(lead as never))
-    const due = dueChanges(after, before, new Set(), {})
-    expect(due).not.toBeNull()
-    const told = renderDue(due!)
-    expect(told).toContain(THREADS_KEPT_RULE.slice(0, 80))
-    // A plain line's old wording is not told as gone (review round 2), so the new rule says it replaces the old ones.
-    expect(told).toContain('in place of the earlier rules that had you write each thread\'s summary, state and known mark with thread_update every turn (those no longer apply)')
-  })
-  it('a running task hears the switch: its Threads block is another version', () => {
-    expect(TASK_THREADS_KEPT_LINE.split('\n')[0]).not.toBe(TASK_THREADS_LINE.split('\n')[0])
-    expect(TASK_THREADS_KEPT_LINE).toMatch(/^Threads, the user's setting for your task \(v[0-9a-f]{8}\): /)
   })
   it('the threads hint on a new thread asks no title; a merge stays the node\'s', () => {
     const s: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'ok, now order', created: true, followUp: false, duplicate: false, open: [], closed: [] }

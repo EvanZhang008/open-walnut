@@ -31,7 +31,6 @@ const thread = (id: string, title: string): OrgThread => ({ id, title, state: 'a
 
 /** Each source file that writes merge=" and why none of it asks a session for a merge line. */
 const SITES: Record<string, string> = {
-  'src/core/org/thread-rules.ts': 'the card rules that AGENT_OPENS_TAG_RULE replaces (session-context.ts withAgentFiles)',
   'src/lib/card-merge-line.ts': 'the reader\'s fix for a malformed merge line; such a line merges nothing anyway',
   'src/lib/card-pairs.ts': 'the reader\'s own pattern',
 }

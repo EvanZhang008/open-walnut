@@ -6,10 +6,12 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  AWAY_INBOX_LINE, BRIEF_LINE, BRIEF_OFF_LINE, MESSAGE_ABOUT_LINE, THREADS_LINE, THREADS_OFF_LINE, orgRoleParts,
+  AWAY_INBOX_LINE, BRIEF_LINE, BRIEF_OFF_LINE, MESSAGE_ABOUT_LINE, THREADS_RULE_FORMS, orgRoleParts,
 } from '../../../src/core/sessions/session-context.js'
 import { setBriefOff } from '../../../src/core/org/brief-off.js'
 
+const THREADS_LINE = THREADS_RULE_FORMS.org
+const THREADS_OFF_LINE = THREADS_RULE_FORMS['org, Brief off']
 const OLD_MANUALS = AWAY_INBOX_LINE + BRIEF_LINE + THREADS_LINE + MESSAGE_ABOUT_LINE
 const roles = [{ org_role: 'main' }, { org_role: 'lead', project: 'Garden', org_name: 'Garden lead' }]
 const role = (task: (typeof roles)[number]) => orgRoleParts(task)[0]![1]

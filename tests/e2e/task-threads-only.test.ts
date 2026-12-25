@@ -19,7 +19,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
-import { ORG_THREADS_OFF_LINE, ORG_THREADS_ONLY_LINE_REPLY, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
+import { ORG_THREADS_OFF_LINE, ORG_THREADS_ONLY_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { instructionNoticeFor } from '../../src/core/sessions/instruction-notice.js'
 import { setThreadsModes } from '../../src/core/org/keeps-threads.js'
 
@@ -113,7 +113,7 @@ describe('a leader\'s Threads modes', () => {
     // Only: its own rules stay, and the Threads only block joins them.
     await fetch(`${base}/api/tasks/${lead.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true, threads_only: true }) })
     const only = defaultInstructions(await getTask(lead.id))
-    expect(only).toContain(ORG_THREADS_ONLY_LINE_REPLY.trim())
+    expect(only).toContain(ORG_THREADS_ONLY_LINE.trim())
     expect(only).toContain('Your Threads (')
     expect(only).not.toContain(ORG_THREADS_OFF_LINE.trim())
     setThreadsModes(false)

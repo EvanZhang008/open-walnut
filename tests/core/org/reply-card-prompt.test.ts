@@ -1,12 +1,8 @@
 /**
- * What a session reads about the card line (experiment threads_reply_tag): the Threads rule in its
- * always-loaded prompt and the `threads` hint on each of his messages.
- *
- * Off: neither names the tag, and every prompt is what it is today. On: the rule of a session the
- * status question asks about its threads says its line for a thread is the card line that ends its
- * reply, the hint gives that line with the thread's id filled in, and a running session hears the
- * change through the instruction notice. The one thing Walnut asks for in a reply is this tag
- * form (tests/lib/internal-lines.test.ts lists the files that may name it).
+ * The `threads` hint on each of his messages and the card line (experiment threads_reply_tag): off, it
+ * names no tag; on, it gives the line with the thread's id filled in. And the always-loaded prompt of
+ * Main and a lead stays within its caps with every sentence of the Threads rules in it (what those rules
+ * say: thread-one-tag-size.test.ts).
  */
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -17,52 +13,24 @@ process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setBriefOff } from '../../../src/core/org/brief-off.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import {
-  orgRoleLine, defaultInstructions, TASK_THREADS_KEPT_LINE, TASK_THREADS_LINE, TASK_THREADS_TAG_LINE, THREADS_KEPT_LINE, THREADS_TAG_LINE, THREADS_TAG_OFF_LINE,
-} from '../../../src/core/sessions/session-context.js'
-import { THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_TAG_RULE, THREAD_ONE_PLACE_RULE } from '../../../src/core/org/thread-rules.js'
-import { LINE_STATES } from '../../../src/lib/card-line-words.js'
-import { CARD_MAX, CARD_TAG_FORM, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
-import { STATUS_QUESTION } from '../../../src/lib/internal-lines.js'
-import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js'
+import { AGENT_OPENS_TAG_RULE, REQUEST_RULE } from '../../../src/core/org/thread-rules.js'
+import { cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { PROMPT_BUDGETS, promptBlock } from '../../../src/core/sessions/prompt-blocks.js'
 import { composeRolePrompt, seedFixtureHome } from '../../helpers/prompt-size-fixture.js'
 
-const lead = { id: 'lead-1', title: 'Garden VP', org_role: 'lead' as const }
-const main = { ...lead, org_role: 'main' as const }
-const task = { id: 't-1', title: 'Seed order', threads_on: true }
-const plain = { id: 't-2', title: 'Fence posts' }
-const perTurn = [THREADS_SUMMARY_RULE, THREADS_PENDING_RULE, THREADS_KNOWN_RULE, THREAD_ONE_PLACE_RULE]
 const NAMES_THE_TAG = /walnut-card/
 
 beforeAll(async () => { await seedFixtureHome(WALNUT_HOME) })
-afterEach(() => { setThreadsKept(false); setReplyTag(false); setBriefOff(false) })
+afterEach(() => { setThreadsKept(false); setReplyTag(false); setOneMatter(false); setReplyIsCard(false); setReplySaid(false); setRequestResponse(false); setThreadsRequests(false); setBriefOff(false) })
 
-/** Every prompt variant a thread keeper can read, by name, under the switches as they are now. */
-function variants(): Array<[string, string]> {
-  const out: Array<[string, string]> = []
-  for (const off of [false, true]) {
-    setBriefOff(off)
-    out.push([`lead, brief ${off ? 'off' : 'on'}`, orgRoleLine(lead as never)], [`main, brief ${off ? 'off' : 'on'}`, orgRoleLine(main as never)])
-  }
-  setBriefOff(false)
-  out.push(['task with Threads', orgRoleLine(task as never)], ['task without Threads', orgRoleLine(plain as never)])
-  out.push(['lead, whole instructions', defaultInstructions(lead as never)], ['task, whole instructions', defaultInstructions(task as never)])
-  return out
-}
-
-describe('off: no text names the card line, and every prompt is today\'s', () => {
-  it.each([[false], [true]])('threads kept by Walnut %s', (kept) => {
-    setThreadsKept(kept)
-    const before = variants()
-    for (const [name, text] of before) expect(text, name).not.toMatch(NAMES_THE_TAG)
-    // The switch read as off is the same as never read.
-    setReplyTag(false)
-    expect(variants()).toEqual(before)
-  })
-
+describe('off: the hint does not name the card line', () => {
   it('the threads hint is today\'s text', () => {
     const s: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'ok, now order', created: true, followUp: false, duplicate: false, open: [], closed: [] }
     for (const kept of [false, true]) {
@@ -73,72 +41,7 @@ describe('off: no text names the card line, and every prompt is today\'s', () =>
   })
 })
 
-describe('on: the rule says the line for a thread is the card line that ends the reply', () => {
-  it('Main and a lead where Walnut keeps their threads: only the kept rule changes', () => {
-    setThreadsKept(true)
-    const before = new Map(variants())
-    setReplyTag(true)
-    for (const [name, text] of variants()) {
-      if (name === 'task without Threads') { expect(text).toBe(before.get(name)); continue }
-      expect(text, name).toContain(THREADS_TAG_RULE)
-      expect(text, name).not.toContain(THREADS_KEPT_RULE)
-      for (const rule of perTurn) expect(text, `${name} still asks for a write each turn`).not.toContain(rule)
-      if (!name.startsWith('task') && !name.includes('whole')) expect(text.replace(THREADS_TAG_RULE, THREADS_KEPT_RULE), name).toBe(before.get(name))
-    }
-    expect(orgRoleLine(task as never)).toBe(TASK_THREADS_TAG_LINE)
-  })
-
-  it('Main and a lead that write their threads themselves are not asked the status question, so nothing changes for them', () => {
-    const before = new Map(variants())
-    setReplyTag(true)
-    const after = new Map(variants())
-    for (const name of ['lead, brief on', 'lead, brief off', 'main, brief on', 'main, brief off', 'lead, whole instructions', 'task without Threads']) {
-      expect(after.get(name), name).toBe(before.get(name))
-    }
-    // A task with Threads on is asked either way: its rule is the card line's.
-    expect(after.get('task with Threads')).toBe(TASK_THREADS_TAG_LINE)
-    expect(before.get('task with Threads')).toBe(TASK_THREADS_LINE)
-  })
-
-  it('the rule gives the form, each state, what the line may add, and what still needs thread_update', () => {
-    expect(THREADS_TAG_RULE).toContain(CARD_TAG_FORM)
-    for (const state of LINE_STATES) expect(THREADS_TAG_RULE, state).toContain(state)
-    for (const attribute of ['summary=', 'title=', 'seen="yes"', 'merge=', 'ask=', 'options=', 'kind=', 'why=']) expect(THREADS_TAG_RULE, attribute).toContain(attribute)
-    expect(THREADS_TAG_RULE).toContain(`at most ${CARD_MAX}`)
-    expect(THREADS_TAG_RULE).toContain('&quot;')
-    // 2026-11-26, real use: in a turn no message of his started, sessions wrote thread="none" or a placeholder.
-    expect(THREADS_TAG_RULE).toContain('The thread id is one Walnut gave you (the note on his message, thread_create, thread_list): with none at hand, write no line, never a made-up id.')
-    // A sample on a line of its own would be read as a real line (and sent back as no thread of the task).
-    expect(THREADS_TAG_RULE).toContain('A card line shown as an example goes in backticks or a code block.')
-    // 2026-11-29: a close he asked for is the line's own (state done with his words), so a normal turn calls no thread op.
-    expect(THREADS_TAG_RULE).toContain('When he asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly".')
-    expect(THREADS_TAG_RULE).toContain('Call thread_update yourself only for what the line cannot do: a split or a move.')
-    expect(THREADS_TAG_RULE).not.toMatch(/close with user_words/)
-    // Every other rule that names "its line in Walnut's status question" is told where the line now goes.
-    expect(THREADS_TAG_RULE).toContain(`Where these rules name a thread's line, this is it; ${STATUS_QUESTION} asks only about the open threads you gave none.`)
-    // No report field is named, and nothing puts a line "at the turn's end" (tests/lib/internal-lines.test.ts).
-    expect(THREADS_TAG_RULE).not.toMatch(/FOR_USER_/)
-    expect(THREADS_TAG_RULE).not.toMatch(/at (?:the|this|each|every|your|its) turn(?:'s)? end|at the end of (?:the|this|each|every|your|its) turn/i)
-  })
-
-  // 2026-11-25, a live session: after a thread_split its reply told him "I moved your compost
-  // question into its own thread". The card shows that; the chat is for his answer.
-  it('the rule keeps what a session did to a thread out of its reply, and a held turn end is no reason for thread_update', () => {
-    expect(THREADS_TAG_RULE).toContain('Your reply holds no other list of threads and no word of what you did to one (its line, a split, a merge, a mark) unless he asks: his cards show it.')
-    // Who has his ask now is still his to hear: a thread that went to another node with its work is no upkeep.
-    expect(THREADS_TAG_RULE).not.toMatch(/what you did to one \([^)]*\bmove\b/)
-    // A held turn end asks such a session for card lines only (tests/core/org/stop-checks-guard.test.ts).
-    expect(THREADS_TAG_RULE).toContain('When Walnut could not ask you (a "threads to tidy" note names threads), write what it names with thread_update.')
-    expect(THREADS_TAG_RULE).not.toContain('held turn end')
-    expect(THREADS_KEPT_RULE).toContain('or a held turn end, names threads')
-  })
-
-  it('the example decision in the rule is a line Walnut reads', () => {
-    const line = '<walnut-card thread="th-0a1b2c3d4e5f" state="needs" ask="what he decides" options="Larch; Oak" kind="spending" why="oak is twice the budget"/>'
-    for (const part of ['needs="you"', 'ask="what he decides"', 'options="Larch; Oak"']) expect(THREADS_TAG_RULE).toContain(part)
-    expect(readCardTags(`Pick one.\n${line}`)).toMatchObject({ errors: [], cards: [{ state: 'needs', options: ['Larch', 'Oak'] }] })
-  })
-
+describe('on: the hint gives the card line that ends the reply', () => {
   it('the hint gives the line with the thread\'s id filled in, after today\'s words', () => {
     const s: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'Spring seed order', created: false, followUp: true, duplicate: false, open: [], closed: [] }
     setThreadsKept(true)
@@ -201,59 +104,17 @@ describe('on: the rule says the line for a thread is the card line that ends the
   })
 })
 
-describe('a running session hears the switch', () => {
-  it('a lead: the new rule is told, and says it replaces the earlier ones', () => {
-    setThreadsKept(true)
-    const before = parseInstructions(defaultInstructions(lead as never))
-    setReplyTag(true)
-    const due = dueChanges(parseInstructions(defaultInstructions(lead as never)), before, new Set(), {})
-    expect(due).not.toBeNull()
-    const told = renderDue(due!)
-    expect(told).toContain(CARD_TAG_FORM)
-    expect(told).toContain('in place of the earlier rules that had you write each thread\'s summary, state and known mark with thread_update every turn, or give its line only when asked (those no longer apply)')
-  })
-
-  it('a lead hears it turned off again: the kept rule comes back', () => {
-    setThreadsKept(true)
-    setReplyTag(true)
-    const before = parseInstructions(defaultInstructions(lead as never))
-    setReplyTag(false)
-    const due = dueChanges(parseInstructions(defaultInstructions(lead as never)), before, new Set(), {})
-    expect(renderDue(due!)).toContain(THREADS_KEPT_RULE.slice(0, 80))
-  })
-
-  it('a task: its Threads block is another version in each mode', () => {
-    const versions = [TASK_THREADS_LINE, TASK_THREADS_KEPT_LINE, TASK_THREADS_TAG_LINE].map((l) => l.split('\n')[0])
-    expect(new Set(versions).size).toBe(3)
-    expect(TASK_THREADS_TAG_LINE).toMatch(/^Threads, the user's setting for your task \(v[0-9a-f]{8}\): /)
-  })
-})
-
-describe('the always-loaded prompt stays within its caps with the rule in it', () => {
+describe('the always-loaded prompt stays within its caps with the Threads rules in it', () => {
   it.each(['main', 'lead'] as const)('%s: the role block within its cap, the prompt within its budget', async (role) => {
-    setThreadsKept(true)
-    const kept = await composeRolePrompt(role)
-    setReplyTag(true)
+    // Every gated sentence of the rules in force: the longest form.
+    setThreadsKept(true); setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setThreadsRequests(true); setReplySaid(true); setRequestResponse(true)
     for (const off of [false, true]) {
       setBriefOff(off)
       const p = await composeRolePrompt(role)
-      expect(p.text).toContain(THREADS_TAG_RULE)
+      expect(p.text).toContain(AGENT_OPENS_TAG_RULE)
+      expect(p.text).toContain(REQUEST_RULE)
       for (const b of p.blocks) expect(b.chars, `${role}: block ${b.id}`).toBeLessThanOrEqual(promptBlock(b.id).cap)
       expect(p.chars, role).toBeLessThanOrEqual(PROMPT_BUDGETS[role])
     }
-    setBriefOff(false)
-    // What the rule adds to every prompt of such a node (reported with the change): the two rules' difference.
-    const grown = (await composeRolePrompt(role)).chars - kept.chars
-    expect(grown).toBe(THREADS_TAG_RULE.length - THREADS_KEPT_RULE.length)
-    // 2026-11-29: the decision line names its summary (a line with none showed him the question twice), about 70
-    // characters; the line closes or combines on his words (no thread_update for either), about 90 more: 1047 now.
-    // 2026-12-24: the three words he sees and needs=, with their why, which this form had only with threads_close_settled on.
-    expect(grown).toBeLessThan(1250)
-  })
-
-  it('the lines of the two views differ only by where the Threads are shown', () => {
-    expect(THREADS_TAG_LINE).toContain(THREADS_TAG_RULE)
-    expect(THREADS_TAG_OFF_LINE).toContain(THREADS_TAG_RULE)
-    expect(THREADS_TAG_LINE.replace(THREADS_TAG_RULE, THREADS_KEPT_RULE)).toBe(THREADS_KEPT_LINE)
   })
 })

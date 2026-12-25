@@ -58,7 +58,6 @@ function readers(): string[] {
 /** Modules the prompt builder imports that keep state they never read through a no-argument call, and why that is no input. */
 const STATE_NOT_AN_INPUT: Record<string, string> = {
   '../../lib/turn-end-marker.js': 'a constant set of tool names',
-  '../org/thread-done-kind.js': 'withDoneKinds takes its switch as an argument (settleNow, which the key reads)',
   './instruction-diff.js': 'constant word lists of the parser',
   './prompt-inputs.js': 'the key itself',
   '../../logging/index.js': 'the logger: it writes lines, never words of a prompt',
@@ -67,7 +66,7 @@ const STATE_NOT_AN_INPUT: Record<string, string> = {
 describe('promptInputsKey reads what the prompt builder reads', () => {
   const body = keyBody();
   it('finds the readers', () => {
-    expect(readers()).toEqual(expect.arrayContaining(['threadsKeptNow', 'settleNow', 'currentReplyLanguage', 'currentUserProfile', 'promptRollback']));
+    expect(readers()).toEqual(expect.arrayContaining(['cardFullNow', 'replySaidNow', 'currentReplyLanguage', 'currentUserProfile', 'promptRollback']));
   });
   it.each(readers())('%s', (name) => {
     // A new reader in the prompt builder: read it in promptInputsKey (the key of every kept prompt).

@@ -68,21 +68,14 @@ export function finishedCloseRefusal(t: OrgThread): NodeCloseRefusal | null {
 /**
  * The Threads rules a node reads, with this rule said in place of the sentence it changes, never
  * longer in bytes but in the card rules (tests/core/org/thread-node-close.test.ts): `[old, new]`. One door, thread_update
- * close with close_why, in each form of the rules: the card rules (thread-rules.ts, the summary line
- * and the reply as the card), the op form and the kept form.
+ * close with close_why.
  */
 export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string]> = [
-  // The card rules, every form (thread-rules.ts cardRest). 2026-12-11: the card rules were cut to a little
+  // The card rules (thread-rules.ts CARD_REST). 2026-12-11: the card rules were cut to a little
   // over half (1,793 bytes to 1,001 with the card read on, 1,142 off), so this one sentence may say the
   // close in a few more bytes than the clause it extends.
   ['thread_update: split, move or tidy. ',
     'thread_update: split, move, tidy; close one with nothing left (close_why). '],
-  // The op form (thread-rules.ts THREADS_KNOWN_RULE).
-  ['Silence after your answer is NOT knowing, however clear the answer: the thread stays open in answered with your answer on its card, and you never mark it known or close it then (Walnut refuses). ',
-    'Silence is NOT knowing: an answer he asked for and should read stays answered; one finished or no longer valid, nothing for him to decide, no question of his unanswered: close it with close_why. '],
-  // The kept form (thread-rules.ts KEPT_BODY).
-  ['a close he asked for in his own words (close with user_words quoting him)',
-    'a close (user_words quoting him; close_why: why a finished one is over)'],
 ];
 
 /** `text` with the rule said, while the switch is on; byte for byte the same when off. Pure but for the switch. */

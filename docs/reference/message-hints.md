@@ -249,9 +249,9 @@ on, and the hint says in a line which thread it went to; for a new thread, the o
 belong to (`thread_update` `merge_into`) and to give it a title, and the threads closed since the
 node was last told. Where card lines keep the threads his chat message is chat until the node
 tracks it (since 2026-12-19, for everyone with Threads on), and the line says only `his message
-(#n) is chat until a thread takes it.`: no thread id offered, no merge asked. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here,
+(#n) is chat until a thread takes it.`: no thread id offered, no merge asked. The rules for keeping threads are in the prompt (`thread-rules.ts` `threadsRules`), not here,
 and what the server enforces with a refusal that names the fix lives in that refusal, not in the
-prompt either (`thread-rules.ts` `threadsOneTagRules`, `docs/reference/threads.md`).
+prompt either (`thread-rules.ts` `threadsRules`, `docs/reference/threads.md`).
 When his message is a button he pressed (a card's option, or an option of the task's own question,
 which any task can hear), the same note says so and names every button that stood there, with the line
 under each (`src/core/pressed-button.ts`, told from typed words in `src/core/org/thread-pressed.ts`): at

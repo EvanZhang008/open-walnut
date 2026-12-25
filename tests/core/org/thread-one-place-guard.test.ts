@@ -17,12 +17,11 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { THREAD_ONE_PLACE_RULE, THREADS_OPEN_RULE } from '../../../src/core/org/thread-rules.js'
-import { AWAY_INBOX_LINE, THREADS_LINE, defaultInstructions } from '../../../src/core/sessions/session-context.js'
+import { THREAD_ONE_PLACE_RULE } from '../../../src/core/org/thread-rules.js'
+import { AWAY_INBOX_LINE, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { USER_BACK_TEXT, effectiveHints, userAwayText } from '../../../src/core/hints/hint-registry.js'
 import { getOp, listOps } from '../../../src/ops/index.js'
-import { opsWhereRuleIsUnread } from './thread-rule-places.js'
 
 const hint: ThreadHintState = {
   threadId: 'th-aaaaaaaaaaaa', title: 'Star in Slack', created: true, followUp: false, duplicate: false,
@@ -34,14 +33,11 @@ const LEAD = { org_role: 'lead', project: 'Walnut' } as const
 describe('the rule says what the user said', () => {
   it('a thread\'s news goes to the thread only, away or not; a decision on it is its needs state; prompt only, no refusal', () => {
     expect(THREAD_ONE_PLACE_RULE).toMatch(/goes to that thread only/)
-    expect(THREAD_ONE_PLACE_RULE).toMatch(/whether he is in your chat or away/)
+    expect(THREAD_ONE_PLACE_RULE).toMatch(/whether he is here or away/)
     expect(THREAD_ONE_PLACE_RULE).toMatch(/never also a letter/)
-    expect(THREAD_ONE_PLACE_RULE).toMatch(/decision about it is that thread's needs state/)
-    expect(THREAD_ONE_PLACE_RULE).toMatch(/inbox is only for what needs him and has no thread/)
+    expect(THREAD_ONE_PLACE_RULE).toMatch(/decision about it is its needs state/)
+    expect(THREAD_ONE_PLACE_RULE).toMatch(/inbox is for what needs him and has no thread/)
     expect(THREAD_ONE_PLACE_RULE).not.toMatch(/thread_instead|refuses/)
-    // The old exception (a decision still a letter while he is away, named from the thread) is gone.
-    expect(THREADS_OPEN_RULE).not.toMatch(/still goes to his inbox/)
-    expect(THREADS_OPEN_RULE).toMatch(/never beside a letter about the same thing/)
   })
 })
 
@@ -53,8 +49,7 @@ describe('every place a node reads it carries it', () => {
     expect(defaultInstructions({ project: 'Walnut' })).not.toContain(THREAD_ONE_PLACE_RULE)
   })
 
-  it('the thread ops (the prompt of every role that keeps Threads, or the op) and human_inbox_send', () => {
-    expect(opsWhereRuleIsUnread(THREAD_ONE_PLACE_RULE)).toEqual([])
+  it('human_inbox_send, where a task that keeps Threads would break it', () => {
     expect(getOp('human_inbox_send')?.description).toMatch(/One place per update[\s\S]*never also a letter/)
   })
 })
@@ -146,11 +141,5 @@ describe('no text tells a node to send a thread\'s result to the inbox', () => {
       'reply in its thread instead, or pass resend_reason',
     ]
     expect(offenders(fine.map((text, i) => ({ where: `fine:${i}`, text })))).toEqual([])
-  })
-})
-
-describe('THREADS_LINE keeps the thread rules', () => {
-  it('still carries the open rule', () => {
-    expect(THREADS_LINE).toContain(THREADS_OPEN_RULE)
   })
 })

@@ -2,7 +2,7 @@
  * Guard of the migration notes (src/core/sessions/migration-notes.ts).
  *
  * The class: an experiment rewords the Threads rules a running session holds (session-context.ts runs
- * them through flag-gated swappers: withAgentFiles, withSaid and the rest), and the session is told
+ * them through flag-gated swappers: withSaid and the rest), and the session is told
  * the new clauses but never what they mean for the threads it already has (2026-12-16, the user asked
  * for "a clear migration instruction" for every session still on the old rules).
  *
@@ -25,10 +25,8 @@ const SOURCE = fs.readFileSync(path.join(ROOT, 'src/core/sessions/session-contex
 
 /** Swappers whose change of the rules says all a running session must know, with the reason. */
 const NO_NOTE: Record<string, string> = {
-  withLayers: 'threads_layers adds how to put a thread under a parent; nothing to do for existing threads',
   withCardRead: 'threads_card_full leaves out sentences Walnut now says itself; nothing for the session to change',
   withNodeCloses: 'it lets the node close a finished thread; existing threads need nothing',
-  withDoneKinds: 'threads_close_settled only defines the words answered and done more clearly',
 };
 
 /** Every with<Name>( called in the prompt builder: the swappers the Threads rules run through. */
@@ -36,7 +34,7 @@ const swappers = [...new Set([...SOURCE.matchAll(/\b(with[A-Z][A-Za-z]*)\(/g)].m
 
 describe('migration notes guard', () => {
   it('finds the swappers it guards', () => {
-    expect(swappers).toEqual(expect.arrayContaining(['withAgentFiles', 'withSaid', 'withLayers']));
+    expect(swappers).toEqual(expect.arrayContaining(['withSaid', 'withCardRead', 'withNodeCloses']));
   });
 
   it('every swapper of the Threads rules has a migration note or a reason it needs none', () => {
@@ -62,6 +60,11 @@ describe('migration notes guard', () => {
       expect(n.text).not.toMatch(/\n/);
       expect(n.rule.length).toBeGreaterThan(20);
       expect(n.rule).not.toMatch(/\n/);
+      if (!n.swapper) {
+        // Its rule is in every form, whatever the switches say.
+        for (const [form, text] of Object.entries(context.THREADS_RULE_FORMS)) expect(text, `${n.id}: ${form}`).toContain(n.rule);
+        continue;
+      }
       expect(swappers, `${n.id}: ${n.swapper} is not called in session-context.ts`).toContain(n.swapper);
       expect(typeof (context as Record<string, unknown>)[n.swapper], `${n.id}: ${n.swapper} is not exported`).toBe('function');
       // The swapper's own body names the thread-rules.ts constant that is the entry's rule.

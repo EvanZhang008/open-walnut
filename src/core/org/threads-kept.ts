@@ -5,7 +5,7 @@
  * the chat and writes no thread for each message; the status question at its turn's end asks where
  * each open thread stands, Main and the leads included (sessions/status-threads.ts asksThreads), and
  * Walnut writes the answer (state, summary, a title for an untitled one, a known mark he earned).
- * Its prompt says so (session-context.ts THREADS_KEPT_LINE), the `threads` hint no longer asks for a
+ * The `threads` hint no longer asks for a
  * title (thread-capture.ts threadHintText), and neither the `threads-tidy` hint nor the Stop hook
  * (thread-summary-stop.ts) asks for a thread write. Off keeps the behavior from before it.
  * No store import here: the stores import this.

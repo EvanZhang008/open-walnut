@@ -67,30 +67,11 @@ export function newestAnswerOf(t: DoneShape): string {
   return [t.doneAt, t.replyAt, ...t.messages.map((m) => m.answer?.at)].filter((x): x is string => !!x).sort().pop() ?? '';
 }
 
-const NOTHING_FOR_HIM = 'finished and nothing for him to look at: what he picked, carried out as he picked, a link to it or not, or a result he acknowledged; he expects it done, so a card to read makes him acknowledge his own choice.';
-const NEVER_NOTHING = 'an answer to his question, only started, failed, other than he picked, or news he does not have';
-
-/**
- * What a node is told the two words mean, with threads_close_settled on: each text that names the
- * line's states to a node says it in this one clause (withDoneKinds). Off, every text is as before.
- */
+/** What the status question says the two kinds of done mean (sessions/status-threads.ts), in the words of a card line. */
 export const DONE_KINDS_CLAUSE = {
   answered: 'all he asked for is in, for him to read or verify',
-  done: `${NOTHING_FOR_HIM} Never done: ${NEVER_NOTHING}`,
-  /** The same in the words of the status question, where a plain done is his to read. */
-  nothing: `${NOTHING_FOR_HIM} Never so: ${NEVER_NOTHING}`,
+  nothing: 'finished and nothing for him to look at: what he picked, carried out as he picked, a link to it or not, or a result he acknowledged; he expects it done, so a card to read makes him acknowledge his own choice. Never so: an answer to his question, only started, failed, other than he picked, or news he does not have',
 } as const;
-/** Each older definition of the two words a node reads, and what it says with the switch on. */
-const DONE_DEFINITIONS: ReadonlyArray<readonly [string, string]> = [
-  ['answered: the result he asked for is in; done: finished', `answered: ${DONE_KINDS_CLAUSE.answered}; done: ${DONE_KINDS_CLAUSE.done}`],
-];
-/** `text` with the two kinds said, when `on`; byte for byte the same when off. Pure. */
-export function withDoneKinds(text: string, on: boolean): string {
-  if (!on) return text;
-  let out = text;
-  for (const [was, now] of DONE_DEFINITIONS) out = out.split(was).join(now);
-  return out;
-}
 
 /** A link, or an absolute or home path: a proof he may open. */
 const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;

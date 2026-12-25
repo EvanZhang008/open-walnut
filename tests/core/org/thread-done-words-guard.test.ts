@@ -1,33 +1,24 @@
 /**
- * Guard: every text that tells a node what its line's states mean says the two finished kinds with
- * threads_close_settled on (src/core/org/thread-done-kind.ts withDoneKinds): `answered` when the
- * result is in and he has something to read or verify, `done` when it is finished and nothing is
- * for him to look at. A done line counts for nothing and closes a day later, so a node that did not
- * hear the new meaning would hide a result from him (2026-11-30 review). Off, every text is byte for
- * byte as before.
- *
- * The texts are enumerated from the source: every file under src/ that defines the done state to a
- * node ("done: finished" or "done (finished") must be one whose texts reach the node through
- * withDoneKinds, and each definition in it must be one withDoneKinds rewrites. Invented garden data.
+ * Guard: what `done` and `needs="nothing"` mean on a card line is said to a node in one place for the
+ * rules (thread-rules.ts LINE_FACTS) and one for the status question (status-threads.ts, from
+ * thread-done-kind.ts DONE_KINDS_CLAUSE). A done line asks him to read and one with needs="nothing"
+ * does not, so a node that read another meaning would hide a result from him (2026-11-30 review).
+ * Invented garden data.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { STATUS_LINE_WORDS } from '../../../src/lib/card-line-words.js'
-import { DONE_KINDS_CLAUSE, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
-import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_KINDS } from '../../../src/core/sessions/session-context.js'
+import { DONE_KINDS_CLAUSE } from '../../../src/core/org/thread-done-kind.js'
+import { LINE_FACTS } from '../../../src/core/org/thread-rules.js'
+import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { listForQuestion, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setSettle } from '../../../src/core/org/thread-settle.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
-// A definition of the done state as a node reads it, and the files whose texts go through withDoneKinds.
-const DEFINES_DONE = /done(?::| \()\s*finished/g
-const ROUTED = ['src/core/org/thread-rules.ts', 'src/core/sessions/status-threads.ts', 'src/core/org/thread-done-kind.ts']
-// Words for the user, never a node's prompt: the switch's own description in Settings.
-const FOR_HIM = ['src/core/experimental.ts']
-const OLD = /done: finished\)|done \(finished\)|answered: the result he asked for is in;|answered \(the result he asked for is in\)/
+/** The done state defined to a node in the words that hid a result: "done: finished", "done (finished)". */
+const OLD_DONE = /done(?::| \()\s*finished/
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -39,43 +30,19 @@ function sources(dir: string): string[] {
 /** The node-facing strings of a file as one text: its literals joined the way `+` joins them. */
 const literals = (src: string): string => src.replace(/'\s*\+\s*'|'\s*\+\s*`|`\s*\+\s*'|`\s*\+\s*`/g, '')
 
-const two = (text: string) => text.includes(`answered: ${DONE_KINDS_CLAUSE.answered}`) || text.includes(`answered (${DONE_KINDS_CLAUSE.answered})`)
-const both = (text: string) => two(text) && text.includes(DONE_KINDS_CLAUSE.done)
+afterEach(() => { setThreadsKept(false) })
 
-afterEach(() => { setSettle(false); setThreadsKept(false) })
-
-describe('a text naming the done state to a node says the two kinds with the switch on', () => {
-  it('every file that defines done to a node is routed through withDoneKinds, and each definition is one it rewrites', () => {
-    const unrouted: string[] = []
-    const unrewritten: string[] = []
-    for (const file of sources(path.join(ROOT, 'src'))) {
-      const rel = path.relative(ROOT, file)
-      const text = literals(fs.readFileSync(file, 'utf8'))
-      if (!text.match(DEFINES_DONE) || FOR_HIM.includes(rel)) continue
-      if (!ROUTED.includes(rel)) { unrouted.push(rel); continue }
-      if (rel.endsWith('thread-done-kind.ts')) continue
-      // Each definition reads as the two kinds once rewritten.
-      const left = withDoneKinds(text, true).match(new RegExp(`${DEFINES_DONE.source}(?! ${DONE_KINDS_CLAUSE.done.replace(/^finished /, '')})`, 'g'))
-      if (left) unrewritten.push(`${rel}: ${left.length} left`)
-    }
-    expect(unrouted, 'a text that tells a node what done means: build it through withDoneKinds and list its file here').toEqual([])
-    expect(unrewritten, 'a definition of done withDoneKinds does not rewrite: add it to DONE_DEFINITIONS').toEqual([])
+describe('what done means is said to a node one way', () => {
+  it('no file defines it as finished and nothing more', () => {
+    const files = sources(path.join(ROOT, 'src'))
+    expect(files.length).toBeGreaterThan(100)
+    // Words for the user, never a node's prompt: the switch's own description in Settings.
+    const said = files.map((f) => path.relative(ROOT, f)).filter((f) => f !== 'src/core/experimental.ts')
+    expect(said.filter((f) => OLD_DONE.test(literals(fs.readFileSync(path.join(ROOT, f), 'utf8'))))).toEqual([])
   })
 
-  it('every Threads rule variant says both kinds with the switch on, and is unchanged with it off', () => {
-    for (const who of ['org', 'task'] as const) {
-      for (const [mode, kinds] of Object.entries(THREADS_RULE_VARIANTS_KINDS[who])) {
-        for (const [kind, text] of Object.entries(kinds as Record<string, string>)) {
-          const off = (THREADS_RULE_VARIANTS[who] as Record<string, Record<string, string>>)[mode][kind]
-          if (!off.match(DEFINES_DONE)) { expect(text, `${who}.${mode}.${kind}`).toBe(off); continue }
-          expect(both(text), `${who}.${mode}.${kind}`).toBe(true)
-          expect(text, `${who}.${mode}.${kind}`).not.toMatch(OLD)
-          // Off: the earlier words, byte for byte.
-          expect(withDoneKinds(off, false)).toBe(off)
-          expect(off).toMatch(OLD)
-        }
-      }
-    }
+  it('every form of the Threads rules says it once', () => {
+    for (const [name, text] of Object.entries(THREADS_RULE_FORMS)) expect(text.split(LINE_FACTS).length, name).toBe(2)
   })
 
   it('the status question says both kinds, in the words of the card line', () => {

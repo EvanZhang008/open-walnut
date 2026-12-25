@@ -24,9 +24,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/sessions/user-profile-context.ts': ['user-profile'],
   // A task's Pure leader block (the user's switch for it).
   'src/core/org/pure-leader.ts': ['pure-leader'],
-  // A task's Threads rules and its Off line; a leader's Off and Threads only lines (threads_modes), the
-  // last also with threads_reply_is_card on.
-  'src/core/sessions/session-context.ts': ['task-threads', 'task-threads', 'task-threads', 'task-threads', 'task-threads', 'core-instructions', 'core-instructions', 'core-instructions'],
+  // A task's Threads rules and its Off line; a leader's Off and Threads only lines (threads_modes).
+  'src/core/sessions/session-context.ts': ['task-threads', 'task-threads', 'task-threads', 'task-threads', 'core-instructions', 'core-instructions', 'core-instructions'],
 }
 
 function calls(): Record<string, number> {

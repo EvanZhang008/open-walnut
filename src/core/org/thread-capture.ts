@@ -450,7 +450,7 @@ export const ENDED_QUESTION_WORDS = `His words ended the question you had waitin
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
  * thread the open ones it might belong to. Only the facts of this message; the rules for keeping
- * threads are in the node's prompt (session-context.ts THREADS_LINE). 2026-11-06, the user: "The
+ * threads are in the node's prompt (thread-rules.ts threadsRules). 2026-11-06, the user: "The
  * text itself should be concise also"; it was 5.4 KB a message, 63% of it rules the prompt has.
  */
 export function threadHintText(s: ThreadHintState): string {

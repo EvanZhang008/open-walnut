@@ -36,8 +36,8 @@ import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
  * carried a 5 K copy, so the first thread_update of a process loaded 16 K, about 4.3K tokens
  * (1,718 calls in 7 days). A rule some keeper's prompt lacks rides the op it applies to:
  * THREADS_OPTIONS_RULE (no prompt), THREADS_MOVE_RULE (a task with Threads
- * on gets another last line). Since 2026-12-11 the card-line rules of one matter (thread-rules.ts
- * threadsOneTagRules) leave three more to the op that meets them: when to open a thread, never as a
+ * on gets another last line). Since 2026-12-11 the card rules (thread-rules.ts
+ * threadsRules) leave three more to the op that meets them: when to open a thread, never as a
  * progress feed (thread_create below), and one place per update with the proof never only in a
  * letter (human_inbox_send, ops/human-inbox.ts). tests/core/org/thread-rule-places.ts holds each
  * rule to the prompt or the op, and tests/core/org/thread-op-size.test.ts caps each op's loaded definition.

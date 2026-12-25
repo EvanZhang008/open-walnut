@@ -21,7 +21,7 @@
  * The status side question is how Walnut takes the report; in a reply those lines only print it
  * twice. So the text as the screen shows it (turn-end-marker.ts stripTurnMarker, used by the web
  * chat, the thread cards and the session find) leaves them out, and no text Walnut gives a session
- * tells it to write them in a reply (STATUS_REPORT_CHANNEL, THREAD_LINE_CHANNEL;
+ * tells it to write them in a reply (STATUS_REPORT_CHANNEL;
  * tests/lib/internal-lines.test.ts).
  *
  * Pure and shared with the web client. Outside code blocks only: a fenced or indented block shows
@@ -39,12 +39,9 @@ import { hiddenLinesOf } from './reply-parts.js';
  * Where a thread's line goes, named by every text that asks for one or says Walnut writes threads from
  * it (tests/core/sessions/status-threads-kept.test.ts): the status side question, which a Claude Code
  * session never sees in its own chat (2026-11-24). No text puts those lines at "the turn's end"
- * (tests/lib/internal-lines.test.ts). The Threads rule says it in full, once; the other texts name it.
- * Never "never in a reply" alone: a question of his about his threads is answered in the reply
- * (review 2026-11-25).
+ * (tests/lib/internal-lines.test.ts).
  */
 export const STATUS_QUESTION = 'Walnut\'s status question';
-export const THREAD_LINE_CHANNEL = `${STATUS_QUESTION} after your turn; in your reply only if he asks`;
 
 /** Where a session's status, and an ask of the user, go: never lines of a reply. */
 export const STATUS_REPORT_CHANNEL = 'your status report (Walnut asks for it in a question of its own right after your turn; '

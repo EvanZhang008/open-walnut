@@ -16,7 +16,7 @@
  *    rules themselves are).
  * A fresh session, spawned on the new rules, never gets it; with its experiments off nothing changes.
  *
- * Every flag-gated rewording of the Threads rules in session-context.ts (withAgentFiles and the like)
+ * Every flag-gated rewording of the Threads rules in session-context.ts (withSaid and the like)
  * has an entry here or a reason it needs none (tests/core/sessions/migration-notes-guard.test.ts).
  */
 import { AGENT_OPENS_MARK, SAID_MARK } from '../org/thread-rules.js';
@@ -38,8 +38,8 @@ export interface MigrationNote {
   inForce: () => boolean;
   /** Fixed words only the new rules carry, opening the rule (a thread-rules.ts *_MARK): a prompt without them predates the note. */
   rule: string;
-  /** The session-context.ts swapper that puts `rule` into the Threads rules. */
-  swapper: string;
+  /** The session-context.ts swapper that puts `rule` into the Threads rules; none: every form of them holds it. */
+  swapper?: string;
   /** What changed and what to do, in English, one paragraph, at most MIGRATION_NOTE_MAX_BYTES. */
   text: string;
 }
@@ -52,7 +52,6 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
     flags: ['threads'],
     inForce: threadsOnNow,
     rule: AGENT_OPENS_MARK,
-    swapper: 'withAgentFiles',
     text: 'Threads changed: his chat messages are chat until you track them, and Walnut no longer offers a thread id '
       + 'beside them. A new matter worth tracking: call thread_create with from "chat", title, tldr (the thread in one line; latest= rewrites it) and '
       + 'description; it opens at once, takes his messages of this turn, and lists your other open threads (its receipt says how to join one). Then write its words between its open '

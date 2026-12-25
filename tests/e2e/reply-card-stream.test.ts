@@ -300,14 +300,7 @@ describe('a reply that opens its threads', () => {
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${heap}`))).toEqual([])
   }, 60_000)
 
-  it('the switch decides the rule only: on, the prompt names the opening line; off, today\'s prompt', async () => {
-    const task = (await getTask(flow.taskId))!
-    expect(defaultInstructions(task)).toContain(CARD_OPEN_FORM)
-    await setTag(true, { ...SWITCHES, threads_card_stream: false })
-    await vi.waitFor(() => { expect(cardStreamNow()).toBe(false) }, { timeout: 5000 })
-    expect(replyIsCardNow()).toBe(true)
-    const off = defaultInstructions((await getTask(flow.taskId))!)
-    expect(off).not.toContain('open="')
-    expect(off).toContain('Each thread\'s words, then its line')
-  }, 30_000)
+  it('the prompt names the opening line', async () => {
+    expect(defaultInstructions((await getTask(flow.taskId))!)).toContain(CARD_OPEN_FORM)
+  })
 })

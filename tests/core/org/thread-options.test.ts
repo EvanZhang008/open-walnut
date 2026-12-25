@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { AskOptionsError, readAskOptions, recommendedFirst } from '../../../src/core/ask-options.js'
 import { lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from '../../../src/core/org/thread-options.js'
 import { THREADS_OPTIONS_RULE } from '../../../src/core/org/thread-rules.js'
-import { THREADS_LINE, TASK_THREADS_LINE } from '../../../src/core/sessions/session-context.js'
+import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { getOp } from '../../../src/ops/index.js'
 import { opsWhereRuleIsUnread } from './thread-rule-places.js'
 import { setOneCard } from '../../../src/core/org/one-card.js'
@@ -133,8 +133,7 @@ describe('a thread\'s options', () => {
 
 describe('every place a node reads the rule carries it', () => {
   it('the thread ops (whole) and their options field; the always-loaded prompt stays within its budget without it', () => {
-    expect(THREADS_LINE).not.toContain(THREADS_OPTIONS_RULE)
-    expect(TASK_THREADS_LINE).not.toContain(THREADS_OPTIONS_RULE)
+    for (const [name, text] of Object.entries(THREADS_RULE_FORMS)) expect(text, name).not.toContain(THREADS_OPTIONS_RULE)
     // Not in any keeper's prompt, so the two ops that write options carry it whole (thread-rule-places.ts).
     expect(opsWhereRuleIsUnread(THREADS_OPTIONS_RULE, ['thread_update', 'thread_create'])).toEqual([])
     for (const name of ['thread_update', 'thread_create']) {

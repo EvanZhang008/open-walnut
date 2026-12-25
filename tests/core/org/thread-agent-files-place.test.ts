@@ -6,7 +6,6 @@
  *   - placeTurn: which thread takes the turn's messages, by the turn's lines alone (design 2.3);
  *   - chatLeftLine: the reminder, at most 4 messages, 40 characters each;
  *   - the per-message note (thread-capture.ts threadHintText): no id offered, no placement ask;
- *   - the prompt (session-context.ts withAgentFiles): the one-matter card rule swapped, smaller;
  *   - filesUserAsks: Main and a lead keep his unanswered messages only where the chat-only mark is set.
  * Made-up garden data (compost, tomato, acme).
  */
@@ -17,14 +16,11 @@ import { chatLeftLine, placementLines, placeTurn } from '../../../src/core/org/t
 import { forNowMark, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, ONE_TAG_HEAD_NOTE } from '../../../src/core/org/thread-rules.js'
-import { reversioned, THREADS_RULE_VARIANTS, withAgentFiles, withLayers } from '../../../src/core/sessions/session-context.js'
-import { setFollowUpJoins, setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { filesUserAsks } from '../../../src/core/sessions/user-asks.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const AT = '2026-12-16T09:00:00.000Z'
-afterEach(() => { setOneMatter(false); setReplyTag(false); setThreadsLayers(false); setFollowUpJoins(false) })
+afterEach(() => { setOneMatter(false); setReplyTag(false) })
 
 const thread = (id: string, more: Partial<OrgThread> = {}): OrgThread => ({ id, title: id, state: 'answered', messages: [], createdAt: AT, updatedAt: AT, by: 'task:garden', ...more })
 const line = (thread: string, more: Partial<CardTag> = {}): CardTag => ({ thread, state: 'answered', ...more })
@@ -149,43 +145,6 @@ describe('the note on his message', () => {
     expect(text).toMatch(/^filed as new thread th-p1 \(#12\)\. Open: th-acme "Acme order"\. End your reply with: /)
     expect(text).toContain('Same subject as an open one: thread_update {"id":"th-p1","merge_into":"th-..."} instead.')
     expect(text).not.toContain('merge="')
-  })
-})
-
-describe('the prompt: the one-matter card rule gives way', () => {
-  const variants = () => [THREADS_RULE_VARIANTS.task.one.tag, THREADS_RULE_VARIANTS.org.one.tagOn, THREADS_RULE_VARIANTS.org.one.tagOff]
-  const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
-
-  // The rule that replaces a card-line form and the note clause says thread_create and its list of open threads
-  // first (2026-12-19), so it is no longer shorter than the two: what each prompt grows by is held here.
-  const GROWTH_MAX = 400
-  it('the new rule in, none of the three forms and no note clause, and at most GROWTH_MAX bytes more', () => {
-    for (const layers of [false, true]) {
-      for (const joins of [false, true]) {
-        setThreadsLayers(layers); setFollowUpJoins(joins)
-        for (const v of variants()) {
-          const was = withLayers(v, true)
-          const now = withAgentFiles(was)
-          expect(now).toContain(AGENT_OPENS_TAG_RULE)
-          for (const r of [ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_TAG_HEAD_NOTE]) expect(now).not.toContain(r)
-          expect(bytes(now) - bytes(was)).toBeLessThanOrEqual(GROWTH_MAX)
-        }
-      }
-    }
-    // It replaces a form and the note clause together (design 2.8), within the same growth.
-    for (const r of [ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS]) expect(bytes(AGENT_OPENS_TAG_RULE) - bytes(r) - bytes(ONE_TAG_HEAD_NOTE)).toBeLessThanOrEqual(GROWTH_MAX)
-  })
-
-  it('a rule text with no card-line form is left alone', () => {
-    expect(withAgentFiles(THREADS_RULE_VARIANTS.task.one.kept)).toBe(THREADS_RULE_VARIANTS.task.one.kept)
-  })
-
-  it('the task block is reversioned, so a running session hears the new words', () => {
-    const block = THREADS_RULE_VARIANTS.task.one.tag
-    const next = reversioned(block, withAgentFiles(block))
-    const version = (s: string) => /\((v[0-9a-f]{8})\)/.exec(s.slice(0, s.indexOf('\n')))?.[1]
-    expect(version(block)).toBeTruthy()
-    expect(version(next)).not.toBe(version(block))
   })
 })
 

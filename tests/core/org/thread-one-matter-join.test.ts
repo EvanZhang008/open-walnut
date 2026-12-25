@@ -1,19 +1,14 @@
 /**
  * One matter, one card, his own messages (experiment threads_one_matter, src/core/org/thread-one-matter.ts):
- * the Threads rule the session reads (one generic rule, which his chat's rule stands in for where card
- * lines are written), the note on his message (names the join as the call, as with the switch off), the
- * join in the answering reply (the kept
- * card stays answered), and the join that is refused (a thread waiting on his decision). Invented
- * garden data.
+ * the note on his message (names the join as the call, as with the switch off), the join in the answering
+ * reply (the kept card stays answered), and the join that is refused (a thread waiting on his decision).
+ * Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { mergedState } from '../../../src/core/org/thread-question.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
-import { JOIN_ASKS } from '../../../src/core/org/thread-asks.js'
-import { orgRoleLine, THREADS_RULE_VARIANTS } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -25,37 +20,6 @@ const thread = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({ id,
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node-garden', threads })
 
 afterEach(() => { setOneMatter(false); setThreadsKept(false); setReplyTag(false) })
-
-describe('the rule the session reads', () => {
-  it('one generic rule where a card line keeps the threads', () => {
-    for (const who of ['task', 'org'] as const) {
-      const v = THREADS_RULE_VARIANTS[who] as Record<'same' | 'one', Record<string, string>>
-      const tags = Object.keys(v.one).filter((k) => k.startsWith('tag'))
-      expect(tags.length).toBeGreaterThan(0)
-      for (const k of tags) {
-        expect(v.one[k]).toContain(ONE_MATTER_TAG_RULE)
-        expect(v.one[k]).not.toContain('Each question he asks is its own thread')
-      }
-    }
-    expect(ONE_MATTER_TAG_RULE).toMatch(/time decides nothing/)
-    expect(ONE_MATTER_TAG_RULE).toMatch(/never join a thread waiting on his decision/)
-    // 2026-12-11: its pruning example left the always-loaded rule; the Stop hold that fires on a reply that
-    // judged nothing gives it (reply-card-stop.ts), and the rule keeps the three classes in his words.
-    expect(ONE_MATTER_TAG_RULE).not.toMatch(/pruning/)
-    expect(ONE_MATTER_TAG_RULE).toContain(JOIN_ASKS)
-    // No words about rules no longer in force (its size: thread-one-tag-size.test.ts).
-    for (const who of ['task', 'org'] as const) for (const [k, text] of Object.entries(THREADS_RULE_VARIANTS[who].one)) if (k.startsWith('tag')) expect(text, `${who}.${k}`).not.toMatch(/no longer apply/)
-  })
-  it('the prompt carries it only with the switch on, as the rule his chat stays chat by (withAgentFiles)', () => {
-    setThreadsKept(true); setReplyTag(true)
-    const task = { threads_on: true }
-    expect(orgRoleLine(task)).not.toContain(ONE_MATTER_TAG_RULE)
-    expect(orgRoleLine(task)).not.toContain(AGENT_OPENS_TAG_RULE)
-    setOneMatter(true)
-    expect(orgRoleLine(task)).toContain(AGENT_OPENS_TAG_RULE)
-    expect(orgRoleLine(task)).not.toContain('Each question he asks is its own thread')
-  })
-})
 
 describe('the note on his message', () => {
   const open = [{ id: 'th-bbbbbbbbbbbb', title: 'Pear pruning', state: 'answered' as const }, { id: 'th-cccccccccccc', title: 'Soil test', state: 'answered' as const }]

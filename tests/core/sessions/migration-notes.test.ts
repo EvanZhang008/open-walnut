@@ -25,7 +25,7 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 import { instructionNoticeFor, instructionRestatementParts } from '../../../src/core/sessions/instruction-notice.js';
 import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js';
 import { MIGRATION_NOTES, migrationNotesDue } from '../../../src/core/sessions/migration-notes.js';
-import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE, SAID_RULE } from '../../../src/core/org/thread-rules.js';
+import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, SAID_RULE } from '../../../src/core/org/thread-rules.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
 import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 import type { Config } from '../../../src/core/types.js';
@@ -49,14 +49,14 @@ async function flags(on: Record<string, boolean>): Promise<void> {
 const promptOf = async (taskId: string) => (await buildSessionContext(taskId)).systemPrompt;
 
 /**
- * The prompt a session spawned before 2026-12-19 holds: the one-matter card rule where his chat's rule
- * stands now (session-context.ts withAgentFiles), under another version of its block.
+ * The prompt a session spawned before 2026-12-19 holds: an older rule where his chat's rule stands
+ * now, under another version of its block.
  */
 function older(prompt: string): string {
   const version = /Threads, the user's setting for your task \((v[0-9a-f]{8})\)/.exec(prompt)?.[1];
   expect(version).toBeTruthy();
   expect(prompt).toContain(AGENT_OPENS_TAG_RULE);
-  return prompt.split(AGENT_OPENS_TAG_RULE).join(ONE_MATTER_TAG_RULE).split(version!).join('v00000000');
+  return prompt.split(AGENT_OPENS_TAG_RULE).join('Each question he asks is its own thread.').split(version!).join('v00000000');
 }
 
 /** A session of a task that keeps Threads, spawned on the prompt `before` builds (`old`: as an older release built it). */

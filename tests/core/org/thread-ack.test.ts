@@ -11,7 +11,6 @@ import { ackDoneLine, ackKnown, ackLine, ackPlace, ackWaitsOf, checkPlace, nodeP
 import { ackCardLine, backFromKnown, inAcknowledged, isKnown, KNOWN_CLOSE_MS, knownStep } from '../../../src/core/org/thread-known.js'
 import { hasThreadNews, shownToHim } from '../../../src/core/org/thread-view.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
-import { THREADS_PENDING_RULE } from '../../../src/core/org/thread-rules.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 6, min)).toISOString()
 const NODE = 'task:lead-1'
@@ -234,8 +233,4 @@ describe('what the node hears', () => {
     expect(knownStep({ ...wrote, ackDone: at(15) }, false, Date.parse(at(15)) + KNOWN_CLOSE_MS)).toBe('show')
   })
 
-  it('every node reads that his Acknowledge means he knows and an open thread stays pending', () => {
-    expect(THREADS_PENDING_RULE).toContain('His Acknowledge means he knows')
-    expect(THREADS_PENDING_RULE).toContain('it closes, or stays pending while its work runs')
-  })
 })

@@ -343,7 +343,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/lib/walnut-control-text.ts': 'takes the line out of words read for a person; asks for nothing',
     'src/providers/stop-unanswered-hook.ts': 'the Stop hook keeps the line whole in the shape it sends; asks for nothing',
     'src/core/peers/envelope-kit.ts': 'takes the line off the last message a notice quotes (inlined: the kit references nothing outside); asks for nothing',
-    'src/core/org/thread-rules.ts': 'THREADS_TAG_RULE: in a prompt only with the switch on (session-context.ts)',
+    'src/core/org/thread-rules.ts': 'the card rules, in the prompt of a node that keeps Threads (session-context.ts)',
     'src/core/sessions/session-context.ts': 'TASK_THREADS_OFF_LINE: tells a task whose Threads he turned off to write no card line',
     'src/core/org/thread-capture.ts': 'the threads hint: its card sentence only with the switch on (ThreadHintState.card)',
     'src/core/org/reply-card-stop.ts': 'what is sent back when a turn ends: only with the switch on',

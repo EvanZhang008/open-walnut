@@ -5,18 +5,13 @@
  * answering it: "I had not replied ... so clearly I had not acknowledged it ... you cannot remove
  * it"; and "you can also create a new thread even if it is not from me").
  *
- * Fails when the prompt line loses the rule, or a node that keeps Threads reads it neither in its
- * always-loaded prompt nor in the thread op it calls (the ops carry only what no prompt does since
- * 2026-11-22: thread-rule-places.ts; the `threads` hint and the `threads-tidy` reminder are one
- * line of facts since 2026-11-06 and leave the rules to the prompt), when the hint again tells the node it may close on its own say, when Walnut lets a
- * node close or fold an answer the user has not reacted to, or when a thread the node opened stops
- * taking his reply; or when a place stops saying what a card holds (title, summary latest first,
- * only the answers he has not seen) and that news about a thread updates its summary, never adds
- * to it ("the purpose is to keep the thread extremely concise").
+ * Fails when a node that keeps Threads does not read the paragraph its thread ops point to, when the
+ * hint again tells the node it may close on its own say, when Walnut lets a node close or fold an
+ * answer the user has not reacted to, or when a thread the node opened stops taking his reply. What the
+ * paragraph itself must keep saying: thread-one-tag-size.test.ts.
  */
 import { describe, it, expect } from 'vitest'
-import { GOES_ON, THREADS_KNOWN_RULE, THREADS_MOVE_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE } from '../../../src/core/org/thread-rules.js'
-import { THREADS_LINE } from '../../../src/core/sessions/session-context.js'
+import { THREADS_MOVE_RULE } from '../../../src/core/org/thread-rules.js'
 import { threadHintText, threadsTidyOf, threadsTidyText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { promises as fs } from 'node:fs'
 import { emptyThreads, fileMessage, mergeThreads, openThread, setAnswers, ThreadError, updateThread } from '../../../src/core/org/threads-model.js'
@@ -30,40 +25,7 @@ const hint: ThreadHintState = {
   open: [{ id: 'th-bbbbbbbbbbbb', title: 'Other', state: 'answered' }], closed: [],
 }
 
-describe('the rule says what the user said', () => {
-  it('silence after an answer is not knowing; only his reaction folds or closes', () => {
-    expect(THREADS_KNOWN_RULE).toContain('Silence after your answer is NOT knowing')
-    expect(THREADS_KNOWN_RULE).toContain('never mark it known or close it then')
-    // 2026-12-23, the user: seen only when he plainly asks on from it; every form of the rules says it in the same words.
-    expect(THREADS_KNOWN_RULE).toContain(`only once his words after it ${GOES_ON}, or he pressed Acknowledge`)
-    expect(THREADS_KNOWN_RULE).toContain('on every turn that touches one')
-  })
-
-  it('a node opens a thread itself only for what he must act on or asked to follow, never as a feed', () => {
-    expect(THREADS_OPEN_RULE).toContain('thread_create')
-    expect(THREADS_OPEN_RULE).toContain('Never as a progress feed')
-    // 2026-11-04, the user: one subject in one place, never a thread and a letter (thread-one-place-guard.test.ts).
-    expect(THREADS_OPEN_RULE).toContain('never beside a letter about the same thing')
-  })
-
-  it('a card is its title, a summary latest first and only what he has not seen; news updates the summary', () => {
-    expect(THREADS_SUMMARY_RULE).toContain('nothing he already knew')
-    expect(THREADS_SUMMARY_RULE).toContain('summary latest first')
-    expect(THREADS_SUMMARY_RULE).toContain('at most one or two sentences of background')
-    expect(THREADS_SUMMARY_RULE).toContain('title following the subject')
-    expect(THREADS_SUMMARY_RULE).toMatch(/update that thread's summary and title .*never open another thread or add messages/)
-    expect(THREADS_KNOWN_RULE).not.toContain('folds to one line of context')
-  })
-})
-
 describe('every place a node reads it carries it', () => {
-  it('the prompt line of Main and every lead', () => {
-    expect(THREADS_LINE).toContain(THREADS_KNOWN_RULE)
-    expect(THREADS_LINE).toContain(THREADS_OPEN_RULE)
-    expect(THREADS_LINE).toContain(THREADS_SUMMARY_RULE)
-    expect(THREADS_LINE).toContain(THREADS_PENDING_RULE)
-  })
-
   // threads_reply_tag (2026-11-25): the hint's one more sentence gives the card line for that thread and
   // no rule of its own; without the switch (ThreadHintState.card unset) the hint is as it was.
   it('the threads hint gives the card line only when asked to, and says nothing else new', async () => {
@@ -107,7 +69,7 @@ describe('every place a node reads it carries it', () => {
     expect(spec?.triggers).toContain('every_n_turns')
   })
 
-  it('the thread ops: each rule in the always-loaded prompt of every role that keeps Threads, or in the op', () => {
+  it('every role that keeps Threads reads the paragraph the write ops point to, and the op says what no prompt does', () => {
     // The roles are real: each fixture keeps Threads, and its prompt has the paragraph the write
     // ops point a writer to by its opening words.
     const OPENING = 'Your Threads ('
@@ -116,9 +78,6 @@ describe('every place a node reads it carries it', () => {
       expect(p.text, p.name).toContain(OPENING)
     }
     for (const name of ['thread_update', 'thread_create']) expect(getOp(name)?.description, name).toContain(`"${OPENING}...)"`)
-    for (const rule of [THREADS_KNOWN_RULE, THREADS_SUMMARY_RULE, THREADS_PENDING_RULE, THREADS_OPEN_RULE]) {
-      expect(opsWhereRuleIsUnread(rule), rule.slice(0, 60)).toEqual([])
-    }
     // How a thread is handed on: a task with Threads on gets another last line, so thread_move carries it.
     expect(opsWhereRuleIsUnread(THREADS_MOVE_RULE, ['thread_move'])).toEqual([])
     // The op still names the mark it sets.
@@ -127,22 +86,6 @@ describe('every place a node reads it carries it', () => {
 })
 
 describe('his view shows only what has something for him', () => {
-  it('says what shows, what hides, and what brings a thread back', () => {
-    expect(THREADS_PENDING_RULE).toMatch(/shows a thread only when it has something for him: needs .*answered/)
-    // 2026-11-07, the user: a working thread with only a handoff answer on it is no reply yet.
-    expect(THREADS_PENDING_RULE).not.toMatch(/or an answer of yours he has not reacted to/)
-    expect(THREADS_PENDING_RULE).toContain('your chat answer on it included: give every thread you answer its state in that same turn')
-    expect(THREADS_PENDING_RULE).toMatch(/is overdue: Walnut reminds you, then shows it to him as having no reply/)
-    expect(THREADS_SUMMARY_RULE).toContain('a summary you write replaces your earlier answers on the card')
-    expect(THREADS_SUMMARY_RULE).toContain('Every thread you answer gets its summary in that same turn')
-    expect(THREADS_SUMMARY_RULE).toContain('A message of his in a thread outdates its summary: Walnut marks it so on his card and holds your turn end until you rewrite it')
-    expect(THREADS_PENDING_RULE).toMatch(/one he just wrote in \(his message makes it working\)/)
-    expect(THREADS_PENDING_RULE).toContain('A new summary written without a state is news and shows it')
-    expect(THREADS_PENDING_RULE).toContain('Never write a summary that only says who took it')
-    expect(THREADS_PENDING_RULE).toContain('pending stays hidden even with that answer on it')
-    expect(THREADS_PENDING_RULE).not.toMatch(/comes back by itself when he writes in it/)
-  })
-
   it('the cleanup reminder leaves pending hidden and never treats a known answer prefix as a summary rewrite', () => {
     let f = fileMessage(emptyThreads('lead-1'), { text: 'build the Threads view', via: 'chat', at: at(0) }).file
     const id = f.threads[0].id
@@ -264,7 +207,6 @@ describe('Walnut enforces it', () => {
     // The quote is weighed first: it closes the thread.
     expect(src).toMatch(/function checkClose\([^)]*words[^)]*\)[^{]*\{\s*if \(by === 'human'\) return;\s*(?:\/\/[^\n]*\s*)*if \(closeAskOf\(t, words\)\) return;/)
     expect(src.match(/new ThreadError\('not_reacted'/g)).toHaveLength(1)
-    expect(THREADS_KNOWN_RULE).toContain('with user_words quoting him')
     expect(Object.keys(getOp('thread_update')!.input)).toContain('user_words')
   })
 

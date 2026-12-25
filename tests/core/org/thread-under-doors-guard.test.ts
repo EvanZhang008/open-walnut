@@ -57,8 +57,6 @@ const PERFORMERS: Record<string, string> = {
   'src/web/routes/org-threads-v1.ts projected mergeThread': 'thread_update merge_into: the caller\'s own word that it is the same question; branch_of is the same op\'s other argument',
 }
 
-const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-context.ts withLayers swaps in the one-matter rule\'s twin that names the third way (ONE_MATTER_*_RULE_UNDER), or adds the branch sentence in the other modes'
-
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
   'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords, reply-card-told.ts nothingText): the call; the door says the branch beside it',
@@ -68,12 +66,6 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',
   'src/core/org/thread-capture.ts threadHintText': KNOWS,
-  'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_UNDER': KNOWS,
-  'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_JOINS': KNOWS,
-  'src/core/org/thread-rules.ts KEPT_BODY': RULE_BESIDE,
-  'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE': RULE_BESIDE,
-  'src/core/org/thread-rules.ts TAG_BODY': RULE_BESIDE,
-  'src/core/sessions/session-context.ts SAME_THING': RULE_BESIDE,
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
   'src/core/op-cards.ts threadWords': 'the receipt card of a merge op already made: no choice is offered there',
@@ -195,12 +187,6 @@ describe('every door for a thread that shares a matter with an open one knows th
       expect(at, `${d.file} ${d.decl}`).toBeGreaterThan(-1)
       expect(lines.slice(at, declOf(lines, at).end).join('\n'), `${d.decl}: ${d.why}`).toMatch(LAYER_READ)
     }
-  })
-
-  it('the rules a node reads with the switch on: both prompt paths go through withLayers', () => {
-    const ctx = code(path.join(ROOT, 'src/core/sessions/session-context.ts'))
-    // Both prompt paths (a task that keeps Threads, and Main or a lead) name the third way through it (tests/core/org/thread-layers-prompt.test.ts reads the result).
-    expect(ctx.match(/withLayers\(/g)?.length).toBe(2)
   })
 
   it('every door that knows the layers names the ways in the one-matter rule\'s words, never "the same question again"', () => {

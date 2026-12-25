@@ -12,7 +12,7 @@ import * as model from '../../../src/core/org/threads-model.js';
 import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS, FINISHED_DOOR } from '../../../src/core/org/thread-node-close.js';
 import { closedAsFinished, drawnGroups, groupThreads, setDoneKindRead, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js';
-import { THREADS_KEPT_RULE, THREADS_KNOWN_RULE, threadsOneTagRules } from '../../../src/core/org/thread-rules.js';
+import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js';
 
 const T0 = Date.UTC(2026, 11, 10, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -109,12 +109,10 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     for (const w of on.writes) expect(model.updateThread(answered(), 'th-aaaaaa', w.patch, by, at(70), undefined, { line: true }).thread.closed).toBeUndefined();
   });
 
-  it('the rules a node reads say it, in no more bytes than the sentences they replace (the card rules: at most 40 more)', () => {
+  it('the rules a node reads say it, in at most 40 bytes more than the sentence it replaces', () => {
     // 2026-12-11: the card rules were cut to a little over half (1,793 bytes to 1,001 with the card read on,
     // 1,142 off: thread-node-close.ts NODE_CLOSE_SWAPS), so their one sentence says the close in a few more bytes.
-    const [card, ...rest] = NODE_CLOSE_SWAPS;
-    expect(Buffer.byteLength(card![1])).toBeLessThanOrEqual(Buffer.byteLength(card![0]) + 40);
-    for (const [was, now] of rest) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was));
+    for (const [was, now] of NODE_CLOSE_SWAPS) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was) + 40);
     const text = NODE_CLOSE_SWAPS.map(([was]) => was).join('|');
     expect(withNodeCloses(text, false)).toBe(text);
     const on = withNodeCloses(text, true);
@@ -125,15 +123,11 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
   });
 
   it('each sentence it replaces is in the rules a node reads today, so no swap is silently lost', () => {
-    const [cardRule, op, kept] = NODE_CLOSE_SWAPS;
-    for (const reply of [false, true, 'stream'] as const) {
-      const rules = threadsOneTagRules('beside your chat', '', reply);
-      expect(rules.split(cardRule![0]), String(reply)).toHaveLength(2);
-      expect(withNodeCloses(rules, true)).toContain('close_why');
-      expect(Buffer.byteLength(withNodeCloses(rules, true))).toBeLessThanOrEqual(Buffer.byteLength(rules) + 40);
+    for (const [was] of NODE_CLOSE_SWAPS) for (const [name, rules] of Object.entries(THREADS_RULE_FORMS)) {
+      expect(rules.split(was), name).toHaveLength(2);
+      expect(withNodeCloses(rules, true), name).toContain('close_why');
+      expect(Buffer.byteLength(withNodeCloses(rules, true)), name).toBeLessThanOrEqual(Buffer.byteLength(rules) + 40);
     }
-    expect(THREADS_KNOWN_RULE).toContain(op![0]);
-    expect(THREADS_KEPT_RULE).toContain(kept![0]);
   });
 
   describe('a finished close he has not read never vanishes: no prune by age or by the cap', () => {
