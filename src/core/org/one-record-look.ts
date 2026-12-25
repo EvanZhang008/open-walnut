@@ -10,7 +10,7 @@ import { listed, oneRecordSteps } from './thread-one-record.js';
 import { notable as rowNotable, rowOf, totalsOf, type OneRecordRow } from './thread-one-record-count.js';
 import { checkNode, checkThread, type Checked } from './thread-one-record-check.js';
 import { comparing, itemStatus, lineOf, paragraphsOf, threadItems, validReplies } from './one-record-look-parts.js';
-import { answeredPostUnread, corrected, drawnUnread, inNoBox, LEFT_NEEDS_YOU, READ_FOR, readAfter, readAtWrite, UNREAD_THEN_READ, type ReadAfter } from './one-record-look-page.js';
+import { answeredPostUnread, corrected, drawnThenRead, drawnUnread, inNoBox, LEFT_NEEDS_YOU, READ_FOR, readAtWrite, UNREAD_THEN_READ, type ReadAfter } from './one-record-look-page.js';
 import { status5Of, type Status5Thread } from './thread-status5.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
 import { hisOwnAct, isTold, actedOn } from './thread-requests.js';
@@ -121,7 +121,7 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
     if (!made) { yield Object.keys(faults).length ? { ...rowOfNode(file.taskId), thread: was.id, faults } : null; continue; }
     yield 'check';
     const row: LookRow = comparing(() => rowOf(was, { ...made, thread }, { node: file.taskId, at, shared }));
-    const read = comparing(() => readAfter(drawn, thread, was));
+    const read = comparing(() => drawnThenRead(drawn, thread, was));
     const readFor: Record<string, number> = {};
     for (const x of read) readFor[x.why] = (readFor[x.why] ?? 0) + 1;
     const told = read.filter((x) => x.why === READ_FOR.pressed || x.why === UNREAD_THEN_READ);

@@ -85,7 +85,7 @@ function markOf(u: DrawnUnread, was: OrgThread): string {
 }
 
 /** Of what his card `drawn` unread in `was`, what is read in `after`, the thread as it is read now, each with its reason (`READ_FOR`, else UNREAD_THEN_READ). Pure. */
-export function readAfter(drawn: readonly DrawnUnread[], after: OrgThread, was: OrgThread = after): ReadAfter[] {
+export function drawnThenRead(drawn: readonly DrawnUnread[], after: OrgThread, was: OrgThread = after): ReadAfter[] {
   if (!drawn.length) return [];
   const all = threadItems(after);
   const items = all.filter((x) => x.reply);
@@ -118,12 +118,6 @@ export function readAfter(drawn: readonly DrawnUnread[], after: OrgThread, was: 
     const near = (xs: typeof items) => xs.filter((x) => parts.some((p) => lineOf(`${x.reply!.text}\n${x.reply!.ask ?? ''}`).includes(p))).map((x) => `${x.reply!.id ?? x.reply!.name}: ${x.reply!.kind} from ${x.reply!.from}, ${x.reply!.acted ? `${x.reply!.acted.how} ${x.reply!.acted.at}` : 'unread'}, ${x.reply!.at === u.at ? 'same time' : x.reply!.at > u.at ? 'later' : 'earlier'}, says ${parts.filter((p) => lineOf(x.reply!.text).includes(p)).length} of ${parts.length}`);
     return [{ ...own, mark: markOf(u, was), now: [`${parts.length} paragraphs, ${size(u.text.length)}`, ...near(items)].slice(0, 6) }];
   });
-}
-/** How many of each reason (`readAfter`). Pure. */
-export function readSince(drawn: readonly DrawnUnread[], after: OrgThread, was: OrgThread = after): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const x of readAfter(drawn, after, was)) out[x.why] = (out[x.why] ?? 0) + 1;
-  return out;
 }
 
 /** A mark set this soon after the words is the write's own, never his reading of them. */
