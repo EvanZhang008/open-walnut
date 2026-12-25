@@ -251,20 +251,24 @@ async function applyTaskFields(ctx: V2Context, record: V2Record): Promise<void> 
   // A session's queued close meets the online gate too: a task that still holds something for the
   // user stays open as Partial and Needs you (sessions/owed-to-user.ts). A queued write carries no
   // force, so a replayed close is only ever held, never forced: the session closes it again online.
-  const closing = (fields.phase as FieldWrite | undefined)?.value === 'COMPLETE' || (fields.status as FieldWrite | undefined)?.value === 'done';
+  let closing = (fields.phase as FieldWrite | undefined)?.value === 'COMPLETE' || (fields.status as FieldWrite | undefined)?.value === 'done';
   let settle: import('../sessions/owed-to-user.js').CloseSettle | undefined;
   if (closing) {
     // Its close, made before the person's message that drained first (or into a run that is theirs since):
-    // the session hears that the task stays open, as for a close its host held (held-close.ts).
+    // the session hears that the task stays open, as for a close its host held (held-close.ts). A write
+    // that changes more than that keeps the rest: its close alone falls, listed in the conflict log (apply-fields.ts).
     if (rules.sessionSid) {
       const { closeStands, whyCloseFell } = await import('../sessions/person-delivery.js');
       const task = await (await import('../task-manager.js')).getTask(taskId).catch(() => null);
       const at = closeTimeOf(fields as Record<string, FieldWrite>, (w) => (typeof w.at === 'number' && Number.isFinite(w.at) ? w.at + ctx.offset : ctx.at));
       if (task && at !== null && !closeStands(task, at, false)) {
         const why = whyCloseFell(task, at);
-        throw new RefusedWrite(`${why[0].toUpperCase()}${why.slice(1)}. Nothing of this write was applied.`);
+        if (Object.keys(fields).every((f) => f === 'phase' || f === 'status')) throw new RefusedWrite(`${why[0].toUpperCase()}${why.slice(1)}. Nothing of this write was applied.`);
+        closing = false;
       }
     }
+  }
+  if (closing) {
     const { admitSessionClose } = await import('../sessions/owed-to-user.js');
     // A session's close is checked; a person's (their device) settles a hold; a trigger's or a job's does neither.
     if (rules.checksClose) {

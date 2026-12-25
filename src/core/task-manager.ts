@@ -2348,8 +2348,10 @@ function keptRowsOf(unchanged: ReadonlySet<string>): ReadonlyMap<string, Task> |
  *
  * Backup-on-empty safety net: if we'd end up with zero rows but the DB
  * currently has rows, copy the SQLite file aside first.
+ *
+ * `unasked`: the task whose phase this write moves without anybody asking for it (task-field-times.ts phaseAskedAt).
  */
-async function writeStore(store: TaskStore): Promise<void> {
+async function writeStore(store: TaskStore, unasked?: string): Promise<void> {
   // A replica's copy apply writes only the rows it moves (applyTaskReplica): a whole-store write there
   // rewrote all ~8,500 rows of a host's copy every manifest round (2026-12-03).
   if (taskReplicaApply.getStore()) throw new Error('writeStore: a replica copy apply never rewrites the whole store');
@@ -2549,7 +2551,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       if (unchanged === undefined) storeStats.fingerprintedRows += 1;
       // Only a row whose bound values changed can have a field that changed.
       if (!sameFingerprint(prev, fingerprint)) {
-        const stamped = stampedFieldTimes(storedTask(task.id), task);
+        const stamped = stampedFieldTimes(storedTask(task.id), task, undefined, task.id === unasked);
         if (stamped) {
           task.field_at = stamped;
           fingerprint = rowFingerprint(task);
@@ -6524,6 +6526,8 @@ export async function updateTask(
     byPerson?: boolean
     /** INTERNAL: whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh). */
     asksUser?: boolean
+    /** INTERNAL: Walnut moves the phase by itself, nobody asked for it (task-field-times.ts phaseAskedAt). */
+    unasked?: boolean
     /** INTERNAL: this write may put on or take off PLUGIN_RUN_TAG (types.ts): only a program's
      *  takeover of its imported run and adoption pass it. Without it every tag write keeps the marker as it was. */
     pluginRunMarker?: boolean
@@ -6976,7 +6980,7 @@ export async function updateTask(
   const onlyReadMarker = changedKeys.length > 0 && changedKeys.every((k) => READ_MARKER_KEYS.includes(k));
   if (!onlyReadMarker) task.updated_at = new Date().toISOString();
 
-  await writeStore(store);
+  await writeStore(store, eventOptions?.unasked ? task.id : undefined);
 
   return { task, oldPhase, migrationResult, parentChangeAction, cwdChanged, oldCwd, createdProject };
   });
@@ -10947,7 +10951,7 @@ function prepareRawUpdate(
     if (userAskPark === 'NEED_ACTION') safeUpdates.phase = 'NEED_ACTION';
     else delete safeUpdates.phase;
   }
-  if (task.person_parked_at && typeof safeUpdates.phase === 'string' && safeUpdates.phase !== 'WAITING') {
+  if (task.person_parked_at && typeof safeUpdates.phase === 'string' && !HELD_PHASES.has(safeUpdates.phase as TaskPhase)) {
     (safeUpdates as Record<string, unknown>).person_parked_at = null;
   }
   // wait_until belongs to WAITING alone (applyPhase does this on the other path),

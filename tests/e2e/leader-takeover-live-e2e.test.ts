@@ -33,16 +33,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import Database from '../../src/lib/sqlite.js'
 import { LiveProcs, realProcTable, type Owned } from '../helpers/live-procs.js'
 import { liveEnv, liveWallsAvailable } from '../helpers/live-isolation.js'
-import { ctrlOf, daemonCall, daemonStatus, inboxOf, respOf, spawnLiveDaemon, startLiveMockSession, stopLiveMockSessions, writeLiveMockCli, type LiveCli, type LiveDaemon, type LiveDaemonCtx } from '../helpers/live-daemon.js'
+import { ctrlOf, daemonCall, daemonStatus, gatewayCall, inboxOf, respOf, spawnLiveDaemon, startLiveMockSession, stopLiveMockSessions, writeLiveMockCli, type LiveCli, type LiveDaemon, type LiveDaemonCtx } from '../helpers/live-daemon.js'
 import { BOOT_HEAD, BOOT_TAIL, blankServer, bootLiveServer, finishLive, guardLogOf, liveBase, prepareServer, resumeOnTerm, type LiveServer } from '../helpers/live-run.js'
-import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
@@ -259,21 +257,6 @@ async function api(s: LiveServer, p: string, init: RequestInit = {}): Promise<{ 
     headers: { Authorization: `Bearer ${tokens.mac}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers ?? {}) },
   })
   return { status: res.status, json: await res.json().catch(() => ({})) as Record<string, any> }
-}
-
-function gatewayCall(d: Daemon, sid: string, name: string, args: Record<string, unknown> = {}): Promise<GatewayResponse> {
-  return new Promise((resolve, reject) => {
-    const s = net.connect(d.sock)
-    let buf = ''
-    const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, 30_000)
-    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args } }) + '\n'))
-    s.on('data', (c) => {
-      buf += c.toString('utf8')
-      const nl = buf.indexOf('\n')
-      if (nl !== -1) { clearTimeout(t); s.destroy(); resolve(JSON.parse(buf.slice(0, nl))) }
-    })
-    s.on('error', (e) => { clearTimeout(t); reject(e) })
-  })
 }
 
 /** A session's record in the primary's own session store, read-only. */

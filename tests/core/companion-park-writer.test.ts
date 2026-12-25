@@ -100,9 +100,9 @@ describe('the writer of a write', () => {
   })
 })
 
-describe('a close he makes on the companion is his on the Mac', () => {
+describe('a close or a park he makes on the companion is his on the Mac', () => {
   /** The close routes of the console and the phone, over HTTP: the event each emits, the op the companion builds from it, and the Mac's row. */
-  it('from every close route, and only his: a session\'s close is not', async () => {
+  it('from every close route and park route, and only his: a session\'s is not', async () => {
     const [{ default: express }, { tasksRouter }, { taskV1Router }, { apiV1Router }] = await Promise.all([import('express'), import('../../src/web/routes/tasks.js'), import('../../src/web/routes/task-v1.js'), import('../../src/web/routes/api-v1.js')])
     const app = express()
     app.use(express.json())
@@ -112,8 +112,9 @@ describe('a close he makes on the companion is his on the Mac', () => {
     const server = await new Promise<import('node:http').Server>((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)) })
     const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`
     const seen = new Map<string, { task: Task; fields?: string[]; by?: TaskWriter }>()
-    bus.subscribe('test-close-writer', (e) => { const d = e.data as { task?: Task; fields?: string[]; by?: TaskWriter }; if (d.task?.phase === 'COMPLETE' && d.fields?.includes('phase')) seen.set(d.task.id, d as never) }, { global: true, interest: ['task:updated', 'task:completed'] })
+    bus.subscribe('test-close-writer', (e) => { const d = e.data as { task?: Task; fields?: string[]; by?: TaskWriter }; if ((d.task?.phase === 'COMPLETE' || d.task?.phase === 'WAITING') && d.fields?.includes('phase')) seen.set(d.task.id, d as never) }, { global: true, interest: ['task:updated', 'task:completed'] })
     try {
+      const LATER = new Date(Date.now() + 86_400_000).toISOString()
       const routes: Array<[string, (id: string) => [string, string, unknown?]]> = [
         // What the phone's app calls (ios-native TasksStore.toggleDone and its phase menu).
         ['the phone\'s swipe to done', (id) => ['PATCH', `/api/v1/tasks/${id}`, { status: 'done' }]],
@@ -122,6 +123,8 @@ describe('a close he makes on the companion is his on the Mac', () => {
         ['the console\'s complete', (id) => ['POST', `/api/tasks/${id}/complete`]],
         ['the console\'s toggle', (id) => ['POST', `/api/tasks/${id}/toggle-complete`]],
         ['a phase edit', (id) => ['PATCH', `/api/tasks/${id}`, { phase: 'COMPLETE' }]],
+        ['the phone\'s Later', (id) => ['PATCH', `/api/v1/tasks/${id}`, { phase: 'WAITING', wait_until: LATER }]],
+        ['a park by a phase edit', (id) => ['PATCH', `/api/tasks/${id}`, { phase: 'WAITING', wait_until: LATER }]],
         ['a batch', (id) => ['POST', '/api/v1/tasks/batch/phase', { task_ids: [id], phase: 'COMPLETE' }]],
       ]
       for (const [name, call] of routes) for (const his of [true, false]) {
@@ -142,8 +145,14 @@ describe('a close he makes on the companion is his on the Mac', () => {
         expect(fields?.phase, `${name}: the phase by field`).toBeTruthy()
         await applyTaskOp(buildTaskOp({ type: 'update', task: closedThere, touched: ev.fields, ...(fields ? { fields } : {}), by: ev.by ?? { kind: 'walnut' } } as never))
         const mac = await getTask(id)
+        const who = `${name}, by ${his ? 'him' : 'a session'}`
+        if (closedThere.phase === 'WAITING') {
+          expect(mac, who).toMatchObject({ phase: 'WAITING', wait_until: LATER })
+          expect(!!mac.person_parked_at, who).toBe(his)
+          continue
+        }
         expect(mac.phase, name).toBe('COMPLETE')
-        expect(mac.completed_by_person ?? false, `${name}, by ${his ? 'him' : 'a session'}`).toBe(his)
+        expect(mac.completed_by_person ?? false, who).toBe(his)
       }
     } finally {
       bus.unsubscribe('test-close-writer')

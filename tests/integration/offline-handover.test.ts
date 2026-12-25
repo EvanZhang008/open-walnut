@@ -228,7 +228,8 @@ describe('runOfflineHandover', () => {
       { seq: 3, at: now, kind: 'op', op: 'task_update', args: { id: grandchild, title: 'Grandchild: tests written' }, callerSid: B, base: String(leafBefore.updated_at) },
       { seq: 4, at: now + 1, kind: 'op', op: 'task_complete', args: { id: grandchild }, callerSid: B, base: String(leafBefore.updated_at) },
       { seq: 5, at: staleAt, kind: 'op', op: 'task_update', args: { id: parent, description: 'stale offline edit' }, callerSid: A, base: new Date(staleAt - 1000).toISOString() },
-      { seq: 6, at: now, kind: 'delivery', fromSessionId: A, toSessionId: B, toTaskId: done, messageId: 'qm-offline-1' },
+      // Sent after the task was completed: one from before the close leaves it closed.
+      { seq: 6, at: Date.now() + 1, kind: 'delivery', fromSessionId: A, toSessionId: B, toTaskId: done, messageId: 'qm-offline-1' },
       { seq: 7, at: Date.now(), kind: 'op', op: 'task_update', args: { id: blocked, parent_task_id: blocked }, callerSid: B, base: String(blockedBefore.updated_at) },
     ]
     const calls: Array<{ cmd: string; params: Record<string, unknown> }> = []

@@ -6,11 +6,13 @@
  * own daemon's stop (never a signal from the test).
  */
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket } from 'ws'
 import { LIVE_CONNECT_GUARD, LIVE_KEEPER, liveEnv, walled } from './live-isolation.js'
 import { guardLogOf } from './live-run.js'
+import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import type { LiveProcs, Owned } from './live-procs.js'
 
 /**
@@ -61,6 +63,8 @@ process.stdin.on('data', (chunk) => {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: sid })
       out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
       out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid })
+      // Claude Code says idle after every turn: without it the dev box reads the session as running for good.
+      out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
     }
   }
 })
@@ -230,6 +234,22 @@ function linesOf(file: string): Array<Record<string, any>> {
   try {
     return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
   } catch { return [] }
+}
+
+/** A call a session makes on its own host, as the `walnut` command there does: over the process manager's socket. */
+export function gatewayCall(d: LiveDaemon, sid: string, name: string, args: Record<string, unknown> = {}): Promise<GatewayResponse> {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(d.sock)
+    let buf = ''
+    const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, 30_000)
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args } }) + '\n'))
+    s.on('data', (c) => {
+      buf += c.toString('utf8')
+      const nl = buf.indexOf('\n')
+      if (nl !== -1) { clearTimeout(t); s.destroy(); resolve(JSON.parse(buf.slice(0, nl))) }
+    })
+    s.on('error', (e) => { clearTimeout(t); reject(e) })
+  })
 }
 
 /** The user lines a session's mock CLI got, as text (a list of content blocks as its JSON). */

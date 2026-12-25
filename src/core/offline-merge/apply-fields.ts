@@ -245,7 +245,7 @@ async function applyFieldsOnce(
   const byPerson = record.actor?.kind === 'device' || record.person === true;
   const closeAt = closeTimeOf(fields, fieldAt);
   const close = closeAt === null ? null : { at: closeAt };
-  const park = byPerson && fields.phase?.value === 'WAITING' ? { at: fieldAt(fields.phase), promptAt: await openPromptAt(taskId) } : null;
+  const park = fields.phase?.value === 'WAITING' ? { at: fieldAt(fields.phase), promptAt: byPerson ? await openPromptAt(taskId) : 0 } : null;
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
@@ -261,7 +261,8 @@ async function applyFieldsOnce(
       if (opKey && cur.applied_ops?.includes(opKey)) { st.outcome = 'skipped'; return null; }
       // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
       const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
-      const parking = park && hisParkMeets(cur, park.at, park.promptAt);
+      // A park that is not his only yields to what the person wrote after it (person-delivery.ts, the other order).
+      const parking = park && (byPerson ? hisParkMeets(cur, park.at, park.promptAt) : park.at <= (Date.parse(cur.person_wrote?.at ?? '') || 0) ? 'drop' : 'merge');
       const taken = (close && !closing) || parking === 'drop' ? withoutPhase(fields)
         : parking === 'over' || (closing && cur.phase !== 'COMPLETE' && phaseAskedAt(cur)) ? phaseOver(fields, cur as Task) : fields;
       st.undone = !!close && !closing;
@@ -270,9 +271,9 @@ async function applyFieldsOnce(
       if (res.staleText?.length) { st.outcome = 'resettle'; return null; }
       const moving = typeof res.patch.project === 'string' && !isInboxProject(res.patch.project) ? res.patch.project : undefined;
       if (moving !== undefined && moving !== settledName) { st.outcome = 'resettle'; return null; }
-      const entries: ConflictEntry[] = [...extra, ...(close && !closing && byPerson && phaseAskedAt(cur) >= close.at ? [{
+      const entries: ConflictEntry[] = [...extra, ...(close && !closing && (!byPerson || phaseAskedAt(cur) >= close.at) ? [{
         ...entryBase(record), kind: 'task-field' as const, taskId, field: 'phase', base: fields.phase?.base, mac: cur.phase, replica: 'COMPLETE',
-        kept: 'mac' as const, why: 'both-changed' as const, macAt: phaseAskedAt(cur), replicaAt: close.at,
+        kept: 'mac' as const, why: 'both-changed' as const, macAt: Math.max(phaseAskedAt(cur), Date.parse(cur.person_wrote?.at ?? '') || 0), replicaAt: close.at,
       }] : []), ...res.conflicts.map((c): ConflictEntry => ({
         ...entryBase(record), kind: 'task-field', taskId, field: c.field, base: c.base, mac: c.mac, replica: c.replica,
         kept: c.kept, why: c.why, macAt: c.macAt, replicaAt: c.replicaAt,

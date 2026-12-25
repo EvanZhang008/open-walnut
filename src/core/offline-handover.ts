@@ -1358,18 +1358,14 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
   // (sessions/plugin-run.ts programRunDelivery) is the program's; another session's is a task's
   // (OFFLINE_PEER_DELIVERY_SOURCE), which never makes a program run a regular task; one with neither is
   // 'offline-handover' (phase.ts adoptOnInput).
-  const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE } = await import('./phase.js');
+  const { adoptOnInput, PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE } = await import('./phase.js');
+  const { isSettleNotice, taskMessageDelivered } = await import('./sessions/host-delivery.js');
   const { programRunDelivery } = await import('./sessions/plugin-run.js');
   const programs = await programRunDelivery(record.fromSessionId, task);
   const input = programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
-  // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
-  // whose task it is changes as online (adoptOnInput, phase.ts).
-  if (task.phase !== 'COMPLETE') {
-    await adoptOnInput(taskId, input, 'offline-handover', task);
-    await tellLeaderOfNote(record, taskId);
-    return;
-  }
-  await applySessionPhase(taskId, 'session:input', input, { sessionId: record.toSessionId, reopenTerminal: true });
+  // Walnut's own notice asks for nothing: it only says whose task it is, as online.
+  if (await isSettleNotice(record)) await adoptOnInput(taskId, input, 'offline-handover', task);
+  else await taskMessageDelivered({ task, sessionId: record.toSessionId, source: input, at: record.at + offset, via: 'offline-handover' });
   // Reopened first: a closed task's leader hears of nothing, a reopened one's does.
   await tellLeaderOfNote(record, taskId);
 }

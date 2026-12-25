@@ -23,7 +23,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-handover-host-handoff'))
 vi.mock('../../src/ops/index.js', () => ({ executeOp: vi.fn(), getOp: () => undefined }))
-vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) => ({ id, phase: 'IN_PROGRESS', updated_at: '2026-01-01T00:00:00.000Z' }) }))
+vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) => ({ id, phase: 'IN_PROGRESS', updated_at: '2026-01-01T00:00:00.000Z' }), updateTaskRaw: vi.fn(async () => ({ changed: false })) }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 vi.mock('../../src/core/org/retired-lead.js', () => ({ retiredLead: async () => null }))

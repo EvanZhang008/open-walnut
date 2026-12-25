@@ -36,3 +36,10 @@ export const PHASE_ORDER: TaskPhase[] = [
 ];
 
 export const VALID_PHASES = new Set<string>(PHASE_ORDER);
+
+/** Phases a BACKGROUND write (a sync pull, a plugin echo, an 'internal' default)
+ *  may not move except to COMPLETE. WAITING is one: it was set on purpose, and
+ *  a sync plugin that never heard of it is shown TODO (legacyPhase) and echoes
+ *  that TODO back on the next pull. Deliberate edits (api/user/agent) and the
+ *  session machine move it freely. Checked in updateTask and prepareRawUpdate (task-manager.ts). */
+export const HELD_PHASES = new Set<TaskPhase>(['WAITING']);

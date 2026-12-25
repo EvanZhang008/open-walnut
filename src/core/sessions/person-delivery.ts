@@ -17,6 +17,7 @@
  *   - the companion's `inbox-reply-direct` (a letter)  offline-merge/apply-inbox-reply.ts
  * A new carrier fails tests/core/org/thread-follow-up-paths-guard.test.ts until it names its own.
  */
+import { HELD_PHASES } from '../phase-order.js'
 import { phaseAskedAt, phaseTimeOf } from '../task-field-times.js'
 import { isProgramRunTask, type Task } from '../types.js'
 import { reportAsksOwn } from '../user-ask-park.js'
@@ -58,9 +59,9 @@ export function hisCloseStands(task: Pick<Task, 'completed_by_person' | 'person_
   return !!task.completed_by_person && (Date.parse(task.person_closed_at ?? '') || phaseTimeOf(task)) > at
 }
 
-/** Whether what they made of the task themselves, a close or a park, came after `at`, when they wrote. */
+/** Whether what they made of the task themselves, a close or a park, came after `at`, when they wrote. `person_parked_at` is kept only while the task is parked. */
 export function hisChoiceStands(task: Parameters<typeof hisCloseStands>[0] & Pick<Task, 'phase' | 'person_parked_at'>, at: number): boolean {
-  return task.phase === 'COMPLETE' ? hisCloseStands(task, at) : task.phase === 'WAITING' && (Date.parse(task.person_parked_at ?? '') || 0) > at
+  return task.phase === 'COMPLETE' ? hisCloseStands(task, at) : (Date.parse(task.person_parked_at ?? '') || 0) > at
 }
 
 /**
@@ -73,7 +74,7 @@ export function hisChoiceStands(task: Parameters<typeof hisCloseStands>[0] & Pic
 export function hisParkMeets(task: Pick<Task, 'phase' | 'person_wrote' | 'field_at' | 'status_report'>, parkAt: number, promptAt: number): 'over' | 'drop' | 'merge' {
   const asked = phaseAskedAt(task)
   if (parkAt <= asked || parkAt <= (Date.parse(task.person_wrote?.at ?? '') || 0)) return 'drop'
-  if (!asked || task.phase === 'WAITING' || task.phase === 'COMPLETE') return 'merge'
+  if (!asked || HELD_PHASES.has(task.phase) || task.phase === 'COMPLETE') return 'merge'
   const report = task.status_report
   const reportAt = reportAsksOwn(report) ? Date.parse(report?.turn_ended_at ?? '') || 0 : 0
   return Math.max(promptAt, reportAt) > parkAt ? 'drop' : 'over'
@@ -123,20 +124,24 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
     if (err instanceof Error && err.message.includes('No task found')) return null
     throw err
   })
-  const task = await read()
+  let task = await read()
   if (!task) return
   // A lead that handed its project over is not reopened by a late message (org/retired-lead.ts).
   if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
   const { adoptOnInput, applySessionPhase } = await import('../phase.js')
   const { latestEnd } = await import('./turn-ends.js')
-  const phaseAt = phaseTimeOf(task)
   const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
-  // At `at` itself: this message already moved it (its other record, or a drain run again).
-  const movedSince = heardEnd || phaseAt >= at
   // First: a close that drains from here on is judged against it, whatever stops this one half way. By the
-  // row as it is now: another message of his may land beside this one (wroteLate).
+  // row as it is now: another message of his may land beside this one (wroteLate), or his own close or park,
+  // drained from another journal; the rest judges by that same row.
   let took: string | undefined
+  let phaseAt = 0
+  let movedSince = heardEnd
   await updateTaskRaw(taskId, (cur) => {
+    task = { ...cur }
+    phaseAt = phaseTimeOf(cur)
+    // At `at` itself: this message already moved it (its other record, or a drain run again).
+    movedSince = heardEnd || phaseAt >= at
     const programs = isProgramRunTask(cur)
     took = cur.person_wrote?.took ?? (programs ? new Date().toISOString() : undefined)
     const newest = new Date(Math.max(at, Date.parse(cur.person_wrote?.at ?? '') || 0)).toISOString()
@@ -149,15 +154,17 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   const wrote = { person_wrote: { at: new Date(at).toISOString(), ...(took ? { took } : {}) } }
   const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
   const complete = task.phase === 'COMPLETE'
-  const reopens = complete && !closeStands(wrote, phaseAt, false) && !hisCloseStands(task, at)
+  // Asked again inside each write below: a later close or park of his may drain from another journal in between.
+  const before = (cur: Readonly<Task>): boolean => !hisChoiceStands(cur, at) && (cur.phase !== 'COMPLETE' || !closeStands(wrote, phaseTimeOf(cur), false))
+  const reopens = complete && before(task)
   // A try before this one that stopped between the two phase writes left it at work at `at`.
   const halfDone = ended && task.phase === 'IN_PROGRESS' && phaseAt === at
   // Parked before he wrote: his message ends the wait, as online.
-  const unparks = task.phase === 'WAITING' && phaseAt < at
+  const unparks = HELD_PHASES.has(task.phase) && phaseAt < at
   if (reopens || halfDone || unparks || (!complete && ended && !movedSince)) {
-    landed(await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at }))
+    landed(await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at, shouldApply: before }))
     // No session is named: a retry of another turn of it holds nothing back here.
-    if (ended || heardEnd) landed(await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at }))
+    if (ended || heardEnd) landed(await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at, shouldApply: before }))
   } else {
     await adoptOnInput(taskId, source, via, task)
   }

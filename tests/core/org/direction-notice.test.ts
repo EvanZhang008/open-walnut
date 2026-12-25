@@ -139,8 +139,8 @@ describe('every path of a task\'s note reaches the leader\'s notice', () => {
     // The delivery case applies each record through applyDelivery (then hands its thread on).
     expect(handover.slice(handover.indexOf("case 'delivery': {"), handover.indexOf("case 'op': {"))).toContain('await applyDelivery(record, offset)')
     const delivery = handover.slice(handover.indexOf('async function applyDelivery('), handover.indexOf('async function handOffOfDelivery('))
-    // Both ways a delivered task ends (kept open, or reopened) tell the leader.
-    expect(delivery.match(/await tellLeaderOfNote\(record, taskId\)/g)).toHaveLength(2)
+    // Whether it reopened the task or not (sessions/host-delivery.ts), the leader is told, after that.
+    expect(delivery.match(/await taskMessageDelivered\([\s\S]*await tellLeaderOfNote\(record, taskId\)/g)).toHaveLength(1)
   })
 
   it('every delivery the host journals from a task carries its note, or says why it has none', () => {

@@ -6,7 +6,8 @@
  *
  * 2026-12-25: heard first, a turn's end stamped the phase with the time it was heard, a close he had
  * made 45 minutes before lost to it as the older write, and the task he had closed was his to read.
- * What would reopen a complete task online still does: his later message, his later pick. His own park
+ * What would reopen a complete task online still does: his later message, his later pick, another task's
+ * later message (its host's record of it counts from when it was sent). His own park
  * (WAITING), which the end of a turn leaves alone online too, is kept by the same rule.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-clo
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { applySessionPhase } from '../../../src/core/phase.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+import { createSessionRequest } from '../../../src/core/session-requests.js'
 import { closeStands } from '../../../src/core/sessions/person-delivery.js'
 import { phaseAskedAt } from '../../../src/core/task-field-times.js'
 import { closeDb, getDb } from '../../../src/core/task-db.js'
@@ -24,9 +26,9 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackof
 
 const MIN = 60_000
 /** Replayed: made that many minutes ago. The rest reach the leader as they happen, wherever the order puts them. */
-const AWAY = { wrote: 60, hisClose: 45, hisPark: 45, agentClose: 40, wroteAgain: 30 } as const
+const AWAY = { wrote: 60, peer50: 50, hisClose: 45, hisPark: 45, otherPark: 45, agentClose: 40, wroteAgain: 30, peer30: 30, notice30: 30 } as const
 type Away = keyof typeof AWAY
-type Event = Away | 'turnEnd' | 'report' | 'clock' | 'said' | 'asked' | 'pick' | 'late50' | 'late30'
+type Event = Away | 'turnEnd' | 'report' | 'clock' | 'said' | 'asked' | 'pick' | 'late50' | 'late30' | 'owed'
 
 const MIXES: Event[][] = [
   ['hisClose', 'turnEnd'], ['agentClose', 'turnEnd'], ['wrote', 'hisClose', 'turnEnd'], ['wrote', 'agentClose', 'turnEnd'],
@@ -43,6 +45,17 @@ const MIXES: Event[][] = [
   ['hisPark', 'turnEnd'], ['wrote', 'hisPark', 'turnEnd'], ['hisPark', 'wroteAgain', 'turnEnd'], ['hisPark', 'said'],
   ['hisPark', 'turnEnd', 'said'], ['hisPark', 'turnEnd', 'asked'], ['hisPark', 'turnEnd', 'agentClose'],
   ['late50', 'hisPark'], ['late50', 'hisPark', 'turnEnd'], ['hisPark', 'late30'], ['hisPark', 'late30', 'turnEnd'],
+  // Another task's message its host delivered while the leader was away (a `delivery` record), sent 50 or 30 minutes ago.
+  ['peer50', 'hisClose'], ['peer50', 'hisClose', 'turnEnd'], ['hisClose', 'peer30'], ['hisClose', 'peer30', 'turnEnd'],
+  ['peer50', 'agentClose', 'turnEnd'], ['agentClose', 'peer30', 'turnEnd'], ['peer50', 'hisClose', 'peer30'],
+  ['wrote', 'hisClose', 'peer30'], ['peer50', 'hisClose', 'wroteAgain'],
+  ['peer50', 'hisPark'], ['peer50', 'hisPark', 'turnEnd'], ['hisPark', 'peer30'], ['hisPark', 'peer30', 'turnEnd'], ['hisPark', 'agentClose', 'peer30'],
+  // A host's notice that a request settled asks for nothing.
+  ['hisClose', 'notice30'], ['hisClose', 'notice30', 'turnEnd'], ['agentClose', 'notice30'], ['hisPark', 'notice30', 'turnEnd'],
+  // A close its session tried, held open for what the user still has of it (sessions/owed-to-user.ts).
+  ['hisClose', 'owed'], ['hisClose', 'turnEnd', 'owed'],
+  // A wait the user did not set: only what he wrote after it ends it.
+  ['otherPark', 'wroteAgain'], ['otherPark', 'wroteAgain', 'turnEnd'], ['otherPark', 'peer30'], ['peer50', 'otherPark'], ['wrote', 'otherPark'],
 ]
 
 function orders<T>(xs: T[]): T[][] {
@@ -51,12 +64,12 @@ function orders<T>(xs: T[]): T[][] {
 
 let n = 0
 let seq = 0
-async function drainOne(record: Record<string, unknown>): Promise<void> {
+async function drainOne(record: Record<string, unknown>, hostKey = 'devbox'): Promise<void> {
   let sent = false
-  await runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
+  await runOfflineHandover({ hostKey, journalV2: true, send: (async (cmd: string) => {
     if (cmd !== 'offline.drain' || sent) return { ok: true, records: [], remaining: 0 }
     sent = true
-    return { ok: true, records: [record], now: Date.now() }
+    return { ok: true, records: [record] }
   }) as never } as never)
 }
 
@@ -77,8 +90,16 @@ const message = (t: { id: string; sid: string; hex: string }, e: string, at: num
   ? { seq: ++seq, at, kind: 'resume', sid: t.sid, taskId: t.id, messageId: `qm-${t.hex}-${e}`, person: true }
   : { seq: ++seq, at, kind: 'delivery', fromSessionId: '', toSessionId: t.sid, messageId: `qm-${t.hex}-${e}`, person: true })
 
+/** Another task's session, and a request the task's session had asked it. */
+const PEER = '0ff1ce00-0006-400a-800a-000000000001'
+const peerRecord = (t: { sid: string; hex: string }, e: string, at: number) => ({ seq: ++seq, at, kind: 'delivery', fromSessionId: PEER, toSessionId: t.sid, messageId: `qm-${t.hex}-${e}` })
+async function noticeRecord(t: { sid: string; hex: string }, at: number) {
+  const request = await createSessionRequest({ fromSessionId: t.sid, toSessionId: PEER, text: 'Which bed first?' })
+  return { ...peerRecord(t, 'notice30', at), requestId: request.id }
+}
+
 const LATER = new Date(Date.now() + 1440 * MIN).toISOString()
-const parkRecord = (t: { id: string; hex: string }, at: number, base = 'IN_PROGRESS') => ({ seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-park`, rev: 1, taskId: t.id, person: true, fields: { phase: { base, value: 'WAITING' }, wait_until: { base: null, value: LATER } } })
+const parkRecord = (t: { id: string; sid: string; hex: string }, at: number, base = 'IN_PROGRESS', his = true) => ({ seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-park`, rev: 1, taskId: t.id, ...(his ? { person: true } : { actor: { kind: 'plugin-job', pluginId: 'orchard' } }), fields: { phase: { base, value: 'WAITING' }, wait_until: { base: null, value: LATER } } })
 
 async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
   const t = await start(o)
@@ -88,26 +109,31 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
     else if (e === 'report') await updateTaskRaw(t.id, { phase: 'IN_PROGRESS' }, { source: 'status-report', leaveHeld: true })
     else if (e === 'clock') await updateTaskRaw(t.id, { phase: 'NEED_ACTION' }, { source: 'wait-until', leaveHeld: true })
     else if (e === 'pick') await updateTask(t.id, { phase: 'TODO' }, { source: 'api', byPerson: true })
-    else if (e === 'said' || e === 'asked' || e === 'late50' || e === 'late30') {
+    else if (e === 'owed') {
+      if ((await getTask(t.id)).phase !== 'COMPLETE') await updateTask(t.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: t.sid, unasked: true })
+    } else if (e === 'said' || e === 'asked' || e === 'late50' || e === 'late30') {
       // As the send does (claude-code-session.ts syncPhaseAfterSend): his, another task's, or his that waited.
       const sentAt = e === 'late50' ? now - 50 * MIN : e === 'late30' ? now - 30 * MIN : undefined
       await applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: e === 'asked' ? 'peer' : 'mobile', reopenTerminal: true, ...(sentAt !== undefined ? { sentAt } : {}) })
     } else {
       const at = now - AWAY[e] * MIN
       await drainOne(e === 'wrote' || e === 'wroteAgain' ? message(t, e, at, o.stopped)
-        : e === 'hisPark' ? parkRecord(t, at)
+        : e === 'peer50' || e === 'peer30' ? peerRecord(t, e, at)
+        : e === 'notice30' ? await noticeRecord(t, at)
+        : e === 'hisPark' || e === 'otherPark' ? parkRecord(t, at, 'IN_PROGRESS', e === 'hisPark')
         : { seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-${e}`, rev: 1, taskId: t.id, ...(e === 'hisClose' ? { person: true } : { actor: { kind: 'session', sid: t.sid } }), fields: { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } } })
     }
   }
   return getTask(t.id)
 }
 
-/** His park stands unless he or another task asked for the task after it, or it was closed since. */
-const parked = (mix: Event[]) => mix.includes('hisPark') && !mix.some((e) => ['said', 'asked', 'pick', 'late30', 'wroteAgain', 'agentClose'].includes(e))
+/** His park stands unless he or another task asked for the task after it, or it was closed since; a wait he did not set yields to him only. */
+const parked = (mix: Event[]) => (mix.includes('hisPark') && !mix.some((e) => ['said', 'asked', 'pick', 'late30', 'peer30', 'wroteAgain', 'agentClose'].includes(e)))
+  || (mix.includes('otherPark') && !mix.includes('wroteAgain'))
 
 function expected(mix: Event[], program: boolean): boolean {
-  if (mix.includes('hisPark')) return mix.includes('agentClose')
-  if (mix.some((e) => e === 'said' || e === 'asked' || e === 'pick' || e === 'late30')) return false
+  if (mix.includes('hisPark') || mix.includes('otherPark')) return mix.includes('agentClose') && !mix.includes('peer30')
+  if (mix.some((e) => e === 'peer30' || e === 'said' || e === 'asked' || e === 'pick' || e === 'late30')) return false
   if (mix.includes('late50')) return mix.includes('hisClose')
   const last = mix.includes('wroteAgain') ? -AWAY.wroteAgain : mix.includes('wrote') ? -AWAY.wrote : -Infinity
   return (mix.includes('hisClose') && -AWAY.hisClose > last)
@@ -117,14 +143,45 @@ function expected(mix: Event[], program: boolean): boolean {
 beforeEach(() => { _resetOfflineHandoverForTesting() })
 afterAll(() => { _setHandoverBackoffForTesting(null); closeDb() })
 
+describe('two journals drained at once, as when the Mac is back', () => {
+  // The dev box holds the message, another machine his close or park: neither waits for the other.
+  for (const his of ['hisClose', 'hisPark'] as const) for (const sent of ['peer30', 'wroteAgain'] as const) {
+    it(`${sent} beside ${his}: his edit was made before it, so the task is open again`, async () => {
+      for (let i = 0; i < 24; i++) {
+        const t = await start({ program: false, stopped: i % 2 === 0 })
+        const now = Date.now()
+        const edit = his === 'hisPark' ? parkRecord(t, now - AWAY.hisPark * MIN)
+          : { seq: ++seq, at: now - AWAY.hisClose * MIN, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-close`, rev: 1, taskId: t.id, person: true, fields: { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } } }
+        const said = sent === 'peer30' ? peerRecord(t, sent, now - 30 * MIN) : message(t, sent, now - 30 * MIN, i % 2 === 0)
+        // The gap between the two moves a step each round, both ways.
+        const after = async (turns: number, run: () => Promise<void>) => { for (let k = 0; k < turns; k++) await Promise.resolve(); if (turns > 6) await new Promise((r) => setImmediate(r)); await run() }
+        await Promise.all([after(i % 12, () => drainOne(edit, 'laptop')), after(11 - (i % 12), () => drainOne(said))])
+        expect(['IN_PROGRESS', 'NEED_ACTION'], `round ${i}: ${(await getTask(t.id)).phase}`).toContain((await getTask(t.id)).phase)
+      }
+    }, 60_000)
+  }
+
+  it('his edit that lands between the read of the task and the write of the message is seen', async () => {
+    const { taskMessageDelivered } = await import('../../../src/core/sessions/host-delivery.js')
+    for (const his of ['hisClose', 'hisPark'] as const) {
+      const t = await start({ program: false, stopped: false })
+      const read = await getTask(t.id)
+      const ago = { byPerson: true, fieldTimes: { at: new Date(Date.now() - 45 * MIN).toISOString() } }
+      await updateTaskRaw(t.id, his === 'hisClose' ? { phase: 'COMPLETE' } : { phase: 'WAITING', wait_until: LATER }, ago)
+      await taskMessageDelivered({ task: read, sessionId: t.sid, source: 'offline-handover-peer', at: Date.now() - 30 * MIN, via: 'offline-handover' })
+      expect((await getTask(t.id)).phase, his).toBe('IN_PROGRESS')
+    }
+  })
+})
+
 describe('a message that waited for the leader', () => {
-  const late = (t: { id: string; sid: string }, min: number) => applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: 'mobile', reopenTerminal: true, sentAt: Date.now() - min * MIN })
+  const late = (t: { id: string; sid: string }, min: number, now = Date.now()) => applySessionPhase(t.id, 'session:input', 'test', { sessionId: t.sid, sendSource: 'mobile', reopenTerminal: true, sentAt: now - min * MIN })
 
   it('delivered beside an older one a host replays: both are kept, so a session\'s earlier close does not stand', async () => {
     for (let i = 0; i < 5; i++) {
       const t = await start({ program: true, stopped: false })
       const at = Date.now()
-      await Promise.all([drainOne(message(t, 'wrote', at - 60 * MIN, false)), late(t, 50)])
+      await Promise.all([drainOne(message(t, 'wrote', at - 60 * MIN, false)), late(t, 50, at)])
       const after = Date.now()
       const { person_wrote } = await getTask(t.id)
       expect(Date.parse(person_wrote!.at), `round ${i}`).toBeGreaterThanOrEqual(at - 50 * MIN)
@@ -197,7 +254,7 @@ describe('a close made while no leader answered, and what the leader heard of th
         expect(t.phase === 'COMPLETE', `${says}: ${t.phase}`).toBe(expected(mix, program))
         expect(t.phase === 'WAITING', `${says}: ${t.phase}`).toBe(parked(mix))
         if (t.phase === 'WAITING') expect(t.wait_until, says).toBe(LATER)
-        expect(!!t.person_parked_at, says).toBe(t.phase === 'WAITING')
+        expect(!!t.person_parked_at, says).toBe(t.phase === 'WAITING' && mix.includes('hisPark'))
         if (t.phase === 'COMPLETE') expect(t.completed_by_person ?? false, says).toBe(mix.includes('hisClose'))
       }
     }, 120_000)
@@ -214,7 +271,7 @@ describe('a store error while his message is made its task\'s input', () => {
     let taken = false
     const drain = () => runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
       if (cmd === 'offline.ack') { taken = true; return { ok: true } }
-      return cmd === 'offline.drain' ? { ok: true, records: taken ? [] : [record], remaining: 0, now: Date.now() } : { ok: true }
+      return cmd === 'offline.drain' ? { ok: true, records: taken ? [] : [record], remaining: 0 } : { ok: true }
     }) as never } as never)
     return { drain, acked: () => taken }
   }
@@ -233,6 +290,23 @@ describe('a store error while his message is made its task\'s input', () => {
       const now = await getTask(t.id)
       expect(now.phase, `stopped ${stopped}`).toBe(stopped ? 'NEED_ACTION' : 'IN_PROGRESS')
       expect(now.tags ?? []).toEqual([])
+    }
+  }, 60_000)
+
+  it('another task\'s message is not taken either, and its retry reopens what he had closed before it, handed back', async () => {
+    _setHandoverBackoffForTesting([100, 100, 100])
+    for (const closed of [true, false]) {
+      const t = await start({ program: false, stopped: true })
+      if (closed) await updateTaskRaw(t.id, { phase: 'COMPLETE' }, { byPerson: true, fieldTimes: { at: new Date(Date.now() - 45 * MIN).toISOString() } })
+      const at = Date.now() - 30 * MIN
+      const { drain, acked } = keeping(peerRecord(t, 'peer30', at))
+      breakRow(t.id)
+      try { await drain() } finally { mend() }
+      expect(acked(), 'taken with the store broken').toBe(false)
+      await vi.waitFor(async () => { await drain(); expect(acked()).toBe(true) }, { timeout: 20_000, interval: 50 })
+      const now = await getTask(t.id)
+      expect(now).toMatchObject(closed ? { phase: 'NEED_ACTION', unread: true } : { phase: 'IN_PROGRESS' })
+      expect(phaseAskedAt(now)).toBe(at)
     }
   }, 60_000)
 

@@ -97,7 +97,7 @@
  */
 
 import { log } from '../logging/index.js'
-import { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES } from './phase-order.js'
+import { HELD_PHASES, PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES } from './phase-order.js'
 import { isExternalImportTask, isPluginRunTask, isProgramRunTask, type TaskPhase, type TaskStatus, type Task, type TurnRetryReason } from './types.js';
 import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-turn.js'
 import { taskSideOnLeader } from './sessions/judge-of.js'
@@ -114,7 +114,7 @@ import {
 } from './task-wait-resume.js'
 
 // The phase tables live in phase-order.ts (no runtime imports), re-exported here.
-export { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES };
+export { HELD_PHASES, PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES };
 
 /** Phases the BACKGROUND session machine must never overwrite.
  *  COMPLETE is terminal because it is a deliberate statement that the work is
@@ -131,13 +131,6 @@ export { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES };
  *  the UI or from an agent tool call — may both set COMPLETE and move a task back
  *  out of it. */
 export const TERMINAL_PHASES = new Set<TaskPhase>(['COMPLETE']);
-
-/** Phases a BACKGROUND write (a sync pull, a plugin echo, an 'internal' default)
- *  may not move except to COMPLETE. WAITING is one: it was set on purpose, and
- *  a sync plugin that never heard of it is shown TODO (legacyPhase) and echoes
- *  that TODO back on the next pull. Deliberate edits (api/user/agent) and the
- *  session machine move it freely. Checked in updateTask and prepareRawUpdate. */
-export const HELD_PHASES = new Set<TaskPhase>(['WAITING']);
 
 /** A phase for a reader that predates the current set (plugins without a
  *  `phases` manifest declaration, old sync bodies): WAITING reads as TODO,
@@ -227,7 +220,7 @@ export function applyPhase(task: Task, phase: TaskPhase, closer?: { person?: boo
     if (closer?.person) { task.completed_by_person = true; task.person_closed_at = task.phase_changed_at }
     else { delete task.completed_by_person; delete task.person_closed_at }
   }
-  if (phase === 'WAITING' && closer?.person) task.person_parked_at = new Date().toISOString()
+  if (HELD_PHASES.has(phase) && closer?.person) task.person_parked_at = new Date().toISOString()
 }
 
 /** The fields a phase clears (completed_at and a Done user_status off COMPLETE; the session slots on it). */
@@ -281,7 +274,7 @@ export function phaseDerivedFields(
   const report = reportAfterReopen(task.status_report, task.completed_at, nowIso);
   if (report) set.status_report = report;
   // Reopened: Done is no longer true; readers fall back to the phase until the sync derives it.
-  return { set, clear: ['completed_at', 'completed_by_person', 'person_closed_at', ...(phase === 'WAITING' ? [] : ['person_parked_at' as const]), ...(task.user_status?.state === 'done' ? ['user_status' as const] : [])] };
+  return { set, clear: ['completed_at', 'completed_by_person', 'person_closed_at', ...(HELD_PHASES.has(phase) ? [] : ['person_parked_at' as const]), ...(task.user_status?.state === 'done' ? ['user_status' as const] : [])] };
 }
 
 // ── Phase migration (legacy data) ──

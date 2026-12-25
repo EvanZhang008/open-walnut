@@ -284,8 +284,8 @@ export interface TwinOptions {
   companionConfig?: string[]
   /** S runs the step CLI (live-step-session.ts): the test has it run real commands, as its agent's Bash tool would. */
   stepCli?: boolean
-  /** More sessions on the dev box, each started by the Walnut at `home` (another Walnut's, when it is not the Mac's). */
-  devboxSessions?: Array<{ sid: string; home: string }>
+  /** More sessions on the dev box, each started by the Walnut at `home` (the Mac's with none; another Walnut's else). */
+  devboxSessions?: Array<{ sid: string; home?: string }>
 }
 
 /**
@@ -606,9 +606,10 @@ export async function setupTwinMac(prefix: string, firstBoot = '', opts: TwinOpt
   await preparePrimary()
   world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, S, world.primary.data, opts.stepCli ? writeLiveStepCli(world.base) : undefined))
   for (const extra of opts.devboxSessions ?? []) {
-    const cli = await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, extra.home)
+    const home = extra.home ?? world.primary.data
+    const cli = await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, home)
     // Another Walnut's session is stopped as that Walnut: the leader's stop of it is refused.
-    world.clis.push(extra.home === world.primary.data ? cli : { ...cli, home: extra.home })
+    world.clis.push(home === world.primary.data ? cli : { ...cli, home })
   }
   await bootPrimary(true)
   if (!world.primary.out.taskId) throw new Error('the first boot reported no task')

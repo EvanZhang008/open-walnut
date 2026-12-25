@@ -308,7 +308,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   // Only from the phase it had: a close or a move by someone else meanwhile wins. A lead's hold, and
   // one of note lines nobody said are his, keep the phase: nothing of it is the user's to act on.
   if (!byLead && !fromNote && phaseRead && phaseRead !== 'NEED_ACTION') {
-    await updateTask(task.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: callerSid, ifPhase: phaseRead });
+    await updateTask(task.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: callerSid, ifPhase: phaseRead, unasked: true });
   }
   log.task.info('close held open: the user still has items of it', { taskId: task.id, by, items: items.map((i) => i.source), changed, toCloser: byLead || fromNote, ...(fromNote ? { fromNote } : {}) });
 }
