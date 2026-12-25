@@ -42,6 +42,7 @@ for (const [build, rows] of builds) {
   console.log(`${build}: ${rows.length} scrolls, ${frames} frames, ${(100 * sum(rows, 'late') / frames).toFixed(1)}% late; `
     + `longest frame of a scroll: half under ${at(rows, 'worstMs', 0.5)} ms, nine in ten under ${at(rows, 'worstMs', 0.9)} ms, worst ${at(rows, 'worstMs', 1)} ms; `
     + `over 100 ms: ${sum(rows, 'over100')}, over 250 ms: ${sum(rows, 'over250')}; `
+    + (rows.some((r) => 'drawnMs' in r) ? `of ${Math.round(sum(rows, 'lateMs'))} ms late: ${Math.round(sum(rows, 'drawnMs'))} as the list was drawn anew, ${Math.round(sum(rows, 'builtMs'))} as cards were built; ` : '')
     + `empty cards in ${rows.filter((r) => r.empty > 0).length} scrolls, ${at(rows, 'worstEmptyMs', 1)} ms at most; `
     + `lists of ${at(rows, 'cards', 0)} to ${at(rows, 'cards', 1)} cards`);
 }

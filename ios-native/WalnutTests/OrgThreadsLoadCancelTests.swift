@@ -96,4 +96,86 @@ final class OrgThreadsLoadCancelTests: XCTestCase {
         _ = await until { store.threads != nil }
         XCTAssertEqual(store.threads?.map(\.id), ["th-load-3"], "the page was left loading")
     }
+
+    // MARK: - A read that lands while he scrolls
+
+    /// His finger on the list.
+    @MainActor private final class Finger { var down = false }
+
+    private func closed(_ id: String) -> OrgThread {
+        OrgThread(id: id, title: "Thread \(id)", state: "answered", messages: [],
+                  createdAt: "2026-12-16T09:00:00.000Z", updatedAt: "2026-12-16T10:00:00.000Z",
+                  closed: .init(how: "acked", at: "2026-12-16T10:00:00.000Z", by: "human"), shown: true)
+    }
+
+    /// The read is over at once (his keys and the retries wait for it); the page is drawn once the list
+    /// stands still, all of it together.
+    func testAReadThatLandsWhileHeScrollsIsDrawnOnceTheListStandsStill() async {
+        let finger = Finger()
+        var list = [thread("th-rest-1")]
+        let store = OrgThreadsStore(taskId: "task-rest", cache: nil,
+                                    read: { OrgThreadsRead(threads: list, shownCount: list.count) }, moving: { finger.down })
+        finger.down = true
+        await store.load()
+        XCTAssertEqual(store.threads?.map(\.id), ["th-rest-1"], "a page with nothing on it is filled at once")
+        let first = store.lastRead
+
+        list = [thread("th-rest-1"), thread("th-rest-2")]
+        await store.load()
+        XCTAssertFalse(store.loading, "the read is over while he scrolls")
+        XCTAssertEqual(store.latest?.count, 2)
+        list.append(thread("th-rest-3"))
+        await store.load()
+        XCTAssertEqual(store.threads?.count, 1, "the list was drawn anew under his finger")
+        XCTAssertEqual(store.lastRead, first, "the page says of no list that it was read before it shows it")
+        XCTAssertEqual(store.shownCount, 1)
+        finger.down = false
+        guard await until({ store.threads?.count == 3 }) else { return XCTFail("the list never came") }
+        XCTAssertEqual(store.shownCount, 3)
+        XCTAssertNotEqual(store.lastRead, first)
+    }
+
+    /// His press shows under his finger, with a read waiting, its write out and its write answered.
+    func testHisPressShowsAtOnceWithAReadWaiting() async {
+        let finger = Finger(), gate = Gate(), closed = closed("th-rest-4")
+        var list = [thread("th-rest-4")]
+        let store = OrgThreadsStore(taskId: "task-rest-2", cache: nil,
+                                    read: { OrgThreadsRead(threads: list, shownCount: list.count) },
+                                    write: { _, _ in _ = try await gate.read([]); list = [closed] }, tasks: { nil }, moving: { finger.down })
+        await store.load()
+        finger.down = true
+        await store.load()
+        let act = Task { await store.edit("th-rest-4", .acknowledge) }
+        guard await until({ gate.pending == 1 }) else { return XCTFail("the write never went") }
+        let pressed = store.threads?.first
+        XCTAssertNotEqual(pressed, list[0], "his press did not show while the list moved")
+        // The list stands still with the write out: the read from before his press takes nothing back.
+        finger.down = false
+        try? await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(store.threads?.first, pressed, "the older read took his press back")
+        finger.down = true
+        gate.openAll()
+        let took = await act.value
+        XCTAssertTrue(took, "his press waits for no scroll to end")
+        finger.down = false
+        guard await until({ store.threads?.first == closed }) else { return XCTFail("the server's word never came") }
+    }
+
+    /// A refusal is said while he scrolls, and what waited does not wipe it off after.
+    func testARefusedPressIsSaidWhileHeScrollsAndStays() async {
+        struct Refused: Error {}
+        let finger = Finger(), list = [thread("th-rest-5")]
+        let store = OrgThreadsStore(taskId: "task-rest-3", cache: nil,
+                                    read: { OrgThreadsRead(threads: list, shownCount: 1) },
+                                    write: { _, _ in throw Refused() }, tasks: { nil }, moving: { finger.down })
+        await store.load()
+        finger.down = true
+        let took = await store.edit("th-rest-5", .watch(true))
+        XCTAssertFalse(took)
+        XCTAssertNotNil(store.error)
+        XCTAssertEqual(store.refusedThreadId, "th-rest-5")
+        finger.down = false
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertNotNil(store.error, "a read that waited wiped the refusal off the page")
+    }
 }

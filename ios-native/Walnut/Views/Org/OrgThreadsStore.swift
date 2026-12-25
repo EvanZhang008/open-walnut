@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 
 /// One Org node's Threads as the phone holds them: ONE store per node (`forNode`), read by every
 /// surface that shows them (the Org page, a task's Threads sheet), so a thread acted on in one is
@@ -82,7 +83,9 @@ final class OrgThreadsStore {
          write: ((String, OrgThreadEdit) async throws -> Void)? = nil,
          answered: ((String, OrgThreadEdit) async throws -> OrgThreadWriteAnswer)? = nil,
          tasks: (@MainActor () -> TasksStore?)? = nil, signals: FeedSignals? = nil,
-         askRead: (@MainActor () async -> Void)? = nil) {
+         askRead: (@MainActor () async -> Void)? = nil,
+         moving: @escaping @MainActor () -> Bool = { OrgHisScroll.isOn }) {
+        self.moving = moving
         self.taskId = taskId
         self.askRead = askRead ?? { await ApprovalCenter.shared.refresh() }
         self.signals = signals
@@ -115,6 +118,8 @@ final class OrgThreadsStore {
     /// The waiting asks the page's cards show (OrgThreadApprovals, from ApprovalCenter): read
     /// again on every refresh. A seam for WalnutTests.
     @ObservationIgnored private let askRead: @MainActor () async -> Void
+    /// He scrolls the list now (`OrgHisScroll`). A seam for WalnutTests.
+    @ObservationIgnored private let moving: @MainActor () -> Bool
     /// nil: the app's feed (`FeedSignals.shared`).
     @ObservationIgnored private let signals: FeedSignals?
 
@@ -140,7 +145,7 @@ final class OrgThreadsStore {
     static func eraseAll() {
         // A read still out (or asleep between its retries) lands on no store left: it outlives the
         // task that asked for it (`load`), so the generation fence ends it here.
-        for store in nodes.values { store.stopFollowing(); store.generation += 1 }
+        for store in nodes.values { store.stopFollowing(); store.generation += 1; store.news = nil }
         nodes = [:]
     }
 
@@ -184,16 +189,54 @@ final class OrgThreadsStore {
         refetch?.ask()
     }
 
+    /// What the server says now with his changes on their way over it: `threads` as soon as it is drawn
+    /// (`draw`). For what an answer decides, never for what the page shows.
+    var latest: [OrgThread]? {
+        pending.isEmpty ? readThreads : readThreads?.map { t in
+            pending[t.id].map { OrgThreadModel.optimistic(t, $0.change, now: $0.at) } ?? t
+        }
+    }
+
+    /// What reads brought while he scrolls, in their order: the page takes it once the list stands still.
+    @ObservationIgnored private var news: [() -> Void]?
+
+    /// A read brought something (`readThreads` holds it already; `change`: what else the page reads).
+    /// The page is not drawn anew under his finger: that takes the main thread for more than a frame. It
+    /// waits for the list to stand still, all of it together, so the page never says of a list it does not
+    /// show yet that it was read. Nothing on the page, or a failed read on it: drawn at once.
+    private func draw(_ change: @escaping () -> Void) {
+        if news != nil { news?.append(change); return }
+        guard threads != nil, lastRead?.failed != true, moving() else {
+            change()
+            return redraw()
+        }
+        news = [change]
+        Task { [weak self] in
+            let from = CACurrentMediaTime()
+            while let self, news != nil, moving(), CACurrentMediaTime() - from < OrgHisScroll.longest {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            self?.drawNow()
+        }
+    }
+
+    /// Whatever waits for the list to stand still is drawn now.
+    private func drawNow() {
+        guard let waited = news else { return }
+        news = nil
+        for change in waited { change() }
+        redraw()
+    }
+
     /// Recompute what the surfaces draw from the read and the changes on their way.
     private func redraw() {
-        guard let read = readThreads else {
+        guard let drawn = latest else {
             if threads != nil { threads = nil }
             return
         }
-        let drawn = pending.isEmpty ? read : read.map { t in
-            pending[t.id].map { OrgThreadModel.optimistic(t, $0.change, now: $0.at) } ?? t
-        }
-        if drawn != threads { threads = drawn }
+        guard drawn != threads else { return }
+        threads = drawn
+        OrgHisScroll.draws += 1
     }
 
     /// The node's row reads its counts off the task's status: predicted from the list as drawn
@@ -319,14 +362,15 @@ final class OrgThreadsStore {
             OrgThreadsPerf.step("readAnswered")
             listIds = Set(read.threads.map(\.id))
             readThreads = Self.merged(read.threads, keeping: foundById)
-            redraw()
-            // A failed read by id is asked again now that the list could be read.
-            probes = probes.filter { $0.value.result != .failed }
-            shownCount = read.shownCount
-            closedCount = read.closedCount
-            error = nil
-            fromCache = false
-            lastRead = .init(startedAt: started, failed: false)
+            draw {
+                // A failed read by id is asked again now that the list could be read.
+                self.probes = self.probes.filter { $0.value.result != .failed }
+                self.shownCount = read.shownCount
+                self.closedCount = read.closedCount
+                self.error = nil
+                self.fromCache = false
+                self.lastRead = .init(startedAt: started, failed: false)
+            }
             OrgReadNews.shared.answered()
             cache?.save(taskId, threads: read.threads, shownCount: read.shownCount, closedCount: read.closedCount)
             // A thread only a read by id holds is asked again: it may be gone since.
@@ -339,6 +383,7 @@ final class OrgThreadsStore {
             // it could not load (a read that failed before the copy came off the disk).
             if threads == nil { await hydrate() }
             guard gen == generation else { return }
+            drawNow()
             lastRead = .init(startedAt: started, failed: true)
             self.error = Self.readError(hasThreads: threads != nil, fromCache: fromCache, cause: error as? APIError)
             AppLog.warn("org", "threads load failed", ["taskId": taskId, "error": error.localizedDescription])
@@ -452,15 +497,13 @@ final class OrgThreadsStore {
             let thread = try await WalnutAPI().orgThread(taskId: taskId, threadId: threadId)
             foundById[threadId] = thread
             readThreads = Self.afterFound(thread, threads: readThreads)
-            redraw()
-            probes[threadId] = .init(startedAt: started, result: .found)
+            draw { self.probes[threadId] = .init(startedAt: started, result: .found) }
         } catch APIError.server(let status, _, _, _, _) where status == 404 {
             let after = Self.afterGone(threadId, threads: readThreads, found: foundById, listIds: listIds)
             foundById = after.found
             readThreads = after.threads
-            redraw()
             if !listIds.contains(threadId) { cache?.drop(threadId, from: taskId) }
-            probes[threadId] = .init(startedAt: started, result: .notFound)
+            draw { self.probes[threadId] = .init(startedAt: started, result: .notFound) }
         } catch {
             if let api = error as? APIError, api.isCancelled { return }
             probes[threadId] = .init(startedAt: started, result: .failed)
@@ -479,7 +522,7 @@ final class OrgThreadsStore {
               whole.updatedAt >= list[i].updatedAt else { return }
         list[i] = Self.replacing(list[i], whole)
         readThreads = list
-        redraw()
+        draw {}
     }
 
     /// One action on a thread: the card and the node's count change on the tap, the write goes,
@@ -497,7 +540,7 @@ final class OrgThreadsStore {
             let answer = try await write(threadId, edit)
             filed?(answer)
             settle(change, saved: true)
-            error = nil
+            if error != nil { error = nil }
             await load()
             return true
         } catch {
@@ -510,6 +553,7 @@ final class OrgThreadsStore {
             }
             await load()
             // Said after the read, which clears a read's own error: the refusal stays on the page.
+            drawNow()
             self.error = Self.refusedWords
             refusedThreadId = threadId
             refusedWhy = nil

@@ -119,6 +119,32 @@ final class OrgScrollRecordTests: XCTestCase {
         XCTAssertEqual(lines.count, 0)
     }
 
+    /// A late frame says what the list did in it.
+    func testALateFrameSaysWhetherTheListWasDrawnAnewOrBuiltCards() {
+        scroll(30)
+        OrgHisScroll.draws += 1
+        scroll(1, gap: sixtieth + 0.1)
+        scroll(3)
+        OrgHisScroll.builds += 1
+        scroll(1)
+        scroll(1, gap: sixtieth + 0.05)
+        scroll(3)
+        scroll(1, gap: sixtieth + 0.2)
+        rest(1.2)
+        XCTAssertEqual(lines.first?["drawnMs"], "100")
+        XCTAssertEqual(lines.first?["builtMs"], "50", "asked for just before a frame, laid out in the next")
+        XCTAssertEqual(lines.first?["lateMs"], "350")
+    }
+
+    /// A list out of the page moves no more, whatever its last touch was.
+    func testAListThatStandsStillOrLeftThePageIsNotMoving() async {
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        OrgHisScroll.moved(scroll)
+        XCTAssertTrue(OrgHisScroll.isOn, "between two flings it is as good as moving")
+        try? await Task.sleep(for: .seconds(OrgHisScroll.restAfter + 0.1))
+        XCTAssertFalse(OrgHisScroll.isOn)
+    }
+
     func testAnEmptySpaceIsTimedAsLongAsItStands() {
         scroll(30)
         record.showsEmpty = { true }

@@ -775,7 +775,7 @@ struct OrgThreadsView: View {
             // That very press: refused, its grey goes (the rest stays); taken, the server's
             // word on where the card stands settles whole or boxes.
             if !ok { ackStays.refuse(t.id, boxes: press.whole ? nil : press.ids, press: key); return }
-            let threads = store.threads ?? []
+            let threads = store.latest ?? []
             ackStays.landed(t.id, press: key, live: threads.first { $0.id == t.id }, place: placeOf(threads)(t.id))
             // The server's record of this very press (the last one, naming exactly what it sent): its Undo.
             if let record = answer.flatMap({ OrgAckStay.filedPress($0.ackUndo, boxes: press.ids) }) {

@@ -280,6 +280,7 @@ final class OrgCardWindow {
         }
         let plan = paging ? (build: blank.filter { $0.away == 0 }.map(\.key), drop: [], more: true)
             : Self.plan(blank: blank, built: built, reach: Self.stillScreens, close: reach.close)
+        if !plan.build.isEmpty { OrgHisScroll.builds += 1 }
         for key in plan.build {
             OrgThreadsPerf.count(key.contains("\n") ? .builtBox : .builtCard)
             OrgThreadsPerf.step(key.contains("\n") ? "box" : "card")
