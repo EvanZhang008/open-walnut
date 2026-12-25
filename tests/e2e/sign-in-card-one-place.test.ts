@@ -565,7 +565,7 @@ describe('a task told to leave its sign-in ask to the card, by its standing mark
     await closeBy(card.id, 'agent')
     await syncSignInCard()
     expect((await getLetter(l.id))!.archived).toBeFalsy()
-    expect(await endNote(s, card)).toEqual([`It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get ${card.id} says why).`, TRY])
+    expect(await endNote(s, card)).toEqual([`It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get {"id":"${card.id}","task":"${main}"} says why).`, TRY])
   })
 
   it('an ordinary card of the main agent, closed: the words it always had', async () => {
@@ -577,7 +577,7 @@ describe('a task told to leave its sign-in ask to the card, by its standing mark
     await follows(s, card.id)
     await closeBy(card.id, 'agent')
     expect(await endNote(s, card)).toEqual([
-      `It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get ${card.id} says why).`,
+      `It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get {"id":"${card.id}","task":"${main}"} says why).`,
       'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
       'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
     ])

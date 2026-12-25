@@ -170,7 +170,7 @@ describe('the note', () => {
     expect(body).toContain(`(${lead.threadId})`)
     expect(body).toContain(`(${own.threadId}) of Seed orders task (a1)`)
     expect(body).toContain('What looks like the same decision')
-    expect(body).toContain(`Read that card first (thread_get ${own.threadId})`)
+    expect(body).toContain(`Read that card first (thread_get {"id":"${own.threadId}","task":"a1"}). `)
     expect(body).toContain('Send that task what its card lacks (task_send, expect_reply=false)')
     expect(body).toContain('keep only the part it does not ask')
     expect(body).toContain('Your card lists that task')

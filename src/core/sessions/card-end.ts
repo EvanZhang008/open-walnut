@@ -66,6 +66,9 @@ export const quoted = (s: string, max: number): string => {
 };
 const taskName = (node: string, all: readonly Task[]): string => `"${quoted(all.find((t) => t.id === node)?.title ?? node, 80)}" (${node})`;
 
+/** The call that reads the card `threadId` of `node` as written: without its task the op looks on the reader's own Threads. It opens the card to any session, so it is named only to a task that may be told it (mayBeTold). */
+export const readCard = (threadId: string, node: string): string => `thread_get {"id":"${threadId}","task":"${node}"}`;
+
 /** The card by its id, its title when known, and its task. */
 export const cardName = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all: readonly Task[]): string =>
   `card ${card.id}${card.title ? ` "${quoted(card.title, 80)}"` : ''} of ${taskName(node, all)}`;

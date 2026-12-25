@@ -23,7 +23,7 @@ import { decisionNamedIn, decisionReply } from '../org/thread-answer-facts.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
-import { cardName, endWords, endsForGood, mayBeTold, pointedCard, quoted, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
+import { cardName, endWords, endsForGood, mayBeTold, pointedCard, quoted, readCard, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
 import type { CardFollow } from './task-record-types.js';
 
 /** His words on the card, at most this many characters: the newest end, where a long answer says what it decides. */
@@ -91,7 +91,7 @@ function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): str
 
 function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread, untellable }: CardNews): { from: string; note: string; body: string } {
   const place = untellable ? `card ${card.id} of the task ${node}` : cardName(card, node, all);
-  const readIt = `thread_get {"id":"${card.id}","task":"${node}"}`;
+  const readIt = readCard(card.id, node);
   if (!replies.length && end) {
     const told = before?.length ? `: "${wordsOf(before).words}"` : '';
     const other = unread === 'other_words';

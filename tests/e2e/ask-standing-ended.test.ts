@@ -50,12 +50,13 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
-import { __resetStandingAsks, endedBody, endedHow, followed, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { __resetStandingAsks, endedBody, endedHow, followed, runStandingAsks, runStandingEnded, standingBody, standingTellOn } from '../../src/core/sessions/standing-asks.js'
 import { threadsJsonFile } from '../../src/core/org/threads-sync.js'
 import { openAsksNow } from '../../src/core/ask-repeat.js'
 import { askKey } from '../../src/core/same-ask.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { moveThreadTo } from '../../src/core/org/thread-follow.js'
+import { executeOp } from '../../src/ops/index.js'
 
 const STOP_ASK = 'Come to the greenhouse computer and press the key so the heating program can be stopped now?'
 const STOP_REWORDED = 'Come to the greenhouse computer and press the key so the heating program can be stopped now, before the water tank is full?'
@@ -112,6 +113,15 @@ async function refusedWriter(title: string, ask: string, cardId: string): Promis
   expect(r.text).toContain(cardId)
   return w
 }
+/** The thread_get a note names, run as written by the session `sid`: the note's own words are the call. */
+async function runRead(note: string, sid: string): Promise<{ ok: boolean; text: string; id?: string }> {
+  const named = /thread_get (\{.*?\})/.exec(note)
+  expect(named, note).not.toBeNull()
+  const got = await executeOp('thread_get', JSON.parse(named![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: sid })
+  return { ok: got.ok, text: JSON.stringify(got), id: (got as { result?: { thread?: { id?: string } } }).result?.thread?.id }
+}
+/** Any call that reads a place: its card, its task or that task's chat. */
+const READS = /thread_get|task_get|task_history/
 async function pass(): Promise<string[]> {
   sent.length = 0
   return runStandingEnded()
@@ -441,6 +451,85 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect(all).not.toContain(p.id)
   })
 
+  it('a card closed with no word of his: the call its end note names says why, run as written by the task that was told', async () => {
+    const k = await taskWithSession('Rain barrel', 'Orchard', orchardLead)
+    const ASK = 'Move the rain barrel to the north corner this month, or leave it beside the kitchen door?'
+    await putCard(k.id, needsCard(k.id, 'th-c0060001', 'ak-barr0001', ASK))
+    const w = await refusedWriter('Barrel stand', ASK, 'th-c0060001')
+    await changeCard(k.id, 'th-c0060001', { state: 'answered', options: undefined, closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' } } as never)
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).toContain(`It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get {"id":"th-c0060001","task":"${k.id}"} says why).`)
+    expect(await runRead(sent[0]!.text, w.sid)).toMatchObject({ ok: true, id: 'th-c0060001' })
+  })
+
+  it('the first note, on a card read as the same by meaning: its call too runs as written', async () => {
+    const k = await taskWithSession('Bean poles', 'Orchard', orchardLead)
+    const w = await taskWithSession('Pea netting', 'Allotment', allotmentLead)
+    await putCard(k.id, needsCard(k.id, 'th-c0070001', 'ak-pole0001', 'Buy new bean poles at the market, or cut them from the hazel hedge?'))
+    await putCard(w.id, needsCard(w.id, 'th-c0070002', 'ak-pole0002', 'May the hazel hedge give this year\'s supports?'))
+    const { open } = (await openAsksNow())!
+    const of = (id: string) => open.find((a) => a.threadId === id)!
+    const note = standingBody(of('th-c0070002'), of('th-c0070001'), 'meaning', 'Bean poles')
+    expect(note).toContain(`Read that card first (thread_get {"id":"th-c0070001","task":"${k.id}"}). `)
+    expect(await runRead(note, w.sid)).toMatchObject({ ok: true, id: 'th-c0070001' })
+    for (const [task, id] of [[w.id, 'th-c0070002'], [k.id, 'th-c0070001']] as const) await closeCard(task, id)
+  })
+
+  it('the card is gone from the list: no call is named, for none would find it', async () => {
+    const k = await taskWithSession('Compost heap', 'Orchard', orchardLead)
+    const ASK = 'Turn the compost heap now with the big fork, or wait until the worms have done their part?'
+    await putCard(k.id, needsCard(k.id, 'th-c0080001', 'ak-comp0001', ASK))
+    await putCard(k.id, { ...needsCard(k.id, 'th-c0080002', 'ak-comp0002', 'Which day suits the seed swap?'), state: 'answered' } as OrgThread)
+    const w = await refusedWriter('Worm box', ASK, 'th-c0080001')
+    await writeThreadsFor(k.id, (cur) => ({ file: { ...cur, threads: cur.threads.filter((t) => t.id !== 'th-c0080001') }, out: null }))
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).toContain('It no longer waits on him there: that card is no longer there, and no answer of his is recorded there.\n')
+    expect(sent[0]!.text).not.toMatch(READS)
+  })
+
+  for (const wrote of [false, true]) {
+    it(`the card lists a private task by the time it ends${wrote ? ', and he wrote there' : ''}: the note names no call that reads it, and none of its words`, async () => {
+      const [card, askId] = wrote ? ['th-c0090001', 'ak-herb0001'] : ['th-c0090002', 'ak-herb0002']
+      const k = await taskWithSession(wrote ? 'Herb spiral' : 'Herb box', 'Orchard', orchardLead)
+      const p = await taskWithSession('Family matter', 'Orchard', orchardLead)
+      await updateTaskRaw(p.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
+      const ASK = wrote ? 'Lay the herb spiral with the old bricks, or order round stones from the quarry?' : 'Hang the herb box under the south window, or set it on the terrace wall for spring?'
+      await putCard(k.id, needsCard(k.id, card!, askId!, ASK))
+      const w = await refusedWriter(wrote ? 'Thyme cuttings' : 'Basil pots', ASK, card!)
+      if (wrote) {
+        const typed = await call('POST', `/api/v1/tasks/${k.id}/threads`, { text: 'The bricks are for the birthday.', thread: card })
+        expect(typed.status, typed.text).toBeLessThan(300)
+      }
+      await changeCard(k.id, card!, { state: 'answered', options: undefined, title: 'Birthday surprise', reply: 'Settled.', tasks: [p.id] })
+      expect(await pass()).toEqual([w.id])
+      const note = sent[0]!.text
+      expect(note).not.toMatch(READS)
+      expect(note).not.toMatch(/irthday|Herb|bricks|terrace/)
+      expect(note).toContain(`on the card ${card} of the task ${k.id}, and to leave that decision to it.`)
+      expect(note).toMatch(wrote ? /he wrote on that card at \d\d-\d\d \d\d:\d\d UTC, after you were told\. Ask that task what he wrote \(task_send\)\.\n/
+        : /It no longer waits on him there: that card asks him nothing any more: its task settled it or put it aside, and no answer of his is recorded there\.\n/)
+    })
+  }
+
+  it('every end of a place whose words may not be told: no call that reads it, and what to do instead', () => {
+    const at = '2026-12-22T10:00:00.000Z'
+    for (const where of [{ threadId: 'th-0a0a0a0a' }, {}]) {
+      const m = { ask: '', with: 'n1', at, node: 'n1', said: 'Restart the greenhouse computer tonight?', ...where }
+      const quiet = (over: object, ended: object) => endedBody({ ...m, ...over }, ended as never, 'Greenhouse heating', false)
+      const answered = quiet({}, { how: 'answered', chose: 'Tonight', at })
+      expect(answered).toContain('\nHe answered it there. Ask that task what was chosen (task_send).\nAct on that choice, ')
+      const byLead = quiet({}, { how: 'answered', chose: 'Tonight', at, by: 'Orchard lead' })
+      expect(byLead).toContain('\nOrchard lead answered it there in his place. Ask that task what was chosen (task_send).\n')
+      const chat = quiet({}, { how: 'spoke', at, chat: true })
+      expect(chat).toContain("he wrote in that task's chat at 12-22 10:00 UTC, after you were told. Ask that task what he wrote (task_send).\n")
+      const unread = quiet({ apart: 'unread' }, { how: 'changed', now: 'Order a second heater?' })
+      expect(unread).toContain('\nAsk that task whether it still asks your decision (task_send). If so, take your own ask off him and ask that task for his answer; else ask yours yourself. You are told this once.')
+      const gone = quiet({}, { how: 'gone' })
+      expect(gone).toContain(`no answer of his is recorded there${'threadId' in where ? '' : " (he may have answered in that task's chat)"}.\n`)
+      for (const note of [answered, byLead, chat, unread, gone, quiet({}, { how: 'changed', now: 'Order a second heater?' })]) expect(note).not.toMatch(/thread_get|task_get|task_history|Tonight|heater|Greenhouse/)
+    }
+  })
+
   it('a Threads file that cannot be read (the store answers an empty list) is no end', async () => {
     if (process.getuid?.() === 0) return
     const k = await taskWithSession('Ivy wall', 'Orchard', orchardLead)
@@ -468,7 +557,11 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect(await pass()).toEqual([w.id])
     const note = sent[0]!.text
     expect(note).toContain('he wrote on that card')
-    expect(note).toContain('thread_get th-c0050001')
+    expect(note).toContain(`Read what he wrote first (thread_get {"id":"th-c0050001","task":"${k.id}"}).`)
+    // The follower's own session runs that call as written, and reads his words there.
+    const read = await runRead(note, w.sid)
+    expect(read).toMatchObject({ ok: true, id: 'th-c0050001' })
+    expect(read.text).toContain('Buy the finished one')
     expect(note).not.toContain('no answer of his')
     expect(note).not.toContain('ask it yourself')
     expect(await pass()).toEqual([])

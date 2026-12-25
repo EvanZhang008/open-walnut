@@ -66,7 +66,7 @@ import { askTakenOf } from '../org/ask-taken-report.js';
 import { pressOf } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
-import { cardEnd, endWords, threadsReader, TRY_AGAIN, type CardEnd } from './card-end.js';
+import { cardEnd, endWords, readCard, threadsReader, TRY_AGAIN, type CardEnd } from './card-end.js';
 import { signInCardOver } from './letter-pointer.js';
 import { followPick } from './pick-follow.js';
 import { askedNowOf, followedPlace, type AskedNow } from './standing-follow.js';
@@ -173,7 +173,7 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
     `You ask the user ${mine}: "${flat(gives.ask, ASK_MAX)}".`,
     `${sure ? 'The same decision' : 'What looks like the same decision'} waits on him ${theirs} since ${keeps.at.slice(5, 16).replace('T', ' ')} UTC: "${flat(keeps.ask, ASK_MAX)}".`,
     `${retells(gives, keeps) ? 'Your card lists that task, which does the work, so its ask is the one he answers.' : keeps.at <= gives.at ? 'That place asked first, so it keeps the ask.' : 'Your card lists a task that asks him something of its own, so the other place keeps the ask.'} Both are open asks of him now.`,
-    `${sure ? '' : `Read that ${keeps.threadId ? `card first (thread_get ${keeps.threadId})` : `task first (task_get ${keeps.node})`}. `}If yours is that decision, take yours off him in this turn: ${off}. Send that task what its ${keeps.threadId ? 'card' : 'ask'} lacks (task_send, expect_reply=false). Walnut tells you his answer.`,
+    `${sure ? '' : `Read that ${keeps.threadId ? `card first (${readCard(keeps.threadId, keeps.node)})` : `task first (task_get ${keeps.node})`}. `}If yours is that decision, take yours off him in this turn: ${off}. Send that task what its ${keeps.threadId ? 'card' : 'ask'} lacks (task_send, expect_reply=false). Walnut tells you his answer.`,
     'If yours asks more than that one does, keep only the part it does not ask. If yours is another decision, leave it as it is: you are told this once.',
   ].join('\n');
 }
@@ -490,26 +490,26 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   return over({ how: 'gone' });
 }
 
-/** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule). `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
+/** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule); else no call that reads it is named either, since such a call answers any session. `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
 export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean, why?: CardEnd | null, signIn?: Awaited<ReturnType<typeof signInCardOver>>): string {
   // The place's title of now is its words too: told only when they may be.
   const whose = tell ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
   const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `on the Needs you of ${whose}`;
-  const read = m.threadId ? `thread_get ${m.threadId}` : `task_get ${m.node}`;
+  const read = m.threadId ? readCard(m.threadId, m.node!) : `task_get ${m.node}`;
   const first = `At ${m.at.slice(5, 16).replace('T', ' ')} UTC you were told the user is asked ${tell ? `"${flat(m.said ?? '', ASK_MAX)}"` : 'a decision of yours'} ${where}, and to leave that decision to it.`;
   if (ended.how === 'answered') {
     const who = ended.by ? `${flat(ended.by, 40)} answered it there in his place` : 'He answered it there';
     const chose = flat(ended.chose, 80);
     return [
       first,
-      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${read}).`,
+      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who}. Ask that task what was chosen (task_send).`,
       'Act on that choice, only for what that place asked, and do not ask him again. If your work needs another decision, ask that one.',
     ].join('\n');
   }
   if (ended.how === 'spoke') {
     return [
       first,
-      `That place no longer asks him that, and he wrote ${ended.chat ? "in that task's chat" : 'on that card'} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. Read what he wrote first (${ended.chat ? `task_history ${m.node}` : read}).`,
+      `That place no longer asks him that, and he wrote ${ended.chat ? "in that task's chat" : 'on that card'} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. ${tell ? `Read what he wrote first (${ended.chat ? `task_history ${m.node}` : read})` : 'Ask that task what he wrote (task_send)'}.`,
       'If it answers that decision, act on it, only for what that place asked, and do not ask him again. If a card, a status or a reply of yours still waits for his answer to it, correct that in this turn.',
       'Ask him yourself only for what his words there leave open.',
     ].join('\n');
@@ -518,11 +518,14 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
     return [
       first,
       `That place asks him in other words now, and it could not be read whether that is still the decision you left to it${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}.`,
-      `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
+      `${tell ? `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send)`
+        : 'Ask that task whether it still asks your decision (task_send). If so, take your own ask off him and ask that task for his answer'}; else ask yours yourself. You are told this once.`,
     ].join('\n');
   }
   const closed = why ? `that card ${endWords(why)}` : 'the place was closed or taken back';
-  const noAnswer = `${closed}, and no answer of his is recorded there (${read} says why${m.threadId ? '' : '; he may have answered in that task\'s chat'})`;
+  // A card that is gone is found by no call.
+  const more = [...(tell && why?.how !== 'gone' ? [`${read} says why`] : []), ...(m.threadId ? [] : ["he may have answered in that task's chat"])].join('; ');
+  const noAnswer = `${closed}, and no answer of his is recorded there${more ? ` (${more})` : ''}`;
   if (signIn) {
     const over = signIn === 'signed_in' ? 'he signed in on your machine' : why?.how === 'closed' && why.byHim ? closed : signIn === 'none_asks' ? 'no letter on that card asks for a sign-in any more' : noAnswer;
     return [first, `It no longer waits on him there: ${over}.`, TRY_AGAIN].join('\n');
