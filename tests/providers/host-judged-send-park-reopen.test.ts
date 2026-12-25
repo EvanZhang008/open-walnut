@@ -179,8 +179,8 @@ describe('every other way a send\'s wait ends', () => {
 
   it('a message of his that waited keeps when he sent it, also when a hold is handed on after it: his later close stands', async () => {
     folder.gone = false
-    const side = { down: true }
-    _setActiveLeaderSideForTesting({ sendToHost: async () => { if (side.down) throw new Error('the host devbox is not connected'); return { ok: true } } } as unknown as LeaderSide)
+    const side = { down: true, tries: 0 }
+    _setActiveLeaderSideForTesting({ sendToHost: async () => { side.tries++; if (side.down) throw new Error('the host devbox is not connected'); return { ok: true } } } as unknown as LeaderSide)
     const h = harness()
     h.runner.init()
     await h.runner.initialized
@@ -189,9 +189,9 @@ describe('every other way a send\'s wait ends', () => {
     const { enqueueMessage } = await import('../../src/core/session-message-queue.js')
     await enqueueMessage(SID, 'and the envelopes', { id: 'qm-his-late', sentBy: 'person' })
     bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'and the envelopes', sentAt: Date.now() - 10 * 60_000 }, ['*'], { source: 'mobile' })
-    await settle(300)
+    await vi.waitFor(() => expect(side.tries).toBe(1), { timeout: 10_000 })
     handHeldToHost(SID)
-    await settle(200)
+    await vi.waitFor(() => expect(side.tries).toBe(2), { timeout: 10_000 })
     side.down = false
     await redeliverWaitingFor('devbox')
     // Delivered and heard: his message is on the task, and the close he made after it stands.
