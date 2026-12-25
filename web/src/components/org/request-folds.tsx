@@ -259,16 +259,24 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
   return null;
 }
 
-/** Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. */
+/** The card each watched name stands on. */
+const cardOfName = new WeakMap<Element, HTMLElement>();
+let names: ResizeObserver | null = null;
+/** One watch for every card's name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
+const nameSizes = (): ResizeObserver => (names ??= new ResizeObserver((entries) => {
+  const read = entries.map((e) => ({ card: cardOfName.get(e.target), px: Math.floor(e.target.getBoundingClientRect().height) }));
+  for (const { card, px } of read) card?.style.setProperty('--thread-head', `${px}px`);
+}));
+
+/** Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's first answer, before the card's first paint. */
 export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean): void {
   useLayoutEffect(() => {
     const card = ground.current?.closest<HTMLElement>('.org-thread');
     const head = card?.querySelector<HTMLElement>(':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
     if (!on || !card || !head || typeof ResizeObserver === 'undefined') return undefined;
-    const say = () => card.style.setProperty('--thread-head', `${Math.floor(head.getBoundingClientRect().height)}px`);
-    say();
-    const size = new ResizeObserver(say);
+    const size = nameSizes();
+    cardOfName.set(head, card);
     size.observe(head);
-    return () => { size.disconnect(); card.style.removeProperty('--thread-head'); };
+    return () => { size.unobserve(head); card.style.removeProperty('--thread-head'); };
   }, [ground, on]);
 }
