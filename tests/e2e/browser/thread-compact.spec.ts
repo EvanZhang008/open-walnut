@@ -450,7 +450,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   menu = await openMenu(page, card)
   const row = menu.getByRole('menuitem', { name: COMPACT_WORDS })
   await expect(row).toBeDisabled()
-  await expect(row).toContainText('WIP')
+  await expect(row).toContainText('Working')
   // The failure comes while the menu is open: the card says it on its own line, in plain words.
   await fail()
   await expect(line).toHaveText(COMPACT_FAILED_WORDS)
