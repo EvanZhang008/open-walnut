@@ -276,6 +276,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* On the selected tab the count reads in the tab's own colour, as a selected chip's does: the muted
+   grey on the accent tint over a grey rail read 4.38:1 (the Org rail's count, 2026-12-25). */
+.wn-tab[aria-selected='true'] .wn-tab-count {
+  color: inherit;
+}
+
 .wn-tab-trailing {
   display: inline-flex;
   align-items: center;

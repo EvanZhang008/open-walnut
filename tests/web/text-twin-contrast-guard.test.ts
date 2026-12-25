@@ -69,6 +69,36 @@ describe('the dark theme\'s muted grey passes where it stands', () => {
   });
 });
 
+/**
+ * A selected tab or chip is a capsule of `--accent-subtle`. On that tint over a secondary ground the
+ * muted grey falls under 4.5:1 (2026-12-25: the Org rail's count on its selected tab read 4.38:1),
+ * so a count on a selected tab or chip reads in the control's own colour.
+ */
+describe('a count on a selected tab or chip reads in the control\'s own colour', () => {
+  const controls = readFileSync(join(__dirname, '..', '..', 'web', 'src', 'styles', 'choice-controls.css'), 'utf8');
+  const tokens = lightTokens(CSS);
+
+  it('the muted grey is under the line on the selected tint over a secondary ground', () => {
+    const tint = CSS.match(/--accent-subtle:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/);
+    expect(tint, 'the light --accent-subtle is an rgba colour').not.toBeNull();
+    const [r, g, b, a] = tint!.slice(1).map(Number);
+    const under = [1, 3, 5].map((i) => parseInt(tokens['--bg-secondary'].slice(i, i + 2), 16));
+    const mixed = [r, g, b].map((v, i) => Math.round(v * a + under[i] * (1 - a)));
+    const ground = `#${mixed.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    expect(contrast(tokens['--fg-muted'], ground)).toBeLessThan(4.5);
+    expect(contrast(tokens['--accent-text'], ground)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each([
+    ['tab', /\.wn-tab\[aria-selected='true'\] \.wn-tab-count\s*\{([^}]*)\}/],
+    ['chip', /\.wn-chip\[aria-selected='true'\] \.wn-chip-count\s*\{([^}]*)\}/],
+  ] as const)('the selected %s\'s count inherits', (_name, rule) => {
+    const body = controls.match(rule);
+    expect(body, 'the rule for the count on the selected control').not.toBeNull();
+    expect(body![1].replace(/\/\*[\s\S]*?\*\//g, '')).toMatch(/color:\s*inherit;/);
+  });
+});
+
 describe('the light theme\'s text colours clear 4.5:1', () => {
   const tokens = lightTokens(CSS);
 
