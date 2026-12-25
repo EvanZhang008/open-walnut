@@ -165,12 +165,15 @@ test('the decision a thread holds is drawn once above the chat; with the top off
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${other.thread.id}`, { title: second.title, reply: second.reply, state: 'answered' }, { 'x-walnut-caller-sid': sid })
   await expect(top.getByTestId('top-thread-pos')).toHaveText(/\/ 2$/, { timeout: 30_000 })
   if ((await top.getAttribute('data-thread-id')) === threadId) {
-    const before = await top.getByTestId('top-thread-next').boundingBox()
-    await top.getByTestId('top-thread-next').hover()
-    await top.getByTestId('top-thread-next').click()
+    // The top follows the list's one order, newest change first (b0d0906f25): the thread written last stands before the one
+    // on show, which stays on show, so it is the arrow back that goes to it.
+    await expect(top.getByTestId('top-thread-pos')).toHaveText('2 / 2')
+    const before = await top.getByTestId('top-thread-prev').boundingBox()
+    await top.getByTestId('top-thread-prev').hover()
+    await top.getByTestId('top-thread-prev').click()
     await expect(top).toHaveAttribute('data-thread-id', other.thread.id, { timeout: 15_000 })
     // The arrows stay where they were: nothing above the top grew or shrank.
-    expect((await top.getByTestId('top-thread-next').boundingBox())?.y).toBe(before?.y)
+    expect((await top.getByTestId('top-thread-prev').boundingBox())?.y).toBe(before?.y)
   } else {
     await expect(top).toHaveAttribute('data-thread-id', other.thread.id)
   }
