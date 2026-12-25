@@ -832,7 +832,11 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
     // The very words he saw there, filed a moment later than the turn that said them ended: a time alone would leave them his to read.
     const seenWords = upTo && e.t.messages.find((m) => m.id === s.id && m.answer?.at === upTo)?.answer?.text.trim();
     const upToSeen = (r: ThreadReply): boolean => !upTo || (named ? r.at === upTo : r.at <= upTo) || (!!seenWords && r.text.trim() === seenWords);
-    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, undefined, at, how, (r) => said(r) && upToSeen(r) && (!only || only(r)), pressed);
+    const home = s.id === 'description' ? null : boxKey(e, s.id);
+    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) {
+      const away = home !== null && key !== home;
+      stampRequest(e, key, undefined, at, how, (r) => said(r, away) && upToSeen(r) && (!only || only(r)), pressed);
+    }
   }
 }
 
@@ -841,9 +845,11 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
  * words of the node there that no other box's answer says (holding words it took the place of). Words kept from another
  * place, a summary or the first post, only when they are that answer's own, or it is the summary now. An answer the write's read marks leave
  * unread (it changed after he saw it) stays his to read. One that stands on another thread's card (`shared`) has no box
- * here to read it by, so it is read with the rest. A close reads all of it. Pure.
+ * here to read it by, so it is read with the rest. A close reads all of it. `away`: the reply is under another request
+ * that one answer covered together with this box's: only that answer itself is read there, never its older words (2026-12-25:
+ * his line under one item read three answers under another, which then folded away). Pure.
  */
-function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply) => boolean {
+function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply, away?: boolean) => boolean {
   if (box === 'description') {
     // Up to the summary he saw: one that came while he typed is not read by his words (2026-12-24, the user: "he read it or he did not").
     const read = t.closed ? undefined : t.entriesRead?.description ?? '';
@@ -862,10 +868,10 @@ function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (
   const ofOther = (r: ThreadReply) => r.at !== own.at && all.some((x) => x !== mine && x.answer?.at === r.at && same(r.text, x.answer.text) && !elsewhere(x));
   // The answer that is the card's summary reads what that one's Acknowledge does: the note it carries has no key of its own.
   const summary = !summaryUnread(t) && says(own.text, splitEarlier(descriptionOf(t) ?? '').head);
-  return (r) => {
+  return (r, away) => {
     if (r.from === 'summary' && summary) return true;
     const its = says(r.text, own.text) || says(own.text, r.text) || (r.from === from && same(r.text, own.text));
-    return its ? read && !ofOther(r) : r.from === from && r.at <= own.at && !inOther(r.text);
+    return its ? read && !ofOther(r) : !away && r.from === from && r.at <= own.at && !inOther(r.text);
   };
 }
 
