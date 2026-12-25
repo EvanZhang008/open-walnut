@@ -76,6 +76,9 @@ describe('two that stay two, each with why', () => {
     ['he acted on the copy alone', thread([his(0, [full(ack), copy({ acted: { at: at(9), how: 'reply' } })])])],
     ['the copy holds more than its words', thread([his(0, [full(), copy({ snoozed: { until: at(900), at: at(7), by: 'human' } })])])],
     ['it would change what he has to do', thread([his(0, [full(ack), copy()])])],
+    // Without the one he has to read now, he would have none to read until his snooze ends.
+    ['it would change what he has to do', thread([his(0, [full({ text: PART }), copy({ snoozed: { until: at(900), at: at(7), by: 'human' } })])])],
+    ['he acted on the copy alone', thread([his(0, [full(ack), copy({ acted: { ...ack.acted, word: { at: at(8), text: 'Read the pears one for me' } } })])])],
   ])('%s', (why, raw) => {
     const x = make(raw)
     expect([x.joined, x.why, x.changes, x.made]).toEqual([[], [why], false, raw])

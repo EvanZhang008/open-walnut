@@ -26,6 +26,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
+import type { ShapeStep } from '../../../src/core/org/thread-one-shape-steps.js'
 import { MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
@@ -75,7 +76,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     }
   }
   /** Taken back: every step, or `step` and those after it; null, the last one. */
-  const undo = async (step: 'told' | 'words_and_decision' | 'said_once' | null = 'told'): Promise<BackReport> => { const o = step ? { step } : {}; return takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at }) }
+  const undo = async (step: ShapeStep | null = 'told'): Promise<BackReport> => { const o = step ? { step } : {}; return takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at }) }
   const both = async (o: Parameters<typeof runOneShape>[0] = {}): Promise<{ dry: ShapeReport; wrote: ShapeReport }> => { const dry = await runOneShape({ ...o, dryRun: true }); return { dry, wrote: await runOneShape({ ...o, dryRunAt: dry.at }) } }
 
   beforeEach(async () => {
@@ -325,6 +326,32 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await stored()).toEqual(end)
     expect((await undo('told')).messages.kept_as_now).toBe(0)
     expect(await stored()).toEqual(old)
+  })
+
+  describe.each(['words_and_decision', 'said_once'] as const)('cut short in the step %s', (step) => {
+    const earlier = step === 'said_once' ? 'words_and_decision' : 'told'
+    const cases = (['before', 'after'] as const).flatMap((side) => (['bed-a', 'bed-b'] as const).flatMap((node) => [false, true].flatMap((goneOn) => [step, 'told' as const].map((to) => [side, node, goneOn ? 'gone on with' : 'left there', to] as const))))
+    it.each(cases)('%s the write of %s, %s, then taken back to before %s: each message once, as it was', async (side, node, then, to) => {
+      const nodes = made(18), row = { write: 'row-1', msgId: 'row-1' }, said = 'The straw for the long bed is dry and stands in the shed.'
+      for (const [i, n] of ['bed-a', 'bed-b'].entries()) {
+        const at = { at: ago(7), filedAt: ago(7), ...row }, r = (k: number, over: Raw) => ({ name: `A${k}`, id: `rp-00000000c${i}0${k}`, n: k + 1, ...at, ...over })
+        nodes[n].threads.push({ id: `th-00000000c${i}00`, title: 'The bed', state: 'needs', by: 'agent', createdAt: ago(9), updatedAt: ago(7), tno: 910 + i, needsAt: ago(7), ask: 'Bark?', askId: `ask-0000000c${i}00`, options: [{ label: 'Bark' }, { label: 'Straw' }], messages: [
+          { id: `tm-00000000c${i}01`, at: ago(12), text: 'Is it dry?', via: 'chat', n: 1, req: 910 + 2 * i, round: 'A', replies: [r(1, { kind: 'answer', from: 'answer', text: `${said} The barrow is free.`, write: 'row-0', msgId: 'row-0', at: ago(10) }), r(2, { kind: 'update', from: 'summary', text: said, write: 'row-0', msgId: 'row-0', at: ago(10) })] },
+          { id: `tm-00000000c${i}02`, at: ago(9), text: 'What goes on the bed?', via: 'chat', n: 9, req: 911 + 2 * i, round: 'A', replies: [r(3, { name: 'A1', kind: 'answer', from: 'answer', text: 'Both are here.' }), r(4, { name: 'A2', kind: 'ask', from: 'ask', text: 'Bark or straw for the long bed this winter?', ask: 'Bark?', options: ['Bark', 'Straw'], askId: `ask-0000000c${i}00` })] },
+        ] })
+      }
+      await lay(nodes)
+      const old = await stored()
+      await both({ step: earlier })
+      const found = await stored(), dry = await runOneShape({ dryRun: true, step })
+      expect(dry.by_step[step]!.joined).toBeGreaterThanOrEqual(2)
+      _atNodeWriteForTesting(async (s, n) => { if (s === side && n === node) throw new Error('cut') })
+      await expect(runOneShape({ dryRunAt: dry.at, step })).rejects.toThrow('cut')
+      _atNodeWriteForTesting(null)
+      if (then === 'gone on with') await both({ step })
+      expect((await undo(to)).messages.kept_as_now).toBe(0)
+      expect(await stored()).toEqual(to === 'told' ? old : found)
+    })
   })
 
   it('the marks of the first live run, which named no step beside a copy, keep their way back', async () => {

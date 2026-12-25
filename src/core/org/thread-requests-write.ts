@@ -675,7 +675,7 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  */
 function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>, pressed = false): void {
   if (!pressWritten(before, e.t)) return;
-  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) : undefined, pressed);
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) && !askInWords(r, e.t) : undefined, pressed);
 }
 
 /**
@@ -790,7 +790,7 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
   if (!head || !replies?.length) return;
   let changed = false;
   const next = replies.map((r) => {
-    if (!names.has(r.name) || actedOn(r) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)))) return r;
+    if (!names.has(r.name) || actedOn(r) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)) && !(carriesWords(r) && !askInWords(r, e.t)))) return r;
     changed = true;
     return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
   });
@@ -817,11 +817,15 @@ function heldReply(r: ThreadReply): boolean {
   return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
 }
 
+/** An act that answers no decision still reads the words this one came with. One with no choices is one with its words: an Acknowledge alone reads it, whole. */
+const readsWords = (r: ThreadReply, t: OrgThread, how: ReplyAct): boolean => carriesWords(r) && (how === 'ack' || !askInWords(r, t));
+
 /**
  * Mark a request's replies acted on: those said by `upTo` (all when absent) that `only` keeps, the
  * replies stored under another request that answer this one too (ThreadReply.for) included. A
  * decision is read only by an act that answers it (a choice, a close): an Acknowledge, a reaction or a
- * box reply leaves it waiting on him (review 2026-12-08, finding 2).
+ * box reply leaves it waiting on him (review 2026-12-08, finding 2). Words it came with are read as any words are
+ * (readsWords): the decision waits on, and once it is over they are read still.
  */
 function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean, pressed = false): void {
   const k = key.lastIndexOf('#');
@@ -835,8 +839,9 @@ function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string
     if (!mine && (other.slice(0, other.lastIndexOf('#')) !== node || !replies.some((r) => r.for?.includes(no)))) continue;
     let changed = false;
     const next = replies.map((r) => {
-      if (actedOn(r) || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
-      if (r.kind === 'ask' && !actSettlesDecision(how)) return r;
+      const settles = r.kind === 'ask' && actSettlesDecision(how) && !actSettlesDecision(r.acted?.how);
+      if ((actedOn(r) && !settles) || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
+      if (r.kind === 'ask' && !settles && !readsWords(r, e.t, how)) return r;
       changed = true;
       return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
     });

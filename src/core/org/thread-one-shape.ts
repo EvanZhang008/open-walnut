@@ -101,8 +101,12 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };
   const old = byPlace(was), left = byPlace(made), is = byPlace(t);
   // The words that went into another message come back where they stood, but for one written on since: it holds them.
-  const free = joined.filter((j) => { const [m, r] = [left, is].map((x) => x.get(JSON.stringify([j.head ?? null, j.into]))); return !!r && same(r, m); });
-  let back = free.length, kept = 0;
+  // A run cut short before its write took none away: what is still there comes back to nobody twice.
+  const away = joined.filter((j) => !is.has(JSON.stringify([j.from ?? null, j.gone])));
+  const stays = (x: ReadonlyMap<string, Raw>, j: Joined): Raw | undefined => x.get(JSON.stringify([j.head ?? null, j.into]));
+  const free = away.filter((j) => !!stays(is, j) && same(stays(is, j), stays(left, j)));
+  // One that stays as it was stored tells of no change itself, so its copy that does not come back is told here.
+  let back = free.length, kept = away.filter((j) => !free.includes(j) && same(stays(old, j), stays(left, j))).length;
   const thread = withHeads(t, (h) => {
     if (!Array.isArray(h.replies)) return h;
     const replies: unknown[] = h.replies.map((r: unknown) => {
@@ -110,7 +114,7 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
       const [o, m] = [old, left].map((x) => x.get(placeOf(h.id, r)));
       if (!o || !m || same(o, m)) return r;
       if (same(r, m)) { back++; return o; }
-      kept++;
+      if (!same(r, o)) kept++;
       return r;
     });
     const order = [...old.values()];

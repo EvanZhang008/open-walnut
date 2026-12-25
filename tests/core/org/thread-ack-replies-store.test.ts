@@ -29,6 +29,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import type { AckSkipped } from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
+type Raw = Record<string, any>
 let NODE = 'node-ack-replies'
 let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -149,6 +150,60 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const { id, box } = await readThenMore()
       await store.patchThread(NODE, id, { ack_answers: [box] }, 'human').catch(() => undefined)
       expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
+    })
+  })
+
+  describe('his Acknowledge on a card whose decision came with words (2026-12-25)', () => {
+    const WORDS = 'The pear trees are pruned and tied to the new wires.'
+    const waits = async (options = ['Bark', 'Straw']) => {
+      const q = await store.fileThreadMessage(NODE, { text: 'How are the pears?', via: 'chat', at: ago(30) })
+      const asks = { state: 'needs' as const, needsAt: ago(20), ask: 'Bark or straw?', askId: 'ak-0000000071', ...(options.length ? { options: options.map((label) => ({ label })) } : {}), reply: 'Two ways to feed them are open now.', replyAt: ago(20), by: 'agent' as const }
+      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q.thread.id ? { ...x, ...asks, messages: x.messages.map((m) => ({ ...m, answer: { text: WORDS, at: ago(20), part: true as const } })) } : x)) }, out: null }))
+      const [r] = requestsOf(await read(q.thread.id))[0]!.replies
+      expect([r!.kind, r!.from, r!.text.startsWith(WORDS), r!.acted]).toEqual(['ask', 'answer', true, undefined])
+      return { id: q.thread.id, box: { id: q.message.id, at: (await read(q.thread.id)).messages[0]!.answer!.at }, reply: { req: 1, name: r!.name } }
+    }
+    const goesOn = (id: string) => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, closed: undefined, state: 'working' as const, ask: undefined, askId: undefined, options: undefined, needsAt: undefined, by: 'agent' as const } : x)) }, out: null }))
+    const first = async (id: string) => { const t = await read(id), r = requestsOf(t)[0]!; return [r.status, r.replies[0]!.kind, r.replies[0]!.acted?.how] }
+
+    it('of the whole card: all on it is read, the words of the question too', async () => {
+      const { id } = await waits()
+      await store.patchThread(NODE, id, { close: 'acked' }, 'human')
+      expect((await first(id))[2]).toBeTruthy()
+      await goesOn(id)
+      expect((await first(id))[2]).toBeTruthy()
+      expect(requestsOf(await read(id))[0]!.status).not.toBe('fyi')
+    })
+    it.each([['its box', (x: Raw) => ({ ack_answers: [x.box] })], ['its name', (x: Raw) => ({ ack_replies: [x.reply] })]])('of the words by %s: the decision waits on, and once it is over they are read still', async (_name, press) => {
+      const x = await waits()
+      await store.patchThread(NODE, x.id, press(x) as never, 'human')
+      expect(await first(x.id)).toEqual(['needs', 'ask', 'ack'])
+      await goesOn(x.id)
+      expect((await first(x.id))[2]).toBe('ack')
+      expect(requestsOf(await read(x.id))[0]!.status).not.toBe('fyi')
+    })
+    it('its Undo gives the words back to read once the question is over', async () => {
+      const x = await waits(), pressed = await store.patchThread(NODE, x.id, { ack_answers: [x.box] } as never, 'human'), rec = pressed.ackUndo!.at(-1)!
+      await store.patchThread(NODE, x.id, { unack: { at: rec.at, boxes: rec.boxes } }, 'human')
+      expect(await first(x.id)).toEqual(['needs', 'ask', undefined])
+      await goesOn(x.id)
+      expect(await first(x.id)).toEqual(['fyi', 'answer', undefined])
+    })
+    it('his choice after it is his answer', async () => {
+      const x = await waits()
+      await store.patchThread(NODE, x.id, { ack_answers: [x.box] } as never, 'human')
+      await store.fileThreadMessage(NODE, { text: 'Bark', via: 'chat', at: ago(0), threadId: x.id, answers: { ask_id: 'ak-0000000071' } } as never)
+      expect((await first(x.id)).slice(1)).toEqual(['ask', 'choice'])
+    })
+    it('with no press of his, the words are his to read once the question is over', async () => {
+      const x = await waits()
+      await goesOn(x.id)
+      expect(await first(x.id)).toEqual(['fyi', 'answer', undefined])
+    })
+    it('a session\'s press never reads a question put in words alone', async () => {
+      const x = await waits([])
+      await store.patchThread(NODE, x.id, { ack_answers: [x.box] } as never, 'agent').catch(() => undefined)
+      expect(await first(x.id)).toEqual(['needs', 'ask', undefined])
     })
   })
 

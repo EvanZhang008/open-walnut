@@ -1342,7 +1342,7 @@ async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullab
   // threads_conversation_status: his Acknowledge reads a question in words like any reply for him (thread-requests-ack.ts).
   const asksInWords = human && await (await import('./thread-status5-served.js')).conversationStatusOn();
   const reads: Array<import('./thread-requests-ack.js').NamedRead> = cur ? namedRepliesRead(cur, named, sharedAnswers(file.threads), { asksInWords }) : named.map((n) => ({ n, box: replyBox(n), code: 'no_message' as const }));
-  const hisRead = (r: import('./thread-requests-ack.js').NamedRead) => !!r.reply && (r.reply.kind !== 'ask' || !!r.ask);
+  const hisRead = (r: import('./thread-requests-ack.js').NamedRead) => !!r.reply && (r.reply.kind !== 'ask' || !!r.ask || !!r.seen);
   const ok = reads.filter((r) => (human ? hisRead(r) : !!r.seen && !r.held && !(r.reply && actedOn(r.reply))));
   const skipped: AckSkipped = reads
     .filter((r) => !ok.includes(r) && !(human && hisRead(r)))

@@ -4,7 +4,7 @@
  * `said_once`: words one write stored twice are one message. Which two is told by stored facts: one write (its chat row
  * or call, or the same time), in one Request, brought here by one merge, and the text of one stands whole in the other's
  * (thread-text-stands.ts). The fuller one stays as it is stored, to the letter; the copy goes, and only when the one that
- * stays has all the copy had: each act of his, each field. Two he had both to read leave him one to read, and are told
+ * stays has all the copy had: an act of his of the same kind, each field. Two he had both to read leave him one to read, and are told
  * (`unread`); nothing else he has to do changes. Words said again by a later write are said again: they stay, and every
  * two that stay are named with why.
  */
@@ -46,8 +46,8 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
     if (!holders.length) return;
     const why = (x: Placed): Why | null => (x.r.from === 'opener' ? 'one is the first post' : !oneWrite(x, copy) ? 'written apart' : requestOf(x.head) !== requestOf(copy.head) ? 'they stand in different Requests'
       : mergeOf(x.head) !== mergeOf(copy.head) ? 'they came by different merges' : namesIt(copy, x, all, heads, named) ? 'another message names the copy'
-        : his(copy.r) && !(his(x.r) && x.r.acted!.how === copy.r.acted!.how) ? 'he acted on the copy alone' : more(copy.r).some((k) => !same(copy.r[k], x.r[k])) ? 'the copy holds more than its words'
-          : unread(copy.r) && !unread(x.r) ? 'it would change what he has to do' : null);
+        : his(copy.r) && !(his(x.r) && x.r.acted!.how === copy.r.acted!.how && (!copy.r.acted!.word || same(copy.r.acted!.word, x.r.acted!.word))) ? 'he acted on the copy alone' : more(copy.r).some((k) => !same(copy.r[k], x.r[k])) ? 'the copy holds more than its words'
+          : unread(copy.r) && (!unread(x.r) || (!!x.r.snoozed && !copy.r.snoozed)) ? 'it would change what he has to do' : null);
     const stays = holders.find((x) => !why(x));
     const two = (w: Why): void => { out.two.push({ reply: refOf(copy.r), why: w }); };
     // The nearest to one message says why they are two: one of the same write, if there is one.

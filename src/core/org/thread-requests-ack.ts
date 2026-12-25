@@ -15,7 +15,7 @@
  * decision with choices is still read only by his choice. Pure.
  */
 import type { OrgThread } from './threads-model.js';
-import { replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
@@ -44,7 +44,9 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     const r = requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined));
     const x = r?.replies.find((y) => y.name === n.name);
     if (!r || !x) return { n, box, code: 'no_message' };
-    if (x.kind === 'ask') {
+    // The words a decision with choices came with are read by it as any answer is; the decision waits on.
+    const words = carriesWords(x) && !askInWords(x, t);
+    if (x.kind === 'ask' && !words) {
       if (!opts.asksInWords || !askInWords(x, t)) return { n, box, reply: x, code: 'no_answer' };
       if (x.acted) return { n, box, reply: x, code: 'already_read' };
       // Its words as the thread's summary: the old entry that holds them is read with it, when unread now.
