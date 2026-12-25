@@ -33,7 +33,7 @@
  * field, so the record still has no message and no opener of its own, and an older release reads it
  * as the same closed record, carrying the field along untouched. Pure; no store import.
  */
-import { changedFields, changedReplies } from './thread-kept-fields.js';
+import { asStored, changedFields, changedReplies } from './thread-kept-fields.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import type { MergeKept, OrgThread, ThreadApart, ThreadsFile } from './thread-types.js';
 import { keptFieldsOf } from './thread-undoable.js';
@@ -53,7 +53,7 @@ export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, b
   const marks: NonNullable<MergeKept['marks']> = {};
   for (const m of messages) if (m.mergedFrom || m.arrivedAt) marks[m.id] = { ...(m.mergedFrom ? { mergedFrom: m.mergedFrom, ...(m.mergedAt ? { mergedAt: m.mergedAt } : {}) } : {}), ...(m.arrivedAt ? { arrivedAt: m.arrivedAt } : {}) };
   return {
-    from: rest, ...(Object.keys(marks).length ? { marks } : {}), into: changedFields(into, next), ...(branches.length ? { branches: [...branches] } : {}),
+    from: rest, ...(Object.keys(marks).length ? { marks } : {}), ...asStored(changedFields(into, next)), ...(branches.length ? { branches: [...branches] } : {}),
     ...(home ? { home } : {}), ...(from.state === 'needs' && next.state === 'needs' ? { asked: next.askId ?? '' } : {}),
   };
 }
@@ -71,7 +71,7 @@ export function withMergeNote(read: ThreadsFile, made: ThreadsFile, fromId: stri
   const [before, after] = [read.threads.find((t) => t.id === intoId), made.threads.find((t) => t.id === intoId)];
   if (!record || !before || !after) return made;
   const had = new Set(replyIds(before));
-  const note = { at: after.replyAt && after.replyAt > at ? after.replyAt : at, replies: replyIds(after).filter((id) => !had.has(id)), into: { ...changedFields(before, after), ...changedReplies(before, after) } };
+  const note = { at: after.replyAt && after.replyAt > at ? after.replyAt : at, replies: replyIds(after).filter((id) => !had.has(id)), ...asStored({ ...changedFields(before, after), ...changedReplies(before, after) }) };
   const mergeKept: MergeKept = { ...record.mergeKept!, note };
   return { ...made, threads: made.threads.map((t) => (t === record ? { ...t, mergeKept } : t)) };
 }
@@ -81,15 +81,15 @@ export function validMergeKept(v: unknown, id: string): MergeKept | undefined {
   const x = v as Partial<MergeKept> | undefined;
   const obj = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
   if (!obj(x) || !obj(x.from) || x.from.id !== id || !obj(x.into)) return undefined;
-  const into = keptFieldsOf(x.into);
+  const into = keptFieldsOf(x.into), stored = (o: { edits?: unknown }) => { const edits = keptFieldsOf(o.edits); return Object.keys(edits).length ? { edits } : {}; };
   const marks: NonNullable<MergeKept['marks']> = {};
   for (const [k, m] of Object.entries(obj(x.marks) ? x.marks : {})) if (obj(m)) marks[k] = { ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom, ...(isStr(m.mergedAt) ? { mergedAt: m.mergedAt } : {}) } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) };
   const branches = Array.isArray(x.branches) ? x.branches.filter(isStr) : [];
   const cardsOff = Array.isArray(x.cardsOff) ? x.cardsOff.filter((c) => isStr(c?.id) && isStr(c.task)).map(({ id: card, task }) => ({ id: card, task })) : [];
   const { messages: _none, ...from } = x.from as Record<string, unknown>;
-  const note = obj(x.note) && isStr(x.note.at) && Array.isArray(x.note.replies) && obj(x.note.into) ? { at: x.note.at, replies: (x.note.replies as unknown[]).filter(isStr), into: keptFieldsOf(x.note.into) } : undefined;
+  const note = obj(x.note) && isStr(x.note.at) && Array.isArray(x.note.replies) && obj(x.note.into) ? { at: x.note.at, replies: (x.note.replies as unknown[]).filter(isStr), into: keptFieldsOf(x.note.into), ...stored(x.note) } : undefined;
   return {
-    from: from as MergeKept['from'], ...(Object.keys(marks).length ? { marks } : {}), into, ...(branches.length ? { branches } : {}),
+    from: from as MergeKept['from'], ...(Object.keys(marks).length ? { marks } : {}), into, ...stored(x), ...(branches.length ? { branches } : {}),
     ...(isStr(x.home) ? { home: x.home } : {}), ...(isStr(x.asked) ? { asked: x.asked } : {}), ...(note ? { note } : {}),
     ...(Array.isArray(x.notesOff) && x.notesOff.some(isStr) ? { notesOff: x.notesOff.filter(isStr) } : {}), ...(cardsOff.length ? { cardsOff } : {}), ...(isStr(x.on) ? { on: x.on } : {}),
   };

@@ -60,6 +60,7 @@ export interface TakenFrom {
   homes?: Record<string, string>;
   /** What it changed of the thread that has them now (thread-kept-fields.ts). */
   into?: Record<string, KeptField>;
+  edits?: Record<string, KeptField>;
   /** His seen mark on the thread they were in, when it stood on one of them. */
   known?: ThreadKnown;
 }
@@ -113,10 +114,10 @@ export function validTaken(v: unknown): TakenFrom | undefined {
   const marks = x.marks && typeof x.marks === 'object' && !Array.isArray(x.marks)
     ? mergeMarks(Object.entries(x.marks).flatMap(([id, m]) => (m && typeof m === 'object' && messages.includes(id) ? [{ id, ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom } : {}), ...(isStr(m.mergedAt) ? { mergedAt: m.mergedAt } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) }] : []))) : {};
   const homes = Object.fromEntries(Object.entries(obj(x.homes) ? x.homes : {}).filter((e): e is [string, string] => messages.includes(e[0]) && isStr(e[1])));
-  const into = keptFieldsOf(x.into), k = x.known;
+  const into = keptFieldsOf(x.into), edits = keptFieldsOf(x.edits), k = x.known;
   return messages.length ? {
     id: x.id, title: x.title, at: x.at, by: x.by, messages, ...(x.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}),
-    ...(isStr(x.on) ? { on: x.on } : {}), ...(Object.keys(homes).length ? { homes } : {}), ...(Object.keys(into).length ? { into } : {}),
+    ...(isStr(x.on) ? { on: x.on } : {}), ...(Object.keys(homes).length ? { homes } : {}), ...(Object.keys(into).length ? { into } : {}), ...(Object.keys(edits).length ? { edits } : {}),
     ...(obj(k) && isStr(k.through) && isStr(k.by) && isStr(k.at) ? { known: { through: k.through, by: k.by as ThreadKnown['by'], at: k.at } } : {}),
   } : undefined;
 }

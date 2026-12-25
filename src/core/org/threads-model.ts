@@ -65,7 +65,7 @@ import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf }
 import { tookOf, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { homeOf } from './thread-home.js';
-import { changedFields } from './thread-kept-fields.js';
+import { asStored, changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
@@ -2516,7 +2516,7 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
   const taken: OrgThread = { ...rest, ...(ids.length ? { was: ids } : {}), ...(Object.keys(byId).length ? { wasBy: byId } : {}) };
   // What it changed of this thread, for its Undo (thread-kept-fields.ts).
   const into = changedFields(before, taken);
-  const thread: OrgThread = { ...taken, tookIn: [{ ...split.thread.splitFrom!, ...(Object.keys(into).length ? { into } : {}) }, ...(merged.thread.tookIn ?? [])].slice(0, TOOK_IN_MAX) };
+  const thread: OrgThread = { ...taken, tookIn: [{ ...split.thread.splitFrom!, ...(Object.keys(into).length ? asStored(into) : {}) }, ...(merged.thread.tookIn ?? [])].slice(0, TOOK_IN_MAX) };
   return { file: { ...merged.file, threads: merged.file.threads.map((t) => (t.id === intoId ? thread : t)) }, thread, from: split.from, closedFrom: split.closedFrom };
 }
 /** How many of the messages' moves into one thread it remembers for their Undo. */

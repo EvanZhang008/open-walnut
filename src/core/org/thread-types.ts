@@ -178,6 +178,8 @@ export interface KeptField { was?: unknown; edit?: { head: number; tail: number;
  *  - `into`: per field of the kept thread the merge changed, its value before and a signature of
  *    what the merge left. Taking the merge back gives a field its old value only while it still
  *    reads as the merge left it: anything written to the kept thread since stays;
+ *  - `edits`: the same for a summary or a reply with a long text kept as an edit, all its fields. Never in `into`:
+ *    a version that does not know the edit would drop it there and take the field for one that was not there before;
  *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one);
  *  - `home`: the node it came from to be merged here (thread-tree-merge.ts): it goes back there;
  *  - `asked`: both waited on his decision, one for the two: the id the kept thread asks it by ('': none);
@@ -194,10 +196,11 @@ export interface MergeKept {
   from: Omit<OrgThread, 'messages'>;
   marks?: Record<string, { mergedFrom?: string; mergedAt?: string; arrivedAt?: string }>;
   into: Record<string, KeptField>;
+  edits?: Record<string, KeptField>;
   branches?: string[];
   home?: string;
   asked?: string;
-  note?: { at: string; replies: string[]; into: Record<string, KeptField> };
+  note?: { at: string; replies: string[]; into: Record<string, KeptField>; edits?: Record<string, KeptField> };
   notesOff?: string[];
   cardsOff?: Array<{ id: string; task: string }>;
   on?: string;

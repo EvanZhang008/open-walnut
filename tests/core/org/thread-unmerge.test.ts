@@ -26,7 +26,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { mergeThreads, normalizeThreads, sweepClosed, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { mergedAway, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
+import { mergedAway, normalizeMergedRecord, validMerged, validMergeKept, withMergeNote } from '../../../src/core/org/thread-merged-record.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { guardWrite, unseenWordsOf } from '../../../src/core/org/organize/guards.js'
@@ -559,6 +559,45 @@ describe('upgrade and downgrade: the record with the kept fields', () => {
     expect(of(back, A).reply).toBe(heaterAgain().reply)
     expect(of(back, A).messages.map((m) => m.id)).toEqual([A_1, A_2])
     expect(threadIdNow(back, A)).toBe(A)
+  })
+
+  // The reader right before a long summary was kept as an edit: it keeps of a field its `was` and `left` alone.
+  const noEdits = releaseModule('src/core/org/thread-merged-record.ts', 'keptFieldsOf', 'af6236a596a1')
+  it.skipIf(!noEdits).each([['the merge alone', false], ['with its note', true]] as const)('%s: a build that knows no edits writes the record back: the Undo here then leaves the kept thread\'s summary as it is, never takes it away', async (_what, note) => {
+    const { validMergeKept: before } = await import(noEdits!) as { validMergeKept: typeof validMergeKept }
+    const long = 'The heater stands in the shed by the door. '.repeat(10).trim(), more = 'It wants a new fuse, then a dry day to try it. '.repeat(8).trim()
+    const kept = { ...thread(B, 'Heater', [q(B_1, 5, 'Is it on?', 'It is on.')]), state: 'answered', reply: long, replyAt: at(6), reply_by: BY } as OrgThread
+    const start = { version: 1, taskId: NODE, threads: [heaterAgain(), kept] } as ThreadsFile
+    const one = roundTrip(mergeThreads(start, A, B, BY, at(100)).file)
+    const noted = structuredClone(one)
+    of(noted, B).reply = `${more}\n\n${of(one, B).reply}`
+    const f = note ? roundTrip(withMergeNote(one, noted, A, B, at(101))) : one
+    const mine = of(f, A).mergeKept!
+    // The case is there: the merge keeps an edit, its note too, and none of it is in `into`.
+    for (const x of note ? [mine, mine.note!] : [mine]) expect(x.edits?.reply?.edit).toBeDefined()
+    for (const into of note ? [mine.into, mine.note!.into] : [mine.into]) expect(Object.entries(into).filter(([k, x]) => x.edit || ['reply', 'replyAt', 'state'].includes(k))).toEqual([])
+    const there = JSON.parse(JSON.stringify(f)) as ThreadsFile
+    of(there, A).mergeKept = JSON.parse(JSON.stringify(before(mine, A)))
+    expect(of(there, A).mergeKept).not.toHaveProperty('edits')
+    const back = roundTrip(unmergeThread(roundTrip(there), B, A, 'human', at(110))!.file)
+    expect([of(back, B).reply, of(back, B).replyAt]).toEqual([of(f, B).reply, of(f, B).replyAt])
+    expect(of(back, B).reply).toContain(long)
+    expect(of(back, A).reply).toBe(heaterAgain().reply)
+    // Kept whole, both go back as they were.
+    const whole = roundTrip(unmergeThread(f, B, A, 'human', at(110))!.file)
+    expect([of(whole, B).reply, of(whole, B).replyAt]).toEqual([long, at(6)])
+  })
+
+  it('each mark a record may have lost to another build reads as not known: the Undo still goes, and takes no word from the kept thread', () => {
+    const f = merged(), full = of(f, A).mergeKept!
+    for (const lost of ['into', 'marks', 'branches', 'asked', 'home', 'note', 'on', 'notesOff', 'cardsOff'] as const) {
+      const g = structuredClone(f)
+      of(g, A).mergeKept = { ...full, ...(lost === 'into' ? { into: {} } : { [lost]: undefined }) }
+      const back = roundTrip(unmergeThread(g, B, A, 'human', at(110))!.file)
+      expect(of(back, B).reply, lost).toContain(heaterNight().reply!)
+      expect(of(back, B).messages.map((m) => m.id), lost).toEqual([B_1])
+      expect(of(back, A).messages.map((m) => m.id), lost).toEqual([A_1, A_2])
+    }
   })
 })
 

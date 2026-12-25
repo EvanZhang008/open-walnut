@@ -14,7 +14,12 @@
  * the same, and the part that is not. A merge that adds a note to a summary keeps a few characters, not the
  * whole summary again (190 merges into one thread kept 73 MB). It is read back from the thread's text of
  * today through the steps after it; when something else was written since, it never goes back, so nothing
- * is lost. Pure; no store import.
+ * is lost.
+ *
+ * On disk a summary or a reply with such an edit stands in a map of its own beside `into` (`edits`, asStored),
+ * whole: a version that does not know the map drops it, and then the change never touches those fields. In
+ * `into` it would lose the edit alone, and a field with no `was` reads as one that was not there before.
+ * Pure; no store import.
  */
 import crypto from 'node:crypto';
 import type { KeptField, OrgThread } from './thread-types.js';
@@ -62,6 +67,26 @@ export function keptField(was: unknown, after: unknown, left = keptSig(after), s
     if (text.length * 2 < was.length) return { edit: { head, tail, text, sig: sig ?? keptSig(was) }, left };
   }
   return { ...(was !== undefined ? { was } : {}), left };
+}
+
+/** The fields a step keeps, as its record holds them: `edits` has those of a summary (its state too) or a reply with a text kept as an edit. */
+export interface StoredFields { into: Kept; edits?: Kept }
+
+/** The fields that go back together: a summary with its state, one reply's; else the field alone. */
+const groupOf = (k: string): string => (k === 'state' || SUMMARY_FIELDS.has(k) ? 'summary' : k.startsWith(REPLY) ? k.split('/')[1]! : k);
+
+/** `fields` of a step as its record holds them (StoredFields). Pure. */
+export function asStored(fields: Kept): StoredFields {
+  const all = Object.entries(fields), apart = new Set(all.flatMap(([k, f]) => (f.edit ? [groupOf(k)] : [])));
+  if (!apart.size) return { into: fields };
+  return { into: Object.fromEntries(all.filter(([k]) => !apart.has(groupOf(k)))), edits: Object.fromEntries(all.filter(([k]) => apart.has(groupOf(k)))) };
+}
+/** The fields a step keeps, read off its record. Pure. */
+export const fieldsKept = (x: Partial<StoredFields> | undefined): Kept => (x?.edits ? { ...x.into, ...x.edits } : x?.into ?? {});
+/** `x` with `fields` for what its step keeps. Pure. */
+export function withFields<X extends Partial<StoredFields>>(x: X, fields: Kept): X & StoredFields {
+  const { edits: _old, ...rest } = x;
+  return { ...rest, ...asStored(fields) } as X & StoredFields;
 }
 
 /** The fields that read otherwise on `after` than on `before`, as a step keeps them. Pure. */
@@ -170,10 +195,10 @@ export function keptSteps(threads: readonly OrgThread[], id: string): KeptStep[]
   for (const t of threads) {
     if (t.closed && t.mergeKept && t.mergedInto?.id === id && !t.mergedInto.task) {
       const on = t.mergeKept.on;
-      out.push({ key: mergeKey(t.id), at: on ?? t.mergedInto.at, fields: t.mergeKept.into, brought: (m) => m.mergedFrom === t.id });
-      if (t.mergeKept.note) out.push({ key: noteKey(t.id), at: on ?? t.mergeKept.note.at, fields: t.mergeKept.note.into, brought: () => false });
+      out.push({ key: mergeKey(t.id), at: on ?? t.mergedInto.at, fields: fieldsKept(t.mergeKept), brought: (m) => m.mergedFrom === t.id });
+      if (t.mergeKept.note) out.push({ key: noteKey(t.id), at: on ?? t.mergeKept.note.at, fields: fieldsKept(t.mergeKept.note), brought: () => false });
     }
-    if (t.id === id) for (const k of t.tookIn ?? []) out.push({ key: takeKey(k), at: k.at, fields: k.into ?? {}, brought: (m) => k.messages.includes(m.id) });
+    if (t.id === id) for (const k of t.tookIn ?? []) out.push({ key: takeKey(k), at: k.at, fields: fieldsKept(k), brought: (m) => k.messages.includes(m.id) });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -186,9 +211,9 @@ export function withKeptSteps(threads: readonly OrgThread[], id: string, steps: 
     const [merge, note] = [steps.get(mergeKey(t.id)), steps.get(noteKey(t.id))];
     if (next.mergeKept && next.mergedInto?.id === id && (merge || note)) {
       const kept = next.mergeKept;
-      next = { ...next, mergeKept: { ...kept, ...(merge ? { into: merge } : {}), ...(note && kept.note ? { note: { ...kept.note, into: note } } : {}) } };
+      next = { ...next, mergeKept: { ...(merge ? withFields(kept, merge) : kept), ...(note && kept.note ? { note: withFields(kept.note, note) } : {}) } };
     }
-    if (t.id === id && t.tookIn?.some((k) => steps.has(takeKey(k)))) next = { ...next, tookIn: t.tookIn.map((k) => { const into = steps.get(takeKey(k)); return into ? { ...k, into } : k; }) };
+    if (t.id === id && t.tookIn?.some((k) => steps.has(takeKey(k)))) next = { ...next, tookIn: t.tookIn.map((k) => { const fields = steps.get(takeKey(k)); return fields ? withFields(k, fields) : k; }) };
     return next;
   });
 }

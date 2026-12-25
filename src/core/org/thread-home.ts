@@ -12,7 +12,7 @@
  */
 import { reopened } from './thread-closed-by.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
-import { changedFields, keptSteps, repliesAsBefore, replyFieldsOf, sameThreadWord, stepKeys, takeStepOff, withKeptSteps } from './thread-kept-fields.js';
+import { changedFields, fieldsKept, keptSteps, repliesAsBefore, replyFieldsOf, sameThreadWord, stepKeys, takeStepOff, withFields, withKeptSteps } from './thread-kept-fields.js';
 import { noUndo as no, said } from './thread-undo-words.js';
 import type { MergeMarks, TakenFrom } from './thread-undoable.js';
 import { fallbackTitle, movedAway, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
@@ -194,7 +194,7 @@ export function mergedHereNow(file: ThreadsFile, gone: string, id: string, into:
   return { ...file, threads: file.threads.map((t) => {
     if (t.mergedInto?.id !== gone || t.mergedInto.task) return t;
     const kept = t.mergeKept, mine = into.get(t.id);
-    return { ...t, mergedInto: { ...t.mergedInto, id, title }, ...(kept ? { mergeKept: { ...kept, into: mine?.fields ?? {}, ...(mine ? { on: mine.on } : {}), ...(kept.note ? { note: { ...kept.note, into: replyFieldsOf(kept.note.into) } } : {}) } } : {}) };
+    return { ...t, mergedInto: { ...t.mergedInto, id, title }, ...(kept ? { mergeKept: { ...withFields(kept, mine?.fields ?? {}), ...(mine ? { on: mine.on } : {}), ...(kept.note ? { note: withFields(kept.note, replyFieldsOf(fieldsKept(kept.note))) } : {}) } } : {}) };
   }) };
 }
 

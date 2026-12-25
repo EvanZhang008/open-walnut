@@ -36,7 +36,7 @@
  * Message numbers are the write layer's (thread-message-numbers.ts: a message that comes home takes
  * its own number back). Pure.
  */
-import { keptSteps, repliesAsBefore, replyFieldsOf, replyIdsOf, sameThreadWord, stepKeys, takeStepOff, withKeptSteps, type StepOff } from './thread-kept-fields.js';
+import { fieldsKept, keptSteps, repliesAsBefore, replyFieldsOf, replyIdsOf, sameThreadWord, stepKeys, takeStepOff, withKeptSteps, type StepOff } from './thread-kept-fields.js';
 import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
@@ -116,12 +116,12 @@ const nextMerge = (file: Pick<ThreadsFile, 'threads'>, record: OrgThread, intoId
 function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string): { file: ThreadsFile; said: string[] } {
   const { note, notesOff = [] } = record?.mergeKept ?? {};
   if (!record || (!note && !notesOff.length)) return { file, said: [] };
-  const gone = new Set(note?.replies ?? []), said = [...notesOff];
-  for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || note?.into[`reply/${r.id}/text`])) said.push(r.text);
+  const gone = new Set(note?.replies ?? []), said = [...notesOff], changed = fieldsKept(note);
+  for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || changed[`reply/${r.id}/text`])) said.push(r.text);
   const here = new Set(file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => (h?.replies ?? []).flatMap((r) => r.id ?? [])));
   const filed = [...gone].filter((id) => !here.has(id));
   // A reply it changed that is not on the kept thread now: as it was, wherever it is, or when it comes back to this node.
-  const words = replyFieldsOf(note?.into ?? {}), away = [...replyIdsOf(words)].some((id) => !here.has(id));
+  const words = replyFieldsOf(changed), away = [...replyIdsOf(words)].some((id) => !here.has(id));
   const next = nextMerge(file, record, intoId);
   // A message it was filed under may have been taken to another thread since: it comes off wherever it is.
   let off: ThreadsFile = { ...file, threads: file.threads.map((t) => withoutReplies(t, gone)) };
