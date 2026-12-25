@@ -71,12 +71,13 @@ async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, en
     // A config read still in flight when the test ends meets a closed page: nothing is left to answer.
     const res = await route.fetch().catch(() => null);
     if (!res) return;
-    const body = await res.json() as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } };
+    const body = await res.json().catch(() => null) as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } } | null;
+    if (!body) return;
     body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on, ...more };
     const ui = { ...(body.config.ui ?? {}), ...uiMore };
     if (engine === undefined) delete ui.hidden_parts_engine; else ui.hidden_parts_engine = engine;
     body.config.ui = ui;
-    await route.fulfill({ response: res, json: body });
+    await route.fulfill({ response: res, json: body }).catch(() => {});
   });
 }
 
@@ -176,8 +177,9 @@ test('on, in a browser that was never here: the whole read goes before the page 
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
   await expect.poll(() => sequence(one)).toEqual(['words:HP_ONE the l', LINES_AND_TASKS]);
-  // The reader's own, of exactly the chat's rows: no turn window on top of the tail.
-  expect(rawReads).toHaveLength(1);
+  // The reader's own, of exactly the chat's rows: no turn window on top of the tail. It goes a moment
+  // after the switches are in, while the reply's closed line already stands (drawn from the row at once).
+  await expect.poll(() => rawReads.length).toBe(1);
   const asked = new URLSearchParams(rawReads[0]);
   expect(asked.has('written')).toBe(false);
   expect([asked.get('turns'), asked.get('tail')]).toEqual(['0', String(ROWS.length)]);
