@@ -41,6 +41,7 @@ import { fileThreadMessage, mergeThread, readThreads, writeThreadsFor } from '..
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { updateThread, type OrgThread, type ThreadPatch, type UpdateOpts } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
@@ -745,12 +746,19 @@ describe('the card was merged into another card of the lead', () => {
     const into = await merged(th, { askId: 'ask-90189002' })
     await update(into, { reply: 'The office is open until six on Fridays, by the way.' }, 0)
     const follower = await worker('Names the old id')
-    expect(await report(follower, th)).toEqual({
+    const refused = await report(follower, th)
+    expect(refused).toEqual({
       status: 409,
-      said: `${ENDED(th)} It was merged into ${into}, which asks him now: read it, and if that is your decision, pass its id as same_as. Else ask what is still open in your own words, without same_as.`,
+      said: `${ENDED(th)} It was merged into ${into}, which asks him now: read it (thread_get {"id":"${into}","task":"${lead}"}), and if that is your decision, pass its id as same_as. Else ask what is still open in your own words, without same_as.`,
     })
     expect(unbound).toEqual(['card_ended'])
     expect(await pointerOf(follower)).toBeUndefined()
+    // The call the line names, made as it is written by the task that was refused: it answers, with that card.
+    const named = JSON.parse(/thread_get (\{.*?\})/.exec(refused.said)![1]!) as Record<string, unknown>
+    const got = await executeOp('thread_get', named, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: follower.sid })
+    expect(got.ok, JSON.stringify(got)).toBe(true)
+    expect((got.result as { thread: OrgThread }).thread).toMatchObject({ id: into, ask: AGAIN })
+    expect((await fetch(`${base}/api/v1/tasks/${String(named.task)}/threads/${String(named.id)}`, { headers: { 'x-walnut-caller-sid': follower.sid } })).status).toBe(200)
     expect((await report(follower, into)).status).toBe(200)
     expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into })
   })

@@ -417,7 +417,7 @@ async function unboundPlace(task: Task, sameAs: string, all: readonly Task[]): P
     const found = await cardInReach(task, named, all);
     const into = found && await mergedAndAsks(task, named, found, all);
     return found
-      ? { code: 'card_ended', say: `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. ${into ? `It was merged into ${into}, which asks him now: read it, and if that is your decision, pass its id as same_as. Else ask` : 'Ask'} what is still open in your own words, without same_as.` }
+      ? { code: 'card_ended', say: `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. ${into ? `It was merged into ${into}, which asks him now: read it (thread_get {"id":"${into}","task":"${found.owner.id}"}), and if that is your decision, pass its id as same_as. Else ask` : 'Ask'} what is still open in your own words, without same_as.` }
       : { code: 'card_unknown', say: `No card ${named} on a Threads list in your team. Pass the id of a card or task above or beside you that asks this decision.` };
   }
   const owner = reachOf(task, all).has(sameAs) ? tasksByIdOf(all).get(sameAs) : undefined;
