@@ -425,6 +425,9 @@ test('the switch off: today\'s card, its status at the top and its count of ever
     await expect(footOf(box).getByTestId('org-conversation-status')).toHaveCount(0)
     const below = await openCard(page, width, threadId(width, BELOW), false)
     await expect(decisionBox(below).getByTestId('org-thread-popped-input'), 'its decision has its own field').toBeVisible()
+    // The cards above it fill in after it was brought up: brought up again for its picture.
+    await bring(below, 'start')
+    await afterRest(page)
     await still(page, below, 'off-below', width)
   }
 })
@@ -863,7 +866,13 @@ for (const width of WIDTHS) {
       if (press === 'key') {
         expect(moved.px, `card ${n}, its key: ${moved.what}`).toBeLessThanOrEqual(1)
         expect(moved.scroll, `card ${n}, its key: the list does not scroll`).toBeLessThanOrEqual(1)
-      } else await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent stands whole, not acknowledged').not.toContainText(/Acknowledged|WIP/)
+      } else {
+        // In the line under his field, its one place on a card in the list, until the thread's next words (351bc05e0c).
+        const sent = card.getByTestId('org-thread-sending')
+        await expect(sent, 'what he sent stands whole').toContainText(words)
+        await expect(sent, 'and is not acknowledged').not.toContainText(/Acknowledged|WIP/)
+        await expect(card.getByText(words, { exact: true }).and(page.locator(':visible')), 'and stands there once').toHaveCount(1)
+      }
       if (press === 'field') await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
     }
   })
