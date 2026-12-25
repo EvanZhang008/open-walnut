@@ -258,6 +258,8 @@ interface WriteOpts {
   move?: { from?: string } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with threads_reply_said on. */
   said?: readonly SaidLine[] | null;
+  /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
+  spoke?: ReadonlySet<string>;
   /** Whose turn ends with this write (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
@@ -398,7 +400,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       if (file !== made) out = freshOut(out, file);
       return file;
     }
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, items: opts.items ?? null, turn });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, spoke: opts.spoke, items: opts.items ?? null, turn });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -1175,7 +1177,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
-    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });
@@ -1785,6 +1787,7 @@ export async function writeOwnThreads(
   said?: readonly SaidLine[],
 ): Promise<string[]> {
   const at = new Date().toISOString();
+  const spoke = new Set<string>();
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
   // threads_line_words_current: a line with news opens again a thread Walnut closed by itself within the day (thread-closed-by.ts opensForLine), as a
   // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
@@ -1802,9 +1805,10 @@ export async function writeOwnThreads(
     const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
-  }, said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {});
+  }, { spoke, ...(said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {}) });
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
+    spoke.clear();
     let file = cur;
     const done: string[] = [];
     // Each write its thread refuses (or a needs or reopen a line never makes) is left out, and said in `out`.
@@ -1822,6 +1826,7 @@ export async function writeOwnThreads(
           file = updateThread(file, w.id, p, by, at, undefined, { line: true }).file;
           const now = file.threads.find((t) => t.id === w.id);
           if (out?.made && was && now) out.made.set(w.id, { before: was, after: now });
+          if (p.reply?.trim()) spoke.add(w.id);
           done.push(w.id); made = true; break;
         } catch (err) {
           if (!(err instanceof ThreadError)) throw err;

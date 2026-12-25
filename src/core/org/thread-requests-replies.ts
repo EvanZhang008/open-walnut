@@ -141,7 +141,7 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null): void {
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null, spoke = false): void {
   const t = e.t;
   // Done over a decision he has not made would end it unseen: its reply is his to read, as a result's is.
   if (said?.done && before && asksHim(before)) { const { done: _d, ...rest } = said; said = rest; }
@@ -189,7 +189,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const head = e.head(key);
     // Said for another message of his is not said for this one, but by one write.
     const forThis = (r: ThreadReply) => key !== own || !r.placed || !head?.replies().includes(r) || head.home(r) === i || sameWrite(r, { at: a.at, msgId: a.msgId, ...(wroteSlot(m) ? { write: wrote.write } : {}) });
-    const held = have.find((r) => says(r.text, a.text) && forThis(r));
+    // Told before, and now the answer: a told word never holds one back (fileOne makes it the result).
+    const itSays = kindSaid(wroteSlot(m) ? said : null, answerSays(a), at, !!a.interim);
+    const held = have.find((r) => says(r.text, a.text) && forThis(r) && !(wroteSlot(m) && isTold(r) && !isTold(itSays)));
     if (held || (old && have.some((r) => norm(r.text).includes(norm(a.text))))) {
       e.setMessage(i, { answerFiled: mark });
       if (held?.placed && key === own && head!.replies().includes(held) && i > head!.home(held)) head!.set({ replies: head!.replies() }, new Map([[held.name, i]]));
@@ -200,7 +202,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // new reply replaces the one filed from it, found by the time the old mark keeps.
     const was = m.answerFiled ? m.answerFiled.slice(0, m.answerFiled.lastIndexOf('#')) : null;
     const replaced = was ? have.find((r) => r.from === 'answer' && r.kind !== 'ask' && r.at === was) : undefined;
-    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ...(here ? { placed: true as const } : {}), ev: { at: a.at, text: a.text, ...kindSaid(wroteSlot(m) ? said : null, answerSays(a), at, !!a.interim), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}), ...(wroteSlot(m) ? wrote : {}) } }).get(sig)!;
+    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ...(here ? { placed: true as const } : {}), ev: { at: a.at, text: a.text, ...itSays, from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}), ...(wroteSlot(m) ? wrote : {}) } }).get(sig)!;
     if (!one.keys.includes(key)) one.keys.push(key);
     one.at.push(i);
   });
@@ -226,12 +228,13 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   if (base && latest) {
     const words = descriptionOf(t);
     const prev = descriptionOf(base);
-    if (words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried))) {
+    const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
+    if (words && (put || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
       const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : answerSays({ interim: true, text: words });
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
       const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
-      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
+      const again = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
       else push(latest, ev);
@@ -252,6 +255,17 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
     }
   }
+}
+
+/**
+ * The summary's words, told before under his last message there, are the result now: this write says them again, as one.
+ * The later word on a message says what it is (2026-12-25); a state that moves with no words is no word on it (WriteOpts.spoke).
+ */
+function isResultNow(e: Edit, words: string, said: SaidLine | null, key: string): boolean {
+  const { t } = e, head = e.head(key);
+  if (!head || t.closed || (said ? said.kind !== 'answer' : t.state !== 'answered')) return false;
+  const text = splitEarlier(words).head;
+  return head.replies().some((r) => isTold(r) && says(r.text, text) && (!r.placed || head.home(r) === head.last()));
 }
 
 /**
@@ -564,7 +578,7 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
   const where = new Map<string, number>();
   const target = to ?? head.last();
   // A later message this write names takes the reply; one it names nothing for, never. A reply stored before places counts for its whole number, and stays.
-  const move = (r: ThreadReply) => { if (to !== undefined && r.placed && to > head.home(r)) where.set(r.name, to); };
+  const move = (r: ThreadReply, back = false) => { if (to !== undefined && r.placed && (to > head.home(r) || back)) where.set(r.name, to); };
   const merge = (i: number) => {
     const r = replies[i]!;
     const text = textOf(r, ev);
@@ -575,7 +589,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
     if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }
     if (ev.acted && !actedOn(r) && !doneReads(r)) { const { acted: _own, ...rest } = replies[i]!; replies[i] = sayingNow(rest, rest); }
-    move(replies[i]!);
+    // Told of another message of his, now the result: it stands where the result is for.
+    move(replies[i]!, isTold(r) && !isTold(replies[i]!));
   };
   const append = (more: { replaces?: string; at?: string } = {}) => {
     const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;

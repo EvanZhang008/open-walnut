@@ -72,6 +72,17 @@ describe('with the switch on', () => {
     expect(lineOutcome(t, line(t, 'working', said[2]))).toEqual({ patch: null, why: 'same' })
   })
 
+  it('the card\'s very words, said again as the result, go with the write, and the summary stays as it is', () => {
+    setLineWordsCurrent(true)
+    const { f, id } = unread()
+    const g = updateThread(f, id, { state: 'working', reply: 'Potting the basil now.' }, NODE, at(5)).file, t = of(g, id)
+    expect(patchForLine(t, line(t, 'done', 'Potting the basil now.'))).toMatchObject({ state: 'answered', reply: t.reply })
+    // Words that are only a part of the card's say nothing of the whole.
+    expect(patchForLine(t, line(t, 'done', 'Potting the basil'))).not.toHaveProperty('reply')
+    const after = of(write(g, id, 'done', 'Potting the basil now.', at(10)), id)
+    expect([after.reply, after.replyAt]).toEqual([t.reply, t.replyAt])
+  })
+
   it('a result keeps its own line breaks under the words', () => {
     setLineWordsCurrent(true)
     const list = 'Sun on the rail:\n- basil\n- thyme'

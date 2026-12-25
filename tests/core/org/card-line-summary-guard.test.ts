@@ -76,6 +76,7 @@ const STORE_WRITES: Record<string, string> = {
 const RULE: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts linePatch: reply: words': 'an answered line\'s words come from lineSummary',
   'src/core/sessions/status-thread-line.ts lineSummary: reply: words': 'the rule itself: no own result holds, so the words are the summary as before',
+  'src/core/sessions/status-thread-line.ts lineSummary: reply: t.reply': 'the card\'s own words, said again: the summary stays as it is',
   'src/core/sessions/status-thread-line.ts composeAbove: reply#1': 'the rule itself: the words above the result kept whole',
   'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',

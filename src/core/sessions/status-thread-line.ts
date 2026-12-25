@@ -277,7 +277,9 @@ export function lineSummary(t: OrgThread, words: string | undefined, settled = f
   // Once he has read the result the result he knows may go, as before (review 2026-12-02: a long read result left every later line kept_result for good).
   const keepsPicture = t.state === 'answered' ? hasThreadNews(t) : t.state !== 'needs';
   if (settled || !lineWordsCurrentNow() || !keepsPicture || !cardHolds(t) || !ownResult(t)) return { patch: { reply: words } };
-  if (flat(t.reply ?? '').includes(flat(withoutEarlier(words)))) return { patch: {}, same: true };
+  const has = flat(t.reply ?? ''), says = flat(withoutEarlier(words));
+  // The very words again go with the write, for they may be the result now (threads-store.ts WriteOpts.spoke); they change nothing of the summary.
+  if (has.includes(says)) return { patch: has === says ? { reply: t.reply } : {}, same: true };
   const above = composeAbove(t, words);
   return 'room' in above ? above : { patch: above };
 }
