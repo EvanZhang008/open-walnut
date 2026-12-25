@@ -47,6 +47,7 @@ import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, report
 
 export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
+import { personsReply } from './thread-answer-facts.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
 import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
@@ -70,7 +71,7 @@ const ASK_MORE_MAX = 1200;
  * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
  * shows no choices.
  */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string; asked?: DecisionWords }
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
 
@@ -205,8 +206,17 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
 }
 
 /**
+ * He answered the decision `t` holds, and a later report asks it again under the same id: the place is made anew, with the
+ * time, the words and the choices it is asked with now. Kept as it was, his next answer was read against the question he
+ * had answered already: a pick from new choices was no pick, and his own words took nothing's place (2026-12-26).
+ */
+const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id === ask.id && !!ask.reported
+  && t.messages.some((m) => m.answers?.ask_id === ask.id && !m.answers.stale && !m.delivery?.withdrawn && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
+
+/**
  * The file with `ask` placed on its thread: once per decision (a thread that already holds it keeps
- * it, unless the task now names another), and one decision per task (an older one's place goes).
+ * it, unless the task now names another, or asks it again after his answer: answeredPlace), and one decision per task (an
+ * older one's place goes).
  * `ask` null: the report asks nothing now, so every place goes (asked again later, it is placed
  * again by the rule); so does an ask a thread in needs already carries (needsThreadOf). The same
  * file when nothing changes. The place moves no clock: nothing he reads changed yet. Pure.
@@ -221,12 +231,13 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t) && !other(t));
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
   const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || endedUnanswered(t)));
-  if (!stale && (!target || held?.id === target)) return file;
+  const anew = !!held && !!ask && held.id === target && answeredPlace(held, ask);
+  if (!stale && !anew && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
+      if (t.id === target) return held?.id === target && !anew ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
       return withoutPlace(t);
@@ -439,7 +450,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   // A status a step behind its report never places an older decision; none at all clears the places.
   const placedId = placedAskId(task, now, reported);
   // Compared with the threads as its report asks it (taskAskWords), whatever words the status shows.
-  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(reported.since ? { since: reported.since } : {}), ...(reported.asked ? { asked: reported.asked } : {}) } : undefined;
+  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(task.status_report?.at ? { reported: task.status_report.at } : {}), ...(reported.since ? { since: reported.since } : {}), ...(reported.asked ? { asked: reported.asked } : {}) } : undefined;
   // ask_threads: an asking task whose ask no rule places says why, once (ask-threads.ts askNotPlaced).
   if (!now) askNotPlaced(task.id, null);
   else if (!reported) askNotPlaced(task.id, unplacedWhy(task));
@@ -473,7 +484,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
       return wrote;
     }
     const cur = await read();
-    if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed))) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
+    if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed)) && !answeredPlace(t, placed)) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
     if (!mayPlaceAsk(task.id, placeKey)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {

@@ -69,9 +69,7 @@ it('answered the second time in words of his own: no pick stands, whether the ch
   const again = (f: Any, options: string[]): Any => ({ ...f, threads: f.threads.map((t: Any) => ({ ...t, state: 'working', reportAsk: { id: ID, at: at(20), ask: ASK, options } })) })
   const first = pick(held())
   expect(pickNow(first.threads[0], ID)).toMatchObject({ label: 'Oak', decision: ID })
-  // The last: asked on with no pause, so the place keeps its first time; the agent wrote on the thread in between.
-  const spoke = { ...first, threads: first.threads.map((t: Any) => ({ ...t, state: 'working', by: 'task:garden', reply: 'Still open: which one?', replyAt: at(18), reply_by: 'task:garden', updatedAt: at(18) })) }
-  for (const f of [again(first, ['Oak', 'Ash']), again(first, ['Oak', 'Elm']), spoke]) {
+  for (const f of [again(first, ['Oak', 'Ash']), again(first, ['Oak', 'Elm'])]) {
     const [t] = pick(f, ID, 21, false, 'Neither, leave the old gate in.').threads
     expect([pickNow(t, ID), pickNow(t), asks(t).at(-1).acted]).toEqual([undefined, undefined, { at: at(21), how: 'choice' }])
     // What stood before that answer is still told.
