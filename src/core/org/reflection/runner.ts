@@ -45,6 +45,8 @@ export async function reflectionPass(): Promise<number> {
     }
     // Once a night, how often each told him a wrong fact first. Not waited for: every node had its pass and its note.
     void import('./told-wrong.js').then((m) => m.countAllToldWrong(nodes, orgDisplayTitle, deps)).catch((err) => log.task.warn('reflection: what was told wrong was not counted', { error: err instanceof Error ? err.message : String(err) }));
+    // Once a night too, the rule that covers each pain that shows none (pain-coverage.ts).
+    void import('./pain-coverage.js').then((m) => m.coverAllPains(nodes, orgDisplayTitle, deps.callModel)).catch((err) => log.task.warn('reflection: pains with no rule were not read', { error: err instanceof Error ? err.message : String(err) }));
     return findings;
   } finally {
     running = false;

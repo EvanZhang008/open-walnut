@@ -58,6 +58,8 @@ export interface PainEntry {
   rootCause?: string;
   /** The rule that covers it: where it is written (a file, a guidance line, a skill) and its words. */
   rule?: { where: string; text: string };
+  /** The rule was matched to it by a model's reading (pain-coverage.ts): a complaint's own rule replaces it, and it goes when its words stand nowhere. */
+  ruleFound?: true;
   /** The lesson of the complaint that opened it, while that waits for a place in the guidance (pain-rule.ts). */
   lesson?: string;
   /** The test that fails when it comes back. */
@@ -122,7 +124,7 @@ export function guardOf(raw: unknown): PainGuard | undefined {
 }
 
 /** The fields this release reads; any other field of an entry is kept as written (pains-store.ts). */
-export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'lesson', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
+export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'ruleFound', 'lesson', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
 
 
 /** One entry read back, hand-edited ones included: what is malformed is left out. Pure. */
@@ -145,7 +147,7 @@ export function normalizePain(raw: unknown): PainEntry | null {
     ...(str(e.scopeWhy) ? { scopeWhy: e.scopeWhy } : {}),
     firstAt, lastAt: str(e.lastAt) ? e.lastAt : firstAt, count: Number.isInteger(e.count) && (e.count as number) > 0 ? e.count as number : Math.max(1, quotes.length),
     quotes, ...(str(e.rootCause) ? { rootCause: e.rootCause } : {}),
-    ...(rule && str(rule.where) ? { rule: { where: rule.where, text: str(rule.text) ? rule.text : '' } } : {}),
+    ...(rule && str(rule.where) ? { rule: { where: rule.where, text: str(rule.text) ? rule.text : '' }, ...(e.ruleFound === true ? { ruleFound: true as const } : {}) } : {}),
     ...(str(e.lesson) ? { lesson: e.lesson } : {}),
     ...(test && str(test.file) && str(test.name) ? { test: { file: test.file, name: test.name } } : {}),
     ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
@@ -254,7 +256,7 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
       ...hit, count: hit.count + 1, lastAt: quote.at > hit.lastAt ? quote.at : hit.lastAt,
       quotes: [...hit.quotes, quote].sort((a, b) => a.at.localeCompare(b.at)).slice(-PAIN_QUOTES_MAX),
       // Its own lesson waits for a place: this complaint's rule may be about another point (pain-rule.ts).
-      ...(!hit.rule && !hit.lesson && r.rule ? { rule: r.rule } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
+      ...((!hit.rule || (hit.ruleFound && !hit.changedBy)) && !hit.lesson && r.rule ? { rule: r.rule, ruleFound: undefined } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
     };
     return { entries: entries.map((e) => (e.id === hit.id ? next : e)), id: hit.id, isNew: false };
   }

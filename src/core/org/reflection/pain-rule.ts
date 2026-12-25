@@ -50,7 +50,7 @@ export const lessonOver = (lesson: string, s: Partial<Known>): boolean =>
 
 /** A rule the reflection wrote in the registry (pain-record.ts ruleWhere, and here), never one a person put there. */
 const ownRule = (e: PainEntry): boolean => !e.changedBy && (e.rule?.where === 'guidance.md' || e.rule?.where === USER_RULES || !!e.rule?.where.startsWith('org skill '));
-const USER_RULES = 'USER.md';
+export const USER_RULES = 'USER.md';
 
 /** Give each pain whose own lesson waited the line it stands in now. Answers how many changed. */
 export async function settlePainRules(node: Task, nodeName: string, nowMs: number): Promise<number> {
@@ -71,7 +71,7 @@ export async function settlePainRules(node: Task, nodeName: string, nowMs: numbe
     const lesson = e.lesson ?? opened.get(e.id);
     if (!lesson) return e;
     const rule = !e.rule || ownRule(e) ? lessonStands(lesson, state, lines, besides) : undefined;
-    if (rule) return e.lesson || rule.text !== e.rule?.text ? { ...e, rule, lesson: undefined } : e;
+    if (rule) return e.lesson || rule.text !== e.rule?.text ? { ...e, rule, ruleFound: undefined, lesson: undefined } : e;
     // It waits for nothing any more, or someone wrote a rule: the next complaint's rule may fill an empty place again.
     return e.lesson && (e.rule || lessonOver(e.lesson, state)) ? { ...e, lesson: undefined } : e;
   };
