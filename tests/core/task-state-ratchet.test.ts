@@ -37,7 +37,8 @@ const code = (text: string) => text.split('\n').filter((l) => !/^\s*(?:\*|\/\/|\
 
 const READS_ASK = /user_status|'NEED_ACTION'/
 const REACHES = /\b(?:sendMessageToSession|deliverToSession|holdNotice|sendLetter|sendLetterOnce|addNotification)\(/
-const ASKS_SNOOZE = /snoozedUntil|snoozeEndedMs|readSnoozedUntil|\.snoozed\b/
+// passReader (sessions/standing-reads.ts) is the one place the standing pass asks which tasks it reads: it asks the snooze.
+const ASKS_SNOOZE = /snoozedUntil|snoozeEndedMs|readSnoozedUntil|\.snoozed\b|\bpassReader\(/
 
 /** Reaches someone and reads the state, but is no reminder of what the user is asked. */
 const NOT_REMINDERS: Record<string, string> = {
