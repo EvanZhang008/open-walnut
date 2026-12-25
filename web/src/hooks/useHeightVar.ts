@@ -25,7 +25,7 @@ import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
  * header's tool row uses (kept-fit.ts): drawn again (an Org page visited again), it starts from that
  * height and is not measured inside the commit that draws it.
  *
- * `readers` (a selector under the host) names the boxes whose own rules read the variable: it is
+ * `readers` (a selector under the host, a session panel) names the boxes whose own rules read the variable: it is
  * written on each of them instead of on the host, and is registered as not inherited, so a change
  * styles those boxes and nothing else. Written on the panel and inherited, the composer's height
  * styled every element of the panel again, its thread cards included, each time the box gained or
@@ -79,7 +79,9 @@ export function useHeightVar(
       if (el.offsetHeight === 0 && el.getClientRects().length === 0) return null;
       return `${el.offsetHeight}px`;
     };
-    const boxes = (): Iterable<HTMLElement> => (readers ? host.querySelectorAll<HTMLElement>(readers) : [host]);
+    // This panel's own: a session panel can hold another one (a card's chat in the Board view), whose
+    // boxes take the height of the composer beside them.
+    const boxes = () => (readers ? [...host.querySelectorAll<HTMLElement>(readers)].filter((box) => box.closest('.session-panel') === host) : [host]);
     const drop = () => { for (const box of boxes()) box.style.removeProperty(varName); };
     const writeHeight = (next: string | null) => {
       if (next === null) { drop(); return; }

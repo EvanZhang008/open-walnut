@@ -250,4 +250,34 @@ describe('useHeightVar', () => {
     const other = await mount('s1:home-column')
     try { expect(heightReads, 'another place').toBeGreaterThan(0) } finally { await other.unmount() }
   })
+
+  it('writes on the boxes of its own panel alone: a panel inside it keeps the height of its own composer', async () => {
+    const READERS = '.session-panel-body, .session-panel-body .session-history'
+    function Chat({ name, on = true, children }: { name: string; on?: boolean; children?: unknown }) {
+      const host = useRef<HTMLDivElement | null>(null)
+      const composer = useRef<HTMLDivElement | null>(null)
+      useHeightVar(host, '--x-h', composer, on, undefined, READERS)
+      return createElement('div', { ref: host, className: 'session-panel' },
+        createElement('div', { className: 'session-panel-diff-col' }, children as never),
+        createElement('div', { className: 'session-panel-body', id: `${name}-body` }, createElement('div', { className: 'session-history', id: `${name}-history` })),
+        createElement('div', { ref: composer, id: `${name}-composer` }))
+    }
+    const at = doc.createElement('div'); doc.body.appendChild(at)
+    const root = createRoot(at)
+    const draw = (on: boolean) => act(async () => { root.render(createElement(Chat, { name: 'outer', on }, createElement(Chat, { name: 'inner' }))) })
+    const held = () => ['outer-body', 'outer-history', 'inner-body', 'inner-history'].map((id) => (at.querySelector(`#${id}`) as HTMLElement).style.getPropertyValue('--x-h') || '')
+    await draw(true)
+    expect(held()).toEqual(['48px', '48px', '48px', '48px'])
+    // The outer composer gains a line; the inner one does not change size, so nothing runs for it.
+    height = 72
+    const grown = observers.filter((o) => o.els.includes(at.querySelector('#outer-composer')!))
+    expect(grown.length).toBeGreaterThan(0)
+    await act(async () => { for (const o of grown) o.cb([], o as unknown as ResizeObserver) })
+    await deliver()
+    expect(held()).toEqual(['72px', '72px', '48px', '48px'])
+    await draw(false)
+    expect(held(), 'and drops its own alone').toEqual(['', '', '48px', '48px'])
+    await act(async () => { root.unmount() })
+    at.remove()
+  })
 })
