@@ -479,6 +479,30 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       expect((await tells())[2]).toEqual([[ref(5), 'gone, and not written down'], [ref(1), 'as it was before the change'], [ref(3), 'written on since']])
       expect(JSON.stringify(await takeOneShapeBack('all', { dryRun: true }))).not.toMatch(/straw|shed|barrow/i)
     })
+    it('a join that is not written down on an earlier copy is told, each message of it', async () => {
+      await lay(three())
+      await both({ step: 'words_and_decision' })
+      const joined = (await stored() as Raw), was = await fsp.readdir(written)
+      await both()
+      expect(joined).not.toEqual(await stored())
+      // As if the steps' code of today had not made the join again: the file of the first copy says nothing of it.
+      const file = path.join(written, was.find((x) => x.startsWith('bed-a'))!), kept = JSON.parse(await fsp.readFile(file, 'utf8')), stage = kept.stages.find((x: Raw) => x.step === 'words_and_decision')
+      expect(Object.keys(stage.threads)).toEqual(['th-00000000d000'])
+      stage.threads = {}
+      await fsp.writeFile(file, JSON.stringify(kept))
+      const u = (await takeOneShapeBack('all', { dryRun: true, step: 'words_and_decision' })).unlike
+      expect([u.nodes, u.first.map((x) => [x.thread, x.reply, x.what])]).toEqual([['bed-a'], [['th-00000000d000', 'rp-00000000d002', 'gone before the next copy, and not written down']]])
+    })
+    it('a node whose threads cannot be read now is named, and the others keep their way back', async () => {
+      await lay(three())
+      const old = await stored()
+      await both()
+      if (onDb) { threadsDb().prepare("UPDATE threads SET body = 'pear {' WHERE node = 'bed-b' AND pos = 0").run(); _dropThreadsCacheForTesting('bed-b') } else await fsp.writeFile(file('bed-b'), 'pear {')
+      const dry = await takeOneShapeBack(['bed-a'], { dryRun: true, step: 'told' })
+      expect([dry.written_down.failed, dry.nodes.taken_back]).toEqual([['bed-b'], 1])
+      await takeOneShapeBack(['bed-a'], { dryRunAt: dry.at, step: 'told' })
+      expect(JSON.parse(JSON.stringify((await store.storedThreads('bed-a')).stored))).toEqual((old as Raw)['bed-a'])
+    })
     it('a node that cannot be read is named, and stops only its own way back', async () => {
       await lay(three())
       await both()

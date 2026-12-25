@@ -39,7 +39,7 @@ export function undosOf(kept: Raw, key: string, stages: readonly Stage[]): Undo[
 }
 
 /** Why a message is not as the way back says. All but the last speak of a way back that may be wrong. */
-export const UNLIKE = ['joined away, and still there', 'gone, and not written down', 'as it was before the change', 'not there any more', 'written on since'] as const;
+export const UNLIKE = ['joined away, and still there', 'gone, and not written down', 'gone before the next copy, and not written down', 'as it was before the change', 'not there any more', 'written on since'] as const;
 export type Unlike = (typeof UNLIKE)[number];
 
 /** The messages of the node on a thread, found by id, else by where they stand and their name: an older one got its id only later. */
@@ -60,7 +60,7 @@ export const messagesIn = (threads: readonly unknown[]): Find => finder(threads.
  * otherwise, with why. `node`: messagesIn of the node today.
  */
 export function unlikeNow(now: Raw, copies: ReadonlyArray<{ kept: Raw; undos: readonly Undo[] }>, node: Find): Array<{ reply: string; what: Unlike }> {
-  const want = new Map<string, { x: Placed; made: Raw | null }>(), last = copies.at(-1), is = finder(placed(now)), out: Array<{ reply: string; what: Unlike }> = [];
+  const want = new Map<string, { x: Placed; made: Raw | null }>(), is = finder(placed(now)), out: Array<{ reply: string; what: Unlike }> = [];
   for (const { undos } of copies) for (const u of undos) {
     const made = finder(placed(u.made));
     for (const x of placed(u.was)) { const m = made(x); if (!m || !same(x.r, m)) want.set(x.ref, { x, made: m ?? null }); }
@@ -70,6 +70,12 @@ export function unlikeNow(now: Raw, copies: ReadonlyArray<{ kept: Raw; undos: re
     const r = is(x);
     if (!made) { if (r) tell(ref, 'joined away, and still there'); } else if (!r) { if (!node(x)) tell(ref, 'not there any more'); } else if (!same(r, made)) tell(ref, same(r, x.r) ? 'as it was before the change' : 'written on since');
   }
-  if (last) for (const x of placed(last.kept)) if (!want.has(x.ref) && !is(x) && !node(x)) tell(x.ref, 'gone, and not written down');
+  // Of every copy: what an earlier step joined stands on an earlier one. Gone before the next copy, a session may have taken it too.
+  const gone = new Map<string, Unlike>();
+  copies.forEach(({ kept }, i) => {
+    const next = copies[i + 1], then = next && finder(placed(next.kept));
+    for (const x of placed(kept)) if (!want.has(x.ref) && !is(x) && !node(x)) gone.set(x.ref, then && !then(x) ? 'gone before the next copy, and not written down' : 'gone, and not written down');
+  });
+  gone.forEach((what, ref) => { tell(ref, what); });
   return out;
 }

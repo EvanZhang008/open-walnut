@@ -365,7 +365,9 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
   out.written_down = down.counts;
   const unlike: Array<MessageRef & { what: Unlike }> = [];
   for (const n of down.nodes) {
-    const copies = await Promise.all(kept.nodes[n]!.copies.map((name) => down.of(n, name))), now = keyed(threadsIn((await storedThreads(n)).stored)), there = messagesIn(now.map(([, t]) => t));
+    let today: unknown;
+    try { today = (await storedThreads(n)).stored; } catch { out.written_down.failed.push(n); out.written_down.nodes--; continue; }
+    const copies = await Promise.all(kept.nodes[n]!.copies.map((name) => down.of(n, name))), now = keyed(threadsIn(today)), there = messagesIn(now.map(([, t]) => t));
     await sliced(now, ([key, t]) => {
       if (!isRaw(t)) return;
       const its = copies.flatMap((c) => { const k = c.threads.get(key); return k ? [{ kept: k, undos: c.undos(key) }] : []; });
