@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { NO_STAYS, boxGreyed, cardGreyed, stayBoxes, stayChose, stayFollowed } from '../../web/src/components/org/ack-stay'
 import { hisActSince, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { placeOf, placeOnly } from '../../web/src/components/org/ack-stay-place'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import { setReadsNothingRead } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -69,5 +70,21 @@ describe('what greys is the part he pressed', () => {
     const m = stayChose(NO_STAYS, filed([PRUNED, WATERED]), T0, 'Replied', false, 'Then mulch it')
     const row = filed([PRUNED, WATERED], his('tm-0a0000000003', 'Then mulch it', 1), his('tm-0a0000000004', 'And net it against the birds', 2))
     expect(cardGreyed(settle(m, row), ROW.id)).toBe(true)
+  })
+})
+
+describe('his press on a card whose place alone is held, news on it since', () => {
+  it('greys what he pressed, and it stays greyed: the news he had before his press ends nothing', () => {
+    // He answered a decision, its answer ended that grey (the place is kept), then more came: both are in front of him as he presses.
+    const before = stayChose(NO_STAYS, ROW, T0, 'Replied', false, 'The near one')
+    const place = { ...before, stays: new Map([[ROW.id, placeOf(ROW, before.stays.get(ROW.id)!)]]) }
+    const more = { ...ROW, updatedAt: iso(5), messages: ROW.messages.map((m) => (m.id === WATERED ? { ...m, answer: { text: 'Watered again, the butt is full.', at: iso(5) } } : m)) } as unknown as OrgThread
+    const held = settle(place, more, true)
+    expect(placeOnly(held.stays.get(ROW.id)!)).toBe(true)
+    const pressed = stayBoxes(held, more, [PRUNED], T0 + 6 * 60_000, false, { [PRUNED]: iso(-35) })
+    const read = { ...more, updatedAt: iso(6), messages: more.messages.map((m) => (m.id === PRUNED ? { ...m, readAt: iso(6) } : m)) } as unknown as OrgThread
+    const after = settle(pressed, read, true)
+    expect(boxGreyed(after, ROW.id, PRUNED), 'with its Undo').toBe(true)
+    expect(boxGreyed(after, ROW.id, WATERED), 'the other stays live').toBe(false)
   })
 })

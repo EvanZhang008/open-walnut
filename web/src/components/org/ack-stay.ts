@@ -401,7 +401,10 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
   const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
   const seen = at ? new Map([...(was?.seen ?? []), ...ackIds.filter((id) => at[id] !== undefined).map((id) => [id, at[id]!] as const)]) : was?.seen;
-  const next: Stay = was ? { ...was, boxes } : held(row, false, boxes);
+  // Its place alone was held (ack-stay-place.ts placeOnly), from before the words he has in front of him now: this press is told from what
+  // comes after them (2026-12-25: read as news, they took the grey off at once, and his Undo with it).
+  const fromNow = was?.place && !was.whole && !was.said && !was.pending && !was.boxes.size ? { row, base: readBase(row) } : {};
+  const next: Stay = was ? { ...was, ...fromNow, boxes } : held(row, false, boxes);
   stays.set(row.id, { ...next, ...(said?.size ? { followed: said } : {}), ...(seen?.size ? { seen } : {}) });
   return recordPress(m, stays, row.id, pressKey(row.id, ackIds), now + ACK_STAY_MS);
 }
