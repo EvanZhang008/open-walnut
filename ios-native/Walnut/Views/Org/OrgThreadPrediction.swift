@@ -114,6 +114,7 @@ extension OrgThreadModel {
                 t.counted = nil
             } else {
                 t.snoozed = .init(until: until, at: at)
+                if t.status5?.thread != nil { t.status5?.thread = "wait" }
                 t.shown = false
                 t.counted = false
             }

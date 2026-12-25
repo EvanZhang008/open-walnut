@@ -143,6 +143,15 @@ final class OrgThreadModelTests: XCTestCase {
         // An answer after the snooze ends it early.
         let news = try t("s", state: "answered", messages: #"[{"id":"m1","at":"2026-11-04T09:00:00Z","text":"x","answer":{"text":"y","at":"2026-11-04T10:00:00Z"}}]"#, extra: snooze)
         XCTAssertFalse(OrgThreadModel.snoozedNow(news, now: Self.now))
+        // Where the server serves its status, that says it: "still on it" under his words is no news, a result is.
+        var served = news
+        served.status5 = .init(thread: "wait")
+        XCTAssertTrue(OrgThreadModel.snoozedNow(served, now: Self.now))
+        XCTAssertFalse(OrgThreadModel.snoozedNow(served, now: WalnutTask.parseISO("2026-11-05T10:00:00Z")!), "its date passed")
+        served.status5 = .init(thread: "read")
+        XCTAssertFalse(OrgThreadModel.snoozedNow(served, now: Self.now))
+        // His press holds before the server answers.
+        XCTAssertTrue(OrgThreadModel.snoozedNow(OrgThreadModel.optimistic(served, .edit(.snooze("2026-11-05T09:00:00Z")), now: Self.now), now: Self.now))
     }
 
     func testSectionsOrderNewestFirstWithWatchingBeside() throws {

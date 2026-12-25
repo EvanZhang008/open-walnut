@@ -185,10 +185,12 @@ enum OrgThreadModel {
         return f.string(from: Date(timeIntervalSince1970: place / 1000))
     }
 
+    /// Put aside until a time not here yet. What ends it early is the server's to say (`status5`): a result
+    /// does, "still on it" does not. Before statuses were served, anything newer did.
     static func snoozedNow(_ t: OrgThread, now: Date) -> Bool {
         guard let s = t.snoozed, t.closed == nil,
               let until = WalnutTask.parseISO(s.until), until > now else { return false }
-        return !newsSince(t, s.at)
+        return t.status5?.thread.map { $0 == "wait" } ?? !newsSince(t, s.at)
     }
 
     private static func newsSince(_ t: OrgThread, _ at: String) -> Bool {
