@@ -30,6 +30,7 @@ import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
+import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
@@ -238,7 +239,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
 function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requestsOf>): boolean {
   const own = (text: string): string => flat(splitEarlier(text).head || text);
   const words = t.closed ? '' : own(descriptionOf(t as Parameters<typeof descriptionOf>[0]) ?? '');
-  return !!words && !requests.some((v) => v.replies.some((r) => own(r.text) === words)) && summaryUnread(t as never);
+  // Its words may stand in a longer message: a decision says the words it came with too.
+  return !!words && summaryUnread(t as never) && !requests.some((v) => v.replies.some((r) => own(r.text) === words || standsIn(words, r.text)));
 }
 
 /**
