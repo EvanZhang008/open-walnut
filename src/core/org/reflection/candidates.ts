@@ -42,7 +42,8 @@ export const EVIDENCE_MAX = 30;
 export const EVIDENCE_TEXT_MAX = 600;
 
 /** A thread message as the reflection reads it (threads-model.ts ThreadMessage, the fields it needs). */
-export interface ReflectionThreadMessage { id: string; at: string; text: string; sid?: string; images?: string[]; answer?: { text: string; at: string; sid?: string } }
+/** `key`: the send's own id, the same on the task's record of his messages. */
+export interface ReflectionThreadMessage { key?: string; id: string; at: string; text: string; sid?: string; images?: string[]; answer?: { text: string; at: string; sid?: string } }
 /** One choice on a card (user-status.ts AskOption, the fields the reflection reads). */
 export interface CardOption { label: string; recommended?: boolean }
 /**
@@ -76,6 +77,8 @@ export interface Candidate {
   /** Why it was picked, in a few words (logs, the replay). */
   why: string;
   thread?: { id: string; title: string };
+  /** His words were on this task's thread: its messages and answers before them, shown with the session's turns. */
+  beside?: TurnText[];
   /** The conversation already known (a thread's messages and answers): no transcript is read. */
   context?: TurnText[];
   /** A thread's answers after the moment (context.ts threadLater): what the node did since, for the judge's LATER. */
@@ -118,12 +121,12 @@ export function foldBursts(candidates: readonly Candidate[]): Candidate[] {
     const all = [...new Set(run.flatMap(signalsOf))];
     // A specific fault leads anger, as in one message (signals.ts messageSignals).
     const signals = [...all.filter((s) => s !== 'frustration'), ...all.filter((s) => s === 'frustration')];
-    const turns = run.flatMap((c) => c.context ?? []);
-    const seen = new Set<string>();
-    const context = turns.sort((a, b) => a.at.localeCompare(b.at)).filter((t) => { const k = `${t.role}|${t.at}|${t.text}`; return !seen.has(k) && !!seen.add(k); });
+    const joined = (turns: TurnText[]) => { const seen = new Set<string>(); return turns.sort((a, b) => a.at.localeCompare(b.at)).filter((t) => { const k = `${t.role}|${t.at}|${t.text}`; return !seen.has(k) && !!seen.add(k); }); };
+    const context = joined(run.flatMap((c) => c.context ?? []));
+    const beside = joined(run.flatMap((c) => c.beside ?? []));
     out.push({
       ...last, ...withAlso(signals), messages: run.flatMap((c) => c.messages), from: run[0]!.from, folded: run.slice(0, -1).map((c) => c.key),
-      ...(last.context ? { context } : {}), why: `${run.length} messages together: ${signals.join(', ')}${last.thread ? ' in a thread' : ''}`,
+      ...(last.context ? { context } : {}), ...(beside.length ? { beside } : {}), why: `${run.length} messages together: ${signals.join(', ')}${last.thread ? ' in a thread' : ''}`,
     });
   };
   for (const c of [...candidates].sort((a, b) => a.to.localeCompare(b.to))) {
@@ -143,7 +146,7 @@ export function foldBursts(candidates: readonly Candidate[]): Candidate[] {
 export interface CandidateDeps {
   readTranscript: ReadTranscript;
   /** His messages per task (user-asks.ts). */
-  readMessages: (taskId: string) => Promise<Array<SpokenMessage & { sid?: string }>>;
+  readMessages: (taskId: string) => Promise<Array<SpokenMessage & { sid?: string; key?: string }>>;
   /** The Threads of a Main or lead task (threads-store.ts). */
   readThreads: (taskId: string) => Promise<ReflectionThread[]>;
   replyLanguage: () => Promise<string | null>;
@@ -190,9 +193,10 @@ async function signalStep(
   if (p.seen.has(key) || p.now - Date.parse(m.at) < ANSWER_GRACE_MS) return false;
   const card = parseCardAnswer(m.text);
   const words = card?.words ?? m.text;
-  if (!messageSignals(words).length) return false;
-  // Unknown turn before (no transcript): no overrule can be told, only the other signals.
-  const signals = messageSignals(words, (card ? card.ask : await before()) ?? '');
+  const every = messageSignals(words);
+  if (!every.length) return false;
+  // Only an overrule depends on the turn before, and only then is it read. Unknown (no transcript): no overrule can be told.
+  const signals = card || every.includes('overruled') ? messageSignals(words, (card ? card.ask : await before()) ?? '') : every;
   if (!signals.length) { p.quiet.push(key); return false; }
   p.out.push({
     key, ...withAlso(signals), ...place, messages: [m], from: m.at, to: m.at, ...extra,
@@ -256,19 +260,36 @@ async function taskCandidates(task: Task, p: Pass): Promise<void> {
   // A waiting long talk is older than what is read for its words: its messages' sessions are looked up too.
   const oldTalk = [...p.waiting].some((k) => k.startsWith(`rounds:${task.id}:`));
   const cache = new Map<string, Promise<TurnText[]>>();
-  const turns = (sid: string, from: string, to: string) => {
+  const turns = (sid: string, from: string, to: string, whole = false) => {
     if (!sid) return Promise.resolve([]);
-    const k = `${sid}|${from}|${to}`;
-    if (!cache.has(k)) cache.set(k, turnsAround(sid, from, to, p.deps.readTranscript, { turnsBefore: 4 }).catch(() => []));
+    const k = `${sid}|${from}|${to}|${whole}`;
+    if (!cache.has(k)) cache.set(k, turnsAround(sid, from, to, p.deps.readTranscript, { turnsBefore: whole ? 4 : 1, whole }).catch(() => []));
     return cache.get(k)!;
   };
   let nowSid: Promise<string> | undefined;
   const now = () => (nowSid ??= sessionNowOf(task, p.deps));
   const sidOf = new Map<string, string>();
   for (const m of oldTalk ? every.filter((x) => x.at > p.since) : [...old, ...all]) sidOf.set(m.id, await sessionOfMessage(task, m, p.deps, now));
+  // What he wrote on one of the task's Threads is about that thread: its messages and answers before his words are what
+  // he reacts to as often as the session's last turn, which may be about another (2026-12-25 audit: 196 of his 216 messages
+  // in two days were on a task's thread, and each was judged with the session's turns alone).
+  const placed = new Map((every.length ? await p.threadsOf(task.id) : []).flatMap((th) => {
+    const msgs = [...th.messages].sort((a, b) => a.at.localeCompare(b.at));
+    return msgs.flatMap((m, i) => (m.key ? [[m.key, { th, msgs, i }] as const] : []));
+  }));
+  const threadOf = (m: { key?: string; at: string }) => {
+    const on = m.key ? placed.get(m.key) : undefined;
+    if (!on) return undefined;
+    // Beside the session's turns, never in their place: what a turn no message of his began told him stands on no answer.
+    return { th: on.th, beside: threadTurns(on.msgs, on.i).filter((t) => t.at < m.at) };
+  };
   for (const m of [...old, ...all]) {
     const sid = sidOf.get(m.id) ?? '';
-    await signalStep(p, `msg:${task.id}:${m.id}`, m, { task, sessionId: sid }, async () => lastAssistantBefore(await turns(sid, m.at, m.at), m.at));
+    const on = threadOf(m);
+    await signalStep(p, `msg:${task.id}:${m.id}`, m, { task, sessionId: sid, ...(on ? { thread: { id: on.th.id, title: on.th.title } } : {}) },
+      // An overrule turns down the thread's last answer or the session's last turn: either may hold what he was told.
+      async () => [on && lastAssistantBefore(on.beside, m.at), lastAssistantBefore(await turns(sid, m.at, m.at), m.at)].filter(Boolean).join('\n\n'),
+      on?.beside.length ? { beside: on.beside } : {});
   }
   roundsStep(p, every, (w) => `rounds:${task.id}:${w.ids[0]}`, (w) => ({ task, sessionId: sidOf.get(w.ids[w.ids.length - 1]) ?? '' }));
   if (!p.lang || !all.length) return;
@@ -277,7 +298,7 @@ async function taskCandidates(task: Task, p: Pass): Promise<void> {
   const checked = `langchk:${task.id}:${last.id}`;
   if (p.seen.has(checked)) return;
   const sid = sidOf.get(last.id) ?? '';
-  const t = await turns(sid, all[0].at, last.at);
+  const t = await turns(sid, all[0].at, last.at, true);
   if (t.some((x) => x.role === 'assistant' && x.at > last.at)) p.quiet.push(checked);
   languageStep(p, answersToHim(t, all[0].at).map(({ his, answer }) => ({
     his: { id: '', at: his.at, text: his.text }, answer: { text: answer.text, at: answer.at }, sid, place: { task, sessionId: sid },

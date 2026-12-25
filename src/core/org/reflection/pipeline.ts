@@ -15,12 +15,12 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type CallModel, type Finding, type JudgeInput, type Verdict } from './judge.js';
 import { reflectionModelDown } from './model-health.js';
-import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
+import { clip, readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addAgain, addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, withoutDropped, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
 import { weighOwnLosses } from './guidance-own-loss.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_ASKS_MAX, hisCalls, spareAskCalls, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { cardKeyOf, CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_ASKS_MAX, hisCalls, spareAskCalls, LEFT_WAIT_MAX_MS, localDate, noteSent, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, type SentCorrection, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, foldBursts, hisWords, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -37,6 +37,7 @@ export { ANSWER_GRACE_MS, MOMENT_MAX_AGE_MS, type Candidate } from './candidates
 export { nearlySame } from './records.js';
 import { EVIDENCE_MS, MOMENT_MAX_AGE_MS } from './candidates.js';
 import { askTidy, tellHeldLines, tellQuotedOver } from './guidance-tidy.js';
+import { followUp, tellLead } from './follow-up.js';
 import { gatedPoint, heldPoint, holdCorrection, sendHeld } from './held-corrections.js';
 import { compactGuidance } from './guidance-compact.js';
 import { tellLostGuidance } from './guidance-lost.js';
@@ -117,6 +118,11 @@ function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, 
   ].join('\n');
 }
 
+/** What a correction asked, as its follow-up reads it (follow-up.ts). */
+const askedOf = (f: Finding): string => [f.correction.trim(), f.correct_action ? `The right way: ${f.correct_action.trim()}` : ''].filter(Boolean).join(' ');
+/** The card a correction is about, for its follow-up. */
+const cardOf = (c: Candidate): Partial<Pick<SentCorrection, 'card'>> => (c.signal === 'needs_ask' ? { card: c.thread ? { thread: { id: c.thread.id } } : {} } : {});
+
 /** The words of a card as judged, as a short key (pipeline.ts: was it rewritten since its correction). */
 const cardWordsKey = (c: Candidate): string => crypto.createHash('sha256').update(c.ask?.text ?? '').digest('hex').slice(0, 16);
 
@@ -126,13 +132,20 @@ const LATER_MAIL = 3;
 /** Rules dropped on purpose the judge is told, the newest. */
 const DROPPED_FOR_JUDGE = 20;
 
+/** The session's turns with those of his thread that they do not hold already, in the order they came. Pure. */
+export function withBeside(turns: readonly TurnText[], beside: readonly TurnText[]): TurnText[] {
+  const held = normalizeForQuote(turns.map((t) => t.text).join('\n'));
+  return [...turns, ...beside.filter((t) => !held.includes(normalizeForQuote(t.text))).map((t) => ({ ...t, text: clip(t.text, BESIDE_TEXT_MAX) }))].sort((a, b) => a.at.localeCompare(b.at));
+}
+const BESIDE_TEXT_MAX = 2000;
+
 /** What the judge reads for one candidate: its turns (a thread's own, or the session's), the ask and his recent messages. */
 export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void, nowMs = Date.now()): Promise<JudgeInput> {
   // A session that cannot be read, or answers nothing at all, is not one with nothing to judge: he wrote in it.
   let how: 'failed' | 'empty' = 'empty';
   const around = c.context || !c.sessionId ? [] : await turnsAround(c.sessionId, c.from, c.to, deps.readTranscript, { turnsBefore: TURNS_BEFORE[c.signal] }).catch(() => { how = 'failed'; return [] as TurnText[]; });
   if (!c.context && c.sessionId && !around.length) onUnread?.(how);
-  const turns: TurnText[] = c.context ?? splitCardAnswers(around);
+  const turns: TurnText[] = c.context ?? withBeside(splitCardAnswers(around), c.beside ?? []);
   const cardAsks = c.messages.map((m) => parseCardAnswer(m.text)?.ask).filter((a): a is string => !!a);
   // What the session did since the window ends (2026-11-24 audit: judged 6 to 18 hours late, a third of
   // the "not done" findings were done by then): its newest turns, for already_fixed only.
@@ -315,7 +328,7 @@ export async function reflectOnCandidate(
     // One card or ask: its thread and its decision (or its words); a new decision on the same thread is another.
     // Keyed by its place only (the task and its thread): a card rewritten got a new decision id or words, and
     // so a new key, and one decision was corrected 4 times in 2 hours (2026-11-26 audit).
-    const cardKey = c.signal === 'needs_ask' ? `${c.task.id}:${c.thread?.id ?? ''}` : '';
+    const cardKey = c.signal === 'needs_ask' ? cardKeyOf(c.task.id, c.thread?.id) : '';
     const cardState = cardKey ? await readReflectionState(node.id, now) : undefined;
     const lastCard = cardKey ? cardState?.cardCorrected?.[cardKey] : undefined;
     const lastCorrection = cardKey ? cardState?.cardCorrection?.[cardKey] : undefined;
@@ -378,11 +391,20 @@ export async function reflectOnCandidate(
             const within = !!lastCard && now - Date.parse(lastCard) < CARD_CORRECTION_GAP_MS;
             await updateReflectionState(node.id, (s) => {
               (s.cardCorrected ??= {})[cardKey] = new Date(now).toISOString();
-              (s.cardCorrection ??= {})[cardKey] = { text: f.correction.slice(0, 1500), n: within ? (s.cardCorrection?.[cardKey]?.n ?? 1) + 1 : 1, card: cardWordsKey(c) };
+              (s.cardCorrection ??= {})[cardKey] = { text: f.correction.slice(0, 1500), n: within ? (s.cardCorrection?.[cardKey]?.n ?? 1) + 1 : 1, card: cardWordsKey(c), ...(gated ? { gated: true as const } : {}), ...(within && s.cardCorrection?.[cardKey]?.told ? { told: true as const } : {}) };
             }, now);
+          }
+          if (corrected === 'sent') {
+            await noteSent(node.id, [{ taskId: c.task.id, title: c.task.title, at: new Date(now).toISOString(), text: askedOf(f), ...cardOf(c) }], now)
+              .catch((err) => log.task.warn('reflection: a sent correction is not kept to look at again', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) }));
           }
         }
       }
+    }
+    // Its corrections in the card's gap are spent and it still lacks what they asked: the node hears it, once, instead of
+    // nobody (2026-12-25 audit: a card corrected twice stayed in Needs you for ten hours, its third finding only recorded).
+    if (notSent === 'card_corrected' && lastCard && lastCorrection && lastCorrection.n >= CARD_CORRECTIONS_MAX && !lastCorrection.gated && c.task.id !== node.id) {
+      await tellLead(node, nodeName, { taskId: c.task.id, title: c.task.title, at: lastCard, text: lastCorrection.text, ...cardOf(c) }, now);
     }
   }
   // A lesson this pass already kept for this task and kind, said again in other words, is not written
@@ -435,7 +457,7 @@ export async function reflectOnCandidate(
   // check's note when the check held its instruction; one not checked yet is checked at its send.
   if (held) {
     const text = gated ? gatedPoint(gated.steps) : heldPoint(f, saidAt);
-    await holdCorrection(node, nodeName, c.task.title, { taskId: c.task.id, at: entry.at, date: localDate(now), entryAt: entry.at, text, saidAt, ...(checkFailed ? {} : { checked: true as const }), ...(checkFailed && asked?.length ? { asked } : {}) }, now)
+    await holdCorrection(node, nodeName, c.task.title, { taskId: c.task.id, at: entry.at, date: localDate(now), entryAt: entry.at, text, saidAt, ...(checkFailed ? {} : { checked: true as const }), ...(checkFailed && asked?.length ? { asked } : {}), ...(gated ? { gated: true as const } : cardOf(c)) }, now)
       .catch((err) => log.task.warn('reflection: a held correction was not kept', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) }));
   }
   return { verdict, entry };
@@ -709,6 +731,8 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
       .catch((err) => log.task.warn('reflection: what the budget left was not said', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   }
   // What was held for a later send goes now where it may: one message per task.
+  // What went earlier is looked at again first: what it finds goes with the held ones below.
+  await followUp(node, nodeName, all, deps, now).catch((err) => log.task.warn('reflection: what was sent earlier was not looked at again', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   await sendHeld(node, nodeName, all, thisPass, deps, now).catch((err) => log.task.warn('reflection: held corrections not sent', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // Every pass is counted in the day's JSON: a node with nothing to judge still shows it ran.
   await recordDayPass(node.id, nodeName, today, { candidates: result.candidates, judged: result.judged, skipped: result.skipped }, now)

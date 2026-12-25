@@ -143,7 +143,7 @@ const LETTERS_MAX = 2;
  * on him no more (answered, closed, moved off Needs you). 2026-11-26 audit: 6 of 7 wrong "not done"
  * findings said a card lacked buttons, a link or a draft that the card, or the letter it named, had.
  */
-async function cardNow(c: Candidate, deps: HandledDeps): Promise<TurnText[] | null | 'unknown'> {
+export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: string } }, deps: HandledDeps): Promise<TurnText[] | null | 'unknown'> {
   let text: string | null;
   if (c.thread) {
     const th = (await deps.readThreads(c.task.id).catch(() => [])).find((t) => t.id === c.thread!.id);
@@ -207,7 +207,8 @@ export async function handledSince(
   // A defect of the product is not settled by a closed thread: he often says it once the work is done.
   const defect = PRODUCT_DEFECT_KINDS.has(f.kind);
   let later: TurnText[] = [];
-  if (c.thread) {
+  // An ordinary task's thread its session may close itself: read there is the session, as for any message to the task.
+  if (c.thread && c.context) {
     const th = (await deps.readThreads(c.task.id).catch(() => [])).find((t) => t.id === c.thread!.id);
     if (!th) return 'unknown';
     if (th.closed && !defect) return 'handled';

@@ -4,10 +4,11 @@
  * transcript reader is the one the console and task_history use (session-projection.ts).
  */
 import type { ProjectedTranscriptMessage } from '../../session-projection.js';
+import { hasWordsBeyondControl } from '../../../lib/walnut-control-text.js';
 import { parseCardAnswer } from './signals.js';
 
 /** `user` is the person's own words; `agent` a delivery from another task or from Walnut (a note, a notice). */
-export interface TurnText { role: 'user' | 'agent' | 'assistant'; at: string; text: string; tools?: number; toolLines?: string[] }
+export interface TurnText { role: 'user' | 'agent' | 'assistant'; at: string; text: string; tools?: number; toolLines?: string[]; /** The session began a new turn here on a line no row shows (a background job ended). */ opens?: true }
 
 export type ReadTranscript = (sessionId: string, opts: { before?: string; visible?: number }) => Promise<ProjectedTranscriptMessage[]>;
 
@@ -34,7 +35,9 @@ export function toTurns(rows: readonly ProjectedTranscriptMessage[]): TurnText[]
   const out: TurnText[] = [];
   let tools = 0;
   let lines: string[] = [];
+  let opens = false;
   for (const r of rows) {
+    if (r.opensTurn && !r.afterStop) opens = true;
     if (r.kind === 'tool') {
       tools++;
       lines.push(clip(`${r.text}${r.detail ? `: ${r.detail}` : ''}`.replace(/\s+/g, ' '), TOOL_LINE_MAX));
@@ -49,21 +52,80 @@ export function toTurns(rows: readonly ProjectedTranscriptMessage[]): TurnText[]
     if (!text) continue;
     // Another session's mail or a notice reads short: the judge needs only what it asked.
     const role = r.role === 'assistant' ? 'assistant' : person ? 'user' : 'agent';
-    out.push({ role, at: r.timestamp, text: role === 'agent' ? clip(text, 600) : text, ...(tools ? { tools, toolLines: lines } : {}) });
+    out.push({ role, at: r.timestamp, text: role === 'agent' ? clip(text, 600) : text, ...(tools ? { tools, toolLines: lines } : {}), ...(opens ? { opens: true as const } : {}) });
+    tools = 0;
+    lines = [];
+    opens = false;
+  }
+  return out;
+}
+
+/** Rows of one page, and the pages read back at most to reach the moment. */
+const PAGE_VISIBLE = 80;
+const PAGES_MAX = 8;
+
+/** A session's rows before a time, read back page by page until they hold `enough` or there are none older. */
+async function rowsBack(sessionId: string, before: string, read: ReadTranscript, enough: (rows: ProjectedTranscriptMessage[], oldest: string) => boolean): Promise<ProjectedTranscriptMessage[]> {
+  let rows: ProjectedTranscriptMessage[] = [];
+  for (let page = 0; page < PAGES_MAX; page++) {
+    const older = (await read(sessionId, { before, visible: PAGE_VISIBLE })).filter((r) => r.timestamp < before);
+    rows = [...older, ...rows];
+    const oldest = older.map((r) => r.timestamp).filter(Boolean).sort()[0];
+    if (!oldest || enough(rows, oldest)) break;
+    before = oldest;
+  }
+  return rows;
+}
+
+/** What came in a session after a time: its first replies (the one right after most often did it) and its newest, and the newest mail. */
+export async function turnsAfter(sessionId: string, afterAt: string, nowMs: number, read: ReadTranscript = readTranscriptDefault): Promise<TurnText[]> {
+  const turns = repliesOf(toTurns(await rowsBack(sessionId, new Date(nowMs + 1000).toISOString(), read, (_r, oldest) => oldest <= afterAt))).filter((t) => t.at > afterAt);
+  const own = turns.filter((t) => t.role === 'assistant');
+  const mail = turns.filter((t) => t.role === 'agent' && !REFLECTION_MAIL_RE.test(t.text.slice(0, 400))).slice(-3);
+  return [...(own.length > 9 ? [...own.slice(0, 4), ...own.slice(-5)] : own), ...mail].sort((a, b) => a.at.localeCompare(b.at)).map((t) => ({ ...t, text: clip(t.text, LATER_TEXT_MAX) }));
+}
+
+/**
+ * The replies as he reads them: of the texts a session writes one after another while it works ("I look at the
+ * thread first"), the last is the reply, the ones before it only count as work; a reply with no word for him (the
+ * line between agents) is none. Pure.
+ */
+export function repliesOf(turns: readonly TurnText[]): TurnText[] {
+  const out: TurnText[] = [];
+  let tools = 0;
+  let lines: string[] = [];
+  for (const [i, t] of turns.entries()) {
+    if (t.role !== 'assistant') { out.push(t); continue; }
+    tools += t.tools ?? 0;
+    lines = [...lines, ...(t.toolLines ?? [])].slice(-TOOL_LINES_MAX);
+    // A turn a background job woke is another reply: the one before it was read too.
+    const next = turns[i + 1];
+    if (next?.role === 'assistant' && !next.opens) continue;
+    if (hasWordsBeyondControl(t.text)) out.push({ role: t.role, at: t.at, text: t.text, ...(tools ? { tools, toolLines: lines } : {}) });
     tools = 0;
     lines = [];
   }
   return out;
 }
 
-/** The turns from a little before `fromAt` to the session's first reply after `toAt`, newest kept within the budget. */
+/**
+ * The turns from a little before `fromAt` to the session's first replies after `toAt`, newest kept within the budget.
+ * Read back page by page until they hold the moment and what came before it (2026-12-25 audit: one page of 40 rows ended
+ * half an hour after his words, and in a busy session began after them: a day's judge read moments whose words it was never shown).
+ * `whole`: every text of the session, its lines while it works too (the language check).
+ */
 export async function turnsAround(
-  sessionId: string, fromAt: string, toAt: string, read: ReadTranscript = readTranscriptDefault, opts: { turnsBefore?: number } = {},
+  sessionId: string, fromAt: string, toAt: string, read: ReadTranscript = readTranscriptDefault, opts: { turnsBefore?: number; whole?: boolean } = {},
 ): Promise<TurnText[]> {
-  const before = new Date(Date.parse(toAt) + AFTER_MS).toISOString();
-  const turns = toTurns(await read(sessionId, { before, visible: 40 }));
+  const want = opts.turnsBefore ?? 3;
+  const shape = (rows: ProjectedTranscriptMessage[]) => (opts.whole ? toTurns(rows) : repliesOf(toTurns(rows)));
+  const turns = shape(await rowsBack(sessionId, new Date(Date.parse(toAt) + AFTER_MS).toISOString(), read,
+    // One more than asked: the first of a page may be the end of a reply cut by the page.
+    (rows, oldest) => oldest < fromAt && shape(rows).filter((t) => t.at < fromAt && t.role !== 'agent').length > want));
   const firstIdx = turns.findIndex((t) => t.at >= fromAt);
-  const start = Math.max(0, (firstIdx < 0 ? turns.length : firstIdx) - (opts.turnsBefore ?? 3));
+  // Mail between agents stands with the turns it came between, and is none of the `want`.
+  let start = firstIdx < 0 ? turns.length : firstIdx;
+  for (let left = want; start > 0 && left > 0; ) if (turns[--start]!.role !== 'agent') left--;
   let endIdx = turns.length;
   let replies = 0;
   for (let i = 0; i < turns.length; i++) {
@@ -90,7 +152,7 @@ export async function turnsSince(
   sessionId: string, afterAt: string, read: ReadTranscript = readTranscriptDefault, max = LATER_TURNS,
   mail = 0,
 ): Promise<TurnText[]> {
-  const turns = toTurns(await read(sessionId, { visible: 40 })).filter((t) => t.at > afterAt);
+  const turns = repliesOf(toTurns(await read(sessionId, { visible: PAGE_VISIBLE }))).filter((t) => t.at > afterAt);
   const clipped = (ts: TurnText[]) => ts.map((t) => ({ ...t, text: clip(t.text, LATER_TEXT_MAX) }));
   const own = max ? turns.filter((t) => t.role === 'assistant').slice(-max) : [];
   // `mail`: the newest of what other agents and Walnut told it since (a change withdrawn after the moment

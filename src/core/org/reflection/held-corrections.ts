@@ -19,7 +19,7 @@ import { datedQuoteLine, takenUp } from './moment-age.js';
 import { checkCached, checkStepOf, INVOLVE_OTHERS_NOTE, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
 import { appendDayNote, markHeld, nearlySame } from './records.js';
 import { sessionNowOf } from './candidates.js';
-import { giveBackChatSend, localDate, readReflectionState, takeChatSend, updateReflectionState, type HeldCorrection } from './state.js';
+import { giveBackChatSend, localDate, noteSent, readReflectionState, takeChatSend, updateReflectionState, type HeldCorrection } from './state.js';
 
 export const HELD_MAX_AGE_MS = 24 * 3600_000;
 /** Held per task: past it the oldest go (said in the day's record). */
@@ -85,7 +85,8 @@ async function settle(node: Task, nodeName: string, taskId: string, items: reado
 export async function holdCorrection(node: Task, nodeName: string, taskTitle: string, h: HeldCorrection, nowMs: number): Promise<void> {
   const dropped = await updateReflectionState(node.id, (s) => {
     const all = s.held ?? [];
-    const twin = all.find((x) => x.taskId === h.taskId && nearlySame(x.text, h.text));
+    // Two that name different corrections of the node's tasks are two, however alike they read.
+    const twin = all.find((x) => x.taskId === h.taskId && (x.followUp || h.followUp ? x.followUp === h.followUp : nearlySame(x.text, h.text)));
     if (twin) { twin.merged = [...(twin.merged ?? []), { date: h.date, entryAt: h.entryAt }]; return []; }
     const mine = all.filter((x) => x.taskId === h.taskId);
     const over = mine.length + 1 - HELD_PER_TASK_MAX;
@@ -164,13 +165,13 @@ export async function sendHeld(
       // One the check cannot judge now stays held for a later pass; the others go.
       if (verdictOf(g) === 'failed') continue;
       // Whole or not at all: a held one goes as the fixed note, with none of its words.
-      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: gatedPoint(g.steps) } : {}) });
+      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: gatedPoint(g.steps), gated: true as const } : {}) });
     }
     if (!checked.length) continue;
     // A chat's hourly send is taken before any model call: within the hour nothing is asked (given back when nothing goes).
     if (isChat(task!) && !(await takeChatSend(task!.id, nowMs))) continue;
     const { keep, done } = await stillNeeded(checked, await sessionNowOf(task!, deps).catch(() => ''), deps, node.id).catch(() => ({ keep: checked, done: [] as HeldCorrection[] }));
-    const same = (a: HeldCorrection, b: HeldCorrection) => a.taskId === b.taskId && a.entryAt === b.entryAt && a.at === b.at;
+    const same = (a: HeldCorrection, b: HeldCorrection) => a.taskId === b.taskId && a.entryAt === b.entryAt && a.at === b.at && a.followUp === b.followUp;
     if (done.length) {
       const gone = await takeOut(node.id, (h) => done.some((d) => same(d, h)), nowMs);
       await settle(node, nodeName, taskId, gone, 'heldDropped', (n) => `Held corrections dropped: ${n} for ${task!.title} (${taskId}), the session took ${n === 1 ? 'it' : 'them'} up since.`, nowMs);
@@ -190,6 +191,9 @@ export async function sendHeld(
     }
     sent++;
     sentThisPass.add(taskId);
+    // Looked at again later, as one sent at once is; what tells the node of one not carried out is not.
+    await noteSent(node.id, items.filter((h) => !h.followUp && !h.gated).map((h) => ({ taskId, title: task!.title, at: new Date(nowMs).toISOString(), text: h.text, ...(h.card ? { card: h.card } : {}) })), nowMs)
+      .catch((err) => log.task.warn('reflection: a sent correction is not kept to look at again', { nodeId: node.id, taskId, error: err instanceof Error ? err.message : String(err) }));
     await settle(node, nodeName, taskId, items, 'sentLater', (n) => `Sent later: ${n} held correction${n === 1 ? '' : 's'} to ${task!.title} (${taskId}) at ${new Date(nowMs).toISOString().slice(11, 16)} UTC, in one message.`, nowMs);
     log.task.info('reflection: held corrections sent', { nodeId: node.id, taskId, count: items.length, day: localDate(nowMs) });
   }

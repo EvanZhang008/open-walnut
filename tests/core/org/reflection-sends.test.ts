@@ -36,7 +36,8 @@ function deps(over: Partial<ReflectDeps> & { threads?: ReflectionThread[]; messa
   const calls: string[] = []
   const d: ReflectDeps = {
     readTranscript: async () => [
-      { role: 'assistant', text: BEFORE, timestamp: iso(200) },
+      // Before the oldest of his messages: a session is read up to the moment, never from after it.
+      { role: 'assistant', text: BEFORE, timestamp: [iso(200), ...(over.messages ?? []).map((m) => new Date(Date.parse(m.at) - 60_000).toISOString())].sort()[0] },
       ...(over.messages ?? []).map((m) => ({ role: 'user', text: m.text, timestamp: m.at, sentBy: 'person' })),
     ] as never,
     readMessages: async (id) => (id === worker.id ? over.messages ?? [] : []),

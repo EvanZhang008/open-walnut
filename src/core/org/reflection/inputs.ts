@@ -29,7 +29,7 @@ export function threadsFromRecords(threads: unknown): ReflectionThread[] {
       if (!m || !str(m.id) || !str(m.at) || !str(m.text)) return [];
       const a = obj(m.answer);
       return [{
-        id: m.id, at: m.at, text: m.text, ...(str(m.sid) ? { sid: m.sid } : {}), ...imagesOf(m.images),
+        id: m.id, at: m.at, text: m.text, ...(str(m.key) ? { key: m.key } : {}), ...(str(m.sid) ? { sid: m.sid } : {}), ...imagesOf(m.images),
         ...(a && str(a.text) && str(a.at) ? { answer: { text: a.text, at: a.at, ...(str(a.sid) ? { sid: a.sid } : {}) } } : {}),
       }];
     });
@@ -51,11 +51,11 @@ export function threadsFromRecords(threads: unknown): ReflectionThread[] {
 }
 
 /** His messages to a task (user-asks-model.ts UserAsk[]) as the candidate stage reads them. */
-export function messagesFromAsks(asks: unknown): Array<SpokenMessage & { sid?: string }> {
+export function messagesFromAsks(asks: unknown): Array<SpokenMessage & { sid?: string; key?: string }> {
   if (!Array.isArray(asks)) return [];
   return asks.flatMap((raw) => {
     const a = obj(raw);
-    return a && str(a.id) && str(a.at) && str(a.text) ? [{ id: a.id, at: a.at, text: a.text, ...(str(a.sid) ? { sid: a.sid } : {}), ...imagesOf(a.images) }] : [];
+    return a && str(a.id) && str(a.at) && str(a.text) ? [{ id: a.id, at: a.at, text: a.text, ...(str(a.key) ? { key: a.key } : {}), ...(str(a.sid) ? { sid: a.sid } : {}), ...imagesOf(a.images) }] : [];
   });
 }
 

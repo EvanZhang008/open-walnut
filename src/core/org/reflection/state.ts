@@ -148,13 +148,16 @@ export interface ReflectionState {
   /** When an ask or card correction last went to a task, by `<task>:<thread, decision or 'ask'>` (CARD_CORRECTION_GAP_MS). */
   cardCorrected?: Record<string, string>;
   /** The last correction each card got (its words) and how many it got within the gap (pipeline.ts). */
-  cardCorrection?: Record<string, { text: string; n: number; card?: string }>;
+  /** `told`: the node heard that its corrections did not put the card right (follow-up.ts). */
+  cardCorrection?: Record<string, { text: string; n: number; card?: string; told?: true; /** Only the step check's note went. */ gated?: true }>;
   /**
    * The finding of a moment judged with a lesson, kept from its verdict until its record is written (pipeline.ts): a
    * restart that cuts the pass in between leaves its lesson here for the backfill (2026-12-15 audit: two such lessons
    * were lost for good).
    */
   judgedFindings?: Record<string, JudgedFinding>;
+  /** Corrections that went in the last day, each looked at again (follow-up.ts). */
+  sent?: SentCorrection[];
   /** The user's guidance lines (normalized) put back once after a rewrite dropped them (guidance-lost.ts): never twice. */
   limitsRestored?: string[];
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
@@ -204,6 +207,19 @@ export interface HeldCorrection {
   saidAt?: string;
   /** His own messages in the task, for its check at the send (step-asked.ts): one held unchecked is checked with them. */
   asked?: string[];
+  /** It is about a card he reads (SentCorrection.card). */
+  card?: SentCorrection['card'];
+  /** Its text is the step check's note, none of the correction: nothing to look at again. */
+  gated?: true;
+  /** It tells the node of a correction its task did not carry out (follow-up.ts), by which one: not looked at again itself. */
+  followUp?: string;
+}
+
+/** A correction that went, to be looked at again (follow-up.ts): what it asked, of which task, and how often it was looked at. */
+export interface SentCorrection {
+  taskId: string; title: string; at: string; text: string; looks: number;
+  /** It was about a card he reads: the task's own ask, or a card of its thread. */
+  card?: { thread?: { id: string } };
 }
 
 /** Longer than the user's messages are kept (user-asks: open 7 days, then closed 30), so one is never judged twice. */
@@ -454,6 +470,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
       ? { coveredFailed: { date: (r.coveredFailed as { date: string }).date, n: (r.coveredFailed as { n: number }).n } } : {}),
     ...(typeof r.callsFrom === 'string' ? { callsFrom: r.callsFrom } : {}),
     ...(Array.isArray(r.held) ? { held: r.held.filter((h): h is HeldCorrection => !!h && typeof h.taskId === 'string' && typeof h.at === 'string' && typeof h.text === 'string' && typeof h.date === 'string' && typeof h.entryAt === 'string').slice(-100) } : {}),
+    ...(Array.isArray(r.sent) ? { sent: (r.sent as SentCorrection[]).filter((x) => !!x && typeof x.taskId === 'string' && typeof x.title === 'string' && typeof x.at === 'string' && typeof x.text === 'string' && Number.isInteger(x.looks)) } : {}),
     ...(typeof r.lastChatSendAt === 'string' ? { lastChatSendAt: r.lastChatSendAt } : {}),
     ...(r.cardCorrection && typeof r.cardCorrection === 'object' ? { cardCorrection: Object.fromEntries(Object.entries(r.cardCorrection as Record<string, unknown>)
       .filter(([, v]) => !!v && typeof (v as { text?: unknown }).text === 'string' && Number.isFinite((v as { n?: unknown }).n)).slice(-200)) as ReflectionState['cardCorrection'] } : {}),
@@ -675,3 +692,13 @@ export const OWN_LINE_KEPT_MS = 24 * 3600_000;
 export function ownRecentLines(s: Pick<ReflectionState, 'ownWrote'>, nowMs: number): Set<string> {
   return new Set((s.ownWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - OWN_LINE_KEPT_MS).map((x) => x.key));
 }
+
+/** Kept per node: past it the oldest are looked at no more. */
+const SENT_KEPT = 60;
+/** Keep corrections that went, to be looked at again (follow-up.ts). */
+export async function noteSent(nodeId: string, items: readonly Omit<SentCorrection, 'looks'>[], nowMs: number): Promise<void> {
+  if (items.length) await updateReflectionState(nodeId, (s) => { s.sent = [...(s.sent ?? []), ...items.map((x) => ({ ...x, looks: 0 }))].slice(-SENT_KEPT); }, nowMs);
+}
+
+/** A card's place, by which its corrections are counted (cardCorrected, cardCorrection): its task and its thread. */
+export const cardKeyOf = (taskId: string, threadId?: string): string => `${taskId}:${threadId ?? ''}`;
