@@ -201,7 +201,10 @@ describe('a turn\'s report moves its phase (sessions/report-phase.ts)', () => {
       expect(phaseForReport({ state: 'waiting', waiting_kind: kind }, worker, true, true), String(kind)).toBe('WAITING')
     }
     expect(phaseForReport({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the CI run' }, solo, true, false)).toBe('WAITING')
-    expect(phaseForReport({ state: 'waiting', waiting_kind: 'lead' }, solo, true, false)).toBe('NEED_ACTION')
+    // "lead" on a task with no lead above it waits on another task, not on the user. Only an ask that named no
+    // kind of the user's own stays theirs there: no lead can answer it.
+    expect(phaseForReport({ state: 'waiting', waiting_kind: 'lead' }, solo, true, false)).toBe('WAITING')
+    expect(phaseForReport({ state: 'waiting', waiting_kind: 'lead', kindless_ask: true }, solo, true, false)).toBe('NEED_ACTION')
     expect(phaseForReport({ state: 'waiting', waiting_kind: 'task', waiting_on: 'user: a review' }, worker, true, true)).toBe('NEED_ACTION')
   })
   it('Main and a lead never move to Needs you on their own report', () => {
