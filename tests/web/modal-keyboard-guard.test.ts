@@ -15,7 +15,10 @@
  *    calls one of the two hooks. A new modal that brings its own keys fails here. The ones that
  *    still do are listed; the list only gets shorter.
  * 3. Every component that calls `useModalOverlay` marks its panel (`aria-modal`), or the hook
- *    finds no panel to give the keyboard to. The ones that do not yet are listed the same way.
+ *    finds no panel to give the keyboard to. Eight did not until 2026-12-25 (the file viewer, a
+ *    session's raw view, plan view, terminal and background tasks, a transcript, the dictation
+ *    compare view, the task detail view): the raw view opened with the keyboard on the key behind
+ *    it and all of 40 Tabs walked the chat under it. None is left, and a new one fails here.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -112,12 +115,15 @@ function tsxFiles(dir: string): string[] {
   return out;
 }
 
+/** An `aria-modal` value that says "not a modal": the word false, quoted or in braces. */
+const NOT_MODAL = /^(?:["']false["']|\{\s*(?:false|["']false["'])\s*\})$/;
+
 /** `file` of every component that draws a modal without one of the two hooks. */
 export function modalsWithOwnKeys(files: [string, string][]): string[] {
   const out: string[] = [];
   for (const [rel, text] of files) {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    const modal = [...code.matchAll(/aria-modal\s*=\s*(\{[^}]*\}|"[^"]*"|'[^']*')/g)].some((m) => !/^["']false["']$/.test(m[1]));
+    const modal = [...code.matchAll(/aria-modal\s*=\s*(\{[^}]*\}|"[^"]*"|'[^']*')/g)].some((m) => !NOT_MODAL.test(m[1]));
     if (!modal) continue;
     if (/\buse(?:ModalOverlay|DialogFocus)\(/.test(code)) continue;
     out.push(rel);
@@ -125,29 +131,13 @@ export function modalsWithOwnKeys(files: [string, string][]): string[] {
   return out.sort();
 }
 
-/**
- * Callers of `useModalOverlay` whose panel carries no `aria-modal`: the hook finds no panel there,
- * so the keyboard stays where it was when they open and Tab can leave them (as before 2026-12-25).
- * `file` and what it draws.
- */
-const NO_PANEL_MARK: Record<string, string> = {
-  'components/common/FileViewer.tsx': 'the file viewer',
-  'components/common/SttDiffModal.tsx': 'the dictation compare view',
-  'components/sessions/BackgroundTasksPanel.tsx': 'a session\'s background tasks panel',
-  'components/sessions/SessionPanel.tsx': 'a session\'s plan view',
-  'components/sessions/SessionRawView.tsx': 'a session\'s raw view',
-  'components/sessions/SessionTerminal.tsx': 'a session\'s terminal',
-  'components/sessions/WorkflowTranscriptModal.tsx': 'a workflow\'s transcript view',
-  'components/tasks/TaskDetailModal.tsx': 'the task detail view',
-};
-
 /** `file` of every component that calls `useModalOverlay` and marks no panel for it. */
 export function overlaysWithoutPanel(files: [string, string][]): string[] {
   const out: string[] = [];
   for (const [rel, text] of files) {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     if (!/\buseModalOverlay\(/.test(code)) continue;
-    const marked = [...code.matchAll(/aria-modal\s*=\s*(\{[^}]*\}|"[^"]*"|'[^']*')/g)].some((m) => !/^["']false["']$/.test(m[1]));
+    const marked = [...code.matchAll(/aria-modal\s*=\s*(\{[^}]*\}|"[^"]*"|'[^']*')/g)].some((m) => !NOT_MODAL.test(m[1]));
     if (marked || /\buseDialogFocus\(/.test(code)) continue;
     out.push(rel);
   }
@@ -173,13 +163,14 @@ describe('every modal gets its keyboard from the shared hooks', () => {
   it('the second scan finds a caller that marks no panel, and passes one that does', () => {
     expect(overlaysWithoutPanel([['a.tsx', 'useModalOverlay(onClose);\n<div className="x" />']])).toEqual(['a.tsx']);
     expect(overlaysWithoutPanel([['a.tsx', 'useModalOverlay(onClose);\n<div aria-modal="false" />']])).toEqual(['a.tsx']);
+    expect(overlaysWithoutPanel([['a.tsx', 'useModalOverlay(onClose);\n<div aria-modal={false} />']])).toEqual(['a.tsx']);
     expect(overlaysWithoutPanel([['a.tsx', 'useModalOverlay(onClose);\n<div aria-modal="true" />']])).toEqual([]);
     expect(overlaysWithoutPanel([['a.tsx', 'useModalOverlay(onClose);\nuseDialogFocus(panel, "x");']])).toEqual([]);
     expect(overlaysWithoutPanel([['a.tsx', '<div aria-modal="true" />']])).toEqual([]);
   });
 
-  it('no caller of the hook outside the list is without a panel mark, and the list names only ones that still are', () => {
+  it('no caller of the hook is without a panel mark', () => {
     const files = tsxFiles(WEB_SRC).map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string]);
-    expect(overlaysWithoutPanel(files)).toEqual(Object.keys(NO_PANEL_MARK).sort());
+    expect(overlaysWithoutPanel(files)).toEqual([]);
   });
 });

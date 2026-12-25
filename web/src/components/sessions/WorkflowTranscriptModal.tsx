@@ -94,7 +94,7 @@ export function TranscriptOverlay({
   useModalOverlay(onClose);
   return createPortal(
     <div className={`wf-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onClick={onClose}>
-      <div className="wf-modal wn-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="wf-modal wn-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
           {/* Title, live dot and meta read as one title (the head's first child takes the room). */}
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>

@@ -35,7 +35,7 @@ export function SttDiffModal({ rec, onInsert, onClose }: SttDiffModalProps) {
 
   return createPortal(
     <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal stt-diff-modal wn-dialog" role="dialog" aria-label="Compare transcriptions">
+      <div className="app-modal stt-diff-modal wn-dialog" role="dialog" aria-modal="true" aria-label="Compare transcriptions">
         <div className="app-modal-title stt-diff-title wn-dialog-head">
           <span>Voice A/B · {time}</span>
           <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" onClick={onClose}>{ICON_CLOSE}</button>

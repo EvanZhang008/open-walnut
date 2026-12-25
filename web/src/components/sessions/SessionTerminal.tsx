@@ -572,6 +572,10 @@ export function SessionTerminal({ sessionId, label, host, onClose, embedded = fa
     <div
       className={`session-terminal-panel${embedded ? ' session-terminal-panel-embedded' : ' wn-dialog'}${dock?.docked ? ' is-docked' : ''}`}
       data-shown-tab={shown?.id}
+      // Centered over the page it is a dialog: the keyboard goes in and Tab stays (the shared hook finds it by this mark).
+      role={embedded ? undefined : 'dialog'}
+      aria-modal={embedded ? undefined : 'true'}
+      aria-label={embedded ? undefined : 'Terminal'}
       ref={panelRef}
     >
       {header}

@@ -100,7 +100,7 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
 
   const overlay = (
     <div className="file-viewer-overlay wn-scrim" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="file-viewer-panel file-viewer-panel-explorer wn-dialog">
+      <div className="file-viewer-panel file-viewer-panel-explorer wn-dialog" role="dialog" aria-modal="true" aria-label="File viewer">
         <div className="file-viewer-header wn-dialog-head" data-fit-header="">
           <div className="file-viewer-title" data-fit-title="">
             <span className="file-viewer-icon wn-glyph">{ICON_FILE}</span>

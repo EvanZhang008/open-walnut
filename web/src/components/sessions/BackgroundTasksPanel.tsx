@@ -393,7 +393,7 @@ export function BackgroundTasksPanel({
 
   return createPortal(
     <div className={`wf-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onClick={onClose}>
-      <div className="wf-modal wf-modal--tasks wn-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="wf-modal wf-modal--tasks wn-dialog" role="dialog" aria-modal="true" aria-label="Background tasks" onClick={(e) => e.stopPropagation()}>
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
           <span className="app-modal-title wf-modal-title" data-fit-title="">Background tasks</span>
           <span className="wf-modal-meta" data-fit-sub="">

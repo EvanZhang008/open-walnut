@@ -3794,7 +3794,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 {planPopoverOpen && (
                   <div className="plan-popup-overlay wn-scrim" onClick={() => setPlanPopoverOpen(false)}>
                     <PlanModalEscape onClose={() => setPlanPopoverOpen(false)} />
-                    <div className="plan-popup-container wn-dialog" onClick={e => e.stopPropagation()}>
+                    <div className="plan-popup-container wn-dialog" role="dialog" aria-modal="true" aria-label="Plan" onClick={e => e.stopPropagation()}>
                       {/* On the header rule (HeaderFit.tsx): "from" gives way, then the tools fold; Execute stays. */}
                       <div className="plan-popup-header wn-dialog-head plan-popup-header--tools" ref={planHeadRef} data-fit-header="">
                         <span className="plan-popup-title" data-fit-title="">{plan?.planFile?.split('/').pop() ?? 'Plan'}</span>
