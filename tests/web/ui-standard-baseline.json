@@ -544,7 +544,6 @@
     "components/chat/camera/CameraDock.tsx": 5,
     "components/chat/camera/ComposerCamera.tsx": 1,
     "components/commands/CommandCard.tsx": 2,
-    "components/common/AppErrorBoundary.tsx": 5,
     "components/common/CodeContextMenu.tsx": 1,
     "components/common/ContextMenu.tsx": 3,
     "components/common/DatePicker.tsx": 1,

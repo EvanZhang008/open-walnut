@@ -38,7 +38,10 @@ import { stripComments } from './source-text-scan';
  * style elsewhere is not a way to draw a key.
  */
 const DRAWN_INLINE: Record<string, string> = {
-  'components/common/AppErrorBoundary.tsx': 'the crash screen: it must show its keys when the style sheets did not load or the app\'s own rules are what broke',
+  // None. The crash screen was here until 2026-12-25 ("it must show its keys when the style sheets
+  // did not load"): measured on the fixture, its inline padding drew nothing once the app's reset
+  // had taken the browser's own button away, and its five keys showed as plain phrases. They are
+  // the family's now; with no style sheet a `btn` is the browser's own button.
 };
 
 /** What sets a key's look, as against where it stands or how it answers a touch. */
@@ -223,7 +226,7 @@ describe('every key is drawn by a rule', () => {
     // A part whose rule sets no look, or only at some width, draws nothing.
     expect(undrawnIn('c.tsx', '<div className="c-shell"><button type="button">Bare</button></div>', r)).toHaveLength(1);
     expect(undrawnIn('d.tsx', '<div className="d-sheet"><button type="button">Bare</button></div>', r)).toHaveLength(1);
-    // The listed file's inline keys pass.
-    expect(undrawnIn('components/common/AppErrorBoundary.tsx', '<button style={btnStyle}>Reload</button>', r)).toEqual([]);
+    // An inline style is not a way to draw a key: only a file listed in DRAWN_INLINE passes with one.
+    expect(undrawnIn('components/common/AppErrorBoundary.tsx', '<button style={btnStyle}>Reload</button>', r)).toHaveLength(1);
   });
 });

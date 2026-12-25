@@ -35,7 +35,17 @@ interface State {
   copied: boolean;
 }
 
-const btnStyle: CSSProperties = { padding: '6px 14px', cursor: 'pointer' };
+/**
+ * The crash screen's keys are the button family's (styles/buttons.css), as the lost-file screen's
+ * Reload is. Before 2026-12-25 they carried an inline padding only: the app's reset takes a bare
+ * button's own drawing away, so five keys showed as five plain phrases. Where the style sheets are
+ * what is missing, a `btn` is the browser's own button, and works all the same. A finger's height
+ * on a touch screen is set here: the family draws its 44 px only inside the app's shell, which is
+ * not around this screen.
+ */
+const touchKey = (): CSSProperties | undefined => (window.matchMedia?.('(pointer: coarse)').matches ? { minHeight: 44 } : undefined);
+/** The family's second text colour; the literal is for a page whose style sheets did not load. */
+const MUTED = 'var(--fg-secondary, #6e6e73)';
 
 /**
  * The root boundary's screen for a file of the app that did not load. A page, as the crash screen
@@ -145,7 +155,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
   render() {
     if (this.state.healing) {
       return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', fontFamily: 'system-ui, sans-serif', fontSize: 13, color: '#888' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', fontFamily: 'system-ui, sans-serif', fontSize: 13, color: MUTED }}>
           Recovering…
         </div>
       );
@@ -154,28 +164,29 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
       if (bootGuard().isLoadError(this.state.error)) return <LostFileScreen />;
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', gap: 12, padding: 16, fontFamily: 'system-ui, sans-serif' }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Something went wrong rendering the page.</div>
-          <div style={{ fontSize: 12, color: '#888', maxWidth: 560, textAlign: 'center', wordBreak: 'break-word' }}>
+          <div style={{ fontSize: 15, fontWeight: 600, textAlign: 'center' }}>Something went wrong rendering the page.</div>
+          <div style={{ fontSize: 12, color: MUTED, maxWidth: 560, textAlign: 'center', wordBreak: 'break-word' }}>
             {String(this.state.error.message || this.state.error)}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button type="button" onClick={() => this.setState({ error: null })} style={btnStyle}>
+            <button type="button" className="btn btn-primary" onClick={() => this.setState({ error: null })} style={touchKey()}>
               Try to recover
             </button>
-            <button type="button" onClick={() => window.location.reload()} style={btnStyle}>
+            <button type="button" className="btn" onClick={() => window.location.reload()} style={touchKey()}>
               Reload
             </button>
-            <button type="button" onClick={this.handleCopy} style={btnStyle}>
+            <button type="button" className="btn" onClick={this.handleCopy} style={touchKey()}>
               {this.state.copied ? 'Copied' : 'Copy crash report'}
             </button>
-            <button type="button" onClick={this.handleToggleReport} style={btnStyle}>
+            <button type="button" className="btn" onClick={this.handleToggleReport} style={touchKey()}>
               {this.state.showReport ? 'Hide report' : 'Show report'}
             </button>
             <button
               type="button"
+              className="btn"
               onClick={resetUiStateAndReload}
               title="Clears saved layout/panel state (tasks and sessions are untouched) and reloads"
-              style={btnStyle}
+              style={touchKey()}
             >
               Reset UI state &amp; reload
             </button>
