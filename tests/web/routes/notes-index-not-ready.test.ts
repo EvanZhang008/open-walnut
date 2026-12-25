@@ -9,7 +9,8 @@
  *    every note from the vault's files; the status route says it is rebuilding;
  *  - a read after a build that failed builds again, and fails when it cannot, never "nothing";
  *  - a build cut short runs again at the next start;
- *  - an index that cannot be opened is a failure too.
+ *  - an index that cannot be opened is a failure too;
+ *  - a semantic search, which has an index of its own, is held up by none of it.
  * The last tests read the source: a module that uses the index has to be named here, and in the
  * notes routes and the "@" source each function that reads it has to wait (notesIndexReady) before
  * it does, or be named here with why it need not.
@@ -24,6 +25,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 import { exportedFunctions, readsWithoutWait } from '../../helpers/index-read-scan.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-notes-index-not-ready'))
+/** What the semantic leg finds; its index and its model are not under test. */
+const lane = vi.hoisted(() => ({ hits: [] as unknown[] }))
+vi.mock('../../../src/core/search/wiring.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/search/wiring.js')>()),
+  isSearchV2Enabled: () => false,
+  searchV2Lane: async () => lane.hits,
+}))
 
 import { NOTES_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { __resetMentionSourceCaches, resolveSourceRefs } from '../../../src/core/mention-sources/run.js'
@@ -143,6 +151,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  lane.hits = []
   await new Promise((resolve) => { server.close(resolve); server.closeAllConnections() })
   await settleIndexBootstrap()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -232,6 +242,29 @@ describe('reads while the notes index is being built', () => {
     expect((await getJson('/api/notes-v2/tags')).body.tags).toEqual([{ tag: 'plants', count: 1 }])
     expect(ni.getIndexMeta('last_full_rebuild')).toBe(built)
   })
+
+  it('a semantic search neither waits for the build nor fails with it; a hybrid one fails only with nothing to give', async () => {
+    vi.stubEnv('WALNUT_DISABLE_SEARCH', '0')
+    const hit = { kind: 'note', ref: path.join(NOTES_DIR, 'shed.md'), title: 'Shed', text: 'Tools', score: 0.9, components: { coverage: 0, cosine: 0.9 }, semantic: 'ok' }
+    lane.hits = [hit]
+    await whileBuildIsHeld(async () => {
+      const during = await getJson('/api/notes-v2/search?q=spade&mode=semantic')
+      expect(paths(during.body.results)).toEqual(['shed.md'])
+      expect((await statusRounds(1)).body).toMatchObject({ rebuilding: true, docCount: 0 })
+    })
+    await getJson('/api/notes-v2/tags') // the build has ended
+
+    const broken = vi.spyOn(ni.getNotesIndexDb()!, 'transaction').mockImplementation(() => { throw new Error('the disk is full (test)') })
+    await expect(rebuildIndex()).rejects.toThrow('the disk is full')
+    for (const mode of ['semantic', 'hybrid']) {
+      const after = await getJson(`/api/notes-v2/search?q=spade&mode=${mode}`)
+      expect(after.status, mode).toBe(200)
+      expect(paths(after.body.results), mode).toEqual(['shed.md'])
+    }
+    lane.hits = []
+    expect((await getJson('/api/notes-v2/search?q=spade&mode=hybrid')).status).toBe(500)
+    broken.mockRestore()
+  })
 })
 
 describe('the readers of the index, in the source', () => {
@@ -257,6 +290,10 @@ describe('the readers of the index, in the source', () => {
     'web/routes/notes-v2.ts get /content/*path: getNoteIdByPath': 'the note is its file; its id is in the file first',
     'web/routes/notes-v2.ts deleteNotesFolder: attachmentPathsUnder': 'the attachment rows, which a build leaves alone',
     'web/routes/notes-v2.ts findNoteIdByRelPath: getNoteIdByPath': 'the id of a semantic hit, its path while the index does not know it',
+    'web/routes/notes-v2.ts performNotesSearchInner: getNotePathById': 'the path of a semantic hit whose id the index just gave',
+    'web/routes/notes-v2.ts performNotesSearchInner: attachmentSearch': 'the attachment rows, which a build leaves alone',
+    'web/routes/notes-v2.ts performNotesSearchInner: searchFolders': 'only after the word search, which waited',
+    'web/routes/notes-v2.ts performNotesSearchInner: countNotesUnderFolders': 'the folders the word search or searchFolders found',
     'web/routes/notes-v2.ts listNotesFlat: listNotes': 'every note comes from the files while the index is unfinished',
     'web/routes/notes-v2.ts get /index/status: getIndexMeta': 'says it is rebuilding',
     'web/routes/notes-v2.ts get /index/status: docCount': 'says it is rebuilding',

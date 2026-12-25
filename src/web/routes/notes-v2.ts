@@ -1373,7 +1373,7 @@ async function performNotesSearchInner(opts: {
 }): Promise<NotesSearchPayload> {
   const q = opts.q.trim()
   if (!q) return { results: [] }
-  await notesIndexReady()
+  ensureIndexBootstrap()
 
   const limit = Math.max(1, Math.min(100, opts.limit || 30))
   const mode = opts.mode || 'hybrid'
@@ -1427,6 +1427,14 @@ async function performNotesSearchInner(opts: {
       }))
     }
 
+    // Only this leg answers from the notes index, so only it waits for the index and fails with it.
+    // The semantic leg has an index of its own (search.sqlite); it looks a hit's id up in the notes
+    // index and takes the hit's path while that does not know the note.
+    const stringLeg = async () => {
+      await notesIndexReady()
+      return stringSearch(q, limit * 2, { excludeFolders })
+    }
+
     // The cloud companion's string leg is a keyword search of its copy of the Mac's notes
     // (stage 4d, core/companion-notes.ts): its own disk index is off. Null elsewhere; it
     // throws needs-the-Mac while the box keeps no copy.
@@ -1443,7 +1451,7 @@ async function performNotesSearchInner(opts: {
     const copyPartial = companionNotesExcluded()
 
     const [stringSettled, semanticSettled] = await Promise.allSettled([
-      wantString && !companionLeg ? stringSearch(q, limit * 2, { excludeFolders }) : Promise.resolve([]),
+      wantString && !companionLeg ? stringLeg() : Promise.resolve([]),
       wantSemantic ? v2SemanticLeg() : Promise.resolve([]),
     ])
 
@@ -1543,6 +1551,14 @@ async function performNotesSearchInner(opts: {
       degraded = 'semantic-unavailable'
     }
 
+    // A string leg that failed leaves what the semantic leg found, and is an error when that is nothing.
+    if (stringSettled.status === 'rejected') {
+      if (byId.size === 0) throw stringSettled.reason
+      log.memory.warn('notes search: the word search failed; the answer holds the semantic hits only', {
+        error: stringSettled.reason instanceof Error ? stringSettled.reason.message : String(stringSettled.reason),
+      })
+    }
+
     // Attachment leg: OCR/PDF-extracted text of binary files. Their paths never
     // collide with note ids (different namespace), so no dedupe against notes.
     // They rank in tier 1 (real string evidence) at their low 0.40–0.45 band —
@@ -1583,7 +1599,7 @@ async function performNotesSearchInner(opts: {
     // Direct folder-name scan: a folder holding only attachments (a PDF dossier
     // folder) has zero note rows, so no result can ever carry its folderMatch —
     // without this it is simply unfindable by name.
-    if (wantString && !companionLeg) {
+    if (wantString && !companionLeg && stringSettled.status === 'fulfilled') {
       try {
         for (const p of await searchFolders(q, 5, { excludeFolders })) matchedFolders.add(p)
       } catch { /* folder scan is best-effort */ }
