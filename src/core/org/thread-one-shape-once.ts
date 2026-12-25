@@ -22,6 +22,8 @@ const ITS_OWN: ReadonlySet<string> = new Set(['name', 'id', 'n', 'at', 'filedAt'
 const more = (r: Raw): string[] => Object.keys(r).filter((k) => !ITS_OWN.has(k) && r[k] !== undefined);
 const unread = (r: ThreadReply): boolean => !r.acted && !isTold(r);
 const his = (r: ThreadReply): boolean => hisOwnAct(r.acted?.how);
+/** `r` holds the act `copy` has: the same kind of act, and all that is noted on it (who pressed, his words that asked for it) but its time. */
+const hasAct = (r: ThreadReply, copy: ThreadReply): boolean => { const { at: _at, ...act } = copy.acted ?? {}, of = r.acted as Raw | undefined; return Object.entries(act).every(([k, v]) => same(of?.[k], v)); };
 /** Of the same words twice, the one that stays: what he acted on, then what he has to read, then the one that holds more. */
 const rank = (r: Raw & ThreadReply): number => (his(r) ? 200 : unread(r) ? 100 : 0) + more(r).length;
 
@@ -46,7 +48,7 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
     if (!holders.length) return;
     const why = (x: Placed): Why | null => (x.r.from === 'opener' ? 'one is the first post' : !oneWrite(x, copy) ? 'written apart' : requestOf(x.head) !== requestOf(copy.head) ? 'they stand in different Requests'
       : mergeOf(x.head) !== mergeOf(copy.head) ? 'they came by different merges' : namesIt(copy, x, all, heads, named) ? 'another message names the copy'
-        : his(copy.r) && !(his(x.r) && x.r.acted!.how === copy.r.acted!.how && (!copy.r.acted!.word || same(copy.r.acted!.word, x.r.acted!.word))) ? 'he acted on the copy alone' : more(copy.r).some((k) => !same(copy.r[k], x.r[k])) ? 'the copy holds more than its words'
+        : his(copy.r) && !hasAct(x.r, copy.r) ? 'he acted on the copy alone' : more(copy.r).some((k) => !same(copy.r[k], x.r[k])) ? 'the copy holds more than its words'
           : unread(copy.r) && (!unread(x.r) || (!!x.r.snoozed && !copy.r.snoozed)) ? 'it would change what he has to do' : null);
     const stays = holders.find((x) => !why(x));
     const two = (w: Why): void => { out.two.push({ reply: refOf(copy.r), why: w }); };
