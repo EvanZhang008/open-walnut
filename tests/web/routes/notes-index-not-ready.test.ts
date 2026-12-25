@@ -8,10 +8,11 @@
  *  - each reader waits for the build and gives the rows of the whole vault, or (the flat list) gives
  *    every note from the vault's files; the status route says it is rebuilding;
  *  - a read after a build that failed builds again, and fails when it cannot, never "nothing";
- *  - a build a restart cut short runs again at the next start;
+ *  - a build cut short runs again at the next start;
  *  - an index that cannot be opened is a failure too.
- * The last test reads the source: a module that reads the index has to be named here, and a route
- * that reads it has to wait (notesIndexReady).
+ * The last tests read the source: a module that uses the index has to be named here, and in the
+ * notes routes and the "@" source each function that reads it has to wait (notesIndexReady) before
+ * it does, or be named here with why it need not.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -20,6 +21,7 @@ import type { Server } from 'node:http'
 import path from 'node:path'
 import express from 'express'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { exportedFunctions, readsWithoutWait } from '../../helpers/index-read-scan.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-notes-index-not-ready'))
 
@@ -65,7 +67,7 @@ for (const api of ['/api/notes-v2', '/api/v1/notes']) {
 }
 route('/api/v1/notes/resolve?ref=n_garden', (b) => expect(b).toMatchObject({ path: 'garden.md', matchedBy: 'id' }))
 route('/api/v1/notes/resolve?ref=Garden%20plan', (b) => expect(b).toMatchObject({ path: 'garden.md', matchedBy: 'name' }))
-reader('the card of a picked note', () => resolveSourceRefs(['notes:garden.md']), (cards) => expect(cards.get('notes:garden.md')).toContain('Garden plan'))
+reader('the card of a picked note', () => resolveSourceRefs(['notes:garden.md'], 30_000), (cards) => expect(cards.get('notes:garden.md')).toContain('Garden plan'))
 
 /** Answers that may come before the build ends: the list names every note from the vault's files. */
 const FROM_FILES = new Set(['GET /api/notes-v2/list', 'GET /api/v1/notes/list'])
@@ -182,11 +184,25 @@ describe('reads while the notes index is being built', () => {
     expect(again.body.items.map((i: { ref: string }) => i.ref)).toContain('garden.md')
   })
 
-  it('a build a restart cut short runs again at the next start', async () => {
-    // The first process wrote one note of the vault and stopped.
-    ni.setIndexMeta(ni.REBUILD_UNFINISHED_META, '1')
-    ni.upsertNote({ id: 'n_shed', path: 'shed.md', title: 'Shed', content_hash: 'h', body: 'Tools', frontmatter: null, created: null, modified: '2026-12-01T00:00:00.000Z', size: 1, headings: '' }, [], [])
-    ni.closeNotesIndexDb()
+  it('a build cut short leaves its mark, and runs again at the next start', async () => {
+    // A real build that ends half way: it clears the index, writes the second note, and then no write
+    // goes through (its transactions: the clear, both notes together, each note on its own, the links).
+    const db = ni.getNotesIndexDb()!
+    const transaction = db.transaction.bind(db)
+    let n = 0
+    const broken = vi.spyOn(db, 'transaction').mockImplementation(((fn: () => void) => {
+      n += 1
+      if (n === 1 || n === 4) return transaction(fn)
+      throw new Error('the disk is full (test)')
+    }) as never)
+    expect((await getJson('/api/notes-v2/search?q=garden&mode=string')).status).toBe(500)
+    expect(ni.getNoteIdByPath('shed.md')).toBe('n_shed')
+    expect(ni.getNoteIdByPath('garden.md')).toBeUndefined()
+    expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('1')
+    expect(paths((await getJson('/api/notes-v2/list')).body.notes), 'the list after a build that failed').toEqual(['garden.md', 'shed.md'])
+    broken.mockRestore()
+
+    await settleIndexBootstrap() // the server stops; the next request is the next start's first
     const found = await getJson('/api/notes-v2/search?q=garden&mode=string')
     expect(paths(found.body.results)).toContain('garden.md')
     expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('0')
@@ -228,48 +244,52 @@ describe('the readers of the index, in the source', () => {
     'core/note-moves.ts': 'writes a moved row',
     'core/artifacts/unify/refs.ts': 'writes moved rows',
     'core/notes/locked-note-residue.ts': 'wipes freed pages, reads no row',
-    'core/mention-sources/notes-source.ts': 'waits (notesIndexReady)',
-    'core/offline-merge/apply-note-move.ts': 'finds a note by its id, by its old path when the index does not know it',
-    'core/offline-merge/notes.ts': 'finds a note by its id, by its old path when the index does not know it',
-    'web/routes/notes-v2.ts': 'waits (notesIndexReady), below',
-    'web/routes/notes-extras-v1.ts': 'waits (notesIndexReady), below',
+    'core/offline-merge/apply-note-move.ts': 'KNOWN GAP: looks a note up by its id without waiting. During a build a note moved on the leader reads as gone, and its move is dropped with no letter',
+    'core/offline-merge/notes.ts': 'KNOWN GAP: looks a note up by its id without waiting, and writes note files. During a build an edit of a note moved on the leader goes to its old path',
+    'core/mention-sources/notes-source.ts': 'every read waits, checked below',
+    'web/routes/notes-v2.ts': 'every read waits, checked below',
+    'web/routes/notes-extras-v1.ts': 'every read waits, checked below',
+  }
+  /** What the checked modules take from notes-index.ts that answers with no note, link or tag. Any other function of it is a read. */
+  const NOT_READS = new Set(['normalizeExcludeFolders', 'isPathExcluded', 'contentTokens', 'closeNotesIndexDb', 'dbSizeBytes', 'deleteAttachmentText'])
+  /** The reads that do not wait (`module function: read`), and why each may. */
+  const NO_WAIT: Record<string, string> = {
+    'web/routes/notes-v2.ts get /content/*path: getNoteIdByPath': 'the note is its file; its id is in the file first',
+    'web/routes/notes-v2.ts deleteNotesFolder: attachmentPathsUnder': 'the attachment rows, which a build leaves alone',
+    'web/routes/notes-v2.ts findNoteIdByRelPath: getNoteIdByPath': 'the id of a semantic hit, its path while the index does not know it',
+    'web/routes/notes-v2.ts listNotesFlat: listNotes': 'every note comes from the files while the index is unfinished',
+    'web/routes/notes-v2.ts get /index/status: getIndexMeta': 'says it is rebuilding',
+    'web/routes/notes-v2.ts get /index/status: docCount': 'says it is rebuilding',
   }
   const read = (file: string) => fs.readFile(path.join(SRC, file), 'utf-8')
+  const readsOfIndex = async () => new Set(exportedFunctions(await read('core/notes-index.ts')).filter((name) => !NOT_READS.has(name)))
 
   it('no module reads the index without a place in the list above', async () => {
     const files = (await fs.readdir(SRC, { recursive: true })).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.ts$/.test(f) && f !== 'core/notes-index.ts')
     const users: string[] = []
     for (const f of files) if (/(?:from|import\()\s*'[^']*\/notes-index\.js'/.test(await read(f))) users.push(f)
     expect(users.sort()).toEqual(Object.keys(KNOWN).sort())
-    for (const [f, why] of Object.entries(KNOWN)) if (why.startsWith('waits')) expect(/await (?:\w+\.)?notesIndexReady\(\)/.test(await read(f)), `${f} waits for the index`).toBe(true)
   })
 
-  it('a function of the notes routes that starts the index without waiting is one that takes no answer from it', async () => {
-    const starts: string[] = []
-    for (const f of ['web/routes/notes-v2.ts', 'web/routes/notes-extras-v1.ts', 'web/routes/api-v1.ts']) {
-      let owner = ''
-      for (const line of (await read(f)).split('\n')) {
-        const at = /^export (?:async )?function (\w+)/.exec(line) ?? /^(?:async )?function (\w+)/.exec(line) ?? /^\w+Router\.(\w+\('[^']+')/.exec(line)
-        if (at) owner = at[1]!
-        if (/^\s+ensureIndexBootstrap\(\)/.test(line)) starts.push(`${f} ${owner}`)
-      }
+  it('every function of the checked modules that reads the index waits first, or is named above', async () => {
+    const reads = await readsOfIndex()
+    const found: string[] = []
+    for (const [f, why] of Object.entries(KNOWN)) {
+      if (why === 'every read waits, checked below') for (const r of readsWithoutWait(await read(f), reads)) found.push(`${f} ${r}`)
     }
-    expect(starts.sort()).toEqual([
-      "web/routes/api-v1.ts delete('/notes/*path'",
-      "web/routes/api-v1.ts get('/notes'", // the file tree
-      "web/routes/api-v1.ts post('/notes'",
-      "web/routes/api-v1.ts put('/notes/content/*path'",
-      "web/routes/notes-v2.ts delete('/content/*path'",
-      'web/routes/notes-v2.ts deleteNotesFolder',
-      "web/routes/notes-v2.ts get('/'", // the file tree
-      "web/routes/notes-v2.ts get('/content/*path'", // the file; its id is in the file
-      "web/routes/notes-v2.ts get('/index/status'", // says it is rebuilding
-      'web/routes/notes-v2.ts listNotesFlat', // names every note from the files while a build runs
-      'web/routes/notes-v2.ts moveNote',
-      'web/routes/notes-v2.ts notesIndexReady',
-      "web/routes/notes-v2.ts post('/index/rebuild'",
-      "web/routes/notes-v2.ts post('/index/stamp-ids'", // walks the files
-      'web/routes/notes-v2.ts writeNoteContent',
-    ])
+    expect([...new Set(found)].sort()).toEqual(Object.keys(NO_WAIT).sort())
+  })
+
+  it('the check finds a new route that reads the index and does not wait', async () => {
+    const reads = await readsOfIndex()
+    const scan = (body: string) => readsWithoutWait(`import { tagCounts } from '../../core/notes-index.js'\nrouter.get('/new', async (req, res) => { ${body} })`, reads)
+    expect(scan('res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
+    expect(scan('ensureIndexBootstrap(); res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
+    expect(scan('res.json(tagCounts()); await notesIndexReady()')).toEqual(['get /new: tagCounts'])
+    expect(scan('if (req.query.wait) await notesIndexReady(); res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
+    expect(scan('const { notesForTag: t } = await import("../../core/notes-index.js"); res.json(t("a"))')).toEqual(['get /new: notesForTag'])
+    expect(scan('const ni = await import("../../core/notes-index.js"); res.json(["a"].map(ni.notesForTag))')).toEqual(['get /new: notesForTag'])
+    expect(scan('try { await notesIndexReady() } catch { /* gone on */ } res.json(tagCounts())')).toEqual(['get /new: tagCounts'])
+    expect(scan('try { await notesIndexReady(); res.json(tagCounts()) } catch { /* said */ }')).toEqual([])
   })
 })
