@@ -28,6 +28,7 @@ import { letterOriginLine, type LetterOriginKind } from '../human-inbox/letter-o
 import { bus, eventData, EventNames, type BusEvent } from '../event-bus.js';
 import type { HumanInboxLetterEvent } from '../event-types.js';
 import { addNotification, updateLetterNotification, type NewNotification } from './store.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import { log } from '../../logging/index.js';
 
 type Broadcast = (name: string, data: unknown) => void;
@@ -154,7 +155,12 @@ export async function mirrorLetterTitle(letter: Pick<HumanInboxLetterEvent, 'let
  * card), so this is one-directional. Never throws and never rejects: callers fire
  * it and forget, and losing the mirror must not fail the read itself.
  */
-export async function mirrorLetterReadState(letterId: string, read: boolean): Promise<void> {
+export function mirrorLetterReadState(letterId: string, read: boolean): Promise<void> {
+  // Its callers do not wait for it: kept, so a test's end does (lib/kept-work.ts).
+  return keepStoreWork(mirrorReadNow(letterId, read));
+}
+
+async function mirrorReadNow(letterId: string, read: boolean): Promise<void> {
   try {
     const updated = await updateLetterNotification(letterId, { read });
     if (updated) await broadcast('notification:updated', updated);

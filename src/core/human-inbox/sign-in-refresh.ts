@@ -3,6 +3,7 @@
  * top (walnut-letters/sign-in-words.ts). Called when a machine joins or leaves one (store.ts) and on
  * every certificate check, so "tonight at 2:25 AM" becomes "ran out" once it has (2026-12-23).
  */
+import { keepStoreWork } from '../../lib/kept-work.js';
 import type { LetterRecord } from './types.js';
 import { credentialScopes } from './credential-ask.js';
 import { openLettersShared, rewriteOpenLetter } from './store.js';
@@ -65,7 +66,7 @@ export async function refreshSignInLetter(id: string, clock: LetterClock = { now
     title = signInSubject(lang, ask, nameOf, clock);
     return { subject: title, body: withSteps(body, signInSteps(lang, signInMachines(lang, ask, nameOf, stepOf), clock)) };
   });
-  if (changed && title) void mirrorTitle(id, title);
+  if (changed && title) void keepStoreWork(mirrorTitle(id, title));
   return title;
 }
 

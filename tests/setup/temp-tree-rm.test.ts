@@ -84,6 +84,25 @@ describe('in a test', () => {
     await raceRemoval((dir) => rm(dir, { recursive: true, force: true }))
   })
 
+  it('a removal is done when the tree is gone, also beside a write that renames its tmp file meanwhile', async () => {
+    const dir = path.join(TMP, `temp-tree-rm-rename-${process.pid}`)
+    let left = 0
+    for (let n = 0; n < 200; n++) {
+      for (const d of ['a', 'b', 'c']) {
+        fs.mkdirSync(path.join(dir, d), { recursive: true })
+        for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(dir, d, `f${i}`), 'x')
+      }
+      const tmp = path.join(dir, 'b', 'late.tmp')
+      const write = fsp.writeFile(tmp, 'y').then(() => fsp.rename(tmp, path.join(dir, 'b', 'f0'))).catch(() => {})
+      await fsp.rm(dir, { recursive: true, force: true })
+      // Whole folders of it, in whatever order they go: the write above makes none.
+      if (fs.existsSync(dir)) left++
+      await write
+    }
+    await fsp.rm(dir, { recursive: true, force: true })
+    expect(left).toBe(0)
+  })
+
   it('every vitest config that reaps temp dirs also loads it', () => {
     for (const cfg of ['vitest.config.ts', 'vitest.e2e.config.ts']) {
       const src = fs.readFileSync(path.join(ROOT, cfg), 'utf8')

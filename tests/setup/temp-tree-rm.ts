@@ -62,12 +62,31 @@ export function retryingOptions(target: unknown, opts: unknown, caller: string |
   return { ...(opts as fs.RmOptions), ...TEMP_TREE_RETRIES }
 }
 
+/** How often a removal that said it was done is run again while the tree still stands. */
+const AGAIN_MAX = 10
+
+/**
+ * bun's promise `rm` with `force` stops at the first entry that is gone by the time it gets there (an atomic write's tmp
+ * file, renamed meanwhile), and resolves with the rest of the tree in place: 942 of 1,500 removals beside one such write,
+ * node 0 of 1,500. The next test then ran on the last one's store (2026-12-25: sign-in-card.test.ts found a card of the
+ * test before it, 3 of 18 runs). So a removal in this file's scope is done when the tree is gone.
+ */
+async function untilGone(target: fs.PathLike, remove: () => Promise<void>): Promise<void> {
+  await remove()
+  for (let i = 0; i < AGAIN_MAX && fs.existsSync(target); i++) {
+    if (i) await new Promise((r) => setTimeout(r, TEMP_TREE_RETRIES.retryDelay))
+    await remove()
+  }
+}
+
 const origRm = fs.rm
 const origRmSync = fs.rmSync
 const origPRm = fs.promises.rm
 
 fs.promises.rm = function rm(this: unknown, target: fs.PathLike, opts?: fs.RmOptions) {
-  return Reflect.apply(origPRm, this, [target, retryingOptions(target, opts, callerFile(new Error().stack))])
+  const use = retryingOptions(target, opts, callerFile(new Error().stack))
+  const remove = (): Promise<void> => Reflect.apply(origPRm, this, [target, use])
+  return use !== opts && opts?.force ? untilGone(target, remove) : remove()
 } as typeof fs.promises.rm
 
 fs.rmSync = function rmSync(this: unknown, target: fs.PathLike, opts?: fs.RmOptions) {
