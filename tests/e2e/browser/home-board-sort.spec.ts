@@ -438,6 +438,7 @@ for (const by of ['Enter', 'a click on Send'] as const) {
     await expect(sortCard(page, first)).toHaveCount(0);
     // The box is gone and the next card moved up: he is still typing.
     await page.keyboard.type('and dig 1 sx', { delay: 60 });
+    await page.keyboard.type('add 11', { delay: 700 });
     await expect(tally).toHaveText('This round:Replied 1');
     await expect(page.locator('.popover-calendar, [role="menu"]')).toHaveCount(0);
     expect(await states()).toEqual(before);

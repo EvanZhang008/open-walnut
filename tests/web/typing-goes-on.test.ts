@@ -41,7 +41,7 @@ describe('words typed on', () => {
     wait(700) // the send is on its way
     page.active = body
     expect(type('and dig 1').every(Boolean)).toBe(true)
-    wait(rule.PAUSE_MS + 1)
+    wait(rule.GOES_ON_MS + 1)
     expect(press('d')).toBe(false)
   })
   it('a slow send, and he types on in the box that is still sending', () => {
@@ -65,8 +65,29 @@ describe('words typed on', () => {
     press('Enter')
     page.active = body
     expect(type('and then dig into the disk numbers of last week, all 9 of them').every(Boolean)).toBe(true)
-    wait(rule.PAUSE_MS + 1)
+    wait(rule.GOES_ON_MS + 1)
     expect(press('1')).toBe(false)
+  })
+  it.each([
+    ['double letters, typed slowly', 'add seeds and dig 12 rows', 700],
+    ['a stop to think between any two keys', 'all dd 11 ss xx', 2_500],
+  ])('%s', (_name, words, gap) => {
+    page.active = box
+    press('Enter')
+    page.active = body
+    expect([...words].map((k) => { wait(gap); return press(k) })).toEqual([...words].map(() => true))
+  })
+  it.each(['Backspace', 'Enter', '.'])('%s three times asks for no shortcut, and the words after it are words', (k) => {
+    page.active = box
+    press('Enter')
+    page.active = body
+    expect([k, k, k, 'd', '1'].map((key) => { wait(200); return press(key) })).toEqual([true, true, true, true, true])
+  })
+  it('the box goes in the middle of a word with a double letter', () => {
+    page.active = box
+    type('a')
+    page.active = body
+    expect(type('dd 111').every(Boolean)).toBe(true)
   })
   it('a held Shift or a chord in between ends nothing, and is no word itself', () => {
     page.active = box
@@ -82,11 +103,13 @@ describe('shortcuts as ever', () => {
   const sent = () => { page.active = box; type('done'); press('Enter'); wait(300); page.active = body }
   it('never having typed', () => { expect(press('d')).toBe(false) })
   it('after a pause, a slow send he waited for included', () => { sent(); wait(rule.GOES_ON_MS); expect(press('d')).toBe(false) })
-  it('the same key again and again gets through, though none of its presses waits for a pause', () => {
+  it('at the third press of the one key he asks for again and again, and from then on', () => {
     sent()
-    const presses = Array.from({ length: 6 }, () => { wait(400); return press('d') })
-    expect(presses[0]).toBe(true)
-    expect(presses.at(-1)).toBe(false)
+    expect([1, 2, 3, 4].map(() => { wait(400); return press('d') })).toEqual([true, true, false, false])
+  })
+  it('a key held down is not asked for again and again', () => {
+    sent()
+    expect([1, 2, 3, 4].map((n) => press('d', { repeat: n > 1 }))).toEqual([true, true, true, true])
   })
   it('after Stop, which sends nothing', () => { click(stop); expect(press('f')).toBe(false) })
   it.each(['Escape', 'Tab', 'ArrowRight', 'Home'])('after %s', (k) => {

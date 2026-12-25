@@ -5,35 +5,40 @@
  * and the next card moves up. "and dig 1", typed on without a pause, then marked two other tasks done
  * and put a third in a tier.
  *
- * So a key that lands outside every box within GOES_ON_MS of the last key he typed in one, or of his
- * press on a Send, is typing that goes on, and so is each further key within PAUSE_MS of the last. It
- * counts from what he did, not from when the box went: a slow send he waits for is a pause, and a box
- * that is still "Sending" hears what he types meanwhile. A handler of bare keys asks `typingGoesOn(e)`
- * (pageShortcutBlocked does it for the page's shortcuts; a prompt card's number keys and the sweep of
- * the Threads list ask it themselves) and leaves such a key alone.
+ * So a key that lands outside every box within GOES_ON_MS of the last key he typed, in a box or after
+ * it, or of his press on a Send, is typing that goes on: a stop to think in the middle of a sentence is
+ * no end of it (2026-12-25, the retest: 1.3 s between two words was). It counts from what he did, not
+ * from when the box went: a slow send he waits for is a pause, and a box that is still "Sending" hears
+ * what he types meanwhile. A handler of bare keys asks `typingGoesOn(e)` (pageShortcutBlocked does it
+ * for the page's shortcuts; a prompt card's number keys and the sweep of the Threads list ask it
+ * themselves) and leaves such a key alone.
  *
  * His own leaving ends it at once: Escape, Tab, an arrow or another key that types nothing outside the
- * box, a press anywhere but on a Send. The next key is then a shortcut as ever.
+ * box, a press anywhere but on a Send. The next key is then a shortcut as ever. So is the third press in
+ * a row of one key with no other since the box went ("d", "d", "d"): he asks for it again and again, and
+ * no word goes on like that ("add" cut after its "a" goes on with two).
  */
 import { isSendKey } from './composer-caret-keep';
 import { isTypingPlace } from './focus-unless-typing';
 import { inputPressedAt } from './input-time';
 
-export const GOES_ON_MS = 2_000;
-/** The longest gap between two keys of one sentence, once keys land outside a box. */
-export const PAUSE_MS = 1_000;
+export const GOES_ON_MS = 3_000;
 
 /** Until when a key outside every box is still typing. */
 let until = 0;
-/** The last key taken as a word: the same one again asks for its shortcut, and puts the end off no further. */
-let last = '';
+/** The keys taken as words since he last typed in a box: the one key while all were the same, and how many. */
+let only: string | null = null;
+let count = 0;
 const read = new WeakMap<Event, boolean>();
 
-const typed = (at: number) => { until = at + GOES_ON_MS; last = ''; };
+const typed = (at: number) => { until = at + GOES_ON_MS; count = 0; };
 const over = () => { until = 0; };
 
 /** Keys that are pressed on the way to another one, and say nothing by themselves. */
 const HELD = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn']);
+
+/** What a page's bare key can be: Backspace three times, or "...", asks for nothing. */
+const SHORTCUT = /^[a-z0-9/]$/i;
 
 function judge(e: KeyboardEvent): boolean {
   if (HELD.has(e.key)) return false;
@@ -50,8 +55,11 @@ function judge(e: KeyboardEvent): boolean {
   if (e.metaKey || e.ctrlKey) return false;
   const types = e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Process' || e.key === 'Dead';
   if (!types || at > until) { over(); return false; }
-  if (e.key !== last) until = Math.max(until, at + PAUSE_MS);
-  last = e.key;
+  only = SHORTCUT.test(e.key) && (count === 0 || only === e.key) ? e.key : null;
+  // A held key repeats by itself: that is not him asking again.
+  if (!e.repeat) count++;
+  if (only !== null && count >= 3) { over(); return false; }
+  until = at + GOES_ON_MS;
   return true;
 }
 
