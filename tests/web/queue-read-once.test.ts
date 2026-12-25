@@ -16,6 +16,8 @@ const server = vi.hoisted(() => ({
   reads: [] as string[],
   sends: [] as Array<Record<string, unknown>>,
   refuse: false,
+  /** How long the answer to a send takes, as over a real socket; 0: at once. */
+  sendMs: 0,
   queue: [] as Array<Record<string, unknown>>,
   listeners: new Map<string, Set<(data: unknown) => void>>(),
 }))
@@ -32,6 +34,7 @@ vi.mock('@/api/ws', () => ({
       return async (method: string, payload: Record<string, unknown>) => {
         if (method === 'session:get-queue') { server.reads.push(payload.sessionId as string); return { messages: server.queue } }
         if (method === 'session:send' && server.refuse) throw new Error('Not sent: the garden gate is shut.')
+        if (method === 'session:send' && server.sendMs) await new Promise((done) => setTimeout(done, server.sendMs))
         if (method === 'session:send') { server.sends.push(payload); return { messageId: `qm-${server.sends.length}` } }
         return {}
       }
@@ -42,6 +45,7 @@ vi.mock('@/api/ws', () => ({
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot, type Root } from '../../web/node_modules/react-dom/client.js'
 import { useSessionSend } from '../../web/src/hooks/useSessionSend'
+import { clientBudgets } from '../../web/src/utils/client-budgets'
 import { useQueueSync } from '../../web/src/hooks/useQueueSync'
 import type { OptimisticMessage } from '../../web/src/components/sessions/SessionChatHistory'
 
@@ -60,6 +64,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   server.reads.length = 0
   server.sends.length = 0
+  server.sendMs = 0
   server.queue = []
   server.listeners.clear()
   vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -133,6 +138,36 @@ describe('a send made on a card of the chat (chat-row-sends.ts)', () => {
     server.refuse = false
     expect(ok).toBe(false)
     expect(rows(hooks.panel)).toEqual([])
+    await m.unmount()
+  })
+})
+
+describe('when a send says its own message was on screen (ownWords, client-budgets.ts)', () => {
+  it('only for a message somebody draws: the panel\'s own, or a card\'s reply its chat was told of', async () => {
+    const hooks: Record<string, Hook> = {}
+    const drew: string[] = []
+    server.sendMs = 20 // the message is on screen before its send is answered
+    let sending = ''
+    const start = vi.spyOn(clientBudgets(), 'start').mockImplementation(() => { const by = sending; return { mark: () => {}, done: () => {}, drew: (field) => { drew.push(`${by} ${field}`) } } })
+    const Panel = () => { hooks.panel = useSessionSend('s1', { autoResend: true }); return null }
+    const Sender = () => { hooks.sender = useSessionSend('s1', { sendOnly: true }); return null }
+    const Alone = () => { hooks.alone = useSessionSend('s2', { sendOnly: true }); return null }
+    const m = mount(() => createElement('div', null, createElement(Panel), createElement(Sender), createElement(Alone)))
+    await wait(50)
+    const send = async (by: string, hook: Hook, sid: string, opts?: Parameters<Hook['send']>[3]) => {
+      sending = by
+      await act(async () => { void hook.send(sid, `Said by the ${by}`, undefined, opts) })
+      await wait(50)
+    }
+    await send('panel', hooks.panel!, 's1')
+    expect(drew).toEqual(['panel ownWords'])
+    await send('sender', hooks.sender!, 's1', { threadId: 'th-1' })
+    expect(drew, 'a caller that only sends draws no message').toEqual(['panel ownWords'])
+    await send('card', hooks.sender!, 's1', { threadId: 'th-1', chatRow: () => {} })
+    expect(drew, 'a card\'s reply stands in its chat').toEqual(['panel ownWords', 'card ownWords'])
+    await send('unheard card', hooks.alone!, 's2', { threadId: 'th-2', chatRow: () => {} })
+    expect(drew, 'no panel draws that chat').toHaveLength(2)
+    start.mockRestore()
     await m.unmount()
   })
 })

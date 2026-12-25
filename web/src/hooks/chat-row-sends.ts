@@ -18,9 +18,11 @@ export type ChatRowNews =
 
 const panels = new Map<string, Set<(news: ChatRowNews) => void>>();
 
-/** Every panel drawing `sessionId` hears it. */
-export function tellChatRow(sessionId: string, news: ChatRowNews): void {
-  for (const fn of [...(panels.get(sessionId) ?? [])]) fn(news);
+/** Every panel drawing `sessionId` hears it; whether one did. */
+export function tellChatRow(sessionId: string, news: ChatRowNews): boolean {
+  const drawing = [...(panels.get(sessionId) ?? [])];
+  for (const fn of drawing) fn(news);
+  return drawing.length > 0;
 }
 
 /** A panel drawing `sessionId` listens; the answer stops it. */
