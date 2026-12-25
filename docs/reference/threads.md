@@ -112,7 +112,7 @@ A lead hands one of his asks to a task by naming its thread. The line that ends 
 
 The same is said, each in its own few words, where an agent meets it: the lead's rules (`thread-rules.ts` `ORG_LAST`, `THREADS_MOVE_RULE`), the `thread` argument (`src/ops/task-execution.ts` `THREAD_HANDOFF_ARG`) and the list of held threads (`threads-held.ts` `BELOW_WRITES`). Nothing refuses a write.
 
-One thing is code: with `threads_reply_said` in force, a reply whose line says `working` or `waiting` is no news by the agent's own word (news is `update`), so `card-line-below.ts` writes only its state and TL;DR on another task's thread and hands the store the line's word on its reply. With no word handed, the store takes the state the write itself carries (`saidOfPatch`): wip or snoozed only tells, a write that says nothing is his to read, however short. No length decides what he reads (2026-12-25). A result or an update said earlier in the same turn makes the closing `working` line an `update`, on every thread (`turn-words.ts` `cardsWithWords`), so it is never lost as holding words. A `done` line there is an unread result: the Done check reads only the writer's own threads. On a thread Walnut settled within the day, a bare progress line moves the TL;DR and a longer one opens it again, the answer he read kept.
+One thing is code: a reply whose line says `working` or `waiting` is no news by the agent's own word (news is `update`), so `card-line-below.ts` writes only its state and TL;DR on another task's thread and hands the store the line's word on its reply. With no word handed, the store takes the state the write itself carries (`saidOfPatch`): wip or snoozed only tells, a write that says nothing is his to read, however short. No length decides what he reads (2026-12-25). A result or an update said earlier in the same turn makes the closing `working` line an `update`, on every thread (`turn-words.ts` `cardsWithWords`), so it is never lost as holding words. A `done` line there is an unread result: the Done check reads only the writer's own threads. On a thread Walnut settled within the day, a bare progress line moves the TL;DR and a longer one opens it again, the answer he read kept.
 
 Trial (Opus 5.6, made-up garden data, 10 runs a case before, 12 after). Runs that put a reply on the thread:
 
@@ -422,17 +422,17 @@ yet. "Every experiment on" turns it on.
   judged by the server's own rule (`thread-drawn-now.ts` optimistic), several out at once as one (`reads-in-flight.ts`), also on a card a stay holds as at another
   press of his (withSnoozesOf); a snooze that ends by the page's clock is over with no reload (`waitsEnded`), a
   server a little behind included.
-- **A line's word on its reply** (`threads_reply_said`, its own switch, off): a card line may say
+- **A line's word on its reply** (in force with the reply as the card; graduated on 2026-12-25 from `threads_reply_said`): a card line may say
   what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it
   refuses is dropped, the reply filed by the rule, and the session told once at the turn's end
   (one riding item per attribute). A refused place reaches the turn's end through each door's
   explicit list (`WriteOpts.saidOut`).
   It acts only with the reply as the card in force (`threads_reply_is_card`;
-  `reply-said-switch.ts` `replySaidNow`, which both the line reader and the store read): with the
+  `reply-is-card-switch.ts` `replyIsCardNow`, which both the line reader and the store read): with the
   card a separate summary, the chat's answer read files the whole reply under the message the turn
   answered, where no line's place reaches (review of stage 3b, 2026-12-10). Without it the reader
-  refuses the attributes and the store hears no word, as with the switch off.
+  refuses the attributes and the store hears no word.
 - **What each message of his asks** (`threads_request_response`, its own switch, off; in force only with
   the line's word above): each question of his is a Request and the reply to it its Response. A card line
   may say of his newest message there that the reply saw: `asks="..."`, the question in one plain line;

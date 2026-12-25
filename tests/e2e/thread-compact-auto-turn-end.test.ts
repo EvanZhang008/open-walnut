@@ -73,7 +73,7 @@ const SWITCHES: Record<string, boolean> = {
   threads_holding_ack: true, threads_layers: true, threads_layers_auto: true,
   threads_line_words_current: true, threads_modes: true,
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
-  threads_reply_said: true, threads_reply_tag: true,
+  threads_reply_tag: true,
 }
 
 beforeAll(async () => {

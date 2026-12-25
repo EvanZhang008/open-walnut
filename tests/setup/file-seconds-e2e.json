@@ -109,8 +109,6 @@
     "tests/e2e/reply-answer-later-turn.test.ts": 67,
     "tests/e2e/reply-answer-once-guard-joins-1.test.ts": 196,
     "tests/e2e/reply-answer-once-guard-joins-2.test.ts": 459,
-    "tests/e2e/reply-answer-once-guard-off-1.test.ts": 190,
-    "tests/e2e/reply-answer-once-guard-off-2.test.ts": 437,
     "tests/e2e/reply-answer-once-guard-on-2.test.ts": 200,
     "tests/e2e/reply-answer-once-guard-on-last.test.ts": 385,
     "tests/e2e/reply-answer-once-guard.test.ts": 180,

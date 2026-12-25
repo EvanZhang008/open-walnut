@@ -27,7 +27,7 @@
  *   until    with snoozed, when the wait ends: "4h", "3d", a date or an ISO time; read and kept, nothing acts on it yet
  *   state    working | waiting | answered | done, as a line of the status question means them, or
  *            needs (he must decide: with ask, options, kind, why); with CardReadOptions `said`
- *            (threads_reply_said) also update: news for him while the work goes on, read as working
+ *            also update: news for him while the work goes on, read as working
  *            with CardTag `update` set, so no reader meets a state it does not know (core/org/reply-said.ts)
  *   title    names an untitled thread          summary  what his card says (the store cuts it)
  *   seen     "yes": he reacted to the answer   merge    this thread joins that open one (alone, or with
@@ -53,7 +53,7 @@
  *   latest   one short line under the subject: what is newest on it (threads_reply_is_card, lib/thread-latest.ts).
  *            Read only when the caller says the switch is on (CardReadOptions `reply`), as `under` is
  *   continues  the request(s) of his this reply is for, by number: "#57", or "#56 #57" (the newest named
- *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said` (threads_reply_said)
+ *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said`
  *   replaces the request whose answer this reply corrects, and the reply it replaces when not the newest
  *            one there: "#57", or "#57 A2"; with answered, done or update only. Read only with `said`
  *   same     the message(s) of his his newest one there asks again, by number: "#57"; "" takes that

@@ -1,6 +1,6 @@
 /**
  * His messages answered in a later turn get that answer, on a real server with only the CLI faked
- * (threads_reply_is_card with threads_reply_said; src/core/org/thread-answer-earlier.ts lastFullAt,
+ * (threads_reply_is_card; src/core/org/thread-answer-earlier.ts lastFullAt,
  * src/core/org/reply-part-answers.ts continuedOf).
  *
  * 2026-12-20, the defect: he sent three messages within one minute while a turn ran, each in a card of
@@ -22,14 +22,13 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
 import { answerInReply } from '../../src/core/sessions/status-thread-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardOf, cardsOf, cliTakes, flow, mergesThread, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000fa7e1'
-const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_layers: true, threads_card_stream: true }
+const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
 const NOTICE = '[walnut] A teammate task says: the soil test came back; carry on with your own plan.'
 /** Holding words that carry news: they read on their own, as a working line's often do. */
 const NEWS = 'The frame rebuild is stopped: the change stays on a local branch, in no review. The soil readings came back at pH 6.5, which suits the bed; the crop timing is next.'
@@ -84,7 +83,7 @@ describe('his messages answered in a later turn get that answer', () => {
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Bed planning helper', project: 'Garden' })
     await setTag(true, FLAGS)
-    await vi.waitFor(() => { expect(replyIsCardNow() && replySaidNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   }, 60_000)
   afterAll(stopFlow)
 

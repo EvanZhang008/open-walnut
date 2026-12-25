@@ -8,7 +8,8 @@
  *   - the next turn's waiting line with a new summary: his view shows the card answered, the new
  *     words above the earlier result;
  *   - a second line replaces only the words, the same result under them;
- *   - he acknowledges the card; a line with new words there is a new message, his to read;
+ *   - he acknowledges the card; a working line's new words there only tell how the work goes: they are on the
+ *     card, counted as handled;
  *   - a card Walnut closed by itself (settled) opens again for an answered line with new words: his
  *     view shows it again, with those words.
  *
@@ -55,7 +56,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 describe('a status line\'s newer words on a card he has not read', () => {
-  it('go above the earlier result, a second line replaces only the words, and words on a card he acknowledged are a new message', async () => {
+  it('go above the earlier result, a second line replaces only the words, and a working line on a card he acknowledged asks him nothing', async () => {
     // His question, answered on its card; he has not read it.
     await say('What grows on our balcony?')
     const rows = await cliTakes()
@@ -83,14 +84,14 @@ describe('a status line\'s newer words on a card he has not read', () => {
     expect(ack.status, await ack.clone().text()).toBe(200)
     expect(of(await threads(), basil)).toMatchObject({ state: 'pending', ackedAt: expect.any(String) })
 
-    // A working line with new words there is a new message of its own: on the card, his to read; what he read stays read.
+    // A working line's new words there tell how the work goes: on the card, handled by the agent's own word; what he read stays read.
     await questionAfter(await noticeTurnEnds(NOTICE, line(basil, 'working', WORK3)))
     const after = of(await threads(), basil)!
     expect(after.reply).toBe(WORK3)
     const said = after.messages.flatMap((m) => m.replies ?? [])
-    expect(said.filter((r) => !r.acted).map((r) => r.text)).toEqual([WORK3])
-    expect(said.filter((r) => r.acted).map((r) => r.text)).toEqual([RESULT, WAIT1, WAIT2])
-    expect((await inHisView()).map((t) => t.id)).toContain(basil)
+    expect(said.map((r) => [r.text, !!r.acted])).toEqual([[RESULT, true], [WAIT1, true], [WAIT2, true], [WORK3, true]])
+    expect(said.at(-1)).toMatchObject({ acted: { how: 'told' } })
+    expect((await inHisView()).map((t) => t.id)).not.toContain(basil)
 
     // A card Walnut closed by itself as settled (he read its answer in the chat and went on).
     const SETTLED = 'th-5e7100c1'

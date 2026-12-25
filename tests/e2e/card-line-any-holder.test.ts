@@ -223,8 +223,9 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect(done.refused.filter((r) => r.thread === LILY1)).toEqual([])
     expect((await on(otherId, LILY1)).mergedInto?.id).toBe(LILY2)
     fresh()
-    await applyReplyCards({ task, sessionId: SID, reply: `Thinning the pads by the bridge and by the reeds together.\n\n<walnut-card thread="${LILY1}" state="working"/>` })
-    expect((await on(otherId, LILY2)).reply).toBe('Thinning the pads by the bridge and by the reeds together.')
+    await applyReplyCards({ task, sessionId: SID, reply: `Thinning the pads by the bridge and by the reeds together.\n\n<walnut-card thread="${LILY1}" state="working" latest="Thinning both together"/>` })
+    // A working line on another task's thread is no news by its own word: its state and TL;DR are written, its words are not.
+    expect(await on(otherId, LILY2)).toMatchObject({ state: 'working', latest: 'Thinning both together', reply: 'Looking at the lily pads two.' })
   })
 
   it('a merge by thread_update goes on the holder, and into a thread of another node too: the thread moves there first', async () => {

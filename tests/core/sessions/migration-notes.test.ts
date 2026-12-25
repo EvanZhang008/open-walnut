@@ -36,7 +36,6 @@ const OPEN = note('threads_explicit_open');
 const REQUESTS = note('threads_requests');
 /** The card-line Threads rules every case here runs on. */
 const BASE = { task_threads: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true };
-const REQUESTS_ON = { threads_requests: true, threads_reply_said: true };
 /** A charter line, to make a notice due on a prompt that holds the new Threads rules. */
 /** The last words of the notice's opening sentence, which the notes follow. */
 const OPENING_END = 'This notice itself starts no work.\n\n';
@@ -50,23 +49,25 @@ const promptOf = async (taskId: string) => (await buildSessionContext(taskId)).s
 
 /**
  * The prompt a session spawned before 2026-12-19 holds: an older rule where his chat's rule stands
- * now, under another version of its block.
+ * now, under another version of its block. `unnumbered`: from before requests had numbers too, so it holds
+ * nothing of what a reply is to an earlier request.
  */
-function older(prompt: string): string {
+function older(prompt: string, unnumbered = false): string {
   const version = /Threads, the user's setting for your task \((v[0-9a-f]{8})\)/.exec(prompt)?.[1];
   expect(version).toBeTruthy();
   expect(prompt).toContain(AGENT_OPENS_TAG_RULE);
+  if (unnumbered) prompt = prompt.split(SAID_RULE).join('');
   return prompt.split(AGENT_OPENS_TAG_RULE).join('Each question he asks is its own thread.').split(version!).join('v00000000');
 }
 
-/** A session of a task that keeps Threads, spawned on the prompt `before` builds (`old`: as an older release built it). */
-async function seed(before: Record<string, boolean>, old = false, title = 'Work') {
+/** A session of a task that keeps Threads, spawned on the prompt `before` builds (`old`: as an older release built it, `unnumbered` one from before numbered requests). */
+async function seed(before: Record<string, boolean>, old: boolean | 'unnumbered' = false, title = 'Work') {
   await flags(before);
   const { task } = await addTask({ title, project: 'marina', threads_on: true });
   const sid = randomUUID();
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
   const built = await promptOf(task.id);
-  const prompt = old ? older(built) : built;
+  const prompt = old ? older(built, old === 'unnumbered') : built;
   await updateSessionRecord(sid, { appliedAppendSystemPrompt: prompt });
   return { sid, task, prompt };
 }
@@ -91,10 +92,8 @@ describe('migration notes ride the instruction notice', () => {
     const { prompt } = await seed(BASE);
     expect(prompt).toContain(AGENT_OPENS_TAG_RULE);
     expect(older(prompt)).not.toContain(AGENT_OPENS_MARK);
-    expect(prompt).not.toContain(SAID_RULE);
-    const { prompt: now } = await seed({ ...BASE, ...REQUESTS_ON });
-    expect(now).toContain(AGENT_OPENS_TAG_RULE);
-    expect(now).toContain(SAID_RULE);
+    expect(prompt).toContain(SAID_RULE);
+    expect(older(prompt, true)).not.toContain(SAID_RULE);
   });
 
   it('an old-prompt session gets the note once, before the changed rules; again after a new compaction boundary', async () => {
@@ -171,8 +170,7 @@ describe('migration notes ride the instruction notice', () => {
   });
 
   it('two notes due go together, in registry order, ahead of the rules; the restatement parts keep their room', async () => {
-    const { sid, task } = await seed(BASE, true);
-    await flags({ ...BASE, ...REQUESTS_ON });
+    const { sid, task } = await seed(BASE, 'unnumbered');
     const line = await deliver(sid, 'Both');
     expect(line).toContain(`${OPENING_END}${OPEN}\n\n${REQUESTS}\n\n`);
     expect(line.split(REQUESTS).length - 1).toBe(1);

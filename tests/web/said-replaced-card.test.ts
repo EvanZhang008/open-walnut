@@ -5,14 +5,14 @@
  * filed as the node's newest word on that answer, not as a second card under his newest request
  * (thread-requests-replies.ts restatedAnswer).
  *
- * QA 2026-12-10, a real session with threads_reply_said on: (1) after replaces="#2" the store kept
+ * QA 2026-12-10, a real session: (1) after replaces="#2" the store kept
  * A1 under A2, but the card drew A1's box beside A2's; (2) the corrected result re-sent in a later
  * turn was filed under his newest request, and the card drew it beside the corrected answer once his
  * joined message there was checked. The shapes are rebuilt here with invented garden data, through
  * the store's layer in the order a turn's end writes (the line's state and description, then the
  * part under his message).
  *
- * With threads_reply_said off the card reads no `replaces` at all (a slot rewrite files one with the
+ * With the reply not the card, the card reads no `replaces` at all (a slot rewrite files one with the
  * switch off too); on, what is replaced is the reply each slot was filed as, so a slot rewritten
  * A, B, A and one answer filed for two messages with only the later rewritten keep the slot's answer
  * current (review r1, B1). The shapes live in tests/helpers/said-replaced-shapes.ts.
@@ -30,7 +30,7 @@ import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { AGAIN, BARK, FIRST, FIXED, LEAVES, MULCH, NOW, ask, at, corrected, file, get, put, revert, said, saidAgain, turn, twoForOne, twoForOneTwice, withoutReplaces, write } from '../helpers/said-replaced-shapes'
 
-/** threads_reply_said in force, as the server's reader hands it in (reply-said-switch.ts). */
+/** The reply as the card in force, as the server's reader hands it in (reply-is-card-switch.ts). */
 let saidOn = true
 beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setAnswerReplacedRead(() => saidOn) })
 afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })

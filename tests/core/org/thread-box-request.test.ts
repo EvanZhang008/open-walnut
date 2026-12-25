@@ -17,7 +17,6 @@ import { forgetBoxInput } from '../../../src/core/org/box-input-switch.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -37,10 +36,10 @@ async function cards(on: boolean): Promise<void> {
   await updateConfig({ experimental: { threads_reply_is_card: on } })
   setExperimentConfigReader(async () => ({ experimental: { threads_box_input: on } }))
   forgetBoxInput()
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setThreadsRequests(on); setReplySaid(on)
+  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setThreadsRequests(on)
 }
 afterAll(async () => {
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false); setReplySaid(false)
+  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

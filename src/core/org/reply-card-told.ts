@@ -146,7 +146,7 @@ export const refusal = {
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
   /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
   asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
-  /** A place a line named for its reply (continues, replaces) the server refused (threads_reply_said, thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
+  /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
   /** `inReply` (threads_reply_is_card): the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */

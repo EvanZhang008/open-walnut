@@ -606,7 +606,7 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
 
 /**
  * `hold_replaced` (additive, 2026-12-06): his messages whose holding words (or hand-off row) a later
- * result on the thread replaced (thread-answer-facts.ts holdReplaced), or, with threads_reply_said in
+ * result on the thread replaced (thread-answer-facts.ts holdReplaced), or, with the reply as the card in
  * force, whose answer the node corrected since (thread-answer-replaced.ts answerReplacedInRequests,
  * 2026-12-10: the phone drew such an answer as a box of its own beside the correction), judged here
  * on the whole thread, as thread-view.ts exchangesOf reads both: a client reads them as answered

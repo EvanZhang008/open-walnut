@@ -1,5 +1,5 @@
 /**
- * The number his message takes, for the note on it (experiment threads_reply_said, in force, with
+ * The number his message takes, for the note on it (in force with the reply as the card, with
  * numbered requests on: thread-requests-write.ts): the `threads` hint says " as #58"
  * (thread-capture.ts threadHintText), so the reply that answers an earlier request than his newest
  * can name it (continues="#57", replaces="#57"; thread-rules.ts SAID_RULE), and a reply never needs
@@ -14,7 +14,7 @@
  * the node's first write with the switch on), with the marks the whole file leaves. The numbers it
  * gives are the store's: every other thread holds only numbered words, so it starts no request.
  */
-import { replySaidNow } from './reply-said-switch.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { isPointerThread, requestNumberOf, validTno } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
@@ -59,7 +59,7 @@ export function numberingSlice(cur: ThreadsFile, planned: ThreadsFile, node: str
  * undefined while the contract is not in force. Never throws: a step that fails names no number.
  */
 export async function saidNoteOf(node: string, cur: ThreadsFile, planned: ThreadsFile, messageId: string, at: string): Promise<SaidNote | undefined> {
-  if (!replySaidNow() || !threadsRequestsNow()) return undefined;
+  if (!replyIsCardNow() || !threadsRequestsNow()) return undefined;
   try {
     const [{ withRequests }, { loadNumberMarks, numberMarksNow }] = await Promise.all([import('./thread-requests-write.js'), import('./thread-numbers.js')]);
     await loadNumberMarks(node);

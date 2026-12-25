@@ -64,7 +64,7 @@ export const BARK = 'Use pine bark on the tomato bed instead, a layer about 5 ce
 
 /**
  * One answer slot rewritten A, then B, then back to A (an answer-slot writer, no line, as with
- * threads_reply_said off): B files A2 replacing A1; the write back to A files nothing, A1 holding it.
+ * not in force): B files A2 replacing A1; the write back to A files nothing, A1 holding it.
  */
 export function revert(): ThreadsFile {
   let f = write(file([]), ask('tm-e00041', 0, 'What should I mulch the tomatoes with?'), 0)

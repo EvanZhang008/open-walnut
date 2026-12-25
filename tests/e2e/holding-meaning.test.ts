@@ -27,7 +27,7 @@ const SID = '5e55104a-0000-4000-8000-00000000b8e5'
 const NOTICE = '[walnut] A teammate task says: the allotment committee met tonight; carry on with your own plan.'
 const SWITCHES = {
   threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true,
-  threads_line_words_current: true, threads_card_stream: true, threads_reply_said: true, threads_requests: true,
+  threads_line_words_current: true, threads_card_stream: true, threads_requests: true,
   threads_close_settled: true, threads_layers: true, reply_turn_threads: true, threads_card_full: true,
   threads_done_has_result: true,
 }

@@ -1,5 +1,5 @@
 /**
- * A card line's word on its reply (experiment threads_reply_said; src/lib/card-tag.ts, read with
+ * A card line's word on its reply (src/lib/card-tag.ts, read with
  * CardReadOptions `said`): `continues` names the requests of his the reply is for, `replaces` the
  * request whose answer it corrects (and the reply there). Only their form is read here; whether each
  * number is a request of the thread is the store's check. With the switch off both are refused in
@@ -100,7 +100,7 @@ describe('with the switch on', () => {
     for (const v of ['57', '#0', 'the tulip one', '#5x']) expect(same(`state="answered" same="${v}"`), v).toMatchObject({ cards: [{ thread: BED, state: 'answered' }], errors: [] })
     expect(same(`state="answered" same="${Array.from({ length: CONTINUES_MAX + 1 }, (_, i) => `#${i + 1}`).join(' ')}"`).cards[0]!.same).toHaveLength(CONTINUES_MAX)
     expect(same('merge="th-0f9e8d7c6b5a" same="#3"').errors[0]).toContain('merge goes alone')
-    // Its own switch: with threads_reply_said alone it is no attribute, and the line is refused as one naming any unknown word.
+    // Its own switch: `said` not handed in, it is no attribute, and the line is refused as one naming any unknown word.
     expect(on('state="answered" same="#3"').errors[0]).toMatch(/^"same" is no attribute of a card line/)
   })
 

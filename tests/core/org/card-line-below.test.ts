@@ -19,7 +19,6 @@ import type { CardTag } from '../../../src/lib/card-tag-types.js'
 import { holderToldWords } from '../../../src/core/org/thread-holder-told.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardsWithWords, turnLines } from '../../../src/core/org/turn-words.js'
@@ -73,8 +72,8 @@ describe('a line for a thread another node holds', () => {
   describe('with the line\'s word on its reply in force', () => {
     const inForce = async (on: boolean) => {
       // Through the config too: a write reads the switches from it.
-      await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on, threads_reply_said: on } } as never)
-      setOneMatter(on); setReplyTag(on); setReplyIsCard(on); setReplySaid(on)
+      await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on } } as never)
+      setOneMatter(on); setReplyTag(on); setReplyIsCard(on)
     }
     beforeEach(() => inForce(true))
     afterEach(() => inForce(false))

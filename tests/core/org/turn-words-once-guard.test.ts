@@ -29,7 +29,6 @@ import { applyCloseCard, closeKey, needsKey, needsPatch } from '../../../src/cor
 import { holdCards, noteAskedEarly } from '../../../src/core/org/reply-card-held.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -67,9 +66,8 @@ async function askEarly(node: string, h: string, reply: string) {
 let n = 0
 const iso = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 
-async function turn(first: (typeof FIRST)[string], state: string, said: boolean) {
-  setReplySaid(said)
-  setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, threads_reply_said: said } }))
+async function turn(first: (typeof FIRST)[string], state: string) {
+  setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true } }))
   const node = `garden-${++n}`
   const by = `task:${node}` as const
   const task = { id: node, title: 'Kitchen garden', status: 'todo', phase: 'IN_PROGRESS', threads_on: true } as unknown as Task
@@ -97,15 +95,15 @@ beforeEach(async () => {
   for (const set of [setReplyTag, setOneMatter, setReplyIsCard, setCardStream, setThreadsRequests]) set(true)
 })
 afterAll(async () => {
-  for (const set of [setReplyTag, setOneMatter, setReplyIsCard, setCardStream, setThreadsRequests, setReplySaid]) set(false)
+  for (const set of [setReplyTag, setOneMatter, setReplyIsCard, setCardStream, setThreadsRequests]) set(false)
   _resetThreadsBackendForTesting(undefined)
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe.each([['on', true], ['off', false]] as const)('a turn of two messages, threads_reply_said %s', (_, said) => {
-  const states = [...CARD_STATES, ...(said ? [SAID_STATE] : [])]
+describe('a turn of two messages', () => {
+  const states = [...CARD_STATES, SAID_STATE]
   it.each(Object.keys(FIRST).flatMap((how) => states.map((state) => [how, state] as const)))('interim words by %s, then the answer above a %s line: each message\'s words once', async (how, state) => {
-    const { t, req, out, all } = await turn(FIRST[how]!, state, said)
+    const { t, req, out, all } = await turn(FIRST[how]!, state)
     const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
     for (const words of [INTERIM, ANSWER]) {
       expect(req.replies.map((r) => r.text.split(words).length - 1).reduce((a, b) => a + b, 0), `"${words}" once on his request, got ${shape}`).toBe(1)
@@ -154,9 +152,8 @@ const SHAPES: Record<string, Shape> = {
 }
 
 /** H answered an hour ago, his question on X; the shape's turn. */
-async function run(shape: Shape, state: string, said: boolean) {
-  setReplySaid(said)
-  setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, threads_reply_said: said } }))
+async function run(shape: Shape, state: string) {
+  setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true } }))
   const node = `garden-${++n}`
   const old = await store.fileThreadMessage(node, { text: 'How deep should the bed be dug?', via: 'chat', at: iso(60) })
   await store.setThreadAnswers(node, new Map([[old.message.id, { text: 'Dig it a spade deep.', at: iso(59) }]]))
@@ -182,9 +179,9 @@ async function run(shape: Shape, state: string, said: boolean) {
 }
 const times = (all: Array<{ text: string }>, words: string) => all.reduce((sum, r) => sum + `${r.text}\n`.split(words).length - 1, 0)
 
-describe.each([['on', true], ['off', false]] as const)('one join: the card and his question hold the same words, threads_reply_said %s', (_, said) => {
+describe('one join: the card and his question hold the same words', () => {
   it.each(Object.keys(SHAPES).flatMap((how) => (SHAPES[how]!.states ?? ['answered', 'needs', 'done']).map((state) => [how, state] as const)))('%s, ending on a %s line', async (how, state) => {
-    const { t, req, all, out } = await run(SHAPES[how]!, state, said)
+    const { t, req, all, out } = await run(SHAPES[how]!, state)
     const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
     for (const words of SHAPES[how]!.once) expect(times(all, words), `"${words}" once on the node, got ${shape}`).toBe(1)
     expect(req.replies, `one reply on his question, got ${shape}`).toHaveLength(1)
@@ -199,7 +196,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   it.each(['answered', 'needs', 'done'])('two questions of his answered in one turn, the second joined in: each has its own words, once (%s)', async (state) => {
     const wide = 'And how wide?'
-    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n${endLine(h, state)}\n${merge(h, x, JOIN)}`] }, state, said)
+    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n${endLine(h, state)}\n${merge(h, x, JOIN)}`] }, state)
     const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
     const first = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === wide) as { req?: number }).req)!
     expect(first.replies.map((r) => r.text), shape).toEqual([MORE])
@@ -210,14 +207,14 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   it('two questions of his answered in one turn, the last line with a summary: each has its own words, once', async () => {
     const wide = 'And how wide?'
-    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n${tag(`thread="${h}" state="answered" summary="Both sides of the bed are measured."`)}\n${merge(h, x, JOIN)}`] }, 'answered', said)
+    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n${tag(`thread="${h}" state="answered" summary="Both sides of the bed are measured."`)}\n${merge(h, x, JOIN)}`] }, 'answered')
     const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
     const first = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === wide) as { req?: number }).req)!
     expect([first.replies.map((r) => r.text), req.replies.map((r) => r.text)], shape).toEqual([[MORE], [ANSWER]])
   })
 
   it('words with no line, then a merge line that merges nothing: his question has them on its own thread, once', async () => {
-    const { all, node, out } = await run({ once: [], msgs: (h, x) => [ANSWER, merge(h, x)] }, 'answered', said)
+    const { all, node, out } = await run({ once: [], msgs: (h, x) => [ANSWER, merge(h, x)] }, 'answered')
     expect(times(all, ANSWER)).toBe(1)
     const asked = (await store.readThreads(node)).threads.flatMap((y) => y.messages.map((m) => ({ on: y, m }))).find((y) => y.m.text === QUESTION)!
     expect(asked.on.mergedInto).toBeUndefined()
@@ -227,7 +224,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   it.each([['the same session', 'sid'], ['another session', 'other']])('a wordless decision asked again with other choices beside a merge line\'s words: asked with its new choices, the words once (asked before by %s)', async (_who, sid) => {
     const words = 'Joined this with the bed question.'
-    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits(sid)(node, h) }, msgs: (h, x) => [`${words}\n\n${merge(h, x)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs', said)
+    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits(sid)(node, h) }, msgs: (h, x) => [`${words}\n\n${merge(h, x)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs')
     const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text, r.options, !!r.acted]))
     expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
     expect(t.state).toBe('needs')
@@ -238,7 +235,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
   })
 
   it.each(['answered', 'needs', 'done'])('words over what a card holds: one reply, the newest whole, and the session is told (%s)', async (state) => {
-    const { req, all, out } = await run({ once: [], before: joinNow, msgs: (h, x) => [`${rows('North', 260)}\n\n${merge(h, x)}`, `${rows('South', 400)} ${ANSWER}\n${endLine(h, state)}`] }, state, said)
+    const { req, all, out } = await run({ once: [], before: joinNow, msgs: (h, x) => [`${rows('North', 260)}\n\n${merge(h, x)}`, `${rows('South', 400)} ${ANSWER}\n${endLine(h, state)}`] }, state)
     expect(times(all, ANSWER)).toBe(1)
     expect(req.replies).toHaveLength(1)
     expect(out.refused.filter((r) => /characters together/.test(r.reason ?? '')), JSON.stringify(out.refused)).toHaveLength(1)
@@ -258,7 +255,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
       const c = readCardTags(last, cardReadNow(true)).cards[0]!
       await applyCloseCard(node, `sid-${node}`, c)
       holdCards(`sid-${node}`, [], [closeKey(c)])
-    }, msgs: (h) => [`${ANSWER}\n\n${own(h, 'answered')}`, `${CLOSED}\n${line(h)}`] }, 'done', said)
+    }, msgs: (h) => [`${ANSWER}\n\n${own(h, 'answered')}`, `${CLOSED}\n${line(h)}`] }, 'done')
     expect(t.closed?.how, JSON.stringify(out)).toBe('acked')
     expect(out.refused.filter((r) => /clos/.test(r.reason ?? '')), JSON.stringify(out.refused)).toEqual([])
     for (const words of [ANSWER, CLOSED]) expect(times(all, words), textsOf(all)).toBe(1)
@@ -266,7 +263,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   it.each(['answered', 'needs', 'done'])('two questions, words over what a card holds: each has its own message, whole, and no part of the other\'s (%s)', async (state) => {
     const wide = 'And how wide?'
-    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${rows('North', 300)}\n\n${own(h, 'answered')}`, `${rows('South', 260)} ${ANSWER}\n${endLine(h, state)}\n${merge(h, x, JOIN)}`] }, state, said)
+    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${rows('North', 300)}\n\n${own(h, 'answered')}`, `${rows('South', 260)} ${ANSWER}\n${endLine(h, state)}\n${merge(h, x, JOIN)}`] }, state)
     const first = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === wide) as { req?: number }).req)!
     expect(first.replies.map((r) => r.text.includes('South')), textsOf(all)).toEqual([false])
     expect(req.replies.map((r) => r.text.includes('North')), textsOf(all)).toEqual([false])
@@ -274,13 +271,13 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
   })
 
   it('three messages, the last a merge line alone: the question it brings shares the answer, and no words stand twice', async () => {
-    const { t, all } = await run({ once: [], also: ONIONS, msgs: (h, x, _st, y) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n\n${merge(h, x, JOIN)}`, merge(h, y, JOIN)] }, 'answered', said)
+    const { t, all } = await run({ once: [], also: ONIONS, msgs: (h, x, _st, y) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n\n${merge(h, x, JOIN)}`, merge(h, y, JOIN)] }, 'answered')
     for (const words of [MORE, ANSWER]) expect(times(all, words), textsOf(all)).toBe(1)
     for (const text of [QUESTION, ONIONS]) expect(t.messages.find((m) => m.text === text)?.answer?.text, text).toBe(`${MORE}\n\n${ANSWER}`)
   })
 
   it('interim words on a working line, then a wordless decision with new choices: asked with them, the decision keeps its description', async () => {
-    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits('other')(node, h) }, msgs: (h) => [`${INTERIM}\n\n${own(h, 'working')}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs', said)
+    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits('other')(node, h) }, msgs: (h) => [`${INTERIM}\n\n${own(h, 'working')}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs')
     expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
     expect([t.state, t.reply, t.options?.map((o) => o.label)]).toEqual(['needs', STOOD, ['Cold frame under glass', 'Open bed']])
     expect(times(all, INTERIM), textsOf(all)).toBe(1)
@@ -288,7 +285,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   const READY = 'The bed is ready to dig, it takes ten minutes. Once you pick, I plant the leeks there the same day.'
   it.each([['an answered line', 'answered', false], ['a working line', 'working', false], ['an answered line, the decision asked before', 'answered', true]] as const)('a background result on %s, then a wordless decision: the words are what he reads under it, once', async (_how, state, asked) => {
-    const { t, all, out } = await run({ once: [], before: async (node, h) => { if (asked) await waits('other')(node, h) }, msgs: (h) => [`${READY}\n\n${own(h, state)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs', said)
+    const { t, all, out } = await run({ once: [], before: async (node, h) => { if (asked) await waits('other')(node, h) }, msgs: (h) => [`${READY}\n\n${own(h, state)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs')
     expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
     // The description it had stays under the new words.
     expect([t.state, t.reply, t.options?.map((o) => o.label)]).toEqual(['needs', asked ? `${READY}\n\n**Earlier on this card:** ${STOOD}` : READY, ['Cold frame under glass', 'Open bed']])
@@ -297,13 +294,13 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
 
   it('a wordless decision, then the words of two merge lines, one done already, in one message: both are filed, once', async () => {
     const second = 'The onions go in beside them.'
-    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits('other')(node, h) }, also: ONIONS, msgs: (h, x, _st, y) => [`${tag(`thread="${h}" state="needs" ${REASKED}`)}\n\n${MORE}\n\n${merge(h, x)}\n\n${second}\n\n${merge(h, y, JOIN)}`] }, 'needs', said)
+    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits('other')(node, h) }, also: ONIONS, msgs: (h, x, _st, y) => [`${tag(`thread="${h}" state="needs" ${REASKED}`)}\n\n${MORE}\n\n${merge(h, x)}\n\n${second}\n\n${merge(h, y, JOIN)}`] }, 'needs')
     for (const words of [MORE, second]) expect(times(all, words), `${textsOf(all)} ${JSON.stringify(out.refused)}`).toBe(1)
     expect([t.state, t.reply]).toEqual(['needs', STOOD])
   })
 
   it('a later turn that says an open decision\'s words again in more leaves that decision\'s text as it was asked', async () => {
-    const { h, end, read, node } = await run({ once: [], before: joinNow, msgs: (h) => [`${ANSWER}\n${endLine(h, 'needs')}`] }, 'needs', said)
+    const { h, end, read, node } = await run({ once: [], before: joinNow, msgs: (h) => [`${ANSWER}\n${endLine(h, 'needs')}`] }, 'needs')
     const asked = (await read()).all.find((r) => r.kind === 'ask')!
     expect(asked.text).toBe(ANSWER)
     await store.fileThreadMessage(node, { text: 'Is the frame clean?', via: 'chat', at: iso(0), threadId: h })

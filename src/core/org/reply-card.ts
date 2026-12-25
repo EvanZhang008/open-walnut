@@ -319,7 +319,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });
     let { cards, all } = await (await import('./reply-card-merged.js')).afterMerges(task.id, older.cards, x.cards, closing, refuse, x.lines, unridden); // a thread merged now, a merge line's words (reply-card-merged.ts)
-    const saidLines = saidLinesNow(all, doneAsksHim(task.id, all)); // threads_reply_said: each line's word on its reply, for every write its lines make (reply-said.ts)
+    const saidLines = saidLinesNow(all, doneAsksHim(task.id, all)); // each line's word on its reply, for every write its lines make (reply-said.ts)
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
     const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));
     if (unders.length) {
@@ -397,7 +397,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       if (cards.some((c) => c.same || c.follows || c.asks)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default
     }); for (const write of elsewhere) await write(); // words on another node's thread: after, never inside (thread-filings.ts)
-    refuse(...saidOut.map(refusal.said)); // threads_reply_said: a place the store refused, the reply filed by the rule
+    refuse(...saidOut.map(refusal.said)); // a place the store refused, the reply filed by the rule
     done = true;
   } finally {
     await endCardWrite({ taskId: task.id, applied, spoke, refused: x.refused(), unwritten: x.unwritten, closing, carded: done && !x.newer });

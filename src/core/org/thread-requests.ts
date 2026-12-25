@@ -123,7 +123,7 @@ export interface ThreadReply extends ReplyItemFields {
   /** A decision that ended because another card asks it now: that card's id. Nothing else on this card changed with it. */
   replacedBy?: string;
   /**
-   * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
+   * Its kind is the agent's own word (the card line's state, reply-said.ts), not
    * the rule's guess (answerSays): a later write that only guesses never changes it between holding
    * words and news (thread-requests-replies.ts mergedSays).
    */

@@ -1,5 +1,5 @@
 /**
- * The place a card line names for its reply, checked by the server (experiment threads_reply_said,
+ * The place a card line names for its reply, checked by the server (
  * slice 3b; src/core/org/thread-requests-said.ts validateSaid, applied by thread-requests-replies.ts
  * fileReplies `place` inside thread-requests-write.ts withRequests). Plan scenarios C3 to C8 and C12 on
  * the pure layer: continues files under the request named (the newest of several, the others in

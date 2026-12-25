@@ -264,7 +264,7 @@ read as a Board choice's option are told as typed, with the option they were rea
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
-With `threads_reply_said` in force and numbered requests on, the line also says the number the
+With the reply as the card in force and numbered requests on, the line also says the number the
 message takes, right after where it went ("filed there as #58", "filed as new thread th-x (#58)"),
 and names `update` among the
 states, so a reply for an earlier request can say `continues="#57"` or `replaces="#57"`: 15 bytes a

@@ -2225,7 +2225,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   same request, or the result of the exact request the hand-off made, `handedResultIn`), in the list
   read, its cut read and the single read. Draw it as answered history (behind the card's Earlier),
   never as "No answer yet": the client needs no rule of its own. Since 2026-12-10, with
-  threads_reply_said in force, a message whose answer the node corrected since (a later reply with
+  the reply as the card in force, a message whose answer the node corrected since (a later reply with
   `replaces` on its request, `src/core/org/thread-answer-replaced.ts`) carries it too: that answer is
   history, drawn once behind the correction's Earlier, never as an answer to read beside it. A hand-off row may carry
   `answer.handedAsks`, the reply requests (`rq-...`) the hand-off made; a result carries

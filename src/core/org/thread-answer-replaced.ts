@@ -6,13 +6,13 @@
  * holdReplaced): the request view folds it under the newer reply's Earlier, and the card never draws
  * it beside that reply.
  *
- * QA 2026-12-10 (a real session with threads_reply_said on): after a line with replaces="#2" the
+ * QA 2026-12-10 (a real session): after a line with replaces="#2" the
  * store kept A1 under A2, but the card drew A1's answer box beside the corrected one, before and after
  * a reload. A run with replaces="#1" drew one only because he had read A1 before the correction.
  *
- * Read only while threads_reply_said is in force (each side hands its reader in:
- * setAnswerReplacedRead; the server's reply-said-switch.ts, the web's reads-nothing-switch.ts): a slot
- * rewrite files `replaces` with the switch off too, and with it off the card, its counts and every
+ * Read only with the reply as the card in force (each side hands its reader in:
+ * setAnswerReplacedRead; the server's reply-is-card-switch.ts, the web's reads-nothing-switch.ts): a slot
+ * rewrite files `replaces` with it off too, and with it off the card, its counts and every
  * close that asks whether an answer is unseen read as before (review r1, B1).
  *
  * What is replaced is the reply THIS slot was filed as, never any reply that happens to hold the same
@@ -38,7 +38,7 @@ import { isReadOnlyThread, keptReadsSwitch } from './thread-kept.js';
 let inForce: () => boolean = () => false;
 keptReadsSwitch(() => inForce());
 
-/** Where threads_reply_said is read: the server and the web each hand theirs in. */
+/** Where the switch is read: the server and the web each hand theirs in. */
 export function setAnswerReplacedRead(fn: () => boolean): void {
   inForce = fn;
 }
@@ -97,7 +97,7 @@ export const answerReplacedWorked = (): number => verdictsWorked;
 
 /**
  * The answer in slot `m` is the reply it was filed as, and the node corrected that reply since (see
- * the file's head). False while threads_reply_said is not in force, and on a thread no reply names.
+ * the file's head). False while the reply is not the card, and on a thread no reply names.
  */
 export function answerReplacedInRequests(t: { messages?: readonly object[]; opener?: object }, m: object | undefined): boolean {
   if (!inForce()) return false;

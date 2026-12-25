@@ -1,5 +1,5 @@
 /**
- * What an agent is taught to say about its reply (experiment threads_reply_said, slice 3d), on a real
+ * What an agent is taught to say about its reply (slice 3d), on a real
  * server with only the CLI faked: with the contract in force, the task's prompt carries update among
  * the one sentence (thread-rules.ts SAID_RULE, session-context.ts
  * withSaid) and the note on each message of
@@ -19,7 +19,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { LINE_FACTS, SAID_RULE } from '../../src/core/org/thread-rules.js'
@@ -45,9 +44,9 @@ afterAll(stopFlow)
 describe('the prompt and the note teach the line\'s word on its reply', () => {
   let id = ''
 
-  it('on: the prompt has the sentence, each note his number and update, and that number is where the store filed him', async () => {
-    await setTag(true, { ...SWITCHES, threads_reply_said: true })
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  it('the prompt has the sentence, each note his number and update, and that number is where the store filed him', async () => {
+    await setTag(true, { ...SWITCHES })
+    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
     expect((await prompt()).split(SAID_RULE.trim()).length).toBe(2)
     expect((await prompt()).split(LINE_FACTS).length).toBe(2)
 
@@ -74,19 +73,4 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     expect(await shape(id)).toEqual([{ no: bulbs, replies: ['A1 update', 'A2 answer'] }, { no: compost, replies: [] }])
   }, 90_000)
 
-  it('off: no sentence, no number, no update', async () => {
-    await setTag(true, { ...SWITCHES, threads_reply_said: false })
-    await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
-    const text = await prompt()
-    expect(text).not.toContain(SAID_RULE.trim())
-    expect(text).not.toContain('continues=')
-
-    await say('When do they flower?', id)
-    const rows = await cliTakes()
-    const hint = hintOf(rows[0])
-    expect(hint).toContain(`a follow-up in thread ${id} `)
-    expect(hint).not.toMatch(/ as #\d/)
-    expect(hint).toContain('(reply state: wip, snoozed, done')
-    await questionAfter(await turnEnds(rows, `In April, about three weeks after the daffodils.\n\n<walnut-card thread="${id}" state="answered"/>`))
-  }, 90_000)
 })

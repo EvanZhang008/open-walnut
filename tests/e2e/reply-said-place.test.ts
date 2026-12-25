@@ -1,6 +1,6 @@
 /**
  * The place a card line names for its reply, at the turn's end, on a real server with only the CLI
- * faked (experiment threads_reply_said, slice 3b; src/core/org/thread-requests-said.ts validateSaid,
+ * faked (slice 3b; src/core/org/thread-requests-said.ts validateSaid,
  * reply-card.ts tells what it refused through reply-card-told.ts). Plan scenarios, invented garden
  * data:
  *   C3/C12: his bulb question #1 is held ("checking"), he asks about compost on the same thread
@@ -25,7 +25,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { pendingRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
@@ -40,8 +39,8 @@ const shape = async (id: string) => requestsOf(await bed(id)).map((r) => ({ no: 
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bulb planting helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true })
-  await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true })
+  await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planting bulbs.'
 }, 40_000)
 afterAll(stopFlow)

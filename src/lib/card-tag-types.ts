@@ -13,7 +13,7 @@ import type { PairCarry } from './card-pairs.js';
  */
 export interface CardReadOptions {
   under?: boolean; reply?: boolean;
-  /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
+  /** A line may say which requests it continues and which answer it replaces. */
   said?: boolean;
   /** threads_request_response is on: a line may say what his newest message there asks: a question of his again, a follow-up to one, and the question in one plain line. */
   request?: boolean;

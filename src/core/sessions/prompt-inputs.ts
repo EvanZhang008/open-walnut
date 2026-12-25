@@ -26,7 +26,6 @@ import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { setConversationStatus } from '../org/conversation-status-switch.js'
-import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { requestResponseNow, setRequestResponse } from '../org/request-response-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
@@ -65,8 +64,6 @@ async function readSwitches(): Promise<void> {
     setThreadsRequests(experimentalEnabled(flags, 'threads_requests'))
     // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
     setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'))
-    // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
-    setReplySaid(experimentalEnabled(flags, 'threads_reply_said'))
     // His messages the agent says are one question (org/same-question.ts): read by the line reader and every reading of a thread's requests.
     setRequestResponse(experimentalEnabled(flags, 'threads_request_response'))
     // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
@@ -118,10 +115,10 @@ export function promptInputsKey(): string {
   if (id === undefined) profileIds.set(profile, id = ++profileSeq)
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), briefOffNow(),
-    // What replySaidNow asks first (org/reply-is-card-switch.ts).
-    replyTagNow(), replyIsCardNow(), oneMatterNow(),
+    // The said sentences ride with the reply as the card; the other two are what it asks first (org/reply-is-card-switch.ts).
+    replyIsCardNow(), replyTagNow(), oneMatterNow(),
     currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), replySaidNow(), requestResponseNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), cardFullNow(),
+    promptRollback(), ownReadbackEnabled(), requestResponseNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), cardFullNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

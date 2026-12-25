@@ -15,7 +15,6 @@ import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setBriefOff } from '../../../src/core/org/brief-off.js'
@@ -28,7 +27,7 @@ import { composeRolePrompt, seedFixtureHome } from '../../helpers/prompt-size-fi
 const NAMES_THE_TAG = /walnut-card/
 
 beforeAll(async () => { await seedFixtureHome(WALNUT_HOME) })
-afterEach(() => { setThreadsKept(false); setReplyTag(false); setOneMatter(false); setReplyIsCard(false); setReplySaid(false); setRequestResponse(false); setThreadsRequests(false); setBriefOff(false) })
+afterEach(() => { setThreadsKept(false); setReplyTag(false); setOneMatter(false); setReplyIsCard(false); setRequestResponse(false); setThreadsRequests(false); setBriefOff(false) })
 
 describe('off: the hint does not name the card line', () => {
   it('the threads hint is today\'s text', () => {
@@ -107,7 +106,7 @@ describe('on: the hint gives the card line that ends the reply', () => {
 describe('the always-loaded prompt stays within its caps with the Threads rules in it', () => {
   it.each(['main', 'lead'] as const)('%s: the role block within its cap, the prompt within its budget', async (role) => {
     // Every gated sentence of the rules in force: the longest form.
-    setThreadsKept(true); setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setThreadsRequests(true); setReplySaid(true); setRequestResponse(true)
+    setThreadsKept(true); setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setThreadsRequests(true); setRequestResponse(true)
     for (const off of [false, true]) {
       setBriefOff(off)
       const p = await composeRolePrompt(role)

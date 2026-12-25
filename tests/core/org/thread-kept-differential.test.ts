@@ -147,13 +147,13 @@ describe('readings kept per thread object', () => {
     again('threads_reply_is_card back on', true, () => { sw.card = true })
     again('threads_holding_ack came in force', true, () => { sw.holding = at(0) })
     again('threads_holding_ack went out of force', true, () => { sw.holding = undefined })
-    // threads_reply_said off reads every answer as current with no work; back on, the kept verdicts hold.
+    // Not in force, the card reads every answer as current with no work; back on, the kept verdicts hold.
     again('the held-read moment recorded', true, () => { sw.heldRead = at(5) })
     again('the held-read moment taken off', true, () => { sw.heldRead = undefined })
     // threads_choice_reads_box is read by choiceLeftUnread, not by these readings: they hold.
     again('threads_choice_reads_box turned on', false, () => { sw.choice = true })
     again('an experiment\'s cached value changed (the switch epoch)', true, () => { switchesMoved() })
-    again('threads_reply_said off', true, () => { sw.said = false })
+    again('a correction not read', true, () => { sw.said = false })
     again('nothing changed after', false)
     sw.said = true
     readAll(threads, now, true)

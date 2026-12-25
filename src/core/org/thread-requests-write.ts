@@ -10,7 +10,7 @@
  *    numbered whole at its node's first write, oldest first, its answers becoming its replies. Numbers
  *    are per node and never given twice (the marks: thread-numbers.ts).
  * 2. replies (thread-requests-replies.ts), on any write that is no move, each of the kind its card
- *    line said when the door hands the lines' words (`said`, threads_reply_said: reply-said.ts), and
+ *    line said when the door hands the lines' words (`said`; reply-said.ts), and
  *    under the request it named once the server checked that place (thread-requests-said.ts): a place
  *    refused is answered in `refused`, and the reply filed by the rule as before.
  * 3. acts: his reply typed in a box, his choice, his reaction, and (named by the door, `acts`) his
@@ -90,7 +90,7 @@ export interface WithRequestsOpts {
   acts?: RequestActs | null;
   /** The write only moves things; `from`: the node a thread or its messages came from; `outOf`: the thread there its messages were in, when that is another one. */
   move?: { from?: string; outOf?: string } | null;
-  /** What the card lines of the turn this write is for said of their replies, one per thread (threads_reply_said; the caller reads the switch). */
+  /** What the card lines of the turn this write is for said of their replies, one per thread (the caller reads the switch). */
   said?: readonly SaidLine[] | null;
   /** Whose turn ends with this write, and since when a decision it asked is that turn's (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy | null;

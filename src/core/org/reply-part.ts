@@ -54,7 +54,7 @@ export const endsMatter = (state: string | undefined): boolean => state === 'ans
 /**
  * What a state line writes with the switch on. `hisTurn`: the turn answered a message of his in this
  * thread (hisInTurn); with none, a working or waiting line's part is the description only when it is
- * not bare holding words (bareHold), and a line that said update (CardTag `update`, threads_reply_said)
+ * not bare holding words (bareHold), and a line that said update (CardTag `update`)
  * is news, never bare. `max`: the cap of a summary as the description (a lines-only reply). Pure.
  */
 export function partWords(c: Pick<CardTag, 'state' | 'update' | 'summary' | 'latest' | 'part'>, hisTurn: boolean, max: number): PartWords {

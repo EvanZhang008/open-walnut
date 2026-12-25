@@ -1,5 +1,5 @@
 /**
- * The agent's own word on a reply's kind (experiment threads_reply_said; src/core/org/reply-said.ts,
+ * The agent's own word on a reply's kind (src/core/org/reply-said.ts,
  * thread-requests-replies.ts fileReplies, thread-requests-write.ts withRequests `said`), the pure
  * layer: a write that carries its card line's word files the words it wrote with that kind, marked
  * `said`; a write that carries none files exactly as before (C10); a guess never moves a said kind

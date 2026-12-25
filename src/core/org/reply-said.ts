@@ -1,5 +1,5 @@
 /**
- * What a card line says of its reply (experiment threads_reply_said, reply-said-switch.ts): the kind
+ * What a card line says of its reply : the kind
  * the agent gave it and the requests it names, so the requests layer (thread-requests-replies.ts
  * fileReplies) takes the agent's word: plain wip or snoozed only tells how the work goes, everything
  * else is his to read. A write that says nothing of its words is his to read too, however short
@@ -9,7 +9,7 @@
  * with every write the line makes, through each door's own options (threads-store.ts WriteOpts.said:
  * setThreadAnswers, writeOwnThreads, patchThread), so a door that does not pass it files by today's
  * rule, never by a stale word (tests/core/org/reply-said-doors-guard.test.ts). The store reads it only
- * with the switch on; a write that carries none (a status question's line, the switch off) files exactly
+ * while this is in force; a write that carries none (a status question's line) files exactly
  * as before. A thread_update op, and a status question's line, say it by their state the same way (saidOfPatch).
  *
  * A line's state="update" (news for him, the work goes on) is read as working by the parser itself
@@ -23,13 +23,12 @@
  * turn's end gathers its doors' lists, and the Stop check's (reply-card-held.ts), and tells them to
  * the session once (reply-card.ts, reply-card-told.ts).
  *
- * In force only with the reply as the card (threads_reply_is_card, reply-said-switch.ts): with the
+ * In force only with the reply as the card (reply-is-card-switch.ts replyIsCardNow): with the
  * card a separate summary, the chat's answer read files the whole reply where no line's place reaches.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { TOLD, type ReplySays } from './thread-requests.js';
-import { replySaidNow } from './reply-said-switch.js';
-export { replySaidNow } from './reply-said-switch.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 
 /** One line's word on its reply. */
 export interface SaidLine extends ReplySays {
@@ -69,7 +68,7 @@ export function saidOfLines(cards: readonly CardTag[]): SaidLine[] {
 
 /** The lines' words with the switch on, else none: what a door is handed. `asks`: threads whose done line asks him something (doneAsksHim): a result, his to read. */
 export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<string>): SaidLine[] | undefined {
-  if (!replySaidNow()) return undefined;
+  if (!replyIsCardNow()) return undefined;
   return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
 }
 

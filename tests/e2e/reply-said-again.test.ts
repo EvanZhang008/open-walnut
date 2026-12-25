@@ -1,7 +1,6 @@
 /**
  * A corrected result said again by the session in a later turn that answered no message of his on
- * that thread, at the turn's end, on a real server with only the CLI faked (experiment
- * threads_reply_said; reply-card.ts marks the line's word answeredNone, thread-requests-replies.ts
+ * that thread, at the turn's end, on a real server with only the CLI faked (reply-card.ts marks the line's word answeredNone, thread-requests-replies.ts
  * restatedAnswer files it). QA 2026-12-10 saw it filed as a second card under his newest request,
  * drawn beside the corrected answer. Invented garden data:
  *   his watering question #1 is answered (A1); his correction #2 is answered with replaces="#1" (A2,
@@ -19,7 +18,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -34,8 +32,8 @@ const shape = async (id: string) => requestsOf(await bed(id)).map((r) => ({ no: 
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Tomato watering helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true })
-  await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true })
+  await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Watering advice.'
 }, 40_000)
 afterAll(stopFlow)

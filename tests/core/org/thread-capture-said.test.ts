@@ -1,5 +1,5 @@
 /**
- * The note on his message with the line's word on its reply in force (experiment threads_reply_said,
+ * The note on his message with the line's word on its reply in force (
  * slice 3d; thread-capture.ts threadHintText, thread-capture-said.ts): his message's number right
  * after where it went (" as #58"; a new thread "filed as new thread th-x (#58)", one "as") and update
  * among the states, in about 15 bytes a message; with it off, today's words to the byte; and the
@@ -13,7 +13,6 @@ import { threadHintText, type ThreadHintState } from '../../../src/core/org/thre
 import { numberingSlice, saidNoteOf } from '../../../src/core/org/thread-capture-said.js'
 import { threadOfHintText } from '../../../src/core/org/reply-thread.js'
 import { emptyThreads, fileMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -24,7 +23,7 @@ import { withRequests, FIRST_MARKS } from '../../../src/core/org/thread-requests
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 const base: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'Bulb depth', created: false, followUp: false, duplicate: false, open: [], closed: [], card: true }
 
-afterEach(() => { setReplySaid(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false); _forgetNumberMarks() })
+afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false); _forgetNumberMarks() })
 
 describe('the note says his number and update only with the contract in force', () => {
   const shapes: Array<[string, ThreadHintState]> = [
@@ -71,12 +70,10 @@ describe('the note says his number and update only with the contract in force', 
 describe('the number is the one the store\'s own step gives', () => {
   const at = '2026-12-10T09:00:00.000Z'
   const empty = emptyThreads('t-garden')
-  const inForce = () => { setOneMatter(true); setReplyTag(true); setReplyIsCard(true); setThreadsRequests(true); setReplySaid(true) }
+  const inForce = () => { setOneMatter(true); setReplyTag(true); setReplyIsCard(true); setThreadsRequests(true) }
 
   it('not in force: no note part', async () => {
     const plan = fileMessage(empty, { text: 'How deep do bulbs go?', via: 'chat', at, newThreadId: 'th-aaaaaa02', messageId: 'tm-1' })
-    expect(await saidNoteOf('t-garden', empty, plan.file, plan.message.id, at)).toBeUndefined()
-    setReplySaid(true)
     expect(await saidNoteOf('t-garden', empty, plan.file, plan.message.id, at)).toBeUndefined()
   })
 

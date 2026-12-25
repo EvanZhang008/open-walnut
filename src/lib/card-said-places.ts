@@ -1,5 +1,5 @@
 /**
- * A card line's word on its reply (CardReadOptions `said`, threads_reply_said): the form of its `continues` and
+ * A card line's word on its reply (CardReadOptions `said`): the form of its `continues` and
  * `replaces`, and of its words on his message (requestPlaces, CardReadOptions `request`, threads_request_response; card-tag.ts stateLine reads them). Moved out of card-tag.ts to keep it under 500 lines.
  */
 import type { CardTag } from './card-tag-types.js';

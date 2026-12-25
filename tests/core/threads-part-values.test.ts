@@ -42,7 +42,7 @@ const RAN_EVERYTHING: ExperimentalFlags = {
   threads_close_motion: true, threads_ack_stays: true, threads_compact: true, threads_compact_ask: true,
   threads_organize: true, threads_work_ended_tell: true, ack_means_known: true, brief_off: true,
   threads_fold_by_state: true, threads_feed_stable: true, threads_card_boxes: true, threads_box_input: true,
-  threads_holding_ack: true, threads_ack_every_card: true, threads_reply_said: true,
+  threads_holding_ack: true, threads_ack_every_card: true,
   threads_request_view: false, threads_sweep: true, threads_keys_below: true,
 }
 

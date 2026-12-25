@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
+import { EXPERIMENTAL_FEATURES, GRADUATED_THREADS_EXPERIMENTS } from '../../../src/core/experimental.js';
 import { MIGRATION_NOTES, MIGRATION_NOTE_MAX_BYTES } from '../../../src/core/sessions/migration-notes.js';
 import * as context from '../../../src/core/sessions/session-context.js';
 import * as rules from '../../../src/core/org/thread-rules.js';
@@ -49,7 +49,7 @@ describe('migration notes guard', () => {
   });
 
   it('every entry names real experiments, a swapper that adds its rule, and a short text', () => {
-    const ids = new Set(EXPERIMENTAL_FEATURES.map((f) => f.id as string));
+    const ids = new Set([...EXPERIMENTAL_FEATURES.map((f) => f.id as string), ...GRADUATED_THREADS_EXPERIMENTS]);
     const seen = new Set<string>();
     for (const n of MIGRATION_NOTES) {
       expect(seen.has(n.id), `duplicate id ${n.id}`).toBe(false);

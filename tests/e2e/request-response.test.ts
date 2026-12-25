@@ -25,7 +25,7 @@ import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0c41'
-const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_conversation_status: true, threads_request_response: true }
+const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_conversation_status: true, threads_request_response: true }
 type Served = { id: string; messages: Array<{ id: string; req?: number; sameAs?: string; answer?: { text: string } }>; status5?: { thread: string; boxes: Record<string, string> } }
 
 const stored = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!

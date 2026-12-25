@@ -15,7 +15,6 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { updateConfig } from '../../../src/core/config-manager.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { saidOfLines } from '../../../src/core/org/reply-said.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
@@ -32,7 +31,7 @@ let id = ''
 
 beforeAll(() => requestSwitches(true))
 afterAll(async () => {
-  requestSwitches(false); setReplySaid(false)
+  requestSwitches(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -56,7 +55,7 @@ const read = async () => (await store.readThreads(NODE)).threads.find((t) => t.i
 const page = async () => requestPage(await read())
 /** What the agent writes at a turn's end: its card line's word, and the thread as the line patches it. */
 const says = (line: string, patch: object) => {
-  requestSwitches(true); setReplySaid(true)
+  requestSwitches(true)
   return store.patchThread(NODE, id, patch as never, AGENT, undefined, { said: saidOfLines(readCardTags(`<walnut-card thread="${id}" ${line}/>`, { said: true }).cards) })
 }
 const press = async (words: string) => { const { key } = (await page()).boxOf(words); expect(key, words).not.toBeNull(); await store.patchThread(NODE, id, { ack_answers: [key!] }, 'human') }

@@ -280,7 +280,7 @@ export function unclosed(c: CardTag): CardTag {
 /**
  * Write one close line the way thread_update does (close with user_words: the store reads his words
  * against what he wrote, threads-store.ts patchThread), with what it files on the closed card
- * (closeReply). Throws the store's own refusal. `saidOut`: gets the line's places the store refused (threads_reply_said).
+ * (closeReply). Throws the store's own refusal. `saidOut`: gets the line's places the store refused.
  */
 export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag, saidOut?: SaidRefusal[]): Promise<void> {
   const store = await import('./threads-store.js');

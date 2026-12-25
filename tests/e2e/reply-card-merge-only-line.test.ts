@@ -9,7 +9,7 @@
  * words; it never shadows a state line. A card line's merge= with no words of his merges nothing now
  * (explicit open, always on: thread-agent-files-switch.ts mergeLineRefused; merges are calls), so the
  * kept line is written on its own thread: its state, latest and answer land under his request there,
- * and the target is untouched. Guards: the same with threads_reply_said off; a last message whose own
+ * and the target is untouched. Guards: a last message whose own
  * state line names the target (that one still wins there); a wordless line of the target's own beside
  * the merge; a close line of the thread beside the merge never closes the target; a last message whose
  * own state line names the thread (it still wins). Invented garden data.
@@ -23,7 +23,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
@@ -92,22 +91,14 @@ describe('a merge-only last message never drops the first message\'s answered li
 
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Compost heap helper', project: 'Garden' })
-    await setTag(true, { ...FLAGS, threads_reply_said: true })
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await setTag(true, { ...FLAGS })
+    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
     home = await heap()
   }, 60_000)
   afterAll(stopFlow)
 
-  it('threads_reply_said on: the answer, its state and latest land on its own thread under his request', async () => {
+  it('the answer, its state and latest land on its own thread under his request', async () => {
     await mergeOnly(home, ++n)
-  }, 90_000)
-
-  it('threads_reply_said off: the same', async () => {
-    await setTag(true, { ...FLAGS, threads_reply_said: false })
-    await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
-    await mergeOnly(home, ++n)
-    await setTag(true, { ...FLAGS, threads_reply_said: true })
-    await vi.waitFor(() => { expect(replySaidNow()).toBe(true) }, { timeout: 5000 })
   }, 90_000)
 
   it('a last message with its own state line on the target: that line still wins', async () => {

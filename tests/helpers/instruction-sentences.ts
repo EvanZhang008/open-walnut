@@ -18,7 +18,6 @@ import {
   askThreadsNow, setThreadsForEveryTask, setThreadsModes, setThreadsOn, threadsForEveryTask, threadsModesOn, threadsOnNow,
 } from '../../src/core/org/keeps-threads.js'
 import { setThreadsRequests, threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { setReplySaid, replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { setRequestResponse, requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { setNodeCloses, nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { setPureLeaderSwitch, pureLeaderNow } from '../../src/core/org/pure-leader-switch.js'
@@ -42,7 +41,6 @@ export const PROMPT_SWITCHES: ReadonlyArray<{ id: ExperimentalFeatureId; set: (o
   { id: 'brief_off', set: setBriefOff, now: briefOffNow },
   { id: 'threads_one_matter', set: setOneMatter, now: oneMatterNow },
   { id: 'threads_requests', set: setThreadsRequests, now: threadsRequestsNow },
-  { id: 'threads_reply_said', set: setReplySaid, now: replySaidNow },
   { id: 'threads_request_response', set: setRequestResponse, now: requestResponseNow },
   { id: 'threads_node_closes_finished', set: setNodeCloses, now: nodeClosesNow },
   { id: 'pure_leader', set: setPureLeaderSwitch, now: pureLeaderNow },

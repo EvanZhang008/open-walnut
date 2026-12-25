@@ -25,7 +25,7 @@
  *   (2026-12-23; a time window used to join them, and the first text was lost). THE ONE RULE
  *   below (`same`, `grewFrom`, `sameWrite`) says when two texts are one reply. Never an ask absorbing a
  *   result (finding 9), nor the answers to two of his messages each other.
- * - The kind: the agent's own word when the write carries its line's (threads_reply_said, reply-said.ts
+ * - The kind: the agent's own word when the write carries its line's (reply-said.ts
  *   SaidLine; the reply is marked `said`), for the words this write put there (an answer slot it wrote,
  *   the summary it changed); else, and for a decision, the rule as before (answerSays). A guess never
  *   moves a said reply between holding words and news, nor a said word a result or a decision down.
@@ -221,8 +221,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
   }
   // The summary this write changed: under the line's checked place, else his newest request the node has read. Words another door filed
-  // first (the chat's answer read) are never moved here: threads_reply_said acts only with the reply as the card, whose
-  // part is the line's own write (reply-said-switch.ts).
+  // first (the chat's answer read) are never moved here: a line's word acts only with the reply as the card, whose
+  // part is the line's own write (reply-said.ts).
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latestRead();
   if (base && latest) {
@@ -587,7 +587,7 @@ const sameSession = (a: { sid?: string }, b: { sid?: string }) => !!a.sid && a.s
 function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let i = xs.length - 1; i >= 0; i--) if (f(xs[i]!)) return i; return -1; }
 
 /**
- * `saidOn`: threads_reply_said is on (the caller reads the switch). A stored reply's `said` mark acts
+ * `saidOn`: the lines' word is in force (the caller reads the switch). A stored reply's `said` mark acts
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
  * thread's first post, when this is its request.
  */

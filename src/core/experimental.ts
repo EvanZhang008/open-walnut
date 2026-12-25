@@ -1046,18 +1046,9 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
-    id: 'threads_reply_said',
-    name: 'An agent says what each reply is and which request it answers',
-    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. Needs the reply as the card (threads_reply_is_card): without it this does nothing. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
-    summary: 'An agent says what each reply is and which request it answers; Walnut no longer guesses.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_request_response',
     name: 'Requests and responses in a thread',
-    description: 'Each question you ask on a thread is a Request, and the reply to it is its Response. The agent that answers says, on the line it ends its reply with, what you asked in one plain line, whether you ask an earlier question again, or whether you go on from one. Only the agent decides it, Walnut never guesses it from your words, and your own words stay as you typed them. The thread\'s card then draws each Request as one white card: the plain line, each time you asked it in your own words, and under each the Response of that time. A question asked before joins its card the next time the card is drawn, never while you look. Needs the agent\'s word on its reply (threads_reply_said) and the keys at the bottom of each message (threads_keys_below). "Every experiment on" does not turn this on: it changes how a card reads, so it keeps its own switch. Off: nothing of it is asked or stored, as before.',
+    description: 'Each question you ask on a thread is a Request, and the reply to it is its Response. The agent that answers says, on the line it ends its reply with, what you asked in one plain line, whether you ask an earlier question again, or whether you go on from one. Only the agent decides it, Walnut never guesses it from your words, and your own words stay as you typed them. The thread\'s card then draws each Request as one white card: the plain line, each time you asked it in your own words, and under each the Response of that time. A question asked before joins its card the next time the card is drawn, never while you look. Needs the keys at the bottom of each message (threads_keys_below). "Every experiment on" does not turn this on: it changes how a card reads, so it keeps its own switch. Off: nothing of it is asked or stored, as before.',
     summary: 'Each question of yours on a thread is one card: what you ask in a plain line, your words, and the response.',
     default: false,
     inThreadsSet: false,
@@ -1312,7 +1303,7 @@ const alwaysWithThreads: ReadonlySet<string> = new Set(THREADS_ALWAYS_PARTS);
 export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_agent_files', 'threads_chat_first', 'threads_explicit_open',
   // 2026-12-25: every install with Threads on had these on; the behavior without each is gone.
-  'threads_done_group', 'threads_close_settled',
+  'threads_done_group', 'threads_close_settled', 'threads_reply_said',
   ...THREADS_ALWAYS_PARTS,
 ];
 

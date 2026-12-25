@@ -18,7 +18,8 @@
  */
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
-import { replySaidNow, saidLinesNow, type SaidLine } from './reply-said.js';
+import { saidLinesNow, type SaidLine } from './reply-said.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { bareHold } from './thread-answer-facts.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -35,12 +36,12 @@ import { defaultWaitWords, waitNote } from './thread-wait-time.js';
 import type { Task } from '../types.js';
 
 /**
- * A line that says of itself it is no news for him: working or waiting, with no `update` (threads_reply_said).
+ * A line that says of itself it is no news for him: working or waiting, with no `update`.
  * On another task's thread its words stay in the writer's chat and only the state and the TL;DR are written.
  * Written there, a progress note was one more reply for him to read and took the place of the whole one the
  * holder had just written (2026-12-24; docs/reference/threads.md, "Progress is one line").
  */
-const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.state === 'working' || c.state === 'waiting') && replySaidNow();
+const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.state === 'working' || c.state === 'waiting') && replyIsCardNow();
 const wordsOf = (c: CardTag): string => replyPartText(c.part) || c.summary?.trim() || '';
 /** The line's TL;DR; a progress line that gives only a summary says it there. */
 const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.summary?.trim() || undefined : undefined);

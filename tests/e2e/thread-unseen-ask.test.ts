@@ -86,7 +86,7 @@ const SWITCHES: Record<string, boolean> = {
   // Compact needs it (thread-compact-run.ts COMPACT_NEEDS); his chat message is then chat until a thread
   // takes it, so his questions go on a card his opening words opened (threeReplies).
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
-  threads_reply_said: true, threads_reply_tag: true, threads_card_stream: true,
+  threads_reply_tag: true, threads_card_stream: true,
   // Each question of his files apart, so the three replies are three boxes (see STEPS).
   threads_followup_joins: false, 
 }

@@ -104,7 +104,7 @@ import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../or
 import { withNodeCloses } from '../org/thread-node-close.js'
 import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, withCardRead, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
-import { replySaidNow } from '../org/reply-said-switch.js'
+import { replyIsCardNow } from '../org/reply-is-card-switch.js'
 import { requestResponseNow } from '../org/request-response-switch.js'
 import { threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
@@ -533,14 +533,14 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
 
 
 /**
- * The line's own word on its reply (experiment threads_reply_said, in force only with the reply as the
+ * The line's own word on its reply (in force only with the reply as the
  * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): one sentence
  * (SAID_RULE) right after the line's facts (thread-rules.ts LINE_FACTS), and REQUEST_RULE after it with threads_request_response, only while both are on; byte for byte the text when off. A form of the rules with no such
  * facts takes none.
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  replySaidNow() && threadsRequestsNow() && text.includes(SAID_AT)
+  replyIsCardNow() && threadsRequestsNow() && text.includes(SAID_AT)
     ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT)
     : text
 

@@ -573,7 +573,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
     // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force), or the reply this
     // slot was filed as, which the node corrected since (a later reply's `replaces`, read only with
-    // threads_reply_said in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
+    // the reply as the card in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
     // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
     const replaced = !!answer && replyCardRead() && (holdReplaced(t, owner) || answerReplacedInRequests(t, owner));
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).

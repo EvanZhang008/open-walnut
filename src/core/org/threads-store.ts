@@ -47,7 +47,7 @@ import { ACK_REPLIES_MAX, actedOn, replyBox } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
-import { replySaidNow } from './reply-said-switch.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { withQuietRead } from './thread-done-marks.js';
 import { saidOfPatch, type SaidLine } from './reply-said.js';
 import type { AskedBy } from './thread-requests-replies.js';
@@ -73,7 +73,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import type { ReplyTurn } from './thread-question.js';
 import { takenOut, withBranchBefore } from './thread-branch-before.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
-import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
+import { readReplyIsCardOwn } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardKey, cardWholeOn, noteGapTold, readCardAtDoor, threadFace, wholeSig, wholeUnderLock, type DoorRead } from './card-whole.js';
@@ -253,7 +253,7 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
 interface WriteOpts {
   acts?: RequestActs | null;
   move?: { from?: string; outOf?: string } | null;
-  /** What the turn's card lines said of their replies (reply-said.ts): read only with threads_reply_said on. */
+  /** What the turn's card lines said of their replies (reply-said.ts): read only with the reply as the card in force. */
   said?: readonly SaidLine[] | null;
   /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
   spoke?: ReadonlySet<string>;
@@ -309,11 +309,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // advanced inside the step (under the node's lock), kept on disk after.
   const requests = threadsRequestsNow();
   const itemsEnded = new Set<string>();
-  // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
+  // The lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
   // An op's done, and what a merge leaves open, are words of their own, on whatever the switch: with it off only those pass.
   const ownSaid = opts.said?.filter((s) => s.done || s.left);
-  const said = !requests ? null : replySaidNow() ? opts.said ?? [] : ownSaid?.length ? ownSaid : null;
+  const said = !requests ? null : replyIsCardNow() ? opts.said ?? [] : ownSaid?.length ? ownSaid : null;
   // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, handed to `saidOut` once the write is down.
   let saidRefused: SaidRefusal[] = [];
   if (requests) await loadNumberMarks(taskId);

@@ -12,6 +12,7 @@ import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 import { descriptionOf, replyIsCardWith, type Described } from './thread-reply-view.js';
 import { setReadsNothingRead } from './reads-nothing.js';
+import { setAnswerReplacedRead } from './thread-answer-replaced.js';
 
 const flag = experimentCache('threads_reply_is_card', { kept: true });
 /** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
@@ -29,6 +30,8 @@ export const replyIsCardOwnNow = flag.now;
  * replyIsCardWith, the one rule the web asks too (replyIsCardIn).
  */
 export const replyIsCardNow = (): boolean => replyIsCardWith((id) => (id === 'threads_reply_is_card' ? flag.now() : id === 'threads_reply_tag' ? replyTagNow() : oneMatterNow()));
+// The old card reads an answer the node corrected as history only while this is in force (thread-answer-replaced.ts).
+setAnswerReplacedRead(replyIsCardNow);
 // A message filed as reading nothing reads so only while this is in force (reads-nothing.ts).
 setReadsNothingRead(replyIsCardNow);
 /**

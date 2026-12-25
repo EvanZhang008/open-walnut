@@ -1,5 +1,5 @@
 /**
- * The server's check of the place a card line names for its reply (experiment threads_reply_said;
+ * The server's check of the place a card line names for its reply (
  * reply-said.ts SaidLine `reqs` from continues="#56 #57", `replaces` from replaces="#57 A2"), run by
  * the requests write layer (thread-requests-write.ts withRequests) on the thread as the write left it,
  * before its replies are filed (thread-requests-replies.ts fileReplies `place`). A brake, not only

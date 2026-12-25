@@ -34,7 +34,7 @@ import type { QueuedMessage } from '../../src/core/session-message-queue.js'
 const SID = '5e55104a-0000-4000-8000-00000000ce01'
 const SWITCHES = {
   task_threads: true, ask_threads: true, threads_one_card: true, threads_one_matter: true, threads_reply_is_card: true,
-  threads_card_stream: true, threads_reply_said: true, threads_answer_before_ask: true, threads_card_full: true,
+  threads_card_stream: true, threads_answer_before_ask: true, threads_card_full: true,
 }
 let taskId = ''
 

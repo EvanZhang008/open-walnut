@@ -1,5 +1,5 @@
 /**
- * Class guard (experiment threads_reply_said; src/core/org/reply-said.ts): every write a card line
+ * Class guard (src/core/org/reply-said.ts): every write a card line
  * makes hands the store the line's word on its reply (WriteOpts.said), so no door files a line's words
  * by the length guess while another files them by the line (plan risk c: a door that does not pass
  * it). Read from the source: each store call and each door into the store in the files that write a

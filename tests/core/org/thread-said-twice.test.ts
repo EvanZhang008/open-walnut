@@ -6,12 +6,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { hisTimes, sameQuestion, saidTwice } from '../../../src/core/org/thread-said-twice.js'
 
-beforeAll(() => { setAnswerBeforeAsk(true); setReplySaid(true) })
-afterAll(() => { setAnswerBeforeAsk(false); setReplySaid(false) })
+beforeAll(() => { setAnswerBeforeAsk(true); setReplyIsCard(true) })
+afterAll(() => { setAnswerBeforeAsk(false); setReplyIsCard(false) })
 
 type Loose = Record<string, any>
 const at = (s: number) => new Date(Date.parse('2026-11-10T09:00:00.000Z') + s * 1000).toISOString()

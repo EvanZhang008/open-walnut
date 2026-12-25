@@ -10,7 +10,7 @@
  * a new kind, or a new attribute nobody sorted into a kind or a detail, fails the first test until it
  * has a case here.
  *
- * Each run of the cases (threads_reply_said on, threads_followup_joins on, threads_reply_said off) is cut
+ * Each run of the cases (every case, and the merges with threads_followup_joins on) is cut
  * into slices, one test file each with its own server (SLICES), so no file runs long and the files fall on
  * different CI shards (2026-12-13: as one file it ran 32 minutes and its shard hit the job's limit). The
  * first file checks the slices hold every case of every run exactly once.
@@ -31,7 +31,6 @@ import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { turnEndRead } from '../../src/core/org/thread-answers.js'
-import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardOf, cliTakes, flow, mergesThread, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -328,21 +327,17 @@ export async function chatReadAfter(ended: number, name: string): Promise<void> 
 
 /**
  * The runs of the cases, each with the switches it runs under. The config write merges the experiments
- * (configWrites: 'merge'), so as one file the off run kept threads_followup_joins on from the run before
- * it: each run here names its switches whole, as they were then.
+ * (configWrites: 'merge'), so each run here names its switches whole.
  */
 export const RUNS = {
-  on: { flags: { ...FLAGS, threads_reply_said: true }, said: true, cases: (): readonly Case[] => CASES },
+  on: { flags: { ...FLAGS }, cases: (): readonly Case[] => CASES },
   // QA r13: sessions join his follow-up by a merge line, with threads_followup_joins on.
-  joins: { flags: { ...FLAGS, threads_reply_said: true, threads_followup_joins: true }, said: true, cases: (): readonly Case[] => CASES.filter((y) => y.merges) },
-  // The said state is read only with threads_reply_said on.
-  off: { flags: { ...FLAGS, threads_reply_said: false, threads_followup_joins: true }, said: false, cases: (): readonly Case[] => CASES.filter((y) => (y.merges || y.kinds.join() === 'none') && !y.kinds.includes(SAID_STATE)) },
+  joins: { flags: { ...FLAGS, threads_followup_joins: true }, cases: (): readonly Case[] => CASES.filter((y) => y.merges) },
 } as const
 type Run = keyof typeof RUNS
 const TITLES: Record<Run, string> = {
-  on: 'threads_reply_said on: every case',
+  on: 'every case',
   joins: 'threads_followup_joins on: every case with a merge',
-  off: 'threads_reply_said off: every case with a merge, and the reply with no line',
 }
 
 /** Each test file of the guard, by its name: the run it walks, and its part of that run's cases (`part` of `parts`, cut in order). */
@@ -352,8 +347,6 @@ export const SLICES = {
   'reply-answer-once-guard-on-last': { run: 'on', part: 3, parts: 3 },
   'reply-answer-once-guard-joins-1': { run: 'joins', part: 1, parts: 2 },
   'reply-answer-once-guard-joins-2': { run: 'joins', part: 2, parts: 2 },
-  'reply-answer-once-guard-off-1': { run: 'off', part: 1, parts: 2 },
-  'reply-answer-once-guard-off-2': { run: 'off', part: 2, parts: 2 },
 } as const satisfies Record<string, { run: Run; part: number; parts: number }>
 export type SliceName = keyof typeof SLICES
 
@@ -376,7 +369,7 @@ export function sliceSuite(name: SliceName, extra?: () => void): void {
       const at = Object.keys(SLICES).indexOf(name)
       await startFlow({ sid: `5e55104a-0000-4000-8000-00000${at}0f0e11`, title: 'Kitchen garden helper', project: 'Garden' })
       await setTag(true, run.flags)
-      await vi.waitFor(() => { expect(replySaidNow() === run.said && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+      await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
       await say('How often should the compost heap be turned?')
       const rows = await cliTakes()
       home = await cardOf(rows[0])

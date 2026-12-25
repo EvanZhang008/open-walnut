@@ -12,7 +12,7 @@ import type { SaidRefusal } from './thread-requests-said.js';
  * it adds after being sent back are the turn's last message, and the lines of the reply before them
  * still count. Of the decisions stored while that turn went on (reply-held-decision.ts): `asked`, their
  * lines (needsKey), which the turn's end writes no second time; `early`, their threads and when; `said`,
- * the places those lines named that the store refused (threads_reply_said), for the turn's end to tell.
+ * the places those lines named that the store refused, for the turn's end to tell.
  */
 const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; said: SaidRefusal[]; early: Map<string, string> }>();
 const HELD_MS = 60 * 60_000;

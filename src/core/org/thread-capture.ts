@@ -82,7 +82,7 @@ export interface ThreadHintState {
   pressedOnly?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
-  /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
+  /** With `card`, the reply as the card in force: the line may say update, and his message's number (thread-capture-said.ts). */
   said?: SaidNote;
   /** A new thread marked chat only (thread-chat-first.ts): the note says it is chat, never a placement. */
   chatNote?: boolean;
@@ -460,7 +460,7 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.switched) return threadsSwitchedText(s.switched);
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;
   if (s.movedTo) return `a follow-up in thread ${s.threadId} ${q(s.title)}, which moved to ${s.movedTo.title} (${s.movedTo.task}) with its work: filed there, and ${s.movedTo.title} reads it. Not yours to act on; at most tell him it is with ${s.movedTo.title} now.`;
-  // threads_reply_said: the number his message takes, right after where it went ('' with it off: today's words).
+  // the number his message takes, right after where it went ('' with it off: today's words).
   const n = s.said?.req !== undefined ? ` as #${s.said.req}` : '';
   // A new thread already reads "filed as": its number in brackets, so the note says "as" once, and its
   // head stays the one the reader knows (reply-thread.ts HEAD_RE).

@@ -36,7 +36,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   // Card lines are read (the switches as Settings sets them).
-  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_reply_said: true, threads_settle_seen_own: true } }) })
+  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_settle_seen_own: true } }) })
   expect(res.status).toBe(200)
 })
 afterAll(async () => { told.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })

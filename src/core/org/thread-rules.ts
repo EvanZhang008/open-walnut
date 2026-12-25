@@ -133,7 +133,7 @@ const CARD_RULES = SAY_ONCE
   + `${EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
   + CARD_READ_WORDS + LINE_FACTS + CARD_REST;
 /**
- * The line's own word on its reply (experiment threads_reply_said, reply-said.ts; stage 3 plan,
+ * The line's own word on its reply (reply-said.ts; stage 3 plan,
  * "Prompt bytes"): what the reply is, in the line's facts (LINE_FACTS) and, for an earlier request
  * than his newest (a late result of work too), which one it continues or whose wrong answer it fixes,
  * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names

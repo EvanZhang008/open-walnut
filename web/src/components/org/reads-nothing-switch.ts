@@ -12,8 +12,8 @@ import { experimentalOn } from '@/hooks/useExperimental';
 import './holding-ack-switch';
 
 setReadsNothingRead(() => replyIsCardWith((id) => experimentalOn(id)));
-// An answer the node corrected (a later reply's `replaces`) is history on the card only with threads_reply_said
-// in force, as the server reads it (reply-said-switch.ts replySaidNow; core/org/thread-answer-replaced.ts).
-setAnswerReplacedRead(() => experimentalOn('threads_reply_said') && replyIsCardWith((id) => experimentalOn(id)));
+// An answer the node corrected (a later reply's `replaces`) is history on the card only with the reply as
+// the card, as the server reads it (reply-is-card-switch.ts; core/org/thread-answer-replaced.ts).
+setAnswerReplacedRead(() => replyIsCardWith((id) => experimentalOn(id)));
 // In force only with the card's boxes, where each such box draws its own Acknowledge (as the server reads it: choice-reads-switch.ts).
 setChoiceReadsRead(() => experimentalOn('threads_choice_reads_box') && experimentalOn('threads_card_boxes'));
