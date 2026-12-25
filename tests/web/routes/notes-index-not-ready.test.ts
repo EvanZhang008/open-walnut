@@ -260,10 +260,17 @@ describe('reads while the notes index is being built', () => {
       const after = await getJson(`/api/notes-v2/search?q=spade&mode=${mode}`)
       expect(after.status, mode).toBe(200)
       expect(paths(after.body.results), mode).toEqual(['shed.md'])
+      // The page shows this sentence over the results; a semantic search leaves nothing out.
+      if (mode === 'hybrid') expect(after.body.partial).toEqual({ why: 'word_search_failed', message: expect.stringContaining('Word search is not available') })
+      else expect(after.body.partial).toBeUndefined()
     }
     lane.hits = []
     expect((await getJson('/api/notes-v2/search?q=spade&mode=hybrid')).status).toBe(500)
     broken.mockRestore()
+    lane.hits = [hit]
+    const whole = await getJson('/api/notes-v2/search?q=garden&mode=hybrid')
+    expect(paths(whole.body.results)).toEqual(['garden.md', 'shed.md'])
+    expect(whole.body.partial, 'a hybrid search whose word search worked').toBeUndefined()
   })
 })
 

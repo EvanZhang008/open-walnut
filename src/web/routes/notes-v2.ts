@@ -1337,6 +1337,11 @@ const ATTACHMENT_CAP = 3
  */
 const SEARCH_V2_NOTE_COS_FLOOR = 0.35
 
+const WORD_SEARCH_FAILED = {
+  why: 'word_search_failed',
+  message: 'Word search is not available right now, so only notes with a related meaning are shown.',
+} as const
+
 export interface NotesSearchPayload {
   results: SearchResultRow[]
   folders?: FolderGroupRow[]
@@ -1345,8 +1350,12 @@ export interface NotesSearchPayload {
    *  highlights snippets). One tokenization truth, not a client re-derivation. */
   queryTokens?: string[]
   degraded?: 'semantic-unavailable'
-  /** Only on a replica whose copy leaves notes out (replica/notes-routes.ts PARTIAL_SEARCH): those are not searched here. */
-  partial?: { why: 'not_kept_here'; message: string }
+  /**
+   * What these results leave out, in a sentence the page shows: on a replica whose copy leaves notes
+   * out, those notes (replica/notes-routes.ts PARTIAL_SEARCH); in a hybrid search whose word search
+   * failed, every match but the semantic ones.
+   */
+  partial?: { why: 'not_kept_here' | 'word_search_failed'; message: string }
 }
 
 /**
@@ -1662,6 +1671,7 @@ async function performNotesSearchInner(opts: {
     if (folders.length > 0) payload.folders = folders
     if (degraded) payload.degraded = degraded
     if (copyPartial) payload.partial = { ...PARTIAL_SEARCH }
+    else if (stringSettled.status === 'rejected') payload.partial = { ...WORD_SEARCH_FAILED }
     return payload
 }
 
