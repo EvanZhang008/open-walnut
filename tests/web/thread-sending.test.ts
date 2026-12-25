@@ -29,6 +29,8 @@ const { sentNow, withoutPlaced } = await import('../../web/src/components/org/se
 
 type Api = ReturnType<typeof useSending>
 let api: Api
+/** The send begun last, as the field keeps it to say how it settled. */
+let sent: ReturnType<Api['begin']> = null
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 function Probe({ t, staying, held }: { t: { updatedAt?: string; messages: Array<{ id: string; text: string }> }; staying: boolean; held?: boolean }) {
   api = useSending(t, staying, held)
@@ -54,9 +56,9 @@ afterEach(async () => {
 describe('the line of his reply on its way ends; it is never left standing', () => {
   it('Sending, then Sent, then gone at the card\'s first update after the send was taken', async () => {
     await draw(T0)
-    await act(async () => { api.begin(WORDS) })
+    await act(async () => { sent = api.begin(WORDS) })
     expect(seen()).toEqual({ text: WORDS, mark: 'Sending' })
-    await act(async () => { api.taken() })
+    await act(async () => { api.taken(sent) })
     expect(seen()).toEqual({ text: WORDS, mark: 'Sent' })
     // Drawn again with the same thread: still there.
     await draw({ ...T0, messages: [...T0.messages] })
@@ -67,16 +69,16 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   })
   it('the stored copy came before the send was taken: no line once it is taken', async () => {
     await draw(T0)
-    await act(async () => { api.begin(WORDS) })
+    await act(async () => { sent = api.begin(WORDS) })
     await draw(stored)
-    await act(async () => { api.taken() })
+    await act(async () => { api.taken(sent) })
     expect(seen()).toEqual({ text: null, mark: null })
   })
   it('the card\'s stay ends: the line ends with it', async () => {
     await draw(T0, false)
-    await act(async () => { api.begin(WORDS) })
+    await act(async () => { sent = api.begin(WORDS) })
     await draw(T0, true)
-    await act(async () => { api.taken() })
+    await act(async () => { api.taken(sent) })
     expect(seen().mark).toBe('Sent')
     await draw(T0, false)
     expect(seen()).toEqual({ text: null, mark: null })
@@ -87,10 +89,10 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     const send = async () => {
       const place = sentNow(T0 as never, WORDS, 0, false)
       await draw(T0, false, false)
-      await act(async () => { api.begin(WORDS, place) })
+      await act(async () => { sent = api.begin(WORDS, place) })
       expect(api.places).toEqual([place])
       await draw(T0, false, true)
-      await act(async () => { api.taken() })
+      await act(async () => { api.taken(sent) })
       // Filed: the thread holds them, the card as drawn does not, their place says them.
       const drawn = withoutPlaced(stored as never, api.places, new Set()) as typeof T0
       expect(drawn.messages.map((m) => m.id)).toEqual([T0.messages[0]!.id])
@@ -111,32 +113,47 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   })
   it('a send that did not go leaves no place', async () => {
     await draw(T0, false, false)
-    await act(async () => { api.begin(WORDS, sentNow(T0 as never, WORDS, 0, false)) })
-    await act(async () => { api.failed() })
+    await act(async () => { sent = api.begin(WORDS, sentNow(T0 as never, WORDS, 0, false)) })
+    await act(async () => { api.failed(sent) })
     expect(api.places).toEqual([])
   })
   // 2026-12-24: two questions in a row on a card that held its place, and only the second was left on it.
   it('two sends in a row on a card that holds its place: both stand, each till the card draws it; a failed one goes alone', async () => {
     const SECOND = 'And who turns the heap?'
     await draw(T0, true)
-    for (const words of [WORDS, SECOND]) { await act(async () => { api.begin(words) }); await act(async () => { api.taken() }) }
+    for (const words of [WORDS, SECOND]) { await act(async () => { sent = api.begin(words) }); await act(async () => { api.taken(sent) }) }
     const both = () => [...api.earlier, ...(api.text ? [{ text: api.text, mark: api.mark }] : [])]
     expect(both()).toEqual([{ text: WORDS, mark: 'Sent' }, { text: SECOND, mark: 'Sent' }])
-    await act(async () => { api.begin('And when?') })
+    await act(async () => { sent = api.begin('And when?') })
     expect(both().map((s) => s.mark)).toEqual(['Sent', 'Sent', 'Sending'])
-    await act(async () => { api.failed() })
+    await act(async () => { api.failed(sent) })
     expect(both().map((s) => s.text)).toEqual([WORDS, SECOND])
     await draw(stored, true)
     expect(both()).toEqual([{ text: SECOND, mark: 'Sent' }])
     await draw(stored, false)
     expect(both()).toEqual([])
   })
+  // The field is his while a send is on its way, so he can send the next before the first is answered: each settles alone.
+  for (const [first, then] of [['A', 'B'], ['B', 'A']] as const) for (const failed of ['', 'A', 'B'] as const) {
+    it(`two sends on their way at once, ${first} answered before ${then}${failed ? `, ${failed} not taken` : ''}: each line says what became of its own words`, async () => {
+      await draw(T0, true)
+      const on: Record<string, ReturnType<Api['begin']>> = {}
+      for (const words of ['A', 'B']) await act(async () => { on[words] = api.begin(words) })
+      const lines = () => Object.fromEntries([...api.earlier, ...(api.text ? [{ text: api.text, mark: api.mark }] : [])].map((s) => [s.text, s.mark]))
+      const settle = (words: string) => act(async () => { (words === failed ? api.failed : api.taken)(on[words]!) })
+      expect(lines()).toEqual({ A: 'Sending', B: 'Sending' })
+      await settle(first)
+      expect(lines()).toEqual({ ...(first === failed ? {} : { [first]: 'Sent' }), [then]: 'Sending' })
+      await settle(then)
+      expect(lines()).toEqual(Object.fromEntries(['A', 'B'].filter((w) => w !== failed).map((w) => [w, 'Sent'])))
+    })
+  }
   // 2026-12-24: his follow-up on a card he had greyed with Acknowledge was nowhere on it till his Clear all.
   // The greyed card is drawn as at his press, so its update brings no words of his: the line is their one place.
   it('on a card that holds its place the line stays through an update that brings none of his words', async () => {
     await draw(T0, true)
-    await act(async () => { api.begin(WORDS) })
-    await act(async () => { api.taken() })
+    await act(async () => { sent = api.begin(WORDS) })
+    await act(async () => { api.taken(sent) })
     await draw({ ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages] }, true)
     expect(seen(), 'his words are still on the card').toEqual({ text: WORDS, mark: 'Sent' })
     await draw({ ...T0, updatedAt: '2026-12-20T10:02:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a03', text: 'The heap is at 55 degrees.' }] }, true)
@@ -144,8 +161,8 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   })
   it('on a card that holds its place the line ends once the card as drawn holds his words: said once, never twice', async () => {
     await draw(T0, true)
-    await act(async () => { api.begin(WORDS) })
-    await act(async () => { api.taken() })
+    await act(async () => { sent = api.begin(WORDS) })
+    await act(async () => { api.taken(sent) })
     await draw(stored, true)
     expect(seen()).toEqual({ text: null, mark: null })
   })
@@ -157,25 +174,25 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     expect(src).toMatch(/news !== s\.taken && \(\(!staying && !s\.place\) \|\| holdsWords\(t, s\)\);\s+if \(sends\.some\(over\)\) set\(\(all\) => all\.filter\(\(s\) => !over\(s\)\)\)/)
     expect(src).toMatch(/if \(\(was\.current\.held && !held\) \|\| \(was\.current\.staying && !staying\)\) set\(\(all\) => all\.filter\(\(s\) => held && !!s\.place\)\)/)
     expect(src).toMatch(/holdsWords\(now\.current\.t, x\) \? \[\] :/)
-    expect(src).toMatch(/failed: \(\) => \{ const s = newest\.current; set\(\(all\) => all\.filter\(\(x\) => x !== s\)\); \}/)
+    expect(src).toMatch(/failed: \(s: Sending \| null\) => \{ set\(\(all\) => all\.filter\(\(x\) => x !== s\)\); \}/)
   })
   it('a failure takes it away at once', async () => {
     await draw(T0)
-    await act(async () => { api.begin(WORDS) })
-    await act(async () => { api.failed() })
+    await act(async () => { sent = api.begin(WORDS) })
+    await act(async () => { api.failed(sent) })
     expect(seen()).toEqual({ text: null, mark: null })
   })
   it('with the one-card switch off: no line at all', async () => {
     delete flags.threads_one_card
     await draw(T0)
-    await act(async () => { api.begin(WORDS) })
+    await act(async () => { sent = api.begin(WORDS) })
     expect(seen()).toEqual({ text: null, mark: null })
   })
   it('the card field starts it for every send but one the card draws as a message (foot-sent.ts) and a decision\'s answer in a list that keeps no greyed card, and ends it on every way the send ends', () => {
     const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
-    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?const lined = !asMessage && \(!d \|\| holds\);\s+if \(lined\) reply\.begin\(text, !d && holds \? sentNow\(t, text, 0, !!images\?\.length\) : undefined\);/)
-    expect(src).toMatch(/if \(lined\) \{ if \(ok\) reply\.taken\(\); else reply\.failed\(\); \}/)
-    expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); if \(lined\) reply\.failed\(\); throw e; \}/)
+    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?const sent = !asMessage && \(!d \|\| holds\) \? reply\.begin\(text, !d && holds \? sentNow\(t, text, 0, !!images\?\.length\) : undefined\) : null;/)
+    expect(src).toMatch(/if \(ok\) reply\.taken\(sent\); else reply\.failed\(sent\);/)
+    expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); reply\.failed\(sent\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
     // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
     expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark, earlier: reply\.earlier \} : line \? \{ text: line \} : room\}/)

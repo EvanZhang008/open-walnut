@@ -339,10 +339,10 @@ export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=or
 const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
 /** The place of a message's own Reply (thread-box-reply.tsx). */
 const BOX_REPLY = '[data-testid="org-thread-box-reply-field"]';
-/** The card's one reply field (thread-card-field.tsx CardField): his words from any box's place come from it. */
-const CARD_FIELD = '[data-testid="org-thread-follow-input"]';
-/** The holder of the card's one field and its Send (thread-card-field.tsx). */
-const CARD_FOLLOW = '[data-testid="org-thread-follow"]';
+/** The card's one reply field (thread-card-field.tsx CardField; a card of a task below, PoppedThreadCard.tsx): his words from any box's place come from it. */
+const CARD_FIELD = '[data-testid="org-thread-follow-input"], [data-testid="org-thread-popped-input"]';
+/** The holder of the card's one field and its Send (thread-card-field.tsx; PoppedThreadCard.tsx). */
+const CARD_FOLLOW = '[data-testid="org-thread-follow"], .is-popped .ask-card-answer > [data-testid="reply-composer"]';
 /** A card's own field, never one of a card drawn inside it. */
 const ownFieldOf = (card: HTMLElement): HTMLElement | null => Array.from(card.querySelectorAll<HTMLElement>(CARD_FIELD)).find((f) => f.closest(CARD_ROWS) === card) ?? null;
 

@@ -15,6 +15,7 @@ import { DecidedPick, useDecisionSend } from './card-field-slot';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
@@ -145,6 +146,16 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
  */
 export function GoesTo({ to, sent = false }: { to: { task_id: string; title: string }; sent?: boolean }) {
   return <span className="org-answer-note org-thread-goes-to" data-testid="org-thread-goes-to" data-task-id={to.task_id} data-sent={sent || undefined}>{sent ? `Sent to ${to.title}` : `Goes to ${to.title}`}</span>;
+}
+
+/**
+ * The line under the one field of a card of a task below, its keys below (PoppedThreadCard.tsx): where his words go, and
+ * what he sent in its place, over the room it keeps, however many lines a long name takes, so nothing moves as either comes.
+ */
+export function FieldLine({ to, note }: { to: { task_id: string; title: string }; note: FieldNoteOf | null }) {
+  // The line keeps its words under his, unseen, and the Threads search may have marked them.
+  useHidesHighlights(!!note);
+  return <div className="org-thread-field-line" data-said={note ? '' : undefined}><GoesTo to={to} /><FieldNote note={note} failure={null} /></div>;
 }
 
 /** The task a card's box sends to when it is not the one whose Threads it is in. */

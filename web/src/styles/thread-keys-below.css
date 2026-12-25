@@ -221,10 +221,14 @@
 .org-thread.is-keys-below > .ask-card.org-thread-ask,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: var(--over-row); margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; grid-row: 60; padding-top: 4px; padding-inline-end: calc(var(--keys-width, 130px) + 8px); }
-/* Sent, the field keeps its height (ReplyComposer.tsx, the min-height it writes): so does the box he sees, its keys where he pressed them. */
-.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] { display: flex; flex-direction: column; }
-.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] > .chat-input-container { flex: 1 1 auto; }
-.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box) { align-self: stretch; }
+/* Sent, the field keeps its height (ReplyComposer.tsx, the min-height it writes): so does the box he sees, its keys where he pressed them.
+   The field of a card of a task below stands in its answer row, a child of the ask card and none of the thread's own. */
+.org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'],
+.org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] { display: flex; flex-direction: column; }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'] > .chat-input-container,
+.org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] > .chat-input-container { flex: 1 1 auto; }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box),
+.org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box) { align-self: stretch; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
 /* It is pinned once some of the card's own words are in sight over it (--pin-room, keys-below.ts), so a card just coming
    in shows what it says before where to answer; and what goes on under it fades, so a choice cut there reads as cut. */
@@ -233,7 +237,7 @@
    stays under the messages: the room given back above is not its. Every part a card draws there is named, or the last message lies
    over it (2026-12-24: his typed answer; thread-keys-below.spec.ts betweenFaults). */
 .org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-entries, .org-thread-tasks, .thread-approvals, .org-thread-error, .thread-sweep-keys),
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.ask-card-more, .org-thread-snoozed, .org-thread-follows, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error, .thread-sweep-keys) { position: relative; top: var(--pin-room, 0px); }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.ask-card-more, .org-thread-parent-line, .org-thread-snoozed, .org-thread-follows, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error, .thread-sweep-keys) { position: relative; top: var(--pin-room, 0px); }
 /* Clear of the row's fade. */
 .org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-error),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error) { margin-bottom: 12px; }
@@ -257,16 +261,14 @@
 /* One field, one look on every card: white, with a line around it. */
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { --input-fill: var(--input-fill-on-ground); --input-edge: var(--input-edge-shown); }
 .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { position: sticky; margin: var(--pin-room, 0px) 0 0; padding: 8px 0 12px; border-radius: 0; }
-/* What stands where the field was, his words sent from it, takes the field's own place: on a line of its own it sent the keys
-   beside it to a line under it (2026-12-24: 36 px at 1440). */
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer :is(.org-answer-words, .thread-stay-field) { order: 1; flex: 1 1 200px; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { order: 1; flex: 1 1 200px; }
 /* What another's write did to the card reads across its last row, in the place of the keys that are gone from it, on the
    row's own ground; the field beside it keeps the rest (keys-below.ts useKeysFoot reads the width). */
 .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: 62%; }
 .org-thread.is-keys-below[data-ack-gone] .ask-card-answer:has(> .ask-card-tools) { visibility: visible; background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below[data-ack-gone] .ask-card-answer > .thread-ack-stay-label.is-went ~ :is(.org-thread-ack-all, .org-thread-foot-ack, .org-thread-ack, .org-thread-snoozed) { display: none; }
 .org-thread.is-keys-below[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went { position: static; transform: none; flex: 1 1 60%; align-items: center; justify-content: flex-end; margin-block: -8px; }
-/* The field of a card of a task below stands in a holder of its own (stay-said.tsx HeldField): drawn as the still field of every gone card, never an empty box. */
+/* A decision's own field stands in a holder (stay-said.tsx HeldField): drawn as the still field of every gone card, never an empty box. */
 .org-thread.is-keys-below[data-ack-gone] .ask-card-answer > .thread-stay-live { visibility: visible; }
 /* Nothing on it asks him for anything: the hidden status keeps its room, so the row wraps as it did and the card its height; the time comes before that room. */
 .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-entry-by { order: -1; }
@@ -349,9 +351,10 @@
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
   .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: auto; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
-  /* The field says whom it goes to: no line under it. */
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer :is(.org-answer-words, .thread-stay-field) { flex-basis: 100%; }
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to { display: none; }
+  /* The line under its field is where what he sent stands (thread-card-answer.tsx FieldLine): one line, always there, so his send brings none. */
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line { order: 1; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line > :is(.org-thread-goes-to, .org-thread-field-target) { margin-block: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 /* Narrower still, a side panel: the status and the name no longer fit side by side, so on every card the name goes under it, on its own line. */
 @container thread-cards (max-width: 350px) {

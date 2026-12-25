@@ -140,14 +140,14 @@ describe('every box for an AI takes pictures', () => {
     expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice' \| 'follow-up', text: string, images\?: ImageAttachment\[\], pick\?: string, draft\?: string\)/)
     expect(card).toMatch(/saved: await post\(text, images, \{ seen \}, /)
     // The decision's field (alone, or with the option he picked), and the card's own field: his answer while it waits on him, else a Follow up.
-    expect(card).toMatch(/const answerSend = withOption\(answers, \(text, images, draft\) => reply\('reply', text, images, undefined, draft\)\)/)
-    expect(card).toMatch(/const decisionSend: WordsSend = \(text, images, draft\) => \{ setAnsweredFrom\(draft\); return answerSend\(text, images, draft\); \}/)
+    expect(card).toMatch(/const decisionSend = withOption\(answers, \(text, images, draft\) => reply\('reply', text, images, undefined, draft\)\)/)
     expect(card).toMatch(/const pickSend = \(label: string, words: string, images\?: ImageAttachment\[\]\) => reply\('choice', optionWithWords\(label, words\), images, label\)/)
     expect(card).toMatch(/const fieldSend: WordsSend = async \(text, images\) => \{/)
-    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('await (asksHim ? decisionSend(text, images, fieldKey) : followSend(text, images))')])
-    expect(card.match(/onSend=\{fieldSend\}/g)).toHaveLength(2)
+    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('await (asksHim ? decisionSend(text, images, fieldKey) : followSend(text, images, box, !!message || lined))')])
+    // One field, wherever the card stands it.
+    expect(card.match(/onSend=\{fieldSend\}/g)).toHaveLength(1)
     // With no decision open: a reply to the newest message, else a plain Follow up; both with the pictures.
-    expect(card).toMatch(/if \(!to \|\| !boxReplyRef\(t, to\)\) return reply\('follow-up', text, images\);/)
+    expect(card).toMatch(/if \(!box\) return reply\('follow-up', text, images\);/)
     expect(card).toMatch(/await post\(text, images, ref \? \{ box: ref \} : \{\}, says\)/)
     expect(read('components/org/answer-fields.tsx')).toMatch(/return send\(text, images, draft\);[\s\S]*?return option\(text, images\);/)
     expect(card).toMatch(/replyBelow\(\{[^}]*\}, keys\.current, text, images, from\)/)

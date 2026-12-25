@@ -18,7 +18,7 @@
  * changed) makes them a reply, never an answer to a question he did not see when he began. In the stay
  * after his choice or reply the decision is answered: his words follow up the newest box.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clearDraft, readDraft, readDraftJson, shownDraft, subscribeDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
@@ -31,10 +31,9 @@ import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, t
 import { useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
-import { useSending } from './thread-sending';
+import { useFieldSaid } from './thread-sending';
 import { useFootSends } from './foot-sent';
-import { boxesBesideSent, sentNow, withoutPlaced } from './sent-in-place';
-import { useAckStaysOf } from './ack-stay-store';
+import { sentNow } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
 import { asBegun, forgetBegun, noteBegun } from './words-begun';
 
@@ -112,11 +111,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
   // His reply in that slot from his Send on (the field emptied; words he types again take it back), marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
-  // Where the list holds his presses that line is their place on the card, and their box is left out while it says nothing more (sent-in-place.ts).
-  const drawn = useMemo(() => withoutPlaced(t, slot.sent, boxesBesideSent(boxes, slot.sent).said), [t, slot.sent, boxes]);
-  const reply = useSending(drawn, staying, useAckStaysOf((m) => m.stays.has(t.id)));
-  const { places } = reply, stand = slot.slot.sent;
-  useLayoutEffect(() => { for (const s of places) stand(s, true); return () => { for (const s of places) stand(s, false); }; }, [places, stand]);
+  const reply = useFieldSaid(t, boxes, slot);
   // In a list that holds his presses his answer greys the card as it stood at his press: the decision draws no answered
   // line there, so this field's note says his words for it too, or they were nowhere (the user, 2026-12-23).
   const holds = useHoldsPresses();
@@ -155,7 +150,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
   const room = { text: kept && staying ? kept : targetLineOf(true, lock, open, target) ?? '', hidden: true };
   return (<>
     {brought}
-    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={places.length > 0 || foot.tall}
+    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={reply.places.length > 0 || foot.tall}
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
@@ -183,8 +178,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
         said.current = !!d?.saysFailure;
         const box = to.to === 'box' ? asBegun(key, to.box) : null;
         const asMessage = d ? null : foot.send(text, images, box);
-        const lined = !asMessage && (!d || holds);
-        if (lined) reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined);
+        const sent = !asMessage && (!d || holds) ? reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined) : null;
         sending.current = true;
         during.current = false;
         let ok = false;
@@ -195,9 +189,9 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
               return leave.boxWords({ re: ref.re, seen: box.ack, key: box.key }, text, () => onFollowUp(t.id, text, images, ref));
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));
-        } catch (e) { foot.failed(asMessage); if (lined) reply.failed(); throw e; } finally { sending.current = false; }
+        } catch (e) { foot.failed(asMessage); reply.failed(sent); throw e; } finally { sending.current = false; }
         if (!ok) foot.failed(asMessage);
-        if (lined) { if (ok) reply.taken(); else reply.failed(); }
+        if (ok) reply.taken(sent); else reply.failed(sent);
         if (!ok) {
           // Not taken: his words come back with what they were begun for.
           if (now.current.lock && stored() === undefined) writeDraftJson(toKey, now.current.lock);

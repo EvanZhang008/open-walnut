@@ -34,6 +34,8 @@ import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
 import { holdsStill } from './holds-still-helpers'
 import { onShownPage } from './shown-page-helpers'
+import { STATUS5_WORDS } from '../../../src/core/org/status-words'
+import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -265,6 +267,33 @@ const bring = (box: Locator, to: 'start' | 'center' | 'end' = 'center') => box.e
   while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement
   if (s) s.scrollTop += el.getBoundingClientRect().bottom - (s.getBoundingClientRect().top + s.clientHeight * 0.7)
 }, to)
+
+/**
+ * From now on, every frame: where the card, each of its messages, the box of its field, its Send key and the next card of its
+ * list stand. Returns what moved more than a pixel, read for `ms` more (none: nothing moved by itself).
+ */
+async function watchStands(card: Locator): Promise<(ms?: number) => Promise<string[]>> {
+  await card.evaluate((el) => {
+    const next = el.nextElementSibling instanceof HTMLElement ? el.nextElementSibling : null
+    const parts = [['the card', el], ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => [b.dataset.entry!, b] as const), ...(next ? [['what is under the card', next] as const] : [])] as ReadonlyArray<readonly [string, HTMLElement]>
+    // The box he sees and its key, found anew each frame: the row round them can keep its height while the box in it drops.
+    const field = () => { const at = (css: string) => el.querySelector(css)?.getBoundingClientRect(), box = at('.ask-card > .ask-card-answer .chat-input-box'), key = at('[data-testid="org-thread-popped-send"]'); return [['the top of its field', box?.top], ['the foot of its field', box?.bottom], ['its Send key', key?.height ? key.top : undefined]] as const }
+    const was = parts.map(([, b]) => b.getBoundingClientRect().top), fieldWas = field(), stood = { moved: [] as string[], until: Infinity, done: false }
+    Object.assign(window, { stood })
+    const look = () => {
+      parts.forEach(([name, b], i) => { const now = b.isConnected ? b.getBoundingClientRect().top : NaN; if (!(Math.abs(now - was[i]!) <= 1) && stood.moved.length < 8) stood.moved.push(`${name}: ${was[i]} to ${now}`) })
+      field().forEach(([name, now], i) => { const then = fieldWas[i]![1]; if (then !== undefined && now !== undefined && !(Math.abs(now - then) <= 1) && stood.moved.length < 8) stood.moved.push(`${name}: ${then} to ${now}`) })
+      if (performance.now() < stood.until) requestAnimationFrame(look); else stood.done = true
+    }
+    requestAnimationFrame(look)
+  })
+  return async (ms = 2_000) => {
+    const page = card.page()
+    await page.evaluate((more) => { (window as never as { stood: { until: number } }).stood.until = performance.now() + more }, ms)
+    await expect.poll(() => page.evaluate(() => (window as never as { stood: { done: boolean } }).stood.done), { timeout: 30_000 }).toBe(true)
+    return page.evaluate(() => (window as never as { stood: { moved: string[] } }).stood.moved)
+  }
+}
 
 /** What he sees of the page, cut to the card's column, at most 1280 px wide. */
 async function still(page: Page, card: Locator, name: string, width: Width): Promise<void> {
@@ -981,8 +1010,11 @@ for (const width of WIDTHS) {
     await expect(ackKey(box), 'greyed: its room kept, no key').toBeHidden()
     await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
+  // 2026-12-24: a press greys its own part alone. Before, his typed decision read and greyed what stood on the card as he began it; now neither answer is read by it.
   for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${{ Reply: 'decision\'s Reply', own: 'field of its card', card: 'field of a card of a task below' }[where]} stays unread, as what stood there does: only the decision greys`, async ({ page, request }) => {
-    const id = threadId(width, on), card = await openCard(page, width, id), words = 'Saturday, if it stays dry.', task = where === 'card' ? lead.below : lead.task
+    const id = threadId(width, on), card = await openCard(page, width, id), task = where === 'card' ? lead.below : lead.task
+    // On a card of a task below his answer takes two lines or more at every width: its field keeps the height it had as he sent.
+    const words = where === 'card' ? 'Saturday, if it stays dry, and the north bed first: the tubs by the gate can wait a week, the ground there is still too wet to walk on, and the barrow has to be mended before anyone moves the soil.' : 'Saturday, if it stays dry.'
     const decision = decisionBox(card), came = boxOf(card, msg(width, joins, 'short')), stood = boxOf(card, msg(width, on, 'short'))
     const field = where === 'Reply' ? replyField(decision) : cardField(card)
     await bring(decision, 'end')
@@ -994,28 +1026,71 @@ for (const width of WIDTHS) {
     await field.focus()
     await page.keyboard.press('End')
     await page.keyboard.type(words.slice('Saturday'.length))
-    await page.keyboard.press('Enter')
-    await answered(request, task, id, words)
+    await expect(ackKey(stood), 'to read since before he began').toBeVisible()
     await afterRest(page)
-    await expect(ackKey(came), 'it was not there as he began: his to acknowledge').toBeVisible()
-    // A press greys its own part alone while another is unread (37c09ecfa0): what stood there is his to acknowledge too.
-    await expect(decision, 'his answer greys the decision').toHaveAttribute('data-ack-stay-box', /.*/)
-    await expect(ackKey(stood), 'and only the decision').toBeVisible()
-    const t = await stored(request, task, id), read = (m: string) => t.messages.find((x) => x.id === m)!.readAt
-    expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
-    expect(read(msg(width, on, 'short')), 'and so is what stood there').toBeUndefined()
+    /** Where the card and each of its messages stand, and the card's height, to the pixel. */
+    const places = () => card.evaluate((el) => { const r = el.getBoundingClientRect(); return [`card at ${Math.round(r.top)}, ${Math.round(r.height)} high`, ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => `${b.dataset.entry} at ${Math.round(b.getBoundingClientRect().top)}`)] })
+    const was = await places()
+    /** The box of its field as he sees it, and its Send key, in pixels of the page. */
+    const drawnField = () => card.evaluate((el) => { const box = el.querySelector('.ask-card > .ask-card-answer .chat-input-box')!.getBoundingClientRect(), key = el.querySelector('[data-testid="org-thread-popped-send"]')!.getBoundingClientRect(); return { top: box.top, height: box.height, key: key.top } })
+    const fieldWas = where === 'card' ? await drawnField() : null
+    if (fieldWas) expect(fieldWas.height, 'his answer takes two lines or more').toBeGreaterThan(50)
+    const moved = where === 'card' ? await watchStands(card) : null
+    await page.keyboard.press('Enter')
+    // A card of a task below: its field is his at once, with the focus in it, and his next keys land there with no click between.
+    if (where === 'card') {
+      await page.keyboard.type('And')
+      await expect(cardField(card), 'the next keys land in the field').toHaveValue('And')
+      await expect(cardField(card)).toBeFocused()
+      await expect(cardField(card)).toBeEditable()
+    }
+    await answered(request, task, id, words)
+    if (moved) expect(await moved(), 'nothing moved in any frame of his answer').toEqual([])
+    await afterRest(page)
+    expect(await places(), 'nothing moved at his send').toEqual(was)
+    if (fieldWas) {
+      const is = await drawnField()
+      for (const part of ['top', 'height', 'key'] as const) expect(Math.abs(is[part] - fieldWas[part]), `the ${part} of the field he sees: ${fieldWas[part]} to ${is[part]}`).toBeLessThanOrEqual(1)
+    }
+    await expect(decision, 'the decision he answered greys').toHaveAttribute('data-ack-stay-box', '')
+    await expect(decision.getByTestId('thread-ack-stay-label'), 'and says what he did').toHaveText(REPLIED_WORD)
+    await expect(card.locator('[data-ack-stay-box]'), 'no other message greys').toHaveCount(1)
+    await expect(card, 'nor the card').not.toHaveAttribute('data-ack-stay', '')
+    await expect(card.getByTestId('org-thread-state').first(), 'its head says what is left for him').toContainText(STATUS5_WORDS.read)
+    for (const [box, entry, why] of [[came, msg(width, joins, 'short'), 'it was not there as he began'], [stood, msg(width, on, 'short'), 'it stood there, and he pressed nothing of it']] as const) {
+      await expect(ackKey(box), `${why}: his to acknowledge`).toBeVisible()
+      const m = (await stored(request, task, id)).messages.find((x) => x.id === entry)!
+      expect({ readAt: m.readAt, acted: (m.replies ?? []).some((r) => r.acted) }, `${why}: unread in the store`).toEqual({ readAt: undefined, acted: false })
+    }
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
     expect(await betweenFaults(card), 'and no message lies over what stands under it').toEqual([])
     await still(page, card, `came-as-he-decided-${where}`, width)
     // The decision's box alone is greyed: the card's own field takes his next words.
-    await cardField(card).click()
-    await page.keyboard.type('And bring tea.')
+    if (where !== 'card') await cardField(card).click()
+    await page.keyboard.type(where === 'card' ? ' bring tea.' : 'And bring tea.')
     await expect(cardField(card)).toHaveValue('And bring tea.')
-    await page.keyboard.press('Enter')
+    await afterRest(page)
+    const movedNext = where === 'card' ? await watchStands(card) : null
+    // By a click on Send there, whose press leaves the focus in the field.
+    // At its place, as his finger does: a locator's click first scrolls a key whose foot is behind the edge into view.
+    if (where === 'card') { const key = (await card.getByTestId('org-thread-popped-send').boundingBox())!; await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2) }
+    else await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, task, id)).messages.some((m) => m.text === 'And bring tea.'), { timeout: 30_000 }).toBe(true)
+    if (movedNext) {
+      expect(await movedNext(), 'nothing moved in any frame of what he sent next').toEqual([])
+      await expect(cardField(card), 'the focus is in the field still').toBeFocused()
+      await still(page, card, 'came-as-he-decided-card-next', width)
+    }
     await afterRest(page)
     // His own card says only the newest on the one line under its field until the grey ends (thread-sending.tsx).
     for (const said of where === 'card' ? [words, 'And bring tea.'] : ['And bring tea.']) await expect(card.getByText(said, { exact: true }).filter({ visible: true }), `"${said}" is on the card, once`).toHaveCount(1)
+    if (where === 'card') expect(await card.getByText('And bring tea.', { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth), 'a few words beside a long answer read whole').toBeLessThanOrEqual(1)
+    // The field follows up the newest answer once the decision is answered (thread-card-field.tsx, PoppedThreadCard.tsx): that one greys too, and no other.
+    await expect(came, 'the newest answer, which his next words follow up').toHaveAttribute('data-ack-stay-box', '')
+    await expect(came.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+    await expect(card.locator('[data-ack-stay-box]'), 'it and the decision, no other').toHaveCount(2)
+    await expect(card, 'nor the card').not.toHaveAttribute('data-ack-stay', '')
+    await expect(ackKey(stood), 'what he has not read keeps its Acknowledge').toBeVisible()
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
   test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {

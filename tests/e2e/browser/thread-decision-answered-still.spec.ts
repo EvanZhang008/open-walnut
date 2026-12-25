@@ -72,6 +72,7 @@ const card = (w: number, k: CardOf, a: Act) => {
       message(`${m}1`, 1, 80, 'How deep do the bulbs go?', 'Three times their own height.', { readAt: ago(70) }, { acted: { how: 'ack', at: ago(70) } }),
       // One he asked after the decision and waits on: a box of its own, nothing in it to read.
       a === 'asks' ? { id: `${m}2`, at: ago(south), text: 'Which bed gets the red ones?', via: 'chat', req: 2, round: 'A', readsNothing: true } : message(`${m}2`, 2, south, 'Which bed gets the red ones?', 'The south bed, along the path.', ...seen),
+      ...(a === 'lines' ? [message(`${m}4`, 4, 50.2, 'And the white ones?', 'Under the apple tree, in two rings.')] : []),
       ...(a === 'asks' ? [] : [message(`${m}3`, 3, north, 'And the yellow ones?', 'The north bed, by the wall.', ...seen)]),
       // Typed on the lead's own card: what lists an answered thread of a task below there while its answers are unread.
     ].map((x) => (a === 'lines' ? { ...x, via: 'follow-up', delivery: { state: 'delivered', at: ago(45), via: task.lead } } : x)),
@@ -388,6 +389,23 @@ const isRead = (t: Filed, id: string) => { const m = t.messages.find((x) => x.id
 const boxAck = (c: Locator, id: string) => c.locator(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`).getByTestId('org-thread-entry-ack')
 const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first()
 
+/** From now on, after each frame is painted: how high the card is and where its field stands, each time either is more than a pixel off. */
+async function watchFoot(page: Page, id: string): Promise<() => Promise<string[]>> {
+  await readsPaint(page)
+  await page.evaluate((id) => {
+    const card = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+    const w = window as never as PaintReader & { foot: string[] }, t0 = performance.now()
+    let was: { high: number; field: number } | null = null
+    w.foot = []
+    w.onPaint(() => [card(), card()?.querySelector('.ask-card > .ask-card-answer .chat-input-box')], ([c, f]) => {
+      const is = { high: c?.height ?? 0, field: f?.top ?? 0 }
+      was ??= is
+      if ((Math.abs(is.high - was.high) > 1 || Math.abs(is.field - was.field) > 1) && w.foot.length < 20) w.foot.push(`${Math.round(performance.now() - t0)} ms: card ${was.high.toFixed(1)} to ${is.high.toFixed(1)} high, field at ${was.field.toFixed(1)} to ${is.field.toFixed(1)}`)
+    })
+  }, id)
+  return () => page.evaluate(() => (window as never as { foot: string[] }).foot)
+}
+
 for (const width of WIDTHS) {
   test(`${width}: his Reply on a question that waits leaves the card's open decision his`, async ({ page, request }) => {
     const id = idOf(width, 'own', 'asks'), waits = `${id.replace('th-', 'tm-').slice(0, -1)}2`, c = await openCard(page, width, id, HIS)
@@ -427,8 +445,23 @@ for (const width of WIDTHS) {
     await field.click()
     await field.fill(`slow:1500 ${said}`)
     const top = await c.evaluate((el) => el.getBoundingClientRect().top)
+    // The server has filed his line and its list says so, and the answer to his send is still on its way: the card stands all that while.
+    let letGo: () => void = () => {}
+    const looked = new Promise<void>((done) => { letGo = done })
+    await page.route((u) => /\/api\/v1\/tasks\/[^/]+\/threads$/.test(u.pathname), async (route) => {
+      if (route.request().method() !== 'POST') { await route.continue(); return }
+      const response = await route.fetch()
+      await looked
+      await route.fulfill({ response })
+    })
+    await afterRest(page)
+    const moved = await watchFoot(page, id)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await filed(request, task.below, id)).messages.some((x) => x.text.includes(said)), { timeout: 30_000 }).toBe(true)
+    await framesDrawn(page, 90)
+    await page.screenshot({ path: `${STILLS}/${width}-${act}-0-on-its-way.png` })
+    expect.soft(await moved(), 'the card and its field stand while his line is on its way').toEqual([])
+    letGo()
     await expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden()
     await afterRest(page)
     await page.screenshot({ path: `${STILLS}/${width}-${act}-1-sent.png` })
@@ -438,11 +471,13 @@ for (const width of WIDTHS) {
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
     await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()
     await expect(head(c)).toHaveText(/Needs you/)
-    // Under the card, with whether the task has read it; with no decision held, it is a request of its own among the boxes too.
-    await expect(c.getByTestId('org-thread-popped-sent').getByText(said), 'his line stands under the card once').toHaveCount(1)
-    if (act === 'after') await expect(c.getByText(said).and(page.locator(':visible')), 'and nowhere else on it').toHaveCount(1)
+    // In the line under the field he sent it from, in the place of where his words go: no box of its own and no line under the card says it too.
+    await expect(c.getByTestId('org-thread-sending').getByText(said), 'his line stands under the field once').toHaveCount(1)
+    await expect(c.getByText(said).and(page.locator(':visible')), 'and nowhere else on it').toHaveCount(1)
     if (act === 'after') await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!)
     expect(Math.abs((await c.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the card stands where it stood').toBeLessThanOrEqual(1)
+    await framesDrawn(page, 120)
+    expect(await moved(), 'nor did its height or its field move in any frame till his line was filed').toEqual([])
   })
 }
 

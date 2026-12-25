@@ -257,14 +257,18 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
 describe('his send from the card\'s one field (thread-card-field.tsx): the focus stays in it', () => {
   // The one field is the card's, at its end, filing under the newest box (2026-12-20): no box has a field, so
   // his words' new box is no field to go to; the field he typed in is the one that takes the focus, never blurred.
-  it('by Enter and by a clicked Send the head took: the card\'s field keeps or gets the focus', async () => {
+  // A card of a task below draws its one field in its answer row (PoppedThreadCard.tsx): with no name for it here, that field was blurred at his send.
+  for (const [whose, id, open, close] of [
+    ['its own', 'org-thread-follow', '<div data-testid="org-thread-follow" class="org-thread-follow is-card-field" data-files-under="tm-plums00001">', '</div>'],
+    ['a task below\'s', 'org-thread-popped', '<div class="ask-card"><div class="ask-card-answer"><div data-testid="reply-composer">', '</div></div></div>'],
+  ] as const) it(`${whose} card, by Enter and by a clicked Send the head took: the card\'s field keeps or gets the focus`, async () => {
     const list = document.createElement('ul')
     list.setAttribute('data-testid', 'org-threads')
-    list.innerHTML = `<li data-testid="org-thread" data-thread-id="${ID}"><button data-testid="org-thread-head"></button><ol>`
+    list.innerHTML = `<li class="${id === 'org-thread-popped' ? 'is-popped' : ''}" data-testid="org-thread" data-thread-id="${ID}"><button data-testid="org-thread-head"></button><ol>`
       + '<li data-testid="org-thread-entry" data-entry="tm-plums00001"></li></ol>'
-      + '<div data-testid="org-thread-follow" class="org-thread-follow is-card-field" data-files-under="tm-plums00001"><textarea data-testid="org-thread-follow-input"></textarea><button data-testid="org-thread-follow-send"></button></div></li>'
+      + `${open}<textarea data-testid="${id}-input"></textarea><button data-testid="${id}-send"></button>${close}</li>`
     document.body.appendChild(list)
-    const [head, field, send] = ['org-thread-head', 'org-thread-follow-input', 'org-thread-follow-send'].map((id) => list.querySelector<HTMLElement>(`[data-testid="${id}"]`)!)
+    const [head, field, send] = ['org-thread-head', `${id}-input`, `${id}-send`].map((id) => list.querySelector<HTMLElement>(`[data-testid="${id}"]`)!)
     for (const el of [head!, field!, send!]) el.focus = () => { active = el }
     const newBox = (key: string) => list.querySelector('ol')!.insertAdjacentHTML('beforeend', `<li data-testid="org-thread-entry" data-entry="${key}"></li>`)
     // Enter in the field: read at his press by the box it files under, the field is what he typed in.

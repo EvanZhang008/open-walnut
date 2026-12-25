@@ -150,6 +150,8 @@ const REFRESHES: Record<string, string> = {
   'web/src/components/sessions/ThreadCommentCard.tsx :: inline (1)': 'web/src/components/sessions/ThreadCommentCard.tsx',
   // The card field's note slot (FieldNote): its room is kept hidden, words and all, while the card stays; the Threads search can mark them while they show.
   'web/src/components/org/thread-sending.tsx :: inline (1)': 'web/src/components/org/thread-sending.tsx',
+  // Where his words go, on a card of a task below, keeps its room under what he sent (FieldLine).
+  'web/src/styles/org-threads.css :: .org-thread-field-line[data-said] > .org-thread-goes-to': 'web/src/components/org/thread-card-answer.tsx',
 };
 
 const CONTROL = 'a control, pill or count, never words a painter marks';

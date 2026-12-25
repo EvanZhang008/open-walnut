@@ -72,7 +72,8 @@ describe('a boxed card keeps its own Acknowledge as the box\'s, in the answer ro
       const foot = [...src.matchAll(/<CardBoxFootAck\b/g)]
       expect(foot, f).toHaveLength(1)
       expect(enclosing(src, foot[0]!.index!), f).toMatch(/^\{boxed && /)
-      const composer = Math.max(src.lastIndexOf('<FollowUp ', foot[0]!.index!), src.lastIndexOf('<ReplyComposer', foot[0]!.index!))
+      // The card of a task below makes its one field once and mounts it at its end (`field`).
+      const composer = Math.max(...['<FollowUp ', '<ReplyComposer', '{fieldAtEnd && field}'].map((x) => src.lastIndexOf(x, foot[0]!.index!)))
       expect(composer, `${f}: drawn after the card's composer`).toBeGreaterThan(-1)
       expect(src.slice(composer, foot[0]!.index!), `${f}: right after it`).not.toMatch(/data-testid="org-thread-ack"/)
     })
