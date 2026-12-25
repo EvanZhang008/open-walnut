@@ -175,8 +175,10 @@ describe('a reply taken on the companion while the Mac was away', () => {
     expect(companion.journal.journalInboxReply({ letterId: id, op: 'reply', text: 'Layout A, keep the map', clientId: 'ios-r1', madeAt: Date.now() })).toMatchObject({ ok: true, duplicate: true, opId: (first as { opId: string }).opId })
     expect(companion.journal.companionJournalRecords().filter((r) => r.kind === 'inbox-reply')).toHaveLength(1)
 
+    const before = Date.now()
     const result = await mac.drain.drainCompanionJournalNow()
     await drainEffectsSettled()
+    const after = Date.now()
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(companion.journal.companionJournalRecords()).toEqual([])
     const turns = await humanTurns(id)
@@ -186,7 +188,9 @@ describe('a reply taken on the companion while the Mac was away', () => {
     expect(delivered.sends).toHaveLength(1)
     // It counts from when he answered, not from this drain: a close he made since stands (core/phase.ts sentAt).
     expect(delivered.sends[0]).toMatchObject({ sid: SID, source: 'human-inbox' })
-    expect(Math.abs(delivered.sends[0].sentAt! - madeAt)).toBeLessThan(5_000)
+    // The drain reads the clock twice, so it may be off by no more than the drain itself took.
+    expect(delivered.sends[0].sentAt! + after).toBeGreaterThanOrEqual(madeAt + before)
+    expect(delivered.sends[0].sentAt! + before).toBeLessThanOrEqual(madeAt + after)
     expect(delivered.sends[0].text).toContain('Layout A, keep the map')
     expect((await letterOf(id)).read).toBe(true)
   })

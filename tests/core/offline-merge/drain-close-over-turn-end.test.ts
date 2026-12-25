@@ -125,8 +125,10 @@ describe('a message that waited for the leader', () => {
       const t = await start({ program: true, stopped: false })
       const at = Date.now()
       await Promise.all([drainOne(message(t, 'wrote', at - 60 * MIN, false)), late(t, 50)])
+      const after = Date.now()
       const { person_wrote } = await getTask(t.id)
-      expect(Math.abs(Date.parse(person_wrote!.at) - (at - 50 * MIN)), `round ${i}`).toBeLessThan(5_000)
+      expect(Date.parse(person_wrote!.at), `round ${i}`).toBeGreaterThanOrEqual(at - 50 * MIN)
+      expect(Date.parse(person_wrote!.at) + 50 * MIN, `round ${i}`).toBeLessThanOrEqual(after)
       expect(Date.parse(person_wrote!.took!), `round ${i}`).toBeGreaterThanOrEqual(at)
       expect(closeStands(await getTask(t.id), at - AWAY.agentClose * MIN, false), `round ${i}`).toBe(false)
     }
@@ -178,7 +180,9 @@ describe('the phase he picked on the phone while it already was that', () => {
     const t = await start({ program: false, stopped: false })
     const at = Date.now() - 30 * MIN
     await drainOne({ seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-again`, rev: 1, taskId: t.id, person: true, fields: { phase: { base: 'NEED_ACTION', value: 'IN_PROGRESS' } } })
-    expect(Math.abs(phaseAskedAt(await getTask(t.id)) - at)).toBeLessThan(5_000)
+    expect(phaseAskedAt(await getTask(t.id))).toBeGreaterThanOrEqual(at)
+    const after = Date.now()
+    expect(phaseAskedAt(await getTask(t.id)) + 30 * MIN).toBeLessThanOrEqual(after)
     expect(closeStands(await getTask(t.id), Date.now() - AWAY.agentClose * MIN, false)).toBe(false)
   })
 })
