@@ -223,6 +223,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/routines/executors/session.ts': { kind: 'resend', why: 'qm-routine-<hash of job and slot>: one scheduled slot to its session, once (a rerun of the same slot after a restart meets the stored row)' },
   'src/core/human-inbox/letter-ops.ts': { kind: 'resend', why: "an inbox item's action, run once by the item ledger" },
   'src/core/org/lead-waits.ts': { kind: 'resend', why: 'one id per set of waits (task and phase time), told once' },
+  'src/core/org/thread-recheck.ts': { kind: 'resend', why: "sendThreadNote's messageId, given by thread-snooze-wake.ts alone (snoozeWakeId): snooze-<hash of the session and of each thread with the time it was put aside until>, with onceById: one end of a snooze is one wake, ever; a retry sends that note again" },
   'src/core/sessions/reply-outbox.ts': { kind: 'resend', why: 'an owed reply replayed after a restart' },
   'src/core/routines/executors/session.ts': { kind: 'resend', why: "a trigger fire's id (fireMessageId: trigger, epoch, the batch's seqs), the same on a resend after a lost ack" },
   'src/core/sessions/background-work-wake.ts': { kind: 'resend', why: 'one id per journal record version, re-read after a restart' },

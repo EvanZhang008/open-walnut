@@ -69,6 +69,13 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/app-state.ts#told': { 'restart-ok': 'what each session was told of an App\'s state; after a restart the App\'s state is told again from the start' },
   'src/core/sessions/app-state.ts#claims': { 'no-text': 'which send is telling an App\'s state now' },
   'src/core/sessions/app-state.ts#proactive': { 'no-text': 'timers of an App\'s own wake, which the App sets again when it runs' },
+  // The status question: its one line (a report that named a letter it could not be placed on) rides in status-riding.json.
+  'src/core/sessions/status-question.ts#timers': { 'no-text': 'the wait of a few seconds after a turn end before its status is asked; after a restart the reconcile pass asks a task whose report is behind (status-reconcile.ts)' },
+  'src/core/sessions/status-question.ts#inFlight': { 'no-text': 'which sessions are being asked their status right now' },
+  'src/core/sessions/status-question.ts#flightEnds': { 'no-text': 'the end of each question in flight, for an engine switch that waits for it' },
+  'src/core/sessions/status-question.ts#rerun': { 'no-text': 'a turn end that came while the question was out, asked once that one ends; after a restart the reconcile pass asks it' },
+  'src/core/sessions/status-question.ts#owned': { 'no-text': 'whether the question or the summary keeps the status of a session\'s last turn; the next turn end says it again' },
+  'src/core/sessions/status-question.ts#neverLeft': { 'no-text': 'whose last question never left this server, so the reconcile pass does not count that try; a restart only counts one more' },
   'src/core/task-wait-resume.ts#interrupted': { 'no-text': 'a wait a running turn interrupted, to bring back at that turn\'s end; a restart ends the turn, and the wait\'s clock stays on the task' },
   'src/core/task-wait-resume.ts#endsSeen': { 'no-text': 'turn bookkeeping of the turn now running' },
   'src/core/task-wait-resume.ts#restored': { 'no-text': 'turn bookkeeping of the turn now running' },
