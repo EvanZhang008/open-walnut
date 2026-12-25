@@ -22,7 +22,7 @@ import { HELD_PHASES, OFFLINE_PEER_DELIVERY_SOURCE, deriveStatusFromPhase, phase
 import type { ConflictEntry } from './conflict-log.js';
 import { applyPinFields, hasPinFields } from './pin-fields.js';
 import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields.js';
-import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
+import { RefusedWrite, WaitsApart, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes, laterFieldTimes, phaseAskedAt, phaseTimeOf } from '../task-field-times.js';
 import { closeStands, hisParkMeets } from '../sessions/person-delivery.js';
@@ -314,9 +314,15 @@ async function applyFieldsOnce(
       }
       // Parked by him too, though it waits here already on something else: his park, at its own time.
       if (byPerson && parking === 'merge' && park && HELD_PHASES.has(cur.phase) && park.at > (Date.parse(cur.person_parked_at ?? '') || 0)) stored.person_parked_at = new Date(park.at).toISOString();
-      // What he made stood until somebody asked for the task again: it still ended a wait from before it (opened below).
+      // What he made stood until somebody asked for the task again: it still ended a wait
+      // from before it. Opened below, before anything of this write lands: with its op key on the row, a retry
+      // after a failed opening would skip it as done (2026-12-25).
       const made = byPerson && taken !== fields ? (close && !closing ? close.at : parking === 'drop' ? park?.at : undefined) : undefined;
-      if (made !== undefined && HELD_PHASES.has(cur.phase) && phaseTimeOf(cur) < made && phaseAskedAt(cur) > made) st.endedBy = { at: phaseAskedAt(cur), since: made };
+      if (made !== undefined && HELD_PHASES.has(cur.phase) && phaseTimeOf(cur) < made && phaseAskedAt(cur) > made) {
+        st.endedBy = { at: phaseAskedAt(cur), since: made };
+        st.outcome = 'resettle';
+        return null;
+      }
       // A field the check dropped (a stray wait clock) is not written, and its time does not move.
       for (const f of asked) if (!(f in stored)) delete res.fieldTimes[f];
       // Only a field the write changes is stamped; the pair's halves share their time.
@@ -378,7 +384,13 @@ async function applyFieldsOnce(
   if (st.endedBy) {
     const { taskMessageDelivered } = await import('../sessions/host-delivery.js');
     const task = await exactTask(taskId);
-    if (task) await taskMessageDelivered({ task, sessionId: task.session_id ?? '', source: OFFLINE_PEER_DELIVERY_SOURCE, ...st.endedBy, via: 'offline-handover' });
+    try {
+      if (task) await taskMessageDelivered({ task, sessionId: task.session_id ?? '', source: OFFLINE_PEER_DELIVERY_SOURCE, ...st.endedBy, via: 'offline-handover' });
+    } catch (err) {
+      // It kept changing: settled again, within the same bound as any other change under this write.
+      if (!(err instanceof WaitsApart)) throw err;
+    }
+    return 'resettle';
   }
   if (st.undone) {
     log.session.info('offline handover: a queued close does not stand, the person wrote to the task', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, byPerson });

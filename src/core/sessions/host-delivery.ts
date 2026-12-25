@@ -14,6 +14,7 @@
  * something outside it waits for (outside-wait.ts admitSessionPark), and online that wait comes back once
  * the message's turn ends (task-wait-resume.ts); its host's copy read Waiting all along.
  */
+import { WaitsApart } from '../offline-merge/patch-check.js'
 import { HELD_PHASES } from '../phase-order.js'
 import { askedFieldTimes, phaseTimeOf } from '../task-field-times.js'
 import type { Task } from '../types.js'
@@ -43,7 +44,8 @@ function movedBy(task: Task, at: number, since = 0): boolean {
 /**
  * `at`: when it was sent, on this leader's clock. `source`: whose it is (phase.ts OFFLINE_PEER_DELIVERY_SOURCE,
  * PROGRAM_RUN_SEND_SOURCE), which also decides whose task it is from now on (adoptOnInput). Safe to run
- * twice. `since`: movedBy. Throws when a store error kept it from the task, so its record waits for a retry.
+ * twice. `since`: movedBy. Throws when a store error kept it from the task, so its record waits for a retry; a
+ * task that changed under every try throws WaitsApart, so the records behind it do not wait with it.
  */
 export async function taskMessageDelivered(input: { task: Task; sessionId: string; source: string; at: number; via: string; since?: number }): Promise<void> {
   const { task, sessionId, source, at, via, since } = input
@@ -53,8 +55,8 @@ export async function taskMessageDelivered(input: { task: Task; sessionId: strin
   // Judged on the row inside the write, never on `task`: the companion's journal drains beside this
   // host's, so his close or park may land in between (2026-12-25: a park did, and the wait never ended).
   for (let round = 0; ; round++) {
-    // Nothing of it is kept yet: its record waits for a retry, as after a store error.
-    if (round === 3) throw new Error('a message a host delivered: its task changed under every try to make it the input')
+    // Nothing of it is kept yet: its record waits for a retry.
+    if (round === 3) throw new WaitsApart('a message a host delivered: its task changed under every try to make it the input')
     let moves = false
     await updateTaskRaw(task.id, (cur) => {
       moves = movedBy(cur as Task, at, since)

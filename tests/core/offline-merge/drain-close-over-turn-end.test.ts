@@ -15,6 +15,11 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-close-over-turn-end'))
 
+/** What a host-delivered message does beside its task's phase: the note to its leader, its thread handed on. */
+const beside = vi.hoisted(() => ({ told: [] as string[], handed: [] as string[] }))
+vi.mock('../../../src/core/org/team-asks.js', async (orig) => ({ ...(await orig<object>()), noteTeamAsk: async (...a: unknown[]) => { beside.told.push(String(a[4])) } }))
+vi.mock('../../../src/core/org/thread-handoff-run.js', async (orig) => ({ ...(await orig<object>()), handOffOfHostDelivery: async (_p: unknown, target: string) => { beside.handed.push(target) } }))
+
 /** What lands just before (`after`: behind) a phase edge: another journal's write, in between a message's read and its moves. */
 const between = vi.hoisted(() => ({ run: null as null | ((trigger: string) => Promise<void>), after: null as null | (() => Promise<unknown>) }))
 vi.mock('../../../src/core/phase.js', async (orig) => {
@@ -231,6 +236,92 @@ describe('his edit made after his message, landing while that message is made th
     await taskMessageDelivered({ task: read, sessionId: t.sid, source: 'offline-handover-peer', at, via: 'offline-handover' })
     expect((await getTask(t.id)).phase).toBe('IN_PROGRESS')
   })
+})
+
+describe('a host-delivered message the leader could not make its task\'s input', () => {
+  /** One journal, kept until acked; `acked`: the seqs taken so far. */
+  const journal = (records: Array<{ seq: number }>, journalV2 = true) => {
+    const acked: number[] = []
+    const drain = () => runOfflineHandover({ hostKey: 'devbox', journalV2, send: (async (cmd: string, p?: { seqs?: number[]; upTo?: number }) => {
+      if (cmd === 'offline.ack') { acked.push(...(p?.seqs ?? records.map((r) => r.seq).filter((s) => s <= (p?.upTo ?? 0) && !acked.includes(s)))); return { ok: true } }
+      return cmd === 'offline.drain' ? { ok: true, records: records.filter((r) => !acked.includes(r.seq)), remaining: 0 } : { ok: true }
+    }) as never } as never)
+    return { acked, drain }
+  }
+  const asked = (t: { id: string; sid: string; hex: string }) => ({ ...peerRecord(t, 'peer30', Date.now() - 30 * MIN), v: 2, opId: `op-${t.hex}-peer`, rev: 1, peerOpen: '<walnut-message kind="peer-note">', peerWords: 'Prune the hedge', handOff: { thread: 'th-0a1b2c3d4e5f' } })
+  const beat = (id: string, phase: string, min: number) => updateTaskRaw(id, { phase } as never, { byPerson: true, reopenTerminal: true, fieldTimes: { at: new Date(Date.now() - min * MIN).toISOString() } } as never)
+
+  it('its task kept changing: the records behind it go on, and once given up it still told the leader and handed its thread on', async () => {
+    _setHandoverBackoffForTesting([20, 20, 20])
+    beside.told = []; beside.handed = []
+    const t = await start({ program: false, stopped: false })
+    const next = await start({ program: false, stopped: false })
+    await beat(t.id, 'COMPLETE', 45)
+    const mine = asked(t)
+    const behind = parkRecord(next, Date.now() - 20 * MIN)
+    const { acked, drain } = journal([mine, behind])
+    between.run = () => beat(t.id, 'TODO', 44).then(() => undefined)
+    between.after = () => beat(t.id, 'COMPLETE', 43)
+    try {
+      await drain()
+      expect(acked, 'only the one behind it is taken').toEqual([behind.seq])
+      expect(beside, 'nothing is told while it is still tried').toEqual({ told: [], handed: [] })
+      await vi.waitFor(async () => { await drain(); expect(acked).toContain(mine.seq) }, { timeout: 20_000, interval: 25 })
+    } finally { between.run = null; between.after = null }
+    expect(beside).toEqual({ told: [mine.messageId], handed: [t.id] })
+    await drain()
+    expect(beside.handed).toEqual([t.id])
+  }, 60_000)
+
+  it('a host that acks by watermark keeps the whole journal behind it', async () => {
+    _setHandoverBackoffForTesting([20, 20, 20])
+    const t = await start({ program: false, stopped: false })
+    await beat(t.id, 'COMPLETE', 45)
+    const mine = asked(t)
+    const behind = asked(await start({ program: false, stopped: false }))
+    const { acked, drain } = journal([mine, behind], false)
+    between.run = () => beat(t.id, 'TODO', 44).then(() => undefined)
+    between.after = () => beat(t.id, 'COMPLETE', 43)
+    beside.told = []
+    try { await drain() } finally { between.run = null; between.after = null }
+    expect(acked).toEqual([])
+    expect(beside.told, 'the one behind it is not run ahead of an ack that cannot name it').toEqual([])
+    await vi.waitFor(async () => { await drain(); expect(acked).toEqual([mine.seq, behind.seq]) }, { timeout: 20_000, interval: 25 })
+    expect((await getTask(t.id)).phase).toBe('IN_PROGRESS')
+  }, 60_000)
+
+  it('the store failed every try: given up, it told the leader and handed its thread on all the same', async () => {
+    _setHandoverBackoffForTesting([20, 20])
+    for (const whose of ['another task', 'the person'] as const) {
+      beside.told = []; beside.handed = []
+      const t = await start({ program: false, stopped: false })
+      const mine = whose === 'the person' ? { ...asked(t), fromSessionId: '', person: true, peerOpen: undefined, peerWords: undefined } : asked(t)
+      const { acked, drain } = journal([mine])
+      getDb()!.exec(`CREATE TRIGGER t_break BEFORE UPDATE ON tasks WHEN NEW.id = '${t.id}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+      try { await vi.waitFor(async () => { await drain(); expect(acked).toEqual([mine.seq]) }, { timeout: 20_000, interval: 25 }) } finally { getDb()!.exec('DROP TRIGGER IF EXISTS t_break') }
+      expect(beside, whose).toEqual({ told: whose === 'the person' ? [] : [mine.messageId], handed: [t.id] })
+    }
+  }, 60_000)
+
+  for (const his of ['hisClose', 'hisPark'] as const) {
+    it(`${his} that ended an older wait: a failed opening of the task is done by the retry`, async () => {
+      _setHandoverBackoffForTesting([20, 20, 20])
+      const t = await start({ program: false, stopped: false })
+      const now = Date.now()
+      await drainOne(parkRecord(t, now - 60 * MIN, 'IN_PROGRESS', false))
+      await drainOne(peerRecord(t, 'peer30', now - 30 * MIN))
+      expect((await getTask(t.id)).phase).toBe('WAITING')
+      const park = parkRecord(t, now - 45 * MIN)
+      const edit = { ...park, fields: { ...(his === 'hisPark' ? park.fields : { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } }), summary: { base: '', value: 'Hedge first' } } }
+      const { acked, drain } = journal([edit])
+      getDb()!.exec(`CREATE TRIGGER t_break BEFORE UPDATE ON tasks WHEN NEW.id = '${t.id}' AND NEW.phase = 'IN_PROGRESS' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+      try { await drain() } finally { getDb()!.exec('DROP TRIGGER IF EXISTS t_break') }
+      expect(acked, 'taken with the task still waiting').toEqual([])
+      expect((await getTask(t.id)).phase).toBe('WAITING')
+      await vi.waitFor(async () => { await drain(); expect(acked).toEqual([edit.seq]) }, { timeout: 20_000, interval: 25 })
+      expect(await getTask(t.id)).toMatchObject({ phase: 'IN_PROGRESS', summary: 'Hedge first' })
+    }, 60_000)
+  }
 })
 
 describe('a message that waited for the leader', () => {

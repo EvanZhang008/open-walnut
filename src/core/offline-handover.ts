@@ -1137,7 +1137,8 @@ async function applyTaken(
     }
     owned?.finish(null);
     const count = (fail?.count ?? 0) + 1;
-    if (err instanceof WaitsApart) {
+    // An old daemon's watermark cannot leave a message behind: there it waits like any other record.
+    if (err instanceof WaitsApart && (batch.v2 || record.kind !== 'delivery')) {
       // Not here yet (its host answers no read now, a read under way): the wait takes no try, within its own bound.
       // A try long after the last wait was due is a new stretch (this server slept, or the link was down).
       const stretch = fail?.notYet && Date.now() - fail.nextAt < NOT_YET_GAP_MS ? fail.notYet : 0;
@@ -1168,6 +1169,7 @@ async function applyTaken(
     failing.delete(retryKey);
     batch.result.failed++;
     for (const k of giveUpKeys(record, taskId)) batch.givenUp.add(k);
+    await tellOfGivenUp(batch, record);
     if (key) recordApplied(key, { outcome: 'given-up', detail: reason, source: 'drain' });
     log.session.warn('drain record failed', { host, seq: record.seq, kind: record.kind, opId, attempt: count, nextRetryMs: null, givenUp: true, error: reason });
     log.session.error('offline handover: record failed', { host, seq: record.seq, kind: record.kind, error: reason, givenUp: true, ...await recordScope(record) });
@@ -1234,9 +1236,31 @@ async function waitApart(
   }
   failing.delete(st.retryKey);
   batch.result.skipped++;
+  await tellOfGivenUp(batch, record);
   if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
   log.session.error('offline handover: a best-effort record was given up', { ...ids, attempts: st.count - 1, why: st.reason });
   return 'ack';
+}
+
+/**
+ * A message its host delivered was read by its session whatever kept it from its task here, so a record given
+ * up still does what does not hang on the task's phase: its leader hears of it, its thread goes on. Each is
+ * once per message. Before the ledger row: a stop in between runs them again. A failure is only logged.
+ * 2026-12-25: a given-up delivery told no leader and handed no thread on, and nothing said so.
+ */
+async function tellOfGivenUp(batch: Batch, record: OfflineRecord): Promise<void> {
+  if (record.kind !== 'delivery' && record.kind !== 'resume') return;
+  try {
+    if (record.kind === 'delivery') {
+      if (record.reply) return;
+      const taskId = record.toTaskId ?? await taskOfSession(record.toSessionId);
+      // A lead that handed its project over passes the ask on itself (tellRetiredLead).
+      if (taskId && !await (await import('./org/retired-lead.js')).retiredLead(taskId)) await tellLeaderOfNote(record, taskId);
+    }
+    if (record.handOff) await handOffOfDelivery(batch.conn.hostKey, record, batch.offset);
+  } catch (err) {
+    log.session.error('offline handover: a given-up message did not hand its thread on', { host: batch.conn.hostKey, seq: record.seq, kind: record.kind, messageId: record.messageId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /**

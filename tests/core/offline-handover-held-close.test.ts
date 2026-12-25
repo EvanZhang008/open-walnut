@@ -142,6 +142,10 @@ describe('every thrower of WaitsApart says whether its input is not here yet', (
       notYet: 0, plain: 1,
       why: 'the session a message went to is not known here: its record comes with a drain of the same reconnect or not at all, and nothing says a host is away; a best-effort record, given up quietly',
     },
+    'src/core/sessions/host-delivery.ts': {
+      notYet: 0, plain: 1,
+      why: 'the message\'s task changed under every try to make it the input: nothing is missing, so each wait takes a try; its session read the message already, so past them it is given up quietly, its leader told and its thread handed on',
+    },
   }
 
   it('lists them, a new one included', async () => {
