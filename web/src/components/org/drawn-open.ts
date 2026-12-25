@@ -16,8 +16,7 @@ import { filedAs, type SentInPlace } from './sent-in-place';
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
 export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
-/** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
-/** `sent`: what he sent from a Request of the card while it is drawn, and that Request. */
+/** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). `sent`: what he sent from a Request of the card while it is drawn, and that Request. */
 interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; sent: Array<{ s: SentInPlace; run: string }>; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
 /** Marks the run of a box that stands apart from its Request while he looks. */

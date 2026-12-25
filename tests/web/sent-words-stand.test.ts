@@ -217,11 +217,12 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     const waits = { id: 'tm-0c0000000019', at: iso(-1), text: 'And the far row?', via: 'follow-up', re: WATERED, sameAs: WATERED, req: 2, round: 'A', readsNothing: true }
     const read = row({ state: 'answered', messages: MESSAGES.map((m) => ({ ...m, ackedAt: iso(-1), replies: (m as unknown as { replies: object[] }).replies.map((r) => ({ ...r, acted: { how: 'ack', at: iso(-1) } })) })).concat(waits as never) } as never)
     await draw(read)
-    expect(host.querySelector('[data-request][data-n="2"]')!.hasAttribute('data-folded'), 'one line as drawn').toBe(true)
+    // One line of its own, or behind the one line of all he is done with (drawn-open.ts foldsOf).
+    const whole = (n: number) => host.querySelectorAll(`[data-request][data-n="${n}"]:not([data-folded])`).length
+    expect([whole(1), whole(2)], 'neither whole as drawn').toEqual([0, 0])
     await say(SAID)
-    expect(request(2).hasAttribute('data-folded')).toBe(false)
+    expect([whole(1), whole(2)], 'the one that takes it opens, and no other').toEqual([0, 1])
     expect(times(SAID, request(2)), 'whole, with his sentence').toBe(1)
-    expect(request(1).hasAttribute('data-folded'), 'no other opens').toBe(true)
   })
   it('one that did not go is no message of the card', async () => {
     await draw(READ)

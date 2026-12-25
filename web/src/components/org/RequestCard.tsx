@@ -26,12 +26,11 @@ import { RunFold, requestLine, runName, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
-import { unansweredYet } from './sent-in-place';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
-import { filedAs, type SentInPlace } from './sent-in-place';
+import { filedAs, tookFromFoot, unansweredYet, type SentInPlace } from './sent-in-place';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -121,7 +120,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const { id, run, h, t, status } = card;
   const [open, setOpen] = useLine(requestLine(t.id, id), done, rests);
   // Words he began in it, or a sentence from the card's foot that is a message of it: folded, it would hide them.
-  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || card.fromFoot.some((s) => !!s.foot && run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
+  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || tookFromFoot(run, card.fromFoot);
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
@@ -183,8 +182,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
   const needs = left.length > 0 || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
-  // What he sent from here waits too, from his press on: its place in the box is the field's, so its row is not there to say it.
-  const asks = !!reply.sent && unansweredYet(reply.sent, t.messages);
+  // What he sent from here waits too, from his press on: till the card draws it as filed, no row is there to say it.
+  const asks = notYet.some((s) => unansweredYet(s, t.messages));
   const says = (open || asks) && !needs && !all.some((x) => x.each.status === 'wait') ? (open ? null : NO_REPLY) : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).

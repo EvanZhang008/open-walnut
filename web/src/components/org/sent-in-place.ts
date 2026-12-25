@@ -27,6 +27,10 @@ export const filedAs = (s: SentInPlace, m: Pick<OrgThreadMessage, 'id' | 'text'>
 export const unansweredYet = (s: SentInPlace, messages: readonly OrgThreadMessage[]): boolean =>
   !messages.some((m) => filedAs(s, m) && (m.answer || (m as { replies?: readonly unknown[] }).replies?.length));
 
+/** A Request holds a sentence he just sent from the card's foot: folded, or behind the line of those he is done with, it would hide it. Pure. */
+export const tookFromFoot = (run: ReadonlyArray<{ b: Pick<CardBox<OrgThreadMessage>, 'messages'> }>, sent: readonly SentInPlace[]): boolean =>
+  sent.some((s) => !!s.foot && run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
+
 /** Nothing but his words in it, waiting. */
 const onlyWords = (b: CardBox<OrgThreadMessage>) => !b.text && !b.live && !b.handedTo?.length && b.waits !== false;
 

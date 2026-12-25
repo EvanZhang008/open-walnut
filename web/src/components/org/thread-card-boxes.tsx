@@ -118,7 +118,7 @@ import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
-import type { SentInPlace } from './sent-in-place';
+import { tookFromFoot, type SentInPlace } from './sent-in-place';
 
 type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
@@ -558,7 +558,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it.
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !asksIn(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length;
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !asksIn(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !tookFromFoot(run, sent);
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;

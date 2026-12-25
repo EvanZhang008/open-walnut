@@ -206,11 +206,11 @@ export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'a
     if (said || (asked?.req !== undefined && !b.ack)) return { re: his.id, ...(said ? { replies: [said.name] } : {}) };
   }
   if (named) {
-  const mine = (all as readonly Asked[]).filter((m) => m.req === named.req && m.reqNode === named.node);
-  const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
-  const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
-  return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
-}
+    const mine = (all as readonly Asked[]).filter((m) => m.req === named.req && m.reqNode === named.node);
+    const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
+    const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
+    return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
+  }
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
 }
 
