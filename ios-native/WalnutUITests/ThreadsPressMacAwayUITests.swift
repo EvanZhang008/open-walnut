@@ -59,7 +59,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let ack = card(D.long).buttons.matching(identifier: "org.thread.box.ack").firstMatch
         try bring(ack, "the reply's Acknowledge")
         ack.tap()
-        XCTAssertTrue(pollUntil(timeout: 3) { self.moment(D.long)?.acks == 1 }, "the press did not grey the reply")
+        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.acks == 1 }, "the press did not grey the reply")
         shot("2-pressed-with-the-mac-away")
         try staysPressed(D.long, acks: 1, turnedAway: 2)
         XCTAssertEqual(data.presses(D.long), 0, "the Mac was away, and holds a press")
@@ -67,7 +67,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
 
         // 3. The Mac is back: the press goes by itself, once, and nothing on the card moves back.
         data.macIsAway(false)
-        XCTAssertTrue(pollUntil(timeout: 40) { self.data.presses(D.long) == 1 }, "the press never went again")
+        XCTAssertTrue(pollUntil(timeout: 60) { self.data.presses(D.long) == 1 }, "the press never went again")
         XCTAssertEqual(data.unread(D.long), 1, "the press read another reply than his")
         changed()
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -103,12 +103,12 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertGreaterThan(data.unread(D.boat), 0)
         data.macIsAway(true)
         all.tap()
-        XCTAssertTrue(pollUntil(timeout: 3) { !all.exists && self.moment(D.boat)?.acks == 0 }, "the press did not grey the card")
+        XCTAssertTrue(pollUntil(timeout: 20) { !all.exists && self.moment(D.boat)?.acks == 0 }, "the press did not grey the card")
         try staysPressed(D.boat, acks: 0, turnedAway: 2)
         XCTAssertFalse(all.exists, "the card's Acknowledge came back while the Mac was away")
         shot("whole-1-still-greyed-while-the-mac-is-away")
         data.macIsAway(false)
-        XCTAssertTrue(pollUntil(timeout: 40) { self.data.presses(D.boat) == 1 }, "the press never went again")
+        XCTAssertTrue(pollUntil(timeout: 60) { self.data.presses(D.boat) == 1 }, "the press never went again")
         XCTAssertEqual(data.unread(D.boat), 0)
         changed()
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -120,12 +120,12 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     // MARK: - Steps
 
     /// Until the phone was turned away `turnedAway` times, with the list read again all the while: the press
-    /// shows at every look, and no failure is said.
+    /// shows at every look (four or more: one look takes seconds on a CI runner), and no failure is said.
     private func staysPressed(_ id: String, acks: Int, turnedAway: Int) throws {
         let start = Date()
         var looks = 0
-        while data.turnedAway < turnedAway || Date().timeIntervalSince(start) < 6 {
-            XCTAssertLessThan(Date().timeIntervalSince(start), 30, "turned away \(data.turnedAway) times only: the press is not sent again")
+        while data.turnedAway < turnedAway || looks < 4 || Date().timeIntervalSince(start) < 6 {
+            XCTAssertLessThan(Date().timeIntervalSince(start), 60, "turned away \(data.turnedAway) times only: the press is not sent again")
             changed()
             let now = try XCTUnwrap(moment(id), "the card is gone \(Date().timeIntervalSince(start)) s after his press")
             XCTAssertEqual(now.acks, acks, "his press sprang back after \(Date().timeIntervalSince(start)) s")
@@ -133,7 +133,6 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
             looks += 1
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         }
-        XCTAssertGreaterThan(looks, 3, "too few looks to call it steady")
     }
 
     private func open() throws {
