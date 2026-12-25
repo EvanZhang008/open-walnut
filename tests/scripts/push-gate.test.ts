@@ -226,7 +226,7 @@ describe('push-gate.sh on GitHub', () => {
   const URL = 'https://github.com/acme/demo.git'
   const later = '2999-01-01T00:00:00Z'
   const RUN = 'https://github.com/acme/demo/actions/runs/77'
-  function ghRepo(answers: { before?: unknown[]; statuses?: unknown[]; runs?: unknown[]; jobs?: unknown; log?: string; logAfter?: number; jobDoneAfter?: number; partial?: string; signedIn?: boolean; dispatch?: 'ok' | '422' | '500'; annotations?: unknown[] }) {
+  function ghRepo(answers: { before?: unknown[]; statuses?: unknown[]; runs?: unknown[]; jobs?: unknown; log?: string; logAfter?: number; jobDoneAfter?: number; partial?: string; signedIn?: boolean; dispatch?: 'ok' | '422' | '500'; runsAfterDispatch?: number; listFails?: boolean; annotations?: unknown[] }) {
     const g = repo()
     git(g.r, 'config', '--unset', 'walnut.testRunner')
     const dir = path.dirname(g.r)
@@ -251,7 +251,7 @@ case $url in
       422) echo "HTTP 422: Workflow does not have 'workflow_dispatch' trigger" >&2; exit 1 ;;
       500) echo "HTTP 500: Server Error" >&2; exit 1 ;;
     esac ;;
-  *workflows/push-gate.yml/runs\\?*) [ -n "$hidden" ] && jq -c --arg t "Push gate $hidden" '{workflow_runs: [.runs[] | . + {display_title: (.display_title // $t)}]}' ${a} || echo '{"workflow_runs":[]}' ;;
+  *workflows/push-gate.yml/runs\\?*) ${answers.listFails ? 'exit 1;' : ''} [ -n "$hidden" ] && [ "$(grep -c '^dispatch ' ${JSON.stringify(seen)})" -ge ${answers.runsAfterDispatch ?? 0} ] && jq -c --arg t "Push gate $hidden" '{workflow_runs: [.runs[] | . + {display_title: (.display_title // $t)}]}' ${a} || echo '{"workflow_runs":[]}' ;;
   *actions/runs\\?*) [ -n "$gate" ] && jq -c '{workflow_runs: .runs}' ${a} || echo '{"workflow_runs":[]}' ;;
   *statuses*) if [ -n "$gate" ]; then jq -c .statuses ${a}; else jq -c .before ${a}; fi ;;
   *jobs\\?*) jq -c .jobs ${a} ;;
@@ -376,6 +376,34 @@ esac
     expect(seen.match(/^dispatch /gm)).toHaveLength(2)
     expect(seen).not.toContain('refs/heads/gate')
     expect(gateBranches(g.bare)).toBe('')
+  })
+
+  it('asks for a run again when GitHub took the dispatch and lists none, and passes on the one it then starts', () => {
+    const g = ghRepo({ runsAfterDispatch: 2, statuses: [st('walnut/push-gate', 'success', 'all 5 tiers passed')] })
+    const tip = commit(g.r, { 'a.txt': '1\n' }, 'one')
+    const out = gateRun({ ...g, env: { ...g.env, WALNUT_PUSH_GATE_TIMEOUT: '1', WALNUT_PUSH_GATE_LOST_SECS: '0' } }, tip)
+    expect(out.status).toBe(0)
+    expect(out.stdout).toMatch(/GitHub lists no run of this gate after 0 s: asking it for one again/)
+    expect(fs.readFileSync(g.seen, 'utf8').match(/^dispatch /gm)).toHaveLength(2)
+  })
+
+  it('reads the older run when the lost one appears beside the one asked for again (the newer waits behind it)', () => {
+    const g = ghRepo({ runsAfterDispatch: 2, runs: [{ id: 78, created_at: '2999-01-01T00:05:00Z' }, { id: 77, created_at: later }], statuses: [st('walnut/push-gate', 'success', 'all 5 tiers passed')] })
+    const tip = commit(g.r, { 'a.txt': '1\n' }, 'one')
+    expect(gateRun({ ...g, env: { ...g.env, WALNUT_PUSH_GATE_TIMEOUT: '1', WALNUT_PUSH_GATE_LOST_SECS: '0' } }, tip).status).toBe(0)
+  })
+
+  it('asks for no second run while the first is listed, or before a lost one is due', () => {
+    const listed = ghRepo({ statuses: [st('walnut/push-gate', 'success', 'all 5 tiers passed')] })
+    gateRun({ ...listed, env: { ...listed.env, WALNUT_PUSH_GATE_LOST_SECS: '0' } }, commit(listed.r, { 'a.txt': '1\n' }, 'one'))
+    expect(fs.readFileSync(listed.seen, 'utf8').match(/^dispatch /gm)).toHaveLength(1)
+    // A list that could not be read says nothing about the run.
+    const unread = ghRepo({ listFails: true })
+    gateRun({ ...unread, env: { ...unread.env, WALNUT_PUSH_GATE_LOST_SECS: '0' } }, commit(unread.r, { 'a.txt': '1\n' }, 'one'))
+    expect(fs.readFileSync(unread.seen, 'utf8').match(/^dispatch /gm)).toHaveLength(1)
+    const early = ghRepo({ runsAfterDispatch: 2 })
+    gateRun(early, commit(early.r, { 'a.txt': '1\n' }, 'one'))
+    expect(fs.readFileSync(early.seen, 'utf8').match(/^dispatch /gm)).toHaveLength(1)
   })
 
   it('runs a commit that changes the gate workflow on its own copy, on the gate branch (a dispatch runs main\'s)', () => {

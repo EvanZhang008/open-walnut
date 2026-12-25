@@ -324,14 +324,27 @@ if [ -z "$runner" ]; then
   planned=0; grep -q 'push-gate-plan.mjs' <<<"$(git show "$wf:.github/workflows/push-gate.yml" 2>/dev/null)" && planned=1
   deadline=$(( $(date +%s) + mins * 60 )) run= state=pending statuses='[]' fails=0
   ghq() { ghcall api "$@" 2>"$errf" && { fails=0; return 0; }; fails=$((fails + 1)); return 1; }
+  # GitHub can take a dispatch and start no run, or both calls above failed (2026-12-25 14:08Z: no
+  # run ever stood in its list, and the gate waited its whole 75 minutes). A started run is listed
+  # at once, queued or not, so none after 5 minutes means it is lost: asked again, twice at most.
+  # Should the lost one appear after all, the older run is the one read: the newer waits behind it
+  # (the workflow runs one gate of a commit at a time).
+  lost=${WALNUT_PUSH_GATE_LOST_SECS:-300} asks=0; again_at=$(( $(date +%s) + lost ))
   while :; do
     # Only what this push's own run wrote: an earlier or a cancelled gate of the same commit
     # may still be writing its own verdict.
     # A dispatched run names its commit in its title (run-name), a branch run in its head.
+    listed=0   # 1: GitHub answered with its list this time (one that could not be read says nothing)
     if [ -z "$run" ] && [ $mode = dispatch ] && r=$(ghq "repos/$repo/actions/workflows/push-gate.yml/runs?event=workflow_dispatch&per_page=30"); then
-      run=$(printf '%s' "$r" | jq -r --arg t "$since" --arg n "Push gate $target" '[.workflow_runs[] | select(.created_at >= $t and .display_title == $n)] | max_by(.created_at) | .id // empty')
+      run=$(printf '%s' "$r" | jq -r --arg t "$since" --arg n "Push gate $target" --argjson again "$asks" '[.workflow_runs[] | select(.created_at >= $t and .display_title == $n)] | if $again > 0 then min_by(.created_at) else max_by(.created_at) end | .id // empty')
+      listed=1
     elif [ -z "$run" ] && [ $mode = branch ] && r=$(ghq "repos/$repo/actions/runs?branch=$name&head_sha=$target&event=push&per_page=20"); then
       run=$(printf '%s' "$r" | jq -r --arg t "$since" '[.workflow_runs[] | select(.created_at >= $t)] | max_by(.created_at) | .id // empty')
+    fi
+    if [ -z "$run" ] && [ $listed = 1 ] && [ $asks -lt 2 ] && [ "$(date +%s)" -ge "$again_at" ]; then
+      asks=$((asks + 1)); again_at=$(( $(date +%s) + lost ))
+      echo "  $(date -u +%H:%M:%SZ)  GitHub lists no run of this gate after $lost s: asking it for one again"
+      dispatch || true
     fi
     if [ -n "$run" ] && r=$(ghq "repos/$repo/commits/$target/statuses?per_page=100"); then
       statuses=$(printf '%s' "$r" | jq -c --arg u "https://github.com/$repo/actions/runs/$run" '[.[] | select(.context | startswith("walnut/push-gate")) | select(.target_url == $u)] | group_by(.context) | map(max_by(.created_at))')
