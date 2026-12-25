@@ -15,7 +15,7 @@
  * trigger events go to the sink directly; delivery and the session's turns are
  * the real code path against the mock daemon + mock CLI.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import fsSync from 'node:fs'
 import os from 'node:os'
@@ -37,6 +37,10 @@ import { applySessionPhase, handBackTaskOnSessionEnd } from '../../src/core/phas
 import { sweepWaitUntil, trackedWaitUntil } from '../../src/core/task-wait-until.js'
 import { interruptedWaits, leftRecently, noteInterruptedWait, takeFireTurn } from '../../src/core/task-wait-resume.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
+import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
+import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { runSnoozeWakes } from '../../src/core/org/thread-snooze-wake.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { createEnvelopeKit } from '../../src/core/peers/envelope-kit.js'
 
@@ -215,6 +219,27 @@ describe('a turn that only interrupts the wait ends back in Waiting', () => {
       expect(seen).toEqual(['IN_PROGRESS', 'WAITING'])
       expect((await task(a.taskId)).wait_until).toBe(until3h)
     }
+  })
+
+  it('the time it put a thread aside until: it is woken for one turn, then Waiting with the same clock', async () => {
+    _resetOrgEnabledForTesting(true)
+    onTestFinished(() => _resetOrgEnabledForTesting())
+    const b = await startWorker()
+    await updateTaskRaw(b.taskId, { threads_on: true } as never)
+    await park(b, '3d')
+    const before = await task(b.taskId)
+    const { thread: { id } } = await fileThreadMessage(b.taskId, { text: 'paint the shed when it is dry', via: 'chat', at: new Date().toISOString() })
+    await patchThread(b.taskId, id, { state: 'pending', title: 'Shed', snooze: '10m' }, `task:${b.taskId}`)
+    const at = Date.now() + 11 * 60_000
+    const seen = await phasesDuring(b.taskId, async () => { expect(await runSnoozeWakes(await listTasks(), at)).toEqual([b.taskId]) }, ended)
+    expect(seen).toEqual(['IN_PROGRESS', 'WAITING'])
+    expect((await task(b.taskId)).wait_until).toBe(before.wait_until)
+    // Parked until the very time its thread is: one turn for both, so that park is over.
+    await patchThread(b.taskId, id, { snooze: '1h' }, `task:${b.taskId}`)
+    const same = (await readThreads(b.taskId)).threads.find((t) => t.id === id)!.snoozed!.until
+    await park(b, same)
+    const over = await phasesDuring(b.taskId, async () => { expect(await runSnoozeWakes(await listTasks(), Date.parse(same))).toEqual([b.taskId]) }, ended)
+    expect(over).toEqual(['IN_PROGRESS', 'NEED_ACTION'])
   })
 
   it('a wait with no clock comes back with no clock', async () => {
@@ -413,7 +438,6 @@ describe('turn ends that are not a plain result', () => {
   // session ended out of band and was handed back, and its turn-end report parked it again with no
   // clock named: the store gave it the 4-hour default, which woke it for nothing at 10:08Z.
   it('parked again after an out-of-band hand-back, by its report or by itself: the clock it was interrupted on', async () => {
-    const { updateTaskRaw } = await import('../../src/core/task-manager.js')
     const far = new Date(Date.now() + 50 * HOUR).toISOString()
     for (const parkAgain of [
       // The turn-end report (sessions/report-phase.ts) writes the phase alone, raw.
@@ -438,7 +462,6 @@ describe('turn ends that are not a plain result', () => {
   })
 
   it('parked again after a person wrote, or once its clock passed: a new default clock, not the old one', async () => {
-    const { updateTaskRaw } = await import('../../src/core/task-manager.js')
     const far = new Date(Date.now() + 50 * HOUR).toISOString()
     await park(a, far)
     await applySessionPhase(a.taskId, 'session:input', 'test', { sessionId: a.sid, sendSource: 'peer' })

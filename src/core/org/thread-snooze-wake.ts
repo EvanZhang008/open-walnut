@@ -47,7 +47,7 @@ import { threadsRequestsNow } from './thread-requests-switch.js';
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
 import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, SNOOZE_RETRY_MS, snoozeDueAt, snoozesDueAt, takeUnsettled, unsettle } from './thread-snooze-times.js';
-import { settleDefaultWaits } from './thread-wait-settle.js';
+import { parkClock, settleDefaultWaits } from './thread-wait-settle.js';
 import { defaultWaitHours } from './thread-wait-time.js';
 import { sharedAnswers, shownToHim } from './thread-view.js';
 
@@ -172,7 +172,10 @@ async function sayNobody(node: string, t: OrgThread, why: NoWake): Promise<void>
   log.task.info('org threads: a snooze ended with no session to wake, the card is back', { taskId: node, threadId: t.id, why });
 }
 
-interface Wake { taskId: string; target: SessionRecord; due: EndedSnooze[]; note?: string }
+/** `endsWait`: its parked task's own clock comes now too, so the park is over with this wake: back, it would wake the session again for the same time. */
+interface Wake { taskId: string; target: SessionRecord; due: EndedSnooze[]; note?: string; endsWait?: true }
+/** A clock this near is the same time. */
+const SAME_TIME_MS = 60_000;
 /** How long a wake's oldest thread is due (ms). */
 const dueSince = (w: Wake): number => Math.min(...w.due.map((d) => Date.parse(d.thread.snoozed!.until)));
 
@@ -239,7 +242,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
   for (const wake of [...wakes.values()].sort((a, b) => dueSince(a) - dueSince(b))) {
     // The rest are due still: a later step finds them, judged again.
     if (started >= WAKES_PER_STEP) { holdSnoozes(nowMs + WAKE_GAP_MS); break; }
-    const sent = await sendWake(wake, nowMs);
+    const task = all.find((t) => t.id === wake.taskId), clock = task && parkClock(task);
+    const sent = await sendWake(clock && Date.parse(clock) <= nowMs + SAME_TIME_MS ? { ...wake, endsWait: true } : wake, nowMs);
     if (sent !== 'in_turn') started++;
     if (sent === 'sent') woken.push(wake.taskId);
   }
@@ -247,7 +251,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
 }
 
 /** Send one session its note, or put its threads off: it is in a turn, or the send failed. Never throws. */
-async function sendWake({ taskId, target, due, note }: Wake, nowMs: number): Promise<'sent' | 'in_turn' | 'failed'> {
+async function sendWake({ taskId, target, due, note, endsWait }: Wake, nowMs: number): Promise<'sent' | 'in_turn' | 'failed'> {
   const putOff = (ms?: number): void => { for (const { node } of due) putOffSnooze(node, nowMs, ms); };
   const sid = target.claudeSessionId;
   try {
@@ -264,7 +268,7 @@ async function sendWake({ taskId, target, due, note }: Wake, nowMs: number): Pro
     const at = new Date(nowMs).toISOString();
     // Recorded first as on its way, so a failed send is tried again later, not on every pass.
     await mark({ at, pending: true, note: id });
-    await sendThreadNote(sid, snoozeWakeMessage(due, taskId, nowMs), taskId, { afterTurn: true, ...(due.some((d) => !d.thread.snoozed!.byDefault) ? { endsWait: true } : {}), messageId: id });
+    await sendThreadNote(sid, snoozeWakeMessage(due, taskId, nowMs), taskId, { afterTurn: true, messageId: id, ...(endsWait ? { endsWait } : {}) });
     await mark({ at });
     log.task.info('org threads: a snooze ended, session woken', { taskId, sessionId: sid, threads: due.map((d) => d.thread.id) });
     return 'sent';

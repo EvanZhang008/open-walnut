@@ -2781,8 +2781,8 @@ unread stayed under Waiting with nobody told.
   that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
-  Several due for one session are one note. The note ends a parked task's wait when a session or he chose one of
-  its times. The reply reminder counts from that wake, so none follows on its heels.
+  Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on
+  the task, its park comes back with the clock it had (`task-wait-resume.ts`), unless that clock is the same time. The reply reminder counts from that wake, so none follows on its heels.
 - **No crowd**: a step starts at most 5 sessions, the longest due first; the rest a minute later. A snooze a
   session sets lasts at least 5 minutes, and its receipt says so when it asked for less; his own lasts what he says.
 - **The card after**: the woken session's next write places it (a result or a question brings it to him,

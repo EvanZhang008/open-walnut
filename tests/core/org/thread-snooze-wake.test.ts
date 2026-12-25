@@ -14,7 +14,7 @@ import type { SessionRecord, Task } from '../../../src/core/types.js'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 const tasks = new Map<string, Task>()
-const sends: Array<{ sid: string; text: string; id?: string; afterTurn?: boolean; endsWait?: boolean }> = []
+const sends: Array<{ sid: string; text: string; id?: string; afterTurn?: boolean }> = []
 const stopped = new Set<string>()
 const unreadable = new Set<string>()
 /** Tasks whose session failed, and how. */
@@ -40,9 +40,9 @@ vi.mock('../../../src/core/org/threads-store.js', async (orig) => {
 vi.mock('../../../src/core/routines/session-target.js', () => ({ pickDeliverySession: (rows: SessionRecord[]) => rows.find((r) => r.process_status !== 'error') ?? null }))
 vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
   ...await orig<object>(),
-  sendMessageToSession: async (sid: string, text: string, o: { messageId?: string; afterTurn?: boolean; endsWait?: boolean }) => {
+  sendMessageToSession: async (sid: string, text: string, o: { messageId?: string; afterTurn?: boolean }) => {
     if (sendFails) throw new Error('its host is asleep')
-    if (!sends.some((s) => s.id && s.id === o.messageId)) sends.push({ sid, text, id: o.messageId, afterTurn: o.afterTurn, endsWait: o.endsWait })
+    if (!sends.some((s) => s.id && s.id === o.messageId)) sends.push({ sid, text, id: o.messageId, afterTurn: o.afterTurn })
     if (diesAfterSend) throw new Error('the server died here')
   },
 }))
@@ -94,7 +94,7 @@ describe('a snooze that ends', () => {
     expect(await run(29)).toEqual([])
     expect(await run(30)).toEqual(['garden'])
     expect(sends).toHaveLength(1)
-    expect(sends[0]).toMatchObject({ sid: 's-garden', afterTurn: true, endsWait: true })
+    expect(sends[0]).toMatchObject({ sid: 's-garden', afterTurn: true })
     expect(sends[0].text).toContain(id)
     expect(sends[0].text).toContain('you put it aside 29 minutes ago, until now')
     expect((await thread('garden', id)).snoozed?.ended).toEqual({ at: new Date(T0 + 30 * MIN).toISOString() })

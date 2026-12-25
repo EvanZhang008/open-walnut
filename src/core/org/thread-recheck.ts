@@ -269,8 +269,8 @@ export function threadRecheckMessage(due: readonly DueThread[], nowMs: number, e
  * One note of the threads' own into a node's session, under the re-check's source (the org's off
  * switch blocks it, a wait it interrupts comes back): this pass's, and a decision line the turn's end
  * refused after its status question (reply-card-told.ts). `afterTurn`: a turn that runs keeps it in
- * the queue until it ends; `messageId`: the queue takes that id once; `endsWait`: it is what a parked task
- * waits for, so its wait does not come back. Throws what the send throws.
+ * the queue until it ends; `messageId`: the queue takes that id once; `endsWait`: a parked task's wait is over
+ * with it, else it comes back when the turn changed nothing. Throws what the send throws.
  */
 export async function sendThreadNote(sessionId: string, message: string, taskId: string, opts: { afterTurn?: boolean; messageId?: string; endsWait?: boolean } = {}): Promise<void> {
   const { sendMessageToSession } = await import('../session-message-queue.js');
