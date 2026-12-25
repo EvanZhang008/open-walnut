@@ -37,6 +37,8 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-one-shape-once.ts#saidOnce': 2,
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': 2,
   'src/core/org/thread-popup-rules.ts#stampAskIds': 5,
+  'src/core/org/thread-questions-lost.ts#askedIn': 2,
+  'src/core/org/thread-questions-lost.ts#questionsLost': 5,
   'src/core/org/thread-reply.ts#replyOnThread': 3,
   'src/core/org/thread-requests-replies.ts#sameAskRenamed': 3,
   'src/core/org/thread-take-back.ts#sameAsking': 2,

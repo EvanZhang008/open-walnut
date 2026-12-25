@@ -50,6 +50,7 @@ const READS: Record<string, string> = {
   'src/core/org/choice-thread-model.ts': 'the choice\'s thread as he sees it',
   'src/core/org/follow-up-answer.ts': 'a quiet note after his words already reached the session: which option the Board read in them',
   'src/core/org/thread-pressed.ts': 'the reader of the marks for the shared line',
+  'src/core/org/thread-questions-lost.ts': 'finds the question an old answer of his was on, to put it back on the thread; the session heard the press then',
   'src/core/org/thread-return.ts': 'the mark itself, and whether his words wait for an answer',
   'src/core/org/thread-take-back.ts': 'puts the decision back when he takes his words back',
   'src/core/org/threads-model.ts': 'files his message with the mark',

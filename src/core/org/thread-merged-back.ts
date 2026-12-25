@@ -64,7 +64,7 @@ function headFor(t: Raw, p: LostPut, waits: ReadonlySet<unknown>): Raw | undefin
 
 /** `kept` with what it lost back on it. `there`: the ids of every reply of its node, those put here added. */
 export function putBack(kept: Raw, lost: Lost, read: ReadBy, now: number, there: Set<unknown>): PutBack {
-  const t = read(kept), waits = new Set<unknown>(t && !t.closed ? statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.owed ? x.boxes ?? [] : [])) : []);
+  const t = read(kept), waits = waitsOn(kept, read);
   const was = asks(kept, read, now), changes = (b: PutBack): string[] => {
     const is = asks(b.made, read, now), unread = new Set(b.put.filter((x) => x.mark === 'unread').map((x) => x.reply));
     if (t && unread.size && summaryAlone(kept, read) && !summaryAlone(b.made, read) && storedReplies(b.made).some((r) => unread.has(String(r.id)) && saysSummary(t as unknown as Status5Thread, String(r.text)))) b.summary = true;
@@ -77,8 +77,13 @@ export function putBack(kept: Raw, lost: Lost, read: ReadBy, now: number, there:
   for (const x of out.put) there.add(x.reply);
   return out;
 }
+/** The messages of an open thread that wait for an answer: any word put there would read as one. */
+export function waitsOn(kept: Raw, read: ReadBy): ReadonlySet<unknown> {
+  const t = read(kept);
+  return new Set<unknown>(t && !t.closed ? statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.owed ? x.boxes ?? [] : [])) : []);
+}
 /** What it would ask of him, a closed one as if it were open: it may be opened again. */
-const asks = ({ closed: _closed, ...t }: Raw, read: ReadBy, now: number): ShapeCounts => countThread(t, read(t), now);
+export const asks = ({ closed: _closed, ...t }: Raw, read: ReadBy, now: number): ShapeCounts => countThread(t, read(t), now);
 
 /** Its summary is his to read and no reply says it: counted as a message of its own. */
 const summaryAlone = ({ closed: _closed, ...t }: Raw, read: ReadBy): boolean => { const x = read(t); return !!x && statusItemsOf(x as unknown as Status5Thread, { boxes: false }).some((i) => !i.key && i.item.author === 'node' && !!i.boxes?.includes('description')); };

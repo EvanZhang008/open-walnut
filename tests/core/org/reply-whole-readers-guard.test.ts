@@ -106,6 +106,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],
   'src/core/org/thread-merged-lost.ts descriptionOf': [1, 'whether the words of a reply a merge took still stand in the kept card\'s summary (a compare, counted, never handed on)'],
+  'src/core/org/thread-questions-lost.ts descriptionOf': [1, 'the words a decision was asked with, whole, from an older version of its thread, for the message it gets back'],
   'src/core/org/thread-merge-left.ts descriptionOf': [1, 'the words of the decision a kept card waits on, whole, over what a merge leaves open (decisionWords)'],
   'src/core/org/thread-audit-merge.ts descriptionOf': [2, 'losesNothing: whether both cards\' words are on the merged one, the part kept whole beside the summary counted (a compare, never handed on)'],
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card on top, beside the note the other card\'s words go into'],

@@ -21,6 +21,9 @@ export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined): T
 /** The choice of `r` with this label. */
 const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined => (label === undefined ? undefined : choicesOf(r).find((c) => c.label === label));
 
+/** The same, `r` settled by a choice already with no word of which one: when it was stays. */
+export const pickAdded = (r: ThreadReply, at: string, pick: Picked): ThreadReply => choseOn(r, r.acted?.at ?? at, pick.id ? pick : labelled(r, pick.label) ?? pick);
+
 /** The choice of `r` his message `m` is, alone or with words of his under it. */
 export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery'>): Picked | undefined =>
   (personsReply(m) ? labelled(r, optionOf(m.text, choicesOf(r).map((c) => c.label))) : undefined);

@@ -18,6 +18,9 @@
  *     { step: "settled", dry_run: true, settle: [{ thread, reply, in?, same? }] }   replies he has nothing left to read in,
  *                                                by id (`in`: the newer reply that says it again; `same`: one of the same
  *                                                words to be made one with), then with dry_run_at marked handled
+ *     { step: "questions", dry_run: true, history?: path }   what is gone of the decisions he settled: the question his pick
+ *                                                was on, the detail of its choices; looked for and counted (minutes), then
+ *                                                with dry_run_at added. `history` as above
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
@@ -64,7 +67,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
-            : b.history !== undefined && (typeof b.history !== 'string' || b.step !== 'merged_replies' || b.dry_run !== true || b.restore !== undefined) ? 'history'
+            : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
               : (b.settle !== undefined || (b.step === 'settled' && b.dry_run === true && b.restore === undefined)) && !(b.step === 'settled' && b.dry_run === true && b.restore === undefined && settleItems(b.settle)) ? 'settle' : null)
     if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at; each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }

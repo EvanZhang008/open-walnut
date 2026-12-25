@@ -76,5 +76,8 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
+  expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')
+  const gone = await call('POST', SHAPE, { dry_run: true, step: 'questions', history: WALNUT_HOME })
+  expect([gone.status, gone.body.questions_lost.picks.no_source.count, gone.body.questions]).toMatchObject([200, 0, { asked: 0, choices: 0 }])
   for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
 })
