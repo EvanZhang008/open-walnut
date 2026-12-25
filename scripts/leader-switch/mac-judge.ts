@@ -12,7 +12,7 @@
  *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
-import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcChange, type ProcClass } from './production-watch.js'
+import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type FirstGate, type ProcChange, type ProcClass } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 import { gateClockRefusal, parseTz, rowsInUtc, startWhen } from './mac-clock.js'
 import { parseEphemeralRange } from './mac-ports.js'
@@ -301,8 +301,8 @@ export const GATE_TOOLS: readonly string[] = ['codesign', 'sandbox-exec', 'ssh',
 export function deployUnderWay(f: GateFacts): Array<{ pid: number; tick: string; cmd: string }> {
   return deployLines(gateSnapshot(f)).map((l) => { const [pid, tick, ...cmd] = l.split(' '); return { pid: Number(pid), tick: tick!, cmd: cmd.join(' ') } })
 }
-/** When a gate was read, in the seconds of its rows' starts; undefined when either clock is not known. */
-export const gateSeconds = (f: GateFacts): number | undefined => (f.startsUtc && Number.isFinite(f.nowMs) && gateClockRefusal(f) === null ? Math.floor(f.nowMs / 1000) : undefined)
+/** A gate as the first one (ClassifyOptions `first`); undefined when its clock and its rows' starts are not known to be the same clock. */
+export const firstGate = (f: GateFacts): FirstGate | undefined => (f.startsUtc && Number.isFinite(f.nowMs) && gateClockRefusal(f) === null ? { seconds: Math.floor(f.nowMs / 1000), listening: new Set(f.listeners.map((l) => l.pid)) } : undefined)
 /** The production snapshot of a gate's process list, less the gate's own job. */
 export const gateSnapshot = (f: GateFacts): string => snapshotFromRows(f.rows, { uid: f.uid, selfPid: -1, paths: f.paths, ownPids: gateJobPids(f) })
 
@@ -490,7 +490,7 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
 }
 
 /** Two Mac snapshots compared the way the production verdict does: without the session CLIs of the person's own work, with the Mac's classes. */
-const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }, production?: ReadonlySet<number>, runTask?: string, at?: number) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(at !== undefined ? { at } : {}), sessions: sessionPids(before), sessionsAfter: sessionPids(after), ...(logOnly ? { logOnly } : {}), ...(production ? { production } : {}), ...(runTask ? { runTask } : {}) })
+const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }, production?: ReadonlySet<number>, runTask?: string, first?: FirstGate) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(first ? { first } : {}), sessions: sessionPids(before), sessionsAfter: sessionPids(after), ...(logOnly ? { logOnly } : {}), ...(production ? { production } : {}), ...(runTask ? { runTask } : {}) })
 /** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
 export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 
@@ -578,19 +578,19 @@ export function describeChanged(changed: readonly ProcChange[], max = 6, o: { lo
 /**
  * `production`: the pids that held a production port (3456, 3457, 3491) at a gate (productionPids): with it, a Walnut-shaped process
  * that is not the production (classifyProcs `other-work`) is logged only, and otherWorkChanges names it. Without it, as before.
- * `at`: when `before` was read (gateSeconds): then a Walnut-worded process of no known kind is the production only when it had lasted (ClassifyOptions).
+ * `first`: the gate `before` was read by (firstGate): then a Walnut-worded process of no known kind is the production only when it had lasted or listened (ClassifyOptions).
  */
-export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}, production?: ReadonlySet<number>, runTask?: string, at?: number): ProductionVerdict {
+export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}, production?: ReadonlySet<number>, runTask?: string, first?: FirstGate): ProductionVerdict {
   const last = later[later.length - 1] ?? before
   const none = new Set<string>()
   const waitB = held.before ? waitingDeployKeys(before) : none
   const waitOf = (i: number) => (held.before && held.later?.[i] ? waitingDeployKeys(later[i]!) : none)
   const why = "it waits in the deploy queue under this run's freeze"
   // A gone waiting process of `before` is logged only when the snapshot it is gone from is held too (a freeze ended mid-run is not).
-  const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }, production, runTask, at) }
+  const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }, production, runTask, first) }
   // Each later snapshot's diff, once (the last one is the verdict's own; any of them changing counts).
   const diffs = later.map((_, i) => diff(i))
-  const d = diffs.length ? diffs[diffs.length - 1]! : macDiff(before, last, undefined, production, runTask, at)
+  const d = diffs.length ? diffs[diffs.length - 1]! : macDiff(before, last, undefined, production, runTask, first)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
   const everChanged = diffs.some((x) => x.abort.length > 0)
   // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed

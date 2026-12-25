@@ -4,9 +4,11 @@
  * coming and going, ps's local start times printed as UTC, and files other work wrote while the run ran. Synthetic data only
  * (an account `sam`, made-up pids, paths and ids): the shapes are the ones the run's gate printed.
  */
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { macWatch } from '../../scripts/leader-switch/mac-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
-import { describeChanged, gateClockRefusal, judgeMacGate, parseGate } from '../../scripts/leader-switch/mac-judge.js'
+import { describeChanged, gateClockRefusal, judgeMacGate, parseGate, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { writesByCommand } from '../../scripts/leader-switch/mac-evidence.js'
 import { gateText } from '../helpers/mac-fixtures.js'
 
@@ -47,7 +49,9 @@ const TZ_LA = '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles'
 const cleanup = 'TERM pid 700 started 1 cwd /private/tmp/wrb-x exe /private/tmp/wrb-x/bin/bun cmd bun\ncleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
 const DENIALS = 'run denials: 0\nrun processes: 2\nrun processes recorded: 2\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n'
 /** A gate; `tz` absent: an older gate.sh's, with no tz part (the c509f8 shape). */
-const gate = (ps: string[], o: { tz?: string; listeners?: string; paths?: string; nowMs?: number } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), ...(o.nowMs !== undefined ? { nowMs: o.nowMs } : {}), tz: o.tz ?? null })
+/** The gates' clock unless a case sets its own: more than ten minutes after every row, so an unknown process counts as one that lasted. */
+const LATER = Date.parse('2026-12-08T09:00:00Z')
+const gate = (ps: readonly string[], o: { tz?: string; listeners?: string; paths?: string; nowMs?: number } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), nowMs: o.nowMs ?? LATER, tz: o.tz ?? null })
 const judge = (before: string, after: string, over: Record<string, string> = {}, task: string | null = RUN_TASK) => judgeMacEvidence({ 'preflight.txt': before, 'post.txt': after, 'cleanup.txt': cleanup, 'written-since.txt': '', 'sandbox-denials.txt': DENIALS, ...over }, { during: [], ...(task ? { task } : {}) })
 const prodCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: the production processes are the same/.test(x.name))!
 const otherNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /process\(es\) of other work came or went/.test(x.name))
@@ -69,7 +73,7 @@ describe('the production verdict judges the production server and its daemons, n
     expect(n.filesFile).toBe('other-work-processes.txt')
   })
   it('a command that only names Walnut (a script over the repository, gh) comes and goes all day and is logged only (2026-12-25: two within half a minute on the real Mac); one that had lasted before the run and went, or a program of the production\'s own shape that came, is a production change', () => {
-    const at = (tz: string | undefined, ps: string[]) => gate(ps, { ...(tz ? { tz } : {}), nowMs: Date.parse('2026-12-08T03:50:30Z') })
+    const at = (tz: string | undefined, ps: readonly string[]) => gate(ps, { ...(tz ? { tz } : {}), nowMs: Date.parse('2026-12-08T03:50:30Z') })
     const young = [row(760, 1, 'Mon Dec  7 19:50:00 2026', `/bin/bash ${H}/look/github-run.sh ${H}/look/run open-walnut`), row(762, 760, 'Mon Dec  7 19:50:01 2026', 'gh run view 123 -R example/open-walnut')]
     for (const [b, a] of [[PROD, [...PROD, ...young]], [[...PROD, ...young], PROD]] as const) {
       const c = judge(at(TZ_LA, b), at(TZ_LA, a))
@@ -83,6 +87,14 @@ describe('the production verdict judges the production server and its daemons, n
     expect(prodCheck(went).detail).toContain('went: pid 760 ')
     const late = gate([...PROD, ...young], { tz: TZ_LA, nowMs: Date.parse('2026-12-08T04:30:00Z') })
     expect(prodCheck(judge(at(TZ_LA, PROD), late)).ok).toBe(true)
+    // A young one that listened at the first gate is a tunnel the production may use: its going counts.
+    const tunnel = row(764, 1, 'Mon Dec  7 19:49:00 2026', 'ssh -o BatchMode=yes -N -L 23411:x:1 dev-walnut')
+    const heard = (ps: string[], l: string) => gate(ps, { tz: TZ_LA, nowMs: Date.parse('2026-12-08T03:50:30Z'), listeners: LISTEN + l })
+    expect(prodCheck(judge(heard([...PROD, tunnel], '\np764\nn127.0.0.1:23411'), heard(PROD, ''))).ok, 'a tunnel that listened').toBe(false)
+    expect(prodCheck(judge(heard([...PROD, tunnel], ''), heard(PROD, ''))).ok, 'an ssh that did not').toBe(true)
+    // Another task's long host_exec job that ends during the run: its shell alone is left of it, with no parent and no task in its words.
+    const shell = row(765, 1, 'Mon Dec  7 19:20:00 2026', '/bin/bash -c if [ -n "${WALNUT_HOST_EXEC_PATH_FIRST:-}" ]; then PATH="${WALNUT_HOST_EXEC_PATH_FIRST}:$PATH"; fi; cd /x/open-walnut && ./long.sh')
+    expect(prodCheck(judge(at(TZ_LA, [...PROD, shell]), at(TZ_LA, PROD))).ok, 'a long job that ended').toBe(true)
     // The gate's clock and its rows not known to be the same clock: every one of them counts, as before.
     expect(prodCheck(judge(at(undefined, PROD), at(undefined, [...PROD, ...young]))).ok).toBe(false)
     // What replaces the production, or serves beside it under another name, counts at any age.
@@ -94,6 +106,36 @@ describe('the production verdict judges the production server and its daemons, n
       const x = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(761, 1, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
       expect(prodCheck(x).ok, cmd).toBe(false)
       expect(prodCheck(x).detail).toContain('came: pid 761 ')
+    }
+  })
+  it('red: every program of the production that goes, or starts again, during the run is a production change even when it had started two minutes before the run (a production just restarted), Walnut.app too', () => {
+    const NOW = '2026-12-08T03:50:30Z'
+    const young = 'Mon Dec  7 19:48:30 2026'
+    const again = 'Mon Dec  7 19:51:30 2026'
+    const APP = '/Applications/Walnut.app/Contents/MacOS/Walnut'
+    const STAGE = '/private/var/folders/xx/T/stage-1'
+    const all: Array<[number, number, string]> = [
+      [100, 1, `/bin/sh ${H}/.local/state/open-walnut/service/walnut-launcher.sh`], [105, 100, `/bin/sh ${H}/.local/state/open-walnut/service/versions/stage-1/run`],
+      [106, 105, `${APP} --session-host -- ${STAGE}/dist-bin/walnut-darwin-arm64 web`], [107, 106, `${APP} --session-host -- ${STAGE}/dist-bin/walnut-darwin-arm64 web`],
+      [110, 107, `${STAGE}/dist-bin/walnut-darwin-arm64 web --port 3456`], [111, 1, `${H}/.local/state/open-walnut/net/bin/walnut-net-0.4.3 run --config x`],
+      [112, 110, `${H}/.open-walnut/cache/walnut-activity-v5 stream`], [113, 112, `${H}/.open-walnut/cache/walnut-activity-v5 stream`],
+      [114, 1, `${STAGE}/walnut-core walnut plugin-job ${H}/x.mjs signin-watch`], [101, 1, `${H}/.local/share/open-walnut/daemon/versions/aaa111/daemon --service`], [140, 1, APP],
+    ]
+    const rows = (o: { without?: number; again?: number } = {}) => all.filter(([pid]) => pid !== o.without).map(([pid, ppid, cmd]) => (pid === o.again ? row(pid + 900, ppid, again, cmd) : row(pid, ppid, young, cmd)))
+    // The post gate's own list of who listens: a server that went holds nothing, one started again holds the port by its new pid.
+    const at = (ps: string[], server = 110) => gate(ps, { tz: TZ_LA, nowMs: Date.parse(NOW), listeners: `p${server}\nn*:3456` })
+    expect(prodCheck(judge(at(rows()), at(rows()))).ok, 'nothing changed').toBe(true)
+    for (const [pid, , cmd] of all) {
+      expect(prodCheck(judge(at(rows()), at(rows({ without: pid }), pid === 110 ? 1 : 110))).ok, `went: ${cmd}`).toBe(false)
+      expect(prodCheck(judge(at(rows()), at(rows({ again: pid }), pid === 110 ? 1010 : 110))).ok, `started again: ${cmd}`).toBe(false)
+      // The watch during the run too, from the first gate's own port holders.
+      for (const now of [rows({ without: pid }), rows({ again: pid })]) {
+        const raw = at(rows())
+        const later = parseGate(at(now)).rows
+        const w = macWatch({ root: '/private/tmp/wrb-x', uid: 501, snapshot: () => snapshotFromRows(later, { uid: 501, selfPid: -1 }), rows: () => later, listening: () => null, gate: () => raw, keep: () => {} })
+        w.watchStart({ gateSha256: createHash('sha256').update(raw).digest('hex') })
+        expect(w.watchSample().kind, `the watch: ${cmd}`).not.toBe('same')
+      }
     }
   })
   it('red: a process of the run left after the cleanup, its folder and program elsewhere, is found by the root in its words; the gate\'s own job names the root too and is none', () => {
@@ -562,7 +604,7 @@ describe('the mid-run watch judges with the same production as the end judge', (
     const watch = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/mac-watch.ts'), 'utf8')
     const calls = [...watch.matchAll(/productionVerdict\(([^\n]*)\)/g)].map((m) => m[1]!)
     expect(calls.length).toBe(1)
-    expect(calls[0]).toMatch(/s\.production, s\.task\)?$/)
+    expect(calls[0]).toMatch(/s\.production, s\.task, s\.first\)?$/)
     expect(watch).toMatch(/production: productionPids\(gate\)/)
     const driver = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real-world.ts'), 'utf8')
     expect(driver).not.toMatch(/productionVerdict\(/)

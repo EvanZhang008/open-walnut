@@ -5,11 +5,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, gateSeconds, judgeMacGate, newDialogs, nothingWaits, otherWorkChanges, type OtherWorkChange, parseDeployShape, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
+import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, firstGate, judgeMacGate, newDialogs, nothingWaits, otherWorkChanges, type OtherWorkChange, parseDeployShape, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
-import { byOperatorStep, crashReportsOf, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macCrashReportFile, macPipelinePatterns, macPrefFile, macRunCrashReport, macServiceWritten, prefNamesRun, operatorStepTimes, OPERATOR_STEP_WINDOW_S, selfTestDecoys, SELFTEST_WRITE_DECOY, selftestRefusedPref, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
+import { byOperatorStep, crashReportsOf, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macCrashReportFile, macPipelinePatterns, macPrefFile, macRunCrashReport, macServiceWritten, prefNamesRun, operatorStepTimes, OPERATOR_STEP_WINDOW_S, selfTestDecoys, SELFTEST_WRITE_DECOY, selftestRefusedPref, selftestRefusedWrite, splitMtimes, tempGroups, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -200,7 +200,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // the production's own shape elsewhere). The holders' children (run c7a0ba: forwards, session hooks, gh, mcp, host_exec jobs) and
   // every other Walnut-shaped process that came or went are logged only: a NOTE each that names each process (run c509f8).
   const production = productionPids(before, after)
-  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task, gateSeconds(before))
+  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task, firstGate(before))
   // A start second is true UTC when both gates printed the Mac's zone; else it is the Mac's wall time, and said to be local time.
   const local = !(before.startsUtc && after.startsUtc)
   // The queue's last line is not the one the run began with and says a deploy began or ended, or that a later runner is done: a web app
@@ -213,10 +213,10 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
 
   const workLine = (x: OtherWorkChange) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`
   const first = (xs: OtherWorkChange[]) => `${xs.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${xs.length > 3 ? ' | ...' : ''}`
-  const other = otherWorkChanges(snapB, later, production, o.task, 'other-work', gateSeconds(before))
+  const other = otherWorkChanges(snapB, later, production, o.task, 'other-work', firstGate(before))
   if (other.length) out.push({ id: 'other-work-processes', name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, their start chain or Walnut.app, nor below a holder), not a finding, each named in other-work-processes.txt: ${first(other)}`, ok: true, detail: '', note: true,
     files: other.map(workLine), filesFile: 'other-work-processes.txt' })
-  const children = otherWorkChanges(snapB, later, production, o.task, 'production-child', gateSeconds(before))
+  const children = otherWorkChanges(snapB, later, production, o.task, 'production-child', firstGate(before))
   if (children.length) out.push({ id: 'production-children', name: `mac: ${children.length} child process(es) of the production server came or went (its forwards, session hooks, gh, git, mcp children and host_exec jobs, this run's own among them, and its daemon's; the server itself is the same or a FAIL above), not a finding, each named in production-children.txt: ${first(children)}`, ok: true, detail: '', note: true,
     files: children.map(workLine), filesFile: 'production-children.txt' })
 
@@ -274,7 +274,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     if (crash?.verdict === 'run') { crashes.push(m![1]!); return false }
     if (crash?.verdict === 'not-run' && mayProve) { byOtherCrash.push({ file: m![1]!, pid: crash.pid!, path: crash.path! }); return false }
     if (m && runCrash.test(m[1]!)) { crashes.push(m[1]!); return false }
-    if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
+    // A link or another kind of entry there is the same case as a file (run 6aeaf8: 437 links of a deploy's build clone read as unknown).
+    const any = /^([a-z]) (.+)$/.exec(l.trimEnd())
+    if (any && MAC_USER_TEMP.test(any[2]!)) { inTemp.push(any[1] === 'f' ? any[2]! : `${any[2]!} (type ${any[1]})`); return false }
     const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
     if (op === 'window') { byOperator.push(m![1]!); return false }
     if (op === 'outside' || op === 'no-mtime') notInWindow.set(m![1]!, op)
@@ -354,7 +356,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   if (byOtherPref.length) out.push({ id: 'preferences-by-other-work', name: `mac: ${byOtherPref.length} preference(s) written by other work (the run's sandbox denies preference writes; 0 run denials), not a finding, each in other-work-preferences.txt: ${byOtherPref.slice(0, 3).join(' | ')}${byOtherPref.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherPref.map((x) => `${x} (${when(x)})`), filesFile: 'other-work-preferences.txt' })
   if (byOtherCrash.length) out.push({ id: 'crashes-of-other-work', name: `mac: ${byOtherCrash.length} crash report(s) of other work (each process's own pid, read from the report, is none of the run's, and its path is not under the root; 0 run denials), not a finding, each in other-work-crashes.txt: ${byOtherCrash.slice(0, 3).map((x) => x.file).join(' | ')}${byOtherCrash.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOtherCrash.map((x) => `${x.file} (${when(x.file)}): pid ${x.pid} (${x.path})`), filesFile: 'other-work-crashes.txt' })
   if (bySelfTest.length) out.push({ id: 'selftest-preference-decoy', name: `mac: the self test's preference decoy (S5: its control's key, set outside the sandbox and cleared again; this run's root's name), not a finding: ${bySelfTest.join(' | ')}`, ok: true, detail: '', note: true, files: bySelfTest.map((x) => `${x} (${when(x)})`), filesFile: 'selftest-written.txt' })
-  if (inTemp.length) out.push({ id: 'written-in-temp', name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
+  if (inTemp.length) out.push({ id: 'written-in-temp', name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${tempGroups(inTemp).join(' | ')}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
   if (byList.length) out.push({ id: 'known-by-list', name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 
   if (f['selftest.txt'] !== undefined) {

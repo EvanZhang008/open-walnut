@@ -87,9 +87,11 @@ describe('the production check of the evidence judge', () => {
   })
   it('red: an unknown Walnut-named process that appeared is still a change (only the named shapes are logged), with the production known or not; below the 3456 server it is the server\'s child, logged only (review r3 #1)', () => {
     const sync = (ppid: number) => row(760, ppid, '/Users/sam/bin/walnut-sync --watch', 'Thu Dec  5 21:00:00 2026')
+    // Read more than ten minutes after it started: an unknown process counts as one that lasted (LASTING_S).
+    const long = (g: string) => g.replace(/(@@ now_ms\n)\d+/, `$1${Date.parse('2026-12-05T23:00:00Z')}`)
     const after = gateOf(`${PROD}\n${sync(1)}\n${GATE_JOB(900)}`, 901)
-    expect(production(before, after).ok).toBe(false)
-    expect(judgeMacEvidence(files(before, after)).find((c) => c.note && /of other work came or went/.test(c.name))).toBeUndefined()
+    expect(production(long(before), after).ok).toBe(false)
+    expect(judgeMacEvidence(files(long(before), after)).find((c) => c.note && /of other work came or went/.test(c.name))).toBeUndefined()
     // Below the 3456 server (pid 110 holds it): no resident and not of the production's shape, so logged only.
     expect(production(before, gateOf(`${PROD}\n${sync(110)}\n${GATE_JOB(900)}`, 901)).ok).toBe(true)
     // No port holder in either gate: the production is not known.

@@ -123,7 +123,8 @@ describe('the Mac\'s S5 tries the preference rule on a decoy domain, and a refus
     expect(control).toBeGreaterThan(0)
     expect(refused).toBeGreaterThan(control)
     expect(cleared).toBeGreaterThan(refused)
-    expect(t).toMatch(/SBX "\$BUN" "\$PP" set "\$DP" sandboxed --ran "\$ROOT\/tmp\/dp-ran"/)
+    // The account's own HOME: the try must be the one the control showed to work, the sandbox its only difference.
+    expect(t).toMatch(/SBX \/usr\/bin\/env HOME="\$HOME" "\$BUN" "\$PP" set "\$DP" sandboxed --ran "\$ROOT\/tmp\/dp-ran"/)
     expect(t).toMatch(/if \[ -s "\$ROOT\/tmp\/dp-ran" \] && \[ "\$\(PB get "\$DP" sandboxed 2>\/dev\/null\)" = absent \]; then ok "a preference cannot be written"/)
   })
   it('red: the preference probe touches only a decoy domain of a run root (wrb-<hex>-decoy-p), and refuses off a Mac', async () => {

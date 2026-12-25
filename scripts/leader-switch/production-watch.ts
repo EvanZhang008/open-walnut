@@ -67,6 +67,8 @@ export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemo
  * Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers; with `production`
  * (the pids that held a production port at a gate) also production-child and other-work.
  */
+/** When the first gate was read (epoch seconds, the clock of the processes' ticks) and the pids that listened then. */
+export interface FirstGate { seconds: number; listening: ReadonlySet<number> }
 export interface ClassifyOptions {
   mac?: boolean
   production?: ReadonlySet<number>
@@ -75,10 +77,10 @@ export interface ClassifyOptions {
   /** The pids of the person's own Claude sessions (the snapshot's `turn` lines, which the Mac judge drops before it classifies). */
   sessions?: ReadonlySet<number>
   /**
-   * When the first gate was read (epoch seconds; the processes' ticks are the same clock). With it and `production`, a Walnut-worded
-   * process of no known kind counts as the production only when it had run for LASTING_S by then. Without it, always.
+   * The first gate. With it and `production`, a Walnut-worded process of no known kind counts as the production only when it had run for
+   * LASTING_S by then, or listened on a port then (a tunnel the production uses, however young). Without it, always.
    */
-  at?: number
+  first?: FirstGate
 }
 /**
  * The production is what keeps running. A command that only names Walnut (a script over the repository, `gh run view -R .../open-walnut`)
@@ -144,6 +146,8 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
   // With no run task known, a task folder's job may be the run's own or anything else's: no kind (review r3 #9).
   if (folder && !runTask) return null
   if (folder && runTask) return folder === runTask || folder.startsWith(`${runTask}-`) ? `this run's own host_exec job (task ${folder.slice(0, 8)})` : `another task's host_exec job (task ${folder.slice(0, 8)})`
+  // A host_exec job's own shell (src: the line that puts PATH first), whoever's: its wrapper ends before it, so nothing above it names its task.
+  if (runTask && /^(?:\S*\/)?(?:ba)?sh -c if \[ -n "\$\{WALNUT_HOST_EXEC_PATH_FIRST:-\}" \]/.test(cmd)) return 'a host_exec job'
   if (/^ssh: \S.*\[mux\]$/.test(cmd.trim())) return 'an ssh control master ([mux])'
   const verb = /(?:^|\s)\S*\/walnut-cloud (\S+)/.exec(cmd)?.[1]
   if (verb && !DEPLOY_VERB.test(verb)) return `walnut-cloud ${verb} (the Mac's own pipeline)`
@@ -249,7 +253,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
     else if (core.size && p.kind === 'service' && !isProductionShaped(p) && (otherWork(p) || systemToolOf(p) !== null)) out.set(p.pid, 'other-work')
-    else if (core.size && o.at !== undefined && p.kind === 'service' && !isProductionShaped(p) && !PRODUCTION_RESIDENT(p) && !LEADS_TO_PRODUCTION.test(p.cmd) && Number(p.tick) > o.at - LASTING_S) out.set(p.pid, 'other-work')
+    else if (core.size && o.first !== undefined && p.kind === 'service' && !isProductionShaped(p) && !PRODUCTION_RESIDENT(p) && !LEADS_TO_PRODUCTION.test(p.cmd) && !o.first.listening.has(p.pid) && Number(p.tick) > o.first.seconds - LASTING_S) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out

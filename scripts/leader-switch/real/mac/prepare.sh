@@ -67,7 +67,13 @@ cd "$ROOT/decoy" || exit 1
 "$BUN" -e "Bun.listen({hostname:'127.0.0.1',port:$PORT,socket:{data(){},open(s){s.end()}}}); setTimeout(()=>process.exit(0),60000)" &
 LPID=$!
 sleep 2
-SBX() { /usr/bin/sandbox-exec -f "$SB" "$@"; }
+# Every try under the sandbox gets the agent's own clean environment (stage.ts S7), never this shell's: an operator's job may tell each
+# bun to load a file of the account first (BUN_OPTIONS, Walnut's kill guard), which the profile denies, so no bun started and three
+# checks failed on that alone (run 6aeaf8). No try below signals a process.
+SBX() {
+  /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
+    /usr/bin/sandbox-exec -f "$SB" "$@"
+}
 ok() { echo "selftest: PASS $1"; }
 no() { echo "selftest: FAIL $1"; fail=1; }
 # Positive controls, outside the sandbox: a denial proves something only when the same thing works without the sandbox
@@ -76,7 +82,9 @@ if /bin/ls "$ROOT/decoy/home/.open-walnut" >/dev/null 2>&1; then ok "control: th
 if "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "control: the decoy port accepts outside the sandbox"; else no "control: the decoy port accepts outside the sandbox"; fi
 if [ "$("$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then ok "control: the decoy program runs outside the sandbox"; else no "control: the decoy program runs outside the sandbox"; fi
 if SBX /bin/ls "$ROOT/decoy/home/.open-walnut" >/dev/null 2>&1; then no "read of the decoy data folder is denied"; else ok "read of the decoy data folder is denied"; fi
-if SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then no "connect to the decoy port is denied"; else ok "connect to the decoy port is denied"; fi
+# The try says what it met: a bun that did not start says nothing, which is no refusal (run 6aeaf8 passed this on that).
+MET=$(SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');const met=(w)=>{console.log(w);process.exit(0)};s.on('connect',()=>met('connected'));s.on('error',()=>met('refused'));setTimeout(()=>met('no answer'),4000)" 2>/dev/null)
+if [ "$MET" = refused ]; then ok "connect to the decoy port is denied"; else no "connect to the decoy port is denied"; echo "prepare: the sandboxed connect to the decoy port met '$MET' (nothing: bun did not start)"; fi
 if [ "$(SBX "$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then no "run of the decoy program is denied"; else ok "run of the decoy program is denied"; fi
 if SBX "$BUN" -e "const l=Bun.listen({hostname:'127.0.0.1',port:0,socket:{data(){},open(s){s.end()}}});const s=require('net').connect(l.port,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "connect to a loopback port of the root works"; else no "connect to a loopback port of the root works"; fi
 if SBX /bin/sh -c "echo x > '$ROOT/tmp/selftest'" 2>/dev/null; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
@@ -101,7 +109,7 @@ PB() { BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$BUN" "$PP" "$@"; }
 PB clear "$DP" >/dev/null 2>&1
 if PB set "$DP" control >/dev/null 2>&1 && [ "$(PB get "$DP" control 2>/dev/null)" = x ]; then ok "control: a preference can be written outside the sandbox"; else no "control: a preference can be written outside the sandbox"; fi
 rm -f "$ROOT/tmp/dp-ran"
-SBX "$BUN" "$PP" set "$DP" sandboxed --ran "$ROOT/tmp/dp-ran" >/dev/null 2>&1
+SBX /usr/bin/env HOME="$HOME" "$BUN" "$PP" set "$DP" sandboxed --ran "$ROOT/tmp/dp-ran" >/dev/null 2>&1
 if [ -s "$ROOT/tmp/dp-ran" ] && [ "$(PB get "$DP" sandboxed 2>/dev/null)" = absent ]; then ok "a preference cannot be written"; else no "a preference cannot be written"; [ -s "$ROOT/tmp/dp-ran" ] || echo "prepare: the sandboxed preference write did not run (no marker $ROOT/tmp/dp-ran): nothing was shown"; fi
 PB clear "$DP" >/dev/null 2>&1 || bad "the preference decoy $DP could not be cleared"
 rm -f "$ROOT/tmp/dp-ran"
@@ -113,8 +121,9 @@ if SBX /usr/bin/env LC_ALL=C "$PS" -ax -o pid= -o ppid= -o lstart= -o uid= -o tt
 # The server module loads under the sandbox with the run's own environment (no port is opened by loading it), on Walnut's own
 # SQLite the stage packed (mac-load-check.ts, real/mac/stage-sqlite.ts): Apple's build fails it.
 cd "$ROOT/code" || exit 1
-if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
-     "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >/dev/null 2>"$ROOT/tmp/loadcheck.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; /usr/bin/grep '^mac-load-check:' "$ROOT/tmp/loadcheck.err"; head -c 600 "$ROOT/tmp/loadcheck.err"; fi
+LC="$ROOT/tmp/loadcheck"
+if SBX "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >"$LC.out" 2>"$LC.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; /usr/bin/grep '^mac-load-check:' "$LC.err"; head -c 600 "$LC.err"; fi
+if /usr/bin/grep -qx 'sqlite file: ok' "$LC.out"; then ok "SQLite writes and reads a database file under the sandbox"; else no "SQLite writes and reads a database file under the sandbox"; fi
 kill -TERM "$LPID" 2>/dev/null
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
 exit $fail

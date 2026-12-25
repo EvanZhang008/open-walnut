@@ -15,8 +15,8 @@
  */
 import { createHash } from 'node:crypto'
 import { CodedError, errorText } from './mac-codes.js'
-import { classifyProcs, LOG_ONLY, parseSnapshot } from './production-watch.js'
-import { dialogShaped, gateJobPids, gateSeconds, newDialogs, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, sessionPids, snapshotFromRows, withoutTurns, type DeployShape, type DialogProc } from './mac-judge.js'
+import { classifyProcs, LOG_ONLY, parseSnapshot, type FirstGate } from './production-watch.js'
+import { dialogShaped, gateJobPids, firstGate, newDialogs, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, sessionPids, snapshotFromRows, withoutTurns, type DeployShape, type DialogProc } from './mac-judge.js'
 import type { ProcRow } from './mac-proc.js'
 
 /** Where the operator stages the GO gate's output in the root (S2 copies it there; the agent reads it as its "before"). */
@@ -61,7 +61,7 @@ interface WatchState {
   held: boolean
   production?: Set<number>
   task?: string
-  at?: number
+  first?: FirstGate
   also: string[]
   dialogBase: DialogProc[]
   /** The production processes (`pid start`) of the last answer; null before the first. */
@@ -97,9 +97,9 @@ export function watchAnswerProblems(name: 'watchStart' | 'watchSample' | 'dialog
 }
 
 /** The production processes of one snapshot (every one a change of which is not logged only), whitelisted. */
-function productionProcs(snap: string, s: Pick<WatchState, 'production' | 'task' | 'lastKeys' | 'at'>, listening: (pids: number[]) => Set<number> | null): WatchProc[] {
+function productionProcs(snap: string, s: Pick<WatchState, 'production' | 'task' | 'lastKeys' | 'first'>, listening: (pids: number[]) => Set<number> | null): WatchProc[] {
   const procs = parseSnapshot(withoutTurns(snap))
-  const c = classifyProcs(procs, { mac: true, sessions: sessionPids(snap), ...(s.production ? { production: s.production } : {}), ...(s.task ? { runTask: s.task } : {}), ...(s.at !== undefined ? { at: s.at } : {}) })
+  const c = classifyProcs(procs, { mac: true, sessions: sessionPids(snap), ...(s.production ? { production: s.production } : {}), ...(s.task ? { runTask: s.task } : {}), ...(s.first ? { first: s.first } : {}) })
   const prod = procs.filter((p) => !LOG_ONLY.has(c.get(p.pid)!))
   let on: Set<number> | null = null
   try { on = listening(prod.map((p) => p.pid)) } catch { on = null }
@@ -134,7 +134,7 @@ export function macWatch(m: WatchMachine) {
         before, later: [], deploy: o.deploy ?? null, also, lastKeys: null,
         ctx: { home: gate?.home ?? '', uid: String(gate ? gate.uid : m.uid) },
         held: gate !== null && !runnerDeploying(gate.runner) && queueStands(gate.runner, runOfRoot(gate.root)),
-        ...(gate ? { production: productionPids(gate), at: gateSeconds(gate) } : {}), ...(o.task ? { task: o.task } : {}),
+        ...(gate ? { production: productionPids(gate), first: firstGate(gate) } : {}), ...(o.task ? { task: o.task } : {}),
         dialogBase: [...(gate ? dialogShaped(gate.rows) : []), ...dialogShaped(m.rows())],
       }
       keep('procs-before.txt', before, false)
@@ -145,7 +145,7 @@ export function macWatch(m: WatchMachine) {
       if (!s) throw new CodedError('watch-not-started', 'watchSample: no watchStart yet')
       const now = m.snapshot(s.also)
       s.later.push(now)
-      const v = productionVerdict(s.before, s.later, s.deploy, s.ctx, false, s.held ? { before: true, later: s.later.map(() => true) } : {}, s.production, s.task, s.at)
+      const v = productionVerdict(s.before, s.later, s.deploy, s.ctx, false, s.held ? { before: true, later: s.later.map(() => true) } : {}, s.production, s.task, s.first)
       if (v.lines.length) keep('procs-during.txt', `${new Date().toISOString()}\n${v.lines.join('\n')}\n`, true)
       if (v.kind !== 'same') keep('procs-changed.txt', now, false)
       return answer(v.kind, now)
