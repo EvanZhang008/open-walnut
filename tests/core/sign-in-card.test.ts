@@ -269,6 +269,17 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     expect(ended).toMatchObject({ state: 'answered', reply: words.reply, replyAt: next, reply_by: 'agent', closed: { how: 'dropped', by: 'agent' } })
     for (const t of [shown, ended]) for (const k of ['replyWhole', 'replyKey', 'replyEarlier', 'reply_sid', 'reply_host']) expect(t).not.toHaveProperty(k)
   })
+  it('closed, the main agent\'s line under the title no longer says it waits on him; asked again, the old line goes', () => {
+    const at = '2026-12-25T01:40:00.000Z'
+    const card = { id: signInCardId('letter-a'), title: 'Sign in', state: 'needs', messages: [], latest: 'Runs out at 20:40, waiting for you to sign in', latest_at: at, opener: { text: 'Sign in', at, from: 'letter', ref: 'letter-a', by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent' } as unknown as OrgThread
+    const ended = endedCard(card, { title: 'Nothing left', reply: 'Every machine is signed in again.' }, '2026-12-25T06:13:00.000Z')
+    expect(ended.latest).toBe('Every machine is signed in again.')
+    const again = shownCard(ended, { title: 'Sign in', reply: 'Run acmelogin.' }, ['letter-a'], '2026-12-25T15:11:00.000Z')!
+    expect(again.closed).toBeUndefined()
+    expect(again.latest).toBeUndefined()
+    const { latest: _l, ...none } = card
+    expect(endedCard(none as OrgThread, { title: 'Nothing left', reply: 'Done.' }, at).latest).toBeUndefined()
+  })
   it('says a long list of sign-ins once: past the length the card shows, the same words are no change', () => {
     const at = '2026-12-24T03:00:00.000Z'
     const card = { id: signInCardId('letter-a'), title: 'Sign in', state: 'needs', messages: [], opener: { text: 'Sign in', at, from: 'letter', ref: 'letter-a', by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent' } as unknown as OrgThread

@@ -18,6 +18,7 @@
 import crypto from 'node:crypto';
 import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
 import { descriptionOf } from '../org/thread-reply-view.js';
+import { applyLatest } from '../org/thread-latest-write.js';
 import { validReplies } from '../org/thread-requests.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
@@ -120,6 +121,8 @@ export function shownCard(t: OrgThread, words: CardWords, letters: readonly stri
     opener: { ...(live ? askedNow(t.opener!, words) : t.opener!), text: words.title }, ...(live ? {} : { replyAt: at, by: 'agent' as const }), updatedAt: at,
   };
   setReply(next, words.reply, 'agent', undefined);
+  // Asked again, the line of the round before (its end, or an old expiry) is not this one's.
+  if (!live) applyLatest(next, t, '', at);
   return next;
 }
 
@@ -145,6 +148,8 @@ export function endedCard(t: OrgThread, last: CardWords, at: string): OrgThread 
     updatedAt: at, by: 'agent', closed: { how: 'dropped', at, by: 'agent', told: true },
   };
   setReply(next, last.reply, 'agent', undefined);
+  // The main agent's line under the title still said it waits on him (2026-12-25).
+  if (t.latest !== undefined) applyLatest(next, t, last.reply, at);
   return next;
 }
 
