@@ -215,11 +215,7 @@
   border-bottom: 1px solid var(--border);
 }
 .org-detail-who { flex: 1 1 8em; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 6px; }
-.org-detail-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
+/* The detail pane's title: its type is the pane title's (.pane-title, page-head.css). */
 /* The counts follow the name (a title beside others grows by default, text-fit.css). */
 .org-detail-who > .org-detail-title { flex: 0 1 auto; }
 .org-detail-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--font-size-sm); }

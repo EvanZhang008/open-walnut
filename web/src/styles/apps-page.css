@@ -74,15 +74,12 @@
 
 /* ── Sections ── */
 .apps-section { margin-top: 26px; }
+/* Its type is the section title's (.section-title, page-head.css): this sets its row and its margin. */
 .apps-section-title {
   display: flex;
   align-items: baseline;
   gap: 8px;
   margin: 0 0 4px;
-  font-size: var(--font-size-xl);
-  line-height: 22px;
-  letter-spacing: -0.01em;
-  color: var(--fg);
 }
 .apps-section-count {
   font-size: var(--font-size-md);

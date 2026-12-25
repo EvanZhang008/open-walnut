@@ -243,7 +243,7 @@ export function AppsHome({ store, builtins, folded, heldFacts, held, onOpenPlugi
           ) : (
             sortedGroups(visible, sort).map((group) => (
               <section key={group.id} className="apps-home-group" data-testid={`apps-home-group-${group.id}`} aria-label={group.title || 'All apps'}>
-                {group.title && <h2 className="apps-section-title">{group.title}</h2>}
+                {group.title && <h2 className="section-title apps-section-title">{group.title}</h2>}
                 {draw(group.items)}
               </section>
             ))

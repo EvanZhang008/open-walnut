@@ -627,5 +627,5 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
 function NodeTitle({ title, leads, lastAt }: { title: string; leads: readonly string[]; lastAt: number }) {
   const lastMoved = useMinuteValue((now) => (lastAt ? timeAgo(new Date(lastAt).toISOString(), { now }) : ''));
   const hover = [title, leads.length ? `Leads ${leads.join(', ')}` : '', lastMoved ? `Moved ${lastMoved}` : ''].filter(Boolean).join('\n');
-  return <h2 className="org-detail-title wn-title" data-fit-title="" data-testid="org-detail-title" title={hover}>{title}</h2>;
+  return <h2 className="pane-title org-detail-title wn-title" data-fit-title="" data-testid="org-detail-title" title={hover}>{title}</h2>;
 }

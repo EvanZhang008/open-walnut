@@ -43,7 +43,7 @@ function QuickSection({ id, title, apps, pinned, onOpen }: { id: string; title: 
   if (apps.length === 0) return null
   return (
     <section className="apps-section apps-quick" data-testid={`apps-${id}`} aria-labelledby={`apps-${id}-title`}>
-      <h2 className="apps-section-title" id={`apps-${id}-title`}>{title}</h2>
+      <h2 className="section-title apps-section-title" id={`apps-${id}-title`}>{title}</h2>
       <div className="apps-quick-grid">
         {apps.map((app) => <QuickTile key={app.key} app={app} pinned={pinned} onOpen={onOpen} />)}
       </div>

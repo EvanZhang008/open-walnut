@@ -179,7 +179,7 @@ export function PluginStoreGrid({ store, filter, query, onSummary, onOpen, folde
 
       {showGetMore && (
         <section className="apps-section apps-get-more" data-testid="apps-get-more" aria-labelledby="apps-get-more-title">
-          <h2 className="apps-section-title" id="apps-get-more-title">{GET_MORE_TITLE}</h2>
+          <h2 className="section-title apps-section-title" id="apps-get-more-title">{GET_MORE_TITLE}</h2>
           <p className="apps-section-sub">Plugins you can add in one click, or from any git or npm link.</p>
           <AppsGrid data-testid="plugin-store-available">
             {matchingAvailable.map(card)}
@@ -219,7 +219,7 @@ function SourceSectionView({ section, store, card }: {
   const titleId = `${testId}-title`
   return (
     <section className="apps-section apps-source" data-testid={testId} data-source-kind={section.kind} aria-labelledby={titleId}>
-      <h2 className="apps-section-title" id={titleId}>
+      <h2 className="section-title apps-section-title" id={titleId}>
         {section.title}
         {section.rows.length > 0 && <span className="apps-section-count">{section.rows.length}</span>}
       </h2>

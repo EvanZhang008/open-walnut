@@ -108,7 +108,7 @@ export function AppsStore({ store, query, onOpen }: { store: PluginStore; query:
       <PendingDependencies store={store} />
 
       <section className="apps-section" aria-labelledby="apps-store-get-title" data-testid="plugin-store-available">
-        <h2 className="apps-section-title" id="apps-store-get-title">Plugins to add</h2>
+        <h2 className="section-title apps-section-title" id="apps-store-get-title">Plugins to add</h2>
         {!store.registry ? (
           <LoadingState title="Loading plugins..." size="row" />
         ) : rows.length === 0 ? (
@@ -127,7 +127,7 @@ export function AppsStore({ store, query, onOpen }: { store: PluginStore; query:
       {!searching && sources.length > 0 && (
         <section className="apps-section" aria-labelledby="apps-store-sources-title" data-testid="apps-store-sources">
           <div className="apps-store-sources-head">
-            <h2 className="apps-section-title" id="apps-store-sources-title">Your sources</h2>
+            <h2 className="section-title apps-section-title" id="apps-store-sources-title">Your sources</h2>
             {store.updatable.length > 0 && <span data-testid="apps-home-updates"><UpdatesHead updates={store.updates} slowLoad={store.slowLoad} onCheckAll={store.checkAll} /></span>}
           </div>
           <p className="apps-section-sub">Where your added plugins come from. Update or remove a source here.</p>

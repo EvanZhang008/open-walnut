@@ -141,7 +141,7 @@ export function AgentsPage() {
     return (
       <section className="agent-section">
         <div className="agent-section-header">
-          <h2 className="agent-section-title">{title}</h2>
+          <h2 className="section-title agent-section-title">{title}</h2>
           <span className="agent-section-subtitle">{subtitle}</span>
         </div>
         <div className="agent-list">

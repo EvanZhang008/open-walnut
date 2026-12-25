@@ -13067,12 +13067,8 @@ html .task-kebab-section-label.wn-menu-heading {
   margin-bottom: 10px;
 }
 
-.agent-section-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--fg);
-  margin: 0;
-}
+/* Its type is the section title's (.section-title, page-head.css). */
+.agent-section-title { margin: 0; }
 
 .agent-section-subtitle {
   font-size: var(--font-size-sm);
@@ -25543,19 +25539,16 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   margin: 0 0 8px;
 }
 
-.create-plugin-lede {
+/* The sentence under the page's title (.page-subtitle, page-head.css): this sets only its measure
+   and its place under the hero's title. */
+.create-plugin-hero .create-plugin-lede {
   max-width: 620px;
   margin: 0;
-  color: var(--fg-muted);
-  font-size: 14px;
-  line-height: 1.55;
 }
 
-/* A section break, not a fifth step: larger than the step h2s (15px) and
-   spaced away from the card above. */
+/* A section break, not a fifth step (.section-title, page-head.css): spaced away from the card above. */
 .create-plugin-diy {
   margin: 34px 0 0;
-  font-size: var(--font-size-xl);
 }
 
 .create-plugin-steps {

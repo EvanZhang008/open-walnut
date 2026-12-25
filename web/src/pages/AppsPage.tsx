@@ -240,7 +240,7 @@ function AppsPageBody() {
 
         {showMake && !searching && (
           <section className="apps-section" data-testid="apps-make" aria-labelledby="apps-make-title">
-            <h2 className="apps-section-title" id="apps-make-title">Make your own</h2>
+            <h2 className="section-title apps-section-title" id="apps-make-title">Make your own</h2>
             <MakeAppCard />
           </section>
         )}
@@ -249,7 +249,7 @@ function AppsPageBody() {
             add, set up or turn off, and the built-ins sit below for hiding one. */}
         {showBuiltin && builtinHits > 0 && (
           <section className="apps-section" data-testid="apps-builtin" aria-labelledby="apps-builtin-title">
-            <h2 className="apps-section-title" id="apps-builtin-title">
+            <h2 className="section-title apps-section-title" id="apps-builtin-title">
               {BUILTIN_APPS_TITLE}
               <span className="apps-section-count">{`${onRail} of ${allParts.length} parts on the sidebar`}</span>
             </h2>

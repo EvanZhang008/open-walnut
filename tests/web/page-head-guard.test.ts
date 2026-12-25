@@ -75,14 +75,14 @@ function h1Tags(): { file: string; line: number; tag: string }[] {
 }
 
 /** Classes written beside `page-title` / `pane-title` on one element (`pane-title org-list-title`). */
-function titleCompanions(): Map<string, string> {
+function titleCompanions(titles: readonly string[] = ['page-title', 'pane-title']): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of tsxFiles()) {
     const src = code(fs.readFileSync(f, 'utf8'));
     for (const m of src.matchAll(/className=(?:"([^"]*)"|\{[^}]*?['"`]([^'"`]*)['"`][^}]*\})/g)) {
       const words = (m[1] ?? m[2] ?? '').split(/\s+/).filter(Boolean);
-      if (!words.some((w) => w === 'page-title' || w === 'pane-title')) continue;
-      for (const w of words) if (w !== 'page-title' && w !== 'pane-title' && /^[a-z][\w-]*$/.test(w)) out.set(w, rel(f));
+      if (!words.some((w) => titles.includes(w))) continue;
+      for (const w of words) if (!titles.includes(w) && /^[a-z][\w-]*$/.test(w)) out.set(w, rel(f));
     }
   }
   return out;
@@ -155,6 +155,31 @@ describe('page heads: one title look and one New key look', () => {
       }
     }
     expect(off, 'A page or pane title takes its type from page-head.css: a view sets only its margin, padding or line').toEqual([]);
+  });
+
+  // 2026-12-25: a section of a page had no title of the family's. Apps and the plugin page each wrote
+  // 17 px bold by hand; the Agents page's read 14 px bold, smaller than the 15 px card names under it.
+  it('a section of a page is titled by .section-title, and only page-head.css sets how it reads', () => {
+    const bare: string[] = [];
+    for (const f of tsxFiles()) {
+      const src = code(fs.readFileSync(f, 'utf8'));
+      for (const m of src.matchAll(/<h2\b[^>]*className="([^"]*)"/g)) {
+        const words = m[1].split(/\s+/);
+        if (words.some((w) => /section-title$/.test(w)) && !words.includes('section-title')) bare.push(`${rel(f)}:${lineAt(src, m.index ?? 0)} ${m[0]}`);
+      }
+    }
+    expect(bare, 'Give the section h2 className "section-title" (its own class sets only a margin or a row)').toEqual([]);
+    const owned = new Set(['section-title', ...titleCompanions(['section-title']).keys()]);
+    expect(owned.size).toBeGreaterThan(2);
+    const off: string[] = [];
+    for (const [file, text] of sheets()) {
+      if (file === HOME) continue;
+      for (const d of scanCss(file, text)) {
+        if (!TYPE.test(d.prop)) continue;
+        for (const sel of d.selectors) if (lastCompoundClasses(sel).some((c) => owned.has(c))) off.push(`${file}:${d.line} ${sel.trim()} { ${d.prop}: ${d.value} }`);
+      }
+    }
+    expect(off, 'A section title takes its type from page-head.css: a view sets only its margin or its row').toEqual([]);
   });
 
   it('a page head is the shared PageHeader, never a row written by hand', () => {

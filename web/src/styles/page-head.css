@@ -81,6 +81,21 @@
   text-transform: none;
 }
 
+/* The title of a section of a page, under the page's title and over the section's cards or steps
+   (the Apps page's sections, the Agents page's groups, the plugin page's "Build it yourself"): the
+   scale's section heading, above a card's 15 px title. 2026-12-25, the UI audit: Apps and the
+   plugin page each wrote 17 px bold by hand, and the Agents page's read 14 px bold, smaller than
+   the 15 px names of the cards under it. A view sets its margin and its row (the family sets no
+   margin: a view's one-class rule would tie with it, and the sheets' order would decide). */
+.section-title {
+  font-size: var(--font-size-xl);
+  line-height: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  text-transform: none;
+}
+
 /* The head of a list column, the left pane of a split view (Org, Notes, Memory, Settings,
    Passwords), and the top bar of a page's column that holds no pane title (the Tasks page's
    toolbar and its Projects label; Mail's folder head, its search bar and its back bars): the
