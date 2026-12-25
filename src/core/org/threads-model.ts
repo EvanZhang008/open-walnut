@@ -1066,8 +1066,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
   if (box) message.re = box;
   if (box && input.reReplies?.length) message.reReplies = input.reReplies;
-  // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts).
-  const repick = box && input.reReplies?.length ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
+  // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts). His alone to change, never a task's.
+  const repick = box && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
   if (repick) { message.repick = repick; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;

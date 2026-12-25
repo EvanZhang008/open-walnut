@@ -104,6 +104,25 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     } finally { release() }
   })
 
+  it('a task never changes his pick, and its words are never counted as one', async () => {
+    const release = holdReplyWakesForTest()
+    try {
+      await (await pick('Replace the sheet'))!.commit({ told: false })
+      const sent = { viewer: 'node-above', node: NODE, threadId: ID, text: 'Patch it', by: 'task:node-above' as const, at: new Date().toISOString(), viewerHeard: true, re: M1, reReplies: ['A1'] }
+      const r = await replyOnThread(sent)
+      expect(r.message).toMatchObject({ text: 'Patch it', delivery: { by: 'task:node-above' } })
+      expect(r.message.repick).toBeUndefined()
+      expect(pressOf(r.thread, r.message)).toBeUndefined()
+      const t = await read()
+      expect(picked(t)).toBe('Replace the sheet')
+      // The same with the id of the decision on it, and named as the writer.
+      const named = { ...t, messages: t.messages.map((m) => (m.id === r.message.id ? { ...m, answers: { ask_id: 'ask-roof' } } : m)) }
+      expect(picked(named)).toBe('Replace the sheet')
+      const filed = await store.fileThreadMessage(NODE, { text: 'Leave it', via: 'follow-up', threadId: ID, at: new Date().toISOString(), re: M1, reReplies: ['A1'], writer: 'agent' })
+      expect(filed.message.repick).toBeUndefined()
+    } finally { release() }
+  })
+
   it('once the node wrote after his pick no option can be pressed', async () => {
     await (await pick('Replace the sheet'))!.commit({ told: false })
     const at = (await read()).messages.at(-1)!.at
