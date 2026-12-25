@@ -46,6 +46,7 @@ import { execHostOf, readHostOf } from './session-row-owner.js'
 import { nestedToldOf } from './told-copies.js'
 import { goesOnFolder, stopFenceOf, type FolderWaitPick } from './folder-wait.js'
 import { folderRecord } from './folder-record.js'
+import { inheritedMode } from './imported-mode.js'
 import { folderHostNow } from './folder-host.js'
 import { normalizeHost } from '../transfer/planner.js'
 export { FOLDER_GONE_RE, isFolderGoneReason } from './folder-gone-words.js'
@@ -655,7 +656,7 @@ async function startFresh(record: SessionRecord, from: string, to: string, by: s
       attributionSource: 'folder-gone:stored-rows',
       cwd: to,
       project: task.project ?? '',
-      ...(record.mode && record.mode !== 'default' ? { mode: record.mode } : {}),
+      ...(inheritedMode(record) ? { mode: inheritedMode(record) } : {}),
       ...(record.model ? { model: record.model } : {}),
       ...(record.host ? { host: record.host } : {}),
       preassignedSessionId: newId,

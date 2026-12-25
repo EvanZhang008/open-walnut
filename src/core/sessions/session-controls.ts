@@ -45,6 +45,7 @@ import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-r
 import { judgeOf } from './judge-of.js';
 import { execHostOf } from './session-row-owner.js';
 import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
+import { inheritedMode, namedModeFields } from './imported-mode.js';
 import { cutFields } from '../../providers/untouched-fork.js';
 import { acpMenu, listsOwnModels } from './acp-model-rows.js';
 import type { AcpModelCatalog } from '../../providers/acp-worker/protocol.js';
@@ -994,7 +995,7 @@ export async function forkSessionToTask(
   // immediately instead of polling.
   const forkSessionId = randomUUID();
   // A transfer names the permission mode and effort; a plain fork keeps the source's mode.
-  const forkMode = permissionMode ?? (sourceRecord.mode !== 'default' ? sourceRecord.mode : undefined);
+  const forkMode = permissionMode ?? inheritedMode(sourceRecord);
   const forkEffort = effort;
   // The SESSION title is the fork TASK's title — never the fork's prompt. That
   // title is the `Title [8hex]` handle session_list prints and session_send
@@ -1008,7 +1009,7 @@ export async function forkSessionToTask(
   try {
     await createSessionRecord(forkSessionId, task.id, task.project ?? '', forkCwd, {
       title: forkTitle,
-      mode: forkMode,
+      ...namedModeFields(forkMode),
       ...(forkEffort ? { effort: forkEffort } : {}),
       host: forkHost,
       forkedFromSessionId: copyFromId,

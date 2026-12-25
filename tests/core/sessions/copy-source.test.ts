@@ -351,6 +351,26 @@ describe('a copy of a rewind\'s copy that nobody used', () => {
     expect(await madeFrom(out.sessionId)).toEqual({ row: plain, start: plain })
   })
 
+  it('a copy starts in its source\'s mode, a Default that was named included: a task\'s fork', async () => {
+    // 2026-12-25 (tests/core/copy-inherits-mode.test.ts has the rule): every 'default' was left
+    // unnamed, and a start that names no mode takes the launch mode: the copy no longer asked.
+    await seedUnusedCopy()
+    await updateSessionRecord(ROOT, { mode: 'default', modeChosen: true })
+    const out = await forkSessionToTask(ROOT, FORK_IT, 'web-api')
+    expect(started.find((s) => s.preassignedSessionId === out.sessionId)?.mode).toBe('default')
+    // The record written before the start says the mode was named: a copy of this copy keeps it.
+    expect(await getSessionByClaudeId(out.sessionId)).toMatchObject({ mode: 'default', modeChosen: true })
+  })
+
+  it('and a chat\'s copy, which named no mode at all', async () => {
+    const chat = await chatWithALine()
+    const { task } = await addTask({ title: 'Lay out the beds', project: 'Marina', pinned: true })
+    await createSessionRecord(ROOT, task.id, 'Marina', '/repo/marina', { title: 'Beds', cliModel: 'opus[1m]', lane: chat.lane, mode: 'default', modeChosen: true })
+    const out = await forkLaneConversation('general', chat.id)
+    expect(started.find((s) => s.preassignedSessionId === out.sessionId)?.mode).toBe('default')
+    expect(await getSessionByClaudeId(out.sessionId)).toMatchObject({ mode: 'default', modeChosen: true })
+  })
+
   it('a session that ran turns is copied as it is, and its host is not asked', async () => {
     await seedUnusedCopy()
     const out = await forkSessionToTask(ROOT, FORK_IT, 'web-api')

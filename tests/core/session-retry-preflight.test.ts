@@ -81,6 +81,30 @@ describe('retrySession conversation pre-flight', () => {
     }
   })
 
+  it('a start that named Default and was never confirmed is retried in Default', async () => {
+    // 2026-12-25: the retry left every 'default' unnamed, and a start that names no mode takes the
+    // launch mode (the settings', else Auto). The record a start writes before it is confirmed says
+    // the mode was named (imported-mode.ts namedModeFields); it is all a start that timed out left.
+    const sid = 'retry-pf-default'
+    await createSessionRecord(sid, 'task-pf5', 'proj', '/tmp', { initialProcessStatus: 'error', mode: 'default', modeChosen: true })
+    await sendMessageToSession(sid, 'ask before each step', { taskId: 'task-pf5', source: 'ui' })
+    const unnamed = 'retry-pf-unnamed'
+    await createSessionRecord(unnamed, 'task-pf6', 'proj', '/tmp', { initialProcessStatus: 'error' })
+    await sendMessageToSession(unnamed, 'whatever the settings say', { taskId: 'task-pf6', source: 'ui' })
+
+    const started: Array<{ taskId: string; mode?: string }> = []
+    bus.subscribe('session-runner', (event) => {
+      if (event.name === EventNames.SESSION_START) started.push(event.data as { taskId: string; mode?: string })
+    })
+    try {
+      await retrySession(sid)
+      await retrySession(unnamed)
+      expect(started.map((s) => [s.taskId, s.mode])).toEqual([['task-pf5', 'default'], ['task-pf6', undefined]])
+    } finally {
+      bus.unsubscribe('session-runner')
+    }
+  })
+
   it('conversation present → keeps the session resumable and enqueues NOTHING', async () => {
     const sid = 'retry-pf-present'
     findLocalJsonlPath.mockResolvedValue(`/fake/projects/x/${sid}.jsonl`)

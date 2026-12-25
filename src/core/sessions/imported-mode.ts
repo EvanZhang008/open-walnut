@@ -20,6 +20,7 @@
  * and the placeholder itself.
  */
 import type { SessionMode, SessionRecord } from '../types.js';
+import { SESSION_MODE_IDS } from '../types.js';
 
 /** The note external-session-import.ts writes on every record it imports, and the rows from before
  *  the mark are known by. One writer, one reader: both here. */
@@ -46,4 +47,35 @@ export function pickedModeFields(
 ): Pick<SessionRecord, 'modeFromImport'> {
   if (!record) return {};
   return record.modeFromImport != null || importNoteOf(record.human_note) ? { modeFromImport: false } : {};
+}
+
+/**
+ * The mode a session made from `record` starts in (a fork, a rewind's copy, a side thread, a
+ * retry, a restart in another folder): its source's. A start that names no mode takes the launch
+ * mode (the engine's settings, else Walnut's Auto fallback: providers/claude-launch-mode.ts), so
+ * a 'default' that was never named is left unnamed, as its source's own start was, and one that
+ * was named (`modeChosen`: a start that named it, a mode change, a resume that kept it) is named.
+ * Until 2026-12-25 every 'default' was left unnamed, from when naming none meant 'default': a copy
+ * of a session set to Default started in the mode the settings name (Auto where they name none)
+ * and no longer asked.
+ *
+ * An imported record whose placeholder a resume has since named is copied as Default while its
+ * own resume still reads the settings: the copy asks where its source may not, never the reverse.
+ */
+export function inheritedMode(
+  record: Pick<SessionRecord, 'modeChosen'> & { mode?: SessionMode },
+): SessionMode | undefined {
+  if (record.mode !== 'default') return record.mode || undefined;
+  return record.modeChosen === true ? 'default' : undefined;
+}
+
+/**
+ * What a record written before its start is confirmed says of the mode that start names: the mode,
+ * and that it was named. The runner writes the same once the start is confirmed; a start that never
+ * is (a timeout, a folder that is gone) leaves only this record, which a retry and a restart in
+ * another folder read with {@link inheritedMode}, as a copy of a copy that has not started does.
+ */
+export function namedModeFields(mode: SessionMode | undefined): { mode?: SessionMode; modeChosen?: true } {
+  if (!mode) return {};
+  return SESSION_MODE_IDS.includes(mode) ? { mode, modeChosen: true } : { mode };
 }

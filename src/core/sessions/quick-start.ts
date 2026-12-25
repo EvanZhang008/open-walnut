@@ -29,6 +29,7 @@ import { heuristicShortTitle } from './task-title-brake.js';
 import { ownWordsOf } from './own-words.js';
 import { ASK_WALNUT_PROJECT, GENERAL_AGENT_ID, askProjectFor, resolveAskAgent, stampedAgentId, type AskAgentRef } from './ask-agent.js';
 import { folderRecord } from './folder-record.js';
+import { namedModeFields } from './imported-mode.js';
 
 export interface QuickStartTaskMeta {
   /** Start the new task already marked unread. */
@@ -905,7 +906,7 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
       // the task stays where the user filed it.
       await createSessionRecord(preassignedSessionId, updatedTask.id, existingTaskId ? updatedTask.project ?? '' : project, cwd, {
         title: updatedTask.title,
-        mode: mode as import('../types.js').SessionMode | undefined,
+        ...namedModeFields(mode as import('../types.js').SessionMode | undefined),
         host,
         // Ask Walnut: the persona lives on the RECORD so a cold --resume
         // rebuilds it (same contract as a chat lane's record).

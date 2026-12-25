@@ -24,6 +24,7 @@ import type { SessionEffort, SessionOutputMode } from '../types.js';
 import { attributedUnlessAutomated } from './send-frame.js';
 import { cutFields } from '../../providers/untouched-fork.js';
 import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
+import { inheritedMode, namedModeFields } from './imported-mode.js';
 
 /** Lane namespace for every side-thread session. */
 export const SIDE_LANE_PREFIX = 'side:';
@@ -164,7 +165,7 @@ export async function forkSideThreadSession(
   // The permission mode rides the spawn argv and shapes the CLI's system
   // prompt/tool surface — a mismatch there busts the parent's cache prefix.
   // Same inheritance rule as forkSessionToTask.
-  const mode = parent.mode !== 'default' ? parent.mode : undefined;
+  const mode = inheritedMode(parent);
 
   // The rest of the prefix (append prompt, model, effort) is copied from the
   // parent's LIVE process argv when the daemon can tell us, else from the
@@ -205,7 +206,7 @@ export async function forkSideThreadSession(
   // real id would trigger triage, auto-title and the one-session-per-task guard.
   await createSessionRecord(sessionId, '', parent.project ?? '', parent.cwd, {
     title,
-    ...(mode ? { mode } : {}),
+    ...namedModeFields(mode),
     ...(parent.host ? { host: parent.host } : {}),
     // The thread inherits the parent's launch bundle verbatim, re-applied from
     // the record on every cold resume.

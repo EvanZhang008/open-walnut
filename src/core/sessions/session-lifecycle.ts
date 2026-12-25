@@ -21,6 +21,7 @@ import { normalizeThreadMeta, writeThreadFieldsAsClient } from './thread-meta.js
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { needsContextRecovery } from './context-full.js';
+import { inheritedMode } from './imported-mode.js';
 import type { SessionRecord, SessionMode, SessionOutputMode } from '../types.js';
 import { SESSION_MODE_IDS, SESSION_OUTPUT_MODE_IDS, START_NOT_SENT } from '../types.js';
 import type { SessionHistoryMessage } from '../session-history.js';
@@ -1353,7 +1354,7 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
     attributionSource: 'retry:stored-message',
     cwd: record.cwd,
     project: task.project ?? '',
-    mode: record.mode !== 'default' ? record.mode : undefined,
+    mode: inheritedMode(record),
     model: record.model,
     host: record.host,
   }, ['session-runner'], { source: 'retry' });

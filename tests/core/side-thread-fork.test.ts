@@ -214,6 +214,28 @@ describe('forkSideThreadSession', () => {
     expect(started[0]!.model).toBe('opus[1m]')
   })
 
+  it('starts in the parent\'s mode, a Default somebody picked included', async () => {
+    // 2026-12-25: every 'default' was left unnamed, from when naming none meant 'default'. A start
+    // that names none takes the launch mode, so an aside of a session set to Default started in
+    // the mode the settings name (Auto where they name none) and no longer asked.
+    await seedParent({ mode: 'default', modeChosen: true })
+    const { sessionId } = await forkSideThreadSession(PARENT, 'sth-picked')
+    expect(started[0]!.mode).toBe('default')
+    // The record written before the start says so itself (no runner confirms a start here), so a
+    // copy made of this copy before it starts, or after its start failed, is in Default too.
+    expect(await getSessionByClaudeId(sessionId)).toMatchObject({ mode: 'default', modeChosen: true })
+  })
+
+  it('names the parent\'s other modes as before, and none for a Default nobody chose', async () => {
+    await seedParent({ mode: 'plan' })
+    await forkSideThreadSession(PARENT, 'sth-plan')
+    expect(started[0]!.mode).toBe('plan')
+    await import('../../src/core/session-tracker.js').then(({ updateSessionRecord }) =>
+      updateSessionRecord(PARENT, { mode: 'default' }))
+    await forkSideThreadSession(PARENT, 'sth-unchosen')
+    expect(started[1]!.mode).toBeUndefined()
+  })
+
   it('spawns init-only (empty message) when no question rides along', async () => {
     await seedParent()
     await forkSideThreadSession(PARENT, STANDBY_THREAD_ID)

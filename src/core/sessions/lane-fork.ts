@@ -25,6 +25,7 @@ import { createConversation, listConversations } from '../conversations.js';
 import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { cutFields } from '../../providers/untouched-fork.js';
 import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
+import { inheritedMode, namedModeFields } from './imported-mode.js';
 import { log } from '../../logging/index.js';
 import type { ConversationMeta } from '../types.js';
 
@@ -94,8 +95,12 @@ export async function forkLaneConversation(
   // A fork is the user's own "keep going in a copy", so it is an ask at once.
   const askTaskId = await askTaskForLaneMint(agentId, conversation.id, { create: true });
 
+  // The copy runs in its source's mode (imported-mode.ts): it named none, so a chat set to Default
+  // or Plan was copied into the launch mode.
+  const mode = inheritedMode(source);
   await createSessionRecord(forkSessionId, askTaskId, '', source.cwd, {
     title: forkTitle,
+    ...namedModeFields(mode),
     // The fork inherits the source's launch bundle verbatim: same persona, same
     // effort, re-applied from the record on every cold resume.
     ...(source.profile ? { profile: source.profile } : {}),
@@ -114,6 +119,7 @@ export async function forkLaneConversation(
     message: '',
     cwd: source.cwd,
     title: forkTitle,
+    ...(mode ? { mode } : {}),
     ...(source.profile ? { profile: source.profile } : {}),
     ...(source.effort ? { effort: source.effort } : {}),
     ...(source.subagentModel ? { subagentModel: source.subagentModel } : {}),

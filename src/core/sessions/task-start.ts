@@ -28,6 +28,7 @@ import { cliHostOf } from './session-row-owner.js';
 import { clause } from '../../utils/format.js';
 import { folderHostNow } from './folder-host.js';
 import { nodeRecord } from './folder-record.js';
+import { namedModeFields } from './imported-mode.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
@@ -814,7 +815,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         }
         if (sid) {
           await createSessionRecord(sid, task.id, task.project ?? '', launch.cwd, {
-            title: task.title, host: launch.host, mode: launch.mode as SessionMode | undefined,
+            title: task.title, host: launch.host, ...namedModeFields(launch.mode as SessionMode | undefined),
             ...(launch.effort ? { effort: launch.effort } : {}),
             ...(subagentModel ? { subagentModel } : {}),
             ...(launch.profile ? { profile: launch.profile } : {}),

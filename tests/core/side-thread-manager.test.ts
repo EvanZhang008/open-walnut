@@ -330,6 +330,30 @@ describe('createThread', () => {
     expect(started).toHaveLength(2)
   })
 
+  it('does NOT consume the standby when the parent\'s mode changed since the prewarm', async () => {
+    // The mode is a spawn argument: a standby forked while the parent ran in another mode would
+    // answer in that one (2026-12-25: a parent set to Default, its aside not asking).
+    await updateSessionRecord(PARENT, { mode: 'bypass', modeChosen: true })
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    expect(started[0]!.mode).toBe('bypass')
+    await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
+
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before you run it' })
+    expect(thread.threadSessionId).not.toBe(standby)
+    expect(started).toHaveLength(2)
+    expect(started[1]!.mode).toBe('default')
+    await settle()
+    expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+  })
+
+  it('still consumes the standby when the parent\'s mode is the one it was forked in', async () => {
+    await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'same mode as before' })
+    expect(thread.threadSessionId).toBe(standby)
+    expect(started).toHaveLength(1)
+  })
+
   it('does NOT consume the standby when the ask picks an effort it was not spawned with', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
     const thread = await sideThreadManager.createThread(PARENT, {

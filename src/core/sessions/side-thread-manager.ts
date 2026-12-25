@@ -28,6 +28,7 @@ import {
   parseSideLaneKey, sideThreadLaneKey,
 } from './side-thread-fork.js';
 import { SessionControlError } from './session-controls.js';
+import { inheritedMode } from './imported-mode.js';
 import type { SideQuestion } from '../side-questions.js';
 import { armKept, keptWork } from '../../lib/kept-work.js';
 
@@ -157,6 +158,9 @@ class SideThreadManager {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const parent = await getSessionByClaudeId(parentSid);
     if (!parent) return false;
+    // The mode is a spawn argument too: a standby forked before the parent's mode changed would
+    // answer in the old one (a parent set to Default after the prewarm, its aside not asking).
+    if ((standby.modeChosen === true ? standby.mode : undefined) !== inheritedMode(parent)) return false;
     return parent.consumedOffset === this.standbyParentOffsets.get(parentSid);
   }
 

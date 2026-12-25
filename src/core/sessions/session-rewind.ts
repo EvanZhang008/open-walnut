@@ -129,6 +129,7 @@ import { isByteCeilingError } from '../byte-ceiling.js';
 import { cliHostOf, cliLinkOfReadName } from './session-row-owner.js';
 import { judgeOf, taskSideOnLeader } from './judge-of.js';
 import { personWordsOf } from './transcript-sent-by.js';
+import { inheritedMode, namedModeFields } from './imported-mode.js';
 
 /** File-rewind outcome as the CLI reports it (SDKControlRewindFilesResponse). */
 export interface RewindFilesReport {
@@ -728,12 +729,14 @@ async function rewindNow(
     rewoundTaskId = sibling.id;
   }
   const { createSessionRecord } = await import('../session-tracker.js');
+  // The copy runs in its source's mode, a Default somebody picked included (imported-mode.ts).
+  const copyMode = inheritedMode(record);
   // Where the copy's inherited history ends, as a row of the history it was read with.
   const rewoundAtRowId = lastRowKeptByRewind(messages, target, !windowed);
   try {
     await createSessionRecord(rewoundId, rewoundTaskId, record.project ?? '', record.cwd, {
       title,
-      ...(record.mode && record.mode !== 'default' ? { mode: record.mode } : {}),
+      ...namedModeFields(copyMode),
       ...(record.host ? { host: record.host } : {}),
       forkedFromSessionId: sessionId,
       // The ANCHOR, not the target: the line the copy's CLI resumes at. The
@@ -768,7 +771,7 @@ async function rewindNow(
     attributionSource: 'rewind:stored-message',
     cwd: record.cwd,
     project: record.project ?? '',
-    ...(record.mode && record.mode !== 'default' ? { mode: record.mode } : {}),
+    ...(copyMode ? { mode: copyMode } : {}),
     // Same rule as fork: the CLI does NOT inherit a model across --resume, and
     // cliModel is the only value that still carries the [1m] marker.
     ...(record.cliModel ? { model: record.cliModel } : {}),
