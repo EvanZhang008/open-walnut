@@ -30,7 +30,7 @@ import type { ThreadMarkState } from '@/utils/thread-mark-state';
 import { hasWords, questionBodyOf } from '@/utils/thread-card';
 import { displayTitleOf, type ThreadMetaIndex } from '@/utils/thread-meta';
 import { isTurnHead, type ThreadTree } from '@/utils/thread-tree';
-import { liftReviewCard, askedLine, clampReviewWidth, plainExcerpt, REVIEW_BODY_MAX, REVIEW_BODY_MIN, REVIEW_DRAG_SLOP, REVIEW_GAP, REVIEW_TYPING_BODY, stackReviewCards, stepReviewWidth, typingFoot } from '@/utils/review-sidebar';
+import { capAbove, liftReviewCard, askedLine, clampReviewWidth, plainExcerpt, REVIEW_BODY_MAX, REVIEW_BODY_MIN, REVIEW_DRAG_SLOP, REVIEW_GAP, REVIEW_TYPING_BODY, stackReviewCards, stepReviewWidth, typingFoot } from '@/utils/review-sidebar';
 import type { ReviewResize } from '@/hooks/useReviewSidebar';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -284,6 +284,9 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     const ceiling = view ? Math.max(0, view.top - origin + REVIEW_GAP) : 0;
     const typed = typing ? parts.find((x) => x.key === typing) : undefined;
     let typedBody = typed ? bodyOf(typed, cap) : 0;
+    // The cards above the one typed in, and what each may show (less than `cap` only where they fill all the room above it).
+    let above = new Set<string>();
+    let aboveCap = cap;
     if (typed) {
       const top = tops.get(typed.key) ?? 0;
       // The card rises for the field's next line under the box (typingFoot); at the view's
@@ -296,7 +299,10 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
       if (top < foot) {
         const over = top + typed.head + typedBody - keep;
         if (over > 0) {
-          tops = liftReviewCard(tops, new Map(parts.map((x) => [x.key, x.head + bodyOf(x, cap)])), typed.key, Math.max(ceiling, top - over), REVIEW_GAP);
+          const to = Math.max(ceiling, top - over);
+          above = new Set(parts.filter((x) => x.key !== typed.key && (tops.get(x.key) ?? 0) < top).map((x) => x.key));
+          aboveCap = capAbove(parts.filter((x) => above.has(x.key)), REVIEW_GAP, to, cap, REVIEW_BODY_MIN);
+          tops = liftReviewCard(tops, new Map(parts.map((x) => [x.key, x.head + bodyOf(x, above.has(x.key) ? aboveCap : cap)])), typed.key, to, REVIEW_GAP);
           const now = tops.get(typed.key) ?? top;
           typedBody = Math.min(typedBody, Math.max(REVIEW_BODY_MIN, Math.min(foot - now - typed.head, Math.max(keep - now - typed.head, REVIEW_TYPING_BODY))));
         }
@@ -304,7 +310,7 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     }
     for (const x of parts) {
       if (!x.body) continue;
-      const own = x.key === typing ? typedBody : cap;
+      const own = x.key === typing ? typedBody : above.has(x.key) ? aboveCap : cap;
       const hide = x.key === typing ? false : cap < REVIEW_BODY_MIN;
       const max = !hide && x.bodyH > own ? `${Math.max(0, own - x.extra)}px` : '';
       if (x.body.style.maxHeight !== max) x.body.style.maxHeight = max;

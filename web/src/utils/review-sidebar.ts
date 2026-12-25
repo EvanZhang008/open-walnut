@@ -152,6 +152,20 @@ export function liftReviewCard(
   return out;
 }
 
+/**
+ * The most conversation each of `above` may show for the card under them to stand at `to`: `cap` when they
+ * fit as they are, else the largest that packs them into `to`, never below `min`. Without it a card typed in
+ * under a full column could not rise, and its own conversation paid for all of it (2026-12-25: 9 cards each a
+ * row taller left the typed one 64px of its 160).
+ */
+export function capAbove(above: ReadonlyArray<{ head: number; bodyH: number }>, gap: number, to: number, cap: number, min: number): number {
+  const tall = (c: number) => above.reduce((sum, x) => sum + x.head + Math.min(x.bodyH, c) + gap, 0);
+  if (cap <= min || tall(cap) <= to) return cap;
+  let c = Math.floor(cap);
+  while (c > min && tall(c) > to) c--;
+  return Math.max(min, c);
+}
+
 /** Markdown to a short plain line: code blocks become `[code]`, marks go, white
  *  space collapses; cut at `max` characters with an ellipsis. */
 export function plainExcerpt(text: string, max: number): string {

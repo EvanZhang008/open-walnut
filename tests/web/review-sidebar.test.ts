@@ -4,7 +4,7 @@
  * a card shows.
  */
 import { describe, expect, it } from 'vitest';
-import { liftReviewCard, passageAnchors, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards, typingFoot, type PassagePlace } from '@/utils/review-sidebar';
+import { capAbove, liftReviewCard, passageAnchors, plainExcerpt, REVIEW_MIN_BOX, reviewGutterOf, reviewSidebarOn, stackReviewCards, typingFoot, type PassagePlace } from '@/utils/review-sidebar';
 
 const tops = (m: Map<string, number>) => Object.fromEntries(m);
 
@@ -101,6 +101,27 @@ describe('liftReviewCard', () => {
   });
   it('never moves a card down', () => {
     expect(tops(liftReviewCard(t, h, 'b', 400, 8))).toEqual(tops(t));
+  });
+});
+
+describe('capAbove', () => {
+  const nine = Array.from({ length: 9 }, () => ({ head: 95, bodyH: 242 }));
+  it('leaves the cards above as they are where the card typed in fits under them', () => {
+    expect(capAbove(nine, 16, 9 * (95 + 98 + 16), 98, 48)).toBe(98);
+    expect(capAbove([], 16, 0, 98, 48)).toBe(98);
+  });
+  it('gives each of them less, so the card under a full column rises to its place', () => {
+    const to = 9 * (95 + 98 + 16) - 101;
+    const cap = capAbove(nine, 16, to, 98, 48);
+    expect(cap).toBe(86);
+    const key = (i: number) => `c${i}`;
+    const heights = new Map([...nine.map((x, i) => [key(i), x.head + Math.min(x.bodyH, cap)] as const), ['typed', 276]]);
+    const stood = new Map([...nine.map((_, i) => [key(i), i * (95 + 98 + 16)] as const), ['typed', 9 * (95 + 98 + 16)]]);
+    expect(liftReviewCard(stood, heights, 'typed', to, 16).get('typed')).toBe(to);
+  });
+  it('never takes a card under the least a conversation shows, nor opens one shown by its head alone', () => {
+    expect(capAbove(nine, 16, 100, 98, 48)).toBe(48);
+    expect(capAbove(nine, 16, 100, 20, 48)).toBe(20);
   });
 });
 
