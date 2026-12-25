@@ -63,10 +63,10 @@ const waiting = async (): Promise<string[]> => (await listed()).filter((t) => t.
 /** The task's own ask items on his Needs you (none: the decision is its card's alone). */
 const ownAskItems = async () => ((await getTask(taskId))!.user_status?.actions ?? []).filter((i) => i.kind === 'ask')
 
-/** The id the status question lists beside the decision whose words hold `words`, if it lists one. */
+/** The card the status question lists for the decision whose words hold `words`, if it lists one. */
 function listedId(prompt: string, words: string): string | undefined {
-  const up = /Your threads' cards already ask him: (.*?)\. A decision up there/s.exec(prompt)?.[1] ?? ''
-  return [...up.matchAll(/"([^"]*)"(?: \((ask-[a-z0-9]+)\))?/g)].find((m) => m[1]!.includes(words))?.[2]
+  const up = /Your threads' cards already ask him: (.*?)\. None of these is said again/s.exec(prompt)?.[1] ?? ''
+  return [...up.matchAll(/(th-[0-9a-f]+) "([^"]*)"/g)].find((m) => m[2]!.includes(words))?.[1]
 }
 
 /** A status answer asking him a decision, as the real session writes it; `words` finds the card that already asks it. */
@@ -78,7 +78,7 @@ const asking = (ask: string, labels: string, words: string) => (prompt: string):
     'FOR_USER_ASK_OWN: spending: it is his money',
     'FOR_USER_ASK_KIND: single',
     `FOR_USER_ASK_OPTIONS: ${labels}`,
-    ...(id ? [`FOR_USER_ASK_ID: ${id}`] : []),
+    ...(id ? [`FOR_USER_ASK_SAME: ${id}`] : []),
     'FOR_USER_NOW: The choice is laid out for him.',
     'FOR_USER_NEXT: He picks, then I order.',
   ].join('\n')

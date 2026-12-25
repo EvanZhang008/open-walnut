@@ -62,24 +62,17 @@ const UP_ASK_MAX = 160;
 
 /**
  * The question's part on the decisions the task's own threads already carry in needs
- * (org/card-decision.ts askedOnThreads; a card line put them up): '' for none. 2026-11-25: a
+ * (org/card-decision.ts askedOnThreads; a card line or an op put them up): '' for none. 2026-11-25: a
  * session that had put a decision up with its line said it again as FOR_USER_ASK, and he saw it
- * twice. The question says it is up, so the session need not say it twice. Said again all the same,
- * the session names the card's decision id (FOR_USER_ASK_ID), and Walnut keeps it on the thread
- * only by that id (askOnNeedsThread), however it was worded (review 2026-11-25, N2: "Wood or
- * plastic for the compost bin?" and "Should the compost bin be wood or plastic?" are one decision
- * that no strict word rule joins). A card holding your ask's id by likeness of words only (2026-12-15)
- * is listed with that id and its one door, the card line naming it (M2 of that review). Pure.
+ * twice. Each is named by its card, and one said again all the same names that card in
+ * FOR_USER_ASK_SAME, the field for every ask it is told of: until 2026-12-25 its own cards had a field
+ * of their own, and a session said "different" of the other tasks' asks while it asked its card's
+ * decision again. A report that asks beside one all the same is asked once more (org/own-card-asks.ts). Pure.
  */
-export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string; byWords?: string; thread?: string }>): string {
-  const quoted = asks.slice(0, UP_MAX).map((a) => {
-    const w = a.ask.replace(/\s+/g, ' ').trim();
-    // An id it holds only because its words look like your ask's joins nothing (org/ask-alike.ts): its door is named.
-    const id = a.id ? ` (${a.id})` : a.byWords ? ` (${a.thread ? `${a.thread}, ` : ''}not yet ${a.byWords}: if it is that decision, its card line with decision="${a.byWords}")` : '';
-    return `"${w.slice(0, cutEnd(w, UP_ASK_MAX))}"${id}`;
-  });
+export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; thread: string }>): string {
+  const quoted = asks.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `${a.thread} "${w.slice(0, cutEnd(w, UP_ASK_MAX))}"`; });
   if (!quoted.length) return '';
-  return `\nYour threads' cards already ask him: ${quoted.join('; ')}. A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card's id. FOR_USER_STATE is needs-you while one waits on him.`;
+  return `\nYour threads' cards already ask him: ${quoted.join('; ')}. None of these is said again in FOR_USER_ASK, however worded (your earlier ask too, once a card asks it): he would see it twice and answer one. FOR_USER_ASK is for another decision only; for one of these, FOR_USER_ASK_SAME is its card's id (th-...). FOR_USER_STATE is needs-you while one waits on him.`;
 }
 
 /** The decisions his reply ended with no answer to it yet (org/thread-return.ts endedUnanswered): the question names them, or the report asked them again over his words. '' for none. Pure. */

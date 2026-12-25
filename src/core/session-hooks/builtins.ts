@@ -1315,10 +1315,14 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     if (statusReport) {
       const [{ askAgainIfUnclear }, { buildStatusPrompt }] = await Promise.all([import('../sessions/unclear-ask.js'), import('../sessions/status-question.js')]);
       const lang = nonEnglishUiLanguage(uiLanguage);
-      statusReport = await askAgainIfUnclear({ sessionId: p.sessionId, taskId, report: statusReport, answer: selfReport,
-        prompt: buildStatusPrompt(FOR_USER_PROMPT, promptedTitle, lang ? uiLanguageName(lang) : undefined), prevAsk: prevStatusAsk,
-        ask: (q) => sessionRunner.requestTurnCompleteSelfReport(p.sessionId, q, UNCLEAR_ASK_TIMEOUT_MS), read: readStatusReport,
-        turnRunning: () => sessionRunner.isTurnRunning(p.sessionId) });
+      let said = selfReport;
+      const again = { sessionId: p.sessionId, taskId,
+        prompt: buildStatusPrompt(FOR_USER_PROMPT, promptedTitle, lang ? uiLanguageName(lang) : undefined),
+        ask: (q: string) => sessionRunner.requestTurnCompleteSelfReport(p.sessionId, q, UNCLEAR_ASK_TIMEOUT_MS), read: readStatusReport,
+        turnRunning: () => sessionRunner.isTurnRunning(p.sessionId) };
+      statusReport = await askAgainIfUnclear({ ...again, report: statusReport, answer: selfReport, prevAsk: prevStatusAsk, onRewrite: (a) => { said = a; } });
+      // Nor is one put beside a card of its own threads that waits on him, as the status question asks (org/own-card-asks.ts).
+      statusReport = (await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ ...again, report: statusReport, answer: said })).report;
     }
     // (a1d) Its own MEMORY.md: the entry or rewrite it gave, under the row lock, within the limit
     // (sessions/agent-memory.ts). A rewrite of a file that changed since the ask is skipped.

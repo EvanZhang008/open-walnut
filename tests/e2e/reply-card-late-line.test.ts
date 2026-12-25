@@ -176,17 +176,17 @@ describe('a decision line later than the status answer\'s read', () => {
     const rows = await cliTakes()
     const pond = await cardOf(rows[0])
     const CARD = 'Add a pump to the pond?'
-    // The session repeats it as FOR_USER_ASK, in its own words, naming the id the question gave the card.
+    // The session repeats it as FOR_USER_ASK, in its own words, naming the card as the question lists it.
     flow.statusAnswer = (prompt: string) => [
       'FOR_USER_STATE: needs-you', 'FOR_USER_ASK: Should the pond get a pump?',
-      `FOR_USER_ASK_ID: ${new RegExp(`"${CARD.replace('?', '\\?')}" \\((ask-[a-z0-9]+)\\)`).exec(prompt)?.[1] ?? 'none'}`,
+      `FOR_USER_ASK_SAME: ${new RegExp(`(th-[0-9a-f]+) "${CARD.replace('?', '\\?')}"`).exec(prompt)?.[1] ?? 'none'}`,
       'FOR_USER_ASK_OWN: spending: the pump costs twice the budget he set', 'FOR_USER_NOW: The pump choice waits for him.', 'FOR_USER_NEXT: He picks, then I order.',
     ].join('\n')
     const endedAt = await turnEnds(rows, `A pump keeps the water clear.\n\n<walnut-card thread="${pond}" state="needs" title="Pond pump" ask="${CARD}" summary="A pump keeps the pond water clear all summer; it costs twice the budget he set, and nobody else is touched." options="Buy the pump (recommended); Leave the pond as it is" kind="spending" why="the pump costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     const th = (await readThreads(flow.taskId)).threads.find((t) => t.id === pond)!
     expect(th.askId).toMatch(/^ask-[a-z0-9]+$/)
-    expect(q.prompt).toContain(`"${CARD}" (${th.askId})`)
+    expect(q.prompt).toContain(`${pond} "${CARD}"`)
     // The report asks nothing of its own: the decision lives on the card only.
     await vi.waitFor(async () => {
       const t = (await getTask(flow.taskId))!

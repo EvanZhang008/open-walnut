@@ -50,6 +50,8 @@ import type { SaidLine } from '../org/reply-said.js';
 import type { SaidRefusal } from '../org/thread-requests-said.js';
 import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
+/** Where a decision goes in the answer. With its exception: said without it, a session that had put one on a card wrote it on FOR_USER_ASK too (2026-12-25). */
+const ASK_PLACE_RULE = 'What needs the user\'s decision stays on FOR_USER_ASK, unless a card of yours asks him it already; never a thread line.';
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
 
 export { THREAD_LINE_STATES, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
@@ -167,7 +169,7 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
   const refused = shown.some((t) => t.refused) ? `\n${REFUSED_RULE}` : '';
   if (kept) return { block: keptBlock(listed, refs, words, !!opts.org, opts.his ?? [], opts.spoken ?? []) + asked + refused + split, refs };
   // A thread is opened by thread_create alone, never by this answer (QA 2026-12-18 N2).
-  const rule = 'What needs the user\'s decision stays on FOR_USER_ASK, never a thread line.';
+  const rule = ASK_PLACE_RULE;
   // Its ask lives on a thread only with threads_one_card on (org/one-card.ts, thread-report-ask.ts).
   const askLine = oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : '';
   const head = listed.length ? `\nThis task's open threads (one per subject the user follows here): ${listed.join('; ')}.` : '';
@@ -203,7 +205,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
   }
   parts.push(org
     ? 'What needs his decision is a thread_update into needs (with user_kind), never a thread line.'
-    : `What needs the user's decision stays on FOR_USER_ASK, never a thread line.${oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : ''}`);
+    : `${ASK_PLACE_RULE}${oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : ''}`);
   return `\n${parts.join('\n')}`;
 }
 

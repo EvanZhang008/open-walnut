@@ -727,6 +727,8 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  * what the card leaves unsaid, for the write's own answer (card-whole.ts readCardAtDoor).
  */
 export interface ThreadDoor {
+  /** A card line of a reply, written at the turn's end: nobody is there to be asked back. */
+  line?: true;
   author?: boolean; told?: (skipped: AckSkipped) => void; gapOut?: string[];
   /** A card line at a turn's end whose reply part answers him in the same turn (threads-model.ts UpdateOpts.answered). */
   withAnswer?: boolean;
@@ -805,9 +807,12 @@ function tellCardRead(taskId: string, threadId: string, judged: JudgedCard | und
  * own writes are never asked. Checked before the write: a race only lets one through.
  */
 async function refuseSameAskThread(
-  taskId: string, text: string | undefined, by: ThreadWriter, input: { same_ask_reason?: unknown; supersedes?: unknown }, card: ReadonlyArray<unknown> = [],
+  taskId: string, text: string | undefined, by: ThreadWriter, input: { same_ask_reason?: unknown; supersedes?: unknown }, card: ReadonlyArray<unknown> = [], made?: OrgThread | null,
 ): Promise<void> {
   if (by === 'human') return;
+  // Nor beside the question its own report asks him (own-card-asks.ts): `made`, the card as this write leaves it. None for a card line: the end of its turn asks.
+  const beside = made ? await (await import('./own-card-asks.js')).refuseBesideOwnAsk(taskId, made, input) : null;
+  if (beside) throw new ThreadError('same_ask', 409, beside);
   const { refuseSameAsk } = await import('../same-ask-tree.js');
   const { SameAskError } = await import('../same-ask.js');
   // The meaning check reads the whole card: its title, its question and its summary (same-ask-meaning.ts).
@@ -883,7 +888,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
   // The thread's own refusals (a missing kind, no buttons): a dry run on the file as it is, before a model is asked.
   const dry = needs && by !== 'human' ? openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread : null;
-  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
+  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text], opts.line ? null : dry);
   // Words it cites as his are in his record (cited-words.ts).
   if (dry) await refuseCitedWords(taskId, input);
   // The task's other asks it names as replaced (thread-supersede.ts).
@@ -1049,7 +1054,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // Its own refusals first (a missing kind, no buttons, a return with no
       // word on his message): a dry run, before any model is asked.
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
-      await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
+      await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply], door.line ? null : dry);
       await refuseCitedWords(taskId, rest);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);

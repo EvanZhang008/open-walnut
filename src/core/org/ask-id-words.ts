@@ -104,6 +104,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
   'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; likeness only keeps the card\'s own id' },
   'card-decision.ts#giveOwnCardsDecisions': { how: 'certain', why: 'mints a new id for a card its own task\'s session puts before him with none' },
+  'thread-report-ask.ts#askOnNeedsThread': { how: 'certain', why: 'the session named this card (same_as) as the one that asks its report\'s question: a card with no id of its own takes that question\'s' },
   'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, declareTaskDecision)' },
   'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..."' },
   'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said' },

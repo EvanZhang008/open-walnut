@@ -17,7 +17,7 @@
  *
  * Since 2026-12-15 two places are one decision only by an id (ask-id-words.ts holdsDecisionId), never
  * by likeness of words: a status answer asking again a decision a card asks names the card's id
- * (FOR_USER_ASK_ID, as the question lists it); a line in other words than the task's open ask
+ * (FOR_USER_ASK_SAME, as the question lists it); a line in other words than the task's open ask
  * joins nothing: both show until a line naming the ask's id (decision="ask-...") makes them one.
  * Until the session says so, both show: the gardening case (the apple trees and the hedge, both Monday
  * or Tuesday) stays two. The original premise of cases 1 and 2 (no id written) is
@@ -61,15 +61,14 @@ const asking = (ask: string, options: string): string => [
   'FOR_USER_NEXT: He picks, then I order.',
 ].join('\n')
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'
-/** The card's id the status question lists for a decision a card already asks ("... (ask-...)"). */
+/** The card the status question lists for a decision it already asks (th-... "..."). */
 const listedId = (prompt: string, ask: string): string => {
-  const at = prompt.indexOf(`"${ask}" (`)
-  const id = at < 0 ? undefined : /^\((ask-[a-z0-9]+)\)/.exec(prompt.slice(at + ask.length + 3))?.[1]
-  expect(id, `the question lists ${ask} with its id`).toBeTruthy()
+  const at = prompt.indexOf(` "${ask}"`), id = at < 0 ? undefined : /th-[0-9a-f]+$/.exec(prompt.slice(0, at))?.[0]
+  expect(id, `the question lists ${ask} with its card`).toBeTruthy()
   return id!
 }
-/** The status answer of a session that asks again a decision a card asks: in its own words, naming the card's id as the question lists it. */
-const askingAgain = (ask: string, options: string, up: string) => (prompt: string): string => `${asking(ask, options)}\nFOR_USER_ASK_ID: ${listedId(prompt, up)}`
+/** The status answer of a session that asks again a decision a card asks: in its own words, naming the card as the question lists it. */
+const askingAgain = (ask: string, options: string, up: string) => (prompt: string): string => `${asking(ask, options)}\nFOR_USER_ASK_SAME: ${listedId(prompt, up)}`
 
 type Shown = OrgThread & { heldAsk?: { id: string; ask: string } }
 /** His Threads as his clients read them: the cards that wait on him now. */
@@ -103,7 +102,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     tomatoes = await cardOf(rows[0])
     expect(tomatoes).not.toBe(compost)
-    // The session says the decision again in the status answer, reworded, as the real one did, naming the card's id as the question lists it.
+    // The session says the decision again in the status answer, reworded, as the real one did, naming the card as the question lists it.
     flow.statusAnswer = askingAgain('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground', 'Raised bed or planting straight in the ground for the tomatoes?')
     endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="${withAfterPick('Both work; the raised bed warms sooner and costs twice the budget.')}" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
@@ -125,7 +124,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
       expect(ownAsk(t)).toEqual([])
     }, { timeout: 10_000, interval: 200 })
     // And the question said it was up already, so a session need not say it twice.
-    expect(q.prompt).toMatch(/Your threads' cards already ask him: "Raised bed or planting straight in the ground for the tomatoes\?" \(ask-[a-z0-9]+\)\. A decision up there stays out of FOR_USER_ASK/)
+    expect(q.prompt).toMatch(/Your threads' cards already ask him: th-[0-9a-f]+ "Raised bed or planting straight in the ground for the tomatoes\?"\. None of these is said again in FOR_USER_ASK/)
   }, 60_000)
 
   it('a later turn while the decision is still up: said again word for word with the card\'s id, or left out, it stays one card', async () => {

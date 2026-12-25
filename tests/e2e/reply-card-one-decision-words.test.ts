@@ -4,7 +4,7 @@
  * FOR_USER_ASK_ID. Since 2026-12-15 (the owner, review askdisp round 1, H2) two places are one
  * decision only by an id or the same words exactly (src/core/org/ask-alike.ts):
  *  - word for word (case and spaces aside), with the same choices: one card, nothing told;
- *  - reworded: stored as said, so both show; once it names the card's id (FOR_USER_ASK_ID, as the
+ *  - reworded: stored as said, so both show; once it names the card's id (FOR_USER_ASK_SAME, as the
  *    question lists it) one card.
  * Real turn ends and status questions (tests/helpers/reply-card-flow.ts). Invented garden data.
  */
@@ -62,7 +62,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     await vi.waitFor(async () => { expect(ownAsk(await task())).toEqual([]) }, { timeout: 10_000, interval: 200 })
   }, 60_000)
 
-  it('reworded: both show; naming the card\'s id then makes one card', async () => {
+  it('reworded: asked once more which it is; kept as another both show, and naming the card then makes one card', async () => {
     // A subject of its own first: his next messages go there, never onto the card they are about.
     await say('When should the shed be painted?')
     let rows = await cliTakes()
@@ -74,22 +74,24 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     rows = await cliTakes()
     const fence = await cardOf(rows[0])
     const CARD = 'Larch or oak for the orchard fence posts?'
-    flow.statusAnswer = asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak')
+    const prompts: string[] = []
+    flow.statusAnswer = (prompt: string) => { prompts.push(prompt); return asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak') }
     await questionAfter(await turnEnds(rows, `Both last.\n\n${line(fence, CARD, 'Larch (recommended); Oak')}`))
+    expect(prompts.filter((q) => q.includes('Cards of your own threads already wait on his decision'))).toHaveLength(1)
     // Stored as said: the card and the task's own ask both wait on him (alike words join nothing).
     expect((await task()).status_report?.ask).toBe('Which wood should the orchard fence posts be: larch or oak?')
     expect((await waitingOnHim()).some((t) => t.id === fence)).toBe(true)
     await vi.waitFor(async () => { expect(ownAsk(await task())).toHaveLength(1) }, { timeout: 10_000, interval: 200 })
-    // The next turn: the question lists the card with its id, and the session names that id.
+    // The next turn: the question lists the card, and the session names it.
     await say('Thanks, I will think.', shed)
     rows = await cliTakes()
     let listed = ''
     flow.statusAnswer = (prompt: string) => {
-      listed = /"Larch or oak for the orchard fence posts\?" \((ask-[a-z0-9]+)\)/.exec(prompt)?.[1] ?? ''
-      return asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak', `\nFOR_USER_ASK_ID: ${listed}`)
+      listed = /(th-[0-9a-f]+) "Larch or oak for the orchard fence posts\?"/.exec(prompt)?.[1] ?? ''
+      return asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak', `\nFOR_USER_ASK_SAME: ${listed}`)
     }
     await questionAfter(await turnEnds(rows, 'Take your time.'))
-    expect(listed).toMatch(/^ask-/)
+    expect(listed).toBe(fence)
     expect((await task()).status_report?.ask).toBeUndefined()
     await vi.waitFor(async () => {
       expect(ownAsk(await task())).toEqual([])

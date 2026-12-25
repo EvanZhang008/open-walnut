@@ -280,6 +280,8 @@ async function saveTaskReport(
     parsed = handedReport(parsed, by === 'self' ? await handedAsksOf(task.id) : []);
     if (parsed.state === 'needs') throw new ReportChangeError('same_as names no request this task handed a node above it in the last 12 hours.', 'same_ask', 409);
   }
+  // A card of its own threads: that card's decision alone (org/thread-report-ask.ts askOnNeedsThread).
+  if (parsed.same_as) parsed = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(task.id, parsed);
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
     const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
@@ -324,6 +326,9 @@ async function saveTaskReport(
     await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report) }).catch((err) => {
       throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err;
     });
+    // Nor beside a card of its own that waits on him, unless it says which of the two it is (org/own-card-asks.ts).
+    const beside = await (await import('../org/own-card-asks.js')).refuseBesideOwnCard(task.id, report, raw as Record<string, unknown>);
+    if (beside) throw new ReportChangeError(beside, 'same_ask', 409);
     // A reason given for asking it anyway is the session saying it is another decision: the fold keeps it apart too.
     const { sameAskReasonOf } = await import('../same-ask.js');
     if (sameAskReasonOf(raw as Record<string, unknown>)) report = { ...report, ask_distinct: true };

@@ -35,8 +35,6 @@ import { replyTagNow } from './reply-card-switch.js';
  */
 export interface ThreadDecision {
   thread: string; ask: string; id?: string; open: boolean; heAt?: string;
-  /** The id an open card holds by likeness of words only (ask-id-words.ts wordsOnlyAskId): names no decision here; the status question shows it with its door. */
-  byWords?: string;
 }
 
 /** What a fold reads of a holder's threads: the decisions they carry, and the rows a pointer to a card reads (card-pointer.ts). */

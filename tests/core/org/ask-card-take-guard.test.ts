@@ -180,9 +180,13 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'placeAsk: no place beside a card that carries the task ask', re: /if \(ask && needsThreadOf\(file\.threads, taskAskWords\(ask\)\)\) ask = null;/ },
     { what: 'placeOnThreads: the same, on the threads the ask may hold', re: /needsThreadOf\(pool\.threads, taskAskWords\(ask\)\)/ },
     { what: 'keepAskOnThread: the carried card, by the task ask holding the report\'s words', re: /needsThreadOf\(await read\(\), taskAskWords\(ask\)\)/ },
-    { what: 'askOnNeedsThread: the status answer on its way, by its own words', re: /const words = reportWords\(report, declared\.id\);\s*const held = needsThreadOf\(threads, words\);/ },
+    { what: 'askOnNeedsThread: the status answer on its way, by its own words', re: /const words = reportWords\(report, declared\.id\);\s*const held = card \?\? needsThreadOf\(threads, words\);/ },
     { what: 'askNowOnThread: the take, by the stored report\'s words', re: /needsThreadOf\(only \? threads\.filter\(only\) : threads, reportWords\(task\.status_report, task\.status_report\.ask_id\)\)/ },
     { what: 'ownCardAsks: whether the take is due, by the stored report\'s words', re: /needsThreadOf\(threads\.filter\(\(t\) => putUpByTask\(t, taskId\)\), reportWords\(report, report\.ask_id\)\)/ },
+  ],
+  'src/core/org/own-card-asks.ts': [
+    { what: 'ownCardsBeside: a report known to be a card\'s decision needs no asking back, by its own words', re: /needsThreadOf\(threads, reportWords\(report, readDeclared\(report\.ask_id, undefined\)\.id\)\)/ },
+    { what: 'refuseBesideOwnAsk: a card known to ask the stored report\'s question takes it', re: /needsThreadOf\(\[card\], reportWords\(report, report\.ask_id\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },

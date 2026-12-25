@@ -415,10 +415,10 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
     // The card names no decision by an id it holds only by words: no teammate's fold reads it as the task's;
     // the status question still shows that id with its door (M2).
     const byWords = { ...hedge, askId: apple.id, askIdByWords: `apart:${apple.id}` }
-    expect(threadDecisionsOf({ threads_on: true }, [byWords, other])).toMatchObject([{ thread: 'th-aaaaaa03', ask: 'Which day should the hedge be trimmed?', byWords: apple.id, open: true }])
+    expect(threadDecisionsOf({ threads_on: true }, [byWords, other])).toMatchObject([{ thread: 'th-aaaaaa03', ask: 'Which day should the hedge be trimmed?', open: true }])
     expect(threadDecisionsOf({ threads_on: true }, [byWords, other])[0].id).toBeUndefined()
-    expect(askedOnThreads({ threads_on: true }, [byWords, other])).toEqual([{ ask: 'Which day should the hedge be trimmed?', thread: 'th-aaaaaa03', byWords: apple.id }])
-    expect(decisionsUpPart(askedOnThreads({ threads_on: true }, [byWords, other]))).toContain(`"Which day should the hedge be trimmed?" (th-aaaaaa03, not yet ${apple.id}: if it is that decision, its card line with decision="${apple.id}")`)
+    expect(askedOnThreads({ threads_on: true }, [byWords, other])).toEqual([{ ask: 'Which day should the hedge be trimmed?', thread: 'th-aaaaaa03' }])
+    expect(decisionsUpPart(askedOnThreads({ threads_on: true }, [byWords, other]))).toContain('th-aaaaaa03 "Which day should the hedge be trimmed?"')
     // M3: a mark written before this release (the bare id) still holds on screen, as its folds and holds relied on it.
     const oldMark = { ...hedge, askId: apple.id, askIdByWords: apple.id }
     expect(needsThreadOf([oldMark, other], appleWords)?.id).toBe('th-aaaaaa03')
@@ -491,17 +491,15 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
     expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01' }])
     expect(askedOnThreads({ threads_on: true }, [{ ...needs, askId: 'ask-aaaa01' }, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01', id: 'ask-aaaa01' }])
     expect(askedOnThreads({ threads_on: true, org_role: 'lead' }, [needs, other])).toEqual([])
-    const TAIL = ' A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card\'s id. FOR_USER_STATE is needs-you while one waits on him.'
+    const TAIL = ' None of these is said again in FOR_USER_ASK, however worded (your earlier ask too, once a card asks it): he would see it twice and answer one. FOR_USER_ASK is for another decision only; for one of these, FOR_USER_ASK_SAME is its card\'s id (th-...). FOR_USER_STATE is needs-you while one waits on him.'
+    const up = (ask: string) => ({ ask, thread: 'th-aaaaaa01' })
     expect(decisionsUpPart([])).toBe('')
-    expect(decisionsUpPart([{ ask: ASK }])).toBe(`\nYour threads' cards already ask him: "${ASK}".${TAIL}`)
-    // Review 2026-11-25, N2: the card's id, so the same decision said again in other words is joined by it.
-    expect(decisionsUpPart([{ ask: ASK, id: 'ask-aaaa01' }])).toBe(`\nYour threads' cards already ask him: "${ASK}" (ask-aaaa01).${TAIL}`)
-    const many = decisionsUpPart(['One?', 'Two?', 'Three?', 'Four?', 'x'.repeat(400)].map((ask) => ({ ask })))
-    expect(many).toContain('"One?"; "Two?"; "Three?".')
+    // By its card, which the answer names when it asks that decision again in other words.
+    expect(decisionsUpPart([up(ASK)])).toBe(`\nYour threads' cards already ask him: th-aaaaaa01 "${ASK}".${TAIL}`)
+    const many = decisionsUpPart(['One?', 'Two?', 'Three?', 'Four?', 'x'.repeat(400)].map(up))
+    expect(many).toContain('"One?"; th-aaaaaa01 "Two?"; th-aaaaaa01 "Three?".')
     expect(many).not.toContain('Four?')
-    expect(Buffer.byteLength(decisionsUpPart([{ ask: 'x'.repeat(400), id: 'ask-aaaaaaaaaaaa' }]))).toBeLessThanOrEqual(275 + 160 + 19)
-    // A card holding the ask's id by words only: its door costs 85 bytes more on that row, and only there.
-    expect(Buffer.byteLength(decisionsUpPart([{ ask: 'x'.repeat(400), byWords: 'ask-aaaaaaaaaaaa', thread: 'th-aaaaaaaaaaaa' }]))).toBeLessThanOrEqual(275 + 160 + 19 + 105)
+    expect(Buffer.byteLength(decisionsUpPart([up('x'.repeat(400))]))).toBeLessThanOrEqual(355 + 160 + 15)
   })
 
   it('N2: a status answer naming a card\'s id asks no decision of its own, whatever its words; with no id the strict rule stays', () => {

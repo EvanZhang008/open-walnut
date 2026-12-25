@@ -240,7 +240,7 @@ test('the decision a thread holds is drawn once above the chat; with the top off
  *  needs thread with options, a thread the node opened that he has not read yet, a decision letter. */
 async function otherKinds(request: APIRequestContext): Promise<void> {
   if (kinds.letter) return
-  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.' }
+  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.', same_ask_reason: 'The day of the mock round, not the rate limiter its status asks about.' }
   const caller = { 'x-walnut-caller-sid': sid }
   const days = choiceOptions('Tuesday evening', 'Saturday morning')
   kinds.needs = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {

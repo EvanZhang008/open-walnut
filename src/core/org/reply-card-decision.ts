@@ -341,7 +341,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, gapOut, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, line: true, gapOut, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -375,7 +375,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
+  const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true, line: true });
   if (wroteSinceNeeds(before)) {
     const said = saidLinesNow([card]);
     // With no `since` words and no answer under his message the old card would read answered with
@@ -389,7 +389,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
-  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, gapOut, matter: first.matter, whole: first.judged });
+  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, line: true, gapOut, matter: first.matter, whole: first.judged });
   noteLineWrote([opened]);
   return opened.id;
 }

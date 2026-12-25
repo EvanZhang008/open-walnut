@@ -34,7 +34,7 @@ import type { ViewClock } from './view-clock.js';
 import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
-import type { OrgThread, ThreadReportAsk, ThreadsFile } from './threads-model.js';
+import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
@@ -56,7 +56,7 @@ import { oneCardNow } from './one-card.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
-import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, withAskId, type AskIdHow } from './ask-id-words.js';
+import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
 import { askTakenOf, saysWhatItAsks, stampedAsCardHolds, stillTaken, takenAskedBack, takenFull, takenOff, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 // The report-level part of a taken ask lives in ask-taken-report.ts; its readers keep importing it from here too.
@@ -549,17 +549,23 @@ export function takeRefusedTold(taskId: string, card: string | null, ask?: strin
 /**
  * A status answer on its way to the store (sessions/status-question.ts saveStatusAnswer, before its
  * decision is stamped): when its ask is the decision one of the task's threads already carries in
- * needs, it is stored asking nothing, exactly as if the session had left FOR_USER_ASK out. Never throws.
+ * needs, or names one of its cards as the place that asks it (`same_as`), it is stored asking nothing, exactly as if the
+ * session had left FOR_USER_ASK out. The report door runs it for a named card. Never throws.
  */
 export async function askOnNeedsThread(taskId: string, report: StatusReport): Promise<StatusReport> {
-  if (!asksOwn(report) || !(await replyTagOn())) return report;
+  if (report.state !== 'needs' || !report.ask?.trim() || !(await replyTagOn())) return report;
+  const given = report;
   try {
     const { readThreads } = await import('./threads-store.js');
     // Before stamping: the decision id is the one the session said, if any.
-    const declared = readDeclared(report.ask_id, undefined);
-    const threads = (await readThreads(taskId)).threads;
+    const file = await readThreads(taskId), threads = file.threads;
+    // One of its own cards named as the place that asks it (`same_as`): that card, in whatever words.
+    const id = report.same_as && threadIdNow(file, report.same_as.toLowerCase()), card = id ? threads.find((t) => t.id === id && asksHim(t)) : undefined;
+    if (card) { const { same_as: _card, ...local } = report; report = local; }
+    if (!asksOwn(report)) return given;
+    const declared = card ? { id: shownAskId(card) } : readDeclared(report.ask_id, undefined);
     const words = reportWords(report, declared.id);
-    const held = needsThreadOf(threads, words);
+    const held = card ?? needsThreadOf(threads, words);
     // Said in other words with no id: stored as said, and both show.
     if (!held) return report;
     log.session.info('status answer: its ask is the decision a thread already carries, kept there only', { taskId, threadId: held.id });
@@ -574,9 +580,11 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     if (takenFull(prev, words)) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
     // Kept under the id the card holds when the session named it, so the derive after finds that card (stampedAsCardHolds).
-    return takenOff(withoutOwnAsk(report), stampedAsCardHolds(stampSaidDecision(report, prev), held, declared.id), held.id, new Date().toISOString());
+    const asked = stampedAsCardHolds(stampSaidDecision(report, prev), held, declared.id);
+    if (card && !declared.id && asked.ask_id) await markThreadDecision(taskId, card.id, asked.ask_id, 'certain');
+    return takenOff(withoutOwnAsk(report), asked, held.id, new Date().toISOString());
   } catch {
-    return report;
+    return given;
   }
 }
 

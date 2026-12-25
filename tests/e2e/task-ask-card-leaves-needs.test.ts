@@ -399,7 +399,7 @@ describe('a newer report of the task that leaves the question out', () => {
   /** The session asks a second decision B in its report while A's card holds A. */
   async function asksSecond(id: string, sid: string, k: string): Promise<void> {
     const compost = compostOf(k)
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_more: 'The chard beds are half empty after the leeks went out, and two bags fill both. I recommend yes: the garden centre has them this week only.', ask_kind: 'single', ask_options: ['Order two bags now', 'Order none until spring'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_more: 'The chard beds are half empty after the leeks went out, and two bags fill both. I recommend yes: the garden centre has them this week only.', ask_kind: 'single', ask_options: ['Order two bags now', 'Order none until spring'], user_kind: 'user_own', user_kind_why: 'It is his own money', same_ask_reason: 'It is about compost, not about the bed.' }, sid)
     expect(set.status, message(set)).toBe(200)
     expect((await getTask(id)).status_report?.ask).toBe(compost)
   }

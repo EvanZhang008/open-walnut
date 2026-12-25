@@ -912,9 +912,9 @@ const REPORT_CHANGE = z.object({
   user_kind_why: z.string().max(300).optional().describe(USER_KIND_WHY_PARAM),
   user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
   user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
-  same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id of the card (th-...) or open letter (lt-...) that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
+  same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id of the card (th-..., one of this task\'s own threads too) or open letter (lt-...) that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
   same_ask_reason: z.string().max(300).optional()
-    .describe('With needs: only when a task in its tree already asks the user the same (409 same_ask) and this is really a different decision: one line saying why'),
+    .describe('With needs: only when a task in its tree, or a card of its own threads, already asks the user (409 same_ask) and this is really a different decision: one line saying why'),
   user_words: z.string().max(4000).optional()
     .describe(`Taking a task's ask off the user's Needs you after he wrote in it (409 user_spoke_since quotes his words): ${USER_WORDS_BACK}`),
 })
@@ -923,6 +923,7 @@ const REPORT_SET_TEXT = 'Set what a task waits on next, as its own turn-end repo
   + 'phase as that report would (needs = NEED_ACTION; waiting on something outside = WAITING). Needs always names the ask, '
   + 'at a glance, and says how the user answers in one click when it can (ask_kind, ask_options, ask_more). A task or lead putting a Needs you on the user names which of their kinds it is (user_kind, user_kind_why; 409 user_kind without them); a person\'s own line is never asked. '
   + 'The user sees one decision once: a Needs you that a task below it (or a decision letter in its tree) already asks is refused with 409 same_ask, naming that task: leave the ask to it. '
+  + 'One beside a card of its own threads that waits on him is asked back the same way: same_as that card when it is that decision. '
   + `${USER_SPOKE_TEXT}`
 
 defineOp({

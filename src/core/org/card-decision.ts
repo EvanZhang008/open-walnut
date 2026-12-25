@@ -39,7 +39,7 @@ import { threadAskText } from './thread-task-ask.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { endedUnanswered } from './thread-return.js';
 import type { ThreadDecision } from './thread-held-decision.js';
-import { askIdByWords, askIdHow, holdsDecisionId, shownAskId, wordsOnlyAskId, type AskIdHow } from './ask-id-words.js';
+import { askIdByWords, askIdHow, holdsDecisionId, shownAskId, type AskIdHow } from './ask-id-words.js';
 
 export { asksHim } from './ask-alike.js';
 
@@ -129,15 +129,13 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
     const id = isDecisionId(own) ? own : undefined;
     const ask = threadAskText(t)?.trim() ?? '';
     if (open ? !ask : !id) continue;
-    // The id it holds by words only: the status question still names it, with its door (decisionsUpPart).
-    const byWords = open ? wordsOnlyAskId(t) : undefined;
     let heAt: string | undefined;
     // His own words only: never an agent's reply on his behalf, nor one that never went.
     for (const m of t.messages) {
       if (!hisOwnMessage(m)) continue;
       if (!heAt || m.at > heAt) heAt = m.at;
     }
-    out.push({ thread: t.id, ask, ...(id ? { id } : {}), ...(byWords ? { byWords } : {}), open, ...(heAt ? { heAt } : {}) });
+    out.push({ thread: t.id, ask, ...(id ? { id } : {}), open, ...(heAt ? { heAt } : {}) });
   }
   return out;
 }
@@ -147,8 +145,8 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
  * the status question (sessions/status-thread-asked.ts decisionsUpPart): none with the experiment
  * off, or for Main and the leads, whose asks never place. Pure.
  */
-export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): Array<{ ask: string; id?: string; byWords?: string; thread: string }> {
-  return threadDecisionsOf(task, threads).filter((d) => d.open).map((d) => ({ ask: d.ask, thread: d.thread, ...(d.id ? { id: d.id } : {}), ...(d.byWords ? { byWords: d.byWords } : {}) }));
+export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): Array<{ ask: string; id?: string; thread: string }> {
+  return threadDecisionsOf(task, threads).filter((d) => d.open).map((d) => ({ ask: d.ask, thread: d.thread, ...(d.id ? { id: d.id } : {}) }));
 }
 
 /** The decisions his reply ended on the task's threads with no answer to it yet, for the same status question (status-thread-asked.ts endedPart). Pure. */

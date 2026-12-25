@@ -495,5 +495,5 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   return `${own}\n\nThe user already has these asks open from this task's tree or about its matter, and sees each decision once, from the task closest to the work:\n${lines.join('\n') || '- (none open now)'}${folded}${answered}${reported}\n`
     + 'Do not ask the user again what one of these asks: if it is the decision your FOR_USER_ASK is about, the task that asks it carries the answer (task_send it if you need the answer too).\n'
     + (asks.some((a) => a.where === 'thread') ? 'A card on Threads above you that asks your decision is where he answers it: answer needs-you with that card\'s id in FOR_USER_ASK_SAME, not a second ask.\n' : '')
-    + 'FOR_USER_ASK_SAME: needs-you only: the id of the listed task whose ask is the same decision as yours, or "different" when yours is another decision. Otherwise none.';
+    + 'FOR_USER_ASK_SAME: needs-you only: the id of the listed task whose ask is the same decision as yours, or "different" when yours is another decision than every ask you are told of here, your own threads\' cards included. Otherwise none.';
 }
