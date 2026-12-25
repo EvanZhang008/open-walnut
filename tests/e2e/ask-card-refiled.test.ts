@@ -360,6 +360,49 @@ describe('a lead files its card again, and nothing links the new one to the old'
     })
   }
 
+  for (const [what, hides] of [['lists a task under the private mark', true], ['lists another task it may be told of', false]] as const) {
+    it(`the card asks another matter in the end and ${what}, he answers that and it closes: the note ${hides ? 'names no call, no title and no word of it' : 'has the call that reads it, and the call works'}`, async () => {
+      const { th, follower } = await pair('Told, then another matter')
+      await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
+      await settle()
+      await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
+      await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
+      const listed = await worker('Surprise bed')
+      if (hides) await updateTaskRaw(listed.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
+      const askId = `ask-${th.slice(3)}9`
+      // In a turn it is not told yet: by then the card is closed.
+      await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
+      await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', title: 'Surprise bed plan', ask: AGAIN, askId, needsAt: at(0), tasks: [listed.id] } as OrgThread)
+      await answers(lead, th, 'Signed this morning', askId)
+      await settle()
+      await closeCard(lead, th)
+      await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
+      await settle()
+      await tick()
+      expect(sentTo(follower)).toHaveLength(2)
+      const note = sentTo(follower)[1]!
+      expect(note).not.toMatch(/Signed this morning|What does it cost/)
+      expect(note).not.toContain(AGAIN)
+      const read = /thread_get (\{.*?\})/.exec(note)
+      if (hides) {
+        expect(read).toBeNull()
+        expect(note).not.toContain('Read it first')
+        expect(note).not.toMatch(/Surprise bed|_get|task_history/)
+        expect(note).toContain([
+          `The card ${th} of the task ${lead}, which you said asks your decision, was closed.`,
+          'It had asked him in other words, he replied there after you were told, and nobody read whether that was to your decision.',
+          'If you still need your decision, ask him yourself, as a new one: nothing on that card will wake you for it.',
+        ].join('\n'))
+        return
+      }
+      expect(note).toContain(`The card ${th} "Surprise bed plan" of `)
+      expect(note).toContain(`Read it first (thread_get {"id":"${th}","task":"${lead}"}). If that decides yours`)
+      const got = await executeOp('thread_get', JSON.parse(read![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: follower.sid })
+      expect(got).toMatchObject({ ok: true, result: { thread: { id: th } } })
+      expect(JSON.stringify(got)).toContain('Signed this morning')
+    })
+  }
+
   it('of several cards written since, the one read as the same is followed; one open from before is never read', async () => {
     const old = cardId()
     await putCard(lead, card(lead, old, 'Who feeds the hens on Sunday?', { needsAt: at(-90), createdAt: at(-90) }))

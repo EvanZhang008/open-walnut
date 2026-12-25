@@ -23,7 +23,7 @@ import { decisionNamedIn, decisionReply } from '../org/thread-answer-facts.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
-import { cardName, endWords, endsForGood, pointedCard, quoted, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
+import { cardName, endWords, endsForGood, mayBeTold, pointedCard, quoted, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
 import type { CardFollow } from './task-record-types.js';
 
 /** His words on the card, at most this many characters: the newest end, where a long answer says what it decides. */
@@ -68,8 +68,8 @@ export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{
   return session?.claudeSessionId ? { sid: session.claudeSessionId, inTurn: session.process_status === 'running' } : null;
 }
 
-/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread). */
-interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words' }
+/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread; `untellable`: this task may not be told what those are, so the note neither names the card's title nor sends it there). */
+interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words'; untellable?: boolean }
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
 export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]): { words: string; cut: boolean } {
@@ -78,10 +78,10 @@ export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]):
   return { words: cut ? `\u2026${said.slice(1 - WORDS_MAX).join('')}` : said.join(''), cut };
 }
 
-/** What the task does about a card that ended with no new words of his it could be told. */
-function whatNow(end: CardEnd, unread: boolean, readIt: string): string {
+/** What the task does about a card that ended with no new words of his it could be told. `readIt`: the call that reads the card, none where it may not be told it. */
+function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): string {
   if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
-  const first = end.how !== 'merged' && end.how !== 'moved' ? `Read it first (${readIt}). ` : end.to ? 'Read the card it went into first. ' : '';
+  const first = !readIt ? '' : end.how !== 'merged' && end.how !== 'moved' ? `Read it first (${readIt}). ` : end.to ? 'Read the card it went into first. ' : '';
   // A place it may not be told is never one to go and read: only the ask is left to it.
   const ask = unread && !first ? 'If you still need your decision, ask him yourself, as a new one'
     : `${unread ? first : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
@@ -89,8 +89,8 @@ function whatNow(end: CardEnd, unread: boolean, readIt: string): string {
   return endsForGood(end) ? `${ask}: nothing on that card will wake you for it.` : `${ask}. What he writes on that card later still reaches you.`;
 }
 
-function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread }: CardNews): { from: string; note: string; body: string } {
-  const place = cardName(card, node, all);
+function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread, untellable }: CardNews): { from: string; note: string; body: string } {
+  const place = untellable ? `card ${card.id} of the task ${node}` : cardName(card, node, all);
   const readIt = `thread_get {"id":"${card.id}","task":"${node}"}`;
   if (!replies.length && end) {
     const told = before?.length ? `: "${wordsOf(before).words}"` : '';
@@ -103,7 +103,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
         other ? `${changed ? 'He' : 'It had asked him in other words, he'} replied there after you were told, and nobody read whether that was to your decision.`
           : unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
           : `He wrote nothing there to your decision after what you were told${told}.`,
-        whatNow(end, !!unread, readIt),
+        whatNow(end, !!unread, untellable ? undefined : readIt),
       ].join('\n'),
     };
   }
@@ -253,10 +253,10 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   if (!to || (!replies.length && to.inTurn)) return false;
   const { quiet: _told, ...open } = f;
   const next = over ? undefined : replies.length ? { ...open, at: newestAt(replies) } : { ...f, quiet: true as const };
+  const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
+    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, f, held) ? { unread: 'other_words', untellable: !(await mayBeTold(task, f.node, card.tasks, all)) } : {}) };
   // Marked first: two passes never send two notes.
   if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
-  const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
-    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, f, held) ? { unread: 'other_words' } : {}) };
   if (await sendNews(task, to.sid, card, f.node, all, news)) return true;
   await swapFollow(task.id, f.node, f.threadId, next?.at, f);
   return false;

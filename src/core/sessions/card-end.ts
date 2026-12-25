@@ -119,11 +119,16 @@ function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | 
     : { card: { ...card, messages: [] as ThreadMessage[] } as OrgThread, lost: [...its, ...lost] };
 }
 
-/** The place a card went to: by name, or nothing where `task` may not be told it (ask-repeat.ts privacyAllows), and the note then says "another place". */
+/** Whether `task` may be told the words of the place `node` whose card lists `tasks` (ask-repeat.ts privacyAllows). */
+export async function mayBeTold(task: Task, node: string, tasks: readonly string[] | undefined, all: readonly Task[]): Promise<boolean> {
+  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
+  return privacyAllows(task, { tasks: [...new Set([node, ...(tasks ?? [])])] }, tasksByIdOf(all), await getStoreProjects());
+}
+
+/** The place a card went to: by name, or nothing where `task` may not be told it (mayBeTold), and the note then says "another place". */
 async function placeFor(task: Task, node: string, now: OrgThread | undefined, merged: boolean, all: readonly Task[]): Promise<{ to?: string; own?: true }> {
   if (node === task.id) return { to: merged && now ? `your own card ${now.id}` : 'your own Threads', own: true };
-  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
-  if (!privacyAllows(task, { tasks: [...new Set([node, ...(now?.tasks ?? [])])] }, tasksByIdOf(all), await getStoreProjects())) return {};
+  if (!(await mayBeTold(task, node, now?.tasks, all))) return {};
   return { to: merged && now ? cardName(now, node, all) : taskName(node, all) };
 }
 
