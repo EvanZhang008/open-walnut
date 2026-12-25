@@ -55,6 +55,9 @@ describe('the speed budgets are wired', () => {
     const src = read('hooks/useSessionSend.ts');
     expect(src.match(/clientBudgets\(\)\.start\('send'/g)?.length).toBe(2);
     expect(src.match(/acked\?\.done\(\)/g)?.length).toBe(2);
+    // Each times its own message from the commit that holds it, not from the state set before it.
+    expect(src.match(/if \(acked\) ownWords\.current\.set\(tempId, acked\);\n\s*setOptimisticMsgs\(/g)?.length).toBe(2);
+    expect(src).toMatch(/useLayoutEffect\(\(\) => \{[^}]*for \(const \{ queueId \} of optimisticMsgs\) \{\s*ownWords\.current\.get\(queueId\)\?\.drew\('ownWords'\);/);
   });
 
   it('an open is current at the commit of its full read: each read is bound when sent, and every answer waits for its commit', () => {

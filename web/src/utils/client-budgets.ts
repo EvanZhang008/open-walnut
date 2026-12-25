@@ -58,6 +58,11 @@ export interface ClientBudgetDeps {
   raf: (cb: () => void) => void;
   /** A task after the current one (MessageChannel). */
   task: (cb: () => void) => void;
+  /**
+   * A task after the current one that runs before the ones already waiting (`drew`): React's next
+   * piece of work often waits there, and the frame is on screen before it. `task` where left out.
+   */
+  nextTask?: (cb: () => void) => void;
   hidden: () => boolean;
   send: BudgetSender;
   /**
@@ -99,6 +104,12 @@ function channelTask(): (cb: () => void) => void {
   };
 }
 
+/** A task ahead of the waiting ones where the engine has them ranked (Chromium), else a plain one. */
+function firstTask(): ((cb: () => void) => void) | undefined {
+  const ranked = (globalThis as { scheduler?: { postTask?: (cb: () => void, opts: { priority: string }) => Promise<unknown> } }).scheduler;
+  return ranked?.postTask ? (cb) => { void ranked.postTask!(cb, { priority: 'user-blocking' }); } : undefined;
+}
+
 /** Where the shared budgets send: nowhere until main.tsx says (initClientBudgets). */
 let sender: BudgetSender = () => {};
 
@@ -107,6 +118,7 @@ function browserDeps(): ClientBudgetDeps {
     now: () => performance.now(),
     raf: (cb) => { requestAnimationFrame(() => cb()); },
     task: channelTask(),
+    nextTask: firstTask(),
     hidden: () => document.visibilityState === 'hidden',
     send: (report, how) => sender(report, how),
     note: (message, data) => log.info('budget', message, fitLine(data)),
@@ -127,8 +139,11 @@ export interface ClientBudgets {
   afterPaint(then: (at: number, frameAt: number) => void): void;
   /**
    * A measure from `startedAt` (performance.now() base) that ends at the frame after `done()`, drawn.
-   * `mark(step)` notes when a step of it ended: a measure over its budget logs them. `detail`: the
-   * measure's own fields for that line (the key's parts), read only when it is over.
+   * `mark(step)` notes when a step of it ended: a measure over its budget logs them. `drew(field)`
+   * times the frame after now, drawn, from the measure's start: a field of its own on that line, no
+   * step of it (the answer may come before that frame, and the steps add up to the total), read
+   * before the work that waits behind the frame where the engine lets it. `detail`:
+   * the measure's own fields for that line (the key's parts), read only when it is over.
    */
   start(name: BudgetName, startedAt?: number, detail?: MeasureDetail): BudgetMeasure;
   /**
@@ -174,6 +189,7 @@ export interface UntilMeasure {
 
 export interface BudgetMeasure {
   mark(step: string): void;
+  drew(field: string): void;
   done(): void;
 }
 
@@ -256,9 +272,14 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       const cause = deps.cause(t0);
       let ended = false;
       const steps: Array<[string, number]> = [];
+      const drew: Record<string, number> = {};
       return {
         mark(step) { if (!ended) steps.push([step, deps.now() - t0]); },
-        done() { if (!ended) { ended = true; finish(name, t0, steps, cause, detail); } },
+        drew(field) {
+          if (ended) return;
+          deps.raf(() => { (deps.nextTask ?? deps.task)(() => { drew[field] = Math.round(deps.now() - t0); }); });
+        },
+        done() { if (!ended) { ended = true; finish(name, t0, steps, cause, (painted, frameAt) => ({ ...drew, ...detail?.(painted, frameAt) })); } },
       };
     },
     until(name, startedAt, ready, stages) {

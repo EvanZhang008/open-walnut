@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { wsClient } from '@/api/ws';
 import { hasPendingHintsSource, takePendingHints, takePendingHintsAsync } from '@/utils/pending-hints';
@@ -27,7 +27,7 @@ import { applyLateKept, composerSendError, shownSendError, type SendErrorState }
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
 import { seenWire } from '../../../src/core/org/box-ref';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
-import { clientBudgets, eventStart } from '@/utils/client-budgets';
+import { clientBudgets, eventStart, type BudgetMeasure } from '@/utils/client-budgets';
 
 /** How long after the connection is back a waiting send goes out (the stores refetch first). */
 const AUTO_RETRY_DELAY_MS = 1_000;
@@ -400,6 +400,16 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   // Ref for accessing current optimistic messages in callbacks without stale closures
   const msgsRef = useRef(optimisticMsgs);
   msgsRef.current = optimisticMsgs;
+  // A send's message is timed to the frame that draws it from the commit that holds it: the state
+  // set for it may commit a frame later than the frame after the set.
+  const ownWords = useRef(new Map<string, BudgetMeasure>());
+  useLayoutEffect(() => {
+    if (!ownWords.current.size) return;
+    for (const { queueId } of optimisticMsgs) {
+      ownWords.current.get(queueId)?.drew('ownWords');
+      ownWords.current.delete(queueId);
+    }
+  }, [optimisticMsgs]);
   // Ids a delivery named before their send RPC answered: the bubble that learns
   // one starts 'delivered' (a delivery never marks some other bubble by count).
   const deliveredEarlyRef = useRef<Set<string>>(new Set());
@@ -548,6 +558,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ...(opts?.draftOrigin ? { draftOrigin: opts.draftOrigin } : {}),
       ...(opts?.threadId ? { threadId: opts.threadId } : {}),
     };
+    if (acked) ownWords.current.set(tempId, acked);
     setOptimisticMsgs((prev) => [...prev, optimistic]);
     const chatRow = (news: ChatRowNews) => { if (opts?.chatRow) tellChatRow(sessionId, news); };
     chatRow({ kind: 'sent', bubble: optimistic });
@@ -665,6 +676,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ...(opts?.hints ? { requestedHints: opts.hints } : {}),
       ...(opts?.draftOrigin ? { draftOrigin: opts.draftOrigin } : {}),
     };
+    if (acked) ownWords.current.set(tempId, acked);
     setOptimisticMsgs((prev) => [...prev, optimistic]);
 
     try {

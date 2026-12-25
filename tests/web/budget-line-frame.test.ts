@@ -119,6 +119,58 @@ describe('a key over its budget', () => {
     expect(h.notes[0]!.data).toMatchObject({ ms: 230, steps: { rpc: 180 }, paint: 50, frame: 40 })
     expect(h.spans[0]).toMatchObject({ t0, inputType: undefined })
   })
+
+  it('a send says when its own message was drawn, beside its steps and never one of them', () => {
+    clock += 10_000
+    const h = harness()
+    const t0 = clock
+    const m = h.b.start('send', t0)
+    m.mark('bubble')
+    m.drew('ownWords')
+    h.frame(t0 + 40, 0)
+    clock = t0 + 180
+    m.mark('rpc')
+    m.done()
+    h.frame(t0 + 190, 40)
+    expect(h.notes[0]!.data).toMatchObject({ ms: 230, ownWords: 40, steps: { bubble: 0, rpc: 180 }, paint: 50 })
+    expect(Object.keys(h.notes[0]!.data.steps as object)).toEqual(['bubble', 'rpc'])
+  })
+
+  it('that time is read before the work that waits behind its frame, where the engine ranks tasks', () => {
+    clock += 10_000
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const frames: Array<() => void> = [], waiting: Array<() => void> = [], first: Array<() => void> = []
+    const notes: Array<Record<string, unknown>> = []
+    const b = createClientBudgets({
+      note: (_message, data) => { notes.push(data) }, now: () => clock, raf: (cb) => { frames.push(cb) }, task: (cb) => { waiting.push(cb) }, nextTask: (cb) => { first.push(cb) },
+      hidden: () => false, send: () => {}, cause: () => () => ({}), timing: (_span, then) => then({}),
+    })
+    const t0 = clock
+    const m = b.start('send', t0)
+    m.drew('ownWords')
+    clock = t0 + 50
+    for (const cb of frames.splice(0)) cb()
+    clock = t0 + 60
+    for (const cb of first.splice(0)) cb()
+    clock = t0 + 300
+    m.done()
+    for (const cb of frames.splice(0)) cb()
+    for (const cb of waiting.splice(0)) cb()
+    expect(notes[0]).toMatchObject({ ms: 300, ownWords: 60 })
+  })
+
+  it('an answer that comes before that frame still leaves both on the line', () => {
+    clock += 10_000
+    const h = harness()
+    const t0 = clock
+    const m = h.b.start('send', t0)
+    clock = t0 + 210
+    m.drew('ownWords')
+    m.mark('rpc')
+    m.done()
+    h.frame(t0 + 230, 0)
+    expect(h.notes[0]!.data).toMatchObject({ ms: 230, ownWords: 230, steps: { rpc: 210 }, paint: 20 })
+  })
 })
 
 describe('budget lines are capped a minute, and what the cap held is counted', () => {
@@ -368,13 +420,14 @@ describe('nothing typed reaches a line', () => {
     const h = seededBudgets()
     clock = 100
     const m = h.b.start('send', 100)
+    m.drew('ownWords')
     clock = 280
     m.mark('rpc')
     m.done()
     h.frame(300, 40)
     expect(h.notes.map((n) => n.message)).toEqual(['send over budget'])
     const line = h.notes[0]!.data
-    expect(line).toMatchObject({ steps: { rpc: 180 }, page: { route: 'tasks' } })
+    expect(line).toMatchObject({ ownWords: expect.any(Number), steps: { rpc: 180 }, page: { route: 'tasks' } })
     expect((line.loafs as unknown[]).length).toBeGreaterThan(0)
     expectAllowed(line)
   })

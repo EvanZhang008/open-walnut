@@ -34,6 +34,8 @@ const LINE_KIND = new RegExp(`^(?:${BUDGET_NAMES.join('|')}) (?:over budget|fill
 export const LINE_FIELDS: Readonly<Record<string, readonly Rule[]>> = {
   ms: ['number'], budget: ['number'], frame: ['number'], paint: ['number'], queuedMs: ['number'], domMutations: ['number'],
   'budget.*': ['number'], 'budget.<key>': [set('paint', 'settled')],
+  // A send's own message drawn in the chat, from the press (useSessionSend.ts): beside its steps.
+  ownWords: ['number'],
   // A measure's steps (its mark() names, an until's commit, present and paint): code words.
   'steps.*': ['number'], 'steps.<key>': [/^[a-z][A-Za-z]{0,23}$/],
   'parts.*': ['number'], 'parts.<key>': [set('delay', 'handlers', 'toFrame', ...CLICK_PARTS)],
