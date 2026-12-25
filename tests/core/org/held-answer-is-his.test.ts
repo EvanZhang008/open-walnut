@@ -96,4 +96,28 @@ describe.each([['the files', false], ['the database', true]])('kept in %s', (_na
     expect(unread(t)).toEqual([words])
     expect(threadStatus(t as never, Date.now())).toBe('read')
   })
+
+  /** The status the server gives each of the node's messages that asks something of him, by its words. */
+  const asksHim = (t: OrgThread) => {
+    const { messages } = status5Of(t as never, Date.now())
+    const words = new Map([[(t.opener as { id?: string }).id, t.opener!.text], ...repliesOf(t).map((r) => [r.id, r.ask ?? r.text] as const)])
+    return Object.entries(messages).filter(([, m]) => m === 'read' || m === 'decide').map(([key, m]) => [m, words.get(key)])
+  }
+
+  it.each(HIS)('%s, then he writes on it: the item\'s own first line is read with his answer, so it is work', async (_what, kind, outcome, words) => {
+    const t = await endedBy(kind, outcome, words)
+    await store.fileThreadMessage(NODE, { text: 'Order them this week, please.', via: 'follow-up', threadId: t.id, at: at(20) })
+    const again = await read(t.id)
+    expect(asksHim(again)).toEqual([])
+    expect(threadStatus(again as never, Date.now())).toBe('wip')
+  })
+
+  it.each(HIS)('%s, then the node asks something new: it needs him, for the new question alone', async (_what, kind, outcome, words) => {
+    const t = await endedBy(kind, outcome, words)
+    await store.fileThreadMessage(NODE, { text: 'Order them this week, please.', via: 'follow-up', threadId: t.id, at: at(20) })
+    await store.patchThread(NODE, t.id, { state: 'needs', ask: 'Deliver to the shed or the porch?', options: [{ id: 's', label: 'The shed' }, { id: 'p', label: 'The porch' }], user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money' } as never, 'agent')
+    const asked = await read(t.id)
+    expect(asksHim(asked)).toEqual([['decide', 'Deliver to the shed or the porch?']])
+    expect(threadStatus(asked as never, Date.now())).toBe('decide')
+  })
 })

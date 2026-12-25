@@ -29,6 +29,7 @@ import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } fr
 import { says, standsIn } from './thread-text-stands.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
+import { heldAskSeen } from './held-marks.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -322,17 +323,20 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
   // The answer under his message that the decision's box is drawn from.
   const own = decisionPick(before, card)?.entry;
   const ownKeys = own?.kind === 'exchange' && own.ackId ? exchangeKeys(e, own.ackId) : [];
+  // A letter's or a Board choice's own words, whatever they say.
+  const item = heldAskSeen(before);
+  const ofItem = (r: ThreadReply) => item.some((s) => s.at === r.at && s.id === (isOpenerCopy(r) ? 'opener' : r.from === 'summary' ? 'description' : ''));
   for (const key of e.keys()) {
     const head = e.head(key);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;
     const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
-      (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text));
+      (ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
     if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted } : r)) });
   }
 }
 
-/** How this write of his ended the decision `before` waited on: his choice on it or, with threads_answer_before_ask on, any reply that took the thread out of needs (thread-return.ts); null while it stands. */
+/** How this write of his ended the decision `before` waited on: his choice on it, how he answered the letter or Board choice it held (no message of his: settleHeldThread) or, with threads_answer_before_ask on, any reply that took the thread out of needs (thread-return.ts); null while it stands. */
 function decisionEnded(e: Edit, before: OrgThread): ThreadReply['acted'] | null {
   const was = new Edit(before);
   const chose = (r: ThreadReply) => r.kind === 'ask' && r.acted?.how === 'choice';
@@ -341,6 +345,7 @@ function decisionEnded(e: Edit, before: OrgThread): ThreadReply['acted'] | null 
     const now = e.head(key)?.replies().find((r) => chose(r) && !had.some((x) => x.name === r.name && chose(x)) && (!r.askId || !before.askId || r.askId === before.askId));
     if (now) return now.acted;
   }
+  if (e.t.reply_by === 'human' && e.t.replyAt && e.t.state !== 'needs' && heldAskSeen(before).length) return { at: e.t.replyAt, how: 'reply' };
   if (!answerBeforeAskNow() || e.t.by !== 'human' || before.state !== 'needs' || e.t.state === 'needs') return null;
   const known = new Set(before.messages.map((m) => m.id));
   const m = e.msgs.find((x) => !known.has(x.id) && !x.inBox && !x.re && !(before.needsAt && before.needsAt > x.at));
