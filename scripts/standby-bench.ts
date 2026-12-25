@@ -27,7 +27,7 @@ import { snapshotTo, takeBatch, verifyStandby, type BatchOutcome } from '../src/
 import { RemoteStandbyTarget, type DaemonLink } from '../src/core/standby/remote-transport.js'
 import { bootStandbyTwin, type StandbyTwin } from '../tests/core/standby/twin-link.js'
 import { WRITE_PART_RAW_CAPABILITY } from '../src/providers/write-part-frame.js'
-import { removeTree } from '../src/core/standby/target-files.js'
+import { removeCopyTree } from '../src/core/standby/target-files.js'
 import { setWriteGateEnabled } from '../src/utils/write-gate.js'
 import { writeTextFile } from '../src/utils/fs.js'
 
@@ -69,7 +69,7 @@ async function makeDb(rel: string, mb: number): Promise<void> {
 
 async function build(): Promise<void> {
   if (fs.existsSync(path.join(home, '.bench-done'))) { log('home exists, reused'); return }
-  await removeTree(home)
+  await removeCopyTree(home)
   log(`building a synthetic home: ~${GB} GB, ~${FILES} files`)
   const small = FILES - 200
   const dirsFor = [['artifacts/notes', 0.55], ['conversations', 0.2], ['memory/daily', 0.05], ['.git/objects', 0.15], ['plugin-data/x', 0.05]] as const
@@ -180,7 +180,7 @@ const q = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b)
 
 async function main(): Promise<void> {
   await build()
-  await removeTree(target)
+  await removeCopyTree(target)
   const result: Record<string, unknown> = { gb: GB, files: FILES }
   const du = (dir: string) => Number(require('node:child_process').execFileSync('du', ['-sb', dir]).toString().split('\t')[0])
   result.homeBytes = du(home)
@@ -204,12 +204,12 @@ async function main(): Promise<void> {
     remote = new RemoteStandbyTarget({ connect: slow.connect, dir: target, walnut, linkWaitMs: 10 * 60_000, spoolDir: path.join(home, 'tmp', 'standby-spool') })
     result.link = { mbitUp: MBIT, mbitDown: DOWN_MBIT, rttMs: RTT_MS }
     const probeDir = path.join(work, 'probe-target')
-    await removeTree(probeDir)
+    await removeCopyTree(probeDir)
     result.chunkCost = {
       fast: await chunkCost(() => twin!.connect(), probeDir, walnut),
       slowed: await chunkCost(slow.connect, probeDir, walnut),
     }
-    await removeTree(probeDir)
+    await removeCopyTree(probeDir)
     log('chunk cost (ms per 1 MiB chunk)', result.chunkCost)
   }
   const oneBatch = (): Promise<BatchOutcome> => remote
@@ -346,7 +346,7 @@ async function main(): Promise<void> {
   await twin?.stop()
   log('verify', result.verifyMs, 'ms; deep', result.deepVerifyMs, 'ms')
   console.log(`RESULT ${JSON.stringify(result)}`)
-  if (!args.includes('--keep')) await removeTree(target)
+  if (!args.includes('--keep')) await removeCopyTree(target)
 }
 
 await main()

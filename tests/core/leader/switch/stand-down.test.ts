@@ -26,7 +26,7 @@ import { batchRefusal } from '../../../../src/core/leader/switch/boot.js'
 import { expectStandbyRunner, startStandbyRunner } from '../../../../src/core/standby/runner.js'
 import { standbyStatus } from '../../../../src/core/standby/index.js'
 import { writeGateEnabled } from '../../../../src/utils/write-gate.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../../../src/core/standby/target-files.js'
 
 // Walnut Health is seen, never written: the stand-down's items are asserted on these.
 vi.mock('../../../../src/core/notifications/health-items.js', async (orig) => ({
@@ -69,7 +69,7 @@ afterEach(async () => {
   delete process.env[VALID_ENV]
   // A reader's request still served (a third witness after a majority answered) holds a lock in this tree.
   await localWitnessesIdle()
-  await removeTree(root)
+  await removeCopyTree(root)
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {

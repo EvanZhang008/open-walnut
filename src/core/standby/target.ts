@@ -28,7 +28,7 @@ import { CHUNK_BYTES, hashFile, sha256 } from './chunks.js'
 import { limiter } from './scan.js'
 import {
   EXEC_MODE, FILE_MODE, OPEN_DIR_MODE, chunkPath, closeDirs, copyStatOf, currentBatch, currentFiles, fsyncPath, manifestPath, openDirs,
-  pruneEmptyParents, readCopyStats, readJson, readState, removeEmptyDirs, removeTree, safeRel, targetPaths, writeCopyStats, writeDurable, writeState,
+  pruneEmptyParents, readCopyStats, readJson, readState, removeEmptyDirs, removeCopyTree, safeRel, targetPaths, writeCopyStats, writeDurable, writeState,
   type TargetPaths,
 } from './target-files.js'
 import { chunkIds, type BatchFile, type BatchManifest, type CommitResult, type StandbyState } from './types.js'
@@ -206,7 +206,7 @@ export class StandbyTarget {
     }
 
     // Build the batch's new files beside the copy, each checked against its hash.
-    await removeTree(this.t.apply)
+    await removeCopyTree(this.t.apply)
     await fs.mkdir(this.t.applyNew, { recursive: true, mode: 0o700 })
     const slot = limiter(16)
     const copyStats = await readCopyStats(this.t)
@@ -239,7 +239,7 @@ export class StandbyTarget {
       })))
     const failed = built.find((r): r is PromiseRejectedResult => r.status === 'rejected')
     if (failed) {
-      await removeTree(this.t.apply)
+      await removeCopyTree(this.t.apply)
       throw failed.reason
     }
     await hooks.point?.('files-built')
@@ -250,7 +250,7 @@ export class StandbyTarget {
     try {
       await saveDirectEdits(this.t, journal.steps, before, was.dirs, manifest.batch)
     } catch (err) {
-      await removeTree(this.t.apply)
+      await removeCopyTree(this.t.apply)
       throw err
     }
     await writeDurable(manifestPath(this.t, manifest.batch), JSON.stringify(manifest))
@@ -322,12 +322,12 @@ export class StandbyTarget {
       const hasOld = await fs.lstat(old).then(() => true, () => false)
       if (hasOld) {
         await openDirs(this.t.copy, step.p, opened)
-        await removeTree(dest)
+        await removeCopyTree(dest)
         await fs.rename(old, dest)
       } else if (step.op === 'put' && !step.existed && (await fs.lstat(dest).catch(() => null))?.isFile()) {
         // Only the file the swap put: a dir there is the previous batch's, not yet replaced.
         await openDirs(this.t.copy, step.p, opened)
-        await removeTree(dest)
+        await removeCopyTree(dest)
       }
       // A step that existed and has no pre-image never moved: the old file is still in place.
     }
@@ -335,7 +335,7 @@ export class StandbyTarget {
     const { dirs } = await currentBatch(this.t, await readState(this.t))
     for (const d of dirs) await openDirs(this.t.copy, `${d}/.`, opened)
     await closeDirs(opened)
-    await removeTree(this.t.apply)
+    await removeCopyTree(this.t.apply)
     await fs.rm(manifestPath(this.t, journal.batch), { force: true })
   }
 
@@ -348,7 +348,7 @@ export class StandbyTarget {
       if (st) stats[step.p] = copyStatOf(st)
     }
     await writeCopyStats(this.t, stats)
-    await removeTree(this.t.apply)
+    await removeCopyTree(this.t.apply)
     // A delete leaves no empty dir the batch does not list; one it lists stays.
     const kept = keptDirs(dirs)
     for (const step of journal.steps) if (step.op === 'del') await pruneEmptyParents(this.t.copy, step.p, kept).catch(() => {})
@@ -374,7 +374,7 @@ export class StandbyTarget {
    * renamed into `.discard-<time>/` in the target, standby.json first, then that folder removed:
    * a failure or a kill leaves either the old target or a `.discard-*` folder that
    * finishDiscard completes. A top-level entry that is a link (or resolves outside the target) is
-   * refused and left as it is; below, removeTree removes a link as a link and never follows it.
+   * refused and left as it is; below, removeCopyTree removes a link as a link and never follows it.
    */
   async discard(refuse: (s: StandbyState) => string | null): Promise<{ ok: true; bytes: number; refused: string[] } | { ok: false; why: string }> {
     return this.locked(async () => {
@@ -419,7 +419,7 @@ export class StandbyTarget {
   }
 
   private async removeBins(): Promise<void> {
-    for (const p of await this.bins()) await removeTree(p)
+    for (const p of await this.bins()) await removeCopyTree(p)
   }
 
   /**
@@ -445,7 +445,7 @@ export class StandbyTarget {
     const journal = await readJson<Journal>(this.t.journal).catch(() => null)
     if (!journal) {
       // Files built before the journal was written: never part of the copy.
-      await removeTree(this.t.apply)
+      await removeCopyTree(this.t.apply)
       return
     }
     const state = await readState(this.t)

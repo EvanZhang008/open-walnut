@@ -6,7 +6,7 @@
  *
  * The class (2026-12-11, stand-down.test.ts on a loaded machine): a stop's release stood at a majority while the
  * same release, sent again, still waited for its tick. It took `permit-record.json.lock` in a witness directory
- * after the stop resolved, while the test removed that tree (ENOENT in removeTree), or after the test set the
+ * after the stop resolved, while the test removed that tree (ENOENT in removeCopyTree), or after the test set the
  * witnesses up again for its next round (a fresh witness took the stopped client's old record).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -24,7 +24,7 @@ import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/co
 import { DEFAULT_PERMIT_PARAMS, type PermitReply } from '../../../../src/core/leader/permit/types.js'
 import { withFileLock } from '../../../../src/utils/file-lock.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../../../src/core/standby/target-files.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -49,7 +49,7 @@ afterEach(async () => {
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
   await localWitnessesIdle()
-  await removeTree(root)
+  await removeCopyTree(root)
 })
 
 /** Every entry made or removed in the witness directories from now until `stop()` (a lock's folder included). */
@@ -202,7 +202,7 @@ describe('the tests that remove a tree of local witnesses', () => {
       if (!/setUpLocalWitnesses\(|witnessDir\(|serveLocalWitness\(|startPermitRuntime\(|openPermitClient\(/.test(src)) continue
       const rel = path.relative(dir, f)
       // A removal retried on ENOENT is this race hidden, not ended.
-      if (/\b(?:removeTree|rmSync|rm)\([^)]*\)[\s\S]{0,200}?catch\s*(?:\([^)]*\))?\s*\{[\s\S]{0,200}?'ENOENT'/.test(src)) offenders.push(`${rel}: retries a removal on ENOENT`)
+      if (/\b(?:removeCopyTree|rmSync|rm)\([^)]*\)[\s\S]{0,200}?catch\s*(?:\([^)]*\))?\s*\{[\s\S]{0,200}?'ENOENT'/.test(src)) offenders.push(`${rel}: retries a removal on ENOENT`)
     }
     expect(offenders).toEqual([])
   })

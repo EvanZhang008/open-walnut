@@ -17,7 +17,7 @@ import Database from '../../../../src/lib/sqlite.js'
 import type { SessionRecord } from '../../../../src/core/types.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
-import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
+import { carryTargetDir, removeCopyTree } from '../../../../src/core/standby/target-files.js'
 import { StandbyTarget } from '../../../../src/core/standby/target.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { carryFenceHeld, CARRY_FENCE_HOLD_MS } from '../../../../src/core/leader/switch/takeover-settle.js'
@@ -74,7 +74,7 @@ describe('takeoverCarry', () => {
     // The copy's own target: the home's batches.
     expect((await snapshotTo(path.join(root, 'a', 'home'), standby())).ok).toBe(true)
   })
-  afterEach(async () => { await removeTree(root) })
+  afterEach(async () => { await removeCopyTree(root) })
 
   it('no carry here: none, and the sessions stay as before', async () => {
     expect(await takeoverCarry(standby(), { sourceHome: OLD_HOME })).toBeNull()
@@ -262,7 +262,7 @@ describe('takeoverCarry', () => {
     fs.mkdirSync(carryTargetDir(standby()), { recursive: true })
     expect(await takeoverCarry(standby(), { sourceHome: OLD_HOME })).toBeNull()
     fs.rmSync(path.join(engine(), 'projects', HOME_FOLDER), { recursive: true })
-    await removeTree(carryTargetDir(standby()))
+    await removeCopyTree(carryTargetDir(standby()))
     expect((await carryBatch()).ok).toBe(true)
     expect(await takeoverCarry(standby(), { sourceHome: OLD_HOME })).toBeNull()
   }, 30_000)

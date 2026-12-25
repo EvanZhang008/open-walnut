@@ -240,12 +240,12 @@ export async function closeDirs(opened: Iterable<string>): Promise<void> {
 }
 
 /** Remove a tree that may hold read-only dirs. */
-export async function removeTree(p: string): Promise<void> {
+export async function removeCopyTree(p: string): Promise<void> {
   const st = await fs.lstat(p).catch(() => null)
   if (!st) return
   if (st.isDirectory()) {
     await fs.chmod(p, OPEN_DIR_MODE).catch(() => {})
-    for (const name of await fs.readdir(p)) await removeTree(path.join(p, name))
+    for (const name of await fs.readdir(p)) await removeCopyTree(path.join(p, name))
     await fs.rmdir(p)
   } else {
     await fs.rm(p, { force: true })

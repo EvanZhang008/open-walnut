@@ -26,7 +26,7 @@ import { limiter } from './scan.js'
 import { StandbyTarget } from './target.js'
 import {
   DIR_MODE, EXEC_MODE, FILE_MODE, chunkPath, closeDirs, copyStatOf, currentBatch, listTree, openDirs, readCopyStats,
-  readState, removeTree, targetPaths, writeCopyStats, writeState, type CopyStat,
+  readState, removeCopyTree, targetPaths, writeCopyStats, writeState, type CopyStat,
 } from './target-files.js'
 import { chunkIds, type BatchFile } from './types.js'
 
@@ -84,7 +84,7 @@ export async function verifyStandby(dir: string, opts: { deep?: boolean; now?: (
       movedDirs.push(d.rel)
       if (!known.has(d.rel) && !holdsEntries(d.rel)) {
         // Empty (a crash between a dir's making and its file's swap leaves one): nothing to save.
-        await openDirs(t.copy, d.rel, opened).then(() => removeTree(path.join(t.copy, d.rel))).catch(() => {})
+        await openDirs(t.copy, d.rel, opened).then(() => removeCopyTree(path.join(t.copy, d.rel))).catch(() => {})
         continue
       }
       await moveAside(d.rel, known.has(d.rel) ? { p: d.rel, kind: 'modified', detail: 'a dir where the file belongs' } : { p: `${d.rel}/`, kind: 'added' })

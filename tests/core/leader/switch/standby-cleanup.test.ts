@@ -14,7 +14,7 @@ import { cleanSwitchedStandby } from '../../../../src/core/leader/switch/standby
 import { appendHistory, removeMarker, writeMarker, writePromoted, switchDir } from '../../../../src/core/leader/switch/records.js'
 import { snapshotTo, standbyStatus } from '../../../../src/core/standby/index.js'
 import { afterSwitchCleanup, startStandbyRunner, type StandbyRunner } from '../../../../src/core/standby/runner.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../../../src/core/standby/target-files.js'
 import { walk, write } from '../../standby/helpers.js'
 
 const H = 3_600_000
@@ -39,7 +39,7 @@ let runner: StandbyRunner | null = null
 afterEach(async () => {
   runner?.stop()
   runner = null
-  if (world) await removeTree(world.root)
+  if (world) await removeCopyTree(world.root)
   world = null
 })
 
@@ -59,7 +59,7 @@ async function makeWorld(o: { backWindowHours?: number; committedAgoMs?: number 
   const batch = await snapshotTo(homeA, orphan)
   if (!batch.ok) throw new Error(batch.reason)
   // The promotion renamed its copy/ into the new home: only the chunks and manifests stay.
-  await removeTree(path.join(orphan, 'copy'))
+  await removeCopyTree(path.join(orphan, 'copy'))
   const committedAt = Date.now() - (o.committedAgoMs ?? -1_000)
   const cfg = {
     experimental: { switchable_leader: true },
@@ -232,7 +232,7 @@ describe('the orphan standby folder after a switch', () => {
       await afterSwitchCleanup()(root, new Date().toISOString())
       expect(walk(root)).toEqual(before)
     } finally {
-      await removeTree(root)
+      await removeCopyTree(root)
     }
   })
 })

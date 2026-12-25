@@ -16,7 +16,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('standby-e2e'))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { snapshotTo, verifyStandby } from '../../src/core/standby/index.js'
-import { removeTree } from '../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../src/core/standby/target-files.js'
 import { setWriteGateEnabled, writeGateEnabled } from '../../src/utils/write-gate.js'
 import { openCopiedDb, walk } from '../core/standby/helpers.js'
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   setWriteGateEnabled(false)
   await stopServer().catch(() => {})
-  await removeTree(target).catch(() => {})
+  await removeCopyTree(target).catch(() => {})
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
 })
 

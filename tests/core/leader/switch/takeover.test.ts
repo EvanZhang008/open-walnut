@@ -26,7 +26,7 @@ import { dropFence, readFence, writeFence } from '../../../../src/core/standby/f
 import { switchFolder, ticketName, writeSwitchClaim } from '../../../../src/core/leader/switch/ticket.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../../../src/core/standby/target-files.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { holderLeaseMs, witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
@@ -58,7 +58,7 @@ afterEach(async () => {
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
   await localWitnessesIdle()
-  await removeTree(root)
+  await removeCopyTree(root)
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {
@@ -803,7 +803,7 @@ describe('the standby\'s watch', () => {
     await leaderCopied(true)
     // The copy became machine-a's home: no copy, the switch's config in the home.
     fs.writeFileSync(path.join(home('machine-a'), 'config.yaml'), configText(true))
-    await removeTree(path.join(standby('machine-a'), 'copy'))
+    await removeCopyTree(path.join(standby('machine-a'), 'copy'))
     const folder = switchFolder(standby('machine-a'))
     fs.mkdirSync(folder, { recursive: true })
     fs.writeFileSync(path.join(folder, 'takeover-p1.state.json'), JSON.stringify({ id: 'takeover-p1', from: 'machine-b', to: 'machine-a', handover: 1, step: 'trial', targetHome: home('machine-a'), takeover: { record: 1 } }))

@@ -223,7 +223,8 @@ describe('the daemon\'s runs (daemon-trigger-runs.ts)', () => {
 
   it('a failure while this host starved the daemon (host-starved.ts): fault host_starved with its span, no strike', async () => {
     let span: { start: number; end: number } | undefined
-    const r = rig((from, to) => { span = { start: from + 1, end: Math.max(from + 2, to - 1) }; return { sleeps: [], starved: [span] } })
+    // The span holds the whole run: `exit 1` can start and end in one millisecond, and a span placed inside it then lies after it.
+    const r = rig((from, to) => { span = { start: from - 2_000, end: to + 1 }; return { sleeps: [], starved: [span] } })
     const entry = r.arm('trg-starved', 'exit 1')
     await r.runs.runTrigger(entry)
     const ev = r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay).at(-1)

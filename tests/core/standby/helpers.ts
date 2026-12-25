@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from '../../../src/lib/sqlite.js'
 import { homePathClass } from '../../../src/core/home-manifest/index.js'
-import { removeTree } from '../../../src/core/standby/target-files.js'
+import { removeCopyTree } from '../../../src/core/standby/target-files.js'
 
 export interface Sandbox {
   root: string
@@ -23,7 +23,7 @@ export async function sandbox(name: string): Promise<Sandbox> {
   const home = path.join(root, 'home')
   const target = path.join(root, 'target')
   await fsp.mkdir(home, { recursive: true })
-  return { root, home, target, cleanup: () => removeTree(root) }
+  return { root, home, target, cleanup: () => removeCopyTree(root) }
 }
 
 export function write(home: string, rel: string, content: string | Buffer): void {
