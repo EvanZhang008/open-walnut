@@ -93,7 +93,7 @@ describe('the production verdict judges the production server and its daemons, n
     expect(prodCheck(judge(heard([...PROD, tunnel], '\np764\nn127.0.0.1:23411'), heard(PROD, ''))).ok, 'a tunnel that listened').toBe(false)
     expect(prodCheck(judge(heard([...PROD, tunnel], ''), heard(PROD, ''))).ok, 'an ssh that did not').toBe(true)
     // Another task's long host_exec job that ends during the run: its shell alone is left of it, with no parent and no task in its words.
-    const shell = row(765, 1, 'Mon Dec  7 19:20:00 2026', '/bin/bash -c if [ -n "${WALNUT_HOST_EXEC_PATH_FIRST:-}" ]; then PATH="${WALNUT_HOST_EXEC_PATH_FIRST}:$PATH"; fi; cd /x/open-walnut && ./long.sh')
+    const shell = row(765, 1, 'Mon Dec  7 19:20:00 2026', '/bin/bash -c if [ -n "${WALNUT_HOST_EXEC_PATH_FIRST:-}" ]; then :; fi; cd /x/open-walnut && ./long.sh')
     expect(prodCheck(judge(at(TZ_LA, [...PROD, shell]), at(TZ_LA, PROD))).ok, 'a long job that ended').toBe(true)
     // The gate's clock and its rows not known to be the same clock: every one of them counts, as before.
     expect(prodCheck(judge(at(undefined, PROD), at(undefined, [...PROD, ...young]))).ok).toBe(false)
