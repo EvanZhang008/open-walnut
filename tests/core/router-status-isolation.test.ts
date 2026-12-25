@@ -195,6 +195,7 @@ describe('source guard: every automatic side question into a session', () => {
   // file -> enclosing function -> 'gated' (must check routerScopedStatus first) or why it is exempt.
   const ENTRIES: Record<string, Record<string, string>> = {
     'src/core/sessions/status-question.ts': { askStatus: 'gated' },
+    'src/core/sessions/working-status.ts': { renewWords: 'its one caller, runWorkingStatus, skips a router first (checked below)' },
     'src/core/session-hooks/builtins.ts': {
       runTriage: 'gated',
       titleViaSideQuestion: 'title from the person\'s own words only, no global rules or other tasks',
@@ -261,5 +262,8 @@ describe('source guard: every automatic side question into a session', () => {
     const arm = body('src/core/sessions/status-question.ts', 'armStatusQuestion')
     expect(arm.indexOf('routerScopedStatus(')).toBeGreaterThan(0)
     expect(arm.indexOf('routerScopedStatus(')).toBeLessThan(arm.indexOf('setTimeout('))
+    const working = body('src/core/sessions/working-status.ts', 'runWorkingStatus')
+    expect(working.indexOf('routerScopedStatus(')).toBeGreaterThan(0)
+    expect(working.indexOf('routerScopedStatus(')).toBeLessThan(working.indexOf('renewWords('))
   })
 })

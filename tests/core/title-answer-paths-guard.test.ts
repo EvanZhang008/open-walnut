@@ -29,6 +29,7 @@ const NOT_A_MODEL_TITLE: Record<string, string> = {
   'src/core/plugins/server-api.ts': 'lists op and task titles for plugins',
   'src/core/transfer/brief.ts': 'carries the task title into a transfer brief',
   'src/core/sessions/status-question.ts': 'shows the title in the status question; its answer sets no title',
+  'src/core/sessions/working-status.ts': 'shows the title in its question; its answer sets no title',
   'src/core/sessions/session-extras.ts': 'a side thread row named by the question the person typed',
   'src/core/private-tasks/privacy-judge.ts': 'reads a title to judge privacy',
   'src/web/routes/chat.ts': 'a title field of a response type',
