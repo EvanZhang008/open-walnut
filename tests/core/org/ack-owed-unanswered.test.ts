@@ -22,6 +22,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import { ackAnswerOn, ackAnswersOn, ackClosesCard, ackLeavesOwed, ackPatchNow, cardCloseNow, cardSeenOf, owedCardAck, owesHim } from '../../../src/core/org/thread-answer-ack.js'
 import { settleKnown } from '../../../src/core/org/thread-ack.js'
+import { pointInTime } from '../../../src/core/time-words.js'
 import { KNOWN_CLOSE_MS } from '../../../src/core/org/thread-known.js'
 import { cardView, hasUnseenAnswer, listedForHim, threadOverdue, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
@@ -244,6 +245,23 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     expect(after.ackPlaced).toMatchObject({ to: 'working', by: 'walnut' })
     // At work for real: its state is working, so it leaves Acknowledged and the reply clock times it.
     expect(after.state).toBe('working')
+  })
+
+  it('one set aside says who set the time and until when: "you" only for a time he pressed himself', async () => {
+    const until = new Date(late() + 3 * 3600_000).toISOString()
+    const answered = { ...known(), ackedResult: false, messages: [{ ...card().messages[0]!, readAt: at(4) }], known: { through: 'tm-f00001', by: 'human', at: at(6) } }
+    const why = async (over: object) => {
+      await seed([{ ...answered, ...over }])
+      const t = (await store.readThreads(NODE)).threads[0]!
+      await settleKnown([{ node: NODE, threads: [t], all: [t] }], new Map(), late())
+      return (await store.readThreads(NODE)).threads[0]!.ackPlaced?.why
+    }
+    const when = pointInTime(until, { dated: true })
+    expect(await why({ snoozed: { until, at: at(7), by: 'human' } })).toBe(`nothing on it is open; you snoozed it until ${when}`)
+    expect(await why({ snoozed: { until, at: at(7), by: `task:${NODE}` } })).toBe(`nothing on it is open; the agent snoozed it until ${when}`)
+    expect(await why({ snoozed: { until, at: at(7), by: `task:${NODE}`, byDefault: 1 } })).toBe(`nothing on it is open; the agent left it waiting and gave no time, so it waits until ${when}`)
+    expect(await why({ watched: { at: at(7), by: 'human' } })).toBe('nothing on it is open; you watch it')
+    expect(await why({ watched: { at: at(7), by: `task:${NODE}` } })).toBe('nothing on it is open; the agent watches it')
   })
 
   it('placed at work, two days later the reply clock has it and the reminder names it; once the node answers he reads it, and the node closes it after his reaction', async () => {

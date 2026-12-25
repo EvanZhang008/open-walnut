@@ -413,7 +413,7 @@ describe('his Acknowledge means he knows', () => {
     expect((await nodePatch(id, { state: 'pending', reply: 'Half of the tins are greased.' })).status).toBe(200)
     await updateTaskRaw(tins, { phase: 'COMPLETE' } as never, { emitEvent: true })
     await runThreadFollowPass({ now: pastDeadline() })
-    expect(await readOne(id)).toMatchObject({ state: 'pending', shown: false, ackPlaced: { to: 'waiting', by: 'walnut' } })
+    expect(await readOne(id)).toMatchObject({ state: 'pending', shown: false, ackPlaced: { to: 'waiting', by: 'walnut', why: expect.stringContaining('the agent left it waiting and gave no time') } })
   })
 
   it('the same news on one he then put aside himself: the pass leaves his snooze, and it stays out of his sight until his time', async () => {

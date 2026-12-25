@@ -27,6 +27,8 @@ import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watc
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { owesHim } from './thread-answer-ack.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { pointInTime } from '../time-words.js';
+import type { ThreadSnoozed } from './thread-types.js';
 
 export type { AckWaits } from './thread-known.js';
 
@@ -275,6 +277,15 @@ function owedNow(t: OrgThread, shared: ReadonlySet<string>): boolean {
   return replyIsCardNow() && owesHim(cardView(t, shared, { reply: true }));
 }
 
+/** Who did it, as his card says it: "you" is for what he pressed himself. */
+const bySaid = (by: ThreadWriter): string => (by === 'human' ? 'you' : by === 'agent' ? 'Walnut' : 'the agent');
+
+/** Who put the thread aside and until when, for the reason on his card: nobody chose the time of one left waiting without one (ThreadSnoozed.byDefault). Pure. */
+function snoozeSaid(s: ThreadSnoozed): string {
+  const until = `until ${pointInTime(Date.parse(s.until), { dated: true })}`;
+  return s.byDefault ? `${bySaid(s.by)} left it waiting and gave no time, so it waits ${until}` : `${bySaid(s.by)} snoozed it ${until}`;
+}
+
 /** What `step` writes on `t` now, given the open tasks; null for none and wait. Pure. */
 function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: ReadonlyMap<string, AckTask>, now: number, shared: ReadonlySet<string>): Settle | null {
   if (step === 'none' || step === 'wait') return null;
@@ -287,8 +298,8 @@ function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: R
   if (r.outcome !== 'closed') return { step: 'place', to: r.outcome, why: ackWhy(r) };
   if (news()) return { step: 'show' };
   // He watches or snoozed it: it stays in his hands, waiting, and settles as Walnut's waiting one does.
-  if (watchedNow(t)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you watch it' };
-  if (snoozedNow(t, now)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you snoozed it' };
+  if (watchedNow(t)) return { step: 'place', to: 'waiting', why: `nothing on it is open; ${bySaid(t.watched!.by)} watch${t.watched!.by === 'human' ? '' : 'es'} it` };
+  if (snoozedNow(t, now)) return { step: 'place', to: 'waiting', why: `nothing on it is open; ${snoozeSaid(t.snoozed!)}` };
   if (owed()) return { step: 'place', to: 'working', why: OWED_WHY, owed: true };
   return { step: 'place', to: 'closed', why: ackWhy(r) };
 }
