@@ -79,8 +79,8 @@ export function useLines(): { value: Lines; key: ReactNode } {
   ) };
 }
 
-/** What a line of handled messages says: "Acknowledged" only when he acknowledged each. Pure. */
-export const runName = (n: number, acknowledged: boolean, first: boolean): string => (acknowledged ? `Acknowledged \u00b7 ${n}` : `${n}${first ? ' earlier' : ''} message${n > 1 ? 's' : ''}`);
+/** What a line of handled messages says: what he did with them where it is one thing for all (`did`, each one's word), else that he is through. Pure. */
+export const runName = (did: readonly string[]): string => `${new Set(did).size === 1 ? did[0] : 'Acknowledged'} \u00b7 ${did.length}`;
 
 /** The key of a Request's own line. */
 export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;

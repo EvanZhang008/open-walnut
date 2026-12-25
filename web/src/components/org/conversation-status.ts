@@ -149,6 +149,10 @@ const refOf = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open
   return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
 };
 
+/** His messages in the Request whose question waits for his decision now, by the server's list: that Request asks him, though the question is drawn in a box of its own. */
+export const askingIn = (t: OrgThread & { status5?: Status5 }, c: ThreadConversations): ReadonlySet<string> =>
+  new Set(t.status5?.boxes?.[DECISION_KEY] === 'decide' ? c.requests.flatMap((r) => (r.replies.some((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x) ? r.messageIds : [])) : []);
+
 /** A stored message of the node a box says its status by, and its words. */
 export interface SnoozeItem { id: string; words: string }
 

@@ -165,6 +165,36 @@ it('one he reads stays open as another beside it, done with elsewhere, leaves hi
   end()
 })
 
+it('the Request his open decision was asked in is in no line and never says Acknowledged', async () => {
+  const t = row(3) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
+  const ASK = 'Which bed gets the beans?'
+  t.messages[2]!.replies = [{ ...reply('3', 20, ASK), kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1', options: ['East', 'West'] }]
+  Object.assign(t, { state: 'needs', ask: ASK, askId: 'ask-1', needsAt: at(20), options: [{ id: 'o1', label: 'East' }, { id: 'o2', label: 'West' }] })
+  delete t.status5
+  t.status5 = status5Of(t as never, NOW)
+  await draw(t)
+  expect(lines()).toEqual(['Requests 1 to 2Acknowledged'])
+  expect(card(3).textContent).not.toContain('Acknowledged')
+  expect(card(3).hasAttribute('data-folded')).toBe(false)
+})
+
+it('an answer he has not read stands over the decision it was given before, outside what his choice greys', async () => {
+  const t = row(1) as never as { messages: Array<Record<string, unknown>> } & Record<string, unknown>
+  const ASK = 'The van is free on two days.'
+  Object.assign(t.messages[0]!, { readsNothing: true, via: 'follow-up', answer: { text: ASK, at: at(20), part: true }, replies: [
+    { ...reply('1', 40, 'All of it fits in one van.'), kind: 'answer', from: 'answer' },
+    { ...reply('2', 20, ASK), kind: 'ask', from: 'answer', ask: 'Which day?', askId: 'ask-1', options: ['Monday', 'Friday'] },
+  ] })
+  Object.assign(t, { state: 'needs', ask: 'Which day?', askId: 'ask-1', needsAt: at(20), reply: ASK, replyAt: at(20), options: [{ id: 'o1', label: 'Monday' }, { id: 'o2', label: 'Friday' }] })
+  delete t.status5
+  t.status5 = status5Of(t as never, NOW)
+  await draw(t)
+  const news = [...host.querySelectorAll('[data-testid="org-request-response"]')].find((x) => x.textContent!.includes('All of it fits in one van.'))!
+  expect(news.querySelector('[data-testid="org-response-ack"]'), news.outerHTML).toBeTruthy()
+  expect(news.closest('.is-decision'), 'his choice greys the decision box whole').toBeNull()
+  expect(host.querySelector('.is-decision')!.textContent).toContain('Which day?')
+})
+
 it('after Expand all, one he folds stays folded', async () => {
   await draw(row(4))
   const all = () => host.querySelector('[data-testid="org-request-all"]')!

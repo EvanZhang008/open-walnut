@@ -302,7 +302,7 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
     while (end < pieces.length && folded(pieces[end]!)) end++;
     if (end === i) { out.push(one(pieces[i]!)); i++; continue; }
     const run = pieces.slice(i, end), from = clock(run[0]!.p.at, now), to = clock(run[run.length - 1]!.p.at, now);
-    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.length, true, false)} span={from === to ? from : `${from} to ${to}`}>{run.map(one)}</RunFold>);
+    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each: x }) => eachWord(x.status ?? 'acknowledged', x.ended, x.replied)))} span={from === to ? from : `${from} to ${to}`}>{run.map(one)}</RunFold>);
     i = end;
   }
   return <>{out}</>;
