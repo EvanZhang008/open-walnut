@@ -1201,9 +1201,10 @@ function stillAsksOf(t: Task | undefined, ask: string, nowMs = Date.now(), held?
   return !!us?.transient || (!!us?.snoozed?.ask && askKey(us.snoozed.ask) === key);
 }
 
-/** Its own status reads its ask answered: a fold of its own that was answered, or an answer above it. */
-function answeredThereOf(t: Task | undefined): boolean {
-  return !!t?.user_status?.sameAsk?.answered || !!t?.user_status?.answeredFor;
+/** Its own status reads its ask answered: a fold of its own that was answered, or an answer above it. `forOthers`: as an answer to a task waiting on it too, so not where he only wrote (SameAskFold.spoke). */
+function answeredThereOf(t: Task | undefined, forOthers = false): boolean {
+  const fold = t?.user_status?.sameAsk;
+  return (!!fold?.answered && !(forOthers && fold.spoke)) || !!t?.user_status?.answeredFor;
 }
 
 /** When a trigger the session armed to watch its ask (trigger_create watches:"ask") last checked it
@@ -1268,8 +1269,7 @@ export function statusOf(
   const card = reportIsCurrent(input) && task.status_report?.decision_owner?.thread ? task.status_report.decision_owner : undefined;
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
-    report: reportIsCurrent(input) ? task.status_report?.decision_owner && !explicitDecisionOwner(task, facts)
-      ? { ...task.status_report, same_as: undefined } : task.status_report ?? null : null,
+    report: reportIsCurrent(input) ? task.status_report ?? null : null,
     // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
     prev: task.status_report?.decision_owner?.apart ? null : task.user_status ?? null,
     decisionOwner: explicitDecisionOwner(task, facts),
@@ -1283,7 +1283,7 @@ export function statusOf(
     relatives: foldRelatives(task, facts, withAsks),
     selfCreatedAt: task.created_at,
     answeredAt: (id, ask) => answeredAtOf(facts.tasksById?.get(id), ask, nowMs),
-    answeredThere: (id) => answeredThereOf(facts.tasksById?.get(id)),
+    answeredThere: (id) => answeredThereOf(facts.tasksById?.get(id), true),
     withdrawnAt: (id, ask) => withdrawnAtOf(facts.tasksById?.get(id)?.asks_withdrawn, ask),
   });
   const folded = task.org_role && foldedChat.sameAsk

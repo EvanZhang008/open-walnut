@@ -75,11 +75,11 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
 
 /**
  * Where a standing pointer of `task` stands, by its mark `with`: held while the mark is open, answered
- * once the place ended with his words there, else (closed, read as another decision, or the pass or its
+ * once the place ended with his words there (`spoke`: words to read first, no choice of his), else (closed, read as another decision, or the pass or its
  * telling off, so no end is ever told) not at all, and the task's own ask is on him again.
  */
-export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true } | null {
+export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true; spoke?: true } | null {
   const m = (task.standing_asks ?? []).filter((k) => k.ask && k.with === withPlace).at(-1);
   if (!m || standingPassKnownOff() || (m.ended ? !m.how : m.apart)) return null;
-  return m.ended ? { answered: true } : {};
+  return m.ended ? { answered: true, ...(m.how === 'spoke' ? { spoke: true as const } : {}) } : {};
 }

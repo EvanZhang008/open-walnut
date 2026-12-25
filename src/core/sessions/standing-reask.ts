@@ -31,13 +31,13 @@ async function writeMark(taskId: string, m: StandingAsk, change: Partial<Standin
   }), { push: false, emitEvent: true, source: 'standing-asks' });
 }
 
-/** The pass's step: every followed place that asks him in other words now. Tells nobody. `leftAlone`: not woken by a clock now. */
-export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame, leftAlone: (t: Task) => boolean): Promise<void> {
+/** The pass's step: every followed place that asks him in other words now. Tells nobody. `reads`: the tasks the pass reads. */
+export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame, reads: (t: Task) => boolean): Promise<void> {
   const store = await import('../org/threads-store.js');
   const threadsOf = threadsReader((node) => store.readThreads(node));
   for (const task of now.everything) {
     const open = (task.standing_asks ?? []).filter((m) => m.node && !m.ended && !m.apart);
-    if (!open.length || finished(task) || leftAlone(task)) continue;
+    if (!open.length || finished(task) || !reads(task)) continue;
     for (const m of open) {
       try {
         if (followsNothing(task, m, now)) continue;

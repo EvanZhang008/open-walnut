@@ -10,14 +10,17 @@
  * (standing-asks.ts), never on the path that computes a status:
  *  - the same: the pointer names the ask of now, and nobody is told;
  *  - another decision, or no verdict in UNREAD_MAX passes: the pointer is marked `apart`, so the task's
- *    own ask is his again, and the task is told once, never in the middle of its turn.
+ *    own ask is his again, and the task is told once, never in the middle of its turn;
+ *  - another decision, and he had written in the owner's chat while it asked the pointed one
+ *    (SameAskFold.pointed): those words were about that one, so the task is told it was answered there.
  *
  * Until then that ask only keeps the task's own off him (SameAskFold.unread). Two rules (2026-12-24, a
  * review: he answered another question of the owner before it was read, and the task was told "answered
  * there, do not ask again"):
  *  - an ask nobody read answers nothing here. Ended before a verdict, whether he answered it or it was
  *    taken back, it puts the task's own ask before him again and the task is told that (`ended`);
- *  - the task's ask is off him only while a pass reads the pair soon: one in between that the pass leaves
+ *  - the task's ask is off him only while a pass reads the pair soon: a task the pass leaves alone is not
+ *    kept behind it (standing-reads.ts), one in between that the pass leaves
  *    alone (snoozed, stopped, in a long turn) is passed over by the second pass, and the owner's own turn
  *    is not waited for: its question stands in its report all the while.
  *
@@ -36,6 +39,7 @@ import { sendPointerNote, sessionToTell } from './card-answered.js';
 import { quoted } from './card-end.js';
 import { movePointer } from './report-set.js';
 import { standingPassKnownOff } from './standing-asks.js';
+import { passReader } from './standing-reads.js';
 
 /** Passes that may end with no verdict (no model, a timeout, words it may not read) before the task is told. */
 export const UNREAD_MAX = 3;
@@ -147,6 +151,8 @@ export async function tellEndedUnread(taskId: string, fold: Pick<SameAskFold, 'i
   const task = now?.byId.get(taskId);
   const ref = task?.status_report?.decision_owner;
   if (!now || !task || !ref || ref.standing || ref.letter || ref.apart || ref.told_at || finished(task)) return false;
+  // Left alone by the pass by now: its own ask is his because nobody reads the pair, not because that one ended.
+  if (!passReader(now.everything)(task)) return false;
   // Read as the same decision just before it ended: it was the pointed one.
   if (ref.askKey === askKey(fold.ask)) return false;
   return setApart(task, ref, 'ended', now, [fold]);
@@ -171,17 +177,22 @@ async function readMoved(task: Task, ref: DecisionPointer, moved: MovedOwner, no
   const { deriveUserStatuses } = await import('../user-status-sync.js');
   const s = (await deriveUserStatuses(new Set([task.id]))).get(task.id);
   if (s?.sameAsk?.answered) return false;
+  if (found === 'other' && s?.sameAsk?.pointed) {
+    // The status reads "answered there" from here on, and that is what tells the task (user-status-sync.ts, runOwnerAnswers).
+    if (await movePointer(task.id, ref, { ...ref, answered_at: new Date().toISOString() })) log.task.info('owner asks again: another decision, and he had written there about the one the task left', { taskId: task.id, owner: owner.id });
+    return false;
+  }
   return setApart(task, ref, s?.state === 'needs' && !s.sameAsk ? 'ended' : found, now, asks);
 }
 
-/** The pass's step: every task that left its decision to a task whose ask changed since. The tasks told now. `leftAlone`: not woken by a clock now. */
-export async function readMovedOwners(now: OpenNow, nowMs: number, same: ReadSame, leftAlone: (t: Task) => boolean, max: number): Promise<string[]> {
+/** The pass's step: every task that left its decision to a task whose ask changed since. The tasks told now. `reads`: the tasks the pass reads. */
+export async function readMovedOwners(now: OpenNow, nowMs: number, same: ReadSame, reads: (t: Task) => boolean, max: number): Promise<string[]> {
   const told: string[] = [];
   for (const task of now.everything) {
     if (told.length >= max) break;
     const r = task.status_report;
     const ref = r?.state === 'needs' && r.ask?.trim() ? r.decision_owner : undefined;
-    if (!ref || ref.standing || ref.letter || finished(task) || leftAlone(task)) continue;
+    if (!ref || ref.standing || ref.letter || finished(task) || !reads(task)) continue;
     try {
       if (ref.apart) {
         if (!ref.told_at && await tellApart(task, { ...ref, apart: ref.apart }, now, [])) told.push(task.id);

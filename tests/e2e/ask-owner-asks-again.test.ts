@@ -17,10 +17,6 @@
  *   Orchard lead -> keeper: asks him on a card, or in its status
  *   Allotment lead -> follower: asked the same, was told by the pass, and gave way to that place
  *
- * Known gap, older than this file: he writes anything in the owner's chat, which is no answer to its ask,
- * and the owner then asks in other words. The pointing task reads "answered there" and is told so once,
- * though the owner still asks him.
- *
  * What's real: server, task store, threads store, inbox, the report route, the store of a turn-end
  * answer, the status sync, the pass of the re-check clock. Mocked: constants, the Claude CLI (no session
  * runs), the send into a session (kept, to read the notes), and the fast model (its verdict is set).
@@ -298,6 +294,23 @@ const pass = async () => { const told = await runStandingAsks(); await settle();
 const tick = async () => { const told = [...await runStandingAsks(), ...await runStandingEnded()]; await settle(); return told }
 const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.decision_owner
 
+/** A pair whose follower wrote its ask itself in an earlier turn; `later`: a turn of its ends that names no place, so that write is carried over. */
+async function carried(name: string) {
+  const keeper = await worker(`${name} permit`)
+  await turnEnd(keeper, FIRST)
+  const follower = await worker(`${name} seedlings`)
+  const r = await call('PUT', `/api/v1/tasks/${follower.id}/report`, { state: 'needs', ask: MINE, same_as: keeper.id, ask_more: 'They stand in the frame. I water them as soon as the permit is there; without it they dry out by Sunday.', user_kind: 'irreversible', user_kind_why: WHY }, follower.sid)
+  expect(r.status, r.text).toBe(200)
+  await settle()
+  const later = async () => {
+    const wrote = (await getTask(follower.id)).status_report!
+    await updateTaskRaw(follower.id, { status_report: { ...wrote, at: ago(10), turn_ended_at: ago(10), own_write_at: ago(10) } } as never, { source: 'test' })
+    await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
+    await turnEnd(follower, MINE)
+  }
+  return { keeper, follower, pointer: await pointerOf(follower), later }
+}
+
 describe('whether it is still the same decision is read by the pass', () => {
   it('the same: the pointer names the ask of now, once, and nobody is told', async () => {
     const { keeper, follower, since, pointer } = await moved('Same')
@@ -455,20 +468,7 @@ describe('whether it is still the same decision is read by the pass', () => {
   })
 
   it('its own ask carried over a turn end that names no place never moves the pointer unread', async () => {
-    const keeper = await worker('Carried permit')
-    await turnEnd(keeper, FIRST)
-    const follower = await worker('Carried seedlings')
-    const r = await call('PUT', `/api/v1/tasks/${follower.id}/report`, { state: 'needs', ask: MINE, same_as: keeper.id, ask_more: 'They stand in the frame. I water them as soon as the permit is there; without it they dry out by Sunday.', user_kind: 'irreversible', user_kind_why: WHY }, follower.sid)
-    expect(r.status, r.text).toBe(200)
-    await settle()
-    const pointer = await pointerOf(follower)
-    // It wrote that in an earlier turn: each turn end below is a later one's.
-    const later = async () => {
-      const wrote = (await getTask(follower.id)).status_report!
-      await updateTaskRaw(follower.id, { status_report: { ...wrote, at: ago(10), turn_ended_at: ago(10), own_write_at: ago(10) } } as never, { source: 'test' })
-      await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
-      await turnEnd(follower, MINE)
-    }
+    const { keeper, follower, pointer, later } = await carried('Carried')
     await turnEnd(keeper, AGAIN)
     await later()
     expect(await pointerOf(follower)).toEqual(pointer)
@@ -795,6 +795,177 @@ describe('the new question of the owner ends', () => {
   })
 })
 
+/** He wrote in the owner's chat while it asked the pointed one: after the fold on it, and before the pass that finds its next ask (settle runs a minute ahead). */
+const wroteFirst = (k: Worker) => updateSessionRecord(k.sid, { humanInputAt: new Date(Date.now() + 60_000).toISOString() } as never)
+
+describe('he writes something in the owner\'s chat, and the owner then asks in other words', () => {
+  for (const stopped of [false, true]) {
+    const who = stopped ? 'its session stopped' : 'its session there'
+    it(`read as the same: the follower keeps waiting and hears nothing, until he answers it (${who})`, async () => {
+      const { keeper, follower, since } = await pair('Asked back')
+      if (stopped) await updateSessionRecord(follower.sid, { process_status: 'stopped' } as never)
+      await wroteFirst(keeper)
+      await turnEnd(keeper, AGAIN)
+      await behind(follower, keeper.id, since)
+      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ ask: AGAIN, unread: true })
+      expect((await getTask(follower.id)).user_status?.sameAsk?.answered).toBeUndefined()
+      setMeaningJudgeOverride(async () => 'SAME: 1')
+      await clock()
+      expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, askKey: askKey(AGAIN) })
+      expect((await getTask(follower.id)).user_status?.sameAsk?.answered).toBeUndefined()
+      expect(sentTo(follower)).toEqual([])
+      await answered(keeper, AGAIN)
+      await clock()
+      expect(sentTo(follower)).toHaveLength(1)
+      expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
+      expect(cameUp.slice(since)).not.toContain(follower.id)
+    })
+
+    it(`read as another decision: his words were about the first one, so the follower is told it was answered there, once (${who})`, async () => {
+      const { keeper, follower, since } = await pair('Asked another')
+      if (stopped) await updateSessionRecord(follower.sid, { process_status: 'stopped' } as never)
+      await wroteFirst(keeper)
+      await turnEnd(keeper, OTHER)
+      expect(sentTo(follower)).toEqual([])
+      // It says that in other words once more before anybody read it: his words are still about the first one.
+      await turnEnd(keeper, 'Tar on the roof of the old shed, yes or no, while the nights are still mild?')
+      expect(sentTo(follower)).toEqual([])
+      failFor.sid = follower.sid
+      await clock()
+      expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, ask: FIRST, answered: true } })
+      expect(sentTo(follower)).toHaveLength(1)
+      expect(sentTo(follower)[0]).toContain(`("${FIRST}")`)
+      expect(sentTo(follower)[0]).toContain('it was answered there')
+      expect(cameUp.slice(since)).not.toContain(follower.id)
+    })
+  }
+
+  it('no verdict: its own ask is his again after three passes, and it is never said to be answered', async () => {
+    const { keeper, follower } = await pair('Asked, no model')
+    await wroteFirst(keeper)
+    await turnEnd(keeper, AGAIN)
+    setMeaningJudgeOverride(noModel)
+    await clock()
+    await onHim(follower)
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('it could not be read whether that is still yours')
+  })
+
+  it('the owner worked on first, and the note of his words did not go: its next ask is read before anything is told', async () => {
+    const { keeper, follower, since } = await pair('Asked, lost')
+    await wroteFirst(keeper)
+    failFor.sid = follower.sid
+    await asksNothing(keeper)
+    expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ answered: true })
+    await turnEnd(keeper, AGAIN)
+    await behind(follower, keeper.id, since)
+    setMeaningJudgeOverride(async () => 'SAME: 1')
+    await clock()
+    expect(sentTo(follower)).toEqual([])
+    expect((await getTask(follower.id)).user_status?.sameAsk?.answered).toBeUndefined()
+  })
+})
+
+const teamStop = (members: Worker[]) => updateTaskRaw(lead, { team_stop: members.length ? { at: new Date().toISOString(), members: members.map((m) => ({ id: m.id })) } : null } as never, { source: 'test' })
+
+describe('a task the pass does not read is not kept behind a question nobody will read', () => {
+  it('of a team he stopped: its own ask is before him, with no note; back at work it waits again, and is read', async () => {
+    const { keeper, follower, pointer, later } = await carried('Stopped')
+    try {
+      await teamStop([follower])
+      await turnEnd(keeper, OTHER)
+      await onHim(follower)
+      await clock()
+      await onHim(follower)
+      // Its turn ends all the same: the pointer never moves to the question nobody read.
+      await later()
+      expect(await pointerOf(follower)).toEqual(pointer)
+      await onHim(follower)
+      expect(sentTo(follower)).toEqual([])
+    } finally { await teamStop([]) }
+    await settle()
+    expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ ask: OTHER, unread: true })
+    expect(await pass()).toEqual([follower.id])
+    await onHim(follower)
+    expect(sentTo(follower)).toHaveLength(1)
+  })
+
+  it('its team is stopped while it waits on such a question: its own ask is before him, and nothing is said to have ended', async () => {
+    const { follower } = await moved('Stopped later')
+    try {
+      await teamStop([follower])
+      await settle()
+      await clock()
+      await onHim(follower)
+      expect(sentTo(follower)).toEqual([])
+      expect((await pointerOf(follower))?.apart).toBeUndefined()
+    } finally { await teamStop([]) }
+  })
+
+  it('of a stopped team, and he wrote in the owner\'s chat before it asked in other words: not said to be answered', async () => {
+    const { keeper, follower } = await pair('Stopped, asked back')
+    try {
+      await teamStop([follower])
+      await wroteFirst(keeper)
+      await turnEnd(keeper, AGAIN)
+      await clock()
+      await onHim(follower)
+      expect(sentTo(follower)).toEqual([])
+    } finally { await teamStop([]) }
+  })
+
+  it('a lead while the org is off: its question is its own again', async () => {
+    const org = await import('../../src/core/org/org-enabled.js')
+    const keeper = await worker('Org permit')
+    await turnEnd(keeper, FIRST)
+    const node = { id: lead, sid: await newSession(lead) }
+    try {
+      await turnEnd(node, MINE, { same: keeper.id })
+      expect((await getTask(lead)).user_status).toMatchObject({ sameAsk: { id: keeper.id } })
+      org._resetOrgEnabledForTesting(false)
+      await turnEnd(keeper, OTHER)
+      await clock()
+      expect((await getTask(lead)).user_status?.sameAsk).toBeUndefined()
+      expect((await getTask(lead)).user_status?.chatAsk).toBe(MINE)
+      expect(sentTo(node)).toEqual([])
+    } finally {
+      org._resetOrgEnabledForTesting(true)
+      await updateTaskRaw(lead, { status_report: null, session_id: null } as never, { source: 'test' })
+      await updateSessionRecord(node.sid, { archived: true, process_status: 'stopped' } as never)
+    }
+  })
+})
+
+describe('the one in between left it to a place of another team, where he only wrote', () => {
+  for (const where of Object.keys(MARKED)) {
+    it(`${where}: the one in between is sent to his words, and the last one is not told they were an answer`, async () => {
+      const { place, keeper, follower: middle } = await marked(where)
+      const last = await worker('Nets')
+      await turnEnd(last, 'The nets go up only once the beds are wet.', { same: middle.id })
+      await behind(last, middle.id, cameUp.length)
+      if (place.card) {
+        await putCard(keeper.id, { ...card(keeper.id, place.card, OTHER), askId: 'ask-90170199' } as OrgThread)
+        await settle()
+        await replyOnThread({ viewer: keeper.id, node: keeper.id, threadId: place.card, text: 'Yes, tar it', askId: 'ask-90170199', by: 'human', at: new Date(Date.now() + 120_000).toISOString() })
+        await closeCard(keeper, place.card)
+      } else {
+        await turnEnd(keeper, OTHER)
+        await spokeIn(keeper)
+        await asksNothing(keeper, 'needs-you')
+      }
+      await clock()
+      expect(sentTo(middle)).toHaveLength(1)
+      expect(sentTo(middle)[0]).toContain('Read what he wrote first')
+      expect(sentTo(last)).toEqual([])
+      await onHim(last, 'The nets go up only once the beds are wet.')
+      expect(await sameAskQuestionFor(last.id)).toContain('so your own ask is before him again')
+      // The one in between asks it itself: the last one waits on it once more.
+      await turnEnd(middle, FIRST)
+      await behind(last, middle.id, cameUp.length)
+    })
+  }
+})
+
 describe('chains and older records', () => {
   it('a chain to a card of the lead: the middle one asks again in other words, and the last stays behind', async () => {
     await putCard(lead, card(lead, 'th-90170005', 'Renew every permit of the allotment for next year?'))
@@ -840,7 +1011,7 @@ describe('chains and older records', () => {
   /** Every reason the pass has not to read the task in between. */
   const UNREAD_HOP: Record<string, (middle: Worker) => Promise<unknown>> = {
     'he snoozed it': (m) => updateTaskRaw(m.id, { start_date: '2099-01-01' } as never, { source: 'test' }),
-    'it is of a team he stopped': (m) => updateTaskRaw(lead, { team_stop: { at: new Date().toISOString(), members: [{ id: m.id }] } } as never, { source: 'test' }),
+    'it is of a team he stopped': (m) => teamStop([m]),
     'it is in one long turn': (m) => updateSessionRecord(m.sid, { process_status: 'running' } as never),
   }
   for (const [why, hold] of Object.entries(UNREAD_HOP)) {
@@ -866,7 +1037,7 @@ describe('chains and older records', () => {
             if (why !== 'it is in one long turn') expect(await pointerOf(last)).toMatchObject({ taskId: root.id, askKey: askKey(OTHER) })
           }
         } finally {
-          await updateTaskRaw(lead, { team_stop: undefined } as never, { source: 'test' })
+          await teamStop([])
         }
       })
     }

@@ -6,8 +6,12 @@
  *
  * The guard: whatever evidence the fold can read says yes, and an unread fold still never reads
  * answered. The evidence is every function of FoldContext, by a proxy, so one added later is asked here
- * too, with no row to add. The ways he ends such a question on a real server: the ENDS table of
- * tests/e2e/ask-owner-asks-again.test.ts.
+ * too, with no row to add; and an answered teammate (`relatives`) by every way it can match. The ways he
+ * ends such a question on a real server: the ENDS table of tests/e2e/ask-owner-asks-again.test.ts.
+ *
+ * And before the fold is under the new question: while the owner asks one nobody read, only an answer
+ * recorded to the pointed one (RECORDS) answers it. Words of his in that chat are none (he may have asked
+ * back), and neither is any evidence added later, until it is put in RECORDS.
  */
 import { describe, it, expect } from 'vitest'
 import { askKey, foldSameAsk, foldWords, type FoldContext, type RelativeAsk, type SameAskFold } from '../../src/core/same-ask.js'
@@ -58,5 +62,41 @@ describe('a question nobody read yet never answers the task behind it', () => {
     expect(s.sameAsk).toMatchObject({ ask: OTHER, unread: true, at: LATER })
     expect(foldWords(s.sameAsk!)).not.toContain('the same decision')
     expect(s.waitingOn).toContain('Keeper')
+  })
+
+  it('a teammate shown as answered, by its own question nobody read, is no answer either', () => {
+    // Every word a report keeps of the task it named, as the store has them (`same_as` and the pointer).
+    const named = { ...report(FIRST), same_as: 'keeper' }
+    const relatives = [owner({ answered: true, decision: { id: 'ask-0000beef', key: 'k' } })]
+    for (const prev of [null, fold({ unread: true }), fold({ ask: FIRST })]) {
+      const s = foldSameAsk('follower', derived, [], { report: named, prev, relatives, nowIso: LATER, ownerNow: owner({ unread: 'follower' }) })
+      expect(s.sameAsk, JSON.stringify(prev)).toMatchObject({ unread: true })
+      expect(s.sameAsk?.answered).toBeUndefined()
+      expect(foldSameAsk('follower', derived, [], { report: named, prev: prev?.sameAsk?.unread ? prev : null, relatives })).toBe(derived)
+    }
+  })
+
+  /** The evidence that names the pointed ask itself: an answer recorded to it, his reply on the thread that carries it. */
+  const RECORDS = ['answeredAt', 'repliedThere']
+  const wordsOnly = Object.fromEntries(RECORDS.map((k) => [k, () => null])) as Partial<FoldContext>
+  const next = { ownerNow: owner({ unread: 'follower' }), nowIso: LATER }
+
+  it('while the owner asks a question nobody read, every evidence but a record leaves the task waiting, never answered', () => {
+    for (const was of [fold({ ask: FIRST }), fold({ ask: FIRST, answered: true })]) {
+      const s = foldSameAsk('follower', derived, [], yes({ ...wordsOnly, ...next, report: { ...report(FIRST), decision_owner: { ...report(FIRST).decision_owner, at: AT } }, prev: was }))
+      expect(s.sameAsk).toMatchObject({ ask: OTHER, unread: true })
+      expect(s.sameAsk?.answered).toBeUndefined()
+    }
+  })
+
+  it('a record of an answer to the pointed ask counts all the same, each one', () => {
+    for (const k of RECORDS) {
+      const s = foldSameAsk('follower', derived, [], { ...wordsOnly, ...next, [k]: () => LATER, report: report(FIRST), prev: fold({ ask: FIRST }) })
+      expect(s.sameAsk, k).toMatchObject({ ask: FIRST, answered: true })
+    }
+  })
+
+  it('where no pass reads the question, the task is not kept behind it', () => {
+    expect(foldSameAsk('follower', derived, [], yes({ ...wordsOnly, report: report(FIRST), prev: fold({ ask: FIRST }), ownerNow: owner({ unread: 'follower', noReader: true }) }))).toBe(derived)
   })
 })

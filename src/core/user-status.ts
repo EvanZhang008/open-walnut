@@ -230,8 +230,10 @@ export interface StatusReport {
    *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
    *  `apart`: the task it names asked him something else, so the pointer holds no more: read as another
    *  decision (`other`), not read in the pass's tries (`unread`), or over before it was read (`ended`)
-   *  (sessions/owner-reask.ts; an older Walnut reads such a pointer as one that does not hold too). */
-  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended' };
+   *  (sessions/owner-reask.ts; an older Walnut reads such a pointer as one that does not hold too).
+   *  `answered_at`: he wrote in that task's chat while it asked the named ask, and what it asked next was
+   *  read as another decision then: his words answered the named one (same-ask.ts `pointed`). */
+  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended'; answered_at?: string };
   /** needs: the place this ask named that was no pointer, once its session was told so (sessions/status-question.ts). */
   same_as_unbound?: string;
   /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one

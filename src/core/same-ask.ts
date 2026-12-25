@@ -287,6 +287,13 @@ export interface SameAskFold {
    *  it is the same decision (sessions/owner-reask.ts): it only keeps this task's ask off him, and what
    *  he says to that question answers nothing here. */
   unread?: true;
+  /** With `unread`: the ask this task left there, when he wrote in that task's chat while it still asked it.
+   *  He may have answered it or asked back, so it is no answer until the ask of now was read as another
+   *  decision (`answered_at` on the pointer). */
+  pointed?: string;
+  /** With `answered`: he wrote at the place it gave way to and named no decision. It is told to read
+   *  that first, and to a task that waits on this one it is no answer. */
+  spoke?: true;
   /** threads_reply_tag: the id of the decision it folded under, which the holder may carry on a
    *  needs thread of its own later (org/thread-held-decision.ts). Absent with the experiment off. */
   decision?: string;
@@ -351,6 +358,18 @@ export interface RelativeAsk extends RolledAsk {
   letter?: true;
   /** Not the ask that was pointed at, and not read yet (SameAskFold.unread): the task whose pointer it is no more, the asker itself or one in between. */
   unread?: string;
+  /** With `unread`: the pass leaves the asker alone, so nobody will read it (sessions/standing-reads.ts), and the asker is not kept behind it. */
+  noReader?: true;
+  /** With `answered`: SameAskFold.spoke. */
+  spoke?: true;
+}
+
+/** The fold made before, by what the pass read since (`pointer`, sessions/owner-reask.ts): the same decision, or another one after he had written there about the pointed one. */
+function foldRead(was: SameAskFold | undefined, pointer: StatusReport['decision_owner']): SameAskFold | undefined {
+  if (!was?.unread || !pointer) return was;
+  const { unread: _unread, pointed, decision, ...fold } = was;
+  if (pointer.askKey === askKey(was.ask)) return { ...fold, ...(decision ? { decision } : {}) };
+  return pointed && pointer.answered_at ? { ...fold, ask: pointed, answered: true } : was;
 }
 
 /** Of two teammates that both show the same ask, the one whose shows: the older task, then the lower id. */
@@ -388,17 +407,20 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
  * there (a message from a person to it after the fold) and only while this task holds the same
  * report; anything else (the subtask moved away, snoozed, asks something else) brings this task's
  * own ask back, so an ask is never hidden on a guess. A fold under a question nobody read yet
- * (`unread`) is held by that question alone: no evidence answers it, until the pointer names it.
+ * (`unread`) is held by that question alone: no evidence answers it, until the pointer names it. While
+ * the deeper task asks such a question, the pointed one is answered only by a record of an answer to it:
+ * his words in that chat may as well have asked back (2026-12-24, a review: he asked "which office?", the
+ * task asked again in other words, and the one waiting on it was told "answered, do not ask again").
  */
 export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly RolledAsk[], ctx: FoldContext = {}): UserStatus {
   if (derived.state !== 'needs' || !derived.ask || !derived.source || !FOLDABLE_SOURCES.has(derived.source)) return derived;
   const own = ctx.report ?? null;
   const key = askKey(derived.ask);
   const stamp = stampOf(derived, own);
-  const was = ctx.prev?.sameAsk;
-  // Read as the same decision since: the pointer names that question now (owner-reask.ts).
-  const read = !!was?.unread && own?.decision_owner?.askKey === askKey(was.ask);
-  const prev = read ? { ...was!, unread: undefined } : was;
+  const pointer = own?.decision_owner;
+  const prev = foldRead(ctx.prev?.sameAsk, pointer);
+  // With a stored pointer, it alone says whether the task it names is asked the same.
+  const named = pointer && !ctx.decisionOwner ? undefined : own?.same_as;
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
   const draftStillLocal = (ask: string): boolean => !isLocalDraftAsk(ask) || localDraftContext(derived.ask!, draftContext);
   const same = (a: RolledAsk): boolean => {
@@ -410,7 +432,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       || sameAskText(derived.ask, a.ask)) return true;
     if (theirs?.ask_distinct) return false;
     if ((a as RelativeAsk).matter && !own?.ask_distinct) return true;
-    return own?.same_as === a.id || theirs?.same_as === selfId || sameAskText(derived.ask, a.ask);
+    return named === a.id || theirs?.same_as === selfId || sameAskText(derived.ask, a.ask);
   };
   const pick = (): { hit: RolledAsk; team?: true } | undefined => {
     if (ctx.decisionOwner) return { hit: ctx.decisionOwner, team: true };
@@ -429,6 +451,8 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   };
   const picked = pick();
   let fold: SameAskFold | null = null;
+  /** The pointed ask, once he wrote in that chat while it was asked and the task asks one nobody read by now. */
+  let pointed = prev?.unread && prev.key === key ? prev.pointed : undefined;
   const under = ({ hit, team }: { hit: RolledAsk; team?: true }): SameAskFold => {
     const unread = !!(hit as RelativeAsk).unread;
     const kept = prev && prev.id === hit.id && prev.key === key;
@@ -442,7 +466,8 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
       ...((hit as RelativeAsk).letter ? { letter: true as const } : {}),
-      ...(unread ? { unread: true as const } : {}),
+      ...((hit as RelativeAsk).spoke ? { spoke: true as const } : {}),
+      ...(unread ? { unread: true as const, ...(pointed ? { pointed } : {}) } : {}),
       ...(decision ? { decision } : {}),
     };
   };
@@ -460,13 +485,19 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     } else if (prev && prev.key === key && prev.stamp === stamp && prev.at) {
       // The answer reached that task: a person wrote to it, or a lead, VP or Main answered it there.
       const since = takenBack ? takenAt : Date.parse(prev.at);
-      const reached = [ctx.personInputAt?.(prev.id), ctx.answeredAt?.(prev.id, prev.ask), ctx.repliedThere?.(prev.id, prev.ask, prev.decision)]
-        .map((v) => Date.parse(v ?? '')).filter(Number.isFinite);
-      if ((prev.answered && !takenBack) || ctx.answeredThere?.(prev.id) || reached.some((t) => t >= since)) fold = { ...prev, answered: true };
+      const reached = (...at: Array<string | null | undefined>) => at.some((v) => Date.parse(v ?? '') >= since);
+      const recorded = reached(ctx.answeredAt?.(prev.id, prev.ask), ctx.repliedThere?.(prev.id, prev.ask, prev.decision));
+      const stands = !!prev.answered && !takenBack;
+      const words = stands || reached(ctx.personInputAt?.(prev.id));
+      // Told already (a pointer with no time: by an older Walnut), or its next ask was read as another decision.
+      const settled = stands && !!pointer && (!!pointer.told_at || !pointer.at || !!pointer.answered_at);
+      // Neither words of his in that chat nor how that task's own ask of now stands say anything of the pointed one while it asks a question nobody read.
+      if (recorded || settled || (!ctx.ownerNow?.unread && (words || ctx.answeredThere?.(prev.id)))) fold = { ...prev, answered: true };
+      else if (words) pointed = prev.ask;
     }
   }
-  // Answered before it was read: no place to wait on, and no answer.
-  if (!fold && ctx.ownerNow && !(ctx.ownerNow.unread && ctx.ownerNow.answered)) fold = under({ hit: ctx.ownerNow, team: true });
+  // Answered before it was read, or read by nobody: no place to wait on, and no answer.
+  if (!fold && ctx.ownerNow && !(ctx.ownerNow.unread && (ctx.ownerNow.answered || ctx.ownerNow.noReader))) fold = under({ hit: ctx.ownerNow, team: true });
   if (!fold) return derived;
   const out: UserStatus = {
     state: 'waiting', kind: 'task', waitingOn: foldWords(fold), sameAsk: fold,

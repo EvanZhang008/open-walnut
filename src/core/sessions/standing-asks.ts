@@ -52,7 +52,6 @@
 import { withoutCredentials } from '../credential-text.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { log } from '../../logging/index.js';
-import { snoozedUntil } from '../snooze.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { experimentCache } from '../experimental-cache.js';
 import { meaningCandidates, privacyAllows, repeatLevel, type HisAnswer, type RepeatLevel } from '../ask-repeat.js';
@@ -68,6 +67,7 @@ import { pressedOnThread } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { cardEnd, endWords, threadsReader } from './card-end.js';
 import { followedPlace } from './standing-follow.js';
+import { passReader } from './standing-reads.js';
 import type { StandingAsk } from './task-record-types.js';
 export type { StandingAsk } from './task-record-types.js';
 
@@ -275,15 +275,12 @@ async function standingPass(nowMs: number): Promise<string[]> {
     const { updateTaskRaw } = await import('../task-manager.js');
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
-    // The org is off (org/org-enabled.ts): Main and the VPs are not woken, and their note would be refused.
-    const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
-    const orgOff = !(await isOrgEnabled());
-    const quieted = new Set(now.everything.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
+    // Read before the reader asks what is cached of it.
+    await (await import('../org/org-enabled.js')).isOrgEnabled();
+    const reads = passReader(now.everything, nowMs);
     const titleOf = (id: string) => now.byId.get(id)?.title ?? id;
     const budget = { calls: 0 };
     const tell = await standingTellOn();
-    // A snoozed task is not reminded before its date (snooze.ts), like the re-checks on this clock.
-    const leftAlone = (t: Task) => !!t.plugin_only || quieted.has(t.id) || (orgOff && isOrgNode(t)) || !!snoozedUntil(t, now.byId, nowMs);
     // The tasks that left their decision to one whose ask changed (owner-reask.ts), first: their own ask
     // is hidden meanwhile. Telling off, none is hidden (standingPassKnownOff).
     const samePlace = async (gives: HisAnswer, places: readonly HisAnswer[]) => {
@@ -295,9 +292,9 @@ async function standingPass(nowMs: number): Promise<string[]> {
       return room ? null : 'later' as const;
     };
     if (tell) {
-      woken.push(...await (await import('./owner-reask.js')).readMovedOwners(now, nowMs, samePlace, leftAlone, TOLD_PER_PASS));
+      woken.push(...await (await import('./owner-reask.js')).readMovedOwners(now, nowMs, samePlace, reads, TOLD_PER_PASS));
       // And the followed places of other teams that ask in other words: runStandingEnded tells those.
-      await (await import('./standing-reask.js')).readMovedMarks(now, nowMs, samePlace, leftAlone);
+      await (await import('./standing-reask.js')).readMovedMarks(now, nowMs, samePlace, reads);
     }
     if (now.open.length < 2) return woken;
     const order = standingOrder(now.open);
@@ -315,7 +312,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
     for (const gives of places) {
       if (woken.length >= TOLD_PER_PASS) break;
       const task = now.byId.get(gives.node);
-      if (!task || woken.includes(task.id) || leftAlone(task)) continue;
+      if (!task || woken.includes(task.id) || !reads(task)) continue;
       const mine = placeKey(gives);
       const kept = task.standing_asks ?? [];
       // Told already, and the place it was pointed at still asks: one pointer a place, never a second one at another place.
@@ -363,7 +360,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
       }
     }
     const crossCalls = budget.calls;
-    const readable = places.filter((a) => { const t = now.byId.get(a.node); return !!t && !leftAlone(t); });
+    const readable = places.filter((a) => { const t = now.byId.get(a.node); return !!t && reads(t); });
     const foundSame = await sameTaskPairs(readable, (a) => sameTaskKeepers(a, order, now), titleOf, nowMs, budget);
     if (budget.calls || woken.length || foundOff || foundSame) {
       log.task.info('standing asks: pass', { open: now.open.length, calls: budget.calls, told: woken.length, found: foundOff, tell, sameTask: foundSame, sameTaskCalls: budget.calls - crossCalls });
@@ -555,13 +552,12 @@ async function endedPass(nowMs: number): Promise<string[]> {
     const { updateTaskRaw } = await import('../task-manager.js');
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
-    const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
+    await (await import('../org/org-enabled.js')).isOrgEnabled();
     const { personInputAtOf } = await import('../same-ask-tree.js');
     // Through the module, so a read that fails is seen as one (never an empty list).
     const store = await import('../org/threads-store.js');
     const threadsOf = threadsReader((node) => store.readThreads(node));
-    const orgOff = !(await isOrgEnabled());
-    const quieted = new Set(now.everything.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
+    const reads = passReader(now.everything, nowMs);
     const at = new Date(nowMs).toISOString();
     const samePlace = (k: StandingAsk, m: StandingAsk) => k.node === m.node && (k.threadId ?? '') === (m.threadId ?? '') && !k.ended;
     // One write of the task's marks, read under the row's lock; false: nothing written.
@@ -570,8 +566,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
     for (const task of now.everything) {
       if (woken.length >= TOLD_PER_PASS) break;
       const kept = task.standing_asks ?? [];
-      if (!kept.some((m) => m.node && !m.ended) || task.phase === 'COMPLETE' || task.status === 'done' || task.plugin_only) continue;
-      if (quieted.has(task.id) || (orgOff && isOrgNode(task)) || snoozedUntil(task, now.byId, nowMs)) continue;
+      if (!kept.some((m) => m.node && !m.ended) || task.phase === 'COMPLETE' || task.status === 'done' || !reads(task)) continue;
       for (const m of kept) {
         if (!m.node || m.ended) continue;
         if (followsNothing(task, m, now)) {

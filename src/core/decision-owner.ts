@@ -19,6 +19,7 @@ import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecis
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { replyTagNow } from './org/reply-card-switch.js';
 import { standingPassKnownOff } from './sessions/standing-asks.js';
+import { passReader } from './sessions/standing-reads.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
 import { log } from '../logging/index.js';
 
@@ -105,13 +106,14 @@ function standingPointed(task: Task, owner: Task | undefined, ref: Ref): Pointed
  * `follow`: a task whose ask has another id or another place by now (reworded, put on a card, in a
  * letter) is still the one to wait on while it asks him anything; whether that is the pointed decision is
  * read later, by meaning (sessions/owner-reask.ts; 2026-12-24, one task said its ask in other words and
- * the two that waited on it asked him too). Not while that read is off: nobody would say when it is another,
- * nor for a task the pass never reads. What it found then has `unread`: the one word on whether an ask was
- * read as the pointed decision, for the fold (same-ask.ts) and for the pass (movedOwner) alike.
+ * the two that waited on it asked him too). Not while that read is off: nobody would say when it is another.
+ * What it found then has `unread`: the one word on whether an ask was read as the pointed decision, for the
+ * fold (same-ask.ts) and for the pass (movedOwner) alike; `noReader` with it when the pass leaves this
+ * task alone (sessions/standing-reads.ts), so nothing of the task may be hidden on it.
  */
 export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>, lettersOf?: LettersOf, follow = false): PointedAsk | undefined {
   if (binding?.apart) return undefined;
-  const goesOn = follow && !standingPassKnownOff() && !task.plugin_only;
+  const goesOn = follow && !standingPassKnownOff();
   // `tasksById`: the tasks as the caller reads them now (a pass that wrote onto copies of some of `all`'s rows); `all` is for the tree.
   const byId = tasksById ?? tasksByIdOf(all);
   if (binding && leftOutside(binding)) return outsidePointed(task, byId.get(ownerId), binding, lettersOf);
@@ -122,7 +124,7 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
   /** Whose pointer `ref` is, and the first of them that names an ask its place no longer has. */
   let holder = task.id;
   let unread: string | undefined;
-  const found = (a: PointedAsk | undefined): PointedAsk | undefined => (a && unread ? { ...a, unread } : a);
+  const found = (a: PointedAsk | undefined): PointedAsk | undefined => (a && unread ? { ...a, unread, ...(passReader(all)(task) ? {} : { noReader: true as const }) } : a);
   let settled: PointedAsk | undefined;
   for (let hops = 0; hops < 12; hops++) {
     const owner = byId.get(id);
@@ -161,7 +163,9 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (stored && leftOutside(stored)) {
       // Never back to the asker: each would wait on the other, and nobody would show the decision.
       const held = seen.has(stored.taskId) ? undefined : outsidePointed(owner, byId.get(stored.taskId), stored, lettersOf);
-      if (held) return found({ id: owner.id, title: owner.title, ask: owner.status_report!.ask!, ...(held.answered ? { answered: true } : {}) });
+      // He only wrote there: its own words to read first, and no answer to whoever waits on it (2026-12-24, a
+      // review: the last one of a chain was told "answered there, do not ask again" on words about another question).
+      if (held && !held.spoke) return found({ id: owner.id, title: owner.title, ask: owner.status_report!.ask!, ...(held.answered ? { answered: true } : {}) });
     } else {
       if (s?.sameAsk?.answered) {
         settled = { id: s.sameAsk.id, title: s.sameAsk.title, ask: s.sameAsk.ask, answered: true };
