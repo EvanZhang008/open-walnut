@@ -20,6 +20,7 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { namingReplies } from '../../../web/src/api/org-threads'
 import { conversationsOf } from '../../../web/src/components/org/conversation-status'
 import { eachOf } from '../../../web/src/components/org/request-each'
@@ -37,7 +38,7 @@ const NONE = new Set<string>()
 let NODE = 'node-one-press'
 let n = 0
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
-const SAID = ['One of three beds gets the noon water.', 'Two of three beds get the noon water.', 'The pipe for the last bed is on order.', 'The pipe is in: all three beds get the noon water.']
+const SAID = ['One bed gets the noon water.', 'The hose by the shed leaked and has a new washer.', 'A second pump costs 40 and comes on Monday.', 'All three beds are wet by half past twelve, measured today.']
 
 /** The boxes each view draws of a thread. */
 const VIEWS: Record<string, (t: Shown, raw: OrgThread) => Box[]> = {
@@ -45,10 +46,10 @@ const VIEWS: Record<string, (t: Shown, raw: OrgThread) => Box[]> = {
   'By conversation': (t) => itemsOfThread(t as never, NONE, Date.now(), { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true, status: true }).filter((c) => !c.read).map((c) => c.b as unknown as Box),
 }
 
-/** Threads as agents write them: `say` is a thread_update with words, `ask` his message. */
+/** Threads as agents write them: `say` is a thread_update with a result for him (plain progress is handled as it is written), `ask` his message. */
 const WRITTEN: Record<string, () => Promise<string>> = {
   'one the agent opened, each update after the last': async () => {
-    const t = await store.openNodeThread(NODE, { from: 'node', title: 'Water at noon too', text: SAID[0]!, state: 'working' } as never, 'agent')
+    const t = await store.openNodeThread(NODE, { from: 'node', title: 'Water at noon too', text: SAID[0]!, state: 'answered' } as never, 'agent')
     for (const words of SAID.slice(1)) await say(t.id, words)
     return t.id
   },
@@ -63,7 +64,7 @@ const WRITTEN: Record<string, () => Promise<string>> = {
     return id
   },
   'one the agent opened, with every other update read before the next came': async () => {
-    const t = await store.openNodeThread(NODE, { from: 'node', title: 'Water at noon too', text: SAID[0]!, state: 'working' } as never, 'agent')
+    const t = await store.openNodeThread(NODE, { from: 'node', title: 'Water at noon too', text: SAID[0]!, state: 'answered' } as never, 'agent')
     await readAll(t.id)
     for (const [i, words] of SAID.slice(1).entries()) { await say(t.id, words); if (i % 2 === 1) await readAll(t.id) }
     return t.id
@@ -74,7 +75,7 @@ async function ask(): Promise<string> {
   await tick()
   return (await store.fileThreadMessage(NODE, { text: 'Can all three beds get water at noon?', via: 'chat', at: new Date().toISOString() })).thread.id
 }
-async function say(id: string, words: string): Promise<void> { await tick(); await store.patchThread(NODE, id, { reply: words, state: 'working' } as never, 'agent') }
+async function say(id: string, words: string): Promise<void> { await tick(); await store.patchThread(NODE, id, { reply: words, state: 'answered' } as never, 'agent') }
 /** He reads what stands on the thread now, each by its own name. */
 async function readAll(id: string): Promise<void> {
   await tick()
@@ -104,7 +105,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: true } } as never)
+    await updateConfig({ experimental: { threads: true, threads_ack_stays: true, threads_request_response: true } } as never)
+    await refreshPromptInputs()
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
     requestSwitches(true)
