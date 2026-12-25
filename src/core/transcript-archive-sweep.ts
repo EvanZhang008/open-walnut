@@ -32,11 +32,14 @@ const AGE_CHANGE_MS = 60_000
 const PASS_BUDGET_MS = 10 * 60_000
 const PASS_TIMEOUT_MS = PASS_BUDGET_MS + 5 * 60_000
 
-/** Days a session stays plain; 0 = the archive is off. A value below 1 that is not 0 reads as the default. */
+/**
+ * Days a session stays plain; 0 = the archive is off. A value below 1 that is not 0 reads as the default.
+ * A part of a day counts (47.5): on a nearly full disk an age is lowered in steps that each write little.
+ */
 export function historyCompressDays(config: Pick<Config, 'session'> | null | undefined): number {
   const v = config?.session?.history_compress_days
   if (v === 0) return 0
-  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : DEFAULT_HISTORY_COMPRESS_DAYS
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? v : DEFAULT_HISTORY_COMPRESS_DAYS
 }
 
 export interface ArchiveConn {

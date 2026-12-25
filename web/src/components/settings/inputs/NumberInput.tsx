@@ -19,7 +19,8 @@ interface NumberInputProps
   placeholder?: string
   min?: number
   max?: number
-  step?: number
+  /** 'any' takes a part of a unit too (47.5). */
+  step?: number | 'any'
   /** Commit points for callers that persist on commit rather than per keystroke. */
   onBlur?: () => void
   onEnter?: () => void

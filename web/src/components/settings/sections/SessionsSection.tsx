@@ -9,6 +9,7 @@ import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SettingsCheckbox } from '../inputs/SettingsCheckbox';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useCommitField } from '../inputs/useCommitField';
+import { clampHistoryDays } from './history-days';
 import { MicInput } from '@/components/common/BoxMic';
 import '@/styles/settings-mic.css';
 import { useSerialSave, type OnSave } from './GeneralSection';
@@ -93,7 +94,7 @@ export function SessionsSection({ config, onSave }: Props) {
   const historyDays = useCommitField<number | undefined>(
     config.session?.history_compress_days,
     (v) => saveSession({ history_compress_days: v }, 'sessions.history-compress'),
-    { rowKey: 'sessions.history-compress', kind: 'number', clamp: (v) => (v == null ? v : Math.max(0, Math.round(v))) },
+    { rowKey: 'sessions.history-compress', kind: 'number', clamp: clampHistoryDays },
   );
   const idleCompact = useOptimisticSetting<boolean>(
     config.session?.idle_compaction?.enabled !== false,
@@ -188,7 +189,7 @@ export function SessionsSection({ config, onSave }: Props) {
           title="Claude Code's own session list in a terminal shows a compressed session again once Walnut opened it."
           htmlFor="history-compress"
           error={historyDays.error}
-          control={<NumberInput id="history-compress" field={historyDays.inputProps} unit="days" placeholder="60" min={0} />}
+          control={<NumberInput id="history-compress" field={historyDays.inputProps} unit="days" placeholder="60" min={0} step="any" />}
         />
       </SettingsGroup>
       <HistoryRemoteGroup config={config} save={(patch) => saveSession(patch, 'sessions.history-remote')} />

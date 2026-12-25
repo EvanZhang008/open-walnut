@@ -14,7 +14,7 @@ describe('session history archive sweep', () => {
   it('reads the retention days: default 60, 0 off, junk the default', () => {
     expect(historyCompressDays({})).toBe(60)
     expect(historyCompressDays({ session: { history_compress_days: 0 } })).toBe(0)
-    expect(historyCompressDays({ session: { history_compress_days: 14.7 } })).toBe(14)
+    expect(historyCompressDays({ session: { history_compress_days: 14.7 } })).toBe(14.7)
     expect(historyCompressDays({ session: { history_compress_days: -3 } })).toBe(60)
   })
 
@@ -32,6 +32,13 @@ describe('session history archive sweep', () => {
       { host: 'dev', skipped: 'usage-not-read' },
       { host: 'old', skipped: 'no-capability' },
     ])
+  })
+
+  it('sends an age with a part of a day as it is, and lowering by a part of a day asks for a pass', async () => {
+    const a = conn('__local__', ['transcript-archive-v1'])
+    await archiveHistoryOnce({ conns: [a.c], config: { session: { history_compress_days: 47.5 } }, usageRead: () => true })
+    expect(a.sent[0].args.olderThanDays).toBe(47.5)
+    expect(ageAsksForPass(48, 47.5)).toBe(true)
   })
 
   it('does nothing when turned off, and reports a refusal or a pass already running', async () => {

@@ -16,6 +16,7 @@ import {
   type OptimisticState,
 } from '../../web/src/components/settings/inputs/useOptimisticSetting.js'
 import { commitText, parseCommitText, planCommit } from '../../web/src/components/settings/inputs/useCommitField.js'
+import { clampHistoryDays } from '../../web/src/components/settings/sections/history-days.js'
 import {
   disclosureStorageKey,
   hashTargetId,
@@ -100,6 +101,11 @@ describe('commit field planning', () => {
     const nonNegative = (v: number | undefined) => (v === undefined ? v : Math.max(0, v))
     expect(planCommit<number | undefined>('-5', '30', 'number', nonNegative)).toEqual({ action: 'commit', value: 0, text: '0' })
     expect(planCommit<number | undefined>('-5', '0', 'number', nonNegative)).toEqual({ action: 'skip', text: '0' })
+  })
+
+  it('leaves a compress age with a part of a day alone when the page is only opened and left', () => {
+    expect(planCommit<number | undefined>('47.5', '47.5', 'number', clampHistoryDays)).toEqual({ action: 'skip', text: '47.5' })
+    expect([-3, 0, 0.5, 1, 30, undefined].map(clampHistoryDays)).toEqual([0, 0, 1, 1, 30, undefined])
   })
 
   it('empty number clears (undefined); text keeps spaces as typed', () => {
