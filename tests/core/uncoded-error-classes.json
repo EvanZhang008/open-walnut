@@ -140,6 +140,7 @@
   "InstanceLockError",
   "InvalidCloudSessionPayloadError",
   "JobsNotKnownYetError",
+  "ItemsOver",
   "KeepFailedError",
   "LateError",
   "LeaderAway",
