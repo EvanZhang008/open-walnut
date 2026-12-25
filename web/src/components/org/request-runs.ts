@@ -142,7 +142,7 @@ export const storedAlone = (deciding: boolean, apart = false): Stored => (m) => 
   ?? storedOwn(deciding, apart)({ ...m, replies: (m.replies ?? []).map((r) => (isTold(r) ? { ...sayingNow(r, { kind: 'answer' }), atWork: true as const } : r)) });
 
 /** The message of his the node's words `u` are stored under, and those words whole: the reply written at their time, else the last that says the same. An earlier note keeps the head of a long one (core/org/reply-earlier-of.ts earlierLines). */
-function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: string; text: string; kind: ThreadReply['kind']; told: boolean; acted: boolean } | undefined {
+function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: string; at: string; text: string; kind: ThreadReply['kind']; told: boolean; acted: boolean } | undefined {
   const words = flat(u.text ?? '');
   const head = u.kind === 'update' && words.endsWith('\u2026') ? words.slice(0, -1).trimEnd() : '';
   const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: apart ? ownPart(r.text) : r.text, kind: r.kind, told: isTold(r), acted: !!r.acted }))).sort((a, b) => a.at.localeCompare(b.at));
@@ -220,8 +220,20 @@ export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread,
  * thing said on that question's (`news`: withNewsOn; the Time view, which draws each at its own time, keeps the box). A decision he has not made yet is its own box, never the answer of the question it is stored under. Pure.
  */
 export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, opts: { stored?: Stored; requests?: boolean; news?: boolean } = {}): CardBoxes<OrgThreadMessage> {
-  const out = updatesAsAnswers(boxes, t, opts);
+  const out = updatesAsAnswers(withTimes(boxes, t), t, opts);
   return opts.news ? withNewsOn(out, t) : out;
+}
+
+/**
+ * An earlier note says no time of its own: the words are the reply that wrote them, so its time is theirs. Without it, the
+ * answer that was newest until a question came next stood first in its Request, with no time (2026-12-25, QA). Pure.
+ */
+function withTimes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const timed = (b: Box): Box => {
+    const at = b.kind === 'update' && !b.at && b.text?.trim() ? askedFor(b, t.messages as readonly Msg[], true)?.at : undefined;
+    return at ? { ...b, at } : b;
+  };
+  return [...boxes.open, ...boxes.earlier].some((b) => timed(b) !== b) ? { ...boxes, open: boxes.open.map(timed), earlier: boxes.earlier.map(timed) } : boxes;
 }
 
 /**

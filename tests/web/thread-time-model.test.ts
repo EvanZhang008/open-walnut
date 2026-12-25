@@ -203,6 +203,16 @@ it('by thread a close is no news: a done thread stands at the time of its words'
   expect(wordsAt(done)).toBe(ago(179));
 });
 
+it('three answers he has not read, then a question: each answer keeps its time and its place', () => {
+  const words = ['One bed is dug.', 'The hose has a new washer.', 'A second pump costs 40.'];
+  const beds = { ...asked('m1', 60, 'How far are the beds?', words.map((w, i) => reply(`rp-${i}`, 40 - i * 10, w))), req: 1 } as { replies: unknown[] };
+  beds.replies.push({ ...reply('rp-3', 5, 'Which pump do I buy?', 'ask'), askId: 'a1', ask: 'Which pump do I buy?' });
+  const t = thread('beds', [beds], { state: 'needs', needsAt: ago(5), askId: 'a1', ask: 'Which pump do I buy?', reply: `Which pump do I buy?\n\n**Earlier on this card:** ${words[2]}`, replyAt: ago(5) });
+  const item = byConversation([t], NONE, NOW, { ...FACTS, once: true }).find((c) => c.b?.messages.length)!;
+  const drawn = [...(item.b!.more ?? []), item.b!].map((p) => [p.at, p.text]);
+  expect(drawn).toEqual(words.map((w, i) => [ago(40 - i * 10), w]));
+});
+
 it('a waiting question put otherwise is news at the time of its newer words, though he is waited on since the first', () => {
   const ask = (id: string, min: number, askId: string, text: string) => ({ ...reply(id, min, text, 'ask'), askId, ask: text });
   const floor = thread('floor', [{ ...said('m1', 60, 'Which floor?'), req: 1, replies: [ask('rp-1', 50, 'a1', 'Oak or larch?'), ask('rp-2', 4, 'a2', 'Oak, larch or cork?')] }],
