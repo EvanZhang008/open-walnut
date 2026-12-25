@@ -60,6 +60,7 @@ import {
 } from '../../src/core/session-tracker.js'
 import { launchPromptFor } from '../../src/core/sessions/launch-prompts.js'
 import { sideThreadManager } from '../../src/core/sessions/side-thread-manager.js'
+import { _resetJudgeOfForTesting, setHostJudgeProbe } from '../../src/core/sessions/judge-of.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../src/core/sessions/output-mode.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
 
@@ -181,6 +182,92 @@ describe('standby prewarm', () => {
     await settle()
     expect(mocks.terminateSession).toHaveBeenCalledWith(stale, { force: true })
     expect((await getSessionByClaudeId(stale!))?.archived).toBe(true)
+  })
+})
+
+/**
+ * A standby is taken by renaming its lane. On a session its host's own service judges, the lane is
+ * that host's field: the leader's rename is left out, the session stays "the standby", and the
+ * next prewarm retired it under the question it was answering (2026-12-25: 5 of 5 on a host, the
+ * follow-up read "side thread is archived"). So such a parent gets no standby and every ask forks.
+ */
+describe('a parent another server judges', () => {
+  const HOSTED = '22222222-2222-4222-8222-222222222222'
+
+  beforeEach(async () => {
+    _resetJudgeOfForTesting()
+    setHostJudgeProbe((host) => host === 'devbox')
+    // Its own task: a task has one active session, and the parent on this machine holds task-77.
+    await createSessionRecord(HOSTED, 'task-78', 'proj', '/repo/walnut', {
+      title: 'Runs on the dev box',
+      cliModel: 'opus[1m]',
+      outputFile: '/tmp/streams/hosted.jsonl',
+      host: 'devbox',
+    })
+  })
+  afterEach(() => {
+    setHostJudgeProbe(null)
+    _resetJudgeOfForTesting()
+  })
+
+  it('is given no standby, however often the page asks for one', async () => {
+    expect(await sideThreadManager.ensureStandby(HOSTED)).toBeNull()
+    expect(await sideThreadManager.ensureStandby(HOSTED)).toBeNull()
+    await settle()
+    expect(started).toHaveLength(0)
+    expect(mocks.terminateSession).not.toHaveBeenCalled()
+  })
+
+  it('has every question answered by a fork of its own, which a later prewarm leaves alone', async () => {
+    const first = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+    expect(started).toHaveLength(1)
+    expect(started[0]!.lane).toBe(`side:${HOSTED}:${first.id}`)
+    expect(started[0]!.message).toContain('why hasPipe?')
+
+    // The page asks for the next standby right after the ask.
+    expect(await sideThreadManager.ensureStandby(HOSTED)).toBeNull()
+    const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+    await settle()
+
+    expect(started).toHaveLength(2)
+    expect(started[1]!.lane).toBe(`side:${HOSTED}:${second.id}`)
+    expect(mocks.terminateSession).not.toHaveBeenCalled()
+    for (const thread of [first, second]) {
+      expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBeFalsy()
+    }
+  })
+
+  it('still gets no standby while its host is not linked (the row says whose it is)', async () => {
+    await updateSessionRecord(HOSTED, { judge: 'host' })
+    setHostJudgeProbe(() => false)
+    expect(await sideThreadManager.ensureStandby(HOSTED)).toBeNull()
+    expect(started).toHaveLength(0)
+  })
+
+  it('never takes a standby whose row is its host\'s: the ask forks, the leftover is retired', async () => {
+    // A standby made before this rule (or while the probe said "here") whose row became the host's.
+    setHostJudgeProbe(() => false)
+    const leftover = await sideThreadManager.ensureStandby(HOSTED)
+    expect(started).toHaveLength(1)
+    await updateSessionRecord(leftover!, { judge: 'host', host: 'devbox' })
+    setHostJudgeProbe((host) => host === 'devbox')
+
+    const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+    await settle()
+
+    expect(thread.threadSessionId).not.toBe(leftover)
+    expect(started).toHaveLength(2)
+    expect(started[1]!.lane).toBe(`side:${HOSTED}:${thread.id}`)
+    expect(mocks.terminateSession).toHaveBeenCalledTimes(1)
+    expect(mocks.terminateSession).toHaveBeenCalledWith(leftover, { force: true })
+    expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBeFalsy()
+  })
+
+  it('leaves a parent on this machine its standby', async () => {
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'why hasPipe?' })
+    expect(thread.threadSessionId).toBe(standby)
+    expect(started).toHaveLength(1)
   })
 })
 

@@ -29,6 +29,7 @@ import {
 } from './side-thread-fork.js';
 import { SessionControlError } from './session-controls.js';
 import { inheritedMode } from './imported-mode.js';
+import { judgeOfRecord, judgeOfStart } from './judge-of.js';
 import type { SideQuestion } from '../side-questions.js';
 import { armKept, keptWork } from '../../lib/kept-work.js';
 
@@ -119,6 +120,9 @@ class SideThreadManager {
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       const parent = await getSessionByClaudeId(parentSid);
       if (!parent) return null;
+      // No standby for a parent another server judges, or whose copy one would: it could not be
+      // taken for a question (isStandbyUsable says why), so the ask forks fresh.
+      if (judgeOfRecord(parent) === 'host' || judgeOfStart(parent.host) === 'host') return null;
       const existing = await this.findStandby(parentSid);
       if (existing) {
         if (await this.isStandbyUsable(parentSid, existing)) {
@@ -152,6 +156,12 @@ class SideThreadManager {
     // A never-turned fork has no transcript of its own, so a dead standby is
     // unresumable — it must be replaced, never consumed.
     if (!isLive(standby)) return false;
+    // A standby is taken by renaming its lane, and on a row its host's own service judges the lane
+    // is that host's field (session-row-owner.ts): the rename written here is left out, the session
+    // stays "the standby", and the next prewarm retires it under the question it is answering
+    // (2026-12-25: 5 of 5 on a host; the follow-up read "side thread is archived"). Such a parent
+    // gets no standby (ensureStandby), and one found is not taken: the ask forks fresh.
+    if (judgeOfRecord(standby) === 'host') return false;
     // No offset captured (map lost, e.g. standby minted by an older code path)
     // → can't prove freshness → stale. Safe direction: worst case a fresh fork.
     if (!this.standbyParentOffsets.has(parentSid)) return false;
