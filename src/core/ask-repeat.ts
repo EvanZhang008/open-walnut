@@ -676,7 +676,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     const tells = !stillAsks && !opts.inConversation;
     // Said there, it fills in no status line: what to do about a card above is what is done about any other place.
-    const there = found.inTree ? repeatLine({ level: found.level, answer: found.answer }, found.nodeTitle) : line;
+    const there = found.inTree ? repeatLine({ ...found, inTree: undefined }, found.nodeTitle) : line;
     if (!stillAsks && !found.answer.open) await followHisPick(opts.taskId, found.answer, true);
     // It left its ask to a place that asks it now: told again when that place stops asking it.
     if (!stillAsks && found.answer.open) await followPlace(opts.taskId, found.answer);
