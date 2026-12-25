@@ -5,8 +5,8 @@
  *
  *  - Its task is parked (WAITING): it comes back by its own clock or trigger. The defaults take the clock's time
  *    (`clock`), which his page then shows, and wake nobody. With no clock, one that is due waits on in silence.
- *  - Else they end together, at the latest of them. One that had taken a clock whose park ended early has its own
- *    length again, from now.
+ *  - Else they end together, at the earliest of them: that one turn looks at them all, and none waits past its
+ *    time. One that had taken a clock whose park ended early has its own length again, from now.
  *  - A turn of the session is running: it may park, write or close yet, so it is looked at a minute later.
  *  - A finished or deleted task: left as they are, and they end in silence.
  */
@@ -36,8 +36,8 @@ export function settledWaits(waits: ReadonlyArray<{ id: string; s: ThreadSnoozed
   const live = waits.filter((w) => !(w.s.clock && Date.parse(w.s.until) <= nowMs));
   if (!live.length) return out;
   const own = (w: { s: ThreadSnoozed }): number => (w.s.clock ? nowMs + defaultWaitMs(w.s.byDefault ?? 1) : Date.parse(w.s.until));
-  const latest = Math.max(...live.map(own));
-  const until = park === null && latest <= nowMs ? nowMs + defaultWaitMs(WAIT_STEPS.length) : latest;
+  const first = Math.min(...live.map(own));
+  const until = park === null && first <= nowMs ? nowMs + defaultWaitMs(WAIT_STEPS.length) : first;
   for (const w of live) put(w, new Date(until).toISOString(), false);
   return out;
 }

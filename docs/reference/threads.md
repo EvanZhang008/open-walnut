@@ -2805,10 +2805,11 @@ unread stayed under Waiting with nobody told.
   next is 12 hours, then 24 each, and 4 again once he wrote or there are words for him. A thread that waited from before has no time until the session's next write on it, so no crowd wakes.
   A wip line after its own snoozed line ends that wait.
 - **A default wakes nothing that has its own clock** (`thread-wait-settle.ts`): the defaults of one session end
-  together, at the latest of them, so they are one wake. While its task is parked they take the time the task
+  together, at the earliest of them: one wake looks at them all, none waits past its time, and the session is told
+  "in at most 4 h". While its task is parked they take the time the task
   comes back by (`snoozed.clock`), end with it in silence, and the park stays; a task parked on a trigger alone
   hears nothing of them. For a task that is complete or that he stopped a default ends in silence: no message to
-  him, no other task woken. A time a session chose keeps the rules above.
+  him, no other task woken; when the session failed or is gone the card says so. A time a session chose keeps the rules above.
 - **His snooze is his** (`hisSnoozeRuns`): while it runs, no line, `thread_update`, default or merge of a session
   shortens, lengthens or ends it, and the receipt says so. His own act ends it, or news for him.
 - **Unread words stay in sight**: a session's own snooze hides nothing he has not read (`snoozedNow`), so

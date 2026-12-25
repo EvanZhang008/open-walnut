@@ -9,10 +9,12 @@
  * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
  *  - it is longer each time nothing came of it: WAIT_STEPS, back to the first once something changes (his
  *    message, words for him, work on it, a time that was chosen);
- *  - the defaults of one session end together, at the latest of them: one wake, not one each;
+ *  - the defaults of one session end together, at the earliest of them: one wake, not one each, and none waits past
+ *    its time (at the latest of them, new ones coming all day held the old ones for ever);
  *  - a task that is parked (WAITING) has a clock or a trigger of its own that brings it back: its defaults take
  *    that time (`clock`) and wake nobody, so the park stays (thread-wait-settle.ts);
- *  - with nobody to wake it ends in silence: nothing is said to him, no other task is woken for it.
+ *  - its task complete, or stopped by him, it ends in silence, and no other task is ever woken for it. Only when its
+ *    session failed or is gone does the card say so: he does not know that yet.
  * A snooze of his is his: no write of a session changes one that still runs (threads-model.ts hisSnoozeRuns).
  *
  * Asked by the store for every write that is a session's own word (threads-store.ts: a thread_create or
@@ -31,6 +33,8 @@ const HOUR_MS = 60 * 60_000;
 /** How long the `n`th default in a row lasts. */
 export const defaultWaitHours = (n: number): number => WAIT_STEPS[Math.min(Math.max(n, 1), WAIT_STEPS.length) - 1]!;
 export const defaultWaitMs = (n: number): number => defaultWaitHours(n) * HOUR_MS;
+/** The same as the session is told it: the wake of an earlier one looks at this one too. */
+export const defaultWaitWords = (n: number): string => `at most ${defaultWaitHours(n)} h`;
 
 /** The time `t`'s snooze still has to run at `nowMs`, or null: none, over, or ended by news. Pure. */
 export function waitRuns(t: OrgThread, nowMs: number): string | null {
@@ -75,5 +79,5 @@ export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, 
 /** What the call that left `t` waiting with no time is answered (`patch`: what it asked), or none. Pure. */
 export function waitNote(t: OrgThread, patch: Pick<ThreadPatch, 'snooze'>, by: ThreadWriter): string | undefined {
   if (patch.snooze?.trim() || !t.snoozed?.byDefault || t.closed || t.snoozed.by !== by || t.snoozed.at !== t.updatedAt) return undefined;
-  return `No time given: you are woken in ${defaultWaitHours(t.snoozed.byDefault)} h (${t.snoozed.until}) to look at it again, or when your task's own wait ends if it is parked. Give snooze ("2d") to choose the time.`;
+  return `No time given: you are woken in ${defaultWaitWords(t.snoozed.byDefault)} to look at it again, or when your task's own wait ends if it is parked. Give snooze ("2d") to choose the time.`;
 }

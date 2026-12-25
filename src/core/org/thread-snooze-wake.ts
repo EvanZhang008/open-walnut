@@ -48,7 +48,7 @@ import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
 import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, SNOOZE_RETRY_MS, snoozeDueAt, snoozesDueAt, takeUnsettled, unsettle } from './thread-snooze-times.js';
 import { parkClock, settleDefaultWaits } from './thread-wait-settle.js';
-import { defaultWaitHours } from './thread-wait-time.js';
+import { defaultWaitWords } from './thread-wait-time.js';
 import { sharedAnswers, shownToHim } from './thread-view.js';
 
 /** Every node's snoozes, read once at the start: the times a restart forgot. */
@@ -117,12 +117,12 @@ export interface EndedSnooze { node: string; thread: OrgThread; shown?: true }
 /** The note's line for one thread, as the session `target` reads it. Pure. */
 export function snoozeLine({ node, thread: t, shown }: EndedSnooze, target: string, nowMs: number): string {
   const s = t.snoozed!;
-  const next = s.byDefault ? defaultWaitHours(s.byDefault + 1) : 0;
+  const next = s.byDefault ? defaultWaitWords(s.byDefault + 1) : '';
   const who = s.by === `task:${target}` ? 'you' : s.by === 'human' ? 'he' : 'another task';
   const task = node === target ? '' : `"task":"${node}",`;
   const head = `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${s.byDefault ? `you left it snoozed ${agoWords(nowMs - Date.parse(s.at))} with no time` : `${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now`}. `;
   if (shown) return `${head}It is in front of him again. Check whether what it says still holds: if not, bring it up to date with thread_update {${task}"id":"${t.id}"}; if it does, leave it, for writing it again would only repeat it to him.`;
-  return `${head}Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"done","reply":"<the result>"}. Still too early: the same call with "state":"snoozed","snooze":"<until when>" instead, and you are woken again then${next ? ` (with no time: in ${next} h)` : ''}.`;
+  return `${head}Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"done","reply":"<the result>"}. Still too early: the same call with "state":"snoozed","snooze":"<until when>" instead, and you are woken again then${next ? ` (with no time: in ${next})` : ''}.`;
 }
 
 /** The note a session is woken with: its threads whose time came. Pure. */
@@ -224,7 +224,9 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
           wake.due.push({ node, thread: t, ...(t.snoozed!.by === 'human' && shownToHim(t, shared, nowMs) ? { shown: true as const } : {}) });
           wakes.set(key, wake);
         } else {
-          if (!t.snoozed!.byDefault && !shownToHim(t, shared, nowMs)) await sayNobody(node, t, found.why);
+          // A time nobody chose has nothing to tell him of a task he finished or stopped himself.
+          const known = !!t.snoozed!.byDefault && found.why !== 'failed' && found.why !== 'no_session';
+          if (!known && !shownToHim(t, shared, nowMs)) await sayNobody(node, t, found.why);
           done.push(t);
         }
       }

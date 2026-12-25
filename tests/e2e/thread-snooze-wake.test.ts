@@ -188,7 +188,7 @@ it('a snoozed line with no time, or one already passed, waits four hours; no tim
   const first = await turnEnds(task, sid, line(''))
   expect((await thread()).state).toBe('pending')
   expect(await hours()).toBeCloseTo(4, 1)
-  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('you are woken in 4 h') }))
+  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('you are woken in at most 4 h') }))
   const until = (await thread()).snoozed!.until
   // The time it has stands, and nothing is said again.
   expect((await turnEnds(task, sid, line(''))).refused ?? []).toEqual([])
@@ -206,7 +206,7 @@ it('the older word waiting is read the same, and thread_update with no time says
   const other = await newTask(4)
   const out = await executeOp('thread_update', { id: other.id, title: 'Shed', state: 'snoozed' }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: other.sid })
   expect(out.ok).toBe(true)
-  expect(JSON.stringify(out)).toContain('you are woken in 4 h')
+  expect(JSON.stringify(out)).toContain('you are woken in at most 4 h')
   expect((await other.thread()).state).toBe('pending')
 })
 
@@ -330,7 +330,7 @@ describe('a time nobody chose', () => {
       got.push(await hours())
     }
     expect(got).toEqual([4, 12, 24])
-    expect((await wakesOf(sid))[0].message).toContain('in 12 h')
+    expect((await wakesOf(sid))[0].message).toContain('in at most 12 h')
     await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
     expect(await hours()).toBe(4)
   })

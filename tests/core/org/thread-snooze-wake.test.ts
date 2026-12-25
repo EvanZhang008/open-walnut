@@ -312,6 +312,17 @@ describe('a snooze that ends', () => {
     expect(sends[0].text).toContain(tulips)
   })
 
+  it.each([['nosession', () => {}, 'Its task has no session'], ['beds', () => { failed.set('beds', { errorKind: 'terminal' }) }, 'Its session failed']] as const)(
+    'a time nobody chose on a thread of %s, whose session is gone: the card says so', async (task, setup, says) => {
+      setup()
+      const id = (await fileThreadMessage(task, { text: 'please water the roses', via: 'chat', at: new Date().toISOString() })).thread.id
+      await patchThread(task, id, { state: 'pending' }, `task:${task}`, undefined, { author: true })
+      expect((await thread(task, id)).snoozed?.byDefault).toBe(1)
+      expect(await run(4 * 60)).toEqual([])
+      expect(JSON.stringify(await thread(task, id))).toContain(says)
+      expect(sends).toHaveLength(0)
+    })
+
   it('a session that failed for good is not waited for: the holder is asked, and with none the card says so', async () => {
     failed.set('beds', { errorKind: 'terminal' })
     const id = await working('garden', 'roses')

@@ -112,7 +112,7 @@ export const refusal = {
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
   hisSnooze: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}`, reason: `${c.thread}: ${words}`, standing: true }),
   /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
-  noUntil: (c: CardTag, hours: number): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} h to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true }),
+  noUntil: (c: CardTag, hours: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */

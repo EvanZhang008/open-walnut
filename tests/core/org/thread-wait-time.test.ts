@@ -42,7 +42,7 @@ describe('a thread a session leaves waiting has a time', () => {
   ])('%s with none given: four hours', async (_door, wait) => {
     const t = await thread(await wait())
     expect(t).toMatchObject({ state: 'pending', snoozed: { until: iso(FIRST), at: iso(0), by: ME } })
-    expect(waitNote(t, {}, ME)).toContain(`woken in ${FIRST} h`)
+    expect(waitNote(t, {}, ME)).toContain('woken in at most 4 h')
   })
 
   it('the time it gave stands, and so does one that still runs, his too', async () => {
@@ -174,8 +174,8 @@ describe('the defaults of one session, looked at together', () => {
   const w = (id: string, h: number, more: Partial<ThreadSnoozed> = {}) => ({ id, s: { until: iso(h), at: iso(0), by: ME, byDefault: 1, ...more } as ThreadSnoozed })
   const times = (m: Map<string, ThreadSnoozed>) => Object.fromEntries([...m].map(([id, s]) => [id, [(Date.parse(s.until) - T0) / HOUR, !!s.clock]]))
   it.each([
-    ['end together, at the latest', [w('a', 4), w('b', 5)], undefined, 0, { a: [5, false] }],
-    ['one due now waits for the later one', [w('a', 4), w('b', 5)], undefined, 4, { a: [5, false] }],
+    ['end together, at the earliest', [w('a', 4), w('b', 5)], undefined, 0, { b: [4, false] }],
+    ['a short one takes a long one along, and is not held by it', [w('a', 24, { byDefault: 3 }), w('b', 4)], undefined, 0, { a: [4, false] }],
     ['a parked task: the clock it comes back by', [w('a', 4), w('b', 5)], iso(48), 0, { a: [48, true], b: [48, true] }],
     ['parked with a trigger and no clock: a due one waits on', [w('a', 4)], null, 4, { a: [28, false] }],
     ['back from the park early: its own length, from now', [w('a', 48, { clock: true })], undefined, 6, { a: [10, false] }],
@@ -183,5 +183,21 @@ describe('the defaults of one session, looked at together', () => {
     ['nothing to change', [w('a', 5), w('b', 5)], undefined, 1, {}],
   ] as const)('%s', (_name, waits, park, h, want) => {
     expect(times(settledWaits(waits, park, T0 + h * HOUR))).toEqual(want)
+  })
+
+  it('a new one every three hours, all day long, holds none past its time, and wakes are few', () => {
+    let waits: Array<{ id: string; s: ThreadSnoozed }> = []
+    let wakes = 0
+    for (let h = 0; h < 72; h++) {
+      const due = waits.filter((x) => Date.parse(x.s.until) <= T0 + h * HOUR)
+      if (due.length) { wakes++; expect(due).toEqual(waits) }
+      // Each is written as waiting again, with nothing new.
+      waits = waits.map((x) => (due.includes(x) ? w(x.id, h + defaultWaitHours(x.s.byDefault! + 1), { at: iso(h), byDefault: x.s.byDefault! + 1 }) : x))
+      if (h % 3 === 0) waits.push(w(`t${h}`, h + FIRST, { at: iso(h) }))
+      const next = settledWaits(waits, undefined, T0 + h * HOUR)
+      waits = waits.map((x) => ({ id: x.id, s: next.get(x.id) ?? x.s }))
+      for (const x of waits) expect(Date.parse(x.s.until) - Date.parse(x.s.at)).toBeLessThanOrEqual(defaultWaitHours(x.s.byDefault!) * HOUR)
+    }
+    expect(wakes).toBe(12)
   })
 })
