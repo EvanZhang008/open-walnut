@@ -270,11 +270,13 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await both(TWO)).wrote).toMatchObject({ nodes: { written: 1, refused: 0 }, joined: { count: 1 } })
     expect(await stored()).toEqual(now)
     await undo(null)
-    // Then the first one, by the same words; and a plan of one step allows no other.
-    const plan = await takeOneShapeBack('all', { dryRun: true })
+    // Asked again with no step named, it goes no further back; and a plan of one step allows no other.
+    for (const o of [{ dryRun: true }, { dryRunAt: back.at }]) await expect(takeOneShapeBack('all', o)).rejects.toMatchObject({ status: 409, code: 'name_the_step' })
+    expect(await stored()).toEqual(first)
+    const plan = await takeOneShapeBack('all', { step: 'told', dryRun: true })
     expect(plan.step).toBe('told')
     await expect(takeOneShapeBack('all', { step: 'words_and_decision', dryRunAt: plan.at })).rejects.toMatchObject({ code: 'dry_run_first' })
-    expect((await takeOneShapeBack('all', { dryRunAt: plan.at })).messages.kept_as_now).toBe(0)
+    expect((await takeOneShapeBack('all', { step: 'told', dryRunAt: plan.at })).messages.kept_as_now).toBe(0)
     expect(await stored()).toEqual(old)
     // Both steps made at once are two steps to take back, and both go by the name of the first.
     await both(TWO)
@@ -307,9 +309,17 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const end = states[3]
     expect((end as Raw)['bed-c'].threads.find((x: Raw) => x.id === chain.id).messages[0].replies.map((r: Raw) => r.id)).toEqual(['rp-0000000bedc3'])
     for (const [i, step] of [[2, 'said_once'], [1, 'words_and_decision'], [0, 'told']] as const) {
-      expect((await undo(null)).step).toBe(step)
+      expect((await undo(step === 'said_once' ? null : step)).step).toBe(step)
       expect(await stored(), step).toEqual(states[i])
     }
+    // Up to one step alone, as asked; its dry run allows no more than it counted.
+    const dry = await runOneShape({ dryRun: true, step: 'words_and_decision' })
+    expect(dry).toMatchObject({ steps: ['told', 'words_and_decision'], by_step: { words_and_decision: { joined: 1, stay_two: 0 } } })
+    await expect(runOneShape({ dryRunAt: dry.at })).rejects.toMatchObject({ code: 'dry_run_first' })
+    await runOneShape({ dryRunAt: dry.at, step: 'words_and_decision' })
+    expect(await stored()).toEqual(states[2])
+    expect((await both()).wrote.by_step).toEqual({ said_once: { joined: 1, joined_unread: 0, stay_two: expect.any(Number), why: expect.any(Object) } })
+    await undo('told')
     // All made at once on a store no step was made on, and all taken back at once.
     await both()
     expect(await stored()).toEqual(end)
@@ -328,7 +338,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await both()
     expect((await undo('words_and_decision')).messages.kept_as_now).toBe(0)
     expect(await stored()).toEqual(first)
-    expect((await undo(null)).step).toBe('told')
+    expect((await undo('told')).step).toBe('told')
     expect(await stored()).toEqual(old)
   })
 

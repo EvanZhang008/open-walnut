@@ -55,8 +55,8 @@ const madeOn = (d: NodeDone, copy: string): { steps: readonly string[]; at: stri
 /** A step and those after it: the later ones stand on what it made. */
 const stepsFrom = (step: ShapeStep): readonly string[] => STEPS.slice(STEPS.indexOf(step));
 const stands = (d: NodeDone, step: ShapeStep): boolean => !d.undone && d.copies.some((c) => madeOn(d, c).steps.some((s) => stepsFrom(step).includes(s)));
-interface Kept { version: 1; dry?: { at: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; nodes: string[] }; nodes: Record<string, NodeDone> }
-const readKept = async (): Promise<Kept> => { const k = await readJsonFile<Partial<Kept> | null>(runFile(), null, { readErrors: 'throw' }); return { version: 1, ...(k?.dry ? { dry: k.dry } : {}), ...(k?.backDry ? { backDry: k.backDry } : {}), nodes: k?.nodes ?? {} }; };
+interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; nodes: string[] }; nodes: Record<string, NodeDone> }
+const readKept = async (): Promise<Kept> => { const k = await readJsonFile<Partial<Kept> | null>(runFile(), null, { readErrors: 'throw' }); return { version: 1, ...(k?.dry ? { dry: k.dry } : {}), ...(k?.backDry ? { backDry: k.backDry } : {}), ...(k?.taken ? { taken: k.taken } : {}), nodes: k?.nodes ?? {} }; };
 const keep = (k: Kept): Promise<void> => writeJsonFile(runFile(), k, { durable: true });
 
 export interface ThreadRef { node: string; thread: string }
@@ -76,11 +76,14 @@ export interface ShapeReport {
   stay_two: Listed<MessageRef & { why: string }> & { why: Record<string, number> };
   /** Characters two joined texts both said, kept once. */
   said_twice: number;
+  /** The same numbers for each step alone. */
+  by_step: Partial<Record<ShapeStep, StepCounts>>;
   /** Threads no reader takes: they stay as stored. */
   no_reader: Listed<ThreadRef>;
   /** Nodes the dry run did not count: not written. */
   skipped: Listed<string>;
 }
+export interface StepCounts { joined: number; joined_unread: number; stay_two: number; why: Record<string, number> }
 export interface BackReport {
   dry_run: boolean; at: string; ms: number; /** The step taken back, with those after it. */ step: ShapeStep; nodes: { all: number; taken_back: number; none: number };
   messages: { back: number; kept_as_now: number }; threads_gone_since: number; before: ShapeCounts; after: ShapeCounts;
@@ -190,8 +193,8 @@ function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promi
 }
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
-export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
-  const asked = o.steps ?? STEPS;
+export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone. */ step?: ShapeStep; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
+  const asked = o.steps ?? STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined);
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
   const all = (await threadTaskIds()).sort();
   let nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
@@ -200,7 +203,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (unknown.length) throw new ShapeRefused(404, 'unknown_node', `No threads are kept for: ${unknown.slice(0, LISTED).join(', ')}`);
   const dry = kept.dry;
   if (!o.dryRun) {
-    if (!dry || !follows(o.dryRunAt, dry.at, t0)) throw dryRunFirst();
+    if (!dry || !follows(o.dryRunAt, dry.at, t0) || !same(dry.steps, asked)) throw dryRunFirst();
     // Only what its numbers were read of: a dry run of one node allows no write of another.
     skipped = nodes.filter((n) => !dry.nodes[n]);
     nodes = nodes.filter((n) => dry.nodes[n]);
@@ -212,7 +215,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     }
   }
   const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
-    joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, said_twice: 0 };
+    joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, said_twice: 0, by_step: {} };
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
   const counted: NonNullable<Kept['dry']>['nodes'] = {};
   for (const n of nodes) {
@@ -246,9 +249,10 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     if (o.dryRun) continue;
     if (w.next.ids.size) out.nodes.written++;
     kept.nodes[n] = { at, steps: [...new Set([...had, ...asked])], copies, made };
+    delete kept.taken;
     await keep(kept);
   }
-  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, nodes: counted } }); }
+  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, nodes: counted } }); }
   tell(out, threads);
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
@@ -262,6 +266,11 @@ function tell(out: ShapeReport, threads: Worked['made']): void {
   out.joined = listed(joined); out.joined_unread = listed(each((x) => x.joined.filter((j) => j.unread).map((j) => j.into)));
   out.stay_two = { ...listed(two), why: two.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {}) };
   out.said_twice = threads.reduce((n, x) => n + x.is.twice, 0);
+  for (const { is } of threads) for (const [step, w] of is.by) {
+    const n = out.by_step[step] ??= { joined: 0, joined_unread: 0, stay_two: 0, why: {} };
+    n.joined += w.joined.length; n.joined_unread += w.joined.filter((j) => j.unread).length; n.stay_two += w.two.length;
+    for (const t of w.two) n.why[t.why] = (n.why[t.why] ?? 0) + 1;
+  }
 }
 
 /**
@@ -270,7 +279,10 @@ function tell(out: ShapeReport, threads: Worked['made']): void {
  */
 export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?: boolean; dryRunAt?: string; step?: ShapeStep; by?: string } = {}): Promise<BackReport> => alone(async () => {
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
-  const step = o.step ?? [...STEPS].reverse().find((s) => Object.values(kept.nodes).some((d) => stands(d, s))) ?? STEPS[0], back = stepsFrom(step);
+  const last = [...STEPS].reverse().find((s) => Object.values(kept.nodes).some((d) => stands(d, s)));
+  // Asked again without a name it would go one step further back than the caller may think.
+  if (!o.step && kept.taken && last) throw new ShapeRefused(409, 'name_the_step', `${kept.taken} is taken back already. To take back what still stands, name it: step: "${last}".`);
+  const step = o.step ?? last ?? STEPS[0], back = stepsFrom(step);
   const done = Object.keys(kept.nodes).filter((n) => stands(kept.nodes[n]!, step));
   let nodes = which === 'all' ? done : [...new Set(which)];
   const never = nodes.filter((n) => !done.includes(n));
@@ -325,7 +337,7 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
     out.before = added(out.before, counts.before); out.after = added(out.after, counts.after);
     await yieldLoopTurn();
   }
-  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, backDry: { at, step, nodes } }); }
+  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, backDry: { at, step, nodes } }); } else { kept.taken = step; await keep(kept); }
   out.ms = Date.now() - t0;
   log.task.info('org threads: one shape taken back', { by: o.by, dryRun: out.dry_run, step, ...out.nodes, ...out.messages, ms: out.ms });
   return out;
