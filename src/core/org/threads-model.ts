@@ -1023,13 +1023,17 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.answers ? { answers: input.answers } : {}),
   };
-  // Typed in one box of its card (threads_box_input): kept or refused below, it never reads more than
-  // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
-  const inBox = input.via === 'follow-up' && input.re !== undefined;
-  if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
   // The thread his words name as it is now: an id a merge put under another names that one (threadIdNow).
   const namedId = input.threadId ? threadIdNow(file, input.threadId) : undefined;
   const named = namedId ? file.threads.find((t) => t.id === namedId) : undefined;
+  // His words to a letter this card holds no more (another question took its place, or it ended): about that letter alone,
+  // as words typed in one box are about that box. They answer and read nothing of what the card asks now (2026-12-25: a
+  // line on the old letter took a new question, which he had never answered, off Needs you).
+  const toOldLetter = input.via === 'letter' && !!named && !(liveHeld(named, 'letter') && named.letter!.id === input.letter);
+  // Typed in one box of its card (threads_box_input): kept or refused below, it never reads more than
+  // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
+  const inBox = (input.via === 'follow-up' && input.re !== undefined) || toOldLetter;
+  if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
   const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
   if (named?.closed && !named.movedTo && !named.mergedInto && late(named)) {
@@ -1089,12 +1093,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
-  const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named?.letter && named.letter.id === input.letter;
+  const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
   // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
   const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
-  if (answerBeforeAskNow() && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
+  if (answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {

@@ -86,8 +86,9 @@ export async function standingAskOf(taskId: string): Promise<StandingAsk | null>
 }
 
 /** The key of the task's own question his message `m` answers (it came at or after the report asked), or none. Pure. */
-export function answersStanding(standing: StandingAsk | null | undefined, m: Pick<ThreadMessage, 'at'>): DecisionKey | undefined {
-  if (!standing || Date.parse(m.at) < Date.parse(standing.at)) return undefined;
+export function answersStanding(standing: StandingAsk | null | undefined, m: Pick<ThreadMessage, 'at' | 'via'>): DecisionKey | undefined {
+  // His words to a letter answer that letter, never the question beside it.
+  if (!standing || m.via === 'letter' || Date.parse(m.at) < Date.parse(standing.at)) return undefined;
   return decisionKey('report', standing.id);
 }
 

@@ -25,11 +25,13 @@ import { getBoard, setBoardHtml } from '../../../src/core/boards/board-store.js'
 import { setBoardChoice } from '../../../src/core/boards/board-items.js'
 import { syncBoardChoiceThreads } from '../../../src/core/boards/choice-threads.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { answerLetter, getLetter, sendLetter, setArchived, settleLetter, withdrawLetter } from '../../../src/core/human-inbox/store.js'
+import { buildLetterDeliveryText } from '../../../src/core/human-inbox/letter-ops.js'
+import { answerLetter, getLetter, humanReply, sendLetter, setArchived, settleLetter, withdrawLetter } from '../../../src/core/human-inbox/store.js'
 import { lettersAsThreadsOn, syncLetterThread } from '../../../src/core/human-inbox/letter-threads.js'
 import { briefOffOn } from '../../../src/core/org/brief-off.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { applySupersedes } from '../../../src/core/org/thread-supersede.js'
@@ -117,6 +119,27 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await sync()
       expect(await card()).toMatchObject({ state: 'needs', ask: NEW.ask })
       expect((await card()).closed).toBeUndefined()
+    })
+
+    it.runIf(kind === 'letter').each(['Ask the neighbour first, she may want it.', 'Peas'])('his words to the letter another question replaced (%s) answer that letter alone', async (words) => {
+      await handsOn(); await ask({ ...NEW, decision: 'new' })
+      const letter = (await getLetter(item.id))!
+      await humanReply(item.id, { text: words, clientId: `old-${words.length}` })
+      await sync()
+      const cap = await prepareThreadCapture({ task: { id: node, threads_on: true }, message: buildLetterDeliveryText(letter, { text: words }), key: `row-${words.length}`, sid: 'sess-garden' } as never)
+      await cap!.commit({ told: false })
+      const t = await card()
+      expect(t).toMatchObject({ state: 'needs', ask: NEW.ask })
+      expect(t.closed).toBeUndefined()
+      expect(t.options!.map((o) => o.label)).toEqual(NEW.options.map((o) => o.label))
+      expect(waits(t)).toEqual([`decide: ${NEW.ask}`])
+      // They stand on the card once, for his agent to act on.
+      expect(t.messages.filter((m) => m.text === words)).toHaveLength(1)
+      expect(t.messages.at(-1)).not.toHaveProperty('picked')
+      // His answer to the question that waits still ends it.
+      const own = await store.fileThreadMessage(node, { text: 'Peas', via: 'follow-up', at: new Date(Date.now() + 1000).toISOString(), threadId: item.threadId })
+      expect(own.thread.state).toBe('working')
+      expect(waits(await card())).toEqual([])
     })
 
     it('the item ends with nothing else asked: the card closes, and Walnut\'s own line about it is not his to read', async () => {
