@@ -99,9 +99,10 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     return {
       id: `${key}/${(b as Apart).item ?? b.key}`, t, b: box,
       at: latest(news, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
-      said: b.kind === 'waiting' ? '' : news,
+      said: b.kind !== 'waiting' ? news : by === 'asks' ? latest(...(b.more ?? []).map((r) => r.at)) : '',
       read,
-      his: b.kind === 'waiting' || (by === 'works' && !read),
+      // One the store moved the answer of to another message of his may still hold a message he has to read.
+      his: by !== 'asks' && (b.kind === 'waiting' || (by === 'works' && !read)),
     };
   };
   return [...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))];

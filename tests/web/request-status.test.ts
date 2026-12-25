@@ -100,6 +100,16 @@ describe('unread words under a Request', () => {
     for (const x of asks) expect(x).toMatchObject({ key: true, open: true, text: expect.stringMatching(/\S/) })
   })
 
+  it('in Time his words with news to read under them are unread, where the answer they had stands at another message of his', () => {
+    const last = said('answer', 10, MAY, ['reply', 12])
+    const t = thread([
+      his('beans', 1, 4, [said('update', 6, 'The bed is dug.', ['legacy', 7]), said('update', 8, WARM), last], { answer: { text: MAY, at: last.at, part: true, readAt: at(11) } }),
+      his('peas', 2, 12, [], { answer: { text: MAY, at: last.at, part: true } }),
+      his('leeks', 3, 17, [said('update', 19, 'The leeks are in.', ['ack', 20])]),
+    ], { state: 'pending' })
+    expect(inTime(t).filter((c) => c.b!.ack).map((c) => [c.b!.kind, c.read, c.his, c.said])).toEqual([['waiting', false, false, at(8)]])
+  })
+
   it('news on a thread handed on is Needs you in the List and the Tree, and an item with a key in the Time view', () => {
     const t = thread([his('beans', 1, 1, [answered, said('update', 9, WARM)], read(answered, 5))], { state: 'pending' })
     // The List and the Tree place a card by this one badge.
