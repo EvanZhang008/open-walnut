@@ -18,7 +18,8 @@ import type { CardBox } from './thread-card-boxes-model';
 export function withStayPictures<M extends ViewMessage>(open: CardBox<M>[], stay: Pick<Stay, 'whole' | 'boxes' | 'seen'> | undefined, then: () => readonly CardBox<M>[]): CardBox<M>[] {
   if (!stay || stay.whole || !stay.seen?.size) return open;
   // One whose answer another box shows was read by that box's press: its words are not here to keep a picture of (request-one-answer.ts).
-  const anew = (ack: string, at: string) => open.some((b) => b.ackId === ack && b.ack?.at !== at) && !open.some((b) => b.ackId === ack && b.ack?.at === at);
+  // One with nothing left to acknowledge is the one he read, by this very press: drawn as it is, never twice (2026-12-25, Time by conversation).
+  const anew = (ack: string, at: string) => open.some((b) => b.ackId === ack && !!b.ack && b.ack.at !== at) && !open.some((b) => b.ackId === ack && b.ack?.at === at);
   const missing = [...stay.seen].filter(([ack, at]) => stay.boxes.has(ack) && anew(ack, at));
   if (!missing.length) return open;
   const was = then();

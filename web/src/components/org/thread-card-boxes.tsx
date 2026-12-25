@@ -224,8 +224,12 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const ack = (!earlier ? b.ack : null) ?? readsWith ?? null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;
-  // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
-  const stay = useBoxStay(t.id, ack?.id, ack?.at);
+  // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer. With no card around it
+  // (Time by conversation) it still knows the name his press was made by once the server says it is read: its Undo is by that name.
+  const alone = useContext(BoxAloneContext);
+  const pressed = useStayHeld(t.id, ack);
+  const stands = ack ?? (alone ? pressed : null);
+  const stay = useBoxStay(t.id, stands?.id, stands?.at);
   const toast = useThreadToast();
   const beside = useChatBeside();
   useBoxSeen(ref, b, t, state, earlier);
@@ -247,7 +251,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state, word: !!status }, (at) => clock(at, now));
   // Alone in an item whose head says its time (the Time view): its foot says only what the head does not.
-  const timed = !useContext(BoxAloneContext) || !!b.before;
+  const timed = !alone || !!b.before;
   // threads_keys_below: its status beside its keys at its foot.
   const below = useKeysBelow();
   // Read by his answer to the card's decision: its Acknowledge goes, and its room stays while he looks at the card.

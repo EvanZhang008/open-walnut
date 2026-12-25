@@ -8,7 +8,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
-import { nodeOpens, nodeSays } from './thread-reply-card-helpers'
+import { nodeOpens, nodeSays, startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
@@ -16,7 +16,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
 const WIDTHS = [1440, 390] as const
 /** One his question opened, for the updates that come under it. */
-const ASKED = { 1440: 'th-0fb100000000', 390: 'th-0fb200000000' }
+const ASKED = { 1440: 'th-0f9100000000', 390: 'th-0f9200000000' }
 const SAID = ['One of three beds gets the noon water.', 'Two of three beds get the noon water.', 'The pipe for the last bed is on order.', 'The pipe is in: all three beds get the noon water.']
 let look: Look | undefined
 let release: RestoreServerFlags | undefined
@@ -25,12 +25,13 @@ test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(240_000)
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-  look = await seedLook(request, 'One press', STAMP, ({ thread }) => WIDTHS.map((w, i) => thread(ASKED[w], `Noon water ${w}`, [{ id: `tm-0fb000000${i}a1`, at: ago(30), text: 'Can all three beds get water at noon?', via: 'chat', readsNothing: true, req: 1, round: 'A' }], 30)))
+  look = await seedLook(request, 'One press', STAMP, ({ thread }) => WIDTHS.map((w, i) => thread(ASKED[w], `Noon water ${w}`, [{ id: `tm-0f9000000${i}a1`, at: ago(30), text: 'Can all three beds get water at noon?', via: 'chat', readsNothing: true, req: 1, round: 'A' }], 30)))
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  await startNode(request, look.lead)
   for (const w of WIDTHS) {
-    opened[w] = await nodeOpens(request, look.lead, { title: `Water at noon too ${w}`, text: SAID[0] })
-    for (const words of SAID.slice(1)) await nodeSays(request, look.lead, opened[w]!, { reply: words, state: 'working' })
-    for (const words of SAID) await nodeSays(request, look.lead, ASKED[w], { reply: words, state: 'working' })
+    opened[w] = await nodeOpens(request, look.lead, { title: `Water at noon too ${w}`, text: 'The water at noon.', reply: SAID[0], state: 'answered' })
+    for (const words of SAID.slice(1)) await nodeSays(request, look.lead, opened[w]!, { reply: words, state: 'answered' })
+    for (const words of SAID) await nodeSays(request, look.lead, ASKED[w], { reply: words, state: 'answered' })
   }
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
@@ -64,18 +65,33 @@ for (const width of WIDTHS) {
       const acks = mine.getByRole('button', { name: 'Acknowledge', exact: true })
       await expect(acks.first()).toBeVisible()
       await shot(page, at(page, 'org-threads').first(), `one-press-${who === 'the agent' ? 'agent' : 'his'}-${width}`)
+      const n = await acks.count()
       const key = acks.first()
       await key.scrollIntoViewIfNeeded()
       // The words his key stands with: the message's own part of the item, or the item where it has one message.
       const words = await key.evaluate((el, item) => (el.closest('[data-testid="org-request-response"], [data-testid="org-thread-entry"]') ?? el.closest(item))!.textContent ?? '', '[data-testid="thread-time-item"]')
       const drawn = SAID.filter((s) => words.includes(s))
-      expect(drawn.length, `one message by the key: ${words}`).toBe(1)
+      expect(drawn.length, `words by the key: ${words}`).toBeGreaterThan(0)
+      expect(drawn.length, `not the whole thread by one key: ${words}`).toBeLessThan(SAID.length)
       await key.click()
-      await expect.poll(() => read(request, id), { message: 'that one alone is read' }).toEqual({ ...before, [drawn[0]!]: true })
+      await expect.poll(() => read(request, id), { message: 'what stands by the key is read, and nothing else' }).toEqual({ ...before, ...Object.fromEntries(drawn.map((w) => [w, true])) })
+      expect(await mine.evaluateAll((all, said) => { const text = all.map((el) => el.textContent ?? '').join('\n'); return said.map((w) => text.split(w).length - 1) }, SAID), 'each update is drawn once').toEqual(SAID.map(() => 1))
       const undo = mine.getByRole('button', { name: 'Undo', exact: true })
       await expect(undo, 'its Undo is there').toHaveCount(1)
       await undo.click()
-      await expect.poll(() => read(request, id), { message: 'his Undo gives that one back' }).toEqual(before)
+      await expect.poll(() => read(request, id), { message: 'his Undo gives those back' }).toEqual(before)
+
+      // One after another until none is left: the last one greys the thread whole, and each keeps its own Undo.
+      await expect(acks, 'its key is back').toHaveCount(n)
+      for (let i = n; i > 0; i--) { await acks.first().click(); await expect(acks, `${i} to press`).toHaveCount(i - 1) }
+      await expect.poll(async () => Object.values(await read(request, id)).every(Boolean), { message: 'all of it is read' }).toBe(true)
+      await framesDrawn(page, 8)
+      await undo.last().scrollIntoViewIfNeeded()
+      await shot(page, at(page, 'org-threads').first(), `one-press-all-${who === 'the agent' ? 'agent' : 'his'}-${width}`)
+      await expect(undo, 'each its own Undo').toHaveCount(n)
+      const all = await read(request, id)
+      await undo.first().click()
+      await expect.poll(async () => { const now = await read(request, id); return Object.keys(all).filter((k) => !now[k]).sort() }, { message: 'his Undo gives back what stood by the first key' }).toEqual([...drawn].sort())
     })
   }
 }
