@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest'
 import { same, takenBack } from '../../../src/core/org/thread-one-shape.js'
 import { inShape, namedOn } from '../../../src/core/org/thread-one-shape-steps.js'
+import { clipTo, EARLIER_MAX } from '../../../src/core/org/thread-answer-max.js'
+import { textsStand } from '../../../src/core/org/thread-one-shape-join.js'
 import { normalizeThreads, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
@@ -86,6 +88,17 @@ describe('words and the decision of one write', () => {
     expect(x.replies.at(-1)).toEqual(later)
     expect(x.joined.map((j) => [j.into, j.unread])).toEqual(first.acted ? [] : [[first.id, false]])
     expect([x.before.unread, x.before.decisions]).toEqual([x.after.unread, x.after.decisions])
+  })
+  it('words the store had cut short in a paragraph, which the decision says whole, are one message with it; a lost paragraph is told', () => {
+    // The store's own cut, in the middle of the second paragraph.
+    const second = 'The compost is turned and covered until the weather is dry again, and the barrow stands beside it.', whole = `${WORDS} ${'The plums are next. '.repeat(17)}\n\n${second}\n\nBark or straw?`, cut = clipTo(whole, EARLIER_MAX)
+    expect(cut).toMatch(/\n\nThe compost [^\n]*\u2026$/)
+    const raw = thread([words({ text: cut }), ask({ text: whole })]), { replies, joined, made } = make(raw)
+    expect(replies.map((r) => r.text)).toEqual([whole])
+    expect(textsStand(raw, made, joined)).toBe(true)
+    const lost = structuredClone(made) as Raw
+    lost.messages[0].replies[0].text = whole.replace(second, 'The gate still hangs.')
+    expect(textsStand(raw, lost, joined)).toBe(false)
   })
   it('two that one merge brought here are one message as anywhere', () => {
     const by = { mergedFrom: 'th-0000000000b0', mergedAt: at(8) }, raw = thread([words()], {}, [{ id: 'tm-0000000000a9', at: at(2), text: 'And the plums?', via: 'chat', n: 4, req: 1, round: 'A', ...by, replies: [ask()] }])

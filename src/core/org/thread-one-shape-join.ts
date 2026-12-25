@@ -90,9 +90,12 @@ export function wordsJoined(kept: Raw, read: ReadBy, now: number, named: Readonl
   return out;
 }
 
-/** Every paragraph of both texts stands in the one made of them. */
+/** Both texts stand in the one made of them: whole (one the store had cut short is known by its first words), or paragraph by paragraph. */
 export function textsStand(kept: Raw, made: Raw, joined: readonly Joined[]): boolean {
-  return joined.every((j) => ([[j.head, j.into], [j.from, j.gone]] as const).every(([head, ref]) => String(messageAt(kept, head, ref)?.text ?? '').split(/\n[^\S\n]*\n/).every((p) => !p.trim() || standsIn(p, String(messageAt(made, j.head, j.into)?.text ?? '')))));
+  return joined.every((j) => {
+    const one = String(messageAt(made, j.head, j.into)?.text ?? '');
+    return [messageAt(kept, j.head, j.into), messageAt(kept, j.from, j.gone)].map((r) => String(r?.text ?? '')).every((text) => standsIn(text, one) || text.split(/\n[^\S\n]*\n/).every((p) => !p.trim() || standsIn(p, one)));
+  });
 }
 /** The message of the node `ref` names under `head`. */
 export function messageAt(t: Raw, head: unknown, ref: string): Raw | undefined {
