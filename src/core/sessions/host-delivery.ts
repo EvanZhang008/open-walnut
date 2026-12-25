@@ -14,6 +14,7 @@
  * something outside it waits for (outside-wait.ts admitSessionPark), and online that wait comes back once
  * the message's turn ends (task-wait-resume.ts); its host's copy read Waiting all along.
  */
+import { HELD_PHASES } from '../phase-order.js'
 import { askedFieldTimes, phaseTimeOf } from '../task-field-times.js'
 import type { Task } from '../types.js'
 import { log } from '../../logging/index.js'
@@ -30,32 +31,38 @@ export async function isSettleNotice(record: { reply?: boolean; requestId?: stri
   return !!row && row.fromSessionId === record.toSessionId && row.toSessionId !== record.toSessionId
 }
 
-/** Whether a message sent at `at` takes the task out of the phase it is in (`person_parked_at` is kept only while it is parked). */
-function movedBy(task: Task, at: number): boolean {
-  return (task.phase === 'COMPLETE' || !!task.person_parked_at) && phaseTimeOf(task) < at
+/**
+ * Whether a message sent at `at` takes the task out of the phase it is in (`person_parked_at` is kept only while
+ * it is parked). `since`: when the person made a close or a park that the message ended; a wait from before it is
+ * over too.
+ */
+function movedBy(task: Task, at: number, since = 0): boolean {
+  return (task.phase === 'COMPLETE' || !!task.person_parked_at || (HELD_PHASES.has(task.phase) && phaseTimeOf(task) < since)) && phaseTimeOf(task) < at
 }
 
 /**
  * `at`: when it was sent, on this leader's clock. `source`: whose it is (phase.ts OFFLINE_PEER_DELIVERY_SOURCE,
  * PROGRAM_RUN_SEND_SOURCE), which also decides whose task it is from now on (adoptOnInput). Safe to run
- * twice. Throws when a store error kept it from the task, so its record waits for a retry.
+ * twice. `since`: movedBy. Throws when a store error kept it from the task, so its record waits for a retry.
  */
-export async function taskMessageDelivered(input: { task: Task; sessionId: string; source: string; at: number; via: string }): Promise<void> {
-  const { task, sessionId, source, at, via } = input
+export async function taskMessageDelivered(input: { task: Task; sessionId: string; source: string; at: number; via: string; since?: number }): Promise<void> {
+  const { task, sessionId, source, at, via, since } = input
   const { adoptOnInput, applySessionPhase } = await import('../phase.js')
   const { updateTaskRaw } = await import('../task-manager.js')
   const landed = (r: { failed?: true } | undefined): void => { if (r?.failed) throw new Error('a message a host delivered could not be made its task\'s input') }
   // Judged on the row inside the write, never on `task`: the companion's journal drains beside this
   // host's, so his close or park may land in between (2026-12-25: a park did, and the wait never ended).
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; ; round++) {
+    // Nothing of it is kept yet: its record waits for a retry, as after a store error.
+    if (round === 3) throw new Error('a message a host delivered: its task changed under every try to make it the input')
     let moves = false
     await updateTaskRaw(task.id, (cur) => {
-      moves = movedBy(cur as Task, at)
+      moves = movedBy(cur as Task, at, since)
       const field_at = moves ? null : askedFieldTimes(cur, at)
       return field_at && { field_at }
     }, { source: via })
     if (!moves) break
-    const moved = await applySessionPhase(task.id, 'session:input', source, { sessionId, reopenTerminal: true, at, shouldApply: (cur) => movedBy(cur as Task, at) })
+    const moved = await applySessionPhase(task.id, 'session:input', source, { sessionId, reopenTerminal: true, at, shouldApply: (cur) => movedBy(cur as Task, at, since) })
     landed(moved)
     if (!moved.changed) continue
     // The turn it started is over already, heard or not: nothing else would hand the task back.

@@ -29,7 +29,7 @@ vi.mock('../../../src/core/human-inbox/store.js', () => ({
 }))
 
 import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
-import { addTask, updateTask } from '../../../src/core/task-manager.js'
+import { addTask, getTask, updateTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { ConflictLog, conflictDir, newDrainId, readConflictLog, unsentConflictLogs, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -113,6 +113,31 @@ describe('conflict log', () => {
     _resetOfflineHandoverForTesting()
     await drain([])
     expect(inbox.letters).toEqual([])
+  })
+
+  it('a session\'s write whose close does not stand keeps its other fields; the close is in the log, and one that only closes is refused', async () => {
+    // Asked again by the user's own message (`person_wrote`), or by a phase they picked, after that close.
+    for (const why of ['wrote', 'picked'] as const) for (const mixed of [true, false]) {
+      fs.rmSync(conflictDir(), { recursive: true, force: true })
+      _resetOfflineHandoverForTesting()
+      const id = (await addTask({ title: 'Trim the hedge', project: 'Acme' })).task.id
+      const queuedAt = Date.now() - 60_000
+      const later = new Date(queuedAt + 30_000).toISOString()
+      if (why === 'wrote') await updateTaskRaw(id, { person_wrote: { at: later } })
+      else await updateTaskRaw(id, { phase: 'IN_PROGRESS' }, { byPerson: true, fieldTimes: { at: later } })
+      const phase = (await getTask(id)).phase
+      await drain([{
+        v: 2, seq: ++seq, at: queuedAt, kind: 'task-fields', opId: `op-mixed-${seq}`, rev: 1, actor: { kind: 'session', sid: SID }, op: 'task_update', taskId: id,
+        fields: { ...(mixed ? { title: { base: 'Trim the hedge', value: 'Trim the long hedge' } } : {}), phase: { base: 'TODO', value: 'COMPLETE' } },
+      }])
+      const says = `${why}, ${mixed ? 'with a title' : 'the close alone'}`
+      expect(await getTask(id), says).toMatchObject({ phase, title: mixed ? 'Trim the long hedge' : 'Trim the hedge' })
+      const entries = logFiles().flatMap((f) => readConflictLog(f.slice(0, -5))?.entries ?? [])
+      expect(entries, says).toMatchObject(mixed
+        ? [{ kind: 'task-field', field: 'phase', replica: 'COMPLETE', kept: 'mac', macAt: Date.parse(later) }]
+        : [{ kind: 'refused' }])
+      expect(entries, says).toHaveLength(1)
+    }
   })
 
   it('a drain with a title and a setting in conflict letters the title alone and says the setting was settled', async () => {

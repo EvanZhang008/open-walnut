@@ -18,13 +18,13 @@ import { isInboxProject, projectOrInbox } from '../inbox-project.js';
 import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { READ_MARKER_KEYS, type Task, type TaskPhase, type TaskStatus } from '../types.js';
-import { deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../phase.js';
+import { HELD_PHASES, OFFLINE_PEER_DELIVERY_SOURCE, deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../phase.js';
 import type { ConflictEntry } from './conflict-log.js';
 import { applyPinFields, hasPinFields } from './pin-fields.js';
 import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields.js';
 import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
-import { frozenFieldTimes, laterFieldTimes, phaseAskedAt } from '../task-field-times.js';
+import { frozenFieldTimes, laterFieldTimes, phaseAskedAt, phaseTimeOf } from '../task-field-times.js';
 import { closeStands, hisParkMeets } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
@@ -250,7 +250,7 @@ async function applyFieldsOnce(
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
   // titleCut: a session's long title this write cut to its head, refined after the write as online.
-  const st: { outcome: FieldsOutcome | 'resettle'; titleCut?: { cut: string; from: string }; undone?: boolean } = { outcome: 'gone' };
+  const st: { outcome: FieldsOutcome | 'resettle'; titleCut?: { cut: string; from: string }; undone?: boolean; endedBy?: { at: number; since: number } } = { outcome: 'gone' };
   let pinChanged = false;
   let committed: ConflictEntry[] = [];
   let written: string[] = [];
@@ -312,6 +312,11 @@ async function applyFieldsOnce(
         stored.completed_by_person = true;
         stored.person_closed_at = new Date(closing.at).toISOString();
       }
+      // Parked by him too, though it waits here already on something else: his park, at its own time.
+      if (byPerson && parking === 'merge' && park && HELD_PHASES.has(cur.phase) && park.at > (Date.parse(cur.person_parked_at ?? '') || 0)) stored.person_parked_at = new Date(park.at).toISOString();
+      // What he made stood until somebody asked for the task again: it still ended a wait from before it (opened below).
+      const made = byPerson && taken !== fields ? (close && !closing ? close.at : parking === 'drop' ? park?.at : undefined) : undefined;
+      if (made !== undefined && HELD_PHASES.has(cur.phase) && phaseTimeOf(cur) < made && phaseAskedAt(cur) > made) st.endedBy = { at: phaseAskedAt(cur), since: made };
       // A field the check dropped (a stray wait clock) is not written, and its time does not move.
       for (const f of asked) if (!(f in stored)) delete res.fieldTimes[f];
       // Only a field the write changes is stamped; the pair's halves share their time.
@@ -369,6 +374,11 @@ async function applyFieldsOnce(
   } catch (err) {
     ctx.conflicts.retract(committed);
     throw err;
+  }
+  if (st.endedBy) {
+    const { taskMessageDelivered } = await import('../sessions/host-delivery.js');
+    const task = await exactTask(taskId);
+    if (task) await taskMessageDelivered({ task, sessionId: task.session_id ?? '', source: OFFLINE_PEER_DELIVERY_SOURCE, ...st.endedBy, via: 'offline-handover' });
   }
   if (st.undone) {
     log.session.info('offline handover: a queued close does not stand, the person wrote to the task', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, byPerson });
