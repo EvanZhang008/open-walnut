@@ -60,6 +60,7 @@ function harness() {
   const box = { width: 300, height: 80, top: 100, bottom: 180, left: 0, right: 300 };
   const panel = {
     getBoundingClientRect: () => offscreen ? { ...box, left: 2000, right: 2300 } : { ...box, height: 800, bottom: 900 },
+    querySelector: () => null,
     querySelectorAll: (selector: string) => visible && selector.includes('> .markdown-body') ? [{ textContent: 'Latest answer', getBoundingClientRect: () => box }] : [],
   } as unknown as HTMLElement;
   return { panel, document, window, disconnect, intersectionDisconnect,
@@ -970,7 +971,7 @@ describe('the chat-current clocks stop where the person stopped waiting', () => 
     };
     /** The panel's conversation and its thread cards, each shown or hidden by style (display: none). */
     const layout = (h: ReturnType<typeof harness>, conversation: boolean, cards: boolean | null) => {
-      const shown = (on: boolean) => ({ checkVisibility: () => on }) as unknown as HTMLElement;
+      const shown = (on: boolean) => ({ checkVisibility: () => on, querySelectorAll: () => [] }) as unknown as HTMLElement;
       (h.panel as unknown as { querySelector: (s: string) => unknown }).querySelector = (s: string) =>
         s === '.session-history' ? shown(conversation) : s === '.threads-only-view' && cards !== null ? shown(cards) : null;
     };
@@ -991,8 +992,12 @@ describe('the chat-current clocks stop where the person stopped waiting', () => 
       const h = harness();
       const done = open('kept-below', h, {} as Element);
       expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 1_200, messagesOff: true, counted: ['chatCurrent'] })]);
+      const first = () => vi.mocked(log.info).mock.calls.filter(([, line]) => String(line).startsWith('first content ')).map(([, , data]) => data);
+      expect(first(), 'its first content is over with it, with what the panel held').toEqual([expect.objectContaining({ outcome: 'messages-off', notVisible: expect.objectContaining({ bodies: 0 }) })]);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(samples('chatCurrent')).toEqual([1_200]);
+      expect(samples('chatOpen'), 'an open long done is no open as slow as the cap').toEqual([]);
+      expect(first(), 'one row').toHaveLength(1);
       done();
     });
 

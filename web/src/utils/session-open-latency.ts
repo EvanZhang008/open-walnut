@@ -101,12 +101,17 @@ function nothingToShow(attempt: OpenAttempt): boolean {
   return attempt.emptyShown?.() === true || attempt.stages.historyUnreadable !== undefined || attempt.stages.historyFailed !== undefined;
 }
 
-function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'content' | 'timeout'): void {
+/**
+ * `messages-off`: the open's history is current with no message of it in the window
+ * (messagesKeptOff), so no first content comes. Its row says so with what the panel held, and it is
+ * no chatOpen sample: left to its timer, an open long done counted as one as slow as the cap.
+ */
+function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'content' | 'timeout' | 'messages-off'): void {
   if (attempts.get(sessionId) !== attempt) return;
   const source = attempt.source ?? 'unknown';
-  const hiddenAtEnd = outcome === 'timeout' && attempt.chatHiddenNow?.() === true;
+  const hiddenAtEnd = outcome !== 'content' && attempt.chatHiddenNow?.() === true;
   if (hiddenAtEnd) attempt.hiddenByPage = true;
-  const measuredOutcome = outcome === 'timeout' && (hiddenAtEnd || attempt.outsideViewportAtAttach && !attempt.viewportSeen)
+  const measuredOutcome = outcome !== 'content' && (hiddenAtEnd || attempt.outsideViewportAtAttach && !attempt.viewportSeen)
     ? 'not-visible' : outcome;
   log.info('session-open', `first content ${sessionId} open ${attempt.id}`, {
     sessionId, ms: Math.round(performance.now() - attempt.at),
@@ -125,7 +130,7 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
   // nor a chat already on screen) to its first painted rows; a visible open that timed out counts
   // too, unless it had nothing to show (nothingToShow).
   const hidden = attempt.hiddenDuringOpen === true || document.visibilityState === 'hidden' || attempt.hiddenByPage === true;
-  if (!hidden && measuredOutcome !== 'not-visible' && isPersonsOpen(attempt.entry) && !(outcome === 'timeout' && nothingToShow(attempt))) {
+  if (!hidden && measuredOutcome !== 'not-visible' && measuredOutcome !== 'messages-off' && isPersonsOpen(attempt.entry) && !(outcome === 'timeout' && nothingToShow(attempt))) {
     clientBudgets().record('chatOpen', performance.now() - attempt.at);
   }
   clearTimeout(attempt.timeout);
@@ -201,6 +206,10 @@ function tryCurrent(wait: OpenWait): void {
     wait.messagesOff = true;
   }
   endCurrent(wait);
+  if (!wait.messagesOff) return;
+  const { attempt } = wait;
+  if (!attempt.notVisible && attempt.panel) attempt.notVisible = probeNotVisible(attempt.panel, Math.round(performance.now() - attempt.at));
+  finishAttempt(wait.sessionId, attempt, 'messages-off');
 }
 
 /**
