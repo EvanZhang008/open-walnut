@@ -9,7 +9,8 @@
  * leader is an org lead (a VP), is that lead's work. After SETTLE_MS (the lead may be answering
  * already), the lead's team note is delivered to its session, which wakes it, with those tasks
  * under "Waiting on you" and whatever else moved. The note's own state means each wait is told
- * once (a worker that waits again after another turn is a new wait); a lead that reads it
+ * once (a worker that waits again after another turn is a new wait, but not after one its own
+ * trigger or clock opened: own-turns.ts); a lead that reads it
  * mid-turn gets it in that turn. At most one wake per lead per MIN_GAP_MS; a sweep catches waits
  * from before a restart.
  *
@@ -32,6 +33,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
 import type { Task } from '../types.js';
+import { ownTurnSettled } from './own-turns.js';
 
 const SUBSCRIBER = 'org-lead-waits';
 const SETTLE_MS = 60_000;
@@ -190,14 +192,22 @@ async function scan(): Promise<void> {
   }
 }
 
+/** A turn the task's own trigger or clock opened is over (own-turns.ts): the wait it continues keeps being told. */
+function settleOwnTurn(task: Task): void {
+  const times = ownTurnSettled(task);
+  if (times) void import('./team-note.js').then((m) => m.keepToldWait(task.parent_task_id!, task.id, times));
+}
+
 export function startLeadWaits(opts: { ephemeral?: boolean } = {}): void {
   bootedAt = (opts.ephemeral ?? IS_EPHEMERAL) ? Date.now() : null;
   bus.subscribe(SUBSCRIBER, (event) => {
     const task = (event.data as { task?: Task } | undefined)?.task;
-    if (!task || !leadsWork(task)) return;
+    if (!task) return;
+    settleOwnTurn(task);
+    if (event.name === EventNames.TASK_COMPLETED || !leadsWork(task)) return;
     // Only a VP: checked when the timer fires (the parent may have just become one).
     schedule(task.parent_task_id!);
-  }, { global: true, interest: [EventNames.TASK_UPDATED, EventNames.TASK_CREATED] });
+  }, { global: true, interest: [EventNames.TASK_UPDATED, EventNames.TASK_CREATED, EventNames.TASK_COMPLETED] });
   if (!sweep) {
     beat = watchLoop('lead-waits', SWEEP_MS);
     sweep = setInterval(() => beat?.tick(scan), SWEEP_MS);

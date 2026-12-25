@@ -31,7 +31,7 @@ import { rethrowFrozenWrite } from './org/frozen-read.js';
 import { bootPolicy } from './boot-policy.js';
 import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
-import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
+import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
@@ -1306,8 +1306,11 @@ export function statusOf(
     const state = fallbackUserState(c.phase, c.status);
     return state === 'needs' ? { state: 'read', toRead: 'result' } : { state };
   });
-  return { input, status: shown(withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id }), nowMs, input)), own };
+  return { input, status: shown(withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id, wakes: !saysDone(task) && wakesByItself(input, nowMs) }), nowMs, input)), own };
 }
+
+/** Its own last report says it is finished, however old: a trigger still armed, or a fire that brought nothing, does not make it wait on that. */
+const saysDone = (task: Task): boolean => task.status_report?.state === 'done';
 
 /** The live Action needed items of a task (action-needed.ts): its pending approvals, its sessions'
  *  live prompts and its open decision letters. Its own ask and Board choice come from its status. */

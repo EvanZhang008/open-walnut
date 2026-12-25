@@ -106,6 +106,7 @@ import { isMainAgentTask } from './org/main-stays-active.js'
 import { askedFieldTimes } from './task-field-times.js'
 import { hisChoiceStands, wroteLate } from './sessions/person-delivery.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
+import { noteTurnInput, noteTurnStart } from './org/own-turns.js'
 import {
   consumeInterruptedWait, dropInterruptedWait, hasInterruptedWait, interruptedWaitLeftAt, markInterruptedByMessage,
   dropFireTurn, leftRecently, noteInterruptedWait, noteLeftPhase, noteRestoredPark, noteTurnSend, resumableWait, takeFireTurn, triggersStanding, waitExitCause,
@@ -657,6 +658,8 @@ export async function applySessionPhase(
   // A message into a session decides whose task it is (adoptOnInput), whatever the phase did. A quiet
   // turn's edge (movePhase read nothing) is no message of anyone's.
   if (trigger === 'session:input' && seen) await adoptOnInput(taskId, opts?.sendSource ?? source, source, seen)
+  // A turn that moved the phase with no send before it: the CLI's own, a line its host wrote, or a send read late.
+  if (trigger === 'session:turn-start' && result.changed && seen) noteTurnStart(seen)
   return result
 }
 
@@ -683,6 +686,8 @@ export async function adoptOnInput(taskId: string, input: string | undefined, vi
     task = await getTask(taskId).catch(() => undefined)
     if (!task) return
   }
+  // Every message into a session passes here: whether its turn is the task's own watch (org/own-turns.ts).
+  noteTurnInput(task, input)
   let adoptsPluginRun: boolean = isPluginRunTask(task) && inputAdoptsPluginRun(input)
   if (isExternalImportTask(task)) {
     try {

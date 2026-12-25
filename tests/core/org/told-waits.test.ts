@@ -1,0 +1,208 @@
+/**
+ * A wait a lead was told of is told again after any turn but one the task's own trigger or clock
+ * opened (src/core/org/own-turns.ts, team-note.ts LEAD_MARK), on the real state file, through the
+ * hook every message passes (phase.ts adoptOnInput) and the lead-waits subscriber. 2026-12-25: a
+ * lead was listed one unchanged task five times in a night, once for each fire of its own triggers.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+import type { Task } from '../../../src/core/types.js'
+
+vi.mock('../../../src/constants.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../src/constants.js')>(), ...createMockConstants('walnut-told-waits'),
+}))
+let tasks: Task[] = []
+vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../src/core/task-manager.js')>(), taskStoreSnapshot: async () => tasks,
+}))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
+import { _setLeadWaitClocksForTesting, startLeadWaits, stopLeadWaits } from '../../../src/core/org/lead-waits.js'
+import { _resetOwnTurnsForTesting, noteTurnInput, noteTurnStart, toldSameWait } from '../../../src/core/org/own-turns.js'
+import { _resetTeamNoteClaimsForTesting, _setTeamNoteGapMsForTesting, pendingTeamNote } from '../../../src/core/org/team-note.js'
+import { adoptOnInput } from '../../../src/core/phase.js'
+
+const LEAD = { id: 'vp-1', title: 'Garden VP', phase: 'IN_PROGRESS', org_role: 'lead', project: 'Garden' } as Task
+let clock = 0
+const stamp = () => new Date((clock += 60_000)).toISOString()
+const worker = () => tasks[1]!
+function move(patch: Partial<Task>, event: string = EventNames.TASK_UPDATED): void {
+  tasks[1] = { ...worker(), phase_changed_at: stamp(), ...patch } as Task
+  bus.emit(event, { task: worker() }, ['web-ui'], { source: 'test' })
+}
+const LEAD_WAIT = { state: 'waiting', kind: 'lead', waitingOn: 'Its lead, to check the result and close it', now: 'Done', at: '' } as Task['user_status']
+/** Its turn ends, its report comes: it waits on its lead. */
+const endOnLead = (report: Partial<NonNullable<Task['status_report']>> = {}) => {
+  move({ phase: 'NEED_ACTION', user_status: { state: 'working', at: stamp() } })
+  move({ phase_changed_at: worker().phase_changed_at, status_report: { state: 'done', now: `Done at ${stamp()}`, at: stamp(), ...report } as Task['status_report'], user_status: { ...LEAD_WAIT!, at: stamp() } })
+}
+/** A message into it, as every send reaches phase.ts, then the turn it opens. */
+async function turn(source: string): Promise<void> {
+  await adoptOnInput(worker().id, source, 'test', worker())
+  move({ phase: 'IN_PROGRESS', user_status: { state: 'working', at: stamp() } })
+}
+/** The next message into the lead: does it list the worker? */
+async function listed(): Promise<boolean> {
+  _resetTeamNoteClaimsForTesting()
+  const note = await pendingTeamNote(LEAD, 's-vp', (clock += 60_000))
+  await note?.markTold()
+  return !!note?.waitIds.includes('w-1')
+}
+/** The mark on disk is the wait's time now. */
+const settled = () => vi.waitFor(async () => expect(await fsp.readFile(`${WALNUT_HOME}/org/team-notes.json`, 'utf-8'))
+  .toContain(`+lead@${worker().phase_changed_at}`), { timeout: 15_000 })
+
+beforeEach(async () => {
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  clock = Date.now()
+  _resetTeamNoteClaimsForTesting()
+  _resetOwnTurnsForTesting()
+  _setTeamNoteGapMsForTesting(0)
+  // The watcher's own wake stays out: each case asks for the note itself.
+  _setLeadWaitClocksForTesting(60 * 60_000)
+  startLeadWaits({ ephemeral: false })
+  tasks = [LEAD, { id: 'w-1', title: 'Worker', project: 'Garden', parent_task_id: LEAD.id } as Task]
+  endOnLead()
+  expect(await listed(), 'a new wait is told').toBe(true)
+  expect(await listed(), 'and told once').toBe(false)
+})
+afterEach(() => {
+  stopLeadWaits()
+  _setLeadWaitClocksForTesting()
+  _setTeamNoteGapMsForTesting()
+})
+
+describe('turns the task opened itself', () => {
+  it.each(['routine-trigger', 'trigger-host-delivery', 'wait-until'])('five turns by %s list it no more, a note read mid-turn included', async (source) => {
+    for (let i = 0; i < 5; i++) {
+      await turn(source)
+      if (i % 2) expect(await listed(), `inside turn ${i + 1}`).toBe(false)
+      endOnLead()
+      expect(await listed(), `after turn ${i + 1}`).toBe(false)
+    }
+    // On disk, so a restart after them repeats nothing.
+    await settled()
+    _resetOwnTurnsForTesting()
+    expect(await listed()).toBe(false)
+  })
+
+  it('a fire into the turn another fire opened changes nothing', async () => {
+    await turn('routine-trigger')
+    await adoptOnInput('w-1', 'routine-trigger', 'test', worker())
+    endOnLead()
+    expect(await listed()).toBe(false)
+  })
+
+  it('a restart inside such a turn tells it once more, never less', async () => {
+    await turn('routine-trigger')
+    _resetOwnTurnsForTesting()
+    endOnLead()
+    expect(await listed()).toBe(true)
+    expect(await listed()).toBe(false)
+  })
+
+  it('a wait the lead was not told yet stays news', async () => {
+    await turn('peer')
+    endOnLead()
+    await turn('routine-trigger')
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+})
+
+describe('every other way to a wait on the lead is a new one', () => {
+  // Whatever the sender is called: only the three above are known to be the task's own.
+  it.each(['peer', 'chat', 'walnut-notify', 'offline-handover', 'offline-peer-delivery', 'some-later-source'])('a message by %s', async (source) => {
+    await turn(source)
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('a message into the turn its trigger opened', async () => {
+    await turn('routine-trigger')
+    await adoptOnInput('w-1', 'peer', 'test', worker())
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('it waited on something else in between', async () => {
+    await turn('routine-trigger')
+    move({ phase: 'WAITING', status_report: { state: 'waiting', at: new Date(clock + 120_000).toISOString() } as Task['status_report'], user_status: { state: 'waiting', kind: 'outside', waitingOn: 'CI', at: stamp() } as Task['user_status'] })
+    await turn('routine-trigger')
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('it was completed and opened again', async () => {
+    await turn('routine-trigger')
+    move({ phase: 'COMPLETE', user_status: { state: 'done', at: stamp() } as Task['user_status'] }, EventNames.TASK_COMPLETED)
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('a turn no message opened', async () => {
+    noteTurnStart(worker())
+    move({ phase: 'IN_PROGRESS', user_status: { state: 'working', at: stamp() } })
+    endOnLead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('its trigger brought a question for the lead', async () => {
+    await turn('routine-trigger')
+    endOnLead({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Roll back or go on?' })
+    expect(await listed(), 'it said done before').toBe(true)
+    await turn('routine-trigger')
+    endOnLead({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Roll back or go on?' })
+    expect(await listed(), 'the same question').toBe(false)
+    await turn('routine-trigger')
+    endOnLead({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which host first?' })
+    expect(await listed(), 'another one').toBe(true)
+  })
+})
+
+it.each([['routine-trigger', false], ['peer', true]] as const)('the turn start is read before its send by %s', async (source, again) => {
+  noteTurnStart(worker())
+  move({ phase: 'IN_PROGRESS', user_status: { state: 'working', at: stamp() } })
+  await adoptOnInput('w-1', source, 'test', worker())
+  endOnLead()
+  expect(await listed()).toBe(again)
+})
+
+it('a status still as it was before the turn does not end the wait early', async () => {
+  const before = worker().user_status
+  await adoptOnInput('w-1', 'routine-trigger', 'test', worker())
+  for (const phase of ['IN_PROGRESS', 'NEED_ACTION'] as const) {
+    tasks[1] = { ...worker(), phase, phase_changed_at: new Date((clock += 1_000)).toISOString(), user_status: before } as Task
+    bus.emit(EventNames.TASK_UPDATED, { task: worker() }, ['web-ui'], { source: 'test' })
+    await new Promise((r) => setImmediate(r))
+  }
+  endOnLead({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Roll back or go on?' })
+  expect(await listed(), 'its new question is told').toBe(true)
+})
+
+it('two fires close together: the end of the first turn does not undo the second', async () => {
+  await turn('routine-trigger')
+  endOnLead()
+  // No wait for the first turn's mark to reach the disk.
+  await turn('routine-trigger')
+  endOnLead()
+  expect(await listed()).toBe(false)
+})
+
+it('a phase someone set by hand after such a turn is a new wait', async () => {
+  await turn('routine-trigger')
+  endOnLead()
+  expect(await listed()).toBe(false)
+  move({ phase: 'WAITING' })
+  expect(await listed()).toBe(true)
+})
+
+it('what is known of its own turns ends by itself', () => {
+  const now = Date.now(); const at = worker().phase_changed_at!
+  noteTurnInput(worker(), 'routine-trigger', now)
+  expect(toldSameWait('w-1', at, undefined, now + 5 * 60 * 60_000)).toBe(true)
+  expect(toldSameWait('w-1', at, undefined, now + 7 * 60 * 60_000)).toBe(false)
+})

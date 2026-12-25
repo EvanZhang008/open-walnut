@@ -43,6 +43,7 @@ import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { buildOrgTree, projectKey, type OrgTaskNode } from './org-tree.js';
 import { newsItem, shortTitle, teamNews, type TeamNewsItem, type TeamNewsTask } from './team-news.js';
 import { askKey, readAsk } from './team-asks.js';
+import { toldSameWait } from './own-turns.js';
 
 const kit = createEnvelopeKit();
 
@@ -228,6 +229,8 @@ export interface TeamNoteContext {
   /** Tasks whose own notice the lead already reads (sessions/status-riding.ts noticeKeysSince):
    *  the note does not tell their move again, and records them as told. */
   told?: ReadonlySet<string>;
+  /** Is the wait told under this time the one the task is in, its own trigger's or clock's turns since (own-turns.ts)? */
+  toldSameWait?: (taskId: string, told: string, now: string | undefined) => boolean;
   /** Team tasks that still owe the user an answer (sessions/user-asks.ts staleOwedOf). */
   owed?: readonly TeamOwed[];
 }
@@ -238,10 +241,15 @@ export function waitsOnLead(t: TeamNewsTask, leadId: string | undefined): boolea
 }
 
 /** A seen value: the news fingerprint, marked while the task waits on this lead with when that
- *  wait began, so the same worker waiting again after another turn is a new wait. */
+ *  wait began, so the same worker waiting again after another turn is a new wait, unless that turn was
+ *  its own trigger's or clock's (own-turns.ts): then a wait told before stays told. */
 const LEAD_MARK = '+lead@';
-function seenOf(t: TeamNewsTask, leadId: string | undefined): string {
-  return teamFingerprint(t) + (waitsOnLead(t, leadId) ? `${LEAD_MARK}${t.phase_changed_at ?? t.user_status?.at ?? ''}` : '');
+function seenOf(t: TeamNewsTask, leadId: string | undefined, before?: string, same?: TeamNoteContext['toldSameWait']): string {
+  const told = splitSeen(before)[1];
+  const now = waitsOnLead(t, leadId) ? t.phase_changed_at ?? t.user_status?.at ?? '' : undefined;
+  // Kept inside such a turn too, while the row reads working.
+  const mark = told !== undefined && same?.(t.id, told, t.phase_changed_at) ? told : now;
+  return teamFingerprint(t) + (mark === undefined ? '' : `${LEAD_MARK}${mark}`);
 }
 /** [fingerprint, the wait it marks (undefined: not waiting on the lead)]. */
 function splitSeen(v: string | undefined): [string | undefined, string | undefined] {
@@ -306,7 +314,7 @@ export function planTeamNote(
   const open = given.map((t) => (t.user_status ? t
     : { ...t, user_status: { state: t.phase === 'IN_PROGRESS' ? 'working' as const : 'waiting' as const } }));
   const seen: Record<string, string> = {};
-  for (const t of open) seen[t.id] = seenOf(t, ctx.leadId);
+  for (const t of open) seen[t.id] = seenOf(t, ctx.leadId, prev?.seen[t.id], ctx.toldSameWait);
   // A state an older Walnut wrote had the words in each fingerprint. A task that stands as it was
   // told (its old fingerprint now is the stored one) is read in the new form, so the change of form
   // is no news; one that moved keeps the old value, so the move is still told. Marks of a wait on
@@ -503,21 +511,35 @@ function validState(s: TeamNoteState | undefined): TeamNoteState | undefined {
 
 /** Writes one lead's state at a time, so two leads told at once never drop each other's. */
 let writing: Promise<unknown> = Promise.resolve();
-function writeState(leadId: string, state: TeamNoteState): Promise<void> {
+function writeState(leadId: string, state: TeamNoteState | ((now: TeamNoteState | undefined) => TeamNoteState | null)): Promise<void> {
   const run = writing.then(async () => {
     const { writeFileAtomic } = await import('../config-manager.js');
     const { taskStoreSnapshot } = await import('../task-manager.js');
     const all = await readAll();
+    const next = typeof state === 'function' ? state(validState(all[leadId])) : state;
+    if (!next) return;
     // A lead that is gone (completed, deleted) keeps nothing here; read now, not when the note was built.
     // The store's own rows, read only: a copy of every task per note recorded (2026-12-15).
     const live = new Set((await taskStoreSnapshot()).filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE').map((t) => t.id));
     for (const id of Object.keys(all)) if (id !== leadId && !live.has(id)) delete all[id];
-    all[leadId] = state;
+    all[leadId] = next;
     await fs.mkdir(path.dirname(NOTES_FILE), { recursive: true });
     await writeFileAtomic(NOTES_FILE, JSON.stringify(all, null, 2));
   });
   writing = run.catch(() => undefined);
   return run;
+}
+
+/**
+ * The task waits on this lead again after turns of its own only (own-turns.ts): the wait told under
+ * one of its `times` is told under the newest, on disk, so a restart does not tell it again. One not told
+ * yet stays untold. Never throws.
+ */
+export async function keepToldWait(leadId: string, taskId: string, times: string[]): Promise<void> {
+  await writeState(leadId, (s) => {
+    const [print, mark] = splitSeen(s?.seen[taskId]);
+    return s && mark !== undefined && times.includes(mark) ? { ...s, seen: { ...s.seen, [taskId]: `${print}${LEAD_MARK}${times.at(-1)}` } } : null;
+  }).catch((err) => log.session.debug('team note: a told wait was not kept', { leadId, taskId, error: err instanceof Error ? err.message : String(err) }));
 }
 
 function sameSeen(a: Record<string, string>, b: Record<string, string>): boolean {
@@ -615,7 +637,7 @@ export async function pendingTeamNote(lead: Task, sessionId: string, nowMs = Dat
     const told = noticeKeysSince(sessionId, Date.parse(prev?.at ?? '') || 0);
     const owed = await owedOfTeam(open, nowMs);
     const plan = planTeamNote(prev, open, completed, now, {
-      leadId: lead.id, led: led.map((p) => p.project || 'Inbox'), asks, toldLead: (id) => workerToldLead(id, lead.id), told, owed,
+      leadId: lead.id, led: led.map((p) => p.project || 'Inbox'), asks, toldLead: (id) => workerToldLead(id, lead.id), told, owed, toldSameWait,
     });
     // Held: the next message after the gap carries it, with whatever moved meanwhile. Nothing is
     // recorded, so the next plan still starts from what the lead was last told.

@@ -1384,6 +1384,17 @@ function wakeSource(input: UserStatusInput, w: ReturnType<typeof words>, nowMs: 
 }
 
 /**
+ * Something the task waits on will wake it: a trigger of its own watching outside it, a reply it asked
+ * for, its wait clock, a routine's next run, a thread it put aside. Then its wait is a real one, whatever
+ * became of its workers (worker-status.ts). Read from the facts, never from the words of a wait. Pure.
+ */
+export function wakesByItself(input: Pick<UserStatusInput, 'triggers' | 'waitingOnTasks' | 'schedules' | 'waitUntil' | 'threadSnoozeUntil'>, nowMs: number): boolean {
+  const ahead = (at: string | null | undefined): boolean => !!at && Date.parse(at) > nowMs;
+  return !!input.triggers?.length || !!input.waitingOnTasks?.length || ahead(input.waitUntil) || ahead(input.threadSnoozeUntil)
+    || !!input.schedules?.some((r) => ahead(r.nextAt));
+}
+
+/**
  * Needs you is only ever an individual task (2026-10-31, the user: a VP's copy of a task's ask, a
  * task he had snoozed, stood in Main's Needs you: "这个都是 individual task is needs you ... We can
  * choose talk to VP"). Main or a lead whose status would ask the user waits instead: on its teams,

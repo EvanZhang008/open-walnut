@@ -1,0 +1,112 @@
+/**
+ * The turns a task's own trigger or wait clock opened while the task waited on its lead. Such a turn
+ * asks the lead nothing new, but it moves the task's phase and rewrites its report, so its wait looked
+ * like a new one: the lead was listed the task again and woken for it each time (2026-12-25: five times
+ * in a night for one task). The times one wait began again that way are kept here, so a lead told under
+ * any of them was told (team-note.ts seenOf).
+ *
+ * Only what is known is left out. Any other opening (a person, the lead, another task, a host's own
+ * delivery, a notice, the CLI by itself, a reopen) forgets it, and so does a restart: the wait is then
+ * told as every new one is. A lead that hears of a finished task twice loses a turn; one that never
+ * hears of it leaves the task waiting for hours.
+ */
+import type { Task } from '../types.js';
+
+/** What a task armed for itself: its trigger's fire (through this server or its host) and its wait_until clock. */
+const OWN_WAKES: ReadonlySet<string> = new Set(['routine-trigger', 'trigger-host-delivery', 'wait-until']);
+const TTL_MS = 6 * 60 * 60_000;
+const MAX = 1_000;
+const MAX_TIMES = 20;
+const LATE_SEND_MS = 30_000;
+const CLOCK_SLACK_MS = 5_000;
+
+type Row = Pick<Task, 'id' | 'phase' | 'parent_task_id' | 'phase_changed_at' | 'user_status' | 'status_report'>;
+/** One wait on the lead: each phase_changed_at it had, and what it asks (asksOf) by its report of `reportAt`. `open`: a turn of its own runs, or its report is not in. */
+interface OneWait { times: string[]; asks: string; reportAt?: string; open: boolean; at: number }
+const waits = new Map<string, OneWait>();
+/** Waits a turn just ended whose message is not known yet: a turn's start may be read before its send is (phase.ts). */
+const started = new Map<string, OneWait>();
+
+const onItsLead = (t: Row): boolean => !!t.parent_task_id && t.phase !== 'COMPLETE' && t.user_status?.state === 'waiting' && t.user_status.kind === 'lead';
+
+/**
+ * What its report asks of the lead. A finished task asks for one look, whatever its words: they are
+ * written anew each turn. A wait the report itself puts on the lead asks what it says: new words are
+ * told, for they may be a new question.
+ */
+function asksOf(t: Row): string {
+  const r = t.status_report;
+  return [r?.state, r?.waiting_kind, r?.waiting_kind === 'lead' ? r.waiting_on : ''].join('|');
+}
+
+/** The wait `task` is in now, joined to the one known before when it is the same. */
+function waitOf(task: Row, nowMs: number): OneWait | undefined {
+  const time = task.phase_changed_at;
+  if (!time || !onItsLead(task)) return undefined;
+  const before = known(task.id, nowMs);
+  const same = before && (before.open || before.times.includes(time)) ? before : undefined;
+  return { times: [...(same?.times.filter((t) => t !== time) ?? []), time].slice(-MAX_TIMES), asks: same?.asks ?? asksOf(task),
+    reportAt: same?.open ? same.reportAt : task.status_report?.at, open: true, at: nowMs };
+}
+
+function known(taskId: string, nowMs: number): OneWait | undefined {
+  const w = waits.get(taskId);
+  if (w && nowMs - w.at > TTL_MS) { waits.delete(taskId); return undefined; }
+  return w;
+}
+
+/** A message into the task's session. `task`: as it stood before the message moved it. */
+export function noteTurnInput(task: Row, source: string | undefined, nowMs = Date.now()): void {
+  const late = started.get(task.id);
+  started.delete(task.id);
+  if (!source || !OWN_WAKES.has(source)) { waits.delete(task.id); return; }
+  if (waits.size > MAX) waits.clear();
+  const wait = late && nowMs - late.at < LATE_SEND_MS ? late : waitOf(task, nowMs);
+  if (wait) { waits.set(task.id, wait); return; }
+  // Its status is written a moment after its phase and report: only a settled one says it waits on
+  // something else (ownTurnSettled saw to that for an open turn).
+  const s = task.user_status;
+  if (!known(task.id, nowMs)?.open && s?.state !== 'working' && !s?.transient) waits.delete(task.id);
+}
+
+/** A turn start moved the phase: no message through this server opened it, unless its send is read just after. */
+export function noteTurnStart(task: Row, nowMs = Date.now()): void {
+  const wait = waitOf(task, nowMs);
+  waits.delete(task.id);
+  if (started.size > MAX) started.clear();
+  if (wait) started.set(task.id, wait);
+  else started.delete(task.id);
+}
+
+/** Was the lead told of this very wait, under the time `told`? `now`: the task's phase_changed_at. */
+export function toldSameWait(taskId: string, told: string, now: string | undefined, nowMs = Date.now()): boolean {
+  const w = known(taskId, nowMs);
+  return !!w && w.times.includes(told) && (w.open || (!!now && w.times.includes(now)));
+}
+
+/**
+ * The task's row moved. Its own turn is over once a report of that turn says where it stands: on its
+ * lead again, asking the same, is the same wait, whose times come back (the told one may take the
+ * newest); anything else, or closed, and it is forgotten.
+ */
+export function ownTurnSettled(task: Row, nowMs = Date.now()): string[] | null {
+  const w = known(task.id, nowMs);
+  if (!w) return null;
+  if (task.phase === 'COMPLETE') { waits.delete(task.id); return null; }
+  // Its status may still read as it did before the turn: only a report written since, once the turn is over, counts.
+  if (!w.open || task.phase === 'IN_PROGRESS' || task.status_report?.at === w.reportAt) return null;
+  const reported = Date.parse(task.status_report?.at ?? '') >= Date.parse(task.phase_changed_at ?? '') - CLOCK_SLACK_MS;
+  const s = task.user_status;
+  if (!reported || !s || s.state === 'working' || s.transient) return null;
+  if (!onItsLead(task) || asksOf(task) !== w.asks) { waits.delete(task.id); return null; }
+  const now = task.phase_changed_at!;
+  if (w.times.includes(now)) return null; // the row as it was before the turn's own phase move
+  w.times = [...w.times, now].slice(-MAX_TIMES);
+  w.open = false;
+  return w.times;
+}
+
+export function _resetOwnTurnsForTesting(): void {
+  waits.clear();
+  started.clear();
+}

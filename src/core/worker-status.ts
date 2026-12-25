@@ -17,8 +17,10 @@
  *  3. The leader itself, or any worker, is Working: Working.
  *  4. Every worker finished (Completed, or reported done for its lead to close): a leader with a
  *     lead of its own waits on that lead to check and close it, as a finished worker does; one
- *     with none reads To read (Can close). A leader still waiting on its own outside thing (its
- *     build, a deploy, a time) keeps that wait.
+ *     with none reads To read (Can close). A leader still waiting on its own thing keeps that wait:
+ *     its build, a deploy, a time, or another task or a watch that will wake it (`wakes`; 2026-12-25:
+ *     a task with a reply due, five triggers and a clock read "its lead, to check the result and close
+ *     it" for one reviewer that had finished two weeks before, and woke its lead five times a night).
  *  5. A worker has a result to read: To read.
  *  6. Otherwise (every open worker waits or is snoozed): Waiting.
  * When the answer is the state the leader already reads, its own status stays as it is (its own
@@ -37,7 +39,17 @@ function ownStands(own: UserStatus, workers: readonly UserStatus[]): boolean {
     || (own.state === 'read' && own.toRead === 'answer') || !!own.sameAsk || !!own.answeredFor;
 }
 
-export function workerStatus(own: UserStatus, workers: readonly UserStatus[], opts: { hasLeader?: boolean } = {}): UserStatus {
+/** Waits that are its own only while something will wake it (user-status.ts wakesByItself): another
+ *  task may be one of the workers that finished, and `other` is a watch or a park with nothing behind it. */
+const WAITS_IF_WOKEN: ReadonlySet<WaitKind> = new Set<WaitKind>(['task', 'other']);
+
+function waitsOnItsOwn(own: UserStatus, wakes: boolean): boolean {
+  if (own.state !== 'waiting' || !own.kind) return false;
+  return OWN_WAITS.has(own.kind) || !!own.transient || (wakes && WAITS_IF_WOKEN.has(own.kind));
+}
+
+/** `wakes`: something the leader itself waits on will wake it (user-status.ts wakesByItself). */
+export function workerStatus(own: UserStatus, workers: readonly UserStatus[], opts: { hasLeader?: boolean; wakes?: boolean } = {}): UserStatus {
   if (ownStands(own, workers)) return own;
   const keep = (next: UserStatus): UserStatus => (next.state === own.state && next.kind === own.kind ? own : next);
   // No `ask` of its own: the asks stay their owners' (`asks`), or the leader above would carry
@@ -51,7 +63,7 @@ export function workerStatus(own: UserStatus, workers: readonly UserStatus[], op
     return keep({ ...words(own), state: 'working', waitingOn: 'Its workers are working' });
   }
   if (!open.length) {
-    if (own.state === 'waiting' && own.kind && OWN_WAITS.has(own.kind)) return own;
+    if (waitsOnItsOwn(own, !!opts.wakes)) return own;
     if (opts.hasLeader) return keep({ ...words(own), state: 'waiting', kind: 'lead', waitingOn: LEAD_CLOSE_WAIT });
     return keep({ ...words(own), state: 'read', toRead: 'result', category: 'close',
       waitingOn: 'Its workers have finished: check their results and close it' });

@@ -8,7 +8,8 @@
  *     new task are no news
  *   - a note with nothing the lead must act on waits an hour after the last; a wait on the lead goes at once
  *   - the note rides the queued row of an ordinary send, and only that one
- *   - a worker that waits on the lead wakes it with the note, once (lead-waits.ts)
+ *   - a worker that waits on the lead wakes it with the note, once (lead-waits.ts), its own trigger's
+ *     turns included (own-turns.ts)
  *   - an ask into a team task from outside the team is listed; the team's own is not (team-asks.ts)
  *   - one question asked over several messages is one line, in the question's own words
  *   - after a compaction the lead reads its teams back in full (open-items.ts)
@@ -270,6 +271,46 @@ describe('what reaches the lead without a message from anyone', () => {
     // Told: nothing wakes it again for the same wait.
     expect(await tellLead(leadId)).toBe(false)
     for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
+    _setLeadWaitClocksForTesting()
+  })
+
+  // 2026-12-25: a lead was listed one unchanged task five times in a night, once per fire of its triggers.
+  it('its own trigger\'s turns tell the lead nothing again; the turn after a message does', async () => {
+    _setLeadWaitClocksForTesting(10 * 60_000, 0)
+    const { applySessionPhase } = await import('../../src/core/phase.js')
+    const pump = (await addTask({ title: 'Watch the pump', project: 'Garden', parent_task_id: leadId })).task.id
+    let turns = 0
+    const turn = async (sendSource: string | null, ends: 'WAITING' | 'NEED_ACTION' = 'WAITING') => {
+      const now = `The pump runs, look ${++turns}.`
+      if (sendSource) await applySessionPhase(pump, 'session:input', 'session-send', { sendSource })
+      // The CLI's own turn start: after a send it finds the phase moved already.
+      await applySessionPhase(pump, 'session:turn-start', 'session-runner:test')
+      expect((await getTask(pump)).phase).toBe('IN_PROGRESS')
+      await updateTask(pump, { phase: ends }, { source: 'api' })
+      await updateTaskRaw(pump, { status_report: { state: 'done', now, at: new Date(Date.now() + 50).toISOString() } }, { emitEvent: true, source: 'status-report' })
+      // This turn's own status, not the one of the turn before that the sync has not replaced yet.
+      await until('it waits on its lead', async () => { const s = (await getTask(pump)).user_status; return s?.kind === 'lead' && s.now === now })
+    }
+    const told = async () => { _resetTeamNoteClaimsForTesting(); return tellLead(leadId) }
+    await turn('peer')
+    expect(await told()).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      await turn('routine-trigger')
+      expect(await told(), `fire ${i + 1}`).toBe(false)
+    }
+    await turn('peer')
+    expect(await told()).toBe(true)
+    // Not parked: a park stays through a turn no message opened.
+    await turn('routine-trigger', 'NEED_ACTION')
+    expect(await told()).toBe(false)
+    // The turn start read first, its send just after: still its own.
+    await applySessionPhase(pump, 'session:turn-start', 'session-runner:test')
+    await turn('routine-trigger', 'NEED_ACTION')
+    expect(await told()).toBe(false)
+    await turn(null, 'NEED_ACTION')
+    expect(await told(), 'a turn no message opened').toBe(true)
+    for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
+    await completeTask(pump)
     _setLeadWaitClocksForTesting()
   })
 

@@ -4,7 +4,7 @@ import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
 import type { Task } from '../../src/core/types.js';
-import { rollUpAsks, type UserStatus } from '../../src/core/user-status.js';
+import { rollUpAsks, wakesByItself, type UserStatus } from '../../src/core/user-status.js';
 
 const NOW = Date.parse('2026-11-11T01:00:00Z');
 const waiting: UserStatus = { state: 'waiting', kind: 'task', waitingOn: 'Its worker' };
@@ -202,6 +202,52 @@ describe('leader status follows workers', () => {
     const ownCi: UserStatus = { state: 'waiting', kind: 'outside', waitingOn: 'CI on main' };
     expect(workerStatus(ownCi, [{ state: 'done' }])).toBe(ownCi);
     expect(workerStatus(ownCi, [{ state: 'working' }]).state).toBe('working');
+  });
+
+  it('a task\'s own wait outlives its finished workers while something will wake it, whatever it waits on', () => {
+    // 2026-12-25: a reply due, five triggers and a clock, and one reviewer finished weeks before: it read
+    // "its lead, to check the result and close it" and woke its lead for it five times in a night.
+    const on = (kind: UserStatus['kind'], waitingOn: string): UserStatus => ({ state: 'waiting', kind, waitingOn });
+    for (const own of [on('task', 'A reply from the QA task'), on('other', 'A watch: channel log'), on('time', 'Its next check')]) {
+      for (const hasLeader of [true, false]) expect(workerStatus(own, [{ state: 'done' }], { hasLeader, wakes: true }), own.waitingOn).toBe(own);
+    }
+    // Nothing will wake it, or it waits on nothing of its own: the lead's to look at.
+    for (const own of [on('task', 'Its worker'), on('other', 'A message (parked with no clock or watch)'), on('stuck', 'It stopped, and nothing will wake it')]) {
+      expect(workerStatus(own, [{ state: 'done' }], { hasLeader: true, wakes: false }).kind, own.waitingOn).toBe('lead');
+    }
+    expect(workerStatus(on('stuck', 'It stopped'), [{ state: 'done' }], { hasLeader: true, wakes: true }).kind).toBe('lead');
+    // Its report on the turn that just ended is on the way: no wait on the lead in between.
+    const ending: UserStatus = { ...on('other', 'Its report on the turn that just ended'), transient: true };
+    expect(workerStatus(ending, [{ state: 'done' }], { hasLeader: true })).toBe(ending);
+  });
+
+  it('every fact that wakes a task by itself counts, and one that is past does not', () => {
+    const soon = new Date(NOW + 60_000).toISOString(); const past = new Date(NOW - 60_000).toISOString();
+    expect(wakesByItself({}, NOW)).toBe(false);
+    for (const input of [{ triggers: ['log'] }, { waitingOnTasks: ['QA'] }, { waitUntil: soon }, { threadSnoozeUntil: soon }, { schedules: [{ name: 'daily', nextAt: soon }] }]) {
+      expect(wakesByItself(input, NOW), JSON.stringify(input)).toBe(true);
+    }
+    for (const input of [{ triggers: [] }, { waitUntil: past }, { threadSnoozeUntil: past }, { schedules: [{ name: 'daily', nextAt: past }] }]) {
+      expect(wakesByItself(input, NOW), JSON.stringify(input)).toBe(false);
+    }
+  });
+
+  it('through the status sync: parked on another task with a clock, its one worker done', () => {
+    const p = { ...task('p', 'vp'), phase: 'WAITING', wait_until: new Date(NOW + 3_600_000).toISOString(),
+      status_report: { state: 'waiting', at: new Date(NOW - 1_000).toISOString(), waiting_kind: 'task', waiting_on: 'The QA task, testing it again' } } as Task;
+    const w = { ...task('w', 'p', { state: 'done' }), phase: 'COMPLETE' } as Task;
+    const tasks = [p, w]; const children = childrenByParent(tasks);
+    expect(statusOf(p, facts(tasks, true), children, NOW).status).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'The QA task, testing it again' });
+    // It said it is done, with a clock still armed: the lead's to check and close.
+    const said = { ...p, status_report: { ...p.status_report, state: 'done', waiting_kind: undefined, waiting_on: undefined } } as Task;
+    expect(statusOf(said, facts([said, w], true), childrenByParent([said, w]), NOW).status.kind).toBe('lead');
+    // Nor does a watch still armed whose fire brought no new report.
+    const fired = { ...said, wait_until: undefined, phase_changed_at: new Date(NOW + 60_000).toISOString() } as Task;
+    const watched = facts([fired, w], true);
+    watched.triggers.set('p', [{ id: 't1', name: 'Channel log' }]);
+    expect(statusOf(fired, watched, childrenByParent([fired, w]), NOW + 120_000).status.kind).toBe('lead');
+    const parked = { ...p, wait_until: undefined } as Task;
+    expect(statusOf(parked, facts([parked, w], true), childrenByParent([parked, w]), NOW).status.kind).toBe('lead');
   });
 
   it('keeps a same-ask fold, an answer given above and an answer to the user as they are', () => {
