@@ -280,6 +280,46 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
+  // 2026-12-25: a hand-off's words were news or only told by which of its turn's two writes came first, the row or the line.
+  it.each([['short', 'On it.'], ['long', LONG_HOLDING]])('%s words of a hand-off, its row and its line in either order: a wip or snoozed line only tells, a result or a question stays his to read', async (_, reply) => {
+    const slot = { text: reply, at: ago(29), part: true as const, interim: true as const, handedTo: ['task-shed'] }
+    // The same turn's end, read by the two writes moments apart.
+    const later = { ...slot, at: ago(28.9) }
+    const put = (q: Awaited<ReturnType<typeof asked>>, answer: object, said?: SaidLine[]) => store.setThreadAnswers(NODE, new Map([[q.message.id, answer as never]]), said ? { said } : {})
+    const got: Record<string, unknown> = {}
+    for (const [name, word] of Object.entries({
+      'a wip line': TOLD, 'a line that says a result': { kind: 'answer' as const }, 'a line that asks him': { kind: 'ask' as const },
+    })) for (const order of ['the row first', 'the line first']) {
+      const q = await asked()
+      const said: SaidLine[] = [{ thread: q.thread.id, ...word }]
+      if (order === 'the row first') { await put(q, slot); await put(q, later, said) } else { await put(q, slot, said); await put(q, later) }
+      got[`${name}, ${order}`] = (await kinds(q.thread.id)).map((k) => k[1])
+    }
+    expect(got).toEqual({
+      'a wip line, the row first': ['told'], 'a wip line, the line first': ['told'],
+      'a line that says a result, the row first': ['update'], 'a line that says a result, the line first': ['update'],
+      'a line that asks him, the row first': ['update'], 'a line that asks him, the line first': ['update'],
+    })
+  })
+
+  it('the same words of an older turn stay his to read: a later turn\'s wip line never quiets news he has not read', async () => {
+    const q = await asked()
+    const slot = { text: LONG_HOLDING, at: ago(600), part: true as const, interim: true as const, handedTo: ['task-shed'] }
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, slot]]))
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { ...slot, at: ago(5) }]]), { said: working(q.thread.id) })
+    expect((await kinds(q.thread.id))[0]!.slice(0, 2)).toEqual(['A1', 'update'])
+  })
+
+  it('a word that comes after he read the hand-off changes nothing of his act', async () => {
+    const q = await asked()
+    const slot = { text: LONG_HOLDING, at: ago(29), part: true as const, interim: true as const, handedTo: ['task-shed'] }
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, slot]]))
+    await store.patchThread(NODE, q.thread.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { ...slot, at: ago(28.9) }]]), { said: working(q.thread.id) })
+    const [r] = requestsOf(await read(q.thread.id)).flatMap((x) => x.replies)
+    expect(r!.acted).toMatchObject({ how: 'ack', by: 'human' })
+  })
+
   it('with requests off nothing is numbered, the word or not', async () => {
     setThreadsRequests(false)
     const q = await asked()

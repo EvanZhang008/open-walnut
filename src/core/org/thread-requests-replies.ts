@@ -45,6 +45,7 @@ import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
+import { sameEnd } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import { TELLS, type SaidLine } from './reply-said.js';
@@ -84,6 +85,13 @@ function mergedSays(r: ReplySays & { said?: true }, ev: ReplySays & { said?: tru
   if (ev.said && !r.said && r.kind === 'update') return ev;
   if (r.said && !ev.said && ev.kind === 'update') return r;
   return higherSays(r, ev);
+}
+
+/** The line's word on a reply another write filed before it, by the rule for two words on one reply (mergedSays). */
+function saidLater(e: Edit, r: ThreadReply, says: ReplySays & { said?: true }): void {
+  const now = sayingNow(r, mergedSays(r, says));
+  const head = now === r ? undefined : e.keys().map((k) => e.head(k)).find((h) => h?.replies().includes(r));
+  head?.set({ replies: head.replies().map((x) => (x === r ? { ...now, said: true as const } : x)) });
 }
 
 /**
@@ -195,6 +203,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     if (held || (old && have.some((r) => norm(r.text).includes(norm(a.text))))) {
       e.setMessage(i, { answerFiled: mark });
       if (held?.placed && key === own && head!.replies().includes(held) && i > head!.home(held)) head!.set({ replies: head!.replies() }, new Map([[held.name, i]]));
+      // Filed first by the same turn's write that said nothing of them: the line's word counts whichever of the two came first.
+      // The same words of an older turn stay what they were: news he has not read is not quieted by a later line.
+      if (held && itSays.said && sameEnd(held.at, a.at)) saidLater(e, held, itSays);
       return;
     }
     const sig = `${a.at}\u0001${a.text}`;
