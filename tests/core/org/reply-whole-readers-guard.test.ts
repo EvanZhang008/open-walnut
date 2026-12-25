@@ -26,8 +26,6 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Each code line that names the field, by file, with what it does. */
 const NAMED: Record<string, string> = {
-  'src/core/org/thread-one-record-check.ts': 'the check of older threads read as one record per message: whether each stored text is still there, never handed on',
-  'src/core/org/thread-one-record.ts': 'its length only, in the mark that tells whether a thread was written since it was stored as one record per message (listedMark)',
   'src/core/org/thread-one-body.ts': 'writes it, with its digest, for a question opened with one text longer than a reply holds; reads it only through descriptionOf',
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
@@ -90,7 +88,6 @@ describe('a reply whole is read only through descriptionOf', () => {
 const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-keep-one.ts descriptionOf': [1, 'the summary box of a card matched to the stored reply it is, word for word: the cut text of a long one would match none, and the reply he keeps would be read with the rest; compared only, never handed on'],
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
-  'src/core/org/thread-one-record.ts descriptionOf': [3, 'the one conversion: which entry an older card drew as its decision, the summary filed as the message it is, and the words filed with a decision that asks by its title alone'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/human-inbox/sign-in-card.ts descriptionOf': [1, 'the sign-in card: whether it says today\'s sign-ins already, so a list longer than `reply` holds is not written again at each look'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
@@ -163,8 +160,6 @@ describe('the readers of the description are listed, and no answer carries the w
  * only. A new writer or reader fails here until it is listed.
  */
 const EARLIER: Record<string, string> = {
-  'src/core/org/thread-one-record-check.ts': 'the check of older threads read as one record per message: whether each stored text is still there, never handed on',
-  'src/core/org/thread-one-record.ts': 'its length only, in the mark that tells whether a thread was written since it was stored as one record per message (listedMark)',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, the drop of one written beside another reply, and a merge\'s carry: the note beside a part kept whole, the other card\'s words added (applyCarry)',
   'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, the note with it, or none; no reader',

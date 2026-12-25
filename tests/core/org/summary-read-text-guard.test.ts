@@ -81,8 +81,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts > checkClose': [3, 'the node\'s word before his plain reaction (an answer or a first post), and the first post and last answer a close needs read'],
   'src/core/org/threads-model.ts > knownThrough': [1, 'each answer a known mark covers'],
   'src/core/org/threads-model.ts > updateThread': [2, 'answers a known mark reads, and the answers an acknowledge covers'],
-  'src/core/org/one-record-look-page.ts > readSince': [1, 'the look at older threads: of the words the page drew unread, those read since, counted by reason'],
-  'src/core/org/one-record-look.ts > lookAtNode': [1, 'the same count, for one node'],
   'web/src/components/org/thread-box-seen.ts > useBoxSeen': [1, 'holding words seen on screen, not the summary: a box of the card and one time he asked in a Request'],
 }
 
@@ -98,7 +96,7 @@ describe('his reading time of a summary goes through summaryReadText', () => {
   const { names, calls } = readingCalls(files)
 
   it('the reading-time functions are found from the source: readMsFor and every pass-through to it', () => {
-    expect(Object.fromEntries(names)).toEqual({ readMsFor: 0, readAfter: 0, reactedSince: 1, readSince: 0 })
+    expect(Object.fromEntries(names)).toEqual({ readMsFor: 0, readAfter: 0, reactedSince: 1 })
   })
 
   it('every reading-time call is listed by where it is written', () => {

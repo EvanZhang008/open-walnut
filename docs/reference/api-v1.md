@@ -1537,22 +1537,6 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `threads_request_response` was on, and answers `{ task_id, thread, written, left: [{ message, why }] }`. It adds that
   line only (`core/org/request-asks-fill.ts`); a question whose Request has a line already is left (`has_line`). `undo: true` takes off
   exactly these lines, on a closed thread and with the experiment off too. A write answers `409 request_response_off` while the experiment is off.
-- One record per message, counted (additive, 2026-12-23): `GET /api/v1/org/threads-one-record[?all=1][&limit=N][&offset=N]` answers
-  `{ report }`: what reading the Threads store as one record per message would do to it, counted once by the leader some
-  minutes after a start and never written to a thread (`core/org/one-record-look.ts`); null before it was made. No other reader uses that reading yet.
-  `totals` holds pairs `[before, after]` of `messages`, `unread`, `decisions` and `twice`, with `gone`, `back`,
-  `holding`, `joined`, `added`, `again`, `readAtClose` (read because he had closed the thread with Acknowledge), `marked`
-  (replies read by an old mark of his, not by a press), `postMarks` (first posts whose old mark became such a read), `handedKept`
-  (joins that kept a task from both records), `inTwo` (joins of one reply stored in two), `fresh` (messages to read no card shows today), `byChoice` (`{ replies, threads, newUnder }`: answers of open threads that only the time of his choice on a decision had marked read, to read again, and the threads that come under Needs you for them alone), `summaryOnly` (`{ open, closed }`: threads whose summary no stored reply says),
-  `movedWhy`, `lost`, `extra`, `why` (reasons in fixed words), `faults` (by kind, from a
-  second reader that shares no rule with the first), `left` (each text no longer apart, by kind: an exact repeat, or
-  moved to the Description), `moved` (threads by group before and after), `toRead` (those that come to be read), `toNeedsYou` (open ones that
-  worked or waited and come under Needs you, with a count by node), `under` (replies moved under the message whose
-  answer they are), `unnamed` (those no answer names, left where they are) and `inside` (unread ones that stand
-  whole in another under the same message);
-  `ready`: nothing gone, back, lost, twice or at fault; `rows` the threads worth a look, `all=1` every one, 100 at a time (`limit` at most 500, `offset`;
-  `page` says which, additive, 2026-12-24). Ids and
-  numbers only, never a word of a thread. 503 `primary_only` on a replica.
 - Older threads to today's shape (additive, 2026-12-24): `POST /api/v1/org/threads-one-shape`, asked for by hand, never made
   by the server itself (`core/org/thread-one-shape-run.ts`). `{ dry_run: true }` answers the numbers and writes nothing;
   `{ dry_run_at, nodes? }` writes, `dry_run_at` being the `at` of a dry run of the last 30 minutes (`409 dry_run_first`

@@ -108,7 +108,6 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
   // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
-  'src/core/org/one-record-look.ts': [],
   'src/core/org/organize/close.action.ts': ['closed.settled:organize'],
   'src/core/org/reply-card-decision.ts': ['state:answered'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],

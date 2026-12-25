@@ -55,9 +55,6 @@ import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
-/** Old threads only (one-record-look.ts): two replies of one session this near may be one. No filing here goes by minutes. */
-export const SAME_REPLY_MS = 2 * 60_000;
-
 
 interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted'] }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. */

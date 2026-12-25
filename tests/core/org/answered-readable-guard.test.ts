@@ -317,7 +317,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-audit-merge.ts': [1, 'the state a thread held before a merge, put back with the words it had (keepState)'],
   'src/core/org/thread-audit-rules.ts': [1, 'a finding\'s copy of the thread, never stored'],
   'src/core/org/thread-capture.ts': [4, 'a capture of the threads for a report, never stored'],
-  'src/core/org/thread-one-record-count.ts': [1, 'a count of the look: whether the thread is open or closed, never the state of a thread; the file writes none'],
   'src/core/org/thread-unfinished.ts': [2, 'the model\'s verdict on a merged or closed thread (finished, tracked, lost): its type and its value in the count, never the state of a thread'],
   'src/core/org/thread-closed-by.ts': [2, 'a reopen\'s state from the state it had (its words kept), and a patch with its state left out'],
   'src/core/org/thread-decision-fold.ts': [2, 'a folded card back in his sight: it holds the words it had when it was folded'],

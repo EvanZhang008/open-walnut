@@ -50,7 +50,7 @@ const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
 /**
  * `s` as one note: its lines as written, each run of empty lines one line that holds a space. Markdown reads
  * that as an empty line (a sentence after a table is no row of it), and the readers that end a note at an
- * empty line (one-record-look.ts notesOf) do not. How the earlier note keeps words (reply-earlier-of.ts). Pure.
+ * empty line do not. How the earlier note keeps words (reply-earlier-of.ts). Pure.
  */
 export const oneNote = (s: string): string => s.trim().replace(/\r?\n(?:[ \t]*\r?\n)+/g, '\n \n');
 

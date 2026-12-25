@@ -244,7 +244,6 @@ export const CLOCKS: Record<string, Clock[]> = {
 export type StarterKind = 'gated' | 'stopped' | 'helper' | 'once' | 'none'
 /** [kind, what it arms and why that kind, its stop call in stopServer (stopped) or the timer's file (helper)]. */
 export const STARTERS: Record<string, [StarterKind, string, string?]> = {
-  'src/core/org/one-record-look-run.ts': ['gated', 'Boot one-shot three minutes after the start (stopped by stopServer too) that counts the threads and writes org/one-record-look.json once: homeWritesStopped() before it, before each node and before that write.'],
   'src/core/offline-merge/asked-starts.ts': ['gated', 'Boot one-shot (30 s after boot, only when starts are kept) runAskedStarts(), and its retry a minute later (armRetry) while a kept start waits or this server does not lead: the starts asked while away, kept in cache/asked-starts.json, run as task_start; each run asks first.'],
   'src/core/org/thread-compact-auto.ts': ['gated', 'Bus subscriber on org-threads:changed that arms a one-shot timer per node (two minutes after a turn\'s end filed replies); its run (runCompactSoon) asks homeWritesStopped() first, then writes a thread\'s compact record through thread-compact-run.ts, which asks again before each write. stopServer unsubscribes it and clears the timers.'],
   'src/core/artifacts/migrate.ts': ['once', 'Boot one-shot (guarded by a started flag) that moves skills, notes and memories into artifacts, then arms nothing.'],

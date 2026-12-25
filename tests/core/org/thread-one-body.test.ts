@@ -1,7 +1,7 @@
 /**
  * What the write that opens a thread says to him is stored once (src/core/org/thread-one-body.ts),
- * whichever way opened it, in the shape the coming conversion leaves alone (one-record-look.ts
- * lookAtNode), read by one press, and a question asked again in other words is one box.
+ * whichever way opened it, in the shape the one change of older threads leaves alone
+ * (thread-one-shape.ts), read by one press, and a question asked again in other words is one box.
  * The real store and its openers; invented garden data, a temp home.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,12 +19,13 @@ import { cardView, sharedAnswers, shownToHim, summaryUnread, unreactedAnswers } 
 import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
-import { lookAtNode, type LookRow } from '../../../src/core/org/one-record-look.js'
+import { oneMessage } from '../../../src/core/org/thread-one-body.js'
+import { inShape, namedOn, SHAPE_STEPS } from '../../../src/core/org/thread-one-shape-steps.js'
 import { openChatThread } from '../../../src/core/org/thread-explicit-open.js'
 import { openLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
 import { threadToDocs } from '../../../src/core/search/thread-docs.js'
-import type { OpenThreadInput, OrgThread } from '../../../src/core/org/threads-model.js'
+import { normalizeThreads, type OpenThreadInput, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'node-one-body'
 const BY = `task:${NODE}` as const
@@ -38,12 +39,18 @@ const kind = { user_kind: 'user_own', user_kind_why: 'It is his own garden' }
 const now = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const open = async (input: Partial<OpenThreadInput>): Promise<OrgThread> =>
   now((await store.openNodeThread(NODE, { title: 'Tomato bed', text: POST, from: 'mail', ref: 'Seed supplier', ...input } as OpenThreadInput, BY, { sid: SID, host: 'shed' })).id)
-const look = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] }, { req: 9, thread: 9 }, new Date().toISOString())].find((r): r is LookRow => !!r && typeof r === 'object')!
+/** What the one change of older threads finds on it: its messages in numbers, and nothing to change. */
+const look = (t: OrgThread) => {
+  // The first post stands among the replies too, as its copy or as the question it puts: one message.
+  const copies = ((t.opener as { replies?: Array<{ from?: string; text?: string; at?: string }> } | undefined)?.replies ?? []).filter((r) => r.from === 'opener' || oneMessage(t.opener!, r as { text: string; at: string })).length
+  const x = inShape(JSON.parse(JSON.stringify(t)), (raw) => normalizeThreads({ version: 1, taskId: NODE, threads: [structuredClone(raw)] }, NODE).threads[0], Date.now(), SHAPE_STEPS, namedOn([t as never]))
+  return { changes: x.changes, faults: x.faults, messages: x.before.messages - copies, unread: x.before.unread, decisions: x.before.decisions }
+}
 const boxes = (t: OrgThread) => {
   const b = boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), t.state === 'needs', Date.now())
   return [...(b.decision ? [b.decision] : []), ...b.open, ...b.earlier].map((x) => [x.kind, x.text])
 }
-const CLEAN = { lost: 0, extra: 0, gone: 0, back: 0, twice: [0, 0], joined: 0 }
+const CLEAN = { changes: false, faults: [] }
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -60,7 +67,7 @@ describe('a thread as it opens holds one message', () => {
     expect(t.opener).toMatchObject({ by: BY, from: 'mail', ref: 'Seed supplier', sid: SID, host: 'shed', at: t.createdAt })
     expect((t.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: PICK, options: ['North bed', 'South bed'] }])
     expect(boxes(t)).toEqual([['decision', PICK]])
-    expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1], unread: [0, 0], decisions: [1, 1] })
+    expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, unread: 0, decisions: 1 })
     expect(status5Of(t as never, Date.now()).boxes).toEqual({ opener: 'acknowledged', decision: 'decide' })
     expect(JSON.stringify(threadToDocs(t, { id: NODE, title: 'Garden' } as never)).split('north bed gets').length).toBe(2)
   })
@@ -68,14 +75,14 @@ describe('a thread as it opens holds one message', () => {
     const t = await open({ ...kind, options, text: PICK })
     expect([t.opener!.text, t.reply, t.replyAt, t.description]).toEqual([PICK, PICK, t.opener!.at, undefined])
     expect(boxes(t)).toEqual([['decision', PICK]])
-    expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1], decisions: [1, 1] })
+    expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, decisions: 1 })
   })
   it('a result with a text and a reply is one message he reads with one press', async () => {
     const t = await open({ state: 'answered', reply: DONE })
     expect([t.opener!.text, t.reply, t.description]).toEqual([DONE, DONE, POST])
     expect(boxes(t)).toEqual([['opener', DONE]])
     expect(unreactedAnswers(t)).toBe(1)
-    expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1], unread: [1, 1] })
+    expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, unread: 1 })
     await store.patchThread(NODE, t.id, { ack_answers: [{ id: 'opener', at: t.opener!.at }] }, 'human')
     const read = await now(t.id)
     expect(unreactedAnswers(read)).toBe(0)
@@ -95,14 +102,14 @@ describe('a thread as it opens holds one message', () => {
     const t = await open({ state: 'answered' })
     expect([t.opener!.text, t.reply, t.description]).toEqual([POST, undefined, undefined])
     expect(boxes(t)).toEqual([['opener', POST]])
-    expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1], unread: [1, 1] })
+    expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, unread: 1 })
   })
   it('a chat thread keeps its description and its first post, drawn as one box', async () => {
     const id = (await openChatThread(NODE, { title: 'Tomato bed', tldr: 'Picking the bed', description: POST }, BY, { sid: SID })).thread.id
     const t = await now(id)
     expect([t.latest, t.opener!.text, t.description]).toEqual(['Picking the bed', POST, POST])
     expect(boxes(t)).toEqual([['opener', POST]])
-    expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1] })
+    expect(look(t)).toMatchObject({ ...CLEAN, messages: 1 })
   })
   it('a letter and a Board choice: one stored message, nothing for the conversion to join', async () => {
     const at = new Date().toISOString()
@@ -112,7 +119,7 @@ describe('a thread as it opens holds one message', () => {
     const choice = await store.writeThreadsFor(NODE, (cur) => { const r = openChoiceThread(cur, { choice: { board: NODE, id: 'bed', title: 'Which bed?', options: [{ value: 'n', label: 'North bed' }] }, by: BY, at }); return { file: r.file, out: r.thread.id } })
     const c = await now(choice)
     expect([c.opener!.text, c.reply, c.description]).toEqual(['Which bed?', 'Which bed?', undefined])
-    for (const t of [l, c]) expect(look(t)).toMatchObject({ ...CLEAN, messages: [1, 1], decisions: [1, 1] })
+    for (const t of [l, c]) expect(look(t)).toMatchObject({ ...CLEAN, messages: 1, decisions: 1 })
   })
   it('the Description keeps what it was given, and only the paragraphs the message does not say, uncut', async () => {
     const long = Array.from({ length: 900 }, (_, i) => `Row ${i} is dry.`).join(' ')
@@ -138,14 +145,14 @@ describe('later writes', () => {
     expect((u.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: PICK, acted: {} }, { name: 'A2', kind: 'ask', text: next, options: ['North bed', 'South bed'] }])
     const b = boxesOfCard(u, cardView(u, new Set(), { reply: true }), new Set(), true, Date.now())
     expect([b.decision?.text, b.open.length, b.earlier.map((x) => x.text)]).toEqual([next, 0, [PICK]])
-    expect(look(u)).toMatchObject({ ...CLEAN, messages: [2, 2], unread: [0, 0], decisions: [1, 1] })
+    expect(look(u)).toMatchObject({ ...CLEAN, messages: 2, unread: 0, decisions: 1 })
   })
   it('a result followed by other words at once: both are kept, each his to read', async () => {
     const t = await open({ state: 'answered', reply: DONE })
     await store.patchThread(NODE, t.id, { reply: 'The last pot has a sprout now as well.' }, BY, { sid: SID })
     const u = await now(t.id)
     expect(boxes(u)).toEqual([['opener', DONE], ['update', 'The last pot has a sprout now as well.']])
-    expect(look(u)).toMatchObject({ ...CLEAN, messages: [2, 2], unread: [2, 2] })
+    expect(look(u)).toMatchObject({ ...CLEAN, messages: 2, unread: 2 })
   })
   it('an old thread of two texts is left as it is', async () => {
     const at = new Date(Date.now() - 86_400_000).toISOString()
