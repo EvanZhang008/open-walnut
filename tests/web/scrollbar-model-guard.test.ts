@@ -20,7 +20,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { walk, scanCss } from './css-scan';
+import { walk, scanCss, type Decl } from './css-scan';
 import { join, relative } from 'node:path';
 
 const ROOT = join(__dirname, '..', '..');
@@ -75,6 +75,50 @@ describe('standard scrollbar properties stay Firefox-only', () => {
       });
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * One bar, one thumb (2026-12-25, the UI audit): beside the family's scrollbar (6 px, a thumb at
+ * 15 % that darkens under the pointer) the session taskbar and a wide Board's lanes drew their
+ * thumb at 22 % of the text colour with no answer to the pointer, Settings an 8 px bar with a 4 px
+ * thumb at 45 % of the muted grey, and the notes tab strip the edge colour. A scrollbar part that
+ * sets a size or a fill of its own is named here with why; hiding a bar (`display: none`) and
+ * placing a track (`margin`) are free.
+ */
+const OWN_SCROLLBAR: Record<string, string> = {
+  '.wn-context-menu::-webkit-scrollbar': 'a clamped menu has to look clamped (globals.css): 8 px, the loud one on purpose',
+  '.wn-context-menu::-webkit-scrollbar-thumb': 'the same: the strong edge colour',
+  '.settings-container .settings-nav-list:not(:hover):not(:focus-within)::-webkit-scrollbar-thumb': 'the nav list shows its thumb only while it is used: transparent at rest',
+  '.notes-tab-list::-webkit-scrollbar': 'a tab strip stays slim: 4 px, with the family\'s thumb',
+  '.org-thread-desc.is-whole::-webkit-scrollbar': 'a thread\'s whole description shows that it scrolls: a bar with a track (thread-reply-card.css)',
+  '.org-thread-desc.is-whole::-webkit-scrollbar-track': 'the same',
+  '.org-thread-desc.is-whole::-webkit-scrollbar-thumb': 'the same',
+  '.org-thread-desc.is-whole::-webkit-scrollbar-thumb:hover': 'the same',
+};
+const SCROLLBAR_PART = /::-webkit-scrollbar(?:-thumb|-track|-corner)?(?::hover)?$/;
+const FAMILY_PART = /^::-webkit-scrollbar(?:-thumb|-track|-corner)?(?::hover)?$/;
+/** Selectors that give a scrollbar part a size or a fill, the family's own rules left out. */
+const ownScrollbarLooks = (all: Decl[]) => [...new Set(all
+  .filter((d) => /^(width|height|background(-color)?)$/.test(d.prop))
+  .flatMap((d) => d.selectors.filter((s) => SCROLLBAR_PART.test(s) && !FAMILY_PART.test(s))))].sort();
+
+describe('a scrollbar part with a look of its own is named', () => {
+  it('the scan finds a thumb fill and a bar size, and lets hiding and placing by', () => {
+    const css = '.a::-webkit-scrollbar-thumb { background: red; }\n.b::-webkit-scrollbar { height: 9px; }\n'
+      + '.c::-webkit-scrollbar { display: none; }\n.d::-webkit-scrollbar-track { margin: 0 8px; }\n'
+      + '::-webkit-scrollbar-thumb:hover { background: blue; }\n.e:hover::-webkit-scrollbar-thumb { background-color: green; }\n';
+    expect(ownScrollbarLooks(scanCss('x.css', css))).toEqual(['.a::-webkit-scrollbar-thumb', '.b::-webkit-scrollbar', '.e:hover::-webkit-scrollbar-thumb']);
+  });
+
+  it('the family draws its bar, track and thumb once', () => {
+    const family = decls.filter((d) => d.selectors.some((s) => FAMILY_PART.test(s))).map((d) => d.file);
+    expect([...new Set(family)]).toEqual(['web/src/styles/globals.css']);
+  });
+
+  it('no other scrollbar part sets a size or a fill, but the ones named with why', () => {
+    expect(ownScrollbarLooks(decls), 'A scrollbar is the family\'s (Thin Scrollbars, top of globals.css): drop the rule, '
+      + 'or name the selector in OWN_SCROLLBAR with why it differs').toEqual(Object.keys(OWN_SCROLLBAR).sort());
   });
 });
 

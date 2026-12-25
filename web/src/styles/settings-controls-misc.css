@@ -144,34 +144,13 @@
   margin: 0;
 }
 
-/* Thin, quiet scrollbars for the nav list and the pane. Firefox reads the
-   standard pair; every other engine the ::-webkit-scrollbar rules below, which a
-   standard value would switch off (Thin Scrollbars, top of globals.css). */
+/* The nav list and the pane scroll with the family's scrollbar (Thin Scrollbars, top of
+   globals.css). Firefox reads the standard value, which elsewhere would switch the family's off. */
 @supports not selector(::-webkit-scrollbar) {
   .settings-container .settings-nav-list,
   .settings-container .settings-pane {
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--fg-muted) 45%, transparent) transparent;
   }
-}
-
-.settings-container .settings-nav-list::-webkit-scrollbar,
-.settings-container .settings-pane::-webkit-scrollbar {
-  width: 8px;
-  background: transparent;
-}
-
-.settings-container .settings-nav-list::-webkit-scrollbar-track,
-.settings-container .settings-pane::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.settings-container .settings-nav-list::-webkit-scrollbar-thumb,
-.settings-container .settings-pane::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--fg-muted) 45%, transparent);
-  background-clip: padding-box;
 }
 
 /* The nav list only shows its thumb while it is being used. */

@@ -207,7 +207,7 @@
   "pillRadius": {
     "apps/mail/mail-reader.css": 1,
     "components/chat/camera/camera-dock.css": 1,
-    "components/notes/notes-editor.css": 2,
+    "components/notes/notes-editor.css": 1,
     "popout/ext-panel.css": 1,
     "styles/globals.css": 3,
     "styles/phone-session.css": 1,

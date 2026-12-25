@@ -604,13 +604,12 @@ html .notes-slash-group.wn-menu-heading {
   align-self: stretch;
   min-width: 0;
 }
-/* Firefox only: elsewhere the ::-webkit-scrollbar rules below draw it. */
+/* Firefox only: elsewhere the family's ::-webkit-scrollbar rules draw it (top of globals.css). */
 @supports not selector(::-webkit-scrollbar) {
   .notes-tab-list { scrollbar-width: thin; }
 }
-/* Keep the strip slim — hide the horizontal scrollbar track visually. */
+/* Keep the strip slim: 4 px for the bar, the family's thumb. */
 .notes-tab-list::-webkit-scrollbar { height: 4px; }
-.notes-tab-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 
 /* No tabs open → still show a strip so the trailing AI button has a home (and the
    editor pane's top edge stays consistent between the two states). */
