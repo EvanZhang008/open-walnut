@@ -79,6 +79,15 @@ beforeAll(() => {
     const own = this.getAttribute('tabindex')
     return own !== null ? Number(own) : /^(?:BUTTON|INPUT)$/.test(this.tagName) ? 0 : -1
   } })
+  // Linkedom orders a node against a later one at another depth wrongly (a key's icon reads as
+  // after the key that follows it): the page's own order here, as a browser has it.
+  proto.compareDocumentPosition = function (this: HTMLElement, other: HTMLElement) {
+    if (this === other) return 0
+    if (this.contains(other)) return 20
+    if (other.contains(this)) return 10
+    const all = Array.from(dom.document.querySelectorAll('*'))
+    return all.indexOf(other) > all.indexOf(this) ? 4 : 2
+  }
   // A field's name and type read from its attributes.
   for (const prop of ['name', 'type']) {
     Object.defineProperty(proto, prop, { configurable: true, get(this: HTMLElement) { return this.getAttribute(prop) ?? '' }, set(this: HTMLElement, v: string) { this.setAttribute(prop, v) } })
@@ -224,6 +233,102 @@ describe('Tab stays in the dialog', () => {
     el('[data-end="a"]').focus()
     expect(await tab(el('[data-end="a"]'))).toBe(true)
     expect(document.activeElement).toBe(el('[data-key="b"]'))
+  })
+
+  it('after a press on the dialog\'s words Tab goes on from the words, once: the stop after them, with Shift the one before', async () => {
+    el('[data-opener]').focus()
+    await open(['a+'])
+    // The words stand between the field and the last key; a press on them focuses nothing.
+    put('a', '<p data-words>words</p>')
+    const press = async (at: HTMLElement) => {
+      await act(async () => { at.dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+      document.body.focus()
+    }
+    await press(el('[data-words]'))
+    expect(await tab(document.body)).toBe(true)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+    await press(el('[data-words]'))
+    await tab(document.body, true)
+    expect(document.activeElement).toBe(el('[data-field="a"]'))
+    // The press is used once: a focus lost later starts at the dialog's first stop again.
+    document.body.focus()
+    await tab(document.body)
+    expect(document.activeElement).toBe(el('[data-key="a"]'))
+  })
+
+  it('a press on a key that took no focus (the Mac engine): Tab goes to the stop after that key, also after a press on the page behind', async () => {
+    el('[data-opener]').focus()
+    await open(['a+'])
+    const press = async (at: HTMLElement) => {
+      await act(async () => { at.dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+      document.body.focus()
+    }
+    await press(el('[data-key="a"]'))
+    await tab(document.body)
+    expect(document.activeElement).toBe(el('[data-field="a"]'))
+    // A press outside the panel (the scrim, a menu's row in its own portal) leaves the start in the dialog.
+    await press(el('[data-key="a"]'))
+    await press(el('[data-opener]'))
+    await tab(document.body)
+    expect(document.activeElement).toBe(el('[data-field="a"]'))
+  })
+
+  it('a focus that went elsewhere after the press wins: Tab goes on from the row the arrows are on', async () => {
+    el('[data-opener]').focus()
+    await open(['a+'])
+    put('a', '<div data-row tabindex="-1">row</div><button data-mid></button><p data-words>words</p>')
+    await act(async () => { el('[data-words]').dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+    el('[data-row]').focus()
+    await tab(el('[data-row]'))
+    expect(document.activeElement).toBe(el('[data-mid]'))
+  })
+
+  it('words pressed inside a body that is a stop itself: Tab goes to the stop after the words, with Shift the one before, never back onto the body', async () => {
+    el('[data-opener]').focus()
+    await open(['a+'])
+    put('a', '<div data-body tabindex="0"><button data-one></button><p data-words>words</p><button data-two></button></div>')
+    const press = async () => {
+      await act(async () => { el('[data-words]').dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+      // The click focuses the body the words are in.
+      el('[data-body]').focus()
+    }
+    await press()
+    await tab(el('[data-body]'))
+    expect(document.activeElement).toBe(el('[data-two]'))
+    await press()
+    await tab(el('[data-body]'), true)
+    expect(document.activeElement).toBe(el('[data-one]'))
+  })
+
+  it('a key\'s icon pressed with no focus taken: Shift+Tab goes to the stop before that key, Tab to the one after', async () => {
+    el('[data-opener]').focus()
+    await open(['a+'])
+    put('a', '<button data-mid><span data-icon>i</span></button>')
+    const press = async () => {
+      await act(async () => { el('[data-icon]').dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+      document.body.focus()
+    }
+    await press()
+    await tab(document.body, true)
+    expect(document.activeElement).toBe(el('[data-field="a"]'))
+    await press()
+    await tab(document.body)
+    expect(document.activeElement).toBe(el('[data-end="a"]'))
+  })
+
+  it('a press on words in a panel of the older hook: Tab goes on from the words', async () => {
+    await open(['panel'])
+    const panel = el('[data-dialog="panel"]')
+    const second = document.createElement('button'); panel.append(second)
+    const words = document.createElement('p'); panel.insertBefore(words, second)
+    await act(async () => { second.dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+    panel.focus()
+    await tab(panel, true)
+    expect(document.activeElement).toBe(el('[data-key="panel"]'))
+    await act(async () => { words.dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+    panel.focus()
+    await tab(panel)
+    expect(document.activeElement).toBe(second)
   })
 
   it('leaves alone a Tab in another layer and a Tab its own field took', async () => {

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useCallback, useRef } from 'react
 import { afterPhoneOverlayBacks } from './usePhoneOverlayHistory';
 import { registerModalOrder } from './useOverlayLayer';
 import { afterPaint } from '@/utils/after-paint';
-import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, releasePanelFocus } from '@/utils/dialog-tab';
+import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, notePress } from '@/utils/dialog-tab';
 
 /**
  * Ref-counted body scroll lock — multiple overlapping modals
@@ -215,12 +215,11 @@ export function useModalOverlay(onClose: () => void) {
 
   useEffect(() => {
     activeModalCount++;
-    // A press in the dialog: the panel stops being a place a click can focus (releasePanelFocus),
-    // so a click on its words leaves the scroll keys with the body that was clicked.
+    // A press in the dialog (notePress): the panel stops being a place a click can focus, so a
+    // click on its words leaves the scroll keys with the body that was clicked, and the next Tab
+    // goes on from the click.
     const onPress = (e: MouseEvent): void => {
-      const panel = ownPanel.current;
-      const at = e.target as { nodeType?: number } | null;
-      if (panel && at && typeof at.nodeType === 'number' && panel.contains(at as Node)) releasePanelFocus(panel);
+      if (ownPanel.current) notePress(ownPanel.current, e.target);
     };
     document.addEventListener('mousedown', onPress, true);
     document.addEventListener('keydown', handleKeyDown);

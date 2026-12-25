@@ -62,6 +62,9 @@ export function tabStops(root: ParentNode, selector = FOCUSABLE): HTMLElement[] 
   return stops.filter((el) => radioGroupStop(el, stops));
 }
 
+/** Node.DOCUMENT_POSITION_FOLLOWING by its value: a page under test has a Node without the name. */
+const FOLLOWING = 4;
+
 /**
  * Where a Tab from `current` goes: the next (or previous) stop, wrapping at
  * the ends. The trap moves focus on EVERY Tab, not only at the ends: WebKit
@@ -74,7 +77,7 @@ export function nextTabStop(stops: readonly HTMLElement[], current: Element | nu
   const i = stops.indexOf(current as HTMLElement);
   if (i < 0) {
     // Focus on something that is not a stop (the panel itself): the first stop after it in DOM order.
-    const after = current ? stops.find((s) => current.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined;
+    const after = current ? stops.find((s) => current.compareDocumentPosition(s) & FOLLOWING) : undefined;
     if (!back) return after ?? stops[0];
     const idx = after ? stops.indexOf(after) : stops.length;
     return stops[(idx - 1 + stops.length) % stops.length];
@@ -134,6 +137,27 @@ export function releasePanelFocus(panel: HTMLElement): void {
   if (scriptFocusable.delete(panel)) panel.removeAttribute('tabindex');
 }
 
+/**
+ * The node last pressed inside a dialog, until a Tab starts from it. Held weakly: a closed dialog's
+ * page (a long transcript) is not kept in memory by the press that was in it.
+ */
+let lastPress: WeakRef<Element> | null = null;
+
+/**
+ * A press somewhere in the panel (the hooks call it from a capture mousedown): the panel gives up
+ * the tabindex written for it (releasePanelFocus), and the pressed node is where the next Tab
+ * starts when the press focused no stop. A click on plain words focuses nothing, and the browser's
+ * own Tab goes on from the click; the walk here started at the panel's first stop instead
+ * (2026-12-25, measured in the task detail view and the routine form, Chromium and WebKit: Tab
+ * after a click in the middle went to the close key, Shift+Tab to the last key).
+ */
+export function notePress(panel: HTMLElement, target: EventTarget | null): void {
+  const at = target as (Element & { nodeType?: number }) | null;
+  if (!at || typeof at.nodeType !== 'number' || !panel.contains(at)) return;
+  releasePanelFocus(panel);
+  lastPress = typeof WeakRef === 'function' ? new WeakRef(at) : null;
+}
+
 /** A field whose parts Tab steps through (hour, minute, day): the step inside it is the browser's. */
 const FIELD_WITH_PARTS = /^(?:date|time|datetime-local|month|week)$/;
 
@@ -159,7 +183,17 @@ export function keepTabInside(panel: HTMLElement, e: KeyboardEvent, opts: { behi
   const back = e.shiftKey;
   if (opts.scrollers) markScrollStops(panel);
   const stops = tabStops(panel);
-  const target = nextTabStop(stops, inside ? active : null, back);
+  // Where the walk starts: the node last pressed in the panel (notePress), once, while the press is
+  // still where the person is: it focused nothing (the focus is lost), or something around it (the
+  // panel, a body that scrolls). Not when the focus went elsewhere since (arrow keys onto a row, a
+  // script onto a heading): then, as without a press, the element that has the focus.
+  const press = lastPress?.deref() ?? null;
+  lastPress = null;
+  const from = press && press !== active && press.isConnected && panel.contains(press) && (!inside || active.contains(press)) ? press : null;
+  // A stop around the press (the body it is in, the key whose icon was pressed) is where the
+  // person already is: the walk goes to the stop after it or before it, never back onto it.
+  const around = from ? stops.filter((s) => !s.contains(from)) : stops;
+  const target = from ? nextTabStop(around.length ? around : stops, from, back) : nextTabStop(stops, inside ? active : null, back);
   // From that stop on, the one walk: a stop that cannot take the focus is passed over.
   const step = (): void => {
     if (target) focusStopFrom(stops, stops.indexOf(target), back);

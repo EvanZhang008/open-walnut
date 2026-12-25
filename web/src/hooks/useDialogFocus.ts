@@ -7,7 +7,7 @@
  * portal) is left alone: the trap acts only while focus is in the panel or lost.
  */
 import { useEffect, useRef } from 'react';
-import { keepTabInside, MODAL_PANEL } from '@/utils/dialog-tab';
+import { keepTabInside, MODAL_PANEL, notePress } from '@/utils/dialog-tab';
 
 // The stops and the walk are the dialogs' one Tab walk now (utils/dialog-tab.ts); their old home
 // still names them for the files that read them here.
@@ -53,7 +53,11 @@ export function useDialogFocus(panel: HTMLElement | null, label: string, opener?
         && (typeof other.getClientRects !== 'function' || other.getClientRects().length > 0));
     const onKey = (e: KeyboardEvent): void => keepTabInside(panel, e, { covered });
     document.addEventListener('keydown', onKey, true);
+    // A press in the panel: the next Tab goes on from it when it focused no stop.
+    const onPress = (e: MouseEvent): void => notePress(panel, e.target);
+    document.addEventListener('mousedown', onPress, true);
     return () => {
+      document.removeEventListener('mousedown', onPress, true);
       for (const t of timers) clearTimeout(t);
       panel.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKey, true);
