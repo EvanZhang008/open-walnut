@@ -368,3 +368,18 @@ it('a snooze he set stands on another task\'s thread too, whatever line names it
   await turnEnds(writer.task, writer.sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" latest="The shed dries still"/>`)
   expect(await thread()).toMatchObject({ latest: 'The shed dries still', snoozed: his })
 })
+
+it('a snoozed line on a card with an answer he has not read: it waits with a time, and he still sees the answer until he reads it', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false }))
+  const { task, sid, id, thread } = await newTask(53)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="done" latest="The first coat is on"/>`)
+  expect((await thread()).state).toBe('answered')
+  await new Promise((r) => setTimeout(r, 20))
+  await turnEnds(task, sid, `The second coat waits until it is dry.\n\n<walnut-card thread="${id}" state="snoozed" latest="The first coat dries"/>`)
+  const t = await thread()
+  expect(t).toMatchObject({ state: 'pending', snoozed: { by: `task:${task}`, byDefault: 1 } })
+  expect(snoozedNow(t)).toBe(false)
+  await patchThread(task, id, { known: 'all' }, 'human')
+  expect(snoozedNow(await thread())).toBe(true)
+})

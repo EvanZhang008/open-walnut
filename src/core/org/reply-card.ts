@@ -168,7 +168,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       const latest = part?.latest ?? opLatest;
       // The Done check's verdict on the words it read (the reply's part or its summary: reply-part.ts doneLines) wins: read `handed`, they hold the work (`held`: told there).
       const doneHeld = doneHeldLine(file.taskId, t.id, (replyIsCardNow() ? replyPartText(c.part) : '') || c.summary) && !!held?.add(t.id);
-      threads.push({ ...mark, title: t.title, state: (c.aside ? 'waiting' : c.state) as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsMatter(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
+      const state = (c.aside ? 'waiting' : c.state) as ThreadLineState;
+      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsMatter(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
     }
     // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
     if (c.title && (c.title.trim() !== t.title.trim() || !t.titled)) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX) });

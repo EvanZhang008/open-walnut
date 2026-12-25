@@ -841,8 +841,10 @@ export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
   const s = t.snoozed;
   if (!s || t.closed || !(Date.parse(s.until) > now)) return false;
   if (newsSince(t, s.at)) return false;
-  return !s.by || s.by === 'human' || !(hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t));
+  return !s.by || s.by === 'human' || !staysToRead(t, now);
 }
+/** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
+export const staysToRead = (t: ViewThread, now: number = Date.now()): boolean => hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t);
 
 /** A numbered reply says something for him (a result or news, however short) and he has not acted on it (thread-requests.ts). */
 export const newsOpen = (replies: readonly unknown[] | undefined): boolean =>

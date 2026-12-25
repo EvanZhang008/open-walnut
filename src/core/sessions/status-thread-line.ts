@@ -20,7 +20,7 @@
  */
 import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
-import { hasThreadNews } from '../org/thread-view.js';
+import { hasThreadNews, staysToRead } from '../org/thread-view.js';
 import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settleNow } from '../org/thread-settle.js';
@@ -231,7 +231,9 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not
   // even read it and it is put into wait"): it hides only once he has.
   // Not a card with nothing to read (one an older version left so): an interim line takes it out of his sight (review r1 of 2026-12-11, B M2).
-  if (state !== 'answered' && t.state === 'answered' && hasThreadNews(t) && readableOn(t)) state = 'answered';
+  // Nor a wait whose card he sees all the same until he has read it (staysToRead): kept answered, the wait had no time and was lost.
+  const waits = line.state === 'waiting' && staysToRead({ ...t, state: 'pending' });
+  if (state !== 'answered' && !waits && t.state === 'answered' && hasThreadNews(t) && readableOn(t)) state = 'answered';
   // A thread the task parked itself stays parked (2026-11-22, a task that set pending four times
   // with thread_update: each status answer said "working" because its land was still queued, and
   // the 30-minute overdue clock nagged it five times). Both states are out of his sight, and a line
