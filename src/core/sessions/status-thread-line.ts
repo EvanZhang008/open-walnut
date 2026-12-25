@@ -76,7 +76,7 @@ export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
 export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'store_refused', 'picture_lost', 'nothing_to_read']);
 /** Of those, the ones told whatever threads_line_words_current says, as answer_in_reply is: a card left with nothing to read. */
-export const LINE_TOLD_ALWAYS: ReadonlySet<LineReason> = new Set<LineReason>(['nothing_to_read']);
+export const LINE_TOLD_ALWAYS: ReadonlySet<LineReason> = new Set<LineReason>(['acked', 'nothing_to_read']);
 /**
  * The reasons after which the line's thread says what the line said: it was written (picture_lost
  * among them), it held it already (`same`), or the write kept the card's state with the words left
@@ -94,9 +94,10 @@ export interface LineUnwritten { thread: string; why: LineUnwrittenReason; store
  * The plan of one line: a write, or none and why. Words that do not fit above the node's own picture
  * (review 2026-12-02): a write with `room` kept the card's state, its marks or close going on and its
  * words left off (told kept_result, with that room); a write with `lost` moved the state, its words on
- * the card alone (told picture_lost). A line that moves the state never loses its words.
+ * the card alone (told picture_lost). A line that moves the state never loses its words. `wordsHeld`:
+ * only its latest line went on, and why its new words did not (told by that reason).
  */
-export type LinePlan = { patch: ThreadPatch; why: 'written'; room?: number; lost?: true } | { patch: null; why: LineUnwrittenReason; room?: number };
+export type LinePlan = { patch: ThreadPatch; why: 'written'; room?: number; lost?: true; wordsHeld?: LineUnwrittenReason } | { patch: null; why: LineUnwrittenReason; room?: number };
 
 /** A line's outcome as the session is told it (LinePlan): written with `room` is kept_result, with `lost` picture_lost. Pure. */
 export const toldReason = (o: Pick<LineOutcome, 'why' | 'room' | 'lost'>): LineReason =>
@@ -321,7 +322,9 @@ const LATEST_ALONE: ReadonlySet<LineReason> = new Set<LineReason>(['same', 'kept
 function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): LinePlan {
   const latest = line.latest?.trim() && cutToWidth(line.latest) !== (t.latest ?? '') ? { latest: line.latest } : {};
   if (plan.patch) return { ...plan, patch: { ...plan.patch, ...(line.part && plan.patch.reply ? { reply_is: 'reply' as const } : {}), ...latest } };
-  return latest.latest && LATEST_ALONE.has(plan.why) ? wrote(latest) : plan;
+  if (!latest.latest || !LATEST_ALONE.has(plan.why)) return plan;
+  // The one line went on, its new words did not: their reason stands, so the session is told (2026-12-25: a result he never got read as written).
+  return { ...wrote(latest), ...(plan.why !== 'same' && newWords(t, line.progress) ? { wordsHeld: plan.why } : {}) };
 }
 
 /**
@@ -509,7 +512,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const fallback = patch.close && !line.doneHeld && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
-    note('written', plan.room, plan.lost);
+    note(plan.wordsHeld ?? 'written', plan.room, plan.lost);
   }
   // A new subject keeps its line's state; answered, its words are its description, and the
   // store opens it answered only with something to read (threads-store.ts writeOwnThreads).

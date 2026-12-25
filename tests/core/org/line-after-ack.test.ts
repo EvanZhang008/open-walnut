@@ -22,6 +22,8 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { ackHoldsResult } from '../../../src/core/org/thread-known.js'
+import { unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
+import { planThreadWrites } from '../../../src/core/sessions/status-threads.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 let n = 0, NODE = ''
@@ -78,5 +80,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await turnSays(id, OLD, 'state="wip" needs="you" latest="Behind the shed"')
     const s = status5Of(await read(id) as never, Date.now())
     for (const r of await said(id)) expect([r.text, s.messages[r.id!]]).toEqual([OLD, 'acknowledged'])
+  })
+  it('a line whose words are held off the card is never said to be written, though its latest line went on', async () => {
+    const id = await acknowledged(), t = await read(id)
+    const plan = planThreadWrites({ ...(await store.readThreads(NODE)) }, [{ id, title: t.title, state: 'working', progress: NEW, latest: 'The bin is full', upTo: t.messages.at(-1)!.id }], [])
+    expect(plan.outcomes.map((o) => [o.why, o.news])).toEqual([['acked', true]])
+    expect(unwrittenRefusals(plan.outcomes).map((r) => r.thread)).toEqual([id])
   })
 })
