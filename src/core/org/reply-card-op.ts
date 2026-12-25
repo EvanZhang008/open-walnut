@@ -7,6 +7,12 @@
  * check before the turn's end and at its end); a line that says what stands is quiet (`opWon`), any
  * other is refused (`refusal.yielded`) and told to its session.
  *
+ * What a decision is held to (2026-12-25; every pair of the two doors: tests/e2e/ask-said-twice.test.ts):
+ *   - the op asked nothing: a decision line goes up as any other, beside what the op said;
+ *   - the op asked: its question, words and choices stand. A decision line there says it again in the chat, so the
+ *     words above it are held by the question (thread-covered.ts withSaidByAsk), one thing to read; a state line
+ *     leaves it up, writes its latest alone, and the session is told once how to take it back (opAskedThisTurn).
+ *
  * 2026-12-02, production: a line's 240 characters replaced a summary the op had written in the same
  * turn, twice over a restart and a thread_create: the bound of the turn lived only in memory (a
  * restart forgot it and the rule answered "no"), and a summary thread_create wrote was not read as
@@ -72,6 +78,29 @@ export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 
   if (op.since && t.replyAt <= op.since) return false;
   // His own words on it since (never an agent's): the line answers those, so the op's older words do not stand over it.
   return !t.messages?.some((m) => (!m.delivery?.by || m.delivery.by === 'human') && m.at > t.replyAt!);
+}
+
+/**
+ * This turn put the decision `t` asks before him by an op, no line of a reply did: the turn's own line on that thread
+ * leaves it up (2026-12-25: a done line under it took it off, and he never saw it). A decision an earlier turn asked is
+ * the line's to take off (2026-12-21: the node moves its card as it sees fit). With no bound known, only the op's own
+ * summary tells whose turn it was. Pure but for the memory of the lines' writes.
+ */
+export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages'>>, op?: TurnBound): boolean {
+  if (!op || t.state !== 'needs' || !t.needsAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
+  return op.since ? t.needsAt > op.since : opWroteThisTurn(t, op) && t.needsAt >= t.replyAt!;
+}
+
+/** A decision a state line of its own turn leaves up, and the line's latest. */
+export interface StaysUp { thread: string; latest?: string }
+
+/** Write the latest line of each that has one; answers those threads. One he settled or closed meanwhile keeps what it has. */
+export async function writeStaysUp(taskId: string, stays: readonly StaysUp[]): Promise<string[]> {
+  const said = stays.filter((s) => s.latest);
+  if (!said.length) return [];
+  const { patchThread } = await import('./threads-store.js');
+  for (const { thread, latest } of said) await patchThread(taskId, thread, { latest }, `task:${taskId}`, undefined, { openOnly: true }).catch((err: { code?: string }) => { if (err?.code !== 'thread_closed') throw err; });
+  return said.map((s) => s.thread);
 }
 
 /**

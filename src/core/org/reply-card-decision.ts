@@ -304,7 +304,7 @@ async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * the store's own refusal (ThreadError). Answers the
  * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
- * op wrote the thread this turn, it answers `yielded` and writes nothing but a question the op gave none
+ * op asked a decision there this turn (or wrote the one that waits), it answers `yielded` and writes nothing but a question the op gave none
  * of (`question`: giveLineQuestion) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
@@ -316,7 +316,9 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
   if (why) throw new Error(why);
-  if (opWroteThisTurn(file.threads.find((t) => t.id === card.thread)!, op)) {
+  // Only over a decision: what the op told or answered this turn asks him nothing, so the line's decision goes up beside it (2026-12-25: it was lost, its words filed as an answer).
+  const own = file.threads.find((t) => t.id === card.thread)!;
+  if (own.state === 'needs' && opWroteThisTurn(own, op)) {
     const question = await giveLineQuestion(taskId, card);
     return { yielded: true, ...(question ? { question } : {}) };
   }
