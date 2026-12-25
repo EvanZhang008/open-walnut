@@ -163,7 +163,7 @@ export interface ForwardStatus {
 }
 
 /** What a call that went out and got no answer does: the mark against the Mac, and what a read then answers. */
-interface Unanswered { mark: () => void; read: () => Promise<void>; refused: (status: unknown) => Promise<void>; notSent: () => Promise<void> }
+interface Unanswered { mark: () => void; read: () => Promise<void>; refused: (status: unknown) => Promise<void>; notSent: (why?: string) => Promise<void> }
 
 function hasBody(req: Request): boolean {
   return Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined
@@ -308,13 +308,16 @@ export function createV1Forward(deps: ForwardDeps) {
     const came = first?.came ?? deps.now()
     const onlyMac = onlyLeaderAnswers(req.originalUrl)
     let snap = await deps.primary()
-    const left = () => came + MAC_BACK_MS - deps.now()
+    // A cut read asked again still ends inside the call's own time.
+    const left = () => came + (first?.cut ? CALL_MS - FORWARD_READ_TIMEOUT_MS : MAC_BACK_MS) - deps.now()
     const lostAt = snap?.bridgeLostAt
     let waited = first ? deps.now() - came : 0
     if (onlyMac && !first?.cut && snap && !snap.bridge && typeof lostAt === 'number' && came - lostAt <= FRESH_DROP_MS && deps.bridgeBack && left() > 0) {
       if (await deps.bridgeBack(left())) snap = await deps.primary()
       waited = deps.now() - came
     }
+    // The phone left while the call waited here: a press it made is not run behind its back.
+    if (waited && res.closed && !res.writableFinished) { status.callerGone++; return }
     const now = deps.now()
     let why = macAnswers(snap, now, suspectAt, unsupportedUntil, suspectAsked)
     // A suspect Mac is still asked what only it can answer: nothing here can (primary-answers.ts).
@@ -346,14 +349,14 @@ export function createV1Forward(deps: ForwardDeps) {
         return answerHere('unanswered', req, res, next)
       },
       // Nothing ran there: a server linked and not listening yet says 503 (target.ts), and is soon up.
-      refused: async (status) => (status === 503 ? unanswered.notSent() : answerHere('refused', req, res, next)),
-      notSent: async () => {
+      refused: async (status) => (status === 503 ? unanswered.notSent('refused') : answerHere('refused', req, res, next)),
+      notSent: async (why = 'not-sent') => {
         // The Mac just came back, or just left: nothing ran there, so the call goes again till the wait is over.
-        const at = onlyMac && !first?.cut && !res.closed && deps.rest && left() > ASK_AGAIN_MS ? await deps.primary() : null
+        const at = onlyMac && !res.closed && deps.rest && left() > ASK_AGAIN_MS ? await deps.primary() : null
         const turned = Math.max(at?.bridgeSince ?? 0, at?.bridgeLostAt ?? 0)
-        if (!deps.rest || !turned || came - turned > FRESH_DROP_MS) return answerHere('not-sent', req, res, next)
+        if (!deps.rest || !turned || came - turned > FRESH_DROP_MS) return answerHere(why, req, res, next)
         await deps.rest(ASK_AGAIN_MS)
-        return toMac(req, res, next, method, held, { came })
+        return toMac(req, res, next, method, held, { came, cut: first?.cut })
       },
     }
     if (onStream && deps.stream) return viaStream(req, res, next, method, body, isRead, timeoutMs, deps.stream.open, unanswered)
@@ -446,6 +449,7 @@ export function createV1Forward(deps: ForwardDeps) {
     isRead: boolean, timeoutMs: number, open: () => Promise<Duplex>, unanswered: Unanswered,
   ): Promise<void> {
     if (isRead) inflightReads++
+    const began = deps.now()
     let o: Awaited<ReturnType<typeof forwardOnStream>>
     try {
       o = await forwardOnStream({ req, res, method, body, timeoutMs, open })
@@ -474,8 +478,9 @@ export function createV1Forward(deps: ForwardDeps) {
       if (!o.slow) {
         status.streamRefused++
         log.web.info('v1 forward: no stream to the Mac, the call goes as one frame', { method, path: req.path, message: o.message })
-        if (body && body.byteLength > MAX_FORWARD_REQUEST_BYTES) return answerHere('body-size', req, res, next)
-        return viaCall(req, res, next, method, body, isRead, timeoutMs, unanswered)
+        if (body && body.byteLength > MAX_FORWARD_REQUEST_BYTES) return unanswered.notSent('body-size')
+        // What the stream's open took is gone from the call's time.
+        return viaCall(req, res, next, method, body, isRead, Math.max(3_000, timeoutMs - (deps.now() - began)), unanswered)
       }
       unanswered.mark()
       log.web.info('v1 forward: the Mac did not take a stream in time', { method, path: req.path, message: o.message })

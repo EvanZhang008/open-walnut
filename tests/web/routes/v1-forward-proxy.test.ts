@@ -820,6 +820,37 @@ describe('a call only the Mac can answer, across a short drop of the bridge', ()
     expect(n).toBe(1)
   })
 
+  it('a read cut by the restart also waits for the server behind the new bridge', async () => {
+    const noServer: CallOutcome = { ok: false, failure: { kind: 'bridge_offline', message: 'no primary server connected', notSent: true } }
+    let snap = fresh({ bridgeSince: NOW - 60_000 })
+    let n = 0
+    const h = harness({
+      primary: () => snap,
+      call: async () => (++n === 1 ? cut : n < 5 ? noServer : reply(200, { from: 'mac' })),
+      bridgeBack: async () => { snap = fresh({ bridgeSince: NOW + 5_000, bridgeLostAt: NOW + 100 }); return true },
+    })
+    expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toEqual({ from: 'mac' })
+    expect(n).toBe(5)
+  })
+
+  it('a press whose phone left while it waited is not run', async () => {
+    let left = () => {}
+    const gone = new Promise<void>((done) => { left = done })
+    let snap = fresh({ bridge: false, bridgeLostAt: NOW - 500 })
+    const h = harness({
+      primary: () => snap,
+      bridgeBack: async () => { press.abort(); await gone; snap = fresh({ bridgeSince: NOW }); return true },
+    })
+    const server = h.app.listen(0)
+    server.on('request', (_req, res) => { res.on('close', () => { left() }) })
+    const press = request(server).patch(PRESS).send({})
+    await press.catch(() => null)
+    await gone
+    await vi.waitFor(() => { expect(h.fwd.status().callerGone).toBe(1) })
+    expect(h.calls).toHaveLength(0)
+    server.close()
+  })
+
   it('a read that ran out on a bridge still up is not asked twice, nor is a write that was cut', async () => {
     const h = harness({ primary: () => fresh({ bridgeSince: NOW - 60_000 }), call: async () => cut, bridgeBack: async () => true })
     expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toMatchObject({ from: 'companion' })
