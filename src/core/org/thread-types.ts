@@ -385,6 +385,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   quoteKept?: QuoteKept;
   /** When a node last put it in needs (thread-return.ts: his words after it bring it back only with an answer first). */
   needsAt?: string;
+  /** The `needsAt` of a question a turn's report asked (ask-on-reply.ts): while the two are equal, no thread_update asked it (reply-card-op.ts opAskedThisTurn). */
+  reportAskedAt?: string;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
   recheck?: ThreadRecheck;
   /** Walnut asked the node how the batch of unread replies whose newest is `batch` is shown (thread-unseen-ask.ts): once per batch. An older version keeps it unread. */

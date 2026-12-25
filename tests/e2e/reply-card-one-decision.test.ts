@@ -147,20 +147,18 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await vi.waitFor(async () => { expect((await task()).user_status).toMatchObject({ state: 'needs', source: 'thread' }) }, { timeout: 10_000, interval: 200 })
   }, 60_000)
 
-  it('another decision in the status answer is still the task\'s own ask, placed by the rule: two decisions, two cards', async () => {
+  it('another decision in the status answer stands on the card of its turn\'s reply: two decisions, two cards', async () => {
     await say('And the soil for the heap?', compost)
     const rows = await cliTakes()
     flow.statusAnswer = asking('Order 40 or 60 bags of soil for the compost heap?', '40 bags (recommended) | 60 bags')
     const endedAt = await turnEnds(rows, `Forty bags fill it.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; soil to order."/>`)
     await questionAfter(endedAt)
-    expect((await task()).status_report?.ask).toBe('Order 40 or 60 bags of soil for the compost heap?')
-    expect(await places()).toEqual([compost])
-    // The compost thread reads needs once the task's status shows its ask (derived after the report).
-    await vi.waitFor(async () => {
-      const cards = await waitingOnHim()
-      expect(cards.map((t) => t.id).sort()).toEqual([compost, tomatoes].sort())
-      expect(cards.find((t) => t.id === compost)?.heldAsk?.ask).toBe('Order 40 or 60 bags of soil for the compost heap?')
-    }, { timeout: 10_000, interval: 200 })
+    // The card asks it, on the reply (src/core/org/ask-on-reply.ts), so the report asks nothing of its own.
+    expect((await task()).status_report?.ask).toBeUndefined()
+    expect(await places()).toEqual([])
+    const cards = await waitingOnHim()
+    expect(cards.map((t) => t.id).sort()).toEqual([compost, tomatoes].sort())
+    expect(cards.find((t) => t.id === compost)).toMatchObject({ ask: 'Order 40 or 60 bags of soil for the compost heap?', options: [{ label: '40 bags' }, { label: '60 bags' }] })
   }, 40_000)
 
   it('the status ask first, a later line for the same decision in other words: its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {

@@ -90,6 +90,11 @@ export function turnBegan(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'
   return upTo.length > 1 ? upTo[upTo.length - 2] : undefined;
 }
 
+/** The end, as recorded, of the turn an answer about `endedMs` is about (turnBegan: the caller may hand a later time); `endedMs` with none known. */
+export function turnEndOf(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined, endedMs: number): number {
+  return endsOf(sessionId, rec).filter((e) => e <= endedMs).at(-1) ?? endedMs;
+}
+
 /** The latest end known of the session (memory, then the record): where a turn still running began. */
 export function latestEnd(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number | undefined {
   const all = endsOf(sessionId, rec);

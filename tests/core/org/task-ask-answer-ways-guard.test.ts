@@ -155,6 +155,13 @@ describe('the rule: his answer to the task\'s question settles only the cards th
     expect(answersStanding(null, his(LATER))).toBeUndefined()
   })
 
+  it('a question a card took off the report is that card\'s: chat words end it no more, words that name it do', () => {
+    const onCard = { id: 'ask-beans1', at: AT, onCard: true as const }
+    expect(answersStanding(onCard, his(LATER))).toBeUndefined()
+    expect(answersStanding(onCard, { ...his(LATER), answers: { ask_id: 'ask-peas01' } } as ThreadMessage)).toBeUndefined()
+    expect(answersStanding(onCard, { ...his(LATER), answers: { ask_id: 'ask-beans1' } } as ThreadMessage)).toEqual(decisionKey('report', 'ask-beans1'))
+  })
+
   it('a filing that is not his settles nothing, his own does', () => {
     const r = { file: before, thread: filed, message: his(LATER), created: true, duplicate: false } as FileMessageResult
     expect(fileAfterHisMessage({ writer: 'task:t1', at: LATER }, r, undefined, { id: 'ask-beans1', at: AT })).toBe(before)

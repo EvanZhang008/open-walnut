@@ -199,8 +199,9 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts'])
     // "His own words" is one reading: the quote rule, the decisions' "when he last wrote" and the check of the
-    // sentence that lets a thread keep one reply (org-threads-sweep-v1.ts keep-one) ask the same predicate.
-    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/ask-taken.ts', 'src/core/org/card-decision.ts', 'src/core/org/one-decision-answered.ts', 'src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/web/routes/org-threads-sweep-v1.ts'])
+    // sentence that lets a thread keep one reply (org-threads-sweep-v1.ts keep-one) ask the same predicate, and so does
+    // a report's question he answered before it was put up (threads-store.ts patchThread `reportOf`).
+    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/ask-taken.ts', 'src/core/org/card-decision.ts', 'src/core/org/one-decision-answered.ts', 'src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/threads-store.ts', 'src/web/routes/org-threads-sweep-v1.ts'])
   })
 
   /**

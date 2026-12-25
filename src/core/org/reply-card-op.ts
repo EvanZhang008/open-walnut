@@ -83,11 +83,12 @@ export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 
 /**
  * This turn put the decision `t` asks before him by an op, no line of a reply did: the turn's own line on that thread
  * leaves it up (2026-12-25: a done line under it took it off, and he never saw it). A decision an earlier turn asked is
- * the line's to take off (2026-12-21: the node moves its card as it sees fit). With no bound known, only the op's own
- * summary tells whose turn it was. Pure but for the memory of the lines' writes.
+ * the line's to take off (2026-12-21: the node moves its card as it sees fit), and so is one a report asked: it is put up
+ * after its turn's end, so by its time alone it would read as the next turn's (ask-on-reply.ts). With no bound known,
+ * only the op's own summary tells whose turn it was. Pure but for the memory of the lines' writes.
  */
-export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages'>>, op?: TurnBound): boolean {
-  if (!op || t.state !== 'needs' || !t.needsAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
+export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages' | 'reportAskedAt'>>, op?: TurnBound): boolean {
+  if (!op || t.state !== 'needs' || !t.needsAt || t.reportAskedAt === t.needsAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
   return op.since ? t.needsAt > op.since : opWroteThisTurn(t, op) && t.needsAt >= t.replyAt!;
 }
 

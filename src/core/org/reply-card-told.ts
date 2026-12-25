@@ -46,7 +46,7 @@ import type { SaidRefusal } from './thread-requests-said.js';
 import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'stands' | 'beside' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'asksOn' | 'stands' | 'beside' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
@@ -121,6 +121,8 @@ export const refusal = {
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** A snoozed line whose until the store refused: its state is written, and it waits until `runs`. */
   until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
+  /** The question of a status answer, put on the reply its turn wrote (ask-on-reply.ts): where it stands now. */
+  asksOn: (thread: string, askId: string, ask: string): LineRefusal => ({ kind: 'asksOn', thread, key: `asksOn:${askId}`, reason: `${thread}: your question "${oneLine(ask)}" (${askId}) stands on your reply there now, with its choices, until he answers. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** A state line under the decision the turn's own thread_update asked (reply-card-op.ts opAskedThisTurn): it stays up. */
   stands: (thread: string): LineRefusal => ({ kind: 'stands', thread, key: `stands:${thread}`, reason: `${thread}: your decision there still waits for him, as your thread_update of this turn asked it; your line changed only its latest line. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** The words above a decision line answer more of his messages than the decision its thread_update asked (reply-part-answers.ts saidByAsk): unread beside it. */
@@ -286,6 +288,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'nothing': return nothingText(t, !!r.undone);
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
+    case 'asksOn':
     case 'stands':
     case 'beside':
     case 'seen':

@@ -34,7 +34,8 @@ describe('no door puts one decision before him twice unasked', () => {
 
   it('a card is opened for a report\'s question in one place, from a report that is stored', () => {
     expect(where(/\bopenAskThreadIn\(/)).toEqual(['core/org/threads-store.ts'])
-    expect(where(/\baskThreadsPlaced\(/)).toEqual(['core/org/thread-report-ask.ts', 'core/org/threads-store.ts', 'core/sessions/status-threads.ts'])
+    // ask-on-reply.ts only asks which card it would go on, and keeps nothing of that step.
+    expect(where(/\baskThreadsPlaced\(/)).toEqual(['core/org/ask-on-reply.ts', 'core/org/thread-report-ask.ts', 'core/org/threads-store.ts', 'core/sessions/status-threads.ts'])
   })
 
   it('a node\'s card put before him is checked against the report\'s question, but for a card line, whose turn\'s end asks', () => {

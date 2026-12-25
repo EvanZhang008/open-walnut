@@ -45,6 +45,7 @@
 import { log } from '../../logging/index.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { repliedSinceAsk } from './ask-threads.js';
+import { askTakenOf } from './ask-taken-report.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
 import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
@@ -62,9 +63,12 @@ const placeAsks = (t: OrgThread): boolean => askPlaceOn(t) !== null && !repliedS
 
 /**
  * The task's own question standing when his message is filed: its decision id and the time of the
- * report that asks it (his message at or after it answers it: user-status.ts askStands).
+ * report that asks it (his message at or after it answers it: user-status.ts askStands). `onCard`: a card
+ * took it off the report (ask-taken-report.ts), while the task's stored status shows it as the report's own
+ * for a second more: it is that card's decision by then, which chat words alone never end (2026-12-25: a
+ * message he had queued, sent as the turn ended, took a decision off its card before he saw it).
  */
-export interface StandingAsk { id: string; at: string }
+export interface StandingAsk { id: string; at: string; onCard?: true }
 
 /**
  * The question task `taskId` stands on now (thread-report-ask.ts taskAskNow), or null. Only a task
@@ -79,16 +83,17 @@ export async function standingAskOf(taskId: string): Promise<StandingAsk | null>
     if (!placesAskOnThread(task)) return null;
     const ask = taskAskNow(task);
     const at = task?.status_report?.at;
-    return ask && at && isDecisionId(ask.id) ? { id: ask.id, at } : null;
+    return ask && at && isDecisionId(ask.id) ? { id: ask.id, at, ...(askTakenOf(task?.status_report)?.ask.ask_id === ask.id ? { onCard: true as const } : {}) } : null;
   } catch {
     return null;
   }
 }
 
-/** The key of the task's own question his message `m` answers (it came at or after the report asked), or none. Pure. */
-export function answersStanding(standing: StandingAsk | null | undefined, m: Pick<ThreadMessage, 'at' | 'via'>): DecisionKey | undefined {
+/** The key of the task's own question his message `m` answers (it came at or after the report asked; one on a card by then, only by its id), or none. Pure. */
+export function answersStanding(standing: StandingAsk | null | undefined, m: Pick<ThreadMessage, 'at' | 'via' | 'answers'>): DecisionKey | undefined {
   // His words to a letter answer that letter, never the question beside it.
   if (!standing || m.via === 'letter' || Date.parse(m.at) < Date.parse(standing.at)) return undefined;
+  if (standing.onCard && m.answers?.ask_id !== standing.id) return undefined;
   return decisionKey('report', standing.id);
 }
 

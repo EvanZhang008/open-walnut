@@ -24,6 +24,7 @@ const PUTS = /\bstate: 'needs'|\breportAsk: (?!_|undefined)[a-z{(]|\bnext\.(?:op
 const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/threads-model.ts': { lines: 3, how: 'updateThread: thread_update, a card line, his own writes (patchThread); and the read of a stored thread' },
   'core/org/reply-card-decision.ts': { lines: 2, how: 'a card line: patchThread, or openNodeThread for a card of its own' },
+  'core/org/ask-on-reply.ts': { lines: 1, how: 'the question a turn\'s report asks, on the reply of that turn: patchThread' },
   'core/org/thread-report-ask.ts': { lines: 3, how: 'the task\'s own question: placeTaskAsk and the turn\'s end write (askThreadsPlaced); withHeldAsk only draws it' },
   'core/org/threads-store.ts': { lines: 1, how: 'a card opened for the task\'s own question (askThreadsPlaced): new, it holds no item' },
   'core/org/ask-thread-open.ts': { lines: 1, how: 'the words of that new card' },

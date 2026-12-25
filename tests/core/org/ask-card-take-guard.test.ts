@@ -184,6 +184,9 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'askNowOnThread: the take, by the stored report\'s words', re: /needsThreadOf\(only \? threads\.filter\(only\) : threads, reportWords\(task\.status_report, task\.status_report\.ask_id\)\)/ },
     { what: 'ownCardAsks: whether the take is due, by the stored report\'s words', re: /needsThreadOf\(threads\.filter\(\(t\) => putUpByTask\(t, taskId\)\), reportWords\(report, report\.ask_id\)\)/ },
   ],
+  'src/core/org/ask-on-reply.ts': [
+    { what: 'askOnTurnReply: a card that asks the report\'s question already keeps it, by the report\'s own words (reportAskOf holds them)', re: /needsThreadOf\(file\.threads, taskAskWords\(ask\)\)/ },
+  ],
   'src/core/org/own-card-asks.ts': [
     { what: 'ownCardsBeside: a report known to be a card\'s decision needs no asking back, by its own words', re: /needsThreadOf\(threads, reportWords\(report, readDeclared\(report\.ask_id, undefined\)\.id\)\)/ },
     { what: 'refuseBesideOwnAsk: a card known to ask the stored report\'s question takes it', re: /needsThreadOf\(\[card\], reportWords\(report, report\.ask_id\)\)/ },

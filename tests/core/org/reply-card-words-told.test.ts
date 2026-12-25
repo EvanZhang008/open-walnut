@@ -43,6 +43,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   gone: () => [refusal.gone({ ...card, state: 'answered', summary: 'Posts in.' }, `${T} is closed`, true)],
   merge: () => [refusal.merge({ ...card, merge: 'th-bbbbbbbbbbbb' }, new Error('it waits on his decision'))],
   until: () => [refusal.until({ ...card, state: 'waiting', until: '2026-01-01' }, new Error('snooze "2026-01-01" is not in the future.'))],
+  asksOn: () => [refusal.asksOn(card.thread, 'ask-abc123', 'Oak or ash for the gate?')],
   stands: () => [refusal.stands(card.thread)],
   beside: () => [refusal.beside(card.thread, '2026-12-25T12:00:00.000Z')],
   seen: () => (['not_his', 'too_soon', 'decides', 'his_to_read'] as const).map((why) => refusal.seen(card.thread, why)),

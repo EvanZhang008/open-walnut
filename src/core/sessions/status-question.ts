@@ -21,6 +21,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { STATUS_RULE_VERSION, type StatusReport } from '../user-status.js';
 import { setReportPending } from './report-pending.js';
+import { turnEndOf } from './turn-ends.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { ReplyTurn } from '../org/thread-question.js';
 import type { TurnBound } from '../org/reply-card-op.js';
@@ -257,6 +258,8 @@ async function saveStatusAnswer(
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
+  // The turn's own reply on that card is the question's text: the card asks it then, and the place finds it there (org/ask-on-reply.ts).
+  if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope: askScopeOf(current, report.at), lines: threadFields.threads });
   await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for

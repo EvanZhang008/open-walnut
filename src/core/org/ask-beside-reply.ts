@@ -13,7 +13,7 @@ import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
 const WORDS_SHOWN = 60;
 
 /** Written by a call: a line's reply is filed at its turn's end, so it is an earlier turn's though its time may be past that end. */
-const byOp = (r: ThreadReply): boolean => (r.write ? isCallId(r.write) : !!r.sid);
+export const byOp = (r: ThreadReply): boolean => (r.write ? isCallId(r.write) : !!r.sid);
 
 /** The replies of the node on `t` he has not read, his decision left out, oldest first. */
 function unreadBeside(t: OrgThread, now: number): ThreadReply[] {

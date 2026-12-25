@@ -22,7 +22,7 @@ import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { answerBound, noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { refusalText, yieldedText, yieldedUnboundedText } from '../../../src/core/org/reply-card-told.js'
-import { lastTurnEnd, latestEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../../../src/core/sessions/turn-ends.js'
+import { lastTurnEnd, latestEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan, turnEndOf } from '../../../src/core/sessions/turn-ends.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -126,6 +126,8 @@ describe('the turn ends kept in memory', () => {
     expect(noteTurnEnd(SID, again)).toBe(prev)
     expect(lastTurnEnd(SID)).toBe(end)
     for (const asked of [end, again, again + 60_000]) expect(turnBegan(SID, null, asked)).toBe(prev)
+    for (const asked of [end, again, again + 60_000]) expect(turnEndOf(SID, null, asked)).toBe(end)
+    expect(turnEndOf('5e55104a-0000-4000-8000-0000000ffff1', null, end)).toBe(end)
     expect(latestEnd(SID, null)).toBe(end)
     const { f } = byUpdate(8)
     expect(opWroteThisTurn(f.threads[0], answerBound(SID, null, again))).toBe(true)

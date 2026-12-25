@@ -66,6 +66,7 @@ import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
+import { hisOwnMessage } from './thread-answer-facts.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
@@ -738,6 +739,11 @@ export interface ThreadDoor {
   unsnoozed?: true;
   /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
   openOnly?: boolean;
+  /**
+   * The question a turn's report asks, put on that turn's reply (ask-on-reply.ts): the end of that turn (ms). Refused
+   * (`thread_changed`) once he wrote there after it, decided under the lock; else stored as a report's (OrgThread.reportAskedAt).
+   */
+  reportOf?: number;
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
@@ -1101,6 +1107,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     branchOpened.parent = null;
     const before = cur.threads.find((t) => t.id === id);
     if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
+    if (door.reportOf !== undefined && before?.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) > door.reportOf!)) throw new ThreadError('thread_changed', 409, `He wrote on thread ${id} after the turn that asks.`);
     if (coverMod) {
       if (coversAlone && before && (before.closed || before.movedTo || before.mergedInto)) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: nothing on it waits for him to read.`);
       // With no reply, the one that stands on the thread is the one that holds them.
@@ -1135,6 +1142,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     }
     // The session's own word that it waits: it has a time (thread-wait-time.ts).
     if (door.author) next = withWaitTime(next, by, at, { was: before ?? undefined, fresh: !!rest.reply?.trim() });
+    if (door.reportOf !== undefined && next.needsAt) next = { ...next, reportAskedAt: next.needsAt };
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
     // threads_layers: the thread it branched from, checked against the file as it is now;
     // what is below it goes with it (thread-layers.ts withBranch).
