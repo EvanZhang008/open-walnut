@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { ackOutcome, ackWhy, onSubject, subjectWords, taskStands, type AckTask } from '../../../src/core/org/thread-ack-outcome.js'
-import { threadGroupOf } from '../../../src/core/org/thread-groups.js'
+import { threadGroupOf, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
 import { withAwaits } from '../../../src/core/org/thread-ack.js'
 
 const AT = '2026-11-20T08:00:00.000Z'
@@ -104,10 +104,14 @@ describe('his Acknowledge sends the card where its work stands', () => {
 
   it('the read says what holds a card he acknowledged, and the rule says why in a few words', () => {
     const held = card('Avatars: version 6 is live', ['t-avatars'], { state: 'pending', ackedAt: AT })
+    held.messages[0]!.answer = { text: 'Version 6 is live on the web.', at: AT }
     const [t] = withAwaits([held], [{ id: 't-avatars', title: 'Agent avatars on web and phone', phase: 'IN_PROGRESS' }])
     expect(t.awaits?.tasks.map((x) => x.id)).toEqual(['t-avatars'])
     // Not placed yet: Acknowledged, whatever its work does.
     expect(threadGroupOf(t, false, Date.parse(AT))).toBe('known')
+    // With his question never answered it is not over: still at work, whatever he acknowledged.
+    const { answer: _none, ...unanswered } = t.messages[0]!
+    expect(threadGroupWhy({ ...t, messages: [unanswered] } as typeof t, false, Date.parse(AT))).toMatchObject({ group: 'working', why: 'still_owed' })
     expect(ackWhy(ackOutcome(held, byId({ id: 't-avatars', title: 'Agent avatars on web and phone', phase: 'IN_PROGRESS' }))))
       .toBe('\u201cAgent avatars on web and phone\u201d still at work on it')
     expect(ackWhy(ackOutcome(held, byId({ id: 't-avatars', title: 'Agent avatars on web and phone', phase: 'WAITING', user_status: { state: 'waiting' } }))))

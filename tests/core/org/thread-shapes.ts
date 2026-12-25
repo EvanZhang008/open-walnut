@@ -1,7 +1,7 @@
 /**
  * Every thread shape the groups can be asked about (src/core/org/thread-groups.ts threadGroupOf):
  * state x closed (none, now, a day ago) x snoozed x asked in a task x acked (no, not placed, placed
- * in each place) x listed. Shared by the group tests (tests/core/org/thread-groups.test.ts) and the
+ * in each place) x listed, an acked one with his question answered too. Shared by the group tests (tests/core/org/thread-groups.test.ts) and the
  * card badge guard (tests/web/thread-badge.test.ts), so a new shape reaches both.
  */
 import { THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -29,6 +29,8 @@ export function threadShapes(): Array<{ t: OrgThread; listed: boolean; name: str
                 ...(ack ? { ackedAt: ago(1_000_000), ...(ack !== 'none' ? { ackPlaced: { to: ack as 'working', by: 'node' as const, at: ago(900_000) } } : {}) } : {}),
               } as OrgThread
               out.push({ t, listed, name: `${state} closed=${!!closed} snoozed=${snoozed} asked=${asked} ack=${ack} listed=${listed}` })
+              // The same with his question answered and read: over for him once acknowledged. The one above still owes him an answer.
+              if (ack) out.push({ t: { ...t, id: `th-${(n++).toString(16).padStart(12, '0')}`, messages: [{ ...t.messages[0]!, readAt: ago(1_000_000), answer: { text: 'Ordered: forty trays.', at: ago(2_000_000) } }] }, listed, name: `${state} closed=${!!closed} snoozed=${snoozed} asked=${asked} ack=${ack} listed=${listed} answered` })
             }
           }
         }

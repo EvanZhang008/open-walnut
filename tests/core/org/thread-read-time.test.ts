@@ -131,7 +131,16 @@ describe('reading time', () => {
     const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
     expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? seenFrom(m.answer)', 'readAt: read']);
     expect(ack).toMatch(/const markAt = isInterim\(x\) \? seenFrom\(x\.answer\) : at;/);
-    for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts' && f !== 'thread-answer-ack.ts')) {
+    // thread-ack-undo.ts: a mark that made a reply unread, set or taken back. It judges no new read: it puts back the time
+    // the message had before the mark, and as a mark reopens a card he closed, what he did not bring back keeps the time of
+    // his own act on it (tests/core/org/thread-settle-ratchet.test.ts lists the same two).
+    const undo = fs.readFileSync('src/core/org/thread-ack-undo.ts', 'utf8');
+    expect(undo.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([
+      expect.stringMatching(/const at = readAt\(m\);.*\{ \.\.\.bare, readAt: at$/),
+      expect.stringMatching(/const at = read\.get\(m\.id\); return at && !m\.readAt \? \{ \.\.\.m, readAt: at$/),
+    ]);
+    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts']);
+    for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);
     }

@@ -52,7 +52,7 @@ describe('the groups of his Threads', () => {
 
   it('every thread shape is in exactly one group, and the old groups map without a loss', () => {
     const all = shapes()
-    expect(all.length).toBe(THREAD_STATES.length * 3 * 2 * 3 * 5 * 2)
+    expect(all.length).toBe(THREAD_STATES.length * 3 * 2 * 3 * (5 + 4) * 2)
     for (const { t, listed, name } of all) {
       const g = threadGroupOf(t, listed, NOW)
       expect(THREAD_GROUPS, name).toContain(g)
