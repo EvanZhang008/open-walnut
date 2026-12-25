@@ -24,6 +24,7 @@ const TAKES_OUT = 'names of what a git child must not inherit: they are taken ou
 /** Lines that name one, by file, and why no session gets the variable from there. */
 const NAMED: Record<string, [number, string]> = {
   'src/core/plugins/update-status.ts': [1, 'ssh in batch mode for the plugin update check\'s own git'],
+  'src/core/org/thread-merged-lost.ts': [1, 'the env of the one git child that reads old versions of the threads: no signature program runs'],
   'src/lib/git-env.ts': [4, TAKES_OUT],
   'src/lib/leader-home-gate.ts': [4, 'a read of the data home under a leader switch: the env of that one git child'],
   'src/providers/checkout-share.ts': [4, 'takes Walnut\'s own old setting out of the variable; what stays there is the person\'s'],
