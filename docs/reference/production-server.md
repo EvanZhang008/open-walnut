@@ -140,6 +140,13 @@ meet: a task's record names a test run as an agent, so when it settles an open i
 report it meets an agent's checks (it may be asked to say why, `src/web/routes/task-v1.ts`). A message recorded under
 his name by mistake is put right with `POST /api/delivery/mark-test {ids, run}` (`{ids, undo: true}`
 takes a wrong mark back), which adds a line to the delivery ledger and edits none (`src/core/sessions/delivery-ledger-mark.ts`).
+A stand-in (a test run or a browser under automation) never answers, replies to or settles a letter:
+every door answers 403 `stand_in` and records nothing, since a letter's answer is the user's own
+decision (`src/core/human-inbox/letter-ops.ts` refuseStandIn; a script that is no stand-in, such as a
+trigger's check reporting a renewed sign-in, still settles as an outside caller). A message it lines up
+for after the running turn keeps which stand-in sent it on its row, so it goes out later as that
+stand-in's own source, never as a task's send, which would reopen a finished task
+(`src/core/sessions/send-sent-by.ts` releasedRowSource).
 
 **A browser under automation is never the user** (`src/core/sessions/automated-client.ts`;
 2026-11-16: a task recording a proof video drove headless Chromium on the user's own Walnut and
