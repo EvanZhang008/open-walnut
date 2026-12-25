@@ -167,6 +167,23 @@ export function readBase(t: OrgThread): string {
 /** A press's key among `presses`: the card's id, or its id and the boxes it read. Pure. */
 export const pressKey = (id: string, boxes?: readonly string[]): string => (boxes ? `${id}\n${boxes.join('\n')}` : id);
 
+/**
+ * The press of his that came last, of those whose grey still stands: its card, and the boxes it named (none: the card's
+ * own). One group of keys stands on a screen, his last press's (stay-label.tsx useLastHere; 2026-12-25: four messages
+ * acknowledged one after another drew twelve keys). Pure.
+ */
+export function lastPress(m: Pick<AckStays, 'stays' | 'presses'>): { id: string; boxes: readonly string[] } | null {
+  let last: { id: string; boxes: readonly string[] } | null = null, end = -Infinity;
+  for (const [key, at] of m.presses) {
+    const [id, ...boxes] = key.split('\n') as [string, ...string[]];
+    const s = m.stays.get(id);
+    if (at < end || !s || !(s.whole || boxes.some((b) => s.boxes.has(b)))) continue;
+    last = { id, boxes };
+    end = at;
+  }
+  return last;
+}
+
 export const NO_BOXES: ReadonlySet<string> = new Set();
 const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay => ({ row, base: readBase(row), filed: false, done: false, whole, boxes });
 

@@ -39,6 +39,7 @@ const codeOf = (f: string): string => { let c = CODE.get(f); if (c === undefined
 
 /** A label that may go without Clear all (its `clear` names null or undefined), by file, tag name and its `clear` as written, with why. */
 const EXEMPT: Record<string, string> = {
+  'web/src/components/org/stay-label.tsx StayLabel clear={last ? clear : null}': 'a message greyed by an earlier press (useLastHere): one group of keys stands on the screen, with his last press, and the others keep their word in their own row (2026-12-25: four presses drew twelve keys)',
   'web/src/components/org/stay-label.tsx StayLabel clear={found ? null : listClear}': 'a card another\'s write took out of the list (GoneLabel): with a key of its own (Reopen, Unsnooze, Show) its label is the note of who did it and why, up to three lines, and Clear all beside that key cut the note to a few words at the side rail\'s narrowest (2026-12-11 picture review). One with no key of its own (the node moved it on) offers Clear all itself; every stay of his own press offers it, a greyed box included',
   'web/src/components/sessions/chat-thread-card.tsx StayLabel clear={null}': 'a thread card drawn in the chat (threads_chat_cards): it is a part of a reply, greyed in place for as long as the reply shows; the chat is no list with a wait to cut short, so there is nothing for Clear all to let go',
 }

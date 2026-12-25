@@ -27,9 +27,9 @@ interface EachProps {
 
 export function EachResponse({ t, each, leave, read, only, when, children }: EachProps) {
   // The name his press was made by: once the server says it is read, nothing is left to name.
-  const pressed = useRef(each.acks[0]);
-  if (each.acks[0]) pressed.current = each.acks[0];
-  const own = pressed.current ?? each.own;
+  const pressed = useRef(each.acks);
+  if (each.acks.length) pressed.current = each.acks;
+  const own = pressed.current[0] ?? each.own;
   // Only what a press on this one greyed: a press on the whole card has its label at the card's. With no card around it (Time by
   // conversation) the last of its presses greys the thread whole, and each still says its own, with its own Undo (2026-12-26: both lost theirs);
   // in a card, each he read before that last press does.
@@ -38,14 +38,16 @@ export function EachResponse({ t, each, leave, read, only, when, children }: Eac
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
   const done = stay.on || read;
   const status = done && each.status === 'read' ? 'acknowledged' : each.status;
-  const end = only ?? (stay.on ? stay.label : each.acks.length > 0 && !done ? (
+  // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
+  const label = stay.on && stay.last > 0 && stay.last <= Math.max(1, pressed.current.length) ? stay.label : null;
+  const end = only ?? (stay.on ? label : each.acks.length > 0 && !done ? (
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);
   return (
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={status === 'read' ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !stay.on && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status)}</span></>}</span>
+        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end}</span>
       </div>

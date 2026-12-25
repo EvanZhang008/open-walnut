@@ -6,7 +6,7 @@
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, REPLIED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, readBefore, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, lastPress, pressFinal, readBefore, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
 import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
@@ -23,10 +23,27 @@ import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/st
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
 import { useKeysBelow } from './keys-below';
+import { useExperimental } from '@/hooks/useExperimental';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /** The boxes drawn with no card around them (ThreadTimeList.tsx): what greys the card whole greys each of them, and each says so itself. */
 export const BoxAloneContext = createContext(false);
+
+/**
+ * How many messages his last press in this list named, where this card, or this box of it, is the one it greyed; 0 for an
+ * earlier press: its word stays in its row, and Undo and Clear all stand with the last one alone (threads_request_response).
+ * His Undo of that one gives them back to the press before it.
+ */
+export function useLastHere(threadId: string, ackId?: string): number {
+  const one = useExperimental('threads_request_response');
+  return useAckStaysOf((m) => {
+    // Nothing of it greyed: the same answer at every press, so no press on another card draws this one.
+    const last = one && (cardGreyed(m, threadId) || boxGreyed(m, threadId, ackId)) ? lastPress(m) : null;
+    if (!last) return 1;
+    if (last.id !== threadId) return 0;
+    return ackId === undefined || cardGreyed(m, threadId) ? 1 : last.boxes.includes(ackId) ? last.boxes.length : 0;
+  });
+}
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -38,7 +55,7 @@ export const BoxAloneContext = createContext(false);
  * greyed thing is one box still has the key. It fits the foot at every width because the label is in
  * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
-export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean; /** useLastHere of it: 0, its label is its word alone. */ last: number; /** The card is greyed whole, and its label stands at this box. */ whole?: true } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
   const alone = useContext(BoxAloneContext) && !!ackId;
   const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || readBefore(all, threadId, ackId) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
@@ -47,31 +64,34 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const followed = boxFollowed(m, threadId, ackId);
   const word = choseWordOf(m, threadId, ackId) ?? (followed ? REPLIED_WORD : ACK_WORD);
+  const last = useLastHere(threadId, ackId);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if ((alone && cardGreyed(m, threadId)) || readBefore(m, threadId, ackId)) {
     // Each box its own Undo: the press that greyed it, whichever came last on the thread.
     const card = !!undo && !!undoOf(m, threadId, ackId, true);
     return {
-      attrs: alone ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {}, on: true, followed,
+      attrs: alone ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {}, on: true, followed, last: 1, whole: true,
       label: <BoxStayLabel scope={alone ? ENTRY_ROWS : rows} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId, ackId) } : {})} />,
     };
   }
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
     const card = !!undo && !!undoOf(m, threadId);
-    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed };
+    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} last={last} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed, last, whole: true };
   }
   return {
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
-    label: on ? <BoxStayLabel scope={rows} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
+    label: on ? <BoxStayLabel scope={rows} last={last} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
     on,
     followed,
+    last,
   };
 }
 
 /** A greyed box's label. It alone reads the list's Clear all, which changes at each of his presses: a box not greyed draws nothing for it. */
-function BoxStayLabel(props: { scope: string; word?: string; final?: boolean; undo?: () => void }) {
-  return <StayLabel on place="end" clear={useStayClear()} {...props} />;
+function BoxStayLabel({ last = 1, undo, final = false, ...props }: { scope: string; word?: string; final?: boolean; undo?: () => void; last?: number }) {
+  const clear = useStayClear();
+  return <StayLabel on place="end" clear={last ? clear : null} final={!!last && final} {...(last && undo ? { undo } : {})} {...props} />;
 }
 
 /** The word a card greyed whole says of his press: what he chose, snoozed, followed up or folded, else "Acknowledged". Pure. */
@@ -168,7 +188,7 @@ function quietControls(card: HTMLElement): () => void {
  */
 export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; threadId: string; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
-  const clear = useStayClear();
+  const last = useLastHere(threadId), all = useStayClear(), clear = last ? all : null;
   // Another's write took it: what happened to it, where his own word would stand.
   const gone = m.stays.get(threadId)?.gone;
   if (gone) return <GoneLabel threadId={threadId} gone={gone} place={place} />;
@@ -179,7 +199,7 @@ export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; th
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
   const can = !!undo && stayUndoable(m, threadId);
   if (undoneLive(m, threadId)) return <UndoneWord />;
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={stayWordOf(m, threadId)} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={stayWordOf(m, threadId)} clear={clear} final={!!last && !can && pressFinal(m, threadId)} {...(last && can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
@@ -250,7 +270,7 @@ export function UndoneWord() {
  * `place`: `end` in the decision's last row, where its status and keys are (threads_keys_below); else at the start of its choices. */
 export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: string; place?: 'start' | 'end' }) {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear();
+  const last = useLastHere(threadId, DECISION_BOX), all = useStayClear(), clear = last ? all : null;
   const alone = useContext(BoxAloneContext);
   // Drawn with no card around it (ThreadTimeList.tsx) there is no tools row, so what CardStayTools says there is said here.
   if (alone && cardGreyed(m, threadId) && typedOf(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place={place} />;
@@ -258,7 +278,7 @@ export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: str
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
   const word = choseWordOf(m, threadId, DECISION_BOX);
-  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place={place} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place={place} clear={clear} final={!!last && pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
 
 /** The root of a decision box (thread-decision-box.tsx DecisionBox), whose slot its label is drawn in at his press. */
@@ -453,12 +473,12 @@ function DecisionStayTools({ m, threadId }: { m: AckStays; threadId: string }) {
 
 /** The label of a card held by his typed reply. */
 function TypedStayLabel({ m, threadId, place }: { m: AckStays; threadId: string; place: 'start' | 'end' | 'tools' }) {
-  const clear = useStayClear();
+  const last = useLastHere(threadId), all = useStayClear(), clear = last ? all : null;
   const undo = useContext(AckUndoContext);
   const can = !!undo && !!undoOf(m, threadId);
   // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
   // word (2026-12-12: the old cards' reply stay lost it in that move).
-  return <StayLabel on scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!!last && !can && pressFinal(m, threadId)} {...(last && can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /**

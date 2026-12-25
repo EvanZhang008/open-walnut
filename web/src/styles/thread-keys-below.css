@@ -109,6 +109,10 @@
 /* Once a message below says his words, the place is only its room and a line: with a ground it read as an empty field (QA, 2026-12-24). */
 .org-thread.is-keys-below .org-thread-box-sent[data-said] { background: none; }
 
+/* What his press did is plain grey words beside its keys, no ground of its own: a white round one read as a third key (2026-12-25). */
+:is(.org-thread.is-keys-below, .thread-time-item.is-greyed) .thread-ack-stay-label.thread-ack-stay-label.thread-ack-stay-label:not(.is-went, .is-went *) { background-color: transparent !important; color: var(--ack-stay-words) !important; padding-inline: 4px; }
+:is(.org-thread.is-keys-below, .thread-time-item.is-greyed) .thread-ack-stay-label.is-slot.thread-ack-stay-label.thread-ack-stay-label { padding-inline: 0; }
+
 /* A message he has done his part on is grey wherever it shows (conversation-status.ts greyBox), the grey of his press
    (thread-ack-stay.css): the ground from edge to edge, the words on it. White is only what he is to read or decide. */
 .org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) { --fg: var(--ack-stay-words); background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }

@@ -1,0 +1,216 @@
+/**
+ * A Request's messages once he has pressed Acknowledge on some (experiment threads_request_response; 2026-12-25, a check at
+ * 2504 and 390 wide). A node's Threads-only view, real server, his real presses, invented garden threads:
+ *
+ *  1. Four messages acknowledged one after another: one Undo and one Clear all on the screen, with the last press; the others
+ *     keep their word in their row, plain grey words. No press moves anything. Undo gives the keys back to the press before.
+ *  2. Clear all folds what he greyed inside a Request that still has something unread, and what he reads stays where it is;
+ *     the line's count is whole beside its times.
+ *  3. Greyed, a Request's name has a ground of its own while his words scroll under it, light and dark, the card greyed or that
+ *     Request alone, or opened from its line.
+ *  4. An option picked, then the news over it acknowledged, at once or once he comes back: no Acknowledge is left beside "Acknowledged".
+ *
+ * Stills: test-results/request-greyed/<step>-<width>.png.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Greyed requests ${STAMP}`
+const STILLS = process.env.REQUEST_GREYED_STILLS ?? 'test-results/request-greyed'
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response']
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
+const SIZES = [{ w: 2504, h: 1363, tag: 'a' }, { w: 390, h: 844, tag: 'b' }] as const
+type Size = (typeof SIZES)[number]
+const threadId = (s: Size, n = 1) => `th-0000002e${s.tag}0${n}0`
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const made: string[] = []
+const lead = { task: '', sid: '' }
+let releaseServer: RestoreServerFlags | undefined
+
+type Said = readonly [minAgo: number, text: string, read: boolean]
+/** One message of his with the replies to it, as the store writes them. */
+function asked(s: Size, n: number, req: number, minAgo: number, text: string, asks: string, replies: readonly Said[]) {
+  return {
+    id: `tm-0000002e${s.tag}${String(n).padStart(3, '0')}`, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true, asks,
+    replies: replies.map(([m, words, read], k) => ({ name: `A${k + 1}`, id: `rp-0000002e${s.tag}${n}${k}f`, at: at(m), filedAt: at(m), kind: 'answer', from: 'answer', placed: true, text: words, ...(read ? { acted: { how: 'ack', at: at(m - 1) } } : {}) })),
+  }
+}
+const long = (what: string) => `${what} ${'The bench by the door stays where it is, and the two by the wall go out on Friday. '.repeat(5)}`
+const benches = (s: Size, n: number) => ({
+  id: threadId(s, n), title: `Which benches go out this week ${n} ${STAMP}`, titled: true, state: 'answered', createdAt: at(3000), updatedAt: at(5), latest: 'Two go out on Friday, the rest wait for the paint',
+  messages: [
+    asked(s, n * 10 + 1, n * 10 + 1, 2900, 'which benches are done', 'Which benches are done?', [[2890, 'Two of nine.', true], [2870, 'Three of nine.', true], [90, long('Five of nine.'), false], [80, long('Six of nine.'), false], [70, long('Seven of nine.'), false], [60, long('Eight of nine.'), false], [50, long('All nine.'), false]]),
+    asked(s, n * 10 + 2, n * 10 + 2, 45, 'who carries them', 'Who carries them?', [[40, long('Two of us.'), false], [30, long('The cart is back.'), false]]),
+  ],
+})
+/** The decision's card: the news read in the visit he picks in, after he comes back, and after that in Time. */
+const VENTS = { 'in the same visit': 4, 'once he comes back': 5, 'once he comes back, in Time': 6 } as const
+/** A decision with news he has not read over it. */
+const vent = (s: Size, n: number) => {
+  const ask = 'Order the vent now, or on Monday?', words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday'], when = at(10)
+  const reply = (k: number, minAgo: number, more: object) => ({ name: `A${k}`, id: `rp-0000002e${s.tag}9${n}${k}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
+  return {
+    id: threadId(s, n), title: `The vent for the roof ${n} ${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',
+    ask, askId: `ask-vent-${s.w}-${n}`, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label })),
+    messages: [{ ...asked(s, 90 + n, 90 + n, 60, 'the roof needs a vent that opens by itself', 'Which vent for the roof?', []), replies: [
+      reply(1, 50, { kind: 'working', from: 'summary', text: 'Six orders became two.', acted: { how: 'ack', at: at(48) } }),
+      reply(2, 40, { kind: 'update', from: 'summary', text: 'The first order is written.' }),
+      reply(3, 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: `ask-vent-${s.w}-${n}` }),
+    ] }],
+  }
+}
+
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pond ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  writeLeadThreads(walnutHome, lead.task, SIZES.flatMap((s) => [benches(s, 1), benches(s, 2), ...Object.values(VENTS).map((n) => vent(s, n))]))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+})
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) await removeTask(request, id)
+})
+
+async function openCard(page: Page, s: Size, n: number): Promise<Locator> {
+  await page.setViewportSize({ width: s.w, height: s.h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
+  await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+  const card = view.locator(`[data-testid="org-thread"][data-thread-id="${threadId(s, n)}"]:not([data-copy])`)
+  for (let i = 0; i < 6 && !(await card.count()); i++) {
+    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+    await card.first().waitFor({ timeout: 2_000 }).catch(() => undefined)
+  }
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  const show = card.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  return card
+}
+const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
+const still = async (page: Page, name: string, s: Size) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
+const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
+
+const place = (card: Locator) => card.evaluate((el) => [...el.querySelectorAll('.org-request-title, .org-thread-bubble, .org-request-words, .org-request-foot, .org-thread-entry-meta')].map((x) => Math.round(x.getBoundingClientRect().top * 2) / 2))
+const undos = (card: Locator) => card.getByRole('button', { name: 'Undo', exact: true }).filter({ visible: true })
+const clears = (card: Locator) => card.getByTestId('thread-ack-stay-clear').filter({ visible: true })
+/** How see-through the ground of each Request's name is (1: solid). */
+const grounds = (card: Locator) => card.evaluate((el) => [...el.querySelectorAll('.org-request-title')].filter((x) => getComputedStyle(x).position === 'sticky').map((x) => {
+  const c = document.createElement('canvas').getContext('2d')!
+  c.fillStyle = getComputedStyle(x).backgroundColor
+  c.fillRect(0, 0, 1, 1)
+  return c.getImageData(0, 0, 1, 1).data[3]! / 255
+}))
+
+for (const s of SIZES) {
+  test(`acknowledged one after another, the last press alone has keys, and Clear all folds what he greyed (${s.w})`, async ({ page }) => {
+    const card = await openCard(page, s, 1)
+    const box = cardN(card, 1), said = (words: string) => box.getByTestId('org-request-response').filter({ hasText: words })
+    // Below the pinned names: what he reads.
+    const press = async (words: string) => {
+      const key = said(words).getByRole('button', { name: 'Acknowledge', exact: true })
+      await key.scrollIntoViewIfNeeded()
+      const before = await place(card)
+      await key.click()
+      await expect(said(words).getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+      expect(await place(card), `his press on "${words}" moves nothing`).toEqual(before)
+    }
+    // Its newest first: the Request is not grey while an older answer in it is his to read.
+    const other = cardN(card, 2), older = other.getByTestId('org-request-response').filter({ hasText: 'Two of us' })
+    await other.getByTestId('org-request-response').filter({ hasText: 'The cart is back' }).getByRole('button', { name: 'Acknowledge', exact: true }).click()
+    await expect(undos(card)).toHaveCount(1)
+    await expect(other).not.toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect(other).toContainText('Needs you')
+    await expect(older).toHaveAttribute('data-each', 'read')
+    await older.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+    await expect(other).toHaveAttribute('data-ack-stay-box', /.*/)
+    for (const words of ['Five of nine', 'Six of nine', 'Seven of nine', 'Eight of nine']) await press(words)
+    await expect(undos(card)).toHaveCount(1)
+    await expect(clears(card)).toHaveCount(1)
+    for (const words of ['Five of nine', 'Six of nine', 'Seven of nine', 'Eight of nine']) expect((await said(words).innerText()).split('Acknowledged').length - 1, `"${words}" says it is acknowledged, once`).toBe(1)
+    const word = said('Eight of nine').locator('.thread-ack-stay-label').filter({ hasText: 'Acknowledged' }).last()
+    expect(await word.evaluate((el) => getComputedStyle(el).backgroundColor), 'a word, no third key').toBe('rgba(0, 0, 0, 0)')
+    await still(page, '1-four-pressed', s)
+    await undos(card).click()
+    await expect(said('Eight of nine').getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
+    await expect(said('Seven of nine').getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+    await expect(undos(card)).toHaveCount(1)
+    await press('Eight of nine')
+  })
+
+  test(`a greyed Request's name has its own ground, and the names leave room for the words (${s.w})`, async ({ page }) => {
+    let card = await openCard(page, s, 2)
+    // That Request alone.
+    await cardN(card, 2).getByRole('button', { name: /^Acknowledge all/ }).click()
+    await expect(cardN(card, 2)).toHaveAttribute('data-ack-stay-box', /.*/)
+    expect(await grounds(card), 'one Request greyed').toEqual([1, 1])
+    await cardN(card, 1).getByRole('button', { name: /^Acknowledge all/ }).click()
+    await expect(card).toHaveAttribute('data-ack-stay', /.*/)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      expect(await grounds(card), `the card greyed, ${scheme}`).toEqual([1, 1])
+      await cardN(card, 1).getByText('Six of nine').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await still(page, `3-greyed-${scheme}`, s)
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
+    if (s.w < 700) {
+      const heads = await cardN(card, 1).locator('.org-request-title').evaluate((el) => el.getBoundingClientRect().bottom - (el.closest('.org-thread')!.closest('[data-testid="threads-only-view"]')!.getBoundingClientRect().top))
+      expect(heads, 'the list\'s row, the thread\'s name and the Request\'s').toBeLessThan(250)
+    }
+    // Back later: its line opened.
+    card = await openCard(page, s, 2)
+    await cardN(card, 1).getByTestId('org-thread-box-line').click()
+    expect(await grounds(card), 'opened from its line').toEqual([1])
+    await still(page, '3-line-open', s)
+  })
+
+  for (const [when, n] of Object.entries(VENTS)) test(`an option picked, then the news acknowledged ${when}: no key beside "Acknowledged" (${s.w})`, async ({ page }) => {
+    let card = await openCard(page, s, n)
+    await card.getByTestId('org-thread-options').getByRole('button', { name: 'Wait until Monday' }).click()
+    await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+    const row = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; status5?: { messages: Record<string, string> } }> }).threads.find((t) => t.id === threadId(s, n)))
+    await expect.poll(async () => (await row())?.state).not.toBe('needs')
+    if (n > 4) card = await openCard(page, s, n)
+    if (n === 6) {
+      const view = page.locator(`.session-panel[data-session-id="${lead.sid}"]`).filter({ visible: true })
+      await view.getByTestId('org-threads-view-time').click()
+      await view.getByTestId('org-threads-time-conversation').click()
+      card = view.locator(`[data-testid="thread-time-item"][data-thread-id="${threadId(s, n)}"]`).filter({ hasText: 'The first order is written.' })
+      await card.first().scrollIntoViewIfNeeded()
+    }
+    await still(page, `4-picked-${n}`, s)
+    await card.getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
+    await expect(card.first()).toContainText('Acknowledged')
+    await expect.poll(async () => (await row())?.status5?.messages[`rp-0000002e${s.tag}9${n}2`]).toBe('acknowledged')
+    await still(page, `4-news-read-${n}`, s)
+    await expect(card.getByRole('button', { name: /^Acknowledge(?!d)/ }).filter({ visible: true })).toHaveCount(0)
+    await expect(undos(card)).toHaveCount(1)
+    expect((await card.getByTestId('org-request-response').filter({ hasText: 'The first order is written.' }).innerText()).split('Acknowledged').length - 1, 'says so once').toBe(1)
+    const word = card.locator('.thread-ack-stay-label:not(.is-slot)').filter({ hasText: 'Acknowledged' }).filter({ visible: true }).first()
+    expect(await word.evaluate((el) => getComputedStyle(el).backgroundColor), 'a word, no third key').toBe('rgba(0, 0, 0, 0)')
+  })
+}

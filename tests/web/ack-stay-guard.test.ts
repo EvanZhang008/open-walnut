@@ -188,7 +188,7 @@ describe('every part that leaves a card he still reads after his own press', () 
       expect(tags.length, `${f} draws rows with their own Acknowledge`).toBeGreaterThan(0)
       for (const t of tags) expect(/^<BoxStayRow\b/.test(t) || /\.\.\.stay\.attrs\b/.test(t), `${f}: ${t.slice(0, 90)}`).toBe(true)
       expect(/\buseBoxStay\(/.test(code), `${f} reads the greyed boxes`).toBe(true)
-      expect(/\{((stay\.on|acked) && )?stay\.label\}/.test(code), `${f} draws "Acknowledged" on a greyed row`).toBe(true)
+      expect(/\{((stay\.on|acked) && )?stay\.label\}|\? stay\.label : null/.test(code), `${f} draws "Acknowledged" on a greyed row`).toBe(true)
     }
   })
 })
