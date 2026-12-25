@@ -392,6 +392,9 @@ for (const width of WIDTHS) {
   test(`${width}: his Reply on a question that waits leaves the card's open decision his`, async ({ page, request }) => {
     const id = idOf(width, 'own', 'asks'), waits = `${id.replace('th-', 'tm-').slice(0, -1)}2`, c = await openCard(page, width, id, HIS)
     const box = c.locator(`[data-testid="org-thread-entry"][data-entry="${waits}"]`), decision = c.locator('[data-decision-box]'), words = 'slow:1500 The path side first'
+    // Nothing in it is for him yet, so its Request is one line as the card is drawn (3d1d6b9f6d): he opens it to write on it.
+    await expect(box).toContainText('No reply yet')
+    await box.getByTestId('org-thread-box-line').click()
     await inMiddle(page, box.getByTestId('org-thread-box-reply'))
     await box.getByTestId('org-thread-box-reply').click()
     await box.getByTestId('org-thread-box-reply-field').locator('textarea').fill(words)
