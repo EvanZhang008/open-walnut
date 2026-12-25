@@ -1621,6 +1621,13 @@ function withItsChoices(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): Thr
 }
 
 /**
+ * A status line took his decision off `t`: its time (lineState) is what says when the card stopped asking him
+ * (card-pointer.ts stoppedAskingAt), so a close that moves no state keeps it, updateThread's and Organize's
+ * (2026-12-25: a question long back on him was hidden at a close that dropped it). Pure.
+ */
+export const lineEndedAsk = (t: Pick<OrgThread, 'needsAt' | 'lineState'>): boolean => !!t.needsAt && (t.lineState ?? '') > t.needsAt;
+
+/**
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
@@ -1851,11 +1858,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
   // was; a state anyone else sets (or a close, a reopen) is no longer the answer's. But a close that moves
-  // no state keeps the time a line took his decision off the card: nothing else says when it stopped asking
-  // him (card-pointer.ts stoppedAskingAt; 2026-12-25, a question long back on him was hidden at such a close).
-  const lineEndedAsk = !!patch.close && !patch.reopen && (patch.state ?? cur.state) === cur.state && !!cur.needsAt && (cur.lineState ?? '') > cur.needsAt;
+  // no state keeps the time a line took his decision off the card (lineEndedAsk).
+  const keepsLine = !!patch.close && !patch.reopen && (patch.state ?? cur.state) === cur.state && lineEndedAsk(cur);
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }
-  else if (!lineEndedAsk && (patch.state !== undefined || patch.close || patch.reopen)) delete next.lineState;
+  else if (!keepsLine && (patch.state !== undefined || patch.close || patch.reopen)) delete next.lineState;
   if (handing && by !== 'human') next.needsAt = at;
   // Another state is another standing: a wip said after it may be asked about again (thread-wip-left.ts).
   if (next.state !== cur.state) delete next.wipTold;

@@ -153,7 +153,7 @@ describe('close', () => {
   it('organizeClosed writes only the close and drops what a close drops', () => {
     const m = q(90, 'Is it turned?', 'It is turned.', read(90))
     const t = thread('Compost bins turned', 'answered', [m], {
-      ...SNOOZED, options: [{ label: 'Turn it' }], lineState: 'answered', outdated: { why: 'The bins were moved.', at: ago(70), by: 'task:lead' },
+      ...SNOOZED, options: [{ label: 'Turn it' }], lineState: ago(80), outdated: { why: 'The bins were moved.', at: ago(70), by: 'task:lead' },
       known: { through: m.id, by: 'human', at: ago(88) }, reactedAt: ago(88),
     })
     const before = structuredClone(t)
@@ -164,6 +164,17 @@ describe('close', () => {
     // Everything else as it was: updatedAt, by, known, reactedAt and every message with its read mark.
     expect(rest).toEqual(kept)
     expect(t).toEqual(before)
+  })
+
+  it('organizeClosed keeps the time a status line took his decision off the card, and no other, as a thread_update close does', () => {
+    const marks = (extra: Record<string, unknown>) => {
+      const t = seen('Compost bins turned', extra)
+      return [organizeClosed(t, 'human', ago(0)).lineState, updateThread(fileOf([t]), t.id, { close: 'acked' }, 'human', ago(0)).thread.lineState]
+    }
+    expect(marks({ needsAt: ago(90), lineState: ago(80) })).toEqual([ago(80), ago(80)])
+    // The line moved it before it asked him, or it never asked him: the time says nothing of his decision.
+    expect(marks({ needsAt: ago(80), lineState: ago(90) })).toEqual([undefined, undefined])
+    expect(marks({ lineState: ago(80) })).toEqual([undefined, undefined])
   })
 
   it('closeFile closes only the threads that are named and still eligible', () => {

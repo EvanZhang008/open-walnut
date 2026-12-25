@@ -55,7 +55,7 @@ import { doneKind } from '../thread-done-kind.js';
 import { waitsOnHim } from '../thread-settle.js';
 import { splitEarlier } from '../thread-reply-view.js';
 import { cardView, sharedAnswers, snoozedNow, watchedNow } from '../thread-view.js';
-import type { OrgThread, ThreadsFile, ThreadWriter } from '../threads-model.js';
+import { lineEndedAsk, type OrgThread, type ThreadsFile, type ThreadWriter } from '../threads-model.js';
 import { CLOSE_WHY } from './closed-words.js';
 import { decisionHold, guardedWrite, unseenOn, type GuardContext } from './guards.js';
 import { outdatedOf } from './outdated.js';
@@ -129,8 +129,8 @@ export function closeEligible(file: Pick<ThreadsFile, 'taskId' | 'threads'>, ctx
  * A close by rule (`by: 'agent'`, `settled: 'organize'`); `pressedBy`: who ran the action. Pure.
  */
 export function organizeClosed(t: OrgThread, pressedBy: ThreadWriter, at: string, why: string = CLOSE_WHY): OrgThread {
-  const { snoozed: _s, options: _o, lineState: _l, outdated: _d, ...rest } = t;
-  return { ...rest, closed: { how: 'acked', at, by: 'agent', settled: 'organize', why, pressedBy } };
+  const { snoozed: _s, options: _o, lineState, outdated: _d, ...rest } = t;
+  return { ...rest, ...(lineEndedAsk(t) ? { lineState } : {}), closed: { how: 'acked', at, by: 'agent', settled: 'organize', why, pressedBy } };
 }
 
 /** The threads named in `ids` that may still be closed on `file` as it is now, closed; `outdatedDropped`: how many of them carried an Outdated flag. Pure but for the card's switches. */

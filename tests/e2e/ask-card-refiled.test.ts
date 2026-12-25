@@ -41,6 +41,7 @@ import { fileThreadMessage, mergeThread, readThreads, writeThreadsFor } from '..
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { updateThread, type OrgThread, type ThreadPatch, type UpdateOpts } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { closeAction } from '../../src/core/org/organize/close.action.js'
 import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
@@ -448,6 +449,37 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(cameUp.slice(since)).not.toContain(follower.id)
     })
   }
+
+  it('settled days ago by a status line with no words, closed today by Organize, and another matter filed: the question stays his and nobody is told', async () => {
+    const { th, follower } = await pair('Settled by its line, then organized')
+    const days = 3 * 24 * 60
+    const { reply: _r, replyAt: _a, reply_by: _b, ...bare } = (await rowOf(lead, th))!
+    // Organize closes only a card he has seen all of: here its opening words, the only ones on it.
+    const opened = { ...bare.opener!, at: at(-days - 60) }
+    await putCard(lead, { ...bare, opener: opened, entriesRead: { opener: opened.at }, needsAt: at(-days - 60), createdAt: at(-days - 60), updatedAt: at(-days - 60) } as OrgThread)
+    await update(th, { state: 'answered' }, -days, { line: true })
+    await settle()
+    await onHim(follower)
+    // A second follower, whose card still asks: once it is kept behind the new card, the sync has read that card.
+    const hens = cardId()
+    await putCard(lead, card(lead, hens, 'Who feeds the hens on Sunday?'))
+    const control = await worker('Hen house')
+    await turnEnd(control, 'The hens stay hungry on Sunday until you name someone.', hens)
+    await behind(control, lead, cameUp.length)
+    const done = await closeAction.run(lead, { prompt: '', by: 'human' } as never) as { closed: Array<{ thread: string }> }
+    expect(done.closed.map((c) => c.thread)).toEqual([th])
+    expect(await rowOf(lead, th)).toMatchObject({ state: 'answered', closed: { settled: 'organize' } })
+    await closeCard(lead, hens)
+    const since = cameUp.length
+    await pause()
+    await putCard(lead, card(lead, cardId(), OTHER, { needsAt: at(0), createdAt: at(0) }))
+    await settle()
+    await vi.waitFor(async () => expect((await getTask(control.id)).user_status?.sameAsk).toMatchObject({ ask: OTHER, unread: true }), { timeout: 5000 })
+    await onHim(follower)
+    expect(await tick()).toEqual([control.id])
+    expect(sentTo(follower)).toEqual([])
+    expect(cameUp.slice(since)).not.toContain(follower.id)
+  })
 
   it('settled and closed in one write today, and asked on a new card: read by the pass as a card filed again', async () => {
     const { th, follower, since } = await pair('Settled and closed at once')
