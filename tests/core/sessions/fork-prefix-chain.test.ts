@@ -465,6 +465,41 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
     expect(texts(again.messages)).toEqual(texts(next.messages))
   })
 
+  // 2026-12-24: a part was kept by its points alone, and it ends at the last row the fork copied. A read made
+  // while the CLI still wrote the copy kept a part that ended in the middle of it, and every later read got it.
+  it('a part read while the fork\'s copy was still being written is not the part of the finished copy: that one is read anew', async () => {
+    await longRoot('na', 40)
+    fork('nb', 'na')
+    const copy = own('na')!.slice(20).map((l) => ({ ...l, sessionId: 'nb' }))
+    seq++
+    const above = [
+      { type: 'queue-operation', operation: 'enqueue', timestamp: stamp(), sessionId: 'nb', content: 'nb one' },
+      { type: 'queue-operation', operation: 'dequeue', timestamp: stamp(), sessionId: 'nb' },
+    ]
+    await turns('na', 'na later one', 'na later two')
+    windows.set('na', 4)
+    partRows.set('na', 60)
+    // Half of the copy is written (the turns 11 to 25 of 11 to 40): the part ends at the last row copied so far.
+    files.set('nb', [...above, ...copy.slice(0, 30)] as Line[])
+    const during = await answeredAtForkPoint('nb')
+    expect(partReads.length).toBe(1)
+    expect(texts(during.prefix.messages).at(-1)).toBe('re: na 25')
+    // The copy is whole and its turn ran: the part ends at the copy's last row, as a first read gives it.
+    files.set('nb', [...above, ...copy] as Line[])
+    await turn('nb', 'nb one')
+    const after = await answeredAtForkPoint('nb')
+    expect(partReads.length).toBe(2)
+    expect(texts(after.prefix.messages).at(-1)).toBe('re: na 40')
+    _resetSourcePartsForTests()
+    const fresh = await answeredAtForkPoint('nb')
+    expect(texts(after.messages)).toEqual(texts(fresh.messages))
+    expect(after.forkBoundaryIndex).toBe(fresh.forkBoundaryIndex)
+    // The finished copy's part is kept as any other: the next turn reads nothing of the source.
+    await turn('nb', 'nb two')
+    await answeredAtForkPoint('nb')
+    expect(partReads.length).toBe(3)
+  })
+
   it('a part kept is drawn for the session that shows it at every read: its pictures are planned again, and its host is not asked again', async () => {
     await longRoot('va', 40)
     // The source runs on another host; the fork on this machine.

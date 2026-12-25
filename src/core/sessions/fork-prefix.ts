@@ -339,10 +339,11 @@ const SOURCE_PARTS_MAX = 8
 const SOURCE_PARTS_IDLE_MS = 30 * 60_000
 
 /**
- * The parts read at a fork point, as read, by the session that shows them, the transcript read and
- * the points. A fork's sources are joined again at every turn's end (the history route's delta),
- * and a part is the same each time: a transcript only grows at its end, and the part ends at a
- * fixed time or at the last row the fork copied. So it crosses to its host once, not at every turn.
+ * The parts read at a fork point, as read, by the session that shows them, the transcript read, the
+ * points and where the copy below ends (`copyEnd`: a read made while the CLI still wrote that copy is
+ * cut further up, and is not this part). A fork's sources are joined again at every turn's end (the
+ * history route's delta), and a part is the same each time: a transcript only grows at its end, and the
+ * part ends at a fixed time or at the last row the fork copied. So it crosses to its host once, not at every turn.
  * Bounded: at most SOURCE_PARTS_MAX parts, each at most SOURCE_PART_ROWS rows within
  * SOURCE_PART_CHARS characters (about 2 MB a part, 16 MB in all), and a part nobody read for
  * SOURCE_PARTS_IDLE_MS goes. One that is gone, or too large to keep, costs its read again.
@@ -367,7 +368,8 @@ export function _resetSourcePartsForTests(): void {
  */
 async function sourcePartAt(place: SessionRecord, points: readonly string[], below: readonly SessionHistoryMessage[], shownBy: ShownBy): Promise<SourcePart | null> {
   if (points.length === 0) return null
-  const key = [shownBy.sessionId, shownBy.host, place.host ?? '', place.claudeSessionId, ...points].join('\u0000')
+  const copyEnd = points.length > 1 ? [...below].reverse().find((m) => Date.parse(m.timestamp) < Date.parse(points[0]!))?.msgId ?? '' : ''
+  const key = [shownBy.sessionId, shownBy.host, place.host ?? '', place.claudeSessionId, ...points, copyEnd].join('\u0000')
   const part = sourceParts.get(key) ?? await readSourcePart(place, points, below, key)
   // A kept part is the rows as read: their pictures are planned at every read of the fork, as
   // those of a source read whole are (a plan that left comes back; the host is not asked here).

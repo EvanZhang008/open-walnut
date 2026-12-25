@@ -897,6 +897,50 @@ describe('WS: session:batch-completed', () => {
     await vi.waitFor(() => expect(ids('own')).toEqual(['f-1', 'f-2']));
   });
 
+  // 2026-12-24: for a fork that had not run, such an answer holds no row. It shared none with the kept
+  // copy and stood as it was: the copy was emptied, and the next open showed nothing the fork inherited.
+  it('such an answer with no row, of a fork that ran no turn, leaves a kept copy what the fork inherited; one a copy cannot place leaves that copy as it is', async () => {
+    const row = (msgId: string) => ({ role: 'assistant', text: msgId, msgId, timestamp: '' });
+    const ids = (sid: string) => getHistoryCache(sid)!.messages.map((m) => m.msgId);
+    const unread = (...rows: string[]) => ({ messages: rows.map(row), delta: false, cursor: rows.length, total: rows.length, initialUserText: '', earlierNotReadable: 'Reconnecting to devbox' });
+    /** A turn of `sid` ends, and the cache asks: again until the ask before it is over. */
+    const turnEnds = async (sid: string, asks: number) => {
+      await vi.waitFor(() => {
+        fireEvent('session:batch-completed', { sessionId: sid });
+        expect(mockFetchHistory).toHaveBeenCalledTimes(asks);
+      });
+    };
+    trackSession('sid');
+    setHistoryCache('sid', { messages: [row('p-1'), row('p-2')], forkBoundaryIndex: 2, msgCount: 2, initialUserText: 'p-1' });
+    const first = getHistoryCache('sid');
+    mockFetchHistory.mockResolvedValueOnce(unread());
+    fireEvent('session:batch-completed', { sessionId: 'sid' });
+    // The answer is folded in (the copy is written anew), and nothing it held went.
+    await vi.waitFor(() => expect(getHistoryCache('sid')).not.toBe(first));
+    expect(ids('sid')).toEqual(['p-1', 'p-2']);
+    expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 2, initialUserText: 'p-1' });
+
+    // Its first turn, the sources still away: the turn joins below what it inherited.
+    mockFetchHistory.mockResolvedValueOnce(unread('f-1', 'f-2'));
+    await turnEnds('sid', 2);
+    await vi.waitFor(() => expect(ids('sid')).toEqual(['p-1', 'p-2', 'f-1', 'f-2']));
+    expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 4, initialUserText: 'p-1' });
+
+    // A copy of a later stretch of the fork alone holds no place where the fork begins. An answer that
+    // shares no row with it cannot be placed: a read that failed, and the copy stays as it is.
+    trackSession('tail');
+    setHistoryCache('tail', { messages: [row('f-8'), row('f-9')], msgCount: 40, baseOffset: 38, initialUserText: 'p-1' });
+    mockFetchHistory.mockResolvedValueOnce(unread('f-20'));
+    fireEvent('session:batch-completed', { sessionId: 'tail' });
+    await vi.waitFor(() => expect(mockFetchHistory).toHaveBeenCalledTimes(3));
+    // The next ask starts only once that one is over: it brings nothing new.
+    mockFetchHistory.mockResolvedValueOnce({ messages: [], delta: true, cursor: 40, total: 40 });
+    await turnEnds('tail', 4);
+    expect(mockFetchHistory).toHaveBeenLastCalledWith('tail', expect.objectContaining({ since: 40 }));
+    expect(ids('tail')).toEqual(['f-8', 'f-9']);
+    expect(getHistoryCache('tail')).toMatchObject({ msgCount: 40, initialUserText: 'p-1' });
+  });
+
   it('ignores untracked sessions', () => {
     fireEvent('session:batch-completed', { sessionId: 'untracked' });
     expect(mockFetchHistory).not.toHaveBeenCalled();
