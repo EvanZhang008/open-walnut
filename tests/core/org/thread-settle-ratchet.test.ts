@@ -18,6 +18,7 @@ const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: 
 const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-settle.ts': [1, 'the settled rule itself, and a done thread a day on: closed by Walnut with its reason'],
   'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s close or known mark behind checkClose / knownThrough or the settled rule, and markSeen (the answers the settled rule found he read)'],
+  'src/core/human-inbox/sign-in-card.ts': [2, 'the sign-in card: his own press on it, or its sign-in was done, with no message of his on it (isLive)'],
   'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: his own answer there, or the item it held is gone'],
   'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended or that a newer card replaced: no answer of his unread'],
   'src/core/org/thread-layers.ts': [1, 'a parent that only groups, closed as it is made: no word of anyone is on it'],

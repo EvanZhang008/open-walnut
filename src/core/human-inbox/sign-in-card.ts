@@ -16,7 +16,7 @@
  * It buzzes nothing (org/threads-store.ts): the letter's own push did. Leader only.
  */
 import crypto from 'node:crypto';
-import { movedAway, type OrgThread } from '../org/threads-model.js';
+import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { credentialAfterFold, credentialScopes, type CredentialAsk } from './credential-ask.js';
@@ -113,11 +113,13 @@ export function shownCard(t: OrgThread, words: CardWords, letters: readonly stri
   const { closed: _c, snoozed, ackedAt: _a, ackedResult: _r, ackDone: _d, ackPlaced: _p, ...rest } = t;
   // Its one post says what is owed now, never beside what it said before.
   const { replies: _old, ...opener } = t.opener!;
-  return {
-    ...rest, ...(live && snoozed ? { snoozed } : {}), title: words.title, ask: words.title, reply: words.reply, state: 'needs', signInLetters: [...letters],
+  const next: OrgThread = {
+    ...rest, ...(live && snoozed ? { snoozed } : {}), title: words.title, ask: words.title, state: 'needs', signInLetters: [...letters],
     // Rewritten, it is no news: its time stays the one it was asked at.
-    opener: { ...opener, text: words.title }, ...(live ? {} : { replyAt: at, reply_by: 'agent' as const, by: 'agent' as const }), updatedAt: at,
+    opener: { ...opener, text: words.title }, ...(live ? {} : { replyAt: at, by: 'agent' as const }), updatedAt: at,
   };
+  setReply(next, words.reply, 'agent', undefined);
+  return next;
 }
 
 /** The card closed: by his own press, or saying `last`. Pure. */
@@ -127,10 +129,12 @@ export function endedCard(t: OrgThread, last: CardWords, at: string): OrgThread 
   if (his) return { ...rest, updatedAt: at, closed: { how: 'acked', at: new Date(his).toISOString(), by: 'human', told: true } };
   const { ask: _ask, ...said } = rest;
   const { replies: _old, ...opener } = t.opener!;
-  return {
-    ...said, title: last.title, state: 'answered', reply: last.reply, replyAt: at, reply_by: 'agent', opener: { ...opener, text: last.title },
+  const next: OrgThread = {
+    ...said, title: last.title, state: 'answered', replyAt: at, opener: { ...opener, text: last.title },
     updatedAt: at, by: 'agent', closed: { how: 'dropped', at, by: 'agent', told: true },
   };
+  setReply(next, last.reply, 'agent', undefined);
+  return next;
 }
 
 function newCard(id: string, letters: readonly string[], words: CardWords, at: string): OrgThread {

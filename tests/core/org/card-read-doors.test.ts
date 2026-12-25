@@ -105,6 +105,7 @@ describe('every door that hands him a card reads it', () => {
       'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
       'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
       'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
+      'core/human-inbox/sign-in-card.ts': 'Walnut\'s own card for the sign-ins he owes: fixed words of Walnut\'s, no card text of a session',
       'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',
       'core/org/letter-thread-model.ts': 'a decision letter held by a thread: read at user-kind-letter.ts',
       'core/org/choice-thread-model.ts': 'a Board choice held by a thread: read at board-v1.ts (readNewChoices)',

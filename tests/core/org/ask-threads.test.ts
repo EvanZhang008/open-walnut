@@ -161,6 +161,8 @@ const CLOSERS: Array<{ file: string; what: string; closed: ThreadClosed; his: bo
   { file: 'thread-ack.ts', what: 'his Acknowledge the node filed as Closed (nodePlaced)', closed: { how: 'acked', at: T(3), by: 'agent', reacted: true }, his: true },
   { file: 'thread-settle.ts', what: 'settled: he read it in the chat and went on', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'chat' }, his: true },
   { file: 'thread-settle.ts', what: 'settled: a day passed, he did nothing', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'day' }, his: false },
+  { file: 'sign-in-card.ts', what: 'the sign-in card he put away', closed: { how: 'acked', at: T(3), by: 'human', told: true }, his: true },
+  { file: 'sign-in-card.ts', what: 'the sign-in card once nothing is owed', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'held-thread-model.ts', what: 'a held item ended by him', closed: { how: 'acked', at: T(3), by: 'human', reacted: true, told: true }, his: true },
   { file: 'held-thread-model.ts', what: 'a held item moot by his act', closed: { how: 'dropped', at: T(3), by: 'human', told: true }, his: true },
   { file: 'held-thread-model.ts', what: 'a held item moot, or its experiment off', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },

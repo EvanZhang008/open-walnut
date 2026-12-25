@@ -53,6 +53,7 @@ function count(re: RegExp, only?: RegExp): Record<string, number> {
 const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/threads-model.ts': { n: 7, what: 'normalizeThread (2, an older file read as written), his reaction close (preserveReaction), the finished close (the rule itself), the ordinary close after every reaction check, a move to another node, and the told mark' },
   'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question its report ended' },
+  'src/core/human-inbox/sign-in-card.ts': { n: 2, what: 'the sign-in card: his own press on it, or nothing left to sign in to (Walnut\'s own card, no words of a node on it)' },
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
   'src/core/org/thread-ack.ts': { n: 1, what: 'placed closed after his Acknowledge: rests on his act' },
   'src/core/org/thread-ended.ts': { n: 1, what: 'Walnut\'s sweep of a thread whose words ended' },
@@ -84,6 +85,7 @@ const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = 
 const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string, string]> }> = {
   'src/core/org/thread-settle.ts': { n: 1, via: [['src/core/org/thread-settle-run.ts', 'settleFile'], ['src/core/org/thread-settle-run.ts', 'doneDayFile']] },
   'src/core/org/ask-threads.ts': { n: 1, via: [['src/core/org/thread-report-ask.ts', 'closeEndedAskThreads']] },
+  'src/core/human-inbox/sign-in-card.ts': { n: 1, via: [['src/core/human-inbox/letter-threads.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-refresh.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-renewed.ts', 'syncSignInCard']] },
   'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/choice-thread-model.ts', 'settleHeldThread'], ['src/core/org/held-his-words.ts', 'settleHeldThread']] },
   'src/core/org/thread-ended.ts': { n: 1, via: [['src/core/org/thread-answers.ts', 'closeEndedThreads']] },
   'src/core/org/thread-ack.ts': { n: 1, via: [['src/core/org/thread-ack.ts', 'ackPlace']] },

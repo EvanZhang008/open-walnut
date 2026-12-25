@@ -43,6 +43,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/reply-card-apart.ts splitApartOut': [1, 'quiet: his messages a line marks apart move to a new card before the turn\'s lines; that line\'s own write, inside writtenByTurn, links it'],
   'src/core/push/thread-push.ts markNeedsBuzzed': [1, BOOK],
   'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
+  'src/core/human-inbox/sign-in-card.ts writeThreadsFor': [1, 'quiet: Walnut\'s own sign-in card, never a session\'s reply'],
   'src/core/org/done-turn-end.ts writeThreadsFor': [1, 'quiet: a late Done check verdict takes a line of the turn\'s end off its card again (undoLate); that line\'s own write, inside writtenByTurn, already linked the reply, and the undo only puts back what the card held before that line, never new words'],
   'src/core/org/turn-wrote.ts writeThreadsFor': [1, 'inside: markTurnLines, reached only from writeCards, which the turn\'s end runs inside writtenByTurn (outside a door it writes nothing)'],
   'src/core/org/thread-explicit-open.ts writeThreadsFor': [1, INSIDE_OPEN],
