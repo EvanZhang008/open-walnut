@@ -41,6 +41,7 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/queue-person-row-delete.test.ts', name: 'held', why: 'the held row itself is the subject: the test deletes it from the queue' },
   { file: 'tests/e2e/quick-input.test.ts', name: 'rows', why: 'the queue as it is now is the subject: a resend collapses onto the one queued row' },
   { file: 'tests/e2e/reply-card-line.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/reply-card-line.test.ts', name: 'takeRefusedNote', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/reply-is-card.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/reply-unread-shows.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/sent-from-e2e.test.ts', name: 'queued', why: OWN_ROW },
