@@ -152,6 +152,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/reflection/candidates.ts#threadCardCandidates': { how: 'own', why: 'the card a candidate names' },
   'src/core/org/thread-requests-write.ts#openAsks': { how: 'own', why: 'the open asks of one card, by its own id' },
   'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
+  'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },
   'src/core/org/thread-requests-write.ts#fileHeldAsk': { how: 'own', why: 'whether a reply of the same card already keeps the question its place names' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
   'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },

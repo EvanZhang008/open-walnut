@@ -51,7 +51,7 @@ it('the task asks again under the same id: the thread needs him again, and his n
 })
 
 it('picked again on the same question asked again: its one message holds the pick that stands', () => {
-  const again = (f: Any, more: object = {}): Any => ({ ...f, threads: f.threads.map((t: Any) => ({ ...t, state: 'working', reportAsk: { id: ID, at: at(20), ask: ASK, options: ['Oak', 'Ash'], ...more } })) })
+  const again = (f: Any, more: object = {}, min = 20): Any => ({ ...f, threads: f.threads.map((t: Any) => ({ ...t, state: 'working', reportAsk: { id: ID, at: at(min), ask: ASK, options: ['Oak', 'Ash'], ...more } })) })
   const first = pick(held()), both = pick(again(first), ID, 21, false, 'Ash')
   expect(asks(first.threads[0]).map((r) => r.acted)).toEqual([{ at: at(10), how: 'choice', pick: { label: 'Oak' } }])
   expect(asks(both.threads[0]).map((r) => [r.at, r.acted])).toEqual([[at(5), { at: at(21), how: 'choice', pick: { label: 'Ash' } }]])
@@ -59,4 +59,7 @@ it('picked again on the same question asked again: its one message holds the pic
   expect(asks(pick(again(first), ID, 21, true, 'Ash').threads[0])[0].acted.pick).toEqual({ label: 'Oak' })
   // Other choices are another question: each message keeps what he picked from it.
   expect(asks(pick(again(first, { options: ['Oak', 'Elm'] }), ID, 21, false, 'Elm').threads[0]).map((r) => [r.options[1], r.acted.pick.label])).toEqual([['Ash', 'Oak'], ['Elm', 'Elm']])
+  // Asked a third time as at first: the newest asking had other choices, so it is one more message, and none loses its pick.
+  const elm = pick(again(first, { options: ['Oak', 'Elm'] }), ID, 21, false, 'Elm')
+  expect(asks(pick(again(elm, {}, 30), ID, 31, false, 'Ash').threads[0]).map((r) => [r.options[1], r.acted.pick.label])).toEqual([['Ash', 'Oak'], ['Elm', 'Elm'], ['Ash', 'Ash']])
 })

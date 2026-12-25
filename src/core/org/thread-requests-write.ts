@@ -597,6 +597,13 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
   return spoke ? 'reaction' : null;
 }
 
+/** The newest asking of the decision `askId` on the thread: the one his new pick is on, for one id may be asked with other choices. */
+function newestAsk(e: Edit, askId: string): { key: string; r: ThreadReply } | undefined {
+  let out: { key: string; r: ThreadReply } | undefined;
+  for (const key of e.keys()) for (const r of e.head(key)?.replies() ?? []) if (r.kind === 'ask' && r.askId === askId && (!out || r.at >= out.r.at)) out = { key, r };
+  return out;
+}
+
 /**
  * His pick, new in this write, on the task's own question the thread only showed (`reportAsk`: a read puts it on the card,
  * no reply holds it): the question and its choices are filed as the message they were, which his pick then answers. The
@@ -610,8 +617,8 @@ function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
   const known = new Set(before!.messages.map((m) => m.id));
   if (!e.msgs.some((m) => !known.has(m.id) && m.answers?.ask_id === held.id && !m.answers.stale)) return;
   const now = { text: held.ask, ask: held.ask }, choices = JSON.stringify(held.options ?? []);
-  const holds = (r: ThreadReply): boolean => r.askId === held.id && (!actSettlesDecision(r.acted?.how) || (sameQuestion(r, now) && JSON.stringify(r.options ?? []) === choices));
-  if (e.keys().some((k) => e.head(k)?.replies().some(holds))) return;
+  const last = newestAsk(e, held.id)?.r;
+  if (last ? !actSettlesDecision(last.acted?.how) || (sameQuestion(last, now) && JSON.stringify(last.options ?? []) === choices) : e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
   if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
 }
@@ -720,7 +727,7 @@ function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
   }
   if (done) return;
   if (askId && personsReply(m) && !m.answers?.stale) {
-    const was = e.keys().flatMap((key) => (e.head(key)?.replies() ?? []).filter((r) => r.kind === 'ask' && r.askId === askId).map((r) => ({ key, r }))).reduce<{ key: string; r: ThreadReply } | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
+    const was = newestAsk(e, askId);
     if (was && was.r.acted!.at < m.at) actOnAskReply(e, was.key, was.r.name, m, true);
     if (was) return;
   }
