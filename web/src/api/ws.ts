@@ -305,14 +305,13 @@ class WsClient {
 
     ws.onmessage = (ev) => {
       this.lastFrameAt = Date.now();
-      // What this frame was, for a slow measure's line (frame-work.ts): names the page's code holds.
       const at = performance.now();
-      let kind: 'event' | 'rpc' = 'event';
-      let name = 'other';
+      let handled: WsFrame | undefined;
+      let method: string | undefined;
       try {
         const frame: WsFrame = JSON.parse(ev.data);
+        handled = frame;
         if (frame.type === 'event') {
-          if (this.eventListeners.has(frame.name)) name = frame.name;
           if (ws !== this.ws) return; // a frame of a socket already replaced: its cache is gone
           const data = this.lean.rebuild(frame.name, frame.data);
           if (data === null && frame.data !== null) {
@@ -327,9 +326,7 @@ class WsClient {
           }
           this.dispatchEvent(data === frame.data ? (frame as WsEventFrame) : { ...(frame as WsEventFrame), data });
         } else if (frame.type === 'res') {
-          kind = 'rpc';
-          const method = this.pendingRpc.get(frame.id)?.method;
-          if (method && RPC_METHODS.has(method)) name = method;
+          method = this.pendingRpc.get(frame.id)?.method;
           this.handleResponse(frame);
         } else {
           log.warn('ws', 'unknown frame type', { frame: frame as Record<string, unknown> });
@@ -337,11 +334,23 @@ class WsClient {
       } catch {
         log.warn('ws', 'malformed frame');
       } finally {
-        noteWork(kind, name, at, performance.now());
+        this.noteFrame(handled, method, at);
       }
     };
 
     this.ws = ws;
+  }
+
+  /**
+   * A frame handled from `at` to now, for a slow measure's line (frame-work.ts): an event the page
+   * listens for, or an answer to a method it calls (`method`), else `other`. Handling never depends on this.
+   */
+  private noteFrame(frame: WsFrame | undefined, method: string | undefined, at: number): void {
+    try {
+      const answer = frame?.type === 'res';
+      const name = answer ? method && RPC_METHODS.has(method) && method : frame?.type === 'event' && this.eventListeners.has(frame.name) && frame.name;
+      noteWork(answer ? 'rpc' : 'event', name || 'other', at, performance.now());
+    } catch { /* the line goes without it */ }
   }
 
   disconnect() {

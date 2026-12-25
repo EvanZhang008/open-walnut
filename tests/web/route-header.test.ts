@@ -12,14 +12,75 @@ import type { Server } from 'node:http'
 import { ROUTE_HEADER } from '../../src/lib/route-header.js'
 import { meterRequests } from '../../src/web/middleware/work-memory-routes.js'
 import { createPluginRouteDispatcher } from '../../src/web/plugin-route-dispatcher.js'
+import { createCalendarAliasRouter } from '../../src/web/routes/calendar-alias.js'
 import type { IntegrationRegistry } from '../../src/core/integration-registry.js'
 
 const SRC = path.resolve(__dirname, '../../src')
 const files = fs.readdirSync(SRC, { recursive: true }).map(String).filter((f) => f.endsWith('.ts'))
-  .map((f) => ({ f: f.replaceAll('\\', '/'), src: fs.readFileSync(path.join(SRC, f), 'utf8') }))
+  .map((f) => ({ f: f.replaceAll('\\', '/'), src: fs.readFileSync(path.join(SRC, f), 'utf8').replace(/^\s*(?:\*|\/\/).*$/gm, '') }))
 
+/** The text a file gives `name` (a string, or a template of others), and the file's own source to read that in. */
+function constantOf(name: string, src: string): { text: string; src: string } | undefined {
+  const text = new RegExp(`\\bconst ${name}(?:\\s*:[^=\\n]+)?\\s*=\\s*('[^'\\n]*'|"[^"\\n]*"|\`[^\`]*\`)`).exec(src)?.[1]
+  if (text) return { text, src }
+  // Brought in from another file: the one that exports it (two of that name cannot be told apart).
+  if (!new RegExp(`\\b(?:import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}|const\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*=\\s*await import)`).test(src)) return undefined
+  const from = files.filter((x) => new RegExp(`\\bexport const ${name}\\b`).test(x.src))
+  return from.length === 1 && from[0]!.src !== src ? constantOf(name, from[0]!.src) : undefined
+}
+
+/**
+ * A path argument in `src` as every string it can be: a literal, a list, a template or a constant's
+ * name. Undefined: it cannot be told.
+ */
+function pathsOf(arg: string, src: string, depth = 0): string[] | undefined {
+  const text = arg.trim()
+  if (depth > 5) return undefined
+  if (text.startsWith('[')) {
+    const all = text.slice(1, -1).split(',').filter((x) => x.trim()).map((x) => pathsOf(x, src, depth + 1))
+    return all.some((x) => !x) ? undefined : all.flatMap((x) => x!)
+  }
+  if (/^(?:'[^']*'|"[^"]*")$/.test(text)) return [text.slice(1, -1)]
+  if (/^`[^`]*`$/.test(text)) {
+    let out = ['']
+    for (const [i, part] of text.slice(1, -1).split(/\$\{([^}]*)\}/).entries()) {
+      const values = i % 2 ? pathsOf(part, src, depth + 1) : [part]
+      if (!values) return undefined
+      out = out.flatMap((head) => values.map((v) => head + v))
+    }
+    return out
+  }
+  if (!/^\w+$/.test(text)) return undefined
+  const found = constantOf(text, src)
+  return found && pathsOf(found.text, found.src, depth + 1)
+}
+
+const ARG = /(\[[^\]]*\]|'[^']*'|"[^"]*"|`[^`]*`|[\w.]+)/.source
 /** Every path with a parameter that a router of the server declares. */
-const declared = [...new Set(files.flatMap(({ src }) => [...src.matchAll(/\b\w*(?:[rR]outer|app)\.(?:get|post|put|patch|delete|all)\(\s*'([^']*:[^']*)'/g)].map((m) => m[1]!)))]
+const declared = [...new Set(files.flatMap(({ src }) => [...src.matchAll(new RegExp(`\\b\\w*(?:[rR]outer|app)\\.(?:get|post|put|patch|delete|all)\\(\\s*${ARG}\\s*,`, 'g'))]
+  .flatMap((m) => pathsOf(m[1]!, src) ?? []).filter((p) => p.startsWith('/') && p.includes(':'))))]
+
+/** Every mount in `src` that holds a parameter, or whose path cannot be told: `<file> <path>`. */
+function mountsWithValue(f: string, src: string): string[] {
+  return [...src.matchAll(new RegExp(`\\.use\\(\\s*${ARG}\\s*,`, 'g'))].flatMap((m) => {
+    const paths = pathsOf(m[1]!, src)
+    return paths ? paths.filter((p) => /:\w/.test(p)).map((p) => `${f} ${p}`) : [`${f} ${m[1]!} (not told)`]
+  })
+}
+
+const KNOWN = [
+  // A plugin's own routes: below its mount, which routeForPage cuts.
+  'web/plugin-route-dispatcher.ts /:pluginId',
+  'web/plugin-route-dispatcher.ts route.path (not told)',
+  // Body parsers and refusals.
+  'replica/backend-door.ts /api/plugins/:pluginId',
+  'web/server.ts /api/plugins/:pluginId',
+  'web/server.ts /api/v1/tasks/:id/board',
+  'web/routes/engine-switch-v1.ts /tasks/:id/switch-engine',
+  'web/routes/task-move-v1.ts /tasks/:id/move',
+  'web/routes/transfer-v1.ts /hosts/:host/profile',
+  'web/routes/transfer-v1.ts /tasks/:id/transfer',
+].sort()
 
 let server: Server
 let base = ''
@@ -32,8 +93,10 @@ beforeAll(async () => {
   router.use((_req, res) => { res.setHeader(ROUTE_HEADER, '/zebra'); res.status(404).json({}) })
   const plugin = express.Router()
   plugin.get('/events/:event', (_req, res) => { res.json({}) })
-  const registry = { get: (id: string) => (id === 'zebra-plugin' ? { httpRoutes: [{ path: '/', handler: plugin }, { path: '/of/:owner', handler: plugin }] } : undefined) } as unknown as IntegrationRegistry
-  app.use('/api/plugins', createPluginRouteDispatcher(registry))
+  const registry = { get: (id: string) => (id === 'zebra-plugin' || id === 'calendar' ? { httpRoutes: [{ path: '/', handler: plugin }, { path: '/of/:owner', handler: plugin }] } : undefined) } as unknown as IntegrationRegistry
+  const plugins = createPluginRouteDispatcher(registry)
+  app.use('/api/plugins', plugins)
+  app.use('/api/calendar', createCalendarAliasRouter(registry, false, plugins))
   app.use('/api', router)
   server = await new Promise<Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -44,7 +107,7 @@ const named = async (url: string) => (await fetch(base + url)).headers.get(ROUTE
 
 describe('an answer names its route', () => {
   it('by the template, for every route of the server with a parameter, never by a value', async () => {
-    expect(declared.length).toBeGreaterThan(100)
+    expect(declared.length).toBeGreaterThan(400)
     const wrong: string[] = []
     for (const [i, p] of declared.entries()) {
       const url = p.replace(/\*(\w+)/g, 'zebra/$1').replace(/[{}]/g, '').replace(/:(\w+)(?:\([^)]*\))?\??/g, 'zebra')
@@ -66,17 +129,20 @@ describe('an answer names its route', () => {
     expect(await named('/api/plugins/zebra-plugin/of/zebra/events/zebra')).toBe('/api/plugins/:pluginId/*/events/:event')
   })
 
-  it('no other mount of the server holds a parameter with a router under it', () => {
-    const mounts = files.flatMap(({ f, src }) => [...src.matchAll(/\.use\(\s*(\[[^\]]*\]|'[^']*'|`[^`]*`|"[^"]*")/g)]
-      .filter((m) => /:\w|\$\{/.test(m[1]!)).map((m) => `${f} ${m[1]!}`))
-    // Each is the plugins' own, or a middleware with no route under it (it names none).
-    expect(mounts.sort()).toEqual([
-      "replica/backend-door.ts '/api/plugins/:pluginId'",
-      "web/plugin-route-dispatcher.ts '/:pluginId'",
-      "web/routes/engine-switch-v1.ts '/tasks/:id/switch-engine'",
-      "web/routes/task-move-v1.ts '/tasks/:id/move'",
-      "web/routes/transfer-v1.ts ['/tasks/:id/transfer', '/hosts/:host/profile']",
-      "web/server.ts '/api/plugins/:pluginId'",
-    ])
+  it('the calendar\'s other address says its name once', async () => {
+    expect(await named('/api/calendar/events/zebra')).toBe('/api/calendar/events/:event')
+    expect(await named('/api/calendar/of/zebra/events/zebra')).toBe('/api/calendar/*/events/:event')
+  })
+
+  it('no other mount of the server holds a parameter with a router under it, however its path is written', () => {
+    const mounts = [...new Set(files.flatMap(({ f, src }) => mountsWithValue(f, src)))].sort()
+    // Each is the plugins' own, or middleware with no route under it (it names none).
+    expect(mounts, 'a router mounted here would put the parameter\'s value in the header (work-memory-routes.ts routeForPage)').toEqual(KNOWN)
+    const seen = mountsWithValue('web/server.ts', `
+      import { BOARD_BODY_PATH, BRIDGE_SEND_PATH } from './elsewhere.js'
+      const HERE = '/api/v1/tasks/:id'
+      app.use(BOARD_BODY_PATH, x); app.use(HERE, x); app.use(\`\${HERE}/more\`, x); app.use(['/a', HERE], x); app.use(somePath, x)
+      app.use('/api/v1/tasks', x); app.use(x); app.use(BRIDGE_SEND_PATH, x)`)
+    expect(seen).toEqual(['web/server.ts /api/v1/tasks/:id/board', 'web/server.ts /api/v1/tasks/:id', 'web/server.ts /api/v1/tasks/:id/more', 'web/server.ts /api/v1/tasks/:id', 'web/server.ts somePath (not told)'])
   })
 })

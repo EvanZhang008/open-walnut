@@ -44,14 +44,15 @@ function templateOf(baseUrl: string, routePath: unknown): string {
 /**
  * The template an answer is named by for the page (ROUTE_HEADER), or undefined with no route. Express
  * keeps a mount's own path as the URL had it, so what follows `/api/plugins/` there is the plugin's
- * name, and past it a plugin's mount may hold a parameter's value: neither is said. No other mount of
- * the server holds a parameter (guard: tests/web/route-header.test.ts).
+ * name, and past it a plugin's mount may hold a parameter's value: neither is said. The calendar's
+ * other address (routes/calendar-alias.ts) reaches its plugin under its own name twice, said once. The
+ * other mounts that hold a parameter have no route under them (guard: tests/web/route-header.test.ts).
  */
 export function routeForPage(req: Pick<Request, 'baseUrl' | 'route'>): string | undefined {
   const path: unknown = req.route?.path
   if (typeof path !== 'string') return undefined
-  const plugin = /^\/api\/plugins\/[^/]+(\/.+)?$/.exec(req.baseUrl)
-  const template = templateOf(plugin ? `/api/plugins/:pluginId${plugin[1] ? '/*' : ''}` : req.baseUrl, path)
+  const plugin = /^\/api\/(?:plugins\/[^/]+|(calendar)\/calendar)(\/.+)?$/.exec(req.baseUrl)
+  const template = templateOf(plugin ? `/api/${plugin[1] ?? 'plugins/:pluginId'}${plugin[2] ? '/*' : ''}` : req.baseUrl, path)
   return template === 'unmatched' ? undefined : template
 }
 

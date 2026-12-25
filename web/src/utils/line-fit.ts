@@ -14,12 +14,14 @@ export const LINE_MAX = 1_000;
 
 /** The longest few items a list keeps before it goes whole. */
 const KEEP_ITEMS = 2;
+/** What the page handled is a few items already, the longest named first: its longest alone. */
+const KEEP_ONE: ReadonlySet<string> = new Set(['afterTimers', 'apiAnswers', 'wsEvents']);
 
 /**
  * Least telling first. `x+`: list x cut to its longest items (by `ms`, or the number in its text);
  * a small field that tells much (eventTiming) goes after a big one (loafs).
  */
-export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'afterTimers', 'apiAnswers', 'wsEvents', 'slowCallbacks'] as const;
+export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'afterTimers+', 'apiAnswers+', 'wsEvents+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'afterTimers', 'apiAnswers', 'wsEvents', 'slowCallbacks'] as const;
 
 const size = (v: unknown): number => JSON.stringify(v).length;
 
@@ -31,8 +33,8 @@ function weight(item: unknown): number {
 }
 
 /** The longest few, in their order. */
-function longest(list: unknown[]): unknown[] {
-  const keep = new Set([...list].sort((a, b) => weight(b) - weight(a)).slice(0, KEEP_ITEMS));
+function longest(list: unknown[], few: number): unknown[] {
+  const keep = new Set([...list].sort((a, b) => weight(b) - weight(a)).slice(0, few));
   return list.filter((x) => keep.has(x));
 }
 
@@ -47,7 +49,8 @@ export function fitLine(data: Record<string, unknown>, max = LINE_MAX): Record<s
     if (name.endsWith('+')) {
       const field = name.slice(0, -1);
       const list = out[field];
-      if (Array.isArray(list) && list.length > KEEP_ITEMS) { out[field] = longest(list); dropped.push(name); }
+      const few = KEEP_ONE.has(field) ? 1 : KEEP_ITEMS;
+      if (Array.isArray(list) && list.length > few) { out[field] = longest(list, few); dropped.push(name); }
       continue;
     }
     if (name in out) { delete out[name]; dropped.push(name); }

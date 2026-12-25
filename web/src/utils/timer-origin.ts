@@ -6,8 +6,8 @@
  *
  * 2026-12-25: a day's slow keys held long timer scripts, and not one of those lines named a callback.
  *
- * Said by its delay and where it is: a callback with code of its own by the start of that code, its
- * string literals emptied; a bare `resolve` by where it was set, as places in the app's own bundle
+ * Said by its delay and where it is: a callback with code of its own by the start of that code, up
+ * to its first string; a bare `resolve` by where it was set, as places in the app's own bundle
  * files (the nearest callers, looked up in that build's files). No callback is given a name for it.
  *
  * Only where the browser reports long frames: only its script covers what runs after the callback.
@@ -28,7 +28,7 @@ const PLACES = 3;
 const OWN_FRAMES = 2;
 
 const PLACE = '[\\w.-]{1,80}\\.m?js:\\d+:\\d+';
-const CODE = "(?:[^\"'`]|''){1,60}";
+const CODE = "[^\"'`]{1,60}";
 /** Every item of the field (line-fields.ts). */
 export const AFTER_TIMER = new RegExp(`^(?:timeout|interval)\\(\\d+\\) (?:@${PLACE}(?:<${PLACE}){0,${PLACES - 1}}|resolve|${CODE}) \\(\\d+ms\\)$`);
 
@@ -63,8 +63,8 @@ function placesOf(stack: string, origin: string): string | undefined {
 }
 
 function codeOf(cb: unknown): string {
-  const src = String(cb).replace(/(["'`])(?:\\[\s\S]|(?!\1)[^\\])*(?:\1|$)/g, "''").replace(/\s+/g, ' ').slice(0, 60);
-  return new RegExp(`^${CODE}$`).test(src) ? src : src.replace(/["'`]/g, '') || 'resolve';
+  // Up to its first quote: past one, telling a string from the code around it takes a parser.
+  return String(cb).split(/["'`]/, 1)[0]!.replace(/\s+/g, ' ').slice(0, 60) || 'resolve';
 }
 
 function told(run: TimerRun): string {

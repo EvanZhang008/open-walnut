@@ -12,7 +12,7 @@
  * began in: what waits on an answer runs in the promise steps after the handler, which only the
  * browser's script covers. With no such report (WebKit) those steps are not in it.
  *
- * Names from the code only: an event the page listens for by name, a method the page calls
+ * Names from the code only: an event the page listens for by its kind, a method the page calls
  * (api/rpc-methods.ts), else `other`; a route as the server's template for it (src/lib/route-header.ts),
  * else `unnamed`. Never an id, a title, a path or a parameter's value (rules: line-fields.ts).
  */
@@ -25,7 +25,7 @@ const TOP = 3;
 /** Less than this in all explains no slow frame. */
 const MIN_MS = 5;
 
-const EVENT = '[a-z]+(?:-[a-z]+)*(?::[a-z]+(?:-[a-z]+)*){0,2}';
+const EVENT = '[a-z]+(?:-[a-z]+)*(?::[a-z]+(?:-[a-z]+)*)?';
 const ROUTE = '(?:GET|POST|PUT|PATCH|DELETE) (?:unnamed|/[A-Za-z0-9_\\-/:.*]{1,160})';
 const TOLD = ' x\\d+ \\(\\d+ms\\)$';
 /** Every item of the two fields (line-fields.ts). */
@@ -46,9 +46,17 @@ export function noteWork(kind: WorkKind, name: string, at: number, end: number):
 /** A script the browser reported: its start and its end, the promise steps after it included. */
 export type ScriptSpan = readonly [start: number, end: number];
 
+/**
+ * An event's kind: its first two words. A name with a third is made with a value (a terminal's
+ * `terminal:data:<key>`, its key holding a session's id), and what is said of it stops before that.
+ * Every name the page listens for has its value there or none (guard: tests/web/frame-work.test.ts).
+ */
+const kindOf = (name: string): string => name.split(':', 2).join(':');
+
 function told(work: Work): string {
   if (work.kind === 'api') return ROUTE_NAME.test(work.name) ? work.name : `${/^(?:GET|POST|PUT|PATCH|DELETE)(?= )/.exec(work.name)?.[0] ?? 'GET'} unnamed`;
-  return `${work.kind === 'rpc' ? 'rpc ' : ''}${EVENT_NAME.test(work.name) ? work.name : 'other'}`;
+  const name = kindOf(work.name);
+  return `${work.kind === 'rpc' ? 'rpc ' : ''}${EVENT_NAME.test(name) ? name : 'other'}`;
 }
 
 /** The longest few as `name x<count> (<ms>ms)`, the longest first. */

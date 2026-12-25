@@ -631,6 +631,15 @@ async function fetchTry(path: string, opts: RequestInit): Promise<Response> {
 /** src/web/handover/protocol.ts HANDOVER_HEADER. */
 const HANDOVER_HEADER = 'x-walnut-handover';
 
+/**
+ * An answer read at `at` and parsed by now, for a slow measure's line (frame-work.ts): what waits on
+ * it runs next. Named by the server's template, never by the path asked for. A good answer never
+ * depends on this.
+ */
+function noteAnswer(method: string, res: Response, at: number): void {
+  try { noteWork('api', `${method} ${res.headers.get(ROUTE_HEADER) ?? 'unnamed'}`, at, performance.now()); } catch { /* the line goes without it */ }
+}
+
 async function attemptRequest<T>(method: string, path: string, body?: unknown, extra?: { signal?: AbortSignal; timeoutMs?: number; cacheBypass?: boolean; quietStatuses?: number[]; opId?: string; keepalive?: boolean; tokenRetried?: boolean; headers?: Record<string, string> }): Promise<T> {
   const timeoutMs = extra?.timeoutMs ?? 15_000;
   // Created AFTER slot acquisition — the timer measures the network round
@@ -744,15 +753,14 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
   }
   if (res.status === 204) return undefined as T;
   const jsonT0 = performance.now();
+  let readAt = jsonT0;
   let data: T;
   try {
     // Read text first so a parse failure can log WHAT arrived (empty vs
     // truncated) — res.json() destroys that evidence.
     const raw = await res.text();
-    const at = performance.now();
+    readAt = performance.now();
     data = JSON.parse(raw) as T;
-    // Named by the server's template, never by `path`: the steps that wait on this answer run next (frame-work.ts).
-    noteWork('api', `${method} ${res.headers.get(ROUTE_HEADER) ?? 'unnamed'}`, at, performance.now());
   } catch (jsonErr) {
     // An aborted body read is caller cleanup, not the 304 empty-body cache race
     // this retry exists for. Propagate it quietly without logging or retrying.
@@ -785,6 +793,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
     }
     throw new ApiError(res.status, `Response body is not valid JSON (${(jsonErr as Error).message ?? 'parse error'})`);
   }
+  noteAnswer(method, res, readAt);
   const jsonMs = Math.round(performance.now() - jsonT0);
   // Log slow requests (>500ms wall or >100ms JSON parse). `elapsed` is WALL
   // time (request issued → our callback ran) — on a blocked main thread it

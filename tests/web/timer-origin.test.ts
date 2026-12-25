@@ -54,10 +54,15 @@ describe('what goes on after a timer', () => {
   it('a callback with code of its own by the start of that code, with nothing its strings hold', () => {
     set('setInterval')(() => { void Promise.resolve('Zebra plan').then(() => {}) }, 1_000)
     const [told] = runs(4_000, 90) as string[]
-    expect(told).toMatch(/^interval\(1000\) \(\) ?=> ?\{ ?void Promise\.resolve\(''\)/)
+    expect(told).toMatch(/^interval\(1000\) \(\) ?=> ?\{ ?void Promise\.resolve\( \(90ms\)$/)
     expect(told).not.toMatch(/Zebra/)
-    set('setTimeout')(new Function('return "it\'s Zebra" + `Zebra ${1}`'), 12.6)
-    expect(JSON.stringify(runs(5_000, 90))).not.toMatch(/Zebra/)
+    // A quote in a pattern, a template in a template: what is a string is not worked out.
+    for (const code of ['return "it\'s Zebra" + `Zebra ${1}`', 'x.replace(/"/g, "Zebra word")', 'return `${`Zebra`} Zebra`']) {
+      set('setTimeout')(new Function('x', 'y', `if (!x) return; ${code}`), 12.6)
+      const said = JSON.stringify(runs(clock + 5_000, 90))
+      expect(said).toMatch(/^\["timeout\(13\) function/)
+      expect(said).not.toMatch(/Zebra/)
+    }
   })
 
   it('says nothing of a callback that did its work itself, nor of a short script', () => {

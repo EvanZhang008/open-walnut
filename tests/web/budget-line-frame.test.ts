@@ -594,6 +594,16 @@ describe('a line stays whole within what the log carries', () => {
     expect(fitLine(line, 200)).toMatchObject({ wsEvents: line.wsEvents, apiAnswers: line.apiAnswers, dropped: ['draws', 'page'] })
   })
 
+  it('what the page handled is cut to its longest before a whole field goes', () => {
+    const line = {
+      ms: 600, budget: 50, wsEvents: ['session:status-changed x3 (92ms)', 'task:updated x1 (30ms)', 'other x1 (9ms)'], apiAnswers: ['GET /api/v1/tasks/:id x1 (152ms)', 'GET /api/v1/org x2 (40ms)'],
+      afterTimers: ['timeout(0) @index-a1.js:12:3456 (254ms)', 'timeout(250) resolve (31ms)'], eventTiming: { delay: 1, handlers: 2, presented: 600 }, page: { route: 'home', panels: 4, nodes: '15k' }, loafs: [{ at: 0, ms: 300 }],
+    }
+    const cut = { ...line, wsEvents: [line.wsEvents[0]], apiAnswers: [line.apiAnswers[0]], afterTimers: [line.afterTimers[0]], dropped: ['afterTimers+', 'apiAnswers+', 'wsEvents+'] }
+    // Room for the cut line and its own word of one more cut.
+    expect(fitLine(line, JSON.stringify(cut).length + 20)).toEqual(cut)
+  })
+
   it('a long list of callbacks is cut to its longest, before any other field goes; a click cut short keeps its own `cut`', () => {
     const callbacks = Array.from({ length: 14 }, (_, i) => `port:onmessage function re(){if(M=!1,D){var $=e.unstable_now();se=$;va (${30 + i}ms)`)
     const line = { ms: 600, budget: 50, cut: true, page: { route: 'home', panels: 4, nodes: '15k', fullscreen: false, field: 'composer' }, eventTiming: { delay: 1, handlers: 2, presented: 600 }, slowCallbacks: callbacks }
