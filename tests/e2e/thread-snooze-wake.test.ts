@@ -429,15 +429,26 @@ it('his Undo of his Snooze puts back what stood before it, a reply he had read s
   // Over a snooze of the session's: that one runs again, still the session's. The time the page sends is not asked.
   await his({ snooze: '5d' })
   expect((await thread()).snoozed).toMatchObject({ by: 'human' })
-  await his({ snooze: was!.until, snooze_undo: true })
-  expect((await thread()).snoozed).toEqual(was)
+  const his5 = (await thread()).snoozed!.until
+  await his({ snooze: was!.until, snooze_undo: his5 })
+  const put = await thread()
+  expect(put.snoozed).toEqual(was)
+  // The same Undo once more (a retry): nothing changes, his own earlier snooze under a later one neither.
+  await his({ snooze: was!.until, snooze_undo: his5 })
+  expect(await thread()).toEqual(put)
+  await his({ snooze: '5d' })
+  const first = (await thread()).snoozed!.until
+  await his({ snooze: '9d' })
+  const later = (await thread()).snoozed!.until
+  for (let i = 0; i < 2; i++) await his({ snooze: first, snooze_undo: later })
+  expect((await thread()).snoozed).toMatchObject({ by: 'human', until: first })
   expect(await replies()).toEqual(read)
   // Over none: none again.
   await his({ snooze: '' })
   await patchThread(task, id, { known: 'all' }, 'human')
   const readAgain = await replies()
   await his({ snooze: '5d' })
-  await his({ snooze: '', snooze_undo: true })
+  await his({ snooze: '', snooze_undo: (await thread()).snoozed!.until })
   expect(await replies()).toEqual(readAgain)
   expect((await thread()).snoozed).toBeUndefined()
   expect(shownToHim(await thread())).toBe(false)

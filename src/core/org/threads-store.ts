@@ -1008,7 +1008,7 @@ export type AckSkipped = NonNullable<AckPlan['skipped']>;
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
   if (patch.unack !== undefined) return undoAckPress(taskId, id, patch, by);
-  if (by === 'human' && patch.snooze !== undefined && !patch.snooze.trim() && !patch.snooze_undo && !door.unsnoozed) return unsnoozed(taskId, id, patch, source, door);
+  if (by === 'human' && patch.snooze !== undefined && !patch.snooze.trim() && patch.snooze_undo === undefined && !door.unsnoozed) return unsnoozed(taskId, id, patch, source, door);
   // His press (an Acknowledge alone, whichever way it is filed below), while greyed cards stay: what it
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;

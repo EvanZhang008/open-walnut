@@ -2785,7 +2785,7 @@ unread stayed under Waiting with nobody told.
   ends a snooze early).
 - **His own snooze** brings the card back to Needs you: he set the time to see it again, so its newest reply is
   unread again (`backToHim`, the door of his "Mark unread"). Nothing is added where something is his already; with no
-  reply on it, its session answers. His Unsnooze does the same at once; his Undo of a Snooze (`snooze_undo`) puts back what stood before it instead: the snooze that ran then (`snoozed.over`), and a reply he had read stays read. The session is woken too, and where the card is back the note asks it only to check
+  reply on it, its session answers. His Unsnooze does the same at once; his Undo of a Snooze (`snooze_undo`: the `until` of the snooze it takes back, so one sent twice changes nothing) puts back what stood before it instead: the snooze that ran then (`snoozed.over`), and a reply he had read stays read. The session is woken too, and where the card is back the note asks it only to check
   that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.

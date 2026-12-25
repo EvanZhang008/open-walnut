@@ -1618,6 +1618,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
   file = stampLegacyReplyAt(file);
   let cur = find(file, id);
+  // His Undo sent twice, or of a snooze that is gone: it takes nothing back.
+  if (by === 'human' && patch.snooze_undo !== undefined && !undoesSnooze(cur, patch.snooze_undo)) return { file, thread: cur };
   // The writer says its reply holds what the unread ones say (`covers`, checked by threads-store.ts
   // under the lock): their words are not kept under it, as long as a numbered reply here holds them
   // (numberedHolds): else that note is their only copy. The same words sent again take off the note an
@@ -1844,7 +1846,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
-  if (patch.snooze_undo && by === 'human') undoneSnooze(next, at);
+  if (patch.snooze_undo !== undefined && by === 'human') undoneSnooze(next, at);
   else if (patch.snooze !== undefined && (by === 'human' || !hisSnoozeRuns(next, at))) {
     if (!patch.snooze.trim()) delete next.snoozed;
     else {
@@ -2589,10 +2591,12 @@ function snoozeOver(t: OrgThread, at: string): Pick<ThreadSnoozed, 'over'> {
   return { over: s };
 }
 
-/** `next` with his Snooze taken back: the one before it where its time is still to come, else none. One that is not his any more stays. */
+/** The snooze standing on `t` is his, and the one his Undo names by its time. Pure. */
+const undoesSnooze = (t: OrgThread, until: string): boolean => t.snoozed?.by === 'human' && Date.parse(t.snoozed.until) === Date.parse(until);
+
+/** `next` with his Snooze taken back: the one before it where its time is still to come, else none. */
 function undoneSnooze(next: OrgThread, at: string): void {
-  if (next.snoozed?.by !== 'human') return;
-  const { over } = next.snoozed;
+  const over = next.snoozed?.over;
   if (over && over.until > at) next.snoozed = over; else delete next.snoozed;
 }
 
