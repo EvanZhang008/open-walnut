@@ -43,14 +43,15 @@
  * told of once and let be, and asked about again when a place may have changed (askRunningSoon). One
  * that left with none of those signs runs on until the next, which costs work and stops nothing.
  * What he can see does not stand still: the observer's view reaches past the edge (VIEW_MARGIN_PX), so
- * the mark is off before the element comes in. What brings one in from further than that in one frame
- * takes the marks off itself, before that frame is drawn: a scroll (onScroll), and a change of size in
- * a scroller that holds one, or of its rows (onSizes: the window, a block that closes above). A scroll
- * that script makes inside a frame's own callbacks has its event only in the next frame, so where the
- * scrollers stand is read at the end of the frame too (scrolledInFrame), when one is to be expected:
- * after content moved, as a keeper of his place scrolls then, and in the few frames after that or after
- * a press or key of his that types nothing (lookAhead). Left: a jump script makes in a frame's callback
- * out of the blue, after which a dot stands still for that frame.
+ * the mark is off before the element comes in. The observer may tell late, so what could bring one in
+ * takes the marks off itself, before the frame is drawn: a scroll that went far enough since the last
+ * look, in one step or in many (onScroll), and a change of size in a scroller that holds one, or of its
+ * rows (onSizes: the window, a block that closes above). A scroll that script makes inside a frame's
+ * own callbacks has its event only in the next frame, so where the scrollers stand is read at the end
+ * of the frame too (scrolledInFrame), when one is to be expected: after content moved, as a keeper of
+ * his place scrolls then, and in the few frames after that or after a press or key of his that types
+ * nothing (lookAhead). Left: a jump script makes in a frame's callback out of the blue, after which a
+ * dot stands still for that frame.
  *
  * Let go, an endless animation is where it would be had it never stood still: what shows together moves
  * together, whoever was out of view a while. Its start time, which a pause takes from it, is put back
@@ -222,11 +223,12 @@ export function holdMotion(box: Element): () => void {
 
 /**
  * How far past the edge of what he sees an element still counts as in view, px. The observer tells
- * after the frame it looked at, so an element needs two frames' scroll of room to be let go before it
- * shows: half of this a frame, and a scroll that goes further than that in one is onScroll's. Half is
- * 300 px a frame, room for 4,500 px a second even on a page that draws only 15 frames a second.
+ * after the frame it looked at, and on a busy page long after: under a key held down, seconds. So it is
+ * not relied on for what he sees. What is held stood at least this far out when its scroller was last
+ * looked at, and the scroller is looked at again, in the frame itself, before it moved by half of this.
  */
 const VIEW_MARGIN_PX = 600;
+const LOOK_AGAIN_PX = VIEW_MARGIN_PX / 2;
 
 let view: IntersectionObserver | null = null;
 /** The elements known to carry an endless animation. The view's observer has the held ones of them (outOfView), and any it has still to answer for. */
@@ -239,8 +241,8 @@ let askTimer: ReturnType<typeof setTimeout> | null = null;
 /** Elements on which an animation started, read together in the frame's callbacks. */
 const started = new Set<Element>();
 let startedFrame = 0;
-/** Where each scroller last stood. */
-const stood = new WeakMap<Element, { top: number; left: number }>();
+/** Of each scroller with something held in it, where it stood when it was last looked at, and how far from there it was last seen. */
+const looked = new Map<Element, { top: number; left: number; off: number }>();
 
 /** Has the observer say where each running one is now. One that left the page is dropped: it is not watched, so nothing else tells. */
 function askRunning(): void {
@@ -301,8 +303,7 @@ function goOut(el: Element, cache: ClipFactsCache): void {
     const its = outIn.get(box);
     if (its) { its.add(el); continue; }
     outIn.set(box, new Set([el]));
-    // From here on a jump is told from where it stands now.
-    if (!stood.has(box)) jumped(box);
+    lookedAt(box);
     for (const part of [box, ...box.children]) watchSize(part);
     rows?.observe(box, { childList: true });
   }
@@ -315,6 +316,7 @@ function comeIn(el: Element): void {
     its?.delete(el);
     if (its?.size !== 0) continue;
     outIn.delete(box);
+    looked.delete(box);
     taken.delete(box);
     for (const part of [box, ...box.children]) if (!outIn.has(part)) { sizes?.unobserve(part); sizeOf.delete(part); }
     // One observer for all of them has no way to leave one: it starts again on the rest.
@@ -326,8 +328,14 @@ function comeIn(el: Element): void {
   around.delete(el);
 }
 
+/** `box` is looked at now: how far it goes is told from here on. */
+function lookedAt(box: Element): void {
+  looked.set(box, { top: box.scrollTop, left: box.scrollLeft, off: 0 });
+}
+
 /** Lets go of what is out of view in `box` and near its edges now, and has the observer say again where each is. */
 function letGoNear(box: Element): void {
+  lookedAt(box);
   const edge = box.getBoundingClientRect();
   // Every place is read before any mark comes off.
   const near = [...outIn.get(box) ?? []].filter((el) => {
@@ -360,7 +368,7 @@ function onSizes(entries: ResizeObserverEntry[]): void {
     }
   }
   for (const [box, by] of moved) {
-    if (by < VIEW_MARGIN_PX / 2) continue;
+    if (by < LOOK_AGAIN_PX) continue;
     // Whoever keeps his place scrolls in this same delivery, after this: looked at once more behind them.
     const inner = deepIn(box);
     if (inner) frameEnd?.observe(inner);
@@ -385,21 +393,29 @@ function deepIn(box: Element): Element | null {
   return null;
 }
 
-/** Whether `box` stands further from where it last did than the margin leaves room for. Where it stands now is kept. */
-function jumped(box: Element): boolean {
-  const now = { top: box.scrollTop, left: box.scrollLeft };
-  const was = stood.get(box);
-  stood.set(box, now);
-  return !was || Math.max(Math.abs(now.top - was.top), Math.abs(now.left - was.left)) >= VIEW_MARGIN_PX / 2;
+/**
+ * Whether `box` has scrolled as far from where it was last looked at as the margin leaves room for: in
+ * one jump, or in the many small steps of a key held down, a dragged scrollbar or a touchpad's glide.
+ */
+function wentFar(box: Element): boolean {
+  const at = looked.get(box);
+  if (!at) return false;
+  at.off = Math.max(Math.abs(box.scrollTop - at.top), Math.abs(box.scrollLeft - at.left));
+  return at.off >= LOOK_AGAIN_PX;
 }
 
 /** The end of a frame's callbacks: a scroller that jumped in them has its event in the next frame, so it is looked at here. */
 function scrolledInFrame(entries: ResizeObserverEntry[]): void {
   for (const { target } of entries) frameEnd?.unobserve(target);
-  const went = [...outIn.keys()].filter(jumped);
-  for (const box of went) letGoNear(box);
+  let jumped = false;
+  for (const box of [...outIn.keys()]) {
+    const before = looked.get(box)?.off ?? 0;
+    if (!wentFar(box)) continue;
+    jumped ||= looked.get(box)!.off - before >= LOOK_AGAIN_PX;
+    letGoNear(box);
+  }
   // One jump can be corrected by another.
-  if (went.length > 0) lookAhead();
+  if (jumped) lookAhead();
 }
 
 /**
@@ -491,18 +507,16 @@ function onView(entries: IntersectionObserverEntry[]): void {
 }
 
 /**
- * A scroll that went further in one frame than the margin leaves room for (the End key, a jump to a
- * message, a dragged scrollbar): the observer would tell a frame late, so what comes near is let go
- * here. A scroll made before a frame starts has its event in that frame, before the drawing; for one
- * made inside the frame's own callbacks see scrolledInFrame.
+ * A scroll that went as far as the margin leaves room for, at once (the End key, a jump to a message)
+ * or step by step: the observer may tell late, so what comes near is let go here. A scroll made before
+ * a frame starts has its event in that frame, before the drawing; for one made inside the frame's own
+ * callbacks see scrolledInFrame.
  */
 function onScroll(e: Event): void {
   const box = e.target === document ? document.scrollingElement : e.target as Element | null;
   if (!box) return;
   askRunningSoon();
-  // Nothing to let go: no place is read, and the next jump counts as one whatever its length.
-  if (outOfView.size === 0) { stood.delete(box); return; }
-  if (jumped(box)) letGoNear(box);
+  if (wentFar(box)) letGoNear(box);
 }
 
 /** Reading the animations reads the style, which this frame computes anyway: once, for all that started in it. */

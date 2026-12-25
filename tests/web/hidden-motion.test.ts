@@ -449,6 +449,33 @@ describe('endless motion out of view is held', () => {
     expect([near.playState, away.playState]).toEqual(['running', 'paused']);
   });
 
+  it('a scroll by small steps lets go of what it brings near though the observer never tells, up and down, and looks once for many steps', () => {
+    const { chat, dot } = page();
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    // Where the dot stands on the page: what he sees of the chat is 800 px high.
+    chat.at = [0, 800];
+    let reads = 0;
+    dot.getBoundingClientRect = () => { reads++; return { top: 3_000 - chat.scrollTop, bottom: 3_010 - chat.scrollTop, left: 0, right: 100 }; };
+    const inSight = () => 3_010 - chat.scrollTop > 0 && 3_000 - chat.scrollTop < 800;
+    for (const [from, by] of [[0, 40], [6_000, -40]] as const) {
+      chat.scrollTop = from;
+      send('scroll', chat);
+      io.say(false, dot);
+      expect(pulse.playState).toBe('paused');
+      reads = 0;
+      let steps = 0;
+      for (; pulse.playState === 'paused' && steps < 100; steps++) {
+        chat.scrollTop += by;
+        send('scroll', chat);
+        if (inSight()) expect(pulse.playState, `in sight, scrolled to ${chat.scrollTop}`).toBe('running');
+      }
+      expect(pulse.playState).toBe('running');
+      expect(reads, `looks in ${steps} steps`).toBeLessThan(steps / 4);
+    }
+  });
+
   it('a jump reads every place before it takes any mark off', () => {
     const { chat, dot } = page();
     const other = chat.add(new FakeElement());
@@ -716,7 +743,7 @@ describe('endless motion out of view is held', () => {
     expect([pulse.writes, spin.writes.length]).toEqual([[], 1]);
   });
 
-  it('a jump counts as one after scrolls made while nothing was held', () => {
+  it('a jump counts from where the scroller stood when something in it was held, whatever it scrolled before', () => {
     const { chat, dot } = page();
     const io = watching();
     const pulse = dot.start();
