@@ -431,13 +431,13 @@ export function boxesOfCard<M extends ViewMessage>(t: BoxedThread<M>, card: Card
  * `stands` that is the decision's box, with its choices; answered, the box of those words says it whole. Pure.
  */
 function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: DecisionSaid, stands: boolean): CardBoxes<M> {
-  const its = (b: CardBox<M>): boolean => b.kind !== 'opener' && b !== boxes.decision && inDecision(b.text, b.messages, one);
+  const its = (b: CardBox<M>): boolean => (b.kind !== 'opener' || !one.under.length) && b !== boxes.decision && inDecision(b.text, b.messages, one);
   const all = [...boxes.open, ...boxes.earlier];
-  const from = all.find((b) => its(b) && b.messages.length);
-  if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.reply.text))) return boxes;
-  const text = splitEarlier(one.reply.text).head || one.reply.text.trim();
+  const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
+  if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
+  const text = splitEarlier(one.text).head || one.text.trim();
   const rest = (bs: CardBox<M>[]): CardBox<M>[] => bs.filter((b) => !its(b));
-  if (stands && boxes.decision) return { decision: { ...(boxes.decision.messages.length ? boxes.decision : from), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };
+  if (stands && boxes.decision) return { decision: { ...(from.messages.length && !boxes.decision.messages.length ? from : boxes.decision), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };
   const whole = (bs: CardBox<M>[]): CardBox<M>[] => bs.flatMap((b) => (b === from ? [{ ...b, text }] : its(b) ? [] : [b]));
   return { ...boxes, open: whole(boxes.open), earlier: whole(boxes.earlier) };
 }

@@ -32,6 +32,9 @@ export function holdsHeld(t: Holding, kind: HeldKind): boolean {
   return liveHeld(t, kind) && !t.closed && t.state === 'needs';
 }
 
+/** The thread waits on him for the item it holds, a letter or a Board choice: its first post is that item, so it is the decision's own words. */
+export const holdsItem = (t: Holding): boolean => holdsHeld(t, 'letter') || holdsHeld(t, 'choice');
+
 /**
  * The words of what he answers on a thread that holds it (a decision letter, a Board choice): its first post, and a
  * letter's summary written with it (letter-thread-model.ts openLetterThread). They ARE the item, so answering it reads
@@ -39,6 +42,6 @@ export function holdsHeld(t: Holding, kind: HeldKind): boolean {
  */
 export function heldAskSeen(t: Holding & { opener?: { at?: string }; replyAt?: string }): Array<{ id: 'opener' | 'description'; at: string }> {
   const at = t.opener?.at;
-  if (!at || !(holdsHeld(t, 'letter') || holdsHeld(t, 'choice'))) return [];
+  if (!at || !holdsItem(t)) return [];
   return [{ id: 'opener', at }, ...(t.replyAt === at ? [{ id: 'description' as const, at }] : [])];
 }

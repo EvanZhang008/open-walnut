@@ -23,7 +23,7 @@
  * Nesting: `status5Of` takes the children's statuses as given and walks no tree; `statusTree` walks it, once,
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
-import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
+import { holdsItem, liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
 import { actSettlesDecision, carriesWords, hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
@@ -199,6 +199,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const requests = requestsOf(t);
   const isOnItsWay = (id: string) => { const way = wayOf.get(id); return way === 'pending' || way === 'claimed'; };
   const { also, heard } = withBoxes ? coveredIn(t, requests, isOnItsWay) : NOTHING_COVERED;
+  // The first post of a letter or a Board choice he has yet to answer is that decision, not words beside it.
+  const item = holdsItem(t as Parameters<typeof holdsItem>[0]);
   const covered = new Set([...heard, ...[...also.values()].flat()]);
   for (const v of requests) {
     const stood = standingAsk(v.replies, t);
@@ -208,7 +210,10 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     const saidIn = (r: ThreadReply): readonly string[] => [...drawnIn(r), ...(also.get(r) ?? [])];
     const news = v.replies.filter((r) => !isTold(r));
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
-    if (withBoxes) boxes.forEach((b, i) => {
+    // Words that are the decision's stand in its box; a first post with nothing else to say has no box of its own.
+    const decides = (r: ThreadReply): boolean => r === stood || (item && isOpenerCopy(r));
+    const drawnAlone = v.messageIds.length > 0 || !v.replies.length || v.replies.some((r) => !decides(r));
+    if (withBoxes && drawnAlone) boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
       const owed = asks.has(b) && !covered.has(b) && !news.some((r) => way === 'dropped' || answers(r, i));
       out.push({ item: { author: 'him' }, boxes: [b], owed, ...(owed && isOnItsWay(b) ? { onItsWay: true } : {}) });
@@ -227,7 +232,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
       }
       // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
       const author = copy && hisOpener(opener) ? 'him' : 'node';
-      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : { boxes: saidIn(r) }) });
+      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted || decides(r), ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : { boxes: decides(r) ? [DECISION_KEY] : saidIn(r) }) });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older

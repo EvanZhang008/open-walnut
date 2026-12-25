@@ -74,7 +74,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const chose = stay?.said ? stay.word : undefined;
   // The card's words asked this, and the thread says it in words written since (thread_update): once, as it stands now
   // (2026-12-23, his own data: a card of 1136 px, the one ask in both versions).
-  const drawn = kind === 'needs' ? boxes.decision?.text : kind === 'held' || kind === 'behind' ? heldWords?.detail : undefined;
+  const drawn = kind === 'held' || kind === 'behind' ? heldWords?.detail : boxes.decision?.text;
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
     && sameAsk({ words: said, at: asked.at }, { words: drawn, at: held ? t.reportAsk?.at : t.needsAt });
   useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, onSays]);

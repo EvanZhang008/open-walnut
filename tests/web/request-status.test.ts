@@ -63,6 +63,7 @@ function drawn(raw: ReturnType<typeof thread>) {
     .map((x) => ({ ...x, request: headOfBox(heads, x.b)?.n, says: cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below: true }) }))
   const word = (s: ReturnType<typeof onMessage>) => (s ? STATUS_LOOK[s.status].word : null)
   return {
+    decision: boxes.decision,
     boxes: lines.map((x) => ({ b: x.b, open: !x.earlier, says: x.says?.status, grey: greyBox(conv, boxes, x.b, x.earlier) })),
     unread: Object.entries((t as { status5: { messages: Record<string, string> } }).status5.messages).filter(([, s]) => s === 'read').map(([id]) => id),
     group: groupLabel(headOf(threadGroupWhy(t as never, listedForHim([t as never], NOW).length > 0, NOW).group)),
@@ -74,6 +75,8 @@ function drawn(raw: ReturnType<typeof thread>) {
 const WARM = 'The soil is warm enough by the wall.'
 const DUG = 'Both beds are dug and the beans are in.'
 const MAY = 'In May, after the last frost.'
+const NORTH = 'What do we do with the north bed?'
+const FULL = 'The north bed gets the most rain. Mulch holds it, a drain carries it off.'
 
 describe('unread words under a Request', () => {
   const answered = said('answer', 3, MAY, ['ack', 5])
@@ -184,6 +187,8 @@ describe('any thread', () => {
         const r = said(kind, min, `Bed ${bed && chance() < 0.15 ? bed : ++bed} is dug and warm enough.`, act ? [act, min + 1] : undefined, {
           ...(kind === 'working' && chance() < 0.5 ? { from: 'answer' } : {}),
           ...(chance() < 0.1 ? { snoozed: { until: at(900), at: at(min), by: 'human' } } : {}),
+          // One reply can answer an earlier message of his as well, by its number.
+          ...(req > 1 && chance() < 0.15 ? { for: [1 + Math.floor(chance() * (req - 1))] } : {}),
         })
         return chance() < 0.2 ? { ...r, placed: undefined as never } : r
       })
@@ -208,6 +213,24 @@ describe('any thread', () => {
       ...(chance() < 0.05 ? { snoozed: { until: at(900), at: at(min + 2) } } : {}) })
   }
 
+  /** A thread the node opened with a decision: a letter's, a Board choice's, or its own; its words the first post's, longer than that, or the question alone. */
+  function anyAsked() {
+    const post = pick([FULL, 'The north bed gets the most rain.', NORTH]), over = pick([FULL, NORTH])
+    const item = { id: 'lt-beds', task: 'task-garden', options: ['The first', 'The second'].map((label, i) => ({ id: `o${i}`, label })) }
+    const held = pick([{ letter: item }, { choice: item }, { options: item.options.map(({ label }) => ({ label })) }])
+    const own = said('ask', 2, over, undefined, { from: 'ask', ask: NORTH, askId: 'ak-north', at: at(0) })
+    const copy = { id: 'rp-post00000000', name: 'A1', at: at(0), filedAt: at(0), kind: 'update', text: post, from: 'opener', ...(chance() < 0.3 ? { acted: { how: 'ack', at: at(1) } } : {}) }
+    return thread([], { title: NORTH, state: 'needs', ask: NORTH, askId: 'ak-north', needsAt: at(chance() < 0.5 ? 0 : 3), ...held, ...(over === FULL ? { reply: FULL, replyAt: at(0) } : {}),
+      opener: { id: 'rp-post00000000', from: 'letter' in held ? 'letter' : 'node', by: 'agent', at: at(0), text: post, req: 1, round: 'A', replies: post === over ? [own] : [copy, own] } }) as never as ReturnType<typeof anyThread>
+  }
+
+  /** The decision's own words on `t`: the reply that asks, and the first post of what it holds; none that only say its title or its question. */
+  const decisionWords = (t: ReturnType<typeof anyThread>): string[] => {
+    const { opener: post, letter, choice, ask, title } = t as { opener?: { text: string; replies?: Said[] }; letter?: object; choice?: object; ask?: string; title: string }
+    const asks = [...(post?.replies ?? []), ...t.messages.flatMap((m) => m.replies)].filter((r) => r.kind === 'ask').pop()
+    return [...(letter || choice ? [post!.text] : []), ...(asks ? [asks.text] : [])].filter((x) => x !== ask && x !== title)
+  }
+
   /** Every message of the node the server says asks him to read it, with its words; one no reply records is the summary. */
   const askingOf = (t: ReturnType<typeof anyThread>) => {
     const of = status5Of(t as never, NOW)
@@ -220,12 +243,18 @@ describe('any thread', () => {
   it('its head says the word of its group, and exactly the messages the server says ask him have a key, each in view, in the List and in Time', () => {
     const wrong = new Map<string, unknown>()
     for (let i = 0; i < 2000; i++) {
-      const t = anyThread()
+      const t = chance() < 0.2 ? anyAsked() : anyThread()
       const d = drawn(t), asking = askingOf(t)
       if (d.head !== d.group) wrong.set(`${d.head} in ${d.group}`, t)
       const list = d.boxes.map((x) => ({ b: x.b as typeof x.b | null, says: x.says as string | undefined, open: x.open, dot: x.says === 'read' }))
       const time = inTime(t).map((x) => ({ b: x.b, says: cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [x.b!] }, x.b!, { earlier: false, below: true })?.status as string | undefined, open: true, dot: !x.read && !x.his }))
       for (const [where, boxes] of [['List', list], ['Time', time]] as const) {
+        if (t.state === 'needs') {
+          const [box, ...more] = where === 'List' ? [d.decision] : boxes.filter((x) => x.b?.kind === 'decision').map((x) => x.b)
+          if (!box || more.length) wrong.set(`${where}: a decision that stands is drawn in ${box ? 2 : 0} boxes`, t)
+          else for (const x of decisionWords(t)) if (!wordsOf(box).some((y) => y.includes(x))) wrong.set(`${where}: the choices without the decision's words`, t)
+          for (const { b } of boxes) if (b && b !== box && decisionWords(t).some((x) => x.length > 30 && b.text === x) && !askingOf(t).includes(b.text!)) wrong.set(`${where}: the decision's words in a box of their own (${b.kind})`, t)
+        }
         for (const { b, says, open, dot } of boxes) {
           if (b?.kind === 'decision') continue
           // One he put aside keeps its Acknowledge and says Snoozed.

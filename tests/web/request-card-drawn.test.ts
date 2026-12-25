@@ -90,4 +90,20 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.querySelectorAll('[data-testid="org-answer-option"]').length, host.textContent!).toBe(2)
     expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length).toBe(0)
   })
+
+  // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.
+  it.each([
+    ['a letter', { letter: { id: 'lt-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-letter'],
+    ['a Board choice', { choice: { id: 'ch-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-choice'],
+    ['a decision the agent opened the thread with', { options: [{ label: 'A new net' }, { label: 'Hurdles' }] }, 'org-answer-option'],
+  ])('%s: its words stand whole in the box of its choices, in view, once', async (_name, held, choices) => {
+    const words = 'Both stand in pots at the nursery. A net lasts two summers, hurdles ten.'
+    const own = { name: 'A1', id: 'rp-0a1b2c3d4e05', at: at(20), filedAt: at(20), kind: 'ask', from: 'ask', text: words, ...ask, placed: true }
+    await draw({ ...thread([], { state: 'needs', ...ask, needsAt: at(20), reply: words, replyAt: at(20), ...held }), messages: [], opener: { id: own.id, from: 'letter' in held ? 'letter' : 'node', by: 'agent', at: at(20), text: words, req: 1, round: 'A', replies: [own] } }, every)
+    expect(head()).toBe(STATUS5_WORDS.decide)
+    expect(host.textContent!.split(words).length - 1, host.textContent!).toBe(1)
+    const box = Array.from(host.querySelectorAll('[data-testid="org-thread-entry"], .org-thread-box')).find((el) => el.textContent?.includes(words))
+    expect(box?.querySelector(`[data-testid^="${choices}"]`), host.innerHTML.slice(0, 4000)).toBeTruthy()
+    expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length).toBe(0)
+  })
 })

@@ -16,7 +16,8 @@
  * Pure: the web bundles it.
  */
 import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
-import { holdsHeld } from './held-marks.js';
+import { holdsItem } from './held-marks.js';
+import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
 import { requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -51,29 +52,36 @@ export interface DecisionShape {
  * (tests/web/decision-apart-guard.test.ts enumerates the page's decision kinds). Pure.
  */
 export function decisionApart(t: DecisionShape): boolean {
-  return askedAfterSummary(t) || !!t.heldAsk || !!t.reportAsk || holdsHeld(t, 'letter') || holdsHeld(t, 'choice');
+  return askedAfterSummary(t) || !!t.heldAsk || !!t.reportAsk || holdsItem(t);
 }
 
-/** A decision's message with the messages of his in its Request (`under`), and what else the node says there (`beside`). */
-export interface DecisionSaid { reply: ThreadReply; under: readonly string[]; beside: readonly string[] }
-/** Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are one. Pure. */
-export function decisionsSaid(t: { messages: readonly unknown[] }): DecisionSaid[] {
-  const heads = t.messages as ReadonlyArray<{ id: string; req?: number; reqNode?: string; replies?: readonly ThreadReply[] }>;
+/** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and what else the node says there (`beside`). */
+export interface DecisionSaid { reply: ThreadReply; text: string; under: readonly string[]; beside: readonly string[] }
+/**
+ * Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are
+ * one; the first post of a thread that holds a letter or a Board choice is that decision's words as well. Pure.
+ */
+export function decisionsSaid(t: DecisionShape & { title?: string; messages?: readonly unknown[]; opener?: unknown }): DecisionSaid[] {
+  const heads = [...(t.opener ? [t.opener] : []), ...(t.messages ?? [])] as ReadonlyArray<{ id: string; req?: number; reqNode?: string; replies?: readonly ThreadReply[] }>;
   return heads.flatMap((m) => (m.replies ?? []).filter((r) => (r.kind === 'ask' || !!r.ask) && !!r.text.trim()).map((reply) => {
     const own = heads.filter((x) => x === m || (m.req !== undefined && x.req === m.req && x.reqNode === m.reqNode));
-    return { reply, under: own.map((x) => x.id), beside: own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply).map((r) => flat(r.text)) };
+    const others = own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply);
+    const post = m === t.opener && holdsItem(t) ? others.find(isOpenerCopy) : undefined;
+    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => ![t.title, reply.ask].some((q) => flat(q ?? '') === flat(x)))) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post).map((r) => flat(r.text)) };
   }));
 }
-/** The decision `t` asks him now. None for one a task's ask, a letter or a Board choice holds, which is drawn from that. Pure. */
+/** The texts of one message (at most two), each word once: the longer when it says the other. */
+const oneText = ([a, b]: string[]): string | undefined => (a === undefined || b === undefined ? a : standsIn(a, b) ? b : standsIn(b, a) ? a : `${a.trim()}\n\n${b.trim()}`);
+/** The decision `t` asks him now. None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
-  if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk || holdsHeld(t, 'letter') || holdsHeld(t, 'choice')) return null;
+  if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk) return null;
   const x = t as unknown as RequestThread;
   const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
   return (a && decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId)) ?? null;
 }
 /** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
 export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
-  !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.reply.text) && !a.beside.includes(flat(text));
+  !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text) && !a.beside.includes(flat(text));
 
 /** The decision's own words when no unread entry holds them: the stored description, else the card's whole summary, and when written. Pure. */
 export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: Pick<CardView<M>, 'summary'>): { text: string; at?: string } | null {
@@ -116,7 +124,7 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined } | null {
   const one = decisionMessage(t);
   const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.exchange.messages, one));
-  if (its) return { entry: its, words: one.reply.text.trim() };
+  if (its) return { entry: its, words: one.text.trim() };
   if (decisionApart(t)) return null;
   const words = decisionWordsOf(t, card)?.text.trim();
   return { entry: decisionEntryOf(card.entries ?? [], words), words };
