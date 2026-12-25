@@ -728,7 +728,10 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
   for (const s of seen) {
     const upTo = s.at || undefined;
     const said = saidIn(e.t, s.id, shared);
-    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, (r) => said(r) && (!only || only(r)), pressed);
+    // The very words he saw there, filed a moment later than the turn that said them ended: a time alone would leave them his to read.
+    const seenWords = upTo && e.t.messages.find((m) => m.id === s.id && m.answer?.at === upTo)?.answer?.text.trim();
+    const upToSeen = (r: ThreadReply): boolean => !upTo || r.at <= upTo || (!!seenWords && r.text.trim() === seenWords);
+    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, undefined, at, how, (r) => said(r) && upToSeen(r) && (!only || only(r)), pressed);
   }
 }
 

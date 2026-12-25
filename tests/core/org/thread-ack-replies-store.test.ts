@@ -10,7 +10,7 @@
  *   names any request holds is refused; the second press of a double click is a quiet 200.
  * A temp home; invented garden data.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -21,6 +21,9 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
@@ -151,6 +154,27 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await store.patchThread(NODE, id, { ack_answers: [box] }, 'human').catch(() => undefined)
       expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack', null])
     })
+  })
+
+  it.each([true, false])('his Acknowledge of news the line filed a moment after its turn ended reads that news, and what comes after is his to read (threads_request_response %s)', async (response) => {
+    await updateConfig({ experimental: { threads_ack_stays: true, threads_request_response: response } })
+    const since = ago(60)
+    setHoldingAckRead(() => since)
+    setHeldReadRecorded(() => since)
+    for (const set of [setReplyIsCard, setReplyTag, setOneMatter]) { set(true); onTestFinished(() => set(false)) }
+    const q = await store.fileThreadMessage(NODE, { text: 'How is the north bed?', via: 'chat', at: ago(30) })
+    const id = q.thread.id, ended = ago(10), filed = new Date(Date.parse(ended) + 900).toISOString()
+    const put = (over: Record<string, unknown>, said: 'update') => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, ...over, by: 'agent' as const } : x)) }, out: null }), { said: [{ thread: id, kind: said }] })
+    // A turn's end: the line writes the card's words now, then the answer is filed under his message with the turn's own time.
+    await put({ state: 'working', reply: LONG, replyAt: filed }, 'update')
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG, at: ended, part: true, interim: true }]]))
+    const box = { id: q.message.id, at: (await read(id)).messages[0]!.answer!.at }
+    expect(requestsOf(await read(id))[0]).toMatchObject({ status: 'fyi', replies: [{ kind: 'update', at: filed }] })
+    expect(box.at).toBe(ended)
+    await store.patchThread(NODE, id, { ack_answers: [box] }, 'human')
+    expect(requestsOf(await read(id))[0]!.replies.map((r) => r.acted?.how ?? null)).toEqual(['ack'])
+    await put({ reply: NEWS, replyAt: ago(-1) }, 'update')
+    expect(requestsOf(await read(id))[0]!.replies.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[LONG, 'ack'], [NEWS, null]])
   })
 
   describe('his Acknowledge on a card whose decision came with words (2026-12-25)', () => {
