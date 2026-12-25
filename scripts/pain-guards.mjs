@@ -5,11 +5,11 @@
  *
  * Usage (from a checkout of the repo, the one whose tests count, e.g. a clean one at main):
  *   bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> [--root <checkout>] [--dry-run]
- *     [--host <name>] [--skip-external | --external-only] [--no-run] [--python <interpreter with pytest>]
+ *     [--host <name>] [--skip-external | --external-only] [--no-run] [--python <interpreter with pytest>] [--limit-seconds <per vitest run, 600>] [--minutes <all runs together, 100>]
  *   bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> --merge <pass.json>[@<host>] ...
  *
  * For each entry with a test: no_file when its file is gone, no_test when the file no longer holds
- * a test of that name; otherwise one vitest run over all the named files (the focus config, JSON
+ * a test of that name; otherwise the named files run with vitest, a few at a time (runFiles; the focus config, JSON
  * report) says passed or failed. A browser spec (*.spec.ts) is ci_only: CI's browser jobs run it.
  *
  * A guard outside this repo (the entry's `guard.kind` is external, or its file is absolute or under ~) is
@@ -43,6 +43,12 @@ const skipExternal = args.includes('--skip-external');
 const externalOnly = args.includes('--external-only');
 const noRun = dry || args.includes('--no-run');
 // The Python that runs a Python guard: one with pytest (a venv, when the system's has none), else its unittest.
+/** Files one vitest run holds, and how long it may take (this host is shared: a file that takes 20 s alone can take minutes). */
+const BATCH_FILES = 8;
+const batchLimitMs = Number(opt('--limit-seconds') ?? 600) * 1000;
+const aloneLimitMs = Math.min(batchLimitMs, 300_000);
+/** Past this no run starts, so a caller with a limit of its own (2 h) always gets the results that are in. */
+const totalMs = Number(opt('--minutes') ?? 100) * 60_000;
 const python = opt('--python') ?? process.env.PAIN_GUARDS_PYTHON ?? 'python3';
 if (!registry || (!outFile && !dry)) {
   process.stderr.write('usage: bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> [--root <checkout>] [--dry-run]\n');
@@ -219,6 +225,46 @@ function runScript(abs, cwd) {
   return { result: 'failed', detail: `on ${here}: ${`${r.stdout ?? ''}${r.stderr ?? ''}`.slice(-400)}` };
 }
 
+/**
+ * The files' tests, by file, a few files a vitest run, each run with its own time limit. A run that ends with no report
+ * (cut at its limit, or stopped) costs only its own files: each of them is run once more alone, and one that gives no
+ * report then either is named with why (2026-12-24: one run held all 89 files, this script's own 20 minute limit cut it
+ * on a busy host, and 84 guards read not_run as if something outside had stopped it).
+ */
+function runFiles(files) {
+  const byFile = new Map();
+  const missing = new Map();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-'));
+  let n = 0;
+  const started = Date.now();
+  const run = (batch, limit) => {
+    const limitMs = Math.min(limit, totalMs - (Date.now() - started));
+    if (limitMs <= 0) return `not started: this runner's ${Math.round(totalMs / 60_000)} minutes were over`;
+    const report = path.join(dir, `report-${n++}.json`);
+    const from = Date.now();
+    const r = spawnSync('bun', ['--bun', 'vitest', 'run', '--config', 'vitest.focus.config.ts', '--reporter=json', '--includeTaskLocation', `--outputFile=${report}`, ...batch],
+      { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: limitMs, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
+    const took = Date.now() - from;
+    let json = null;
+    try { json = JSON.parse(fs.readFileSync(report, 'utf-8')); } catch { /* no report */ }
+    for (const f of json?.testResults ?? []) byFile.set(path.relative(root, f.name), f.assertionResults ?? []);
+    process.stderr.write(`${batch.length} file(s), ${Math.round(took / 1000)} s, ${json ? 'report read' : 'no report'}\n`);
+    if (json) return '';
+    return took >= limitMs ? `cut off at this runner's own limit of ${Math.round(limitMs / 1000)} s`
+      : `vitest gave no report (exit ${r.status}${r.signal ? `, ${r.signal}` : ''} after ${Math.round(took / 1000)} s): ${(r.stderr ?? '').slice(-300)}`;
+  };
+  for (let i = 0; i < files.length; i += BATCH_FILES) {
+    const batch = files.slice(i, i + BATCH_FILES);
+    if (!run(batch, batchLimitMs)) continue;
+    for (const f of batch) {
+      const why = run([f], aloneLimitMs);
+      if (why) missing.set(f, why);
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { byFile, missing };
+}
+
 const results = {};
 const toRun = new Map();
 for (const e of entries) {
@@ -236,22 +282,17 @@ for (const e of entries) {
 }
 
 if (toRun.size && !noRun) {
-  const report = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-')), 'report.json');
   const files = [...new Set([...toRun.values()].map((t) => t.rel))];
-  const run = spawnSync('bun', ['--bun', 'vitest', 'run', '--config', 'vitest.focus.config.ts', '--reporter=json', '--includeTaskLocation', `--outputFile=${report}`, ...files],
-    { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 20 * 60_000, encoding: 'utf-8' });
-  let json = null;
-  try { json = JSON.parse(fs.readFileSync(report, 'utf-8')); } catch { /* no report: every test below is not_run */ }
-  const byFile = new Map();
-  for (const f of json?.testResults ?? []) byFile.set(path.relative(root, f.name), f.assertionResults ?? []);
+  const { byFile, missing } = runFiles(files);
   for (const [id, t] of toRun) {
     // The test's own title, exactly (a title built at run time is matched the same way, as it ran),
     // or a describe block's: every test in that block counts.
     const { tests, ambiguous } = testsOf(byFile.get(t.rel) ?? [], t.name, t.lines, fs.readFileSync(path.join(root, t.rel), 'utf-8'));
     if (ambiguous) { results[id] = { result: 'not_run', detail: `"${t.name}" fills in the cut-short title of ${ambiguous} tests in the run's report: name the test by its title as written in the file` }; continue; }
     if (!tests.length) {
-      results[id] = json && !t.literal ? { result: 'no_test', detail: `${t.rel} has no test "${t.name}"` }
-        : { result: 'not_run', detail: json ? 'not in the run\'s report' : `vitest gave no report (exit ${run.status}): ${(run.stderr ?? '').slice(-300)}` };
+      const why = missing.get(t.rel);
+      results[id] = why ? { result: 'not_run', detail: why }
+        : !t.literal ? { result: 'no_test', detail: `${t.rel} has no test "${t.name}"` } : { result: 'not_run', detail: 'not in the run\'s report' };
       continue;
     }
     const failed = tests.filter((a) => a.status !== 'passed' && a.status !== 'skipped' && a.status !== 'pending' && a.status !== 'todo');

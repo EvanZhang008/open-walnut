@@ -39,6 +39,8 @@ export interface Finding {
   /** The number of the listed guidance line it repeats, 0 for none. */
   same_as: number;
   skill: { name: string; description: string; text: string } | null;
+  /** The finding of the task's last day this one is again (repeats.ts, its F id), when it is. */
+  repeats?: string;
   /** His complaint as the pain registry files it (pains.ts): an existing pain's id or '' for a new one, its title, who meets it. */
   pain?: { same_as: string; title: string; scope: 'all_users' | 'only_him' };
 }
@@ -84,6 +86,8 @@ export interface JudgeInput {
   replyLanguage: string | null;
   /** The pains already in the node's registry (pains.ts), newest first: a complaint is matched against them. */
   pains?: ReadonlyArray<{ id: string; title: string }>;
+  /** What was found in this task in the last day (repeats.ts), oldest first: a complaint found already is named, not found again. */
+  found?: ReadonlyArray<{ id: string; text: string }>;
 }
 
 /** One model call; `nodeId` is the node whose reflection pays for it (Usage). */
@@ -134,8 +138,9 @@ export const JUDGE_SYSTEM = [
   'correction: 2 to 5 sentences (at most 1200 characters) to the session itself, in the language the reply-language line names: what was wrong, the right way, and what to do now. When the session already took up part of the right way, name only what it still misses; "" when nothing is missing. Write it only for the session to act on; never ask it to contact anyone. It goes out whole or not at all: one sentence with a step named above holds all of it back, so leave that step out and say what the session itself does now. What is not to be done, or waits for his yes, may always be said.',
   `guidance: ONE sentence of at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names, the general rule that would have prevented this in any session: no names from this case (no package, project or person names), and no dates, numbers or examples unless the rule cannot be followed without them. It never contradicts his RULES: where they changed, the newer wording wins, and a lesson that would go against them is "". "" also when a GUIDANCE line already says it, in general words too (this case is one more case of its rule); then same_as is that line's number.`,
   'pain: only when the user\'s words complain about something (not for an ask he has not answered): {"same_as": the id of the PAINS line that is the same problem (one fix would end both) or "", "title": a few words naming the problem in general terms, in the language the reply-language line names, "scope": "all_users" when any user of the product would meet it (a product defect, a default, an agent habit), "only_him" when it depends on his own account, machine, setup or habits}; otherwise null.',
+  'repeats: the id of the FOUND BEFORE line that is this same complaint, or "". It is the same when he is still on that one matter: the same words, or other words a while later about the same thing that went wrong, which the same correction would have settled. It is not the same when another thing went wrong, or when he says it again after a correction was sent, since that one did not help. Why it matters: each finding is read by his leads and counted, so one complaint found three times is read three times and looks like three. Fill the other fields as usual.',
   'skill: null, unless the right way needs several steps a session would follow again; then {"name": lowercase-with-dashes, "description": "when to use it", "text": the steps}.',
-  'Answer with ONE JSON object and nothing else: {"verdict":"bad_decision"|"no_issue","why":"...","finding":{"kind","session_quote","user_quote","rule_quote","what_went_wrong","correct_action","already_fixed","correction","guidance","same_as","skill","pain"}} (finding only with bad_decision).',
+  'Answer with ONE JSON object and nothing else: {"verdict":"bad_decision"|"no_issue","why":"...","finding":{"kind","session_quote","user_quote","rule_quote","what_went_wrong","correct_action","already_fixed","correction","guidance","same_as","repeats","skill","pain"}} (finding only with bad_decision).',
 ].join('\n');
 
 export function judgePrompt(input: JudgeInput): string {
@@ -152,6 +157,7 @@ export function judgePrompt(input: JudgeInput): string {
     '', 'GUIDANCE (already written for this team):', guidance,
     ...(input.dropped?.length ? ['', 'DROPPED ON PURPOSE by the team\'s lead, with the reason (it weighed each rule and found it wrong, so teaching it again, in other words too, would undo its decision: write no guidance that says one of these):', ...input.dropped.map((d) => `- ${d.text}${d.why ? ` (why: ${d.why})` : ''}`)] : []),
     ...(input.pains?.length ? ['', 'PAINS (his complaints already in the registry, id then title):', ...input.pains.map((p) => `${p.id} ${p.title}`)] : []),
+    ...(input.found?.length ? ['', 'FOUND BEFORE (in this task, in the last day):', ...input.found.map((f) => f.text)] : []),
     ...(input.askText ? ['', 'THE ASK (what Needs you showed him, in the task\'s own words):', input.askText] : []),
     ...(input.evidenceText !== undefined
       ? ['', 'THE USER\'S MESSAGES FROM 48 HOURS BEFORE THE ASK ON (in this task and its lead\'s threads: what he already said yes to or answered):', input.evidenceText || '(none)']
@@ -240,7 +246,7 @@ function overLong(f: Record<string, unknown>): string {
 const str = (v: unknown, max = 2000): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** The judge's answer read and checked. Pure. */
-export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 'sessionText' | 'userText' | 'rulesText' | 'guidance' | 'pains'>): Verdict {
+export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 'sessionText' | 'userText' | 'rulesText' | 'guidance' | 'pains' | 'found'>): Verdict {
   const json = answerObject(raw);
   let parsed: { verdict?: unknown; why?: unknown; finding?: Record<string, unknown> };
   try { parsed = JSON.parse(json); } catch { return { verdict: 'unverified', why: 'the judge did not answer JSON', refused: true }; }
@@ -257,6 +263,9 @@ export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 's
     same_as: Number.isInteger(f.same_as) && (f.same_as as number) > 0 && (f.same_as as number) <= input.guidance.length ? f.same_as as number : 0,
     skill: null,
   };
+  // An id the judge was not shown names nothing: the finding stands on its own.
+  const again = str(f.repeats, 8);
+  if (input.found?.some((x) => x.id === again)) finding.repeats = again;
   const pn = f.pain as Record<string, unknown> | null | undefined;
   // A pain's title is a model's title answer: it goes through the title rule (title-answer.ts), and one it refuses names no pain.
   const painTitle = pn && typeof pn === 'object' ? screenTitle(str(pn.title, 160)) : null;

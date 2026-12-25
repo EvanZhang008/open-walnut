@@ -17,7 +17,7 @@ import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type 
 import { reflectionModelDown } from './model-health.js';
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
-import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, withoutDropped, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
+import { addAgain, addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, withoutDropped, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
 import { weighOwnLosses } from './guidance-own-loss.js';
 import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_ASKS_MAX, hisCalls, spareAskCalls, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
@@ -31,6 +31,7 @@ import { readPains } from './pains-store.js';
 import { backfillDropped, mergeGuidance, type MergeDeps } from './guidance-merge.js';
 import { alignGuidance } from './guidance-align.js';
 import { recordPain } from './pain-record.js';
+import { addsNothing, complaintOf, foundBefore, foundLine, lessonOf, repeatOf, stands } from './repeats.js';
 
 export { ANSWER_GRACE_MS, MOMENT_MAX_AGE_MS, type Candidate } from './candidates.js';
 export { nearlySame } from './records.js';
@@ -126,7 +127,7 @@ const LATER_MAIL = 3;
 const DROPPED_FOR_JUDGE = 20;
 
 /** What the judge reads for one candidate: its turns (a thread's own, or the session's), the ask and his recent messages. */
-export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void): Promise<JudgeInput> {
+export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void, nowMs = Date.now()): Promise<JudgeInput> {
   // A session that cannot be read, or answers nothing at all, is not one with nothing to judge: he wrote in it.
   let how: 'failed' | 'empty' = 'empty';
   const around = c.context || !c.sessionId ? [] : await turnsAround(c.sessionId, c.from, c.to, deps.readTranscript, { turnsBefore: TURNS_BEFORE[c.signal] }).catch(() => { how = 'failed'; return [] as TurnText[]; });
@@ -164,6 +165,7 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
     rulesText: await deps.rulesText(node), guidance, dropped: ((await readReflectionState(node.id)).droppedOnPurpose ?? []).slice(-DROPPED_FOR_JUDGE), replyLanguage: await deps.replyLanguage(),
     // His complaints already filed, newest first: the judge names the one this is, or a new one.
     pains: (await readPains(node.id)).sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, PAIN_TITLES_FOR_JUDGE).map((e) => ({ id: e.id, title: e.title })),
+    ...(c.messages.length ? { found: (await foundBefore(node.id, c.task.id, nowMs)).map((f) => ({ id: f.id, text: foundLine(f) })) } : {}),
   };
 }
 
@@ -216,11 +218,11 @@ async function keepRule(node: Task, nodeName: string, c: Candidate, f: Finding, 
 /** The verdict on one candidate: the judge's, or the fixed language finding (no model call). Sends nothing. */
 export async function verdictOf(
   node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'callModel' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[],
-  onInput?: (input: JudgeInput) => void,
+  onInput?: (input: JudgeInput) => void, nowMs = Date.now(),
 ): Promise<Verdict> {
   if (c.signal === 'wrong_language') return { verdict: 'bad_decision', finding: languageFinding(c, await deps.replyLanguage(), guidance) };
   let unread: 'failed' | 'empty' | undefined;
-  const input = await judgeInputOf(node, c, deps, guidance, (how) => { unread = how; });
+  const input = await judgeInputOf(node, c, deps, guidance, (how) => { unread = how; }, nowMs);
   onInput?.(input);
   if (!input.sessionText) return { verdict: 'unverified', why: unread ? 'its session could not be read' : 'no session turn to read', ...(unread ? { unread } : {}) };
   return judge(input, deps.callModel, node.id);
@@ -239,7 +241,15 @@ export async function reflectOnCandidate(
   const newestTurn = async () => (c.sessionId && !c.context ? (await turnsSince(c.sessionId, c.to, deps.readTranscript, 1).catch(() => []))[0]?.at ?? '' : '');
   const before = await newestTurn();
   let sources: JudgeInput['saidSources'] = [];
-  const verdict = await verdictOf(node, c, deps, guidance, (input) => { sources = input.saidSources ?? []; });
+  // Read before the judge is asked, as it is shown them: only one pass of a node runs at a time, so the ids stand.
+  const judgedAt = deps.nowMs();
+  const verdict = await verdictOf(node, c, deps, guidance, (input) => { sources = input.saidSources ?? []; }, judgedAt);
+  const f1 = verdict.verdict === 'bad_decision' ? verdict.finding : null;
+  const said1 = f1 ? quoteTimeOf(c, f1.user_quote, sources) : '';
+  // The same complaint found before (repeats.ts): with nothing to add it is only counted on that finding, so nothing is kept for a restart.
+  const first = f1?.repeats ? repeatOf(await foundBefore(node.id, c.task.id, judgedAt), f1.repeats, said1) : undefined;
+  const toldBefore = !!first && stands(first.entry, said1);
+  const nothingNew = !!first && addsNothing(first.entry, f1!, said1, !lessonOnly && !f1!.already_fixed && !!f1!.correction);
   // Judged: from here on a restart never gives the moment back, so its correction, hold, lesson, pain and record are
   // never made twice (review of the 12-14 diff). Only a call that never answered is judged again (releaseClaim).
   if (!(verdict.verdict === 'unverified' && (verdict.callFailed || verdict.unread))) {
@@ -247,8 +257,8 @@ export async function reflectOnCandidate(
     // So is a correction that may go: one whose fate was never decided goes later (2026-12-17 audit: a restart 33 s
     // after the verdict left a correction unsent, and the same complaint came again 2.5 hours on). One judged late,
     // fixed already or refused by the screen never goes, so it is never kept open.
-    const f0 = verdict.verdict === 'bad_decision' ? verdict.finding : null;
-    const open = !!f0 && !lessonOnly && !f0.already_fixed && !!f0.correction?.trim() && !unsafeText(f0);
+    const f0 = nothingNew ? null : f1;
+    const open = !!f0 && !toldBefore && !lessonOnly && !f0.already_fixed && !!f0.correction?.trim() && !unsafeText(f0);
     const keep = f0 && ((f0.guidance && !f0.same_as) || open) ? f0 : null;
     const saidAt0 = f0 ? quoteTimeOf(c, f0.user_quote, sources) : '';
     await updateReflectionState(node.id, (s) => {
@@ -269,6 +279,11 @@ export async function reflectOnCandidate(
   const now = deps.nowMs();
   // When he wrote what it quotes: the message of his that holds it, wherever the judge read it ('' when none does).
   const saidAt = quoteTimeOf(c, f.user_quote, sources);
+  if (first && nothingNew) {
+    await addAgain(node.id, nodeName, first.date, first.entry, { at: new Date(now).toISOString(), signal: c.signal, quote: f.user_quote, ...(saidAt ? { saidAt } : {}) });
+    log.task.info('reflection: a complaint found before', { nodeId: node.id, taskId: c.task.id, first: first.entry.at, signal: c.signal });
+    return { verdict };
+  }
   // Old is judged by when the moment ended, never by the words it quotes: a fresh complaint quoting words of
   // days ago is a new ask (review of 57063edbcd); the quote's time is only shown.
   const said = { at: saidAt, momentAt: c.to };
@@ -294,7 +309,8 @@ export async function reflectOnCandidate(
   let earlierSession = false;
   let checkFailed = false;
   if (lessonOnly && !f.already_fixed && f.correction) { corrected = 'off'; notSent = 'late'; }
-  if (willSend) {
+  if (toldBefore && willSend) { corrected = 'off'; notSent = 'said_before'; }
+  else if (willSend) {
     const chat = c.task.org_role === 'main' || c.task.org_role === 'lead';
     // One card or ask: its thread and its decision (or its words); a new decision on the same thread is another.
     // Keyed by its place only (the task and its thread): a card rewritten got a new decision id or words, and
@@ -389,6 +405,7 @@ export async function reflectOnCandidate(
     ? { kind: 'none', text: f.guidance && !f.same_as ? `not added (${STEP_CHECK_HELD}: it would have sessions ${stepWords(lessonGate!.steps)})` : `not added (the step check held it: it would have sessions ${stepWords(lessonGate!.steps)})` }
     // No verdict now: kept as a dropped lesson, so the backfill takes it up (and checks it) later.
     : lessonVerdict === 'failed' && f.guidance && !f.same_as ? { kind: 'none', text: `not added (${STEP_CHECK_FAILED}): ${f.guidance}` }
+    : first && lessonOf(first.entry.finding) ? { kind: 'none', text: 'no new rule: the first finding of this complaint has it' }
     : twin
       ? { kind: 'none', text: `not added (same lesson as an earlier finding on this task this pass): ${lessonText}` }
       : lessonVerdict === 'failed' ? { kind: 'none', text: `no rule written now (${STEP_CHECK_FAILED})` }
@@ -399,11 +416,11 @@ export async function reflectOnCandidate(
     finding: f, ...(saidAt ? { saidAt } : {}), corrected, ...(held ? { held } : {}), ...(notSent ? { notSent } : {}), ...(notSent === 'handled_since' && proof.quote ? { handledQuote: proof.quote } : {}), ...(earlierSession ? { earlierSession } : {}),
     ...(gated ? { gated: { steps: [...gated.steps], why: gated.why, by: gated.by } } : {}),
     ...(settledBy ? { settledBy } : {}),
-    ...(c.folded?.length ? { together: c.folded.length + 1 } : {}),
+    ...(c.folded?.length ? { together: c.folded.length + 1 } : {}), ...(first ? { repeats: complaintOf(first.entry) } : {}),
     rule, ...(corrected === 'sent' || corrected === 'gated_note' ? { handedTo: { taskId: c.task.id, title: c.task.title } } : {}),
   };
   // His complaint goes to the pain registry too (pains.ts): never for an ask he has not answered.
-  if (f.user_quote && c.messages.length) {
+  if (f.user_quote && c.messages.length && !first?.entry.pain) {
     // Its cause is filed only when it passes the check: otherwise it says that a step was held back.
     const causeOk = !gated && stepVerdict(await stepCheck(f.what_went_wrong)) === 'pass';
     const painOf = causeOk ? f : { ...f, what_went_wrong: '(not filed here: the step check held back the fix it implied, or could not check it)' };
@@ -412,7 +429,7 @@ export async function reflectOnCandidate(
       return undefined;
     });
     if (pain) entry.pain = pain;
-  }
+  } else if (first?.entry.pain) entry.pain = 'id' in first.entry.pain ? { ...first.entry.pain, isNew: false } : first.entry.pain;
   await appendDayEntry(node.id, nodeName, localDate(now), entry);
   // Every hold waits for the task's next send, with the others held for it. A held one keeps only the
   // check's note when the check held its instruction; one not checked yet is checked at its send.

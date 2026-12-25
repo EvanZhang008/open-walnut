@@ -140,6 +140,34 @@ describe('pain-guards', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }, 120_000)
 
+  it('a file that never ends costs only itself: the rest of its run is read, and why it has no result is said (2026-12-24: 84 of 89 guards read not_run)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-batch-'))
+    const bin = path.join(dir, 'bin')
+    fs.mkdirSync(bin)
+    // Stands in for vitest: a run holding stuck.test.ts never ends, one holding gone.test.ts is stopped, any other reports a pass per file.
+    fs.writeFileSync(path.join(bin, 'bun'), `#!${process.execPath}
+const fs = require('node:fs')
+const files = process.argv.filter((a) => a.endsWith('.test.ts'))
+if (files.some((f) => f.endsWith('stuck.test.ts'))) setTimeout(() => {}, 60_000)
+else if (files.some((f) => f.endsWith('gone.test.ts'))) process.exit(143)
+else fs.writeFileSync(process.argv.find((a) => a.startsWith('--outputFile=')).slice(13), JSON.stringify({ testResults: files.map((f) => ({ name: require('node:path').resolve(f), assertionResults: [{ title: 'works', ancestorTitles: [], fullName: 'works', status: 'passed', location: { line: 1, column: 1 } }] })) }))
+`, { mode: 0o755 })
+    const names = [...Array.from({ length: 10 }, (_, i) => `ok${i}`), 'stuck', 'gone']
+    for (const n of names) fs.writeFileSync(path.join(dir, `${n}.test.ts`), "it('works', () => {})\n")
+    const registry = path.join(dir, 'pains.json')
+    const out = path.join(dir, 'out.json')
+    fs.writeFileSync(registry, JSON.stringify({ schemaVersion: 1, entries: names.map((n) => ({ id: `pn-${n}`, title: n, test: { file: `${n}.test.ts`, name: 'works' } })) }))
+    const real = spawnSync('bash', ['-c', 'command -v bun'], { encoding: 'utf-8' }).stdout.trim()
+    const run = spawnSync(real, ['scripts/pain-guards.mjs', '--registry', registry, '--out', out, '--root', dir, '--limit-seconds', '3'],
+      { cwd: root, encoding: 'utf-8', timeout: 60_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+    expect(run.status, run.stderr).toBe(0)
+    const r = JSON.parse(fs.readFileSync(out, 'utf-8')).results
+    for (let i = 0; i < 10; i++) expect(r[`pn-ok${i}`]).toEqual({ result: 'passed' })
+    expect(r['pn-stuck']).toEqual({ result: 'not_run', detail: "cut off at this runner's own limit of 3 s" })
+    expect(r['pn-gone'].result).toBe('not_run')
+    expect(r['pn-gone'].detail).toContain('vitest gave no report (exit 143')
+  }, 60_000)
+
   it('runs a Python guard with unittest where pytest is not installed (2026-12-19: three guards read only external)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-unittest-'))
     // A python with no pytest, whatever this machine has: pytest is refused, all else goes to python3.

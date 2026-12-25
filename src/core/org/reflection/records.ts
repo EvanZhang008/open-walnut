@@ -40,6 +40,7 @@ const NOT_SENT_WHY: Record<NonNullable<DayEntry['notSent']>, string> = {
   duty_off: 'the node\'s reflection switch is off', org_off: 'the org is off', gone: 'the task or the node is gone', off: 'cause not recorded',
   card_corrected: 'the same ask or card got a correction a short while ago, and he wrote nothing about it since',
   handled_since: 'what it is about was done or answered since (his words were hours old, or the card he reads now has it)',
+  said_before: 'its correction reached the session with an earlier finding of the same complaint',
   restart_cut: 'a restart cut the pass after its verdict, before its record: it may have gone, so it is not sent again',
   late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was over two days old, so only its lesson was kept`,
 };
@@ -339,7 +340,7 @@ export interface DayEntry {
   /** A held correction never sent (it waited too long, or more waited for its task): when it was dropped. */
   heldDropped?: string;
   /** With `off`: why it was not sent (pipeline.ts SendCheck). */
-  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since' | 'late' | 'restart_cut';
+  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since' | 'late' | 'restart_cut' | 'said_before';
   /** With `handled_since`: the words of what happened since that show it done, as the check quoted them. */
   handledQuote?: string;
   /** Sent to the task's session now, about a turn of an earlier one. */
@@ -361,6 +362,10 @@ export interface DayEntry {
   saidAt?: string;
   /** The task its correction was sent to; absent when none was sent. */
   handedTo?: { taskId: string; title: string };
+  /** The same complaint found again (repeats.ts): when it was looked at, his words then, and when he wrote them. */
+  again?: Array<{ at: string; signal: ReflectionSignal; quote: string; saidAt?: string }>;
+  /** This is the complaint of an earlier finding, kept for what that one lacked (its correction, a lesson, a pain): when that one was recorded. */
+  repeats?: string;
   /** The pain registry entry his complaint went to (pains.ts), and whether it opened it. */
   pain?: { id: string; title: string; isNew: boolean } | { pending: true; title: string };
 }
@@ -407,6 +412,7 @@ export function renderDayEntry(e: DayEntry): string {
     `## ${e.at.slice(11, 16)} ${e.task.title} (${e.task.id})`,
     `- Why looked: ${SIGNAL_LABEL[e.signal] ?? e.signal}. Kind: ${f.kind}.${e.together ? ` ${e.together} messages of his, minutes apart, judged together.` : ''}`,
     ...(e.thread ? [`- Thread: ${e.thread.title} (${e.thread.id})`] : []),
+    ...(e.repeats ? [`- The same complaint as the finding of ${e.repeats.slice(0, 16).replace('T', ' ')} UTC, not another one.`] : []),
     `- The session said: "${f.session_quote}"`,
     ...(f.user_quote ? [`- The user said${e.saidAt ? ` (at ${e.saidAt.slice(0, 16).replace('T', ' ')} UTC)` : ''}: "${f.user_quote}"`] : []),
     ...(f.rule_quote ? [`- Rule quoted: "${f.rule_quote}"`] : []),
@@ -471,6 +477,19 @@ export async function appendDayEntry(nodeId: string, nodeName: string, date: str
     await writeDayJson(nodeId, nodeName, date, (d) => { d.entries.push(entry); });
   });
   return file;
+}
+
+/** The same complaint found again, with nothing to add: its first entry says so, and the Markdown gets one line. False when that entry is gone. */
+export async function addAgain(nodeId: string, nodeName: string, date: string, first: DayEntry, again: NonNullable<DayEntry['again']>[number]): Promise<boolean> {
+  const file = reflectionDayFileOf(nodeId, date);
+  const isFirst = (e: DayEntry) => e.at === first.at && e.task.id === first.task.id;
+  return withFileLock(file, async () => {
+    const read = await readDayJson(nodeId, date);
+    if (read.state !== 'ok' || !read.entries.some(isFirst)) return false;
+    await writeDayJson(nodeId, nodeName, date, (d) => { const e = d.entries.find(isFirst)!; e.again = [...(e.again ?? []), again]; });
+    await fsp.appendFile(file, `> Again at ${again.at.slice(11, 16)}: the complaint of ${first.at.slice(11, 16)} in ${first.task.title} (${first.task.id}).\n\n`, 'utf-8');
+    return true;
+  });
 }
 
 /** One line about the pass itself (a spent budget) in the day's Markdown; the JSON keeps findings only. */
