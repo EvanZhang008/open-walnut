@@ -6,7 +6,8 @@
  * A conversation is drawn by the card's own parts: its box (ThreadCardBoxes, given that one box), its
  * decision (ThreadDecisionOnly), his words (Bubble). So its Reply, its Acknowledge with its Undo and
  * its choices are the card's, and what he does here shows on the card. One with nothing for him is a
- * grey line; the ones he opens are open for this visit only.
+ * grey line; the ones he opens are open for this visit only. The ones that have nothing for him as he comes are
+ * under one line at the end (time-for-him.ts).
  *
  * Nothing he looks at moves, at the very top too: a new conversation goes in above (`placed`), the list's
  * own keeper holds the item he looks at (useThreadsHold.ts), and one red dot at the top says there is
@@ -46,7 +47,8 @@ import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
-import type { SentInPlace } from './sent-in-place';
+import { filedAs, type SentInPlace } from './sent-in-place';
+import { restWords, useForHim } from './time-for-him';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-follow-up-send';
 import '@/styles/thread-time.css';
@@ -59,6 +61,8 @@ const NEAR = 800;
 const WORDS = 40;
 const ITEM = '[data-testid="thread-time-item"]';
 const NONE: readonly Stood[] = [];
+
+const itemId = (c: Conversation): string => c.id;
 
 interface ItemProps {
   /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (useKept). */
@@ -188,10 +192,10 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
-  const listRef = useRef<HTMLUListElement>(null);
   // The read ones he opened, this visit only.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [, setTurn] = useState(0);
+  // Rises as the order is made by the time again.
+  const [turn, setTurn] = useState(0);
   // Each thread's conversations, made again only for a thread that changed (new facts start them afresh).
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
@@ -219,22 +223,29 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     const kept = keepsAnswered ? withAnswered(all, answered.current, threads, (c) => answersDecision(stays.get(c.t.id)) && !asksAnew(stays.get(c.t.id), c.t), (id) => stays.has(id), beside.current) : all;
     return withoutStanding(kept, stood, answered.current);
   }, [threads, shared, now, facts, made, keepsAnswered, staysNow, holds, stood]); // eslint-disable-line react-hooks/exhaustive-deps -- `holds`: the part of staysNow() it reads
-  const place = placed(was.current, list);
+  // What is for him, and the rest under one line at the end. What he sent from an item is in his sight: it stays above as it becomes an item.
+  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => !c.b || !(c.read || c.his) || stood.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))), from);
+  const place = placed(was.current, top);
+  const restWas = useRef<Placed | null>(null);
+  const restPlace = restOpen ? placed(restWas.current, rest) : null;
   const [count, countNow, setCount] = useHeldState(() => STEP + Math.max(0, from ? place.order.indexOf(from) : 0));
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;
+  const under = more ? [] : (restPlace?.order ?? []).slice(0, count + place.added + (restPlace?.added ?? 0) - drawn.length).map((id) => byId.get(id)!);
+  const total = place.order.length + (restPlace?.order.length ?? 0);
   const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => greyedIn(m, c)).map((c) => c.id).join('\n') : ''));
   const firsts = useMemo(() => firstsOf(list, new Set(greys.split('\n')), document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greys]);
   const whole = useRef(new Map<string, string | undefined>());
   const kept = useKept(whole);
-  const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
+  const itemOf = (id: string) => root.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
   // What is new to him since the order was made, until he has had it in view (thread-news.tsx).
   const news = useMemo(() => list.map((c) => ({ id: c.id, said: c.said, quiet: c.read || c.his })), [list]);
   const { unseen, clear: seenAll } = useNews(name, news, root, '[data-testid="thread-time-item"]', 'data-group', !!from);
 
   useLayoutEffect(() => {
     was.current = place;
+    restWas.current = restPlace;
     for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.kind === 'decision' ? DECISION_BOX : c.b?.ack?.id);
   });
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
@@ -244,10 +255,9 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     whole.current.clear();
     setOpened(new Set());
     // Left at the top: by the time again when he is back.
-    if (atListTop(root.current)) { was.current = null; seenAll(); }
+    if (atListTop(root.current)) { was.current = null; setTurn((n) => n + 1); seenAll(); }
   }), [shown, root]);
   // Near the end more is drawn, until there is no more.
-  const total = place.order.length;
   useEffect(() => {
     const box = scrollBoxOf(root.current);
     if (!box) return undefined;
@@ -287,8 +297,9 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     show: (threadId) => {
       const c = firsts.get(threadId);
       if (!c) return false;
-      const at = place.order.indexOf(c.id);
-      setCount(Math.max(countNow.current, at + STEP));
+      const at = place.order.indexOf(c.id), i = at < 0 ? rest.indexOf(c) : 0;
+      if (at < 0) openRest(true);
+      setCount(Math.max(countNow.current, (at < 0 ? place.order.length + i : at) + STEP));
       if (c.read) onOpen(c.id, true);
       setGoal(c.id);
       return true;
@@ -303,12 +314,15 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     return () => { window.clearTimeout(id); el.classList.remove('is-focused'); };
   }, [goal, root]);
 
+  const draw = (c: Conversation) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} first={firsts.get(c.t.id) === c} onOpen={onOpen} onStood={onStood} {...item} />;
   if (!list.length) return <EmptyState size="section" title="No conversations yet" />;
   return (<>
     <NewsDot list={news} unseen={unseen} root={root} onGo={toTop} />
-    <ul ref={listRef} className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">
-      {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} first={firsts.get(c.t.id) === c} onOpen={onOpen} onStood={onStood} {...item} />)}
-    </ul>
-    {more && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}
+    {drawn.length > 0
+      ? <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">{drawn.map(draw)}</ul>
+      : <EmptyState size="section" title="Nothing for you now" hint="Each one below comes back here when there is news." testId="thread-time-empty" />}
+    {!more && rest.length > 0 && <DisclosureButton expanded={restOpen} className="org-threads-closed-toggle" data-testid="thread-time-rest" onClick={() => { if (!restOpen) setCount(Math.max(countNow.current, place.order.length + STEP)); openRest(!restOpen); }}>{restWords(rest.length)}</DisclosureButton>}
+    {under.length > 0 && <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list-rest">{under.map(draw)}</ul>}
+    {(more || (restOpen && total > drawn.length + under.length)) && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}
   </>);
 }

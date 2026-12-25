@@ -112,6 +112,7 @@ import { CardField } from './thread-card-field';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { ThreadNews, useTimeTurn } from './thread-news';
+import { useForHim } from './time-for-him';
 import { inTime, threadsByTime, wordsAt } from './thread-time-model';
 import { ByTimeContext, InTimeContext } from './thread-by-time';
 import { useCardFieldSlot } from './card-field-slot';
@@ -764,6 +765,7 @@ export const OrgThreads = memo(function OrgThreads(given: Omit<Props, 'tasks'>) 
 
 /** The plain list's folds in the Time view: none, every thread is in its one list. */
 const NO_THREADS: readonly OrgThread[] = [];
+const threadId = (t: OrgThread): string => t.id;
 const NO_LISTS = { snoozed: NO_THREADS, hidden: NO_THREADS, closed: NO_THREADS };
 
 /** A drop in Watching writes each moved thread's new `watch_at` (OrgThreadsWatching watchingReorder). */
@@ -857,6 +859,14 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // By conversation draws a list of its own, so there no card is held here.
   const { time } = cardsTree;
   const byTime = useMemo(() => (time ? origin.only(time === 'thread' ? threadsByTime(all ?? [], clock) : inTime(all ?? [], clock)) : null), [time, all, clock, origin]);
+  const turn = useTimeTurn(rootRef, time);
+  // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
+  // for him say they wait instead (waitingWords).
+  const waiting = useWaitingApprovals(all, tasks);
+  // By thread, what is for him, and the rest under one line (time-for-him.ts): the needs him number's cards, those his press or his words hold.
+  const { top: timeTop, rest: timeRest, open: restOpen, setOpen: openRest } = useForHim(`${foldNode}/${origin.pick}/${time ?? ''}`, turn.n, time === 'thread' ? byTime! : NO_THREADS, threadId, (t) => !!t.owner || (needs ?? forHimIds).has(t.id) || greyed.stays.has(t.id) || waiting.has(t.id) || writing.some((x) => x.id === t.id), cardsTree.readAt);
+  const timeFolds = time ? { ...folds, hidden: { open: restOpen, set: openRest } } : folds;
+  const below = time ? { ...NO_LISTS, hidden: timeRest } : { snoozed, hidden, closed };
   const groups = time ? null : inGroups;
   const timeList = useRef<TimeListHandle>(null);
   // On the Tree every card is its row: nothing of it is drawn open.
@@ -876,9 +886,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   useLeaveMotion(rootRef, `${foldNode} ${cardsTree.tree ? 'tree' : 'list'} ${time ?? ''}`, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   // In the Tree no card waits behind the feed's dot: its hold is off there (`rows`), and `hold.feed` is null.
-  const plain = time === 'conversation' ? NO_THREADS : byTime ?? open;
-  const turn = useTimeTurn(rootRef, time);
-  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: byTime ? { ...NO_LISTS, folds } : { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation', stays: placed, order: time ? `time ${turn.n}` : '' } : null);
+  const plain = time ? timeTop : open;
+  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: { ...below, folds: timeFolds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation', stays: placed, order: time ? `time ${turn.n}` : '' } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
   // his kept show-this choice (those change only by his own click).
   // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).
@@ -904,6 +913,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     if (timed && time === 'conversation' && timeList.current?.show(t.id)) return;
     // On the Tree: the cards come back, so the asked one can show.
     if (!timed || time !== 'thread') cardsTree.toList();
+    else if (timeRest.some((x) => x.id === t.id)) openRest(true);
     // Waiting at its place (threads_feed_stable): a jump to it lands it.
     hold.feed?.land([t.id]);
     // The filter leaves it out: every thread shows again, so the asked one can.
@@ -918,9 +928,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // A thread whose work waits on his approval opens where it is folded, once per approval, so the
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);
-  // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
-  // for him say they wait instead (waitingWords).
-  const waiting = useWaitingApprovals(all, tasks);
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
@@ -963,7 +970,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     : null;
   // The lists as drawn, every one from the hold (the one place that derives them: thread-cards-tree.tsx useDrawnLists).
   // The List draws the held lists as they are; the Tree the same held lists with each family together, so no row moves under his pointer either.
-  const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, byTime ? NO_LISTS : { snoozed, hidden, closed });
+  const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, below);
   const flatDrawn = drawn.flat;
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
@@ -973,7 +980,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
-      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={hold.feed?.waiting.size ? flatDrawn.open.filter((t) => !hold.feed!.waiting.has(t.id)) : flatDrawn.open} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} />}
+      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={[...flatDrawn.open, ...flatDrawn.hidden].filter((t) => !hold.feed?.waiting.has(t.id))} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} />}
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
       <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} line={cardsTree.wayKey}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
@@ -987,7 +994,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {drawn.groups && <OrgThreadsByState triage={triageGroup} movesStay={went && !keysBelow ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={drawn.groups} relatives={drawn.families?.relative} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
-        <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={cardsTree.tree || time ? null : watchingList} triage={time ? null : triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
+        <OrgThreadsFlat folds={timeFolds} inTime={!!time} name={name} card={card} feed={hold.feed} watching={cardsTree.tree || time ? null : watchingList} triage={time ? null : triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}

@@ -271,7 +271,7 @@ export interface CardsTree {
   tree: boolean;
   /** Time is picked (experiment threads_time_view): what one item of it is; null in the List and the Tree. */
   time: TimeWay | null;
-  /** The conversation he read as the list left the page in Time by conversation: it draws to there at once when it is back. */
+  /** The card or conversation he read as the list left the page in Time: it draws to there at once when it is back. */
   readAt: string | undefined;
   /** Its By thread / By conversation switch, a line of the bar row under the keys; null outside Time. */
   wayKey: ReactNode;
@@ -517,5 +517,5 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
   ) : null), [on, timeOn, time, tree, go]);
   const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
-  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
+  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)[`time-${way}`]?.row?.id, wayKey, treeRef, nav, families, toList };
 }

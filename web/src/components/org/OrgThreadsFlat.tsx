@@ -16,9 +16,12 @@ import type { ThreadListFolds } from './useThreadListFolds';
 import { feedItems } from './FeedDots';
 import type { FeedHold } from './useFeedHold';
 import { COVER_LIST_PROPS } from './leave-motion-names';
+import { restWords } from './time-for-him';
 
-export function OrgThreadsFlat({ folds, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
+export function OrgThreadsFlat({ folds, inTime = false, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
   folds: ThreadListFolds;
+  /** The Time view: `hidden` is what is not for him (time-for-him.ts). */
+  inTime?: boolean;
   name: string;
   card: (t: OrgThread) => ReactNode;
   /** threads_feed_stable: the cards that wait at their places behind a dot (useFeedHold.ts); the fold lines still count them. */
@@ -41,7 +44,7 @@ export function OrgThreadsFlat({ folds, name, card, feed, watching, triage, open
   return (<>
     {!foldsOn && watching}
     {empty && (hidden.length || snoozed.length
-      ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
+      ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={inTime ? 'Each one below comes back here when there is news.' : `${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
       : <ThreadsEmpty />)}
     {drawn(open) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="open">{feedItems(open, feed, (t) => card(t))}</ul>}
     {foldsOn ? watching : triage}
@@ -53,7 +56,7 @@ export function OrgThreadsFlat({ folds, name, card, feed, watching, triage, open
     {folds.snoozed.open && drawn(snoozed) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-snoozed" data-show="snoozed">{feedItems(snoozed, feed, (t) => card(t))}</ul>}
     {hidden.length > 0 && (
       <DisclosureButton expanded={folds.hidden.open} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => folds.hidden.set(!folds.hidden.open)}>
-        {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
+        {inTime ? restWords(hidden.length) : <>{hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}</>}
       </DisclosureButton>
     )}
     {folds.hidden.open && drawn(hidden) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-hidden" data-show="hidden">{feedItems(hidden, feed, (t) => card(t))}</ul>}
