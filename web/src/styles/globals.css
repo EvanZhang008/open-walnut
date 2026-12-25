@@ -25739,14 +25739,6 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   font-weight: 600;
 }
 
-.plugin-chat-view-header button {
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.plugin-chat-view-header button:hover { color: var(--fg); }
 .plugin-chat-view-input { flex: 0 0 auto; }
 .plugin-chat-view-spinner { margin-right: 8px; }
 

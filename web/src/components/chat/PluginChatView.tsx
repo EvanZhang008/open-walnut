@@ -119,7 +119,7 @@ export function PluginChatView({
       <div className="plugin-chat-view-header">
         <span>{title}</span>
         {chat.messages.length > 0 && (
-          <button type="button" onClick={chat.clearMessages}>Clear</button>
+          <button type="button" className="btn btn-sm btn-link btn-link-quiet" onClick={chat.clearMessages}>Clear</button>
         )}
       </div>
       {!conversationId || chat.isLoading ? (

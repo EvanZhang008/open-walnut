@@ -219,8 +219,6 @@
     ".perm-options-stack > button",
     ".permission-grant-target code",
     ".pinned-phase-picker .task-phase-icon-btn svg",
-    ".plugin-chat-view-header button",
-    ".plugin-chat-view-header button:hover",
     ".plugin-error-boundary span",
     ".provenance-address code",
     ".provenance-followup code",

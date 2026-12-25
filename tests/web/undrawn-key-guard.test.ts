@@ -158,7 +158,7 @@ describe('every key is drawn by a rule', () => {
     expect(sheets.length).toBeGreaterThan(40);
     expect(sources.length).toBeGreaterThan(400);
     expect(rules.by.size).toBeGreaterThan(3000);
-    expect([...rules.scopes]).toEqual(expect.arrayContaining(['home-board-actions', 'plugin-chat-view-header']));
+    expect([...rules.scopes]).toEqual(expect.arrayContaining(['home-board-actions', 'approval-dialog-list']));
     // A rule that only says how a button answers a touch draws nothing.
     expect(rules.scopes.has('app-shell-navigation')).toBe(false);
   });
