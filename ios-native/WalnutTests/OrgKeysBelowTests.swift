@@ -120,8 +120,8 @@ final class OrgKeysBelowTests: XCTestCase {
     /// One answer to two of his messages is filed under one of them: the box says what the most urgent says (2026-12-25:
     /// a card that said "Needs you" drew its unread answer as one line, Acknowledged).
     func testABoxOfSeveralMessagesSaysTheMostUrgentOfThem() {
-        var b = asked(box("tm-aaaa01"))
-        b.messages.append(asked(box("tm-aaaa02")).messages[0])
+        let one = asked(box("tm-aaaa01"))
+        let b = Box(key: one.key, kind: one.kind, messages: one.messages + asked(box("tm-aaaa02")).messages, text: one.text, at: one.at, ack: one.ack)
         let status = { (served: [String: String]) in OrgKeysBelow.status(b, earlier: false, closed: false, served: served) }
         XCTAssertEqual(status(["tm-aaaa01": "acknowledged", "tm-aaaa02": "read"]), .read)
         XCTAssertEqual(status(["tm-aaaa01": "acknowledged", "tm-aaaa02": "wip"]), .wip)
