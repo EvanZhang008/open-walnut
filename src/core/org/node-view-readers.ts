@@ -27,6 +27,7 @@ export const NODE_VIEW_READERS = [
   'push', // threads-store.ts: a thread write that enters needs
   'thread-states', // org-threads-v1.ts GET /thread-states: the Board's cards, up to 300 nodes a request
   'web', // org-threads-v1.ts: one task's list, one thread, and the thread a write answers with (an agent's too)
+  'tree-fields', // thread-layers-served.ts inTheirTree: the threads a write answers with, judged in their node's whole tree (threads_layers)
   'sweep', // org-threads-sweep-v1.ts: Acknowledge older
   'owed-waits', // sessions/owed-waits.ts
   'settle', // thread-settle-run.ts

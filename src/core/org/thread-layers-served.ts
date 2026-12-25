@@ -67,7 +67,7 @@ export async function layerFields(taskId: string, mine: readonly OrgThread[], no
 export async function inTheirTree<T extends { id: string }>(taskId: string, threads: readonly T[]): Promise<Array<T & LayerFields>> {
   if (!await threadsLayersOn()) return [...threads];
   const { nodeThreadsView } = await import('./node-view.js');
-  const fields = await layerFields(taskId, (await nodeThreadsView(taskId)).threads, undefined, threads.map((t) => t.id));
+  const fields = await layerFields(taskId, (await nodeThreadsView(taskId, { reader: 'tree-fields' })).threads, undefined, threads.map((t) => t.id));
   return threads.map((t) => ({ ...t, ...fields?.get(t.id) }));
 }
 /** inTheirTree of one thread. */
