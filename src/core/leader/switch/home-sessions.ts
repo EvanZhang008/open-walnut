@@ -174,7 +174,7 @@ export interface HomeStopDeps {
   /** Stop `sid` through this machine's own session runtime, reason leader_switch: resolves once its process is gone. */
   stop(rec: SessionRecord, stopRequestId: string): Promise<{ ok: true } | { ok: false; why: string }>
   /** The processes of this machine whose cwd is in the home (home-processes.ts); throws when it cannot read them. */
-  processesInHome(spellings: readonly string[]): Promise<Array<{ pid: number; name: string; args?: string }>>
+  processesInHome(spellings: readonly string[]): Promise<Array<{ pid: number; name: string; args?: string; unread?: true }>>
   /** Whether this machine's engine keeps a transcript of `sid` in its folder `folder` (projects/<folder>/<sid>.jsonl). */
   transcriptExists?(folder: string, sid: string): Promise<boolean>
   now(): number
@@ -190,6 +190,8 @@ export interface HomeStopResult {
   ends: Array<{ sid: string; why: string }>
   /** Processes still in the home after the stops that are no session of this server's (a person's shell): named. */
   others: Array<{ pid: number; name: string }>
+  /** Processes of this account whose folder the system did not say, none of them a session's of the class: they may be in the home. */
+  unread: number
   /** Of `ms`: reading and writing the rows' marks, before the stops. */
   stampMs?: number
   ms: number
@@ -218,7 +220,7 @@ export async function stopHomeSessions(o: { switchId: string; home: string; mach
   const t0 = o.deps.now()
   const at = new Date(t0).toISOString()
   const rows = homeSessionRows(await o.deps.list(), o.home)
-  const out: HomeStopResult = { ok: true, rows: rows.length, stopped: { turn: 0, idle: 0 }, moves: 0, ends: [], others: [], ms: 0 }
+  const out: HomeStopResult = { ok: true, rows: rows.length, stopped: { turn: 0, idle: 0 }, moves: 0, ends: [], others: [], unread: 0, ms: 0 }
   const targets = rows.filter(({ rec }) => !rec.archived)
   // Every row of the class that is not archived gets its plan (an archived one follows by its folder at the promotion).
   const stamps = new Map<string, LeaderSwitchSessionStamp>()
@@ -296,7 +298,8 @@ export async function stopHomeSessions(o: { switchId: string; home: string; mach
   }
   for (const p of left) {
     const rec = pids.get(p.pid) ?? named(p.args)
-    if (rec) failed.push(`${name(rec)}: its process ${p.pid} (${p.name}) still runs in the data home`)
+    if (rec) failed.push(`${name(rec)}: its process ${p.pid} (${p.name}) ${p.unread ? 'still runs, and the system did not say in which folder' : 'still runs in the data home'}`)
+    else if (p.unread) out.unread++
     else out.others.push({ pid: p.pid, name: p.name })
   }
   out.ms = o.deps.now() - t0

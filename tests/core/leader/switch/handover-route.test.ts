@@ -52,7 +52,7 @@ vi.mock('../../../../src/core/leader/switch/home-sessions.js', async (orig) => {
   return {
     ...real,
     stopHomeSessions: async (o: Parameters<typeof real.stopHomeSessions>[0]) => stopCtl.sessionRefusal
-      ? { ok: false, rows: 1, stopped: { turn: 0, idle: 0 }, moves: 1, ends: [], others: [], ms: 1, why: stopCtl.sessionRefusal }
+      ? { ok: false, rows: 1, stopped: { turn: 0, idle: 0 }, moves: 1, ends: [], others: [], unread: 0, ms: 1, why: stopCtl.sessionRefusal }
       : real.stopHomeSessions(o),
   }
 })

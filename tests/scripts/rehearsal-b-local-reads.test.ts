@@ -24,6 +24,7 @@ const DRIVER_FILES = [
 
 /** Product modules whose values the driver uses, none of which reads a machine's file by a path it is given. */
 const NO_MACHINE_READS = new Set([
+  'src/lib/account.js', // accountInfo: this account's passwd entry
   'src/core/home-manifest/home-kept.js', // compares snapshots the machine's io made
   'src/core/leader/switch/witness-route.js', // witnessDir: a path builder
   'src/core/leader/switch/witness-wire.js', // constants

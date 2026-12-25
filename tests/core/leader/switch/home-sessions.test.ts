@@ -167,6 +167,19 @@ describe('the old leader\'s stop', () => {
     expect(r.why).toMatch(/its process 102 \(claude\) still runs in the data home/)
   })
 
+  it('a process whose folder the system did not say fails the stop when it belongs to a session of the class, by pid or command line; any other is counted', async () => {
+    const home = path.join(root, 'home')
+    const stopWith = (left: Array<{ pid: number; name: string; args?: string; unread: true }>) => stopHomeSessions({ switchId: 'S1', home, machine: 'machine-a', budgetMs: 5_000, deps: {
+      ...fakeStore([rec(1, home, { process_status: 'idle', pid: 101 })]), supervised: async () => false, now: Date.now, stop: async () => ({ ok: true }), processesInHome: async () => left,
+    } })
+    for (const p of [{ pid: 101, name: 'claude' }, { pid: 700, name: 'bun', args: `bun worker ${sid(1)}` }]) {
+      const r = await stopWith([{ ...p, unread: true }])
+      expect(r.ok).toBe(false)
+      expect(r.why).toMatch(new RegExp(`its process ${p.pid} .* still runs, and the system did not say in which folder`))
+    }
+    expect(await stopWith([{ pid: 701, name: 'zsh', args: '-zsh', unread: true }])).toMatchObject({ ok: true, others: [], unread: 1 })
+  })
+
   it('a process of the class in the home fails the stop whatever its row says: its pid on any row, or its command line naming a session; a scan that cannot read fails it too', async () => {
     const home = path.join(root, 'home')
     const rows = () => [rec(1, home, { pid: 201 }), rec(2, home, { acpRuntimeId: 'acp-rt-2' } as never), rec(3, home)]

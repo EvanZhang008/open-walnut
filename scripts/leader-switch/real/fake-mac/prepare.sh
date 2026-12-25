@@ -82,7 +82,7 @@ echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$R/bin/bun" "$R/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$R" || { echo "prepare: FAIL the root's ps (the broker's client script) could not be written"; fail=1; }
 # Its lsof answers in full and exits 1, the harder of a Mac's two answers: lsof exits 1 for any file of any process it could not look
 # at, and the Mac's sandbox refuses it many. What reads the list must not depend on that code (src/lib/home-processes.ts).
-mv "$R/psbin/lsof" "$R/run/lsof-answers" && printf '#!/bin/sh\n"%s" "$@" 2>/dev/null\necho "lsof: stand-in: a file it could not look at" >&2\nexit 1\n' "$R/run/lsof-answers" > "$R/psbin/lsof" && chmod 755 "$R/psbin/lsof" || { echo "prepare: FAIL the root's lsof stand-in could not be written"; fail=1; }
+mv "$R/psbin/lsof" "$R/run/lsof-answers" && printf '#!/bin/sh\necho "$*" >> "%s"\n"%s" "$@" 2>/dev/null\necho "lsof: stand-in: a file it could not look at" >&2\nexit 1\n' "$R/run/lsof-asked" "$R/run/lsof-answers" > "$R/psbin/lsof" && chmod 755 "$R/psbin/lsof" || { echo "prepare: FAIL the root's lsof stand-in could not be written"; fail=1; }
 if [ ! -S "$R/run/ps.sock" ]; then echo "prepare: FAIL the ps broker is not up (no socket $R/run/ps.sock): it starts before this step"; fail=1
 else
   # As the Mac's: stdout alone is compared with this shell's pid; stderr is kept apart and shown when the check fails.

@@ -207,6 +207,7 @@ async function stopSessionsInHome(home: string, sw: import('../../core/leader/sw
     }
     log.web.info('leader switch: the sessions in the data home are stopped for the switch', data)
     if (r.others.length) log.web.warn('leader switch: processes that are no Walnut session still work in the data home (they are not stopped; what they write after the final batch stays in the old home)', { switchId: sw.switchId, processes: r.others.slice(0, 20) })
+    if (r.unread) log.web.warn('leader switch: the system did not say in which folder some processes of this account work; none is a session of the data home', { switchId: sw.switchId, count: r.unread })
     // The selection now, when no session of the home can start any more (the marker refuses one): the final batch's.
     const records = await listSessions()
     return { ok: true, carry: { source: () => carrySource(home, { records }), homeFolder: homeEngineFolder(home) ?? '' } }

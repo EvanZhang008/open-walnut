@@ -608,7 +608,8 @@ holds `/a/b/c`, never `/a/b-c`). A VP or lead runs in its own task folder and is
   not end within its budget (at most 30 s) fails the stop, named, and so does one the runtime holds with no record of
   who started it. A scan of this account's processes whose folder is in the home (server side: `/proc`, or `lsof` and
   `ps` on macOS) fails the stop on any process whose pid is a row's or whose command line names a session of the
-  class, and names anything else; a scan that cannot read the processes fails it too. This is the one exception to
+  class, and names anything else; a scan that cannot read the processes fails it too. On macOS `ps` says which processes
+  there are, so one whose folder `lsof` was refused is never taken as gone: a session's fails the stop, others are counted. This is the one exception to
   "a switch stop keeps CLIs like a deploy stop".
 - **Held, starts refused**: from the marker on, a message for a session in the home is held, not started; the daemon
   twins' `start` and `acpStart` refuse a folder in a marked home (`HOME_HANDED_OVER`, naming the machine the lead went

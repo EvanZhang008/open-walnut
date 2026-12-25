@@ -18,8 +18,11 @@ child.unref()
 await new Promise((r) => setTimeout(r, 300))
 try {
   const found = await processesInFolders([dir])
-  const it = found.find((p) => p.pid === child.pid)
-  if (found.length === 1 && it && /sleep 20/.test(it.args)) console.log('home-processes: ok')
-  else console.log(`home-processes: found ${found.length} process(es), the one started ${it ? `named "${it.args.slice(0, 40)}"` : 'not among them'}`)
+  // Not told their folder: other processes of the account, outside the sandbox too. The stop passes over them unless a session's.
+  console.log(`home-processes: ${found.filter((p) => p.unread).length} process(es) of the account whose folder lsof did not say`)
+  const here = found.filter((p) => !p.unread)
+  const it = here.find((p) => p.pid === child.pid)
+  if (here.length === 1 && it && /sleep 20/.test(it.args)) console.log('home-processes: ok')
+  else console.log(`home-processes: found ${here.length} process(es), the one started ${it ? `named "${it.args.slice(0, 40)}"` : 'not among them'}`)
 } catch (err) { console.log(`home-processes: ${(err as Error).message.slice(0, 300)}`) }
 process.exit(0)

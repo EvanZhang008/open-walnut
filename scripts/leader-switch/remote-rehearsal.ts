@@ -1879,10 +1879,13 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   // goes on. On the Mac shape that is lsof (which exits 1 on the stand-in: fake-mac/prepare.sh), then ps through the broker.
   const idle = await w.io(B).op('startIdleIn', B.home, 900)
   const seen = (await w.io(B).op('processesIn', [B.home])).find((p) => p.pid === idle)
+  // The fake Mac's lsof writes down what it was asked: without it, B's server on Linux could have read /proc and named the same process.
+  const asked = async () => (await w.io(B).op('text', path.join(B.home, '../../run/lsof-asked')))?.split('\n').filter((l) => /-d cwd/.test(l)).length ?? null
+  const askedBefore = await asked()
   const r4 = await runSwitch(x, 'mac-shaped: back to A')
   c.add('mac-shaped: back to A (its own witness and the companion\'s door)', r4.code === 0 && r4.target?.step === 'done', `exit ${r4.code}: ${last(r4.out, 3)}`)
   const told = (await serverLog(B, /processes that are no Walnut session still work in the data home/)).some((l) => JSON.stringify(l).includes(`"pid":${idle},`))
-  c.add('mac-shaped: back to A: a process at work in B\'s home that is no session is found with its command line, named by B\'s server, and does not stop the switch', /sleep 900/.test(seen?.args ?? '') && told, `pid ${idle}: ${seen ? `args "${seen.args}"` : 'not listed'}; ${told ? 'named' : 'not named'} in B's log`)
+  c.add('mac-shaped: back to A: a process at work in B\'s home that is no session is found with its command line, named by B\'s server, and does not stop the switch', /sleep 900/.test(seen?.args ?? '') && told && (askedBefore === null || (await asked())! > askedBefore), `pid ${idle}: ${seen ? `args "${seen.args}"` : 'not listed'}; ${told ? 'named' : 'not named'} in B's log; ${askedBefore === null ? 'no lsof stand-in here' : `B's server asked lsof ${(await asked())! - askedBefore} time(s), each exits 1`}`)
   await w.io(B).op('stopPid', idle, 2_000)
   if (r4.code === 0) await oneLeader(x, 'mac-shaped back', A)
   await w.isolation?.probe('the end')
