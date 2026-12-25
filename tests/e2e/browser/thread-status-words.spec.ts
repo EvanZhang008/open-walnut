@@ -44,7 +44,7 @@ function card(which: Card, title: string, minAgo: number, ask: string, say: { ki
   }
 }
 /** Unread words an old read mark or the thread's state said were read: his act alone says so (2026-12-24, QA on his threads: 41 heads that said another word than their group). `told`: words that only tell ask nothing. */
-const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090', pick: 'th-0000000f0100' } as const
+const UNREAD = { way: 'th-0000000f0110', news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090', pick: 'th-0000000f0100' } as const
 function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says: Array<{ kind: 'told' | 'update' | 'answer'; text: string; acted?: true }>, more: Record<string, unknown>) {
   const n = UNREAD[which].slice(-4)
   const replies = says.map((r, i) => {
@@ -63,7 +63,16 @@ function asksBeside(which: 'both' | 'pick', title: string, news: string, questio
   const asks = { name: 'A2', id: `rp-0000000f${n}2`, at: at(15), filedAt: at(15), kind: 'ask', text: 'Both stand in pots at the nursery.', from: 'ask', placed: true, ask: question, askId, options: labels }
   return { ...t, messages: t.messages.map((m) => ({ ...m, replies: [...m.replies, asks] })) }
 }
+/** A decision under his question, with an answer he read and an update he has not said on the way to it: its box holds his message. */
+function asksOnTheWay() {
+  const words = 'Send it today, I suggest yes. After noon it ships on Monday.', question = 'Does the seed order go today?', labels = ['Send it today', 'Wait until Monday'], askId = 'ak-0000000f0110'
+  const t = unread('way', 'Put the small seed orders together', 35, [{ kind: 'answer', text: 'Six orders became two.', acted: true }, { kind: 'update', text: 'The first order is written.' }],
+    { state: 'needs', ask: question, askId, needsAt: at(18), options: choiceOptions(labels[0]!, labels[1]!), reply: words, replyAt: at(18), latest: 'The order is ready' })
+  const asks = { name: 'A3', id: 'rp-0000000f0113', at: at(18), filedAt: at(18), kind: 'ask', text: words, from: 'ask', placed: true, ask: question, askId, options: labels }
+  return { ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: words, at: at(18), part: true }, replies: [...m.replies, asks] })) }
+}
 const threads = () => [
+  asksOnTheWay(),
   asksBeside('both', 'Plant the hedge', 'The trench along the lane is ready.', 'Which hedge do we plant?', ['Hornbeam', 'Holly']),
   asksBeside('pick', 'Shade for the ferns', 'The old net has a tear at one end.', 'Which shade do we put up?', ['A new net', 'Willow hurdles']),
   unread('news', 'Dig the new beds', 24, [{ kind: 'told', text: 'On it.' }, { kind: 'update', text: 'The first bed is dug; the clay is deep.' }], { state: 'working' }),
@@ -263,4 +272,40 @@ test('a letter that asks him to choose: its words stand whole above its two choi
     await page.mouse.move(0, 0)
     await view.screenshot({ path: `${STILLS}/letter-${name}-1440.png`, animations: 'disabled' })
   }
+})
+
+test('an update on the way to a decision is drawn once, with its key where it stands: before his pick, right after it and after a reload, in the List and in Time', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
+  const it = view.locator(`[data-testid="org-thread"][data-thread-id="${UNREAD.way}"]:not([data-copy])`).first()
+  const items = view.locator(`[data-testid="thread-time-item"][data-thread-id="${UNREAD.way}"]`)
+  const once = async (where: Locator, when: string) => {
+    await expect(where.getByText('The first order is written.', { exact: true }).filter({ visible: true }), `${when}: the update`).toHaveCount(1)
+    await expect(where.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: its key, and no other`).toHaveCount(1)
+  }
+  const time = async () => { await view.getByTestId('org-threads-view-time').click(); await view.getByTestId('org-threads-time-conversation').click() }
+  await time()
+  await once(items, 'in Time, before')
+  await view.getByTestId('org-threads-view-list').click()
+  await it.scrollIntoViewIfNeeded()
+  await once(it, 'before')
+  await it.getByTestId('org-answer-option').first().click()
+  await expect(it.getByText('Chose Send it today')).toBeVisible()
+  await once(it, 'right after his pick')
+  fs.mkdirSync(STILLS, { recursive: true })
+  await page.mouse.move(0, 0)
+  await it.screenshot({ path: `${STILLS}/once-picked-1440.png`, animations: 'disabled' })
+  await page.reload()
+  await expect(it).toBeVisible({ timeout: 30_000 })
+  await it.scrollIntoViewIfNeeded()
+  await once(it, 'after a reload')
+  await it.screenshot({ path: `${STILLS}/once-reloaded-1440.png`, animations: 'disabled' })
+  await time()
+  await once(items, 'in Time, after a reload')
 })
