@@ -5,7 +5,7 @@
  * What only the Mac shows: that the real output has these shapes (the read-only dry run S1).
  */
 import { describe, expect, it } from 'vitest'
-import { dialogShaped, judgeDeploy, judgeHostExecAnswer, judgeMacGate, newDialogs, parseDeployShape, parseGate, parseSections, portsHeld, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { dialogNamesInComm, dialogShaped, judgeDeploy, judgeHostExecAnswer, judgeMacGate, KEYCHAIN_WAITS_S, newDialogs, parseDeployShape, parseGate, parseSections, portsHeld, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { macKnownPatterns } from '../../scripts/leader-switch/mac-written.js'
 import { gateText, GIB, PS_PROD } from '../helpers/mac-fixtures.js'
@@ -188,6 +188,31 @@ describe('dialogs', () => {
     ].join('\n'))
     const fresh = newDialogs(dialogShaped(base), dialogShaped(now)).map((d) => d.pid)
     expect(fresh).toEqual([9, 10, 11, 13])
+  })
+  it('a shell whose script text names such a program is none; the program it starts is, by its own row', () => {
+    const now = parsePs([
+      '  20 1 Thu Dec  4 09:30:00 2026 0 ?? /bin/bash -c \\012# Name: moduleStatus.sh\\012x=$(/usr/bin/security find-certificate -a)\\012/usr/bin/osascript -e y',
+      '  21 20 Thu Dec  4 09:30:01 2026 0 ?? /usr/bin/security find-certificate -a',
+      '  22 1 Thu Dec  4 09:30:02 2026 501 ?? /bin/zsh -lc /usr/bin/say hello',
+      '  23 22 Thu Dec  4 09:30:02 2026 501 ?? say hello',
+      '  24 1 Thu Dec  4 09:30:03 2026 501 ?? /bin/sh /opt/x/say hello',
+    ].join('\n'))
+    expect(newDialogs(dialogShaped(base), dialogShaped(now)).map((d) => d.pid)).toEqual([21, 23, 24])
+    // A shell that becomes the program keeps its pid and start: it is new then, for the shell was in no baseline.
+    const shell = parsePs('  25 1 Thu Dec  4 09:30:04 2026 501 ?? /bin/sh -c exec /usr/bin/say hello')
+    const became = parsePs('  25 1 Thu Dec  4 09:30:04 2026 501 ?? /usr/bin/say hello')
+    expect(newDialogs(dialogShaped(shell), dialogShaped(became)).map((d) => d.pid)).toEqual([25])
+  })
+  it('a security that reads and ends is none; one that waits for an answer is, and so is the window itself', () => {
+    const rows = parsePs('  30 1 Thu Dec  4 09:30:00 2026 501 ?? /usr/bin/security find-generic-password -w\n  31 1 Thu Dec  4 09:30:00 2026 501 ?? /x/SecurityAgent.bundle/Contents/MacOS/SecurityAgent')
+    const at = rows[0]!.start
+    expect(dialogShaped(rows, at + 1).map((d) => d.pid)).toEqual([31])
+    expect(dialogShaped(rows, at + KEYCHAIN_WAITS_S).map((d) => d.pid)).toEqual([30, 31])
+    // With no time given nothing is young: it counts.
+    expect(dialogShaped(rows).map((d) => d.pid)).toEqual([30, 31])
+    const comm = [{ pid: 30, name: '/usr/bin/security' }, { pid: 31, name: '/x/SecurityAgent' }, { pid: 32, name: '/usr/bin/security' }]
+    expect(dialogNamesInComm({ comm, rows, nowMs: (at + 1) * 1000 })).toEqual(['/x/SecurityAgent'])
+    expect(dialogNamesInComm({ comm, rows, nowMs: (at + 60) * 1000 })).toEqual(['/usr/bin/security', '/x/SecurityAgent'])
   })
   it('a dialog process that was there at the gate is not new; a restarted one (new start) is', () => {
     const again = parsePs('  1 1 Thu Dec  4 09:00:00 2026 501 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter')

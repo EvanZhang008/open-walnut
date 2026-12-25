@@ -237,7 +237,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const stray = [...new Set(runPorts ?? [])].filter((p) => heldA.has(p) && !heldB.has(p))
   add('ports-as-before', `mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, runPorts !== null && never.length === 0 && stray.length === 0, runPorts === null ? 'the run\'s ports are not known (no --run-ports, no tunnels.txt)' : never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
 
-  const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
+  const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows, after.nowMs / 1000)).map((d) => d.what), ...dialogNamesInComm(after).filter((n) => !dialogNamesInComm(before).includes(n))]
   add('no-new-dialog', 'mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
 
   // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source; its checkout counted by the script.

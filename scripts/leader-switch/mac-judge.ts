@@ -387,14 +387,28 @@ export const DIALOG_PROGRAMS: readonly string[] = ['SecurityAgent', 'authorizati
 const DIALOG_RE = new RegExp(`(^|/)(${DIALOG_PROGRAMS.join('|')})( |$)|Install Command Line Developer Tools`)
 
 export interface DialogProc { pid: number; start: number; what: string }
-export const dialogShaped = (rows: ProcRow[]): DialogProc[] => rows.filter((r) => DIALOG_RE.test(r.cmd)).map((r) => ({ pid: r.pid, start: r.start, what: r.cmd.slice(0, 120) }))
+/**
+ * `security` draws no window itself: a keychain question is SecurityAgent's, and `security` waits for its answer. Read without a question
+ * it ends at once (gh reads its token so: 5 in 10 minutes on the person's Mac, each under a second), so with the time given it counts
+ * from this age on.
+ */
+const KEYCHAIN_RE = /^(?:\/\S*\/)?security(?: |$)/
+export const KEYCHAIN_WAITS_S = 5
+/**
+ * Not a shell by the text of its -c: a security agent's long script names such programs in it (2026-12-25, a compliance script on the
+ * person's Mac), and one it starts has a row of its own, by its own name.
+ */
+export const dialogShaped = (rows: ProcRow[], nowS?: number): DialogProc[] => rows.filter((r) => DIALOG_RE.test(r.cmd) && !SHELL_TEXT_RE.test(r.cmd) && !(nowS !== undefined && KEYCHAIN_RE.test(r.cmd) && nowS - r.start < KEYCHAIN_WAITS_S)).map((r) => ({ pid: r.pid, start: r.start, what: r.cmd.slice(0, 120) }))
 /** The ones that were not there at the gate. */
 export function newDialogs(baseline: DialogProc[], now: DialogProc[]): DialogProc[] {
   const was = new Set(baseline.map((d) => `${d.pid} ${d.start}`))
   return now.filter((d) => !was.has(`${d.pid} ${d.start}`))
 }
 /** The dialogs the gate's comm list holds (name only: no start key there). */
-export const dialogNamesInComm = (comm: GateFacts['comm']): string[] => comm.filter((c) => DIALOG_RE.test(c.name)).map((c) => c.name)
+export const dialogNamesInComm = ({ comm, rows, nowMs }: Pick<GateFacts, 'comm' | 'rows' | 'nowMs'>): string[] => {
+  const waiting = new Set(dialogShaped(rows, nowMs / 1000).map((d) => d.pid))
+  return comm.filter((c) => DIALOG_RE.test(c.name) && (!KEYCHAIN_RE.test(c.name) || waiting.has(c.pid))).map((c) => c.name)
+}
 
 // ---------------------------------------------------------------- the Mac's production deploy
 

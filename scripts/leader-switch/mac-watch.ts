@@ -153,7 +153,7 @@ export function macWatch(m: WatchMachine) {
     /** The dialog or sound programs that were not there at the start: pid and kind only. */
     dialogWatch: (): DialogAnswer[] => {
       if (!s) throw new CodedError('watch-not-started', 'dialogWatch: no watchStart yet')
-      const fresh = newDialogs(s.dialogBase, dialogShaped(m.rows()))
+      const fresh = newDialogs(s.dialogBase, dialogShaped(m.rows(), Date.now() / 1000))
       if (fresh.length) keep('dialogs.txt', `${new Date().toISOString()} ${fresh.map((d) => `pid ${d.pid}: ${d.what}`).join(' | ')}\n`, true)
       return fresh.map((d) => ({ pid: d.pid, kind: kindOfDialog(d) }))
     },
