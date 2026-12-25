@@ -42,7 +42,7 @@ vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, deleteTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
@@ -542,11 +542,16 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     for (const where of [{ threadId: 'th-0a0a0a0a' }, {}]) {
       const m = { ask: '', with: 'n1', at, node: 'n1', said: 'Restart the greenhouse computer tonight?', ...where }
       const read = 'threadId' in where ? 'thread_get {"id":"th-0a0a0a0a","task":"n1"}' : 'task_get n1'
+      const answers = 'task_get {"id":"n1","fields":["ask_answered","asks_answered"]}'
+      const reads = 'threadId' in where ? read : answers
       const quiet = (over: object, ended: object) => endedBody({ ...m, ...over }, ended as never, 'Greenhouse heating', false)
       const answered = quiet({}, { how: 'answered', chose: 'Tonight', at })
-      expect(answered).toContain(`\nHe answered it there (${read}).\nAct on that choice, `)
+      expect(answered).toContain(`\nHe answered it there at 12-22 10:00 UTC (${reads} reads it).\nAct on that choice, `)
+      // The answer is on the task's own record: the card holds none of it.
+      const onTask = quiet({}, { how: 'answered', chose: 'Tonight', at, record: true })
+      expect(onTask).toContain(`\nHe answered it ${'threadId' in where ? 'on that task itself' : 'there'} at 12-22 10:00 UTC (${answers} reads it).\nAct on that choice, `)
       const byLead = quiet({}, { how: 'answered', chose: 'Tonight', at, by: 'Orchard lead' })
-      expect(byLead).toContain(`\nOrchard lead answered it there in his place (${read}).\n`)
+      expect(byLead).toContain(`\nAnother task answered it there in his place at 12-22 10:00 UTC (${reads} reads it).\n`)
       const chat = quiet({}, { how: 'spoke', at, chat: true })
       expect(chat).toContain("he wrote in that task's chat at 12-22 10:00 UTC, after you were told. Read what he wrote first (task_history n1).\n")
       const unread = quiet({ apart: 'unread' }, { how: 'changed', now: 'Order a second heater?' })
@@ -554,8 +559,68 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
       const gone = quiet({}, { how: 'gone' })
       expect(gone).toContain(`no answer of his is recorded there (${read} says why${'threadId' in where ? '' : "; he may have answered in that task's chat"}).\n`)
       expect(endedBody(m, { how: 'gone' }, 'Greenhouse heating', false, { how: 'gone' })).not.toMatch(READS)
-      for (const note of [answered, byLead, chat, unread, gone, quiet({}, { how: 'changed', now: 'Order a second heater?' })]) expect(note).not.toMatch(/Tonight|heater|Greenhouse/)
+      for (const note of [answered, onTask, byLead, chat, unread, gone, quiet({}, { how: 'changed', now: 'Order a second heater?' })]) expect(note).not.toMatch(/Tonight|heater|Greenhouse|Orchard lead/)
+      // Its task is gone from the store: no call finds anything of it, and nothing is told as there to act on.
+      for (const ended of [{ how: 'gone' }, { how: 'answered', chose: 'Tonight', at }, { how: 'spoke', at }]) {
+        const deleted = endedBody(m, ended as never, undefined, false)
+        expect(deleted).not.toMatch(READS)
+        expect(deleted).not.toMatch(/Tonight|Act on|act on|Read /)
+        expect(deleted).toContain(`It no longer waits on him there: that task is gone, and ${ended.how === 'gone' ? 'no answer of his is recorded there' : 'what he wrote there cannot be read'}.\n`)
+        expect(deleted).toContain('If your work still needs that decision, ask it yourself')
+      }
     }
+  })
+
+  it('the task whose own question it was is deleted: told so, with no call, for none would find it', async () => {
+    const k = await taskWithSession('Water butt', 'Orchard', orchardLead)
+    expect((await report(k.id, k.sid, 'Carry the water butt to the far bed yourself, or let the trailer bring it on Monday?')).status).toBe(200)
+    expect((await statusOfNow(k.id))?.state).toBe('needs')
+    const w = await follow('Far bed', k.id)
+    // Its session is over: a task with a live one is not deleted.
+    await updateSessionRecord(k.sid, { process_status: 'stopped' } as never)
+    await deleteTask(k.id)
+    expect(await pass()).toEqual([w.id])
+    const note = sent[0]!.text
+    expect(note).toContain('It no longer waits on him there: that task is gone, and no answer of his is recorded there.\n')
+    expect(note).not.toMatch(READS)
+    expect((await marksOf(w.id)).every((m) => !!m.ended && !m.how)).toBe(true)
+  })
+
+  it.each(['card', 'status'] as const)('asked on its %s, and answered in its status, by a task he let answer; then another question of it is answered: the call reads the first answer', async (where) => {
+    const lone = where === 'status'
+    const k = await taskWithSession(lone ? 'Moss lawn' : 'Pebble path', 'Orchard', orchardLead)
+    const ASK = lone ? 'Rake the moss out of the lawn by hand on Saturday, or rent the scarifier from the hall?' : 'Lay the pebble path straight to the pond, or bend it around the quince tree?'
+    const th = 'th-e0050001'
+    let w: { id: string; sid: string }
+    if (lone) {
+      expect((await report(k.id, k.sid, ASK)).status).toBe(200)
+      expect((await statusOfNow(k.id))?.state).toBe('needs')
+      w = await follow('Lawn edge', k.id)
+    } else {
+      await putCard(k.id, needsCard(k.id, th, 'ak-path0001', ASK))
+      w = await refusedWriter('Quince jam', ASK, th)
+      await closeCard(k.id, th)
+      expect((await report(k.id, k.sid, ASK, { same_ask_reason: 'asked in the status from now on' })).status).toBe(200)
+      expect((await statusOfNow(k.id))?.state).toBe('needs')
+    }
+    await updateTaskRaw(k.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    const first = { key: askKey(ASK), ask: ASK, text: 'Leave it as it lies', by: orchardLead, byTitle: 'Orchard lead', at: new Date().toISOString() }
+    const later = { key: askKey('Which seed?'), ask: 'Which seed?', text: 'Clover', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 5).toISOString() }
+    await updateTaskRaw(k.id, { ask_answered: later, asks_answered: [first, later], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
+    await statusOfNow(k.id)
+    expect(await pass()).toEqual([w.id])
+    const note = sent.find((m) => m.sid === w.sid)!.text
+    expect(note).toContain(`Another task answered it ${lone ? 'there' : 'on that task itself'} in his place at `)
+    expect(note).not.toMatch(/Leave it as it lies|Clover|Orchard lead|moss|pebble/)
+    expect(note).not.toContain('thread_get')
+    const named = /task_get (\{.*?\})/.exec(note)
+    expect(named, note).not.toBeNull()
+    // As the told task reads it: an agent's answer, with what Walnut leaves out of one left out.
+    const got = await executeOp('task_get', JSON.parse(named![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: w.sid, forAgent: 'mcp' })
+    expect(got.ok).toBe(true)
+    expect(JSON.stringify(got)).toContain('Leave it as it lies')
+    expect(note).toContain(`at ${first.at.slice(5, 16).replace('T', ' ')} UTC`)
+    expect(JSON.stringify(got)).toContain(first.at)
   })
 
   it('a Threads file that cannot be read (the store answers an empty list) is no end', async () => {

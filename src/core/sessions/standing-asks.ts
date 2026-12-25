@@ -402,8 +402,8 @@ export interface PlaceNow {
 }
 
 export type Ended =
-  /** `pressed`: `chose` is the label of a button of that card, not words he typed. */
-  | { how: 'answered'; chose: string; at: string; by?: string; pressed?: true }
+  /** `pressed`: `chose` is the label of a button of that card, not words he typed. `record`: read on that task's own record (Task.asks_answered), so a card holds none of it. */
+  | { how: 'answered'; chose: string; at: string; by?: string; pressed?: true; record?: true }
   /** He wrote on the card (or, `chat`, in that task's chat) after the mark, with no decision named: his words are there to read, never "no answer". */
   | { how: 'spoke'; at: string; chat?: true }
   | { how: 'changed'; now?: string }
@@ -428,7 +428,7 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   const recorded = [...(t?.asks_answered ?? []), ...(t?.ask_answered ? [t.ask_answered] : [])]
     .filter((a) => a.at > m.at && ((!!m.key && a.key === m.key) || sameWords(m, a.ask)))
     .sort((x, y) => (x.at < y.at ? 1 : -1))[0];
-  const answered = (): Ended | null => (recorded ? { how: 'answered', chose: recorded.text, at: recorded.at, ...(recorded.by !== 'human' ? { by: recorded.byTitle } : {}) } : null);
+  const answered = (): Ended | null => (recorded ? { how: 'answered', chose: recorded.text, at: recorded.at, record: true, ...(recorded.by !== 'human' ? { by: recorded.byTitle } : {}) } : null);
   // He wrote in that task's chat since the mark: no end is told as "no answer of his" then.
   const chat = (): Ended | null => (place.personAt && place.personAt > m.at ? { how: 'spoke', at: place.personAt, chat: true } : null);
   const over = (e: Ended): Ended | null => answered() ?? (elsewhere ? null : chat() ?? e);
@@ -490,19 +490,28 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   return over({ how: 'gone' });
 }
 
-/** The note that the place a task left its decision to ended. `tell`: its words now may be told (card-end.ts mayBeToldIn); else it is named by ids alone, with the call that reads it in place of its words. `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
-export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean, why?: CardEnd | null, signIn?: Awaited<ReturnType<typeof signInCardOver>>): string {
+/** The note that the place a task left its decision to ended. `tell`: its words now may be told (card-end.ts mayBeToldIn); else it is named by ids alone, with the call that reads it in place of its words. `keeperTitle`: undefined when its task is gone from the store, and with it all a call could read. `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
+export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string | undefined, tell: boolean, why?: CardEnd | null, signIn?: Awaited<ReturnType<typeof signInCardOver>>): string {
   // The place's title of now is its words too: told only when they may be.
-  const whose = tell ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
+  const whose = tell && keeperTitle ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
   const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `on the Needs you of ${whose}`;
   const read = m.threadId ? readCard(m.threadId, m.node!) : `task_get ${m.node}`;
   const first = `At ${m.at.slice(5, 16).replace('T', ' ')} UTC you were told the user is asked ${tell ? `"${flat(m.said ?? '', ASK_MAX)}"` : 'a decision of yours'} ${where}, and to leave that decision to it.`;
+  const off = [
+    'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
+    'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
+  ];
+  if (keeperTitle === undefined && !signIn) return [first, `It no longer waits on him there: that task is gone, and ${ended.how === 'answered' || ended.how === 'spoke' ? 'what he wrote there cannot be read' : 'no answer of his is recorded there'}.`, ...off].join('\n');
   if (ended.how === 'answered') {
-    const who = ended.by ? `${flat(ended.by, 40)} answered it there in his place` : 'He answered it there';
+    const record = ended.record || !m.threadId;
+    const by = !ended.by ? 'He' : tell ? flat(ended.by, 40) : 'Another task';
+    const who = `${by} answered it ${record && m.threadId ? 'on that task itself' : 'there'}${ended.by ? ' in his place' : ''} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC`;
     const chose = flat(ended.chose, 80);
+    // Both fields: task_get alone leaves out every answer but the newest, and an older record has that one only.
+    const answer = record ? `task_get {"id":"${m.node}","fields":["ask_answered","asks_answered"]}` : read;
     return [
       first,
-      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${read}).`,
+      tell ? `${who}: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${answer} reads it).`,
       'Act on that choice, only for what that place asked, and do not ask him again. If your work needs another decision, ask that one.',
     ].join('\n');
   }
@@ -534,8 +543,7 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
     ended.how === 'changed'
       ? `That place asks him another decision now${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}. The earlier question is no longer in front of him there, and no answer of his to it is recorded there.`
       : `It no longer waits on him there: ${noAnswer}.`,
-    'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
-    'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
+    ...off,
   ].join('\n');
 }
 
@@ -629,8 +637,8 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const signIn = gone && card ? await signInCardOver(task, card).catch(() => 'unknown' as const) : null;
         const words = mayBeToldIn(task, node, [m.node, ...(card?.tasks ?? [])], now);
-        // How it ended stays on the mark when his words are there: the task asking it again is refused once (standing-ended-mark.ts).
-        const how = ended.how === 'answered' || ended.how === 'spoke'
+        // How it ended stays on the mark when his words are there to read: the task asking it again is refused once (standing-ended-mark.ts).
+        const how = keeper && (ended.how === 'answered' || ended.how === 'spoke')
           ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }
           : {};
         if (!(await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at, ...how } : k))))) break;
@@ -641,7 +649,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
           await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
             kind: 'trigger',
             attrs: { from: 'Walnut: the ask you left a decision to has ended', note: ended.how === 'answered' ? 'it was answered there' : ended.how === 'spoke' ? 'he wrote there' : ended.how === 'changed' && m.apart === 'unread' ? 'it asks the user in other words now' : 'it no longer asks the user that' },
-            body: endedBody(there, ended, keeper?.title ?? node, words, gone, signIn),
+            body: endedBody(there, ended, keeper?.title, words, gone, signIn),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
           // He may change that pick while its agent has not acted on it.
