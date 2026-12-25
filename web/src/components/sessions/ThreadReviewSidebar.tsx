@@ -204,11 +204,17 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
   const pRef = useRef(p);
   pRef.current = p;
 
+  // A press takes the keyboard from the box before it is a click, and the cards would settle anew under it: they
+  // stay until it is let go ('late': something asked to place them meanwhile), or the card pressed would leave the
+  // pointer and the click be lost.
+  const held = useRef<'press' | 'late' | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the map is the pane's, stable
   const place = useCallback(() => {
     const cur = pRef.current;
     const layer = cur.layerRef.current;
     if (!layer) return;
+    // A card new in the column has no place yet: that one is given its own, press or no press.
+    if (held.current && [...cards.current.values()].every((el) => el.style.top)) { held.current = 'late'; return; }
     // The cards end where the conversation ends (2026-10-31 review: a tall card
     // beside the last answer stretched the scroller, so "scroll to bottom"
     // stopped in blank space). The end is the last row in the flow, read from
@@ -330,21 +336,19 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     const layer = p.layerRef.current;
     if (!layer) return;
     let raf = 0;
-    // A press takes the keyboard from the box before it is a click: the cards move once it is let go,
-    // or the card pressed would leave the pointer and the click be lost.
-    let pressed = false;
-    let late = false;
-    const again = () => { if (pressed) { late = true; return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
-    const press = () => { pressed = true; };
-    const letGo = () => { pressed = false; if (late) { late = false; again(); } };
+    const again = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+    const press = () => { held.current = 'press'; };
+    const letGo = () => { const late = held.current === 'late'; held.current = null; if (late) again(); };
     layer.addEventListener('focusin', again);
     layer.addEventListener('focusout', again);
     layer.addEventListener('pointerdown', press, true);
     window.addEventListener('pointerup', letGo, true);
     window.addEventListener('pointercancel', letGo, true);
+    window.addEventListener('contextmenu', letGo, true);
     return () => {
       layer.removeEventListener('focusin', again); layer.removeEventListener('focusout', again); layer.removeEventListener('pointerdown', press, true);
-      window.removeEventListener('pointerup', letGo, true); window.removeEventListener('pointercancel', letGo, true);
+      window.removeEventListener('pointerup', letGo, true); window.removeEventListener('pointercancel', letGo, true); window.removeEventListener('contextmenu', letGo, true);
+      held.current = null;
       if (raf) cancelAnimationFrame(raf);
     };
   }, [place, p.layerRef]);

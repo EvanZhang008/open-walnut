@@ -907,13 +907,18 @@ test.describe('the fullscreen review sidebar', () => {
       expect(seen.shown + asked, 'the card keeps a readable piece of its conversation, not one line').toBeGreaterThanOrEqual(Math.min(seen.all + asked, 130))
     }
     // A press on the card above takes the keyboard from the box; that card stays under the pointer until it is let go.
-    const headAbove = sidebarCards(panel).filter({ hasText: REVIEW_TITLES[8] }).locator('.thread-review-title')
-    const at = (await headAbove.boundingBox())!
-    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    // On the foot of its conversation: its head stands under the chat's own header here.
+    const above = sidebarCards(panel).filter({ hasText: REVIEW_TITLES[8] })
+    const topOf = async () => (await above.boundingBox())!.y
+    const words = (await above.locator('.thread-review-body').boundingBox())!
+    const at = { x: words.x + words.width / 2, y: words.y + words.height - 8 }
+    expect(await above.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at), 'the press lands on the card above').toBe(true)
+    const stood = await topOf()
+    await page.mouse.move(at.x, at.y)
     await page.mouse.down()
     await expect(box, 'the press took the keyboard').not.toBeFocused()
     await framesDrawn(page, 4)
-    expect(Math.abs((await headAbove.boundingBox())!.y - at.y), 'the card pressed stays under the pointer').toBeLessThanOrEqual(1)
+    expect(Math.abs((await topOf()) - stood), 'the card pressed stays under the pointer').toBeLessThanOrEqual(1)
     await page.mouse.up()
   })
 
