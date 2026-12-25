@@ -46,7 +46,7 @@ describe('where what is left is written on the kept card', () => {
     for (const state of ['working', 'answered'] as const) {
       const w = leftWrite(card('th-b00001', { state }), from, 'Which supplier is not decided.');
       expect(w?.patch).toEqual({ state: 'working', reply: 'Which supplier is not decided.\n\nFrom "Order the seeds" (th-a00001)' });
-      expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update' }]);
+      expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true }]);
     }
   });
 
@@ -65,7 +65,7 @@ describe('where what is left is written on the kept card', () => {
     const t = card('th-b00001');
     const his = { ...t.messages[0]!, req: 4 };
     const came = { ...his, id: 'tm-a0000101', req: 7, mergedFrom: 'th-a00001' };
-    expect(leftWrite({ ...t, messages: [came, his] } as OrgThread, from, 'Which supplier is not decided.')?.said).toEqual([{ thread: 'th-b00001', kind: 'update', reqs: [7] }]);
+    expect(leftWrite({ ...t, messages: [came, his] } as OrgThread, from, 'Which supplier is not decided.')?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, reqs: [7] }]);
   });
 
   it('with no reply kept by itself, the results on the card stay under it, and one he has not read stays in his sight', () => {

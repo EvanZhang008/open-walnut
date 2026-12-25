@@ -136,7 +136,7 @@ export function leftWrite(t: OrgThread, from: LeftFrom, left: string, kept = tru
   return {
     patch: { ...(unread ? { state: 'answered' } : t.state === 'pending' ? { state: 'pending' } : { state: 'working' }), reply },
     note,
-    said: [{ thread: t.id, kind: 'update', ...(req ? { reqs: [req] } : {}) }],
+    said: [{ thread: t.id, kind: 'update', left: true, ...(req ? { reqs: [req] } : {}) }],
   };
 }
 

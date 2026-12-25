@@ -45,6 +45,8 @@ export interface SaidLine extends ReplySays {
   answeredNone?: true;
   /** Finished with nothing new for him (state done): its reply is stored acknowledged (thread-requests.ts REPLY_ACTS `done`). */
   done?: true;
+  /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
+  left?: true;
 }
 
 /** What each state says: words that only tell (no card), the result, a decision; a working line marked `update` is news. */

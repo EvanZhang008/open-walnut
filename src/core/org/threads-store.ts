@@ -309,9 +309,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const requests = threadsRequestsNow();
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
-  // An op's done is its own new word, on whatever the switch: with it off only those pass.
-  const doneSaid = opts.said?.filter((s) => s.done);
-  const said = !requests ? null : replySaidNow() ? opts.said ?? [] : doneSaid?.length ? doneSaid : null;
+  // An op's done, and what a merge leaves open, are words of their own, on whatever the switch: with it off only those pass.
+  const ownSaid = opts.said?.filter((s) => s.done || s.left);
+  const said = !requests ? null : replySaidNow() ? opts.said ?? [] : ownSaid?.length ? ownSaid : null;
   // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, handed to `saidOut` once the write is down.
   let saidRefused: SaidRefusal[] = [];
   if (requests) await loadNumberMarks(taskId);
