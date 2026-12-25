@@ -28,7 +28,6 @@ import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, THREAD_ITEM, bringUnderBar } from './thread-focus';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
-import { PLACES_MAX } from './thread-cards-tree-model';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
@@ -172,15 +171,6 @@ function useKept(whole: RefObject<Map<string, string | undefined>>): (c: Convers
   };
 }
 
-/** Each list as last drawn, for as long as the page lives (thread-cards-tree-model.ts keeps his place the same way): its order. */
-interface Left { place: Placed }
-const leftIn = new Map<string, Left>();
-const keepLeft = (list: string, left: Left): void => {
-  leftIn.delete(list);
-  leftIn.set(list, left);
-  if (leftIn.size > PLACES_MAX) leftIn.delete(leftIn.keys().next().value!);
-};
-
 /** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing; the one he is on (`on`) stays the one while it waits. */
 function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>, on: string | undefined): ReadonlyMap<string, Conversation> {
   const rank = (c: Conversation) => (c.read || done.has(c.id) ? 0 : c.id === on ? 3 : c.b?.kind === 'decision' ? 2 : c.his ? 0 : 1);
@@ -195,7 +185,7 @@ export interface TimeListHandle { /** Brings a thread's newest conversation for 
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
 export function ConversationList({ threads, root, handle, from, name, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
-  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
+  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
   const listRef = useRef<HTMLUListElement>(null);
@@ -216,9 +206,8 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const beside = useRef(new Set<string>());
   const keepsAnswered = useKeysBelow();
   const holds = useAckStaysOf((m) => (keepsAnswered ? [...m.stays].filter(([id, s]) => answersDecision(s) || [...answered.current.values()].some((c) => c.t.id === id)).map(([id]) => id).join(' ') : ''));
-  // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.
-  const [left] = useState(() => (from ? leftIn.get(name) : undefined));
-  const was = useRef<Placed | null>(left?.place ?? null);
+  // The order he has in front of him: made by the time as the list comes, and held while he is in it.
+  const was = useRef<Placed | null>(null);
   // What he sent stands where he wrote it, and nothing scrolls or comes in under it for it (2026-12-24: an item of its own right
   // under dropped what he read next by 199 px, and by 54 px more at its reply).
   const [stood, setStood] = useState<readonly Stood[]>(NONE);
@@ -248,7 +237,6 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     was.current = place;
     for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.kind === 'decision' ? DECISION_BOX : c.b?.ack?.id);
   });
-  useLayoutEffect(() => keepLeft(name, { place }));
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);
   useEffect(() => shown?.watch((on) => {

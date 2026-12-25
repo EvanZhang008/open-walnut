@@ -17,7 +17,8 @@
  *
  * The two views are drawn in one scroll box, and each keeps its own place there: the place is saved
  * when he leaves a view, however he leaves it (a row, the switch, a jump to a card), and taken again
- * when he comes back to it by the switch (none saved: the top). A view he comes to for a card (a
+ * when he comes back to it by the switch (none saved: the top). Time by conversation goes by the time: picked, it is
+ * made anew with its newest on top, and he starts there. A view he comes to for a card (a
  * row's press, a jump from outside) is placed by that card's own jump. The List always comes back AT
  * a card (cards-soon.tsx reopen): the one asked for, or by the switch the card he read when he left
  * (the first that showed below the bar), put back where it stood; that card and the ones after it
@@ -51,7 +52,7 @@ import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
-import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
+import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, endThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
@@ -270,7 +271,7 @@ export interface CardsTree {
   tree: boolean;
   /** Time is picked (experiment threads_time_view): what one item of it is; null in the List and the Tree. */
   time: TimeWay | null;
-  /** The conversation he read as he left Time by conversation: it draws to there at once when he is back. */
+  /** The conversation he read as the list left the page in Time by conversation: it draws to there at once when it is back. */
   readAt: string | undefined;
   /** Its By thread / By conversation switch, a line of the bar row under the keys; null outside Time. */
   wayKey: ReactNode;
@@ -399,6 +400,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // What is kept now is this read: an older one at rest never replaces it.
     atRest.current = null;
     unreached.current = null;
+    // By conversation is made anew each time he picks it, its newest on top: a place of his in the one before is none in it.
+    if (to === 'time-conversation') dropPlace(list, to);
     // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
     // By his switch: a card asked for a moment ago is no longer what he goes to.

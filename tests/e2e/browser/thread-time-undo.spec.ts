@@ -160,4 +160,25 @@ for (const width of WIDTHS) {
     await expect(news.getByTestId('thread-time-unread')).toBeVisible()
     await expect(button(news, 'Acknowledge').first()).toBeVisible()
   })
+
+  test(`${width}: List and back to Time orders anew: the answer that came meanwhile is on top, in his view`, async ({ page, request }) => {
+    await open(page, width)
+    const first = items(page).first()
+    const was = (await first.getAttribute('data-thread-id'))!
+    await setScroll(page, 1_500)
+    await at(page, 'org-threads-view-list').click()
+    const said = `The heap is turned ${width}.`, heap = ofThread(page, ID(KIND.old, width))
+    await nodeSays(request, look!.lead, ID(KIND.old, width), { reply: said, state: 'answered' })
+    await expect(at(page, 'org-threads').getByText(said).first()).toBeAttached({ timeout: 30_000 })
+    await at(page, 'org-threads-view-time').click()
+    await expect(first).toHaveAttribute('data-thread-id', ID(KIND.old, width))
+    expect(was).not.toBe(ID(KIND.old, width))
+    await expect(heap.getByTestId('thread-time-unread')).toBeInViewport()
+    await expect(heap.getByText(said)).toHaveCount(1)
+    // Away by another way, and in again: the same.
+    await at(page, 'org-threads-time-thread').click()
+    await at(page, 'org-threads-time-conversation').click()
+    await expect(first).toHaveAttribute('data-thread-id', ID(KIND.old, width))
+    await expect(heap.getByTestId('thread-time-unread')).toBeInViewport()
+  })
 }

@@ -286,6 +286,16 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
   }
 })
 
+/** Time by conversation made anew: its newest first, right under the bar. */
+async function atTheTop(page: Page): Promise<void> {
+  await expect(items(page).first()).toBeInViewport()
+  await framesDrawn(page, 20)
+  expect(await scroller(page).evaluate((box) => box.scrollTop), 'from its top').toBe(0)
+}
+/** Down the list till `el` is drawn. */
+async function reach(page: Page, el: Locator): Promise<void> {
+  await expect(async () => { await setScroll(page, 1e6); await expect(el).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 40_000 })
+}
 /** His Clear all on `el`; it goes once his Acknowledge of it is on the server (stay-clear-all.ts). */
 async function clearAll(el: Locator): Promise<void> {
   await expect(async () => {
@@ -335,7 +345,7 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await clearAll(one)
   await expect(two.nth(1)).not.toHaveClass(/is-line|is-greyed/)
 
-  // Deep in the list he writes in one, looks at the List and comes back: what he read is where it was.
+  // Deep in the list he writes in one, looks at the List and comes back: Time is by the time again, its newest on top, and he is there.
   const deep = items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`)).first()
   await expect(async () => { await setScroll(page, 4_000); await expect(deep).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 20_000 })
   await deep.scrollIntoViewIfNeeded()
@@ -349,8 +359,6 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await deep.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await expect(deep.getByTestId('org-thread-box-reply-sent')).toHaveText('Plant it a week later')
   await framesDrawn(page, 8)
-  const top = () => scroller(page).evaluate((box) => { const edge = box.querySelector('[data-thread-list-bar]')!.getBoundingClientRect().bottom; const el = [...box.querySelectorAll<HTMLElement>('[data-group].thread-time-item')].find((e) => e.getBoundingClientRect().bottom > edge + 1)!; return { id: el.dataset.group!, y: Math.round(el.getBoundingClientRect().top) } })
-  const read = await top()
   await at(page, 'org-threads-view-list').click()
   const count = page.locator(RAIL).getByRole('tab', { name: /^Threads/ })
   const threadsBefore = (await count.textContent())!
@@ -359,8 +367,9 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   // The List keeps it above, behind its own dot; the tab's count says it is here.
   await expect(count).not.toHaveText(threadsBefore, { timeout: 30_000 })
   await at(page, 'org-threads-view-time').click()
-  await expect.poll(async () => { const now = await top(); return now.id === read.id && Math.abs(now.y - read.y) < 2 }, { message: 'back where he read' }).toBe(true)
-  await expect(at(page, 'thread-feed-top-dot'), 'what came while he was away is said at the top').toBeVisible()
+  await expect(items(page).first(), 'what came meanwhile is the first').toHaveAttribute('data-thread-id', late.id)
+  await expect.poll(() => inView(page, 'The hose is mended.'), { message: 'and in his view' }).toBe(true)
+  await expect(items(page).nth(1), 'then what he wrote before he left').toHaveAttribute('data-thread-id', T.beds[20]!)
   await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
 
   // A read one opened, and folded again: its head stays where he pressed, also with the pointer elsewhere before.
@@ -514,8 +523,9 @@ for (const [name, width] of [['the side pane', 1440], ['a phone', 390]] as const
     await framesDrawn(page, 8)
     await at(page, 'org-threads-view-time').click()
     await back(1, left[1]!)
+    // By conversation goes by the time: picked again, it is made anew and he starts at its top.
     await at(page, 'org-threads-time-conversation').click()
-    await back(0, left[0]!)
+    await atTheTop(page)
   })
 }
 
@@ -729,7 +739,7 @@ test('Clear all far below a decision he just answered in words: what he reads st
   await expect(next).toBeInViewport()
 })
 
-test('the count key goes to a decision, its number key chooses; words he began keep their place through the List', async ({ page }) => {
+test('the count key goes to a decision, its number key chooses; words he began are in it after the List', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -763,14 +773,13 @@ test('the count key goes to a decision, its number key chooses; words he began k
   await bed.getByRole('button', { name: 'Reply', exact: true }).click()
   await page.keyboard.type('Plant it on Monday')
   await framesDrawn(page, 6)
-  const stood = (await bed.boundingBox())!.y
   await at(page, 'org-threads-view-list').click()
   await framesDrawn(page, 8)
   await at(page, 'org-threads-view-time').click()
-  await expect(bed.locator('textarea')).toHaveValue('Plant it on Monday')
-  await framesDrawn(page, 20)
-  expect(Math.abs((await bed.boundingBox())!.y - stood), 'the one he writes in stands where it stood').toBeLessThan(2)
-  // On a phone the decision he writes in is taller than the view, its top above it: its field still comes back where it was.
+  await atTheTop(page)
+  await reach(page, bed)
+  await expect(bed.locator('textarea'), 'his words are still in it').toHaveValue('Plant it on Monday')
+  // On a phone too: the decision he writes in keeps his words.
   await page.setViewportSize({ width: 390, height: 780 })
   const field = items(page).and(page.locator(`[data-thread-id="${PATH_THREAD}"]`)).first().locator('textarea').first()
   await field.click()
@@ -778,12 +787,11 @@ test('the count key goes to a decision, its number key chooses; words he began k
   await field.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(page, 8)
   await shot(page, at(page, 'org-threads').first(), 'phone-draft')
-  const at0 = (await field.boundingBox())!.y
   for (const to of ['org-threads-view-list', 'org-threads-view-tree', 'org-threads-view-time']) { await at(page, to).click(); await framesDrawn(page, 10) }
+  await atTheTop(page)
+  await reach(page, field)
   await expect(field).toHaveValue('Oak, but painted')
-  await framesDrawn(page, 20)
   await shot(page, at(page, 'org-threads').first(), 'phone-draft-back')
-  expect(Math.abs((await field.boundingBox())!.y - at0), 'the field he writes in is where he left it').toBeLessThan(2)
   await field.fill('')
 })
 
@@ -887,7 +895,7 @@ test('a newer one of the thread he is on takes no focus; Enter does his, and the
   await expect(his).not.toHaveAttribute('data-thread-item', '')
 })
 
-test('a title pressed and Time again at once: back at his place', async ({ page }) => {
+test('a title pressed and Time again at once: made anew by the time, from its top', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -896,19 +904,18 @@ test('a title pressed and Time again at once: back at his place', async ({ page 
   await expect(async () => { await setScroll(page, 1e6); await expect(bed).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 20_000 })
   await bed.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(page, 6)
-  // One above it is greyed: it comes back as a line, and the one he pressed still stands where it stood.
+  // One above it is greyed: it comes back as a line.
   const above = items(page).and(page.locator(`[data-thread-id="${T.beds[19]!}"]`)).first()
   await above.getByRole('button', { name: 'Acknowledge', exact: true }).click()
   await expect(above).toHaveClass(/is-greyed/)
   await framesDrawn(page, 8)
-  const stood = (await bed.boundingBox())!.y
   await bed.getByTestId('thread-time-card').click()
   await expect(at(page, 'thread-time-list')).toHaveCount(0)
   await framesDrawn(page, 8)
   await at(page, 'org-threads-view-time').click()
-  await expect(bed).toBeAttached()
-  await framesDrawn(page, 20)
-  expect(Math.abs((await bed.boundingBox())!.y - stood)).toBeLessThan(2)
+  await atTheTop(page)
+  await reach(page, above)
+  await expect(above).toHaveClass(/is-line/)
 })
 
 test('the bar row: no key covers the count, at every width', async ({ page }) => {

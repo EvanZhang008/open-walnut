@@ -67,6 +67,8 @@ export interface PlaceStore {
   placesOf: (list: string) => ViewPlaces;
   /** Keeps `place` as the list's place in `view`: the list left last is the last one dropped. */
   keepPlace: (list: string, view: PlacedView, place: ViewPlace) => void;
+  /** That view's place is no longer kept: it starts fresh. */
+  dropPlace: (list: string, view: PlacedView) => void;
   /** What changed since the last write goes to storage now. */
   flush: () => void;
   /** Every place forgotten, in storage too (a test starts fresh). */
@@ -101,6 +103,12 @@ export function placeStore(storage: () => PlaceStorage | null, later: (run: () =
       if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
       cancel ??= later(flush, PLACES_WRITE_MS);
     },
+    dropPlace: (list, view) => {
+      const { [view]: had, ...rest } = all().get(list) ?? { node: list };
+      if (!had) return;
+      all().set(list, rest);
+      cancel ??= later(flush, PLACES_WRITE_MS);
+    },
     flush,
     forget: () => {
       cancel?.();
@@ -125,6 +133,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
 export const placesOf = tab.placesOf;
 export const keepPlace = tab.keepPlace;
+export const dropPlace = tab.dropPlace;
 /** What changed since the last write goes to the tab's storage now. */
 export const flushPlaces = tab.flush;
 export const forgetPlaces = tab.forget;
