@@ -88,8 +88,7 @@ function markOf(mine: string, keeps: HisAnswer, nowMs: number, cardId?: string):
   const decision = keeps.threadId ? cardId : keeps.statusId;
   return {
     ask: mine, with: placeKey(keeps), at: new Date(nowMs).toISOString(), node: keeps.node, ...(keeps.threadId ? { threadId: keeps.threadId } : {}),
-    // Another team's words kept on this task: never a code or a password (credential-text.ts).
-    said: withoutCredentials(keeps.ask).replace(/\s+/g, ' ').trim().slice(0, SAID_MAX),
+    said: flat(keeps.ask, SAID_MAX),
     ...(decision ? { decision } : {}), key: askKey(keeps.ask),
   };
 }
@@ -134,9 +133,11 @@ function markJudged(key: string, now: number): void {
   judged.set(key, now);
   while (judged.size > JUDGED_MAX) judged.delete(judged.keys().next().value as string);
 }
-/** How many times the model called a pair one decision in this process: twice is found (kept, so one found while telling is off is told once it is on), once waits for its second read. */
-const same = new Map<string, number>();
-registerMemoryHolder({ name: 'standing-asks.same', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: same.size, chars: same.size * JUDGED_KEY_CHARS }) });
+/** The pairs the model called one decision in this process: FOUND after two reads (kept, so one found while telling is off is told once it is on), else the questions its first read was of (askedIn): a changed one starts over. */
+const same = new Map<string, string>();
+const FOUND = '';
+const askedIn = (a: HisAnswer, b: HisAnswer) => [askKey(a.ask), askKey(b.ask)].sort().join('|');
+registerMemoryHolder({ name: 'standing-asks.same', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: same.size, chars: [...same].reduce((n, [k, v]) => n + k.length + v.length, 0) }) });
 /** Pairs found and only logged (telling is off, or two cards of one task), once per process. */
 const seenOff = new Set<string>();
 registerMemoryHolder({ name: 'standing-asks.seenOff', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: seenOff.size, chars: seenOff.size * JUDGED_KEY_CHARS }) });
@@ -152,6 +153,7 @@ export function noteStandingSwitches(on: boolean): void { passOff = !on; }
 /** Read and off: no end of a followed place is told, so nothing may stay hidden on one (standing-pointer.ts). */
 export const standingPassKnownOff = (): boolean => passOff;
 
+/** Another team's words as kept or quoted here: one line, cut, never a code or a password (credential-text.ts). */
 export const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** The note the pass brings into the session of the one that gives way. Pure. */
@@ -166,8 +168,7 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
     : `report needs with same_as ${keeps.node} (task_report_set, or name it as the same decision in ${STATUS_QUESTION} after your turn)`;
   return [
     `You ask the user ${mine}: "${flat(gives.ask, ASK_MAX)}".`,
-    // Another team's words quoted here: never a code or a password (credential-text.ts).
-    `${sure ? 'The same decision' : 'What looks like the same decision'} waits on him ${theirs} since ${keeps.at.slice(5, 16).replace('T', ' ')} UTC: "${withoutCredentials(keeps.ask).replace(/\s+/g, ' ').trim().slice(0, ASK_MAX)}".`,
+    `${sure ? 'The same decision' : 'What looks like the same decision'} waits on him ${theirs} since ${keeps.at.slice(5, 16).replace('T', ' ')} UTC: "${flat(keeps.ask, ASK_MAX)}".`,
     `${retells(gives, keeps) ? 'Your card lists that task, which does the work, so its ask is the one he answers.' : keeps.at <= gives.at ? 'That place asked first, so it keeps the ask.' : 'Your card lists a task that asks him something of its own, so the other place keeps the ask.'} Both are open asks of him now.`,
     `${sure ? '' : `Read that ${keeps.threadId ? `card first (thread_get ${keeps.threadId})` : `task first (task_get ${keeps.node})`}. `}If yours is that decision, take yours off him in this turn: ${off}. Send that task what its ${keeps.threadId ? 'card' : 'ask'} lacks (task_send, expect_reply=false). Walnut tells you his answer.`,
     'If yours asks more than that one does, keep only the part it does not ask. If yours is another decision, leave it as it is: you are told this once.',
@@ -188,8 +189,7 @@ async function sameAmong(
   /** Its session named these places itself: read whether or not they share a word with it. */
   named = false,
 ): Promise<{ keeps: HisAnswer; level: RepeatLevel } | null> {
-  // By the words: the same words before alike ones, then the first in the order (the place the others give way to too).
-  // A card known only by its title is the model's to read (ask-open.ts openWordsCount).
+  // By the words: the same before alike, then the first in the order. A card known only by its title is the model's to read (ask-open.ts openWordsCount).
   let byWords: { keeps: HisAnswer; level: RepeatLevel } | null = null;
   for (const k of gives.byTitle ? [] : fresh) {
     const level = repeatLevel({ text: gives.ask }, k);
@@ -199,14 +199,14 @@ async function sameAmong(
   const pair = (k: HisAnswer) => pairKey(gives, k);
   // A pair the model called one decision in this process is that still: found while telling was off,
   // it is told once telling is on, with no second model call.
-  const known = fresh.find((k) => same.get(pair(k)) === 2);
+  const known = fresh.find((k) => same.get(pair(k)) === FOUND);
   if (known) return { keeps: known, level: 'meaning' };
   const unread = fresh.filter((k) => !judged.has(pair(k)));
   if (!unread.length || budget.calls >= budget.max) return null;
   const { sameAskByMeaningJudged, MEANING_LIST_MAX, MEANING_DETAIL_FULL_MAX } = await import('../same-ask-meaning.js');
   const words = gives.threadId && !gives.byTitle ? `${gives.title}\n${gives.ask}` : gives.ask;
   // One called the same decision once needs its second read alone: with one call a pass, a pair is found in two passes.
-  const once = unread.find((k) => same.has(pair(k)));
+  const once = unread.find((k) => same.get(pair(k)) === askedIn(gives, k));
   // Those that share a word with it, at most MEANING_LIST_MAX a call: the rest are listed by a later pass, once these were judged.
   const listed = once ? [once] : named ? unread.slice(0, MEANING_LIST_MAX) : meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
   if (!listed.length) return null;
@@ -227,7 +227,7 @@ async function sameAmong(
       for (const k of listed) markJudged(pair(k), nowMs);
       return null;
     }
-    same.set(pair(listed[at]!), 1);
+    same.set(pair(listed[at]!), askedIn(gives, listed[at]!));
     while (same.size > JUDGED_MAX) same.delete(same.keys().next().value as string);
   }
   // A SAME is read once more before anyone is told, that place alone and with both details whole
@@ -240,7 +240,7 @@ async function sameAmong(
   // Only that pair has a verdict now: the model names one place a call, so the others it listed are read again.
   markJudged(pair(listed[at]!), nowMs);
   if (!again.hit) { same.delete(pair(listed[at]!)); return null; }
-  same.set(pair(listed[at]!), 2);
+  same.set(pair(listed[at]!), FOUND);
   return { keeps: listed[at]!, level: 'meaning' };
 }
 
@@ -497,7 +497,7 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
   const first = `At ${m.at.slice(5, 16).replace('T', ' ')} UTC you were told the user is asked ${tell ? `"${flat(m.said ?? '', ASK_MAX)}"` : 'a decision of yours'} ${where}, and to leave that decision to it.`;
   if (ended.how === 'answered') {
     const who = ended.by ? `${flat(ended.by, 40)} answered it there in his place` : 'He answered it there';
-    const chose = withoutCredentials(ended.chose).replace(/\s+/g, ' ').trim().slice(0, 80);
+    const chose = flat(ended.chose, 80);
     return [
       first,
       tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${read}).`,
@@ -515,14 +515,14 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
   if (ended.how === 'changed' && m.apart === 'unread') {
     return [
       first,
-      `That place asks him in other words now, and it could not be read whether that is still the decision you left to it${tell && ended.now ? `: "${withoutCredentials(ended.now).replace(/\s+/g, ' ').trim().slice(0, ASK_MAX)}"` : ''}.`,
+      `That place asks him in other words now, and it could not be read whether that is still the decision you left to it${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}.`,
       `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
     ].join('\n');
   }
   return [
     first,
     ended.how === 'changed'
-      ? `That place asks him another decision now${tell && ended.now ? `: "${withoutCredentials(ended.now).replace(/\s+/g, ' ').trim().slice(0, ASK_MAX)}"` : ''}. The earlier question is no longer in front of him there, and no answer of his to it is recorded there.`
+      ? `That place asks him another decision now${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}. The earlier question is no longer in front of him there, and no answer of his to it is recorded there.`
       : `It no longer waits on him there: ${why ? `that card ${why}` : 'the place was closed or taken back'}, and no answer of his is recorded there (${read} says why${m.threadId ? '' : '; he may have answered in that task\'s chat'}).`,
     'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
     'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',

@@ -37,6 +37,8 @@ import { __resetStandingAsks, runStandingAsks, standingTellOn, JUDGED_PER_PASS }
 
 const ORDER = 'Send the pump order to the supplier?'
 const REVIEW = 'Pump replacement: who reviews the order, and may it go out?'
+/** Another question put on REVIEW's card. */
+const CHANGED = 'Paint the pump before the order comes?'
 const PAINT = 'Paint the pump house green or white before the open day?'
 const FIRST = 'th-a0de0001'
 const LATER = 'th-a0de0002'
@@ -205,7 +207,7 @@ describe('the calls of a pass', () => {
       await putCards(t.id, card(t.id, `th-c40e000${i}`, CHORES[i]!, 20 - i))
     }
   }
-  const ofOneTask = () => judged.filter((input) => /^\d+\. From "Orchard lead"/m.test(input) && [ORDER, REVIEW, PAINT].some((w) => ownOf(input).includes(w)))
+  const ofOneTask = () => judged.filter((input) => /^\d+\. From "Orchard lead"/m.test(input) && [ORDER, REVIEW, PAINT, CHANGED].some((w) => ownOf(input).includes(w)))
 
   it('one of them is for an unread pair of one task, however many pairs of two tasks are unread', async () => {
     await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, PAINT, 3))
@@ -236,6 +238,21 @@ describe('the calls of a pass', () => {
     for (const found of [0, 1]) {
       await pass()
       expect(judged).toHaveLength(JUDGED_PER_PASS)
+      expect(ofOneTask()).toHaveLength(1)
+      expect(rows(FOUND)).toHaveLength(found)
+    }
+  })
+
+  it('a card that changed its question after the first of the two reads is read twice in its new words', async () => {
+    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, REVIEW, 3))
+    await putChores()
+    oneMatter(ORDER, REVIEW, CHANGED)
+    await pass()
+    expect(ofOneTask()).toHaveLength(1)
+    // Another question on the same card, which the model calls one with the first card's too.
+    await putCards(lead.id, card(lead.id, FIRST, ORDER, 30), card(lead.id, LATER, CHANGED, 3))
+    for (const found of [0, 1]) {
+      await pass()
       expect(ofOneTask()).toHaveLength(1)
       expect(rows(FOUND)).toHaveLength(found)
     }
