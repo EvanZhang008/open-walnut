@@ -498,6 +498,11 @@ export function notesIndexUnfinished(): boolean {
   return structureBuild !== null || buildFailure !== null
 }
 
+/** Why the last build failed, or null (none did, or another runs since). */
+export function notesIndexBuildFailure(): Error | null {
+  return buildFailure
+}
+
 /**
  * Until the index holds every note: the build that runs now, and one started here when the last
  * failed. Throws when that one fails too, so that a reader never takes the empty or half written
@@ -632,6 +637,10 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
 }
 
 async function performRebuild(options: RebuildIndexOptions): Promise<void> {
+  // With no index every write below does nothing, and the build would end as if it had written the
+  // notes. Asked before the build begins: an index that cannot be opened was not touched, so it is no
+  // failed build, and is used as it is once it opens (notes-v2.ts notesIndexReady).
+  if (!stopped && bootPolicy('notes-indexer')) openNotesIndexOrThrow()
   rebuilding = true
   const startedAt = Date.now()
   let endStructure = () => {}
@@ -644,8 +653,6 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   }
   try {
     if (stopped) return
-    // With no index every write below does nothing, and the build would end as if it had written the notes.
-    if (bootPolicy('notes-indexer')) openNotesIndexOrThrow()
     await withFileLock(NOTES_INDEX_PATH, async () => {
       setIndexMeta(REBUILD_UNFINISHED_META, '1')
       clearAll()

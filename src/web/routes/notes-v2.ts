@@ -52,6 +52,7 @@ import {
   rebuildIndex,
   isRebuilding,
   notesIndexUnfinished,
+  notesIndexBuildFailure,
   notesIndexBuilt,
   stopNotesIndexer,
   resetNotesIndexer,
@@ -2040,6 +2041,8 @@ notesV2Router.get('/index/status', async (_req: Request, res: Response, next: Ne
   try {
     ensureIndexBootstrap()
     await bootstrapWork // a build it starts is then said (`rebuilding`), with the count so far
+    // A start or a build that failed: the count below is then not the vault's.
+    const failure = bootstrapFailure?.error ?? notesIndexBuildFailure()
     const lastRebuild = getIndexMeta('last_full_rebuild')
     let embedState: 'idle' | 'embedding' | 'unavailable' = 'idle'
     if (isFollower() || process.env.WALNUT_DISABLE_SEARCH === '1') {
@@ -2060,6 +2063,7 @@ notesV2Router.get('/index/status', async (_req: Request, res: Response, next: Ne
       embedState,
       dbSizeBytes: dbSizeBytes(),
       rebuilding: isRebuilding(),
+      ...(failure ? { error: failure.message } : {}),
       ...(embedState === 'unavailable' ? { degraded: 'semantic-unavailable' as const } : {}),
     })
   } catch (err) {

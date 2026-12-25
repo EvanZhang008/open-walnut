@@ -188,6 +188,7 @@ describe('reads while the notes index is being built', () => {
     const broken = vi.spyOn(ni.getNotesIndexDb()!, 'transaction').mockImplementation(() => { throw new Error('the disk is full (test)') })
     const failed = await getJson('/api/mention-sources/notes/search?q=garden&limit=6')
     expect(failed.body).toMatchObject({ items: [], error: 'failed' })
+    expect((await getJson('/api/notes-v2/index/status')).body).toMatchObject({ rebuilding: false, error: 'the disk is full (test)' })
     broken.mockRestore()
     const again = await getJson('/api/mention-sources/notes/search?q=garden&limit=6')
     expect(again.body.error).toBeUndefined()
@@ -233,7 +234,7 @@ describe('reads while the notes index is being built', () => {
     expect((await getJson('/api/mention-sources/notes/search?q=garden&limit=6')).body).toMatchObject({ items: [], error: 'failed' })
     expect(paths((await getJson('/api/notes-v2/list')).body.notes)).toEqual(['garden.md', 'shed.md'])
     await expect(rebuildIndex(), 'a rebuild with no index to write').rejects.toThrow('could not be opened')
-    resetNotesIndexer()
+    expect((await getJson('/api/notes-v2/index/status')).body).toMatchObject({ rebuilding: false, docCount: 0, error: 'The notes index could not be opened' })
 
     await fs.rmdir(ni.NOTES_INDEX_PATH)
     await fs.rename(`${ni.NOTES_INDEX_PATH}.aside`, ni.NOTES_INDEX_PATH)
@@ -241,6 +242,7 @@ describe('reads while the notes index is being built', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000) // past the wait between two tries
     expect((await getJson('/api/notes-v2/tags')).body.tags).toEqual([{ tag: 'plants', count: 1 }])
     expect(ni.getIndexMeta('last_full_rebuild')).toBe(built)
+    expect((await getJson('/api/notes-v2/index/status')).body.error).toBeUndefined()
   })
 
   it('a semantic search neither waits for the build nor fails with it; a hybrid one fails only with nothing to give', async () => {
@@ -302,8 +304,8 @@ describe('the readers of the index, in the source', () => {
     'web/routes/notes-v2.ts performNotesSearchInner: searchFolders': 'only after the word search, which waited',
     'web/routes/notes-v2.ts performNotesSearchInner: countNotesUnderFolders': 'the folders the word search or searchFolders found',
     'web/routes/notes-v2.ts listNotesFlat: listNotes': 'every note comes from the files while the index is unfinished',
-    'web/routes/notes-v2.ts get /index/status: getIndexMeta': 'says it is rebuilding',
-    'web/routes/notes-v2.ts get /index/status: docCount': 'says it is rebuilding',
+    'web/routes/notes-v2.ts get /index/status: getIndexMeta': 'says that a build runs, or why the index failed',
+    'web/routes/notes-v2.ts get /index/status: docCount': 'says that a build runs, or why the index failed',
   }
   const read = (file: string) => fs.readFile(path.join(SRC, file), 'utf-8')
   const readsOfIndex = async () => new Set(exportedFunctions(await read('core/notes-index.ts')).filter((name) => !NOT_READS.has(name)))
