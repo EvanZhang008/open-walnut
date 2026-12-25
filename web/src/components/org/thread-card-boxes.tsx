@@ -52,6 +52,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
+import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
@@ -216,7 +217,7 @@ const greyAttr = (grey: boolean): Record<`data-${string}`, string> => (grey ? { 
 function EarlierNew({ n }: { n: number }) {
   return <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" title={earlierNewTitle(n)} data-testid="org-thread-earlier-unread" />;
 }
-function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, grey, cardTask, reply: to, snooze, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, grey, cardTask, reply: to, snooze, readsWith, choseOf, fold }: BoxProps & { /** The choices of a decision he made that a box draws under its words. */ choseOf: (b: Box) => Box['chose']; /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
   const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask, useOtherWriter(t.reply_by, cardTask));
@@ -242,7 +243,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const bubbles = bubblesOf(reply.stands ? b.messages.filter((m) => m !== reply.stands) : b.messages, t, !!b.text?.trim() || live);
   const own = ownWords(b);
   const { before, after } = besideOwn(b);
-  const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} />;
+  const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} chose={choseOf(x)} />;
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state, word: !!status }, (at) => clock(at, now));
@@ -271,7 +272,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
       {/* Its other stored answers (request-more-answers.ts), on a message that heads no Request. */}
       {before.length > 0 && <MoreWords list={before} t={t} now={now} words={otherWords} />}
-      {b.text || live ? <RowWords t={t} text={own.text ?? ''} source={sourceOfBox(own, t)} live={live} decided={own.decided} his={b.kind === 'opener' && hisOpener(t.opener)} whole={keepsTitle({ ...own, ack }, t.title)} /> : null}
+      {b.text || live ? <RowWords t={t} text={own.text ?? ''} source={sourceOfBox(own, t)} live={live} decided={own.decided} chose={choseOf(own)} his={b.kind === 'opener' && hisOpener(t.opener)} whole={keepsTitle({ ...own, ack }, t.title)} /> : null}
       {after.length > 0 && <MoreWords list={after} t={t} now={now} words={otherWords} />}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <BoxLast />}
@@ -503,15 +504,16 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   };
   // A Response that says only the title says it: there is a row for it, read or not.
   // While his answer's own picture stands on the card (thread-decided.ts), the choices are in it, once.
-  const pictureOf = (b: Box) => !!b.chose && !!placed?.some((x) => (x.decided?.row.options ?? []).map((o) => o.label).join('\n') === b.chose!.options.join('\n'));
-  const words = (b: Box) => <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={!!b.live} decided={b.decided} chose={pictureOf(b) ? undefined : b.chose} whole={keepsTitle({ ...b, ack: b.ack ?? { id: b.ackId, at: b.at } }, t.title)} />;
+  const labelsOf = (cs: ReadonlyArray<{ label: string }>) => cs.map((c) => c.label).join('\n');
+  const choseOf = (b: Box): Box['chose'] => (b.chose && placed?.some((x) => !!x.decided && labelsOf(choicesAsked(x.decided.row)?.choices ?? []) === labelsOf(b.chose!.options)) ? undefined : b.chose);
+  const words = (b: Box) => <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={!!b.live} decided={b.decided} chose={choseOf(b)} whole={keepsTitle({ ...b, ack: b.ack ?? { id: b.ackId, at: b.at } }, t.title)} />;
   const placeOf = (b: Box) => placed?.find((x) => x.b === b);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow words={words} key={placeOf(b)?.place ?? b.key} b={b} t={t} at={placeOf(b)} parts={parts ?? {}} onShow={beside ? (m) => showHis(m) : null} status={wordOf(b, false, isPast(placeOf(b)))} grey={greyOf(b, false)} reply={reply} snooze={snoozeOf([{ b, earlier: false }])} now={now} heads={heads} tasks={tasks} leave={leave} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow choseOf={choseOf} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
   const runKey = (b: Box): string => (heads ? drawnRun(t.id, b.key) : undefined) ?? runOfBox(heads, b);

@@ -60,11 +60,9 @@
 .org-thread.is-keys-below .is-requests .org-thread-decision-question { font-size: var(--font-size-md); line-height: 20px; }
 /* What a decision he made decided, over the words that asked it (request-decided.ts). */
 .org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
-/* What it offered, one under the other as he saw them, none to press: the one he picked is outlined and says so. */
-.org-request-words > .org-answer-options { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
-.org-request-words > .org-answer-options > .btn { justify-content: flex-start; }
-.org-request-words > .org-answer-options > [data-chosen] { color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg-muted); }
-.org-request-words > .org-answer-options > [data-chosen]::after { content: 'Your pick'; margin-inline-start: auto; white-space: nowrap; font-size: var(--font-size-sm); }
+/* What it offered, none to press, as far apart as while it waited (its rows: actions/ask-card.css). */
+.org-decided-options { margin-top: 8px; }
+.org-decided-options > .org-answer-options { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
 .org-request-asked.is-read :is(.org-thread-q, .org-request-words, .org-request-repeats) { --fg: var(--fg-muted); color: var(--fg-muted); }
 /* The card greyed whole by his last Acknowledge: a Request that still waits for its Response stays white, its status in sight (thread-ack-stay.css leaves it out). */

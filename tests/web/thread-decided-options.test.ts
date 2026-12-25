@@ -28,6 +28,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { DecidedPick } = await import('../../web/src/components/org/card-field-slot')
 const { ThreadChoiceAnswer } = await import('../../web/src/components/org/ThreadChoiceAnswer')
 const { ThreadLetterAnswer } = await import('../../web/src/components/org/ThreadLetterAnswer')
+const { RowWords } = await import('../../web/src/components/org/card-live-words')
 
 const base = { id: 'th-basil0000001', title: 'What do we lay on the path?', state: 'needs', messages: [], updatedAt: '2026-12-24T10:00:00.000Z' }
 const KINDS = [
@@ -54,5 +55,15 @@ describe('the options of a decision he answered, once the thread is past it', ()
     expect(options(), 'answered in his own words').toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: false }])
     await draw('Lay bark')
     expect(options(), 'he picked one').toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: true }])
+  })
+})
+
+describe('the options of a decision he made, on a card drawn anew', () => {
+  it('each says its detail, the recommended one and his pick are marked, and one with no detail is its name alone', async () => {
+    const chose = { options: [{ label: 'Lay gravel', id: 'gravel', recommended: true }, { label: 'Lay bark', id: 'bark', detail: 'Soft, and gone in two years' }], pick: 'Lay bark' }
+    await act(async () => { root.render(createElement(MemoryRouter as never, null, createElement(RowWords as never, { t: base, text: 'The path is dug.', source: undefined, chose }))) })
+    expect(options()).toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: true }])
+    const said = [...host.querySelectorAll('[data-testid="org-thread-decided-options"] button')].map((b) => [b.getAttribute('data-detail'), b.getAttribute('data-recommended')])
+    expect(said).toEqual([[null, 'true'], ['Soft, and gone in two years', null]])
   })
 })

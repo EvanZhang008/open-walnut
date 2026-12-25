@@ -16,6 +16,8 @@
  *  6. The switch off: one box per message, as before.
  *  7. No Request says WIP (the thread's head does); it says Acknowledged when he acted on the newest words under it, or on a full answer elsewhere on the
  *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
+ *  8. A decision he made keeps its options as they were while it waited, each with its description and the recommended one marked,
+ *     greyed, his pick named: at his press and after a reload, as tall as before. Asked as agents ask (the thread's PATCH, a letter).
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
  */
@@ -36,7 +38,7 @@ const PROJECT = `Greenhouse requests ${STAMP}`
 const STILLS = process.env.REQUEST_STILLS ?? 'test-results/request-response'
 const SWITCH = 'threads_request_response'
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box']
-const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true, letters_as_threads: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
 const TAG: Record<Width, string> = { 1280: 'a', 390: 'b' }
@@ -235,6 +237,18 @@ const bell = (w: Width) => ({
     asked(msg(w, BELL, 3), 2, 5, 'ok and who hears the bell', null, { asks: 'Can the old alarm go off?' }),
   ],
 })
+const STAKES = 13
+const STAKE_ASK = 'How do we stake the pear tree?'
+/** One with a description that wraps on a phone, the recommended one, and one with none. */
+const STAKE_OPTIONS = [
+  { id: 'two', label: 'Two stakes', detail: 'One on each side with a soft tie, so the trunk can still move a little and grows strong', recommended: true },
+  { id: 'one', label: 'One stake', detail: 'Quicker, and it rubs the bark' },
+  { id: 'none', label: 'Leave it' },
+]
+const stakes = (w: Width) => ({
+  id: threadId(w, STAKES), title: `The pear tree leans ${STAMP}`, titled: true, state: 'working', createdAt: at(90), updatedAt: at(50), latest: 'Looking at the tree',
+  messages: [asked(msg(w, STAKES, 1), 1, 60, 'the pear tree leans, can we do something', null, { asks: 'What do we do about the pear tree?' })],
+})
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -243,17 +257,30 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w), stakes(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+  // Asked the way an agent asks: by its session, through the route its thread_update calls, and by a letter.
+  const agent = { 'x-walnut-caller-sid': lead.sid }
+  for (const w of WIDTHS) {
+    const asks = await request.patch(`/api/v1/tasks/${lead.task}/threads/${threadId(w, STAKES)}`, { headers: agent, data: {
+      state: 'needs', ask: STAKE_ASK, reply: 'The young pear leans to the east, and the wind picks up next week.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes',
+    } })
+    expect(asks.ok(), await asks.text()).toBe(true)
+    const letter = await request.post('/api/v1/human-inbox', { headers: agent, data: {
+      subject: `Net the cherries (${w}) ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'The birds are back and the first cherries turn red.',
+      actions: [{ id: 'net', label: 'Net the whole tree', description: 'Two hours of work, and no bird gets in', recommended: true }, { id: 'share', label: 'Share them', description: 'No work, and about half are left' }],
+    } })
+    expect(letter.status(), await letter.text()).toBe(201)
+  }
 })
 test.afterAll(async ({ request }) => {
   await releaseServer?.(request)
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
-async function openCard(page: Page, width: Width, id: string, on = true): Promise<Locator> {
+async function openCard(page: Page, width: number, id: string, on = true): Promise<Locator> {
   await page.setViewportSize({ width, height: 1000 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, on ? [...PAGE_ON, SWITCH] : PAGE_ON, on ? [] : [SWITCH])
@@ -277,7 +304,7 @@ async function openCard(page: Page, width: Width, id: string, on = true): Promis
   return card
 }
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
-async function still(page: Page, card: Locator, name: string, width: Width): Promise<void> {
+async function still(page: Page, card: Locator, name: string, width: number): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
   // From its first line: scrolled, the pinned head covers the line under it.
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
@@ -683,6 +710,63 @@ for (const w of WIDTHS) {
       } else await expect(card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
     }
   })
+}
+
+/** Each option row as drawn: its label, what stands beside it, whether it is marked, and its height. */
+const optionRows = (options: Locator) => options.locator('[data-testid="org-answer-option"]').evaluateAll((els) => els.map((el) => {
+  const said = (pseudo: string) => { const c = getComputedStyle(el, pseudo).content; return c === 'none' || c === 'normal' ? '' : c.replace(/^"|"$/g, '') }
+  return { label: el.textContent, detail: said('::before'), mark: said('::after'), picked: el.hasAttribute('data-chosen'), off: el.hasAttribute('disabled'), height: Math.round(el.getBoundingClientRect().height * 10) / 10 }
+}))
+const threadsNow = async (page: Page) => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads: Array<{ id: string; title: string; state: string }> }).threads
+for (const [w, screen] of [[1280, 1440], [390, 390]] as const) {
+  for (const [of, name] of [['its thread', 'One stake'], ['a letter', 'Share them'], ['its recommended option', 'Two stakes']] as const) {
+    test(`a decision he made keeps what each option said (${of}, ${screen})`, async ({ page }) => {
+      const letter = of === 'a letter', again = of === 'its recommended option'
+      const id = letter ? (await threadsNow(page)).find((t) => t.title.startsWith(`Net the cherries (${w})`))!.id : threadId(w, STAKES)
+      if (again) {
+        const asks = await page.request.patch(`/api/v1/tasks/${lead.task}/threads/${id}`, { headers: { 'x-walnut-caller-sid': lead.sid }, data: { state: 'needs', ask: 'And how do we stake the plum tree?', reply: 'The plum beside it leans too.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes' } })
+        expect(asks.ok(), await asks.text()).toBe(true)
+      }
+      let card = await openCard(page, screen, id)
+      const live = card.locator('[data-decision-box] .org-answer-options')
+      await expect(live.getByTestId('org-answer-option').first()).toBeEnabled()
+      const asked = await optionRows(live)
+      expect(asked[0]!.mark).toBe('Recommended')
+      expect(asked.map((r) => r.detail).filter(Boolean)).toHaveLength(2)
+      await still(page, card, `13-${of.replace(/ /g, '-')}-1-live`, screen)
+      await live.getByTestId('org-answer-option').filter({ hasText: name }).click({ timeout: 10_000 })
+      await expect(live.getByTestId('org-answer-option').first()).toBeDisabled()
+      if (!letter) await expect(live.locator('[data-chosen="true"]')).toHaveText(name)
+      const pressed = await optionRows(live)
+      expect(pressed.map(({ label, detail, mark, height }) => ({ label, detail, mark, height })), 'nothing in the rows moves at his press').toEqual(asked.map(({ label, detail, mark, height }) => ({ label, detail, mark, height })))
+      await still(page, card, `13-${of.replace(/ /g, '-')}-2-picked`, screen)
+      await expect.poll(async () => (await threadsNow(page)).find((x) => x.id === id)?.state).not.toBe('needs')
+
+      card = await openCard(page, screen, id)
+      const made = card.getByTestId('org-thread-decided-options').last()
+      // What he is done with is folded when he comes back: opened as he opens it, a line of several first, until the options show.
+      for (let i = 0; i < 6 && !(await made.isVisible()); i++) {
+        const shut = card.locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-box-line"]')
+        if (!(await shut.count())) break
+        await shut.first().click()
+      }
+      await expect(made).toBeVisible()
+      const rows = await optionRows(made)
+      await still(page, card, `13-${of.replace(/ /g, '-')}-3-reloaded`, screen)
+      console.log(`option rows ${of} ${screen}: live ${asked.map((r) => r.height)} pressed ${pressed.map((r) => r.height)} reloaded ${rows.map((r) => r.height)}`)
+      expect(rows.map((r) => [r.label, r.detail]), 'each option still says what it said').toEqual(asked.map((r) => [r.label, r.detail]))
+      expect(rows.every((r) => r.off)).toBe(true)
+      const others = (list: typeof rows) => list.filter((r) => r.label !== name).map((r) => r.height)
+      expect(others(rows), 'as tall as while it waited').toEqual(others(asked))
+      // The picked one says "Your pick" too: where a narrow row has no room for it, its description takes one more line.
+      const more = rows.find((r) => r.picked)!.height - asked.find((r) => r.label === name)!.height
+      expect(more).toBeGreaterThanOrEqual(0)
+      expect(more).toBeLessThanOrEqual(screen === 390 ? 18 : 0)
+      const marks = again ? ['Recommended, your pick', '', ''] : letter ? ['Recommended', 'Your pick'] : ['Recommended', 'Your pick', '']
+      expect(rows.map((r) => r.mark)).toEqual(marks)
+      expect(rows.filter((r) => r.picked).map((r) => r.label)).toEqual([name])
+    })
+  }
 }
 
 for (const w of WIDTHS) {

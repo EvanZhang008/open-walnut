@@ -17,6 +17,7 @@ import type { ReactNode } from 'react';
 import { useCardIds } from './card-ids';
 import { AskOptions } from './OrgInlineAnswer';
 import type { OrgThread } from '@/api/org-threads';
+import type { Chose } from '../../../../src/core/org/thread-repick';
 import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
 import { liveWordsOf } from './card-live-thread';
 import { ThreadReplyDescription } from './thread-reply-card';
@@ -28,12 +29,22 @@ const NO_PICK = async () => false;
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
-export function RowWords({ t, text, source, live, whole = false, his = false, decided, chose }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean; /** The question of a decision he made: over the words that asked it (request-decided.ts). */ decided?: string; /** Its choices, under them, the one he picked marked. */ chose?: { options: string[]; pick?: string } }) {
+export function RowWords({ t, text, source, live, whole = false, his = false, decided, chose }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean; /** The question of a decision he made: over the words that asked it (request-decided.ts). */ decided?: string; /** Its choices, under them, the one he picked marked. */ chose?: Chose }) {
   // `whole`: an answer he has not read that is only the title, drawn whole (thread-message-rows.ts keepsTitle).
   const words = live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
   // `his`: words he wrote (an opener of his), drawn as he wrote them, an id he pasted included.
-  if (decided || chose) return <>{decided && <DecidedQuestion text={decided} />}{words}{chose && <AskOptions testId="org-thread-decided-options" options={chose.options.map((label) => ({ value: label, label }))} chosen={chose.pick ?? ''} disabled onPick={NO_PICK} />}</>;
+  if (decided || chose) return <>{decided && <DecidedQuestion text={decided} />}{words}{chose && <DecidedOptions chose={chose} />}</>;
   return his ? <HisOwnWords>{words}</HisOwnWords> : words;
+}
+
+/** What it offered, drawn as the options it had while it waited (AskOptions, actions/ask-card.css), greyed: each with its detail, the recommended one and the one he picked marked. */
+function DecidedOptions({ chose }: { chose: Chose }) {
+  const recommended = chose.options.find((c) => c.recommended)?.label;
+  return (
+    <div className="org-decided-options">
+      <AskOptions testId="org-thread-decided-options" options={chose.options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={chose.pick ?? ''} disabled onPick={NO_PICK} />
+    </div>
+  );
 }
 
 function DecidedQuestion({ text }: { text: string }) {

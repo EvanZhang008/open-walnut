@@ -190,6 +190,7 @@ const KEY_BEFORE: Record<string, string> = {
   // An option row of an ask card: its ::before is the row's detail line, and the phone rule leaves
   // it out (`:not([data-detail])`); the row is taller than 44 px with its two lines.
   'components/actions/ask-card.css :: .ask-card-answer .org-answer-options .btn[data-detail]::before': 'detail line',
+  'components/actions/ask-card.css :: .org-decided-options .org-answer-options .btn[data-detail]::before': 'detail line',
   'components/actions/ask-card.css :: .ask-card-answer .org-answer-options .btn.btn-primary[data-detail]::before': 'detail line',
   // The same 44 px outset, written for the session surfaces before the family had one.
   'styles/phone-fixes.css :: .app-shell-navigation .session-history .msg-more-btn::before': 'the same outset',

@@ -10,13 +10,14 @@
  */
 import { optionNamedBy } from '../ask-options.js';
 import { personsReply } from './thread-answer-facts.js';
+import type { AskChoice } from './thread-ask-choices.js';
 import type { ThreadReply } from './thread-requests.js';
 
 /** On his message: the decision whose pick it changes, the choices that stood there, and the one he had picked. */
 export interface Repick { was: string; options: string[]; askId?: string }
 
-/** A decision he made, as its options are drawn: the one he picked, and where another goes while it can still be his (repickAt). */
-export interface Chose { options: string[]; pick?: string; change?: { re: string; replies: string[] } }
+/** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
+export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
 
 type Said = { id: string; at: string; text?: string; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; repick?: Repick; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
 export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }

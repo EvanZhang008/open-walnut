@@ -144,8 +144,10 @@
 
 /* Its options: a list, one row each, its line of why beside it in small grey (cut to the row), the
    recommended row blue with its word at the right. The why is the button's data-detail, drawn
-   here, so the button's name stays its label. */
+   here, so the button's name stays its label. The options of a decision he made (.org-decided-options:
+   org/card-live-words.tsx, styles/thread-requests.css) are these same rows, off for good. */
 .hib-actions .btn.hib-action-btn,
+.org-decided-options .org-answer-options .btn,
 .ask-card-answer .org-answer-options .btn,
 .ask-card-answer .org-answer-check {
   flex: 1 1 100%; min-width: 0; justify-content: flex-start; gap: 10px; text-align: left;
@@ -171,8 +173,10 @@
 .ask-card-answer .org-answer-options .btn.btn-primary { box-shadow: none; }
 /* The why wraps under the label when the row has no room beside it, read whole, never cut to a
    hover (2026-11-30: a recommended option's why read "Two days ..." in a narrow rail). */
-.ask-card-answer .org-answer-options .btn[data-detail] { flex-wrap: wrap; row-gap: 0; }
-.ask-card-answer .org-answer-options .btn[data-detail]::before {
+.ask-card-answer .org-answer-options .btn[data-detail],
+.org-decided-options .org-answer-options .btn[data-detail] { flex-wrap: wrap; row-gap: 0; }
+.ask-card-answer .org-answer-options .btn[data-detail]::before,
+.org-decided-options .org-answer-options .btn[data-detail]::before {
   content: attr(data-detail); order: 1; flex: 1 1 8em; min-width: 0;
   white-space: normal; overflow-wrap: anywhere;
   font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted);
@@ -180,21 +184,34 @@
 .ask-card-answer .org-answer-options .btn.btn-primary[data-detail]::before { color: inherit; opacity: 0.82; }
 /* An off option row keeps the row's own fill and hairline, blue or not; its why reads in full grey. */
 .ask-card-answer .org-answer-options .btn.btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); }
-.ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before { color: var(--btn-off-text); opacity: 1; }
+.ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before,
+.org-decided-options .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before { color: var(--btn-off-text); opacity: 1; }
 /* On a card or box greyed by his stay (styles/thread-ack-stay.css) the rows are keys that are off as a
    whole: the family's one off look (buttons.css: the off grey fill, the off words), not the row's own
    white or blue. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
   background: var(--btn-off-fill); box-shadow: none; color: var(--btn-off-text);
 }
+/* The rows of a decision he made, on a card drawn anew: the same rows, as tall, in that same grey. The one he
+   picked is outlined and says so where the mark stands, beside "Recommended" when it was that one. */
+.org-decided-options .org-answer-options .btn {
+  min-height: 34px; padding: 4px 12px; border: none; background: var(--btn-off-fill); box-shadow: none;
+  font-size: var(--font-size-md); font-weight: 500;
+}
+.org-decided-options .org-answer-options .btn[data-chosen] { flex-wrap: wrap; color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg-muted); }
+.org-decided-options .org-answer-options .btn[data-chosen]::after { content: 'Your pick'; }
+.org-decided-options .org-answer-options .btn[data-chosen][data-recommended]::after { content: 'Recommended, your pick'; }
 /* An option row turned off takes its off look at once, never a fade through a look he could press. */
 .ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { transition: none; }
 /* A narrow card: the words keep the row's width and the mark goes under them at the right, never
    squeezing the words into a column beside it (2026-11-26, the Home rail: four lines of a short label). */
-.ask-card-answer .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }
+.ask-card-answer .org-answer-options .btn[data-recommended],
+.org-decided-options .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }
 /* Its word in the row's own text colour, never faded: white on the blue row reads at 4.5:1 only at
    full strength (--btn-primary-fill; 0.82 read about 4.0:1, review of 2026-12-09). */
-.ask-card-answer .org-answer-options .btn[data-recommended]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 1; }
+.ask-card-answer .org-answer-options .btn[data-recommended]::after,
+.org-decided-options .org-answer-options .btn[data-recommended]::after,
+.org-decided-options .org-answer-options .btn[data-chosen]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 1; }
 /* Several may be picked: the same rows, a box to tick in each, the picked ones edged in blue. */
 .ask-card .org-answer-check { min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-sm); font-size: var(--font-size-md); font-weight: 500; gap: 8px; cursor: pointer; }
 .ask-card .org-answer-check.is-on { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }
