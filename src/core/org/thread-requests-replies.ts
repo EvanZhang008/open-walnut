@@ -240,7 +240,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const again = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
-      else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? latest, ev);
+      else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? grownIn(e, latest, ev) ?? latest, ev);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -270,6 +270,20 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
 function answeredIn(events: ReadonlyMap<string, readonly Filing[]>, summary: Filing): string | undefined {
   const { text } = withoutNote(summary).ev;
   return [...events].filter(([, evs]) => evs.some((x) => x.now && x.from === 'answer' && x.at === summary.at && says(x.text, text))).pop()?.[0];
+}
+
+/**
+ * The request where an answer he has not read stands that these words of the same session say whole and go on from: one
+ * answer, grown there (fileOne), never a second beside it under his newest message (2026-12-25). Short words ("Done.") are
+ * the start of many answers: they are known only by as many characters as a cut text is (CUT_MIN). The shorter words
+ * once more are that answer too, and nothing new. His newest message, still with no answer, is what is answered now: it keeps them.
+ */
+function grownIn(e: Edit, latest: string, summary: Filing): string | undefined {
+  const { ev } = withoutNote(summary);
+  if (!(e.head(latest)?.replies() ?? []).some((r) => !isTold(r))) return undefined;
+  const its = (r: ThreadReply): boolean => !actedOn(r) && r.kind === 'answer' && !isTold(ev) && sameSession(r, ev) && norm(r.text).length >= CUT_MIN && (grewFrom(r.text, ev.text) || grewFrom(ev.text, r.text));
+  const at = (k: string): string => (e.head(k)?.replies() ?? []).filter(its).reduce((a, r) => (r.at > a ? r.at : a), '');
+  return at(latest) ? latest : e.keys().map((k) => ({ k, at: at(k) })).filter((x) => x.at).sort((a, b) => a.at.localeCompare(b.at)).pop()?.k;
 }
 
 /**
@@ -615,12 +629,14 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
   const target = to ?? head.last();
   // A later message this write names takes the reply; one it names nothing for, never. A reply stored before places counts for its whole number, and stays.
   const move = (r: ThreadReply, back = false) => { if (to !== undefined && r.placed && (to > head.home(r) || back)) where.set(r.name, to); };
+  // An answer that grew says something he has not seen: it is of the time it grew, so a press on what his card showed before never reads it.
+  const grew = (r: ThreadReply, by: Filing | ReplyEvent): boolean => !!now && r.kind === 'answer' && by.kind === 'answer' && !same(r.text, by.text) && grewFrom(r.text, by.text);
   const merge = (i: number) => {
     const r = replies[i]!;
     const text = textOf(r, ev);
     const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
     const from = r.from !== 'opener' && (r.kind === 'ask' || ev.kind === 'ask') ? fromBoth(r, ev) : ev.from;
-    replies[i] = sayingNow({ ...r, ...withoutUndef(ev), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' ? ev.at : r.at }, says);
+    replies[i] = sayingNow({ ...r, ...withoutUndef(ev), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
     // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the
     // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
     if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }

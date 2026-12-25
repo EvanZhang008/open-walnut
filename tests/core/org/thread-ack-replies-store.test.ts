@@ -30,7 +30,6 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { namingReplies } from '../../../web/src/api/org-threads'
 import { conversationsOf } from '../../../web/src/components/org/conversation-status'
@@ -102,6 +101,55 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.patchThread(NODE, q1.thread.id, { ack_replies: said.map(({ req, name }) => ({ req, name })) }, 'human')
     const now = status5Of(await read(q1.thread.id) as never, Date.now())
     expect([now.thread, now.messages[said[0]!.id]]).toEqual(['done', 'acknowledged'])
+  })
+
+  it('an answer said again with a sentence added takes the place of the shorter one, unread, of its own time; another detail, one he read, or another session is an answer of its own', async () => {
+    setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
+    onTestFinished(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
+    const DONE = 'The gate is painted green on both sides, and it closes by itself now.', MORE = `${DONE} The hinges are oiled too.`
+    const say = (id: string, reply: string, sid = 's-painter') => store.patchThread(NODE, id, { reply, state: 'answered' }, `task:${NODE}`, { sid } as never)
+    const texts = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies.filter((x) => x.kind === 'answer' && !x.text.startsWith('The hedge')).map((x) => [r.no, x.text, x.acted?.how]))
+    /** His older question, answered by DONE under it, and his newest, answered before. */
+    const answered = async (hedgeRead = true) => {
+      const q1 = await store.fileThreadMessage(NODE, { text: 'Can you paint the gate?', via: 'chat', at: ago(30) })
+      await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'On it.', at: ago(29), part: true, interim: true }]]))
+      const q2 = await store.fileThreadMessage(NODE, { text: 'And did you cut the hedge?', via: 'chat', at: ago(20), threadId: q1.thread.id })
+      await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'The hedge is cut, down to two metres.', at: ago(19) }]]))
+      const hedge = requestsOf(await read(q1.thread.id))[1]!
+      if (hedgeRead) await store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: hedge.no!, name: hedge.replies[0]!.name }] }, 'human')
+      await say(q1.thread.id, DONE)
+      const t = await read(q1.thread.id), [a, b] = requestsOf(t)
+      expect(await texts(t.id)).toEqual([[a!.no, DONE, undefined]])
+      const it = a!.replies.find((x) => x.text === DONE)!
+      return { id: t.id, old: a!.no!, newest: b!.no!, it }
+    }
+    const grown = await answered()
+    await say(grown.id, MORE)
+    expect(await texts(grown.id)).toEqual([[grown.old, MORE, undefined]])
+    const now = requestsOf(await read(grown.id))[0]!.replies.find((x) => x.text === MORE)!
+    expect([now.id, now.name, now.at > grown.it.at]).toEqual([grown.it.id, grown.it.name, true])
+    // The shorter words once more are nothing new.
+    await say(grown.id, DONE)
+    expect(await texts(grown.id)).toEqual([[grown.old, MORE, undefined]])
+    expect(requestsOf(await read(grown.id))[0]!.replies.find((x) => x.text === MORE)!.at).toBe(now.at)
+    await store.patchThread(NODE, grown.id, { ack_replies: [{ req: grown.old, name: now.name }] }, 'human')
+    expect(status5Of(await read(grown.id) as never, Date.now()).thread).toBe('done')
+
+    for (const [words, sid] of [[MORE.replace('both sides', 'one side'), 's-painter'], [MORE.replace('closes', 'never closes'), 's-painter'], [MORE, 's-other']] as const) {
+      const other = await answered()
+      await say(other.id, words, sid)
+      expect(await texts(other.id), words).toEqual([[other.old, DONE, undefined], [other.newest, words, undefined]])
+    }
+    // His newest message has no answer yet: the longer words are its answer.
+    const open = await answered()
+    await store.fileThreadMessage(NODE, { text: 'Did you oil the hinges as well?', via: 'chat', at: ago(5), threadId: open.id })
+    await say(open.id, MORE)
+    expect(await texts(open.id)).toEqual([[open.old, DONE, undefined], [requestsOf(await read(open.id)).at(-1)!.no, MORE, undefined]])
+    // Something else there is still his to read, so his press does not close the card.
+    const his = await answered(false)
+    await store.patchThread(NODE, his.id, { ack_replies: [{ req: his.old, name: his.it.name }] }, 'human')
+    await say(his.id, MORE)
+    expect(await texts(his.id)).toEqual([[his.old, DONE, 'ack'], [his.newest, MORE, undefined]])
   })
 
   it('its Undo: recorded with the reply names it sent, and unack puts the reply back unread in both layers', async () => {
