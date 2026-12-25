@@ -257,6 +257,8 @@ test('7. threads the agent opened: his words, a Reply and a picture alone are al
   await shot(page, b, 'agent-opened-sent')
   // The Undo of the last merge: the picture is on its own card, the words of the other one are still here.
   await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  // The merged card stands grey till then, with his words: the Undo is over once its line says so.
+  await expect(page.locator(cardSel(b)).getByTestId('org-thread-undo-line')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
   await expect(page.locator(cardSel(c))).toBeVisible({ timeout: 30_000 })
   await openCard(page, c)
   await expect(page.locator(cardSel(c)).locator('.org-thread-follow img')).toHaveCount(1)
@@ -272,6 +274,8 @@ test('8. two threads the agent opened, merged and undone: his words are back on 
   await openCard(page, b)
   await expect.poll(() => shows(page, b), { timeout: 30_000 }).toEqual(['Lower the bucket'])
   await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  // The merged card stands grey till then, with his words: the Undo is over once its line says so.
+  await expect(page.locator(cardSel(b)).getByTestId('org-thread-undo-line')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
   await expect(page.locator(cardSel(a))).toBeVisible({ timeout: 30_000 })
   await openCard(page, a)
   await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])
@@ -280,4 +284,22 @@ test('8. two threads the agent opened, merged and undone: his words are back on 
   await openCard(page, a)
   await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])
   await shot(page, a, 'agent-opened-undone')
+})
+
+test('9. words at a card\'s end stand on the white of its own field, and stay in sight as the whole card greys', async ({ page, request }) => {
+  const a = await opened(request, 'Hedge height', 'The hedge is two metres.'), b = await opened(request, 'Hedge trim', 'Trimmed on Monday.'), c = await opened(request, 'Hedge gap', 'One gap by the gate.')
+  await open(page, a)
+  await (await typeOnCard(page, a, 'Plant one more')).blur()
+  await merge(request, a, b)
+  await merge(request, c, b)
+  const kept = page.locator(cardSel(b)), left = kept.locator('.org-thread-box-reply textarea')
+  await openCard(page, b)
+  await expect(left).toHaveValue('Plant one more', { timeout: 30_000 })
+  const fill = (el: Element) => getComputedStyle(el.closest('.wn-input')!).backgroundColor
+  expect(await left.evaluate(fill)).toBe(await kept.locator('.is-card-field textarea').evaluate(fill))
+  await kept.getByRole('button', { name: /^Acknowledge \d+ replies/ }).click()
+  await expect(kept).toHaveAttribute('data-ack-stay', '')
+  await expect(left).toBeVisible()
+  await expect(left).toHaveValue('Plant one more')
+  await shot(page, b, 'agent-opened-greyed')
 })
