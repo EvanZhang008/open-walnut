@@ -1,6 +1,6 @@
 /**
  * When the defaults of one session end (thread-wait-time.ts: times nobody chose), put right after a write gave
- * one, when its task is parked or comes back, and before one that is due wakes anybody. Run by the step of the
+ * one or left a thread waiting with none, when its task is parked or comes back, and before one that is due wakes anybody. Run by the step of the
  * snoozes (thread-snooze-wake.ts); what is due for it is kept in thread-snooze-times.ts.
  *
  *  - Its task is parked (WAITING): it comes back by its own clock or trigger. The defaults take the clock's time
@@ -13,7 +13,7 @@
 import type { SessionRecord, Task } from '../types.js';
 import type { OrgThread, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 import { defaultNodes, unsettle } from './thread-snooze-times.js';
-import { defaultWaitMs, defaultWaitOf, WAIT_STEPS } from './thread-wait-time.js';
+import { defaultWaitMs, defaultWaitOf, firstWait, WAIT_STEPS, waitsUntimed } from './thread-wait-time.js';
 
 const AGAIN_MS = 60_000;
 
@@ -49,8 +49,8 @@ async function inTurn(taskId: string): Promise<boolean> {
   return !!session && inTurnNow(session);
 }
 
-/** Put the defaults of `taskId`'s session right, wherever their threads are. */
-export async function settleDefaultWaits(taskId: string, task: Task | undefined, nowMs: number): Promise<void> {
+/** Put the defaults of `taskId`'s session right, wherever their threads are, and give one to each waiting thread of its own with no time (`wakes`: a session can be woken for it). */
+export async function settleDefaultWaits(taskId: string, task: Task | undefined, nowMs: number, wakes: boolean): Promise<void> {
   if (!task || task.phase === 'COMPLETE') return;
   const by: ThreadWriter = `task:${taskId}`;
   const nodes = defaultNodes(taskId);
@@ -59,13 +59,18 @@ export async function settleDefaultWaits(taskId: string, task: Task | undefined,
   const store = await import('./threads-store.js');
   const waits: Array<{ node: string; id: string; s: ThreadSnoozed }> = [];
   for (const node of nodes) for (const t of (await store.readThreads(node)).threads) {
-    const s = defaultWaitOf(t, by);
+    const s = defaultWaitOf(t, by) ?? (wakes && node === taskId && waitsUntimed(t) ? firstWait(by, nowMs) : undefined);
     if (s) waits.push({ node, id: t.id, s });
   }
   const next = settledWaits(waits, parkClock(task), nowMs);
-  for (const node of new Set(waits.filter((w) => next.has(w.id)).map((w) => w.node))) {
+  for (const node of new Set(waits.map((w) => w.node))) {
     // A default given or ended since the read is looked at by the write that did it.
     const was = new Map(waits.filter((w) => w.node === node).map((w) => [w.id, w.s]));
-    await store.putDefaultWaits(node, (t: OrgThread) => (defaultWaitOf(t, by) && t.snoozed!.at === was.get(t.id)?.at && t.snoozed!.until === was.get(t.id)?.until ? next.get(t.id) : undefined));
+    await store.putDefaultWaits(node, (t: OrgThread) => {
+      const s = was.get(t.id), now = defaultWaitOf(t, by);
+      if (!s) return undefined;
+      if (now) return now.at === s.at && now.until === s.until ? next.get(t.id) : undefined;
+      return waitsUntimed(t) ? next.get(t.id) ?? s : undefined;
+    });
   }
 }

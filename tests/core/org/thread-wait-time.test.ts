@@ -14,9 +14,9 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { defaultWaitHours, waitNote, nextWait } from '../../../src/core/org/thread-wait-time.js'
+import { defaultWaitHours, nextWait, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
 import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
-import { mergeThreads, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, type OrgThread, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
 
 /** What makes his reading of each reply his own (a reply is the card's words). */
 const SWITCHES = [setReplyTag, setOneMatter, setReplyIsCard]
@@ -57,7 +57,7 @@ describe('a thread a session leaves waiting has a time', () => {
     expect(waitNote(kept, {}, ME)).toBeUndefined()
   })
 
-  it('one that waited from before has none until the session writes on it', async () => {
+  it('one that waited from before has the first one from the session\'s next write on it, when no step gave it one', async () => {
     const id = await asked()
     await patchThread(NODE, id, { state: 'pending' }, ME)
     expect((await thread(id)).snoozed).toBeUndefined()
@@ -140,6 +140,27 @@ describe('a time nobody chose is longer each time nothing came of it', () => {
     vi.setSystemTime(Date.now() + 1000)
     await mine(id, { state: 'pending' })
     expect(await hours(id)).toBe(FIRST)
+  })
+})
+
+describe('a thread that waits with no time', () => {
+  const T: OrgThread = { id: 'th-shed00001', title: 'Shed', titled: true, state: 'pending', by: ME, createdAt: iso(0), updatedAt: iso(0),
+    messages: [{ id: 'tm-shed00001', at: iso(0), text: 'paint the shed when it is dry', via: 'chat' }] } as OrgThread
+  const over = { until: iso(1), at: iso(0), by: ME }
+  it.each<[string, Partial<OrgThread>, boolean]>([
+    ['waiting, none set', {}, true],
+    ['its time is over', { snoozed: { ...over, ended: { at: iso(1) } } }, true],
+    ['its time is still to come', { snoozed: over }, false],
+    ['at work', { state: 'working' }, false],
+    ['closed', { closed: { at: iso(0), by: ME, why: 'done' } as never }, false],
+    ['another task asks him there', { askOwner: { task: 'beds', at: iso(0) } as never }, false],
+    ['folded under a new decision', { foldedUnder: 'th-shed00002' as never }, false],
+    ['its work goes on by the node\'s word', { ackPlaced: { to: 'working', by: 'node', at: iso(0) } as never }, false],
+  ])('%s', (_name, more, want) => {
+    const t = { ...T, ...more } as OrgThread
+    expect(waitsUntimed(t)).toBe(want)
+    // One rule for who has such a time: what no step gives one gets none after a wake either.
+    if (!want && !more.snoozed) expect(nextWait({ ...t, snoozed: over }, ME, T0 + HOUR)).toBeUndefined()
   })
 })
 

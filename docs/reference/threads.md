@@ -2810,7 +2810,8 @@ unread stayed under Waiting with nobody told.
   session). Such a time is a default (`snoozed.byDefault`, how many in a row). It goes on: its wake leaves the next
   one on the thread, 12 hours, then 24 each, so a session with nothing new writes nothing, and one that said nothing
   of the thread forgets nothing. The wake of a time a session chose leaves the first one (4 hours) on a thread
-  that still waits; the end of his own snooze leaves none, for the card is back where he had it. It is 4 again once he wrote or there are words for him. A thread that waited from before has no time until the session's next write on it, so no crowd wakes.
+  that still waits; the end of his own snooze leaves none, for the card is back where he had it. It is 4 again once he wrote or there are words for him. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
+  of the snoozes finds and gives 4 hours (`waitsUntimed`), and each pass looks again at one whose session could not be woken.
   A wip line after its own snoozed line ends that wait.
 - **A default wakes nothing that has its own clock** (`thread-wait-settle.ts`): the defaults of one session end
   together, at the earliest of them: one wake looks at them all, none waits past its time, and the session is told

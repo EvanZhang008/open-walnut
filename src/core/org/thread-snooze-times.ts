@@ -3,28 +3,17 @@
  * (threads-store.ts mutateThreads) tells the timer (thread-recheck.ts startThreadRecheck), so a session is
  * woken at that time (thread-snooze-wake.ts) and not at the next pass. The threads' own files stay the record.
  */
-import { hisSnoozeRuns, movedAway, parseSnoozeUntil, SNOOZE_MIN_MS, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { mergedAway } from './thread-merged-record.js';
-import { newsSince } from './thread-view.js';
+import { hisSnoozeRuns, parseSnoozeUntil, SNOOZE_MIN_MS, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { SNOOZE_RETRY_MS, snoozeDueAt } from './thread-snooze-due.js';
+import { waitsUntimed } from './thread-wait-time.js';
 
-/** A wake recorded as on its way and not confirmed (a failed send, a restart before it) is tried again after this. */
-export const SNOOZE_RETRY_MS = 10 * 60_000;
-
-/** When there is something to do for the snooze on `t` (ms), or null: none set, ended early, or dealt with. Pure. */
-export function snoozeDueAt(t: OrgThread): number | null {
-  const s = t.snoozed;
-  if (!s || t.closed || movedAway(t) || mergedAway(t) || newsSince(t, s.at)) return null;
-  const until = Date.parse(s.until);
-  if (!Number.isFinite(until)) return null;
-  if (!s.ended) return until;
-  return s.ended.pending ? Math.max(until, Date.parse(s.ended.at) + SNOOZE_RETRY_MS) : null;
-}
+export { SNOOZE_RETRY_MS, snoozeDueAt };
 
 /** node -> the soonest time one of its snoozes needs this. */
 const ends = new Map<string, number>();
 /** node -> who set its snoozes that still have to end, each with the soonest end. */
 const setters = new Map<string, ReadonlyMap<string, number>>();
-/** node -> the tasks whose sessions left a thread of it waiting with no time (thread-wait-time.ts), each with those threads' times. */
+/** node -> the tasks with a time nobody chose there, or (the node itself) a waiting thread with none yet (thread-wait-time.ts), each with those threads' times. */
 const defaults = new Map<string, ReadonlyMap<string, string>>();
 /** task -> when its defaults are to be looked at together (thread-wait-settle.ts). */
 const unsettled = new Map<string, number>();
@@ -54,6 +43,7 @@ function noteDefaults(node: string, file: Pick<ThreadsFile, 'threads'>): void {
   const now = new Map<string, string>();
   for (const t of file.threads) {
     const s = t.snoozed;
+    if (waitsUntimed(t)) { now.set(node, `${now.get(node) ?? ''} ${t.id}@${UNTIMED}`); continue; }
     if (!s?.byDefault || s.ended || !s.by.startsWith('task:') || snoozeDueAt(t) === null) continue;
     const task = s.by.slice(5);
     now.set(task, `${now.get(task) ?? ''} ${t.id}@${s.until}${s.clock ? 'c' : ''}`);
@@ -61,7 +51,11 @@ function noteDefaults(node: string, file: Pick<ThreadsFile, 'threads'>): void {
   const was = defaults.get(node);
   if (now.size) defaults.set(node, now); else defaults.delete(node);
   for (const [task, is] of now) if (was?.get(task) !== is) unsettle(task, 0);
+  for (const task of was?.keys() ?? []) if (!now.has(task) && !defaultNodes(task).length) unsettled.delete(task);
 }
+const UNTIMED = 'none';
+/** The nodes with a waiting thread that has no time yet: each pass has them looked at again, for one whose session could not be woken may be back (thread-recheck.ts). */
+export const untimedNodes = (): string[] => [...defaults].filter(([node, by]) => by.get(node)?.includes(`@${UNTIMED}`)).map(([node]) => node);
 /** The nodes that hold a default of `taskId`. */
 export const defaultNodes = (taskId: string): string[] => [...defaults].filter(([, by]) => by.has(taskId)).map(([node]) => node);
 /** `taskId`'s defaults are looked at together at `at` (ms). */

@@ -191,8 +191,11 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
   if (homeWritesStopped()) { again(); return []; }
   // The doors are closed for a leader switch: the times stay, and the timer's floor (doorTimerFloorMs) is long meanwhile.
   if (doorsClosed()) { for (const id of unsettled) unsettle(id, nowMs); return []; }
+  const { teamOf } = await import('../sessions/team-stop.js');
+  const stoppedTeams = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
   for (const id of unsettled) {
-    try { await settleDefaultWaits(id, all.find((t) => t.id === id), nowMs); } catch (err) {
+    const task = all.find((t) => t.id === id);
+    try { await settleDefaultWaits(id, task, nowMs, keepsThreads(task) && !('why' in await sessionOf(id, all, stoppedTeams))); } catch (err) {
       unsettle(id, nowMs + SNOOZE_RETRY_MS);
       log.task.warn('org threads: the default waits of a task not put right', { taskId: id, error: err instanceof Error ? err.message : String(err) });
     }
@@ -201,8 +204,6 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
   const nodes = snoozesDueAt(nowMs);
   if (!nodes.length) return [];
   const store = await import('./threads-store.js');
-  const { teamOf } = await import('../sessions/team-stop.js');
-  const stoppedTeams = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
   const tooOld = await wakesBegan(nowMs) - SNOOZE_LATE_MS;
   const at = new Date(nowMs).toISOString();
   const wakes = new Map<string, Wake>();

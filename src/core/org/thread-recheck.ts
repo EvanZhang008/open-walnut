@@ -42,7 +42,7 @@ import { sharedAnswers, threadOverdue, type ThreadOverdue } from './thread-view.
 import { cutEnd } from '../text-cut.js';
 import { heldOwed, owesNothingSince } from './answered-since.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
-import { defaultNodes, nextSnoozeEnd, onSnoozeSet, putOffSnoozes, unsettle } from './thread-snooze-times.js';
+import { defaultNodes, nextSnoozeEnd, onSnoozeSet, putOffSnoozes, unsettle, untimedNodes } from './thread-snooze-times.js';
 import { parkClock } from './thread-wait-settle.js';
 import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
@@ -354,6 +354,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     const { listTasks } = await import('../task-manager.js');
     const all = await listTasks();
     // First the threads whose snooze ended (thread-snooze-wake.ts); a node woken for one hears of its overdue ones on a later pass.
+    for (const node of untimedNodes()) unsettle(node, nowMs);
     woken.push(...await runSnoozeWakes(all, nowMs));
     const nodes = (await nodesReminded(all)).filter((n) => !woken.includes(n.id));
     const store = await import('./threads-store.js');

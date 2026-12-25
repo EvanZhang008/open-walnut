@@ -53,7 +53,7 @@ import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/t
 import { runThreadRecheck, startThreadRecheck, THREAD_RECHECK_SCAN_MS } from '../../../src/core/org/thread-recheck.js'
 import { moveThreadIn, SNOOZE_MIN_MS } from '../../../src/core/org/threads-model.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { _resetSnoozesForTesting, nextSnoozeEnd, SNOOZE_RETRY_MS, snoozeRaisedNote } from '../../../src/core/org/thread-snooze-times.js'
+import { _resetSnoozesForTesting, nextSnoozeEnd, SNOOZE_RETRY_MS, snoozeRaisedNote, unsettle, untimedNodes } from '../../../src/core/org/thread-snooze-times.js'
 import { _resetWakesBeganForTesting, readAllSnoozes, runSnoozeWakes, SNOOZE_LATE_MS, WAKE_GAP_MS, WAKES_PER_STEP, wakesBeganPath } from '../../../src/core/org/thread-snooze-wake.js'
 
 const MIN = 60_000
@@ -128,18 +128,20 @@ describe('a snooze that ends', () => {
   })
 
   it.each([
-    ['closed', (id: string) => patchThread('garden', id, { close: 'dropped' }, 'human')],
-    ['unsnoozed', (id: string) => patchThread('garden', id, { snooze: '' }, 'human')],
-    ['written in by him', (id: string) => fileThreadMessage('garden', { text: 'and the tulips?', via: 'thread', threadId: id, at: new Date().toISOString() })],
-  ])('wakes nobody when the thread was %s in between', async (_name, act) => {
+    ['closed', (id: string) => patchThread('garden', id, { close: 'dropped' }, 'human'), null],
+    // It waits all the same, so it has the first time nobody chose, from the next step on.
+    ['unsnoozed', (id: string) => patchThread('garden', id, { snooze: '' }, 'human'), T0 + (31 + 240) * MIN],
+    ['written in by him', (id: string) => fileThreadMessage('garden', { text: 'and the tulips?', via: 'thread', threadId: id, at: new Date().toISOString() }), null],
+  ])('wakes nobody when the thread was %s in between', async (_name, act, next) => {
     const id = await working('garden', 'roses')
     now(1)
     await snooze('garden', id, 30)
     now(10)
     await act(id)
-    expect(nextSnoozeEnd()).toBeNull()
     expect(await run(31)).toEqual([])
+    expect(await run(32)).toEqual([])
     expect(sends).toEqual([])
+    expect(nextSnoozeEnd()).toBe(next)
   })
 
   it('several due at once are one note', async () => {
@@ -252,7 +254,9 @@ describe('a snooze that ends', () => {
     expect(await run(31 + SNOOZE_LATE_MS / MIN)).toEqual([])
     expect(sends).toEqual([])
     expect((await thread('garden', old)).messages).toHaveLength(before)
-    expect(nextSnoozeEnd()).toBeNull()
+    // It still waits: the first time nobody chose, not a wake now.
+    for (const m of [32, 33]) expect(await run(m + SNOOZE_LATE_MS / MIN)).toEqual([])
+    expect(nextSnoozeEnd()).toBe(T0 + (32 + 240) * MIN + SNOOZE_LATE_MS)
     const began = await fs.readFile(wakesBeganPath(), 'utf8')
     const start = 40 + SNOOZE_LATE_MS / MIN
     now(start)
@@ -332,6 +336,32 @@ describe('a snooze that ends', () => {
     expect((await thread('beds', his)).snoozed).toMatchObject({ by: 'human', ended: { at: new Date(T0 + 120 * MIN).toISOString() } })
     expect(await run(359)).toEqual([])
     expect(await run(360)).toEqual(['garden'])
+  })
+
+  it('any thread that waits with no time gets the first one at the next step, once he has read what is on it; none where nobody can be woken', async () => {
+    const waits = await working('garden', 'roses')
+    const read = await answered('garden', 'tulips')
+    const gone = await working('nosession', 'ferns')
+    stopped.add('beds'); const halted = await working('beds', 'moss')
+    await patchThread('garden', read, { state: 'pending' }, 'task:garden')
+    now(10)
+    expect(await run(10)).toEqual([])
+    const first = { until: new Date(T0 + 250 * MIN).toISOString(), by: 'task:garden', byDefault: 1 }
+    expect((await thread('garden', waits)).snoozed).toMatchObject(first)
+    expect((await thread('garden', read)).snoozed).toBeUndefined()
+    expect((await thread('nosession', gone)).snoozed).toBeUndefined()
+    expect((await thread('beds', halted)).snoozed).toBeUndefined()
+    now(20)
+    await patchThread('garden', read, { known: 'all' }, 'human')
+    await run(20)
+    expect((await thread('garden', read)).snoozed).toMatchObject(first)
+    expect(await run(250)).toEqual(['garden'])
+    expect(sends).toHaveLength(1)
+    // He starts it again: the pass has it looked at, and it gets its time then.
+    expect(untimedNodes().sort()).toEqual(['beds', 'nosession'])
+    stopped.delete('beds'); unsettle('beds', 0)
+    await run(260)
+    expect((await thread('beds', halted)).snoozed).toMatchObject({ byDefault: 1 })
   })
 
   it('a parked task whose clock passed and whose session is not back: its thread is written once, not at every step', async () => {
