@@ -584,6 +584,55 @@ describe('endless motion out of view is held', () => {
     expect(pulse.playState).toBe('running');
   });
 
+  it('content above that grows by small steps lets go of what it brings near though the observer never tells, with what he scrolled counted in', () => {
+    for (const scrolls of [0, 10]) {
+      const { chat } = page();
+      const above = chat.add(new FakeElement());
+      const dot = chat.add(new FakeElement()).add(new FakeElement());
+      const io = watching();
+      const pulse = dot.start();
+      frame();
+      chat.at = [0, 800];
+      dot.at = [-3_000, -2_990];
+      io.say(false, dot);
+      const sizes = sizesOf();
+      sizes.say([above, 100]);
+      let reads = 0;
+      const read = dot.getBoundingClientRect.bind(dot);
+      dot.getBoundingClientRect = () => { reads++; return read(); };
+      let steps = 0;
+      for (; pulse.playState === 'paused' && steps < 100; steps++) {
+        chat.scrollTop -= scrolls;
+        dot.at = [dot.at[0] + 40 + scrolls, dot.at[1] + 40 + scrolls];
+        if (scrolls > 0) send('scroll', chat);
+        sizes.say([above, 140 + steps * 40]);
+        if (dot.at[1] > 0) expect(pulse.playState, `in sight at ${dot.at[0]} px`).toBe('running');
+      }
+      expect(pulse.playState).toBe('running');
+      expect(reads, `looks in ${steps} steps`).toBeLessThan(steps / 4);
+      stop();
+    }
+  });
+
+  it('an answer that streams into the last row, however long, has no place read, and what is held asked about once for many steps', () => {
+    const { chat } = page();
+    const dot = chat.add(new FakeElement()).add(new FakeElement());
+    const last = chat.add(new FakeElement());
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.say(false, dot);
+    let reads = 0;
+    let asked = 0;
+    dot.getBoundingClientRect = () => { reads++; return { top: 0, bottom: 10, left: 0, right: 100 }; };
+    const order = last.compareDocumentPosition.bind(last);
+    last.compareDocumentPosition = (el: FakeElement) => { asked++; return order(el); };
+    const sizes = sizesOf();
+    for (let i = 0; i < 200; i++) sizes.say([last, 100 + i * 40]);
+    expect([reads, pulse.playState]).toEqual([0, 'paused']);
+    expect(asked, 'times what is held was asked about, in 200 steps').toBeLessThan(30);
+  });
+
   it('a keeper that scrolls behind the look at what moved has the frame looked at once more, before it is drawn', () => {
     const { chat, dot } = page();
     const row = chat.add(new FakeElement());

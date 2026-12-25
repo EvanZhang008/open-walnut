@@ -241,8 +241,11 @@ let askTimer: ReturnType<typeof setTimeout> | null = null;
 /** Elements on which an animation started, read together in the frame's callbacks. */
 const started = new Set<Element>();
 let startedFrame = 0;
-/** Of each scroller with something held in it, where it stood when it was last looked at, and how far from there it was last seen. */
-const looked = new Map<Element, { top: number; left: number; off: number }>();
+/**
+ * Of each scroller with something held in it, since it was last looked at: where it stood then, how far
+ * from there it was last seen, by how much it and its rows changed size, and which of them did.
+ */
+const looked = new Map<Element, { top: number; left: number; off: number; grown: number; changed: Set<Element> }>();
 
 /** Has the observer say where each running one is now. One that left the page is dropped: it is not watched, so nothing else tells. */
 function askRunning(): void {
@@ -328,7 +331,7 @@ function comeIn(el: Element): void {
 
 /** `box` is looked at now: how far it goes is told from here on. */
 function lookedAt(box: Element): void {
-  looked.set(box, { top: box.scrollTop, left: box.scrollLeft, off: 0 });
+  looked.set(box, { top: box.scrollTop, left: box.scrollLeft, off: 0, grown: 0, changed: new Set() });
 }
 
 /** Lets go of what is out of view in `box` and near its edges now, and has the observer say again where each is. */
@@ -346,31 +349,35 @@ function letGoNear(box: Element): void {
 }
 
 /**
- * Content that moved with no scroll. A frame in which a scroller and its rows changed by less than the
- * margin leaves room for is the observer's (text that streams in, at every frame); one that changed
- * them by more is looked at here, in the frame itself.
+ * Content that moved with no scroll: once a scroller and its rows changed by as much as the margin
+ * leaves room for, at once or step by step, it is looked at in the frame itself.
  */
 function onSizes(entries: ResizeObserverEntry[]): void {
-  const moved = new Map(taken);
+  /** By how much each scroller and its rows changed in this frame. */
+  const now = new Map<Element, number>();
+  const changed = (box: Element, part: Element, by: number): void => {
+    const since = looked.get(box);
+    if (!since) return;
+    since.grown += by;
+    since.changed.add(part);
+    now.set(box, (now.get(box) ?? 0) + by);
+  };
+  for (const [box, by] of taken) changed(box, box, by);
   taken.clear();
-  /** What changed in each scroller: it, or rows of it. */
-  const parts = new Map<Element, Element[]>();
   for (const { target: el, borderBoxSize: [{ inlineSize: w, blockSize: h }] } of entries) {
     const was = sizeOf.get(el);
     sizeOf.set(el, { w, h });
     if (!was) continue;
     const by = Math.abs(w - was.w) + Math.abs(h - was.h);
-    for (const box of [el, el.parentElement]) if (box && outIn.has(box)) {
-      moved.set(box, (moved.get(box) ?? 0) + by);
-      (parts.get(box) ?? parts.set(box, []).get(box)!).push(el);
-    }
+    if (by > 0) for (const box of [el, el.parentElement]) if (box) changed(box, el, by);
   }
-  for (const [box, by] of moved) {
-    if (by < LOOK_AGAIN_PX) continue;
+  for (const [box, by] of now) {
+    const atOnce = by >= LOOK_AGAIN_PX;
     // Whoever keeps his place scrolls in this same delivery, after this: looked at once more behind them.
-    const inner = deepIn(box);
+    const inner = atOnce ? deepIn(box) : null;
     if (inner) frameEnd?.observe(inner);
-    if (movesHeld(box, parts.get(box) ?? [box])) letGoNear(box);
+    if (mayHaveCome(box) >= LOOK_AGAIN_PX) letGoNear(box);
+    if (!atOnce) continue;
     // What it pushed out of view runs on till asked about.
     askRunningSoon();
     // Something came in, and a jump to it can follow.
@@ -378,7 +385,23 @@ function onSizes(entries: ResizeObserverEntry[]): void {
   }
 }
 
-/** Whether what changed in `box` moves anything held there: a row moves what is in it and after it. The last one, where text streams in, moves nothing. */
+/**
+ * How far what is held in `box` may have come since it was last looked at: as far as that scrolled, and
+ * as much as what can move it changed size. A row below all of it, as the last one where an answer
+ * streams in, moves none of it. That is asked once the sizes add up, never at each frame of a stream,
+ * and what moved nothing is forgotten, so a stream has no place read however long it runs.
+ */
+function mayHaveCome(box: Element): number {
+  const since = looked.get(box);
+  if (!since) return 0;
+  if (since.grown > 0 && since.off + since.grown >= LOOK_AGAIN_PX && !movesHeld(box, [...since.changed])) {
+    since.grown = 0;
+    since.changed.clear();
+  }
+  return since.off + since.grown;
+}
+
+/** Whether what changed in `box` moves anything held there: a row moves what is in it and after it. */
 function movesHeld(box: Element, changed: Element[]): boolean {
   return changed.includes(box) || [...outIn.get(box) ?? []].some((el) => changed.some((row) => row.contains(el) || (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
 }
@@ -392,14 +415,15 @@ function deepIn(box: Element): Element | null {
 }
 
 /**
- * Whether `box` has scrolled as far from where it was last looked at as the margin leaves room for: in
- * one jump, or in the many small steps of a key held down, a dragged scrollbar or a touchpad's glide.
+ * Reads where `box` stands, and says whether what is held in it may have come as far since it was last
+ * looked at as the margin leaves room for: in one jump, or in the many small steps of a key held down,
+ * a dragged scrollbar or a touchpad's glide.
  */
 function wentFar(box: Element): boolean {
   const at = looked.get(box);
   if (!at) return false;
   at.off = Math.max(Math.abs(box.scrollTop - at.top), Math.abs(box.scrollLeft - at.left));
-  return at.off >= LOOK_AGAIN_PX;
+  return mayHaveCome(box) >= LOOK_AGAIN_PX;
 }
 
 /** The end of a frame's callbacks: a scroller that jumped in them has its event in the next frame, so it is looked at here. */

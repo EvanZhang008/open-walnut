@@ -690,6 +690,32 @@ for (const { how, scroll } of BY_STEPS) {
   })
 }
 
+test('none he can see stands still as a long block above closes by small steps while the observer tells late', async ({ page }) => {
+  await observerThatCanBeLate(page)
+  const chat = await chatOfDots(page)
+  if (!chat) return
+  await chat.turn(-120, 5)
+  await dotAt(page, 14, 300)
+  await page.evaluate((sel) => {
+    const block = document.createElement('div')
+    block.id = 'pw-block'
+    document.querySelectorAll(`${sel} [data-pw-dot]`)[14]!.before(block)
+  }, CHAT)
+  const height = async (px: number) => { await page.evaluate((px) => { document.getElementById('pw-block')!.style.height = `${px}px` }, px); await page.waitForTimeout(30) }
+  await chat.settled('dots about the middle of the chat')
+  await countAnew(page)
+  for (let i = 0; i < 3; i++) {
+    await height(2_400)
+    await chat.settled('the block open')
+    await observerLate(page, LATE_MS)
+    for (let px = 2_360; px >= 0; px -= 40) await height(px)
+    await observerLate(page, 0)
+    await chat.settled('the block closed')
+  }
+  await chat.ended()
+  expect(await startsPutBack(page), 'held dots let go').toBeGreaterThan(0)
+})
+
 test('an animation whose start time was put back is still the style\'s: the mark holds it again, and it ends with its rule', async ({ page }) => {
   const chat = await chatOfDots(page)
   if (!chat) return
