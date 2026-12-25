@@ -59,7 +59,7 @@ export async function rehostThread(topic: Topic, host: TopicMember, by: TopicAct
       const moved = await moveThread({
         from: { task: topic.thread.node, title: from ? orgDisplayTitle(from) : topic.thread.node },
         to: { task: task.id, title: orgDisplayTitle(task) },
-        threadId: topic.thread.threadId, by, why: `the new host of topic "${topic.title}"`, kind: 'hand',
+        threadId: topic.thread.threadId, by, why: `the new host of topic "${topic.title}"`,
       });
       next = { node: task.id, threadId: moved.id };
     } catch (err) {

@@ -18,6 +18,7 @@ import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js'
 import { patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { undoableOf } from '../../../src/core/org/thread-change-undo.js'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
 import { _setTopicSendForTesting, ORG_OFF_WHY } from '../../../src/core/topics/topic-delivery.js'
 import { _clearHeldNotices } from '../../../src/core/sessions/held-notices.js'
@@ -135,6 +136,10 @@ describe('the host and its thread (L2)', () => {
     const left = (await readThreads(ids.main)).threads.find((x) => x.id === t.thread!.threadId)
     expect(!left || !!left.closed || !!left.movedTo).toBe(true)
     expect(after.messages.at(-1)?.text).toContain('@Marina hosts the topic now')
+    // It follows its host: no change of an agent's for him to take back.
+    const there = (await readThreads(ids.marina)).threads
+    expect(there.find((x) => x.id === after.thread!.threadId)?.movedFrom?.task).toBe(ids.main)
+    expect([...(await undoableOf(there, there, Date.now())).values()].flat()).toEqual([])
   })
 
   it('the closing wake tells the host to set its thread to answered with the conclusion', async () => {
