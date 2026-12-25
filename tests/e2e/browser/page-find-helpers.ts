@@ -14,6 +14,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { expectSettled } from './fullscreen-reading-place';
 
 export const SESSION_ID = 'pw-page-find';
 export const TASK_ID = 'pw-task-page-find';
@@ -168,8 +169,14 @@ export async function readerScrollUp(page: Page, px: number) {
   const box = await page.locator(HISTORY).boundingBox();
   if (!box) throw new Error('no history box');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const history = page.locator(HISTORY);
+  const top = () => history.evaluate((el) => el.scrollTop);
+  const before = await top();
   await page.mouse.wheel(0, -px);
-  await page.waitForTimeout(500);
+  // At rest, not half a second later: a word's place read while the chat still moved was pressed after it
+  // had (2026-12-25, WebKit on a busy machine: a double click on "zebra" selected another word).
+  if (before > 0) await expect.poll(top).toBeLessThan(before);
+  await expectSettled(history, 'top', page.context().browser()?.browserType().name() === 'webkit', 'after the reader\'s wheel');
 }
 
 /** Wheel the chat to its top, the way a reader does, until it is there. */
