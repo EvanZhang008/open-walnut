@@ -5,7 +5,7 @@
  * earlier one stays in the thread. The message keeps what it changed (`repick`), and the session is told once,
  * with it: which it was and which it is (thread-pressed.ts pressOf).
  *
- * The card offers it until the node wrote anything on the thread after his pick (wroteSince). A press that was on
+ * The card offers it until the agent that asked wrote anything on the thread after his pick (wroteSince). A press that was on
  * its way as the node wrote is still filed and told as a change: his press is never dropped. Pure, browser-safe.
  */
 import { optionNamedBy } from '../ask-options.js';
@@ -19,7 +19,7 @@ export interface Repick { was: string; options: string[]; askId?: string }
 export interface Chose { options: string[]; pick?: string; change?: { re: string; replies: string[] } }
 
 type Said = { id: string; at: string; text?: string; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; repick?: Repick; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
-export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; closed?: unknown; replyAt?: string; by?: string; updatedAt?: string }
+export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
 export function validRepick(raw: unknown): Repick | undefined {
@@ -47,16 +47,21 @@ export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: stri
 
 const holdersOf = (t: RepickThread) => [{ re: 'opener', replies: t.opener?.replies ?? [] }, ...t.messages.map((m) => ({ re: m.id, replies: m.replies ?? [] }))];
 
-/** The node wrote on the thread after `at`: an answer, an update, a new question, or where it stands. Pure. */
-export function wroteSince(t: RepickThread, at: string): boolean {
-  return (t.replyAt ?? '') > at || (!!t.by && t.by !== 'human' && (t.updatedAt ?? '') > at)
-    || t.messages.some((m) => (m.answer?.at ?? '') > at) || holdersOf(t).some((h) => h.replies.some((r) => (r.filedAt ?? r.at) > at));
+/**
+ * The agent whose decision it is (`whose`, the writer of its question) wrote on the thread after `at`: an answer, an
+ * update, a new question, or where it stands. What another task wrote there is no act on his pick; words with no writer
+ * on them count as the agent's. Pure.
+ */
+export function wroteSince(t: RepickThread, at: string, whose?: string): boolean {
+  const its = (by: string | undefined): boolean => by !== 'human' && !(!!whose?.startsWith('task:') && !!by?.startsWith('task:') && by !== whose);
+  return ((t.replyAt ?? '') > at && its(t.reply_by)) || (!!t.by && its(t.by) && (t.updatedAt ?? '') > at)
+    || t.messages.some((m) => (m.answer?.at ?? '') > at) || holdersOf(t).some((h) => h.replies.some((r) => (r.filedAt ?? r.at) > at && its(r.by)));
 }
 
 /** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. Pure. */
 export function repickAt(t: RepickThread, r: ThreadReply, re: string): { re: string; replies: string[] } | null {
   const pick = pickOf(r, t.messages);
-  return pick && pick.by.via !== 'letter' && !t.closed && t.state !== 'needs' && !wroteSince(t, pick.by.at) ? { re, replies: [r.name] } : null;
+  return pick && pick.by.via !== 'letter' && !t.closed && t.state !== 'needs' && !wroteSince(t, pick.by.at, r.by) ? { re, replies: [r.name] } : null;
 }
 
 /** repickAt for the decision `askId` of `t` (none: the newest he picked on). Pure. */

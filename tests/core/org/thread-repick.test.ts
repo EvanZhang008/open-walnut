@@ -58,7 +58,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       id: ID, title: 'The shed roof', titled: true, state: 'needs', createdAt: ago(60), updatedAt: ago(30), by: 'agent', ...asks, needsAt: ago(30),
       reply: 'A patch lasts one winter.', replyAt: ago(30), options: LABELS.map((label, i) => ({ id: `o${i + 1}`, label })),
       messages: [{ id: M1, at: ago(60), text: 'the shed roof leaks again', via: 'chat', req: 1, round: 'A',
-        replies: [{ name: 'A1', id: 'rp-00000e1c01', at: ago(30), filedAt: ago(30), kind: 'ask', from: 'ask', text: 'A patch lasts one winter.', options: LABELS, ...asks }] }],
+        replies: [{ name: 'A1', id: 'rp-00000e1c01', at: ago(30), filedAt: ago(30), kind: 'ask', from: 'ask', text: 'A patch lasts one winter.', options: LABELS, by: `task:${NODE}`, ...asks }] }],
     } as unknown as OrgThread] } }))
   })
   const pick = (text: string, box?: { re: string; replies: string[] }) => prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: ID, key: `qm-${n}-${text}`, ...(box ? { box } : {}) })
@@ -121,6 +121,16 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const filed = await store.fileThreadMessage(NODE, { text: 'Leave it', via: 'follow-up', threadId: ID, at: new Date().toISOString(), re: M1, reReplies: ['A1'], writer: 'agent' })
       expect(filed.message.repick).toBeUndefined()
     } finally { release() }
+  })
+
+  it('another task that writes there changes nothing for him: only the agent whose decision it is acts on it', async () => {
+    await (await pick('Replace the sheet'))!.commit({ told: false })
+    const open = async () => repickOn(view(await read()), 'ask-roof')
+    await store.patchThread(NODE, ID, { state: 'working', reply: 'The ladder is back in the shed.' }, 'task:node-above')
+    expect((await read()).reply_by).toBe('task:node-above')
+    expect(await open()).toEqual({ re: M1, replies: ['A1'] })
+    await store.patchThread(NODE, ID, { state: 'working', reply: 'The sheet is ordered.' }, `task:${NODE}`)
+    expect(await open()).toBeNull()
   })
 
   it('once the node wrote after his pick no option can be pressed', async () => {
