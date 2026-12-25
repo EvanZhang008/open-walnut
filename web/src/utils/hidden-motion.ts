@@ -129,7 +129,7 @@ function settle(els: Iterable<Element>, anims?: Animation[]): void {
     if (why === null) { if (held.has(el)) free.push(el); } else if (held.get(el) !== why) marks.push([el, why]);
   }
   const fresh = new Set(marks.map(([el]) => el).filter((el) => !held.has(el)));
-  if (fresh.size > 0) noteStarts(fresh, anims ?? document.getAnimations());
+  if (fresh.size > 0) noteStarts(fresh, anims ?? [...fresh].flatMap((el) => el.getAnimations({ subtree: true })));
   for (const [el, why] of marks) {
     held.set(el, why);
     el.setAttribute(HELD_ATTR, why);
@@ -350,22 +350,32 @@ function letGoNear(box: Element): void {
 function onSizes(entries: ResizeObserverEntry[]): void {
   const moved = new Map(taken);
   taken.clear();
+  /** What changed in each scroller: it, or rows of it. */
+  const parts = new Map<Element, Element[]>();
   for (const { target: el, borderBoxSize: [{ inlineSize: w, blockSize: h }] } of entries) {
     const was = sizeOf.get(el);
     sizeOf.set(el, { w, h });
     if (!was) continue;
     const by = Math.abs(w - was.w) + Math.abs(h - was.h);
-    for (const box of [el, el.parentElement]) if (box && outIn.has(box)) moved.set(box, (moved.get(box) ?? 0) + by);
+    for (const box of [el, el.parentElement]) if (box && outIn.has(box)) {
+      moved.set(box, (moved.get(box) ?? 0) + by);
+      (parts.get(box) ?? parts.set(box, []).get(box)!).push(el);
+    }
   }
   for (const [box, by] of moved) {
     if (by < VIEW_MARGIN_PX / 2) continue;
     // Whoever keeps his place scrolls in this same delivery, after this: looked at once more behind them.
     const inner = deepIn(box);
     if (inner) frameEnd?.observe(inner);
-    letGoNear(box);
+    if (movesHeld(box, parts.get(box) ?? [box])) letGoNear(box);
     // What it pushed out of view runs on till asked about.
     askRunningSoon();
   }
+}
+
+/** Whether what changed in `box` moves anything held there: a row moves what is in it and after it. The last one, where text streams in, moves nothing. */
+function movesHeld(box: Element, changed: Element[]): boolean {
+  return changed.includes(box) || [...outIn.get(box) ?? []].some((el) => changed.some((row) => row.contains(el) || (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
 }
 
 /** A box around something held in `box`, deeper than its rows: observed in the delivery that told of a row, it is told of in the same frame's next. */

@@ -73,6 +73,14 @@ class FakeElement {
   contains(el: FakeElement): boolean { for (let e: FakeElement | null = el; e; e = e.parent) if (e === this) return true; return false; }
   setAttribute(name: string, value = ''): void { this.attrs.set(name, value); if (name === HELD_ATTR) for (const a of this.own) a.waits = true; }
   get parentElement(): FakeElement | null { return this.parent; }
+  /** 4 when `el` comes after it on the page. */
+  compareDocumentPosition(el: FakeElement): number {
+    let top: FakeElement = this;
+    while (top.parent) top = top.parent;
+    const all = (e: FakeElement): FakeElement[] => [e, ...e.children.flatMap(all)];
+    const order = all(top);
+    return order.indexOf(el) > order.indexOf(this) ? 4 : 2;
+  }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
   getBoundingClientRect() { return { top: this.at[0], bottom: this.at[1], left: 0, right: 100 }; }
   removeAttribute(name: string): void { this.attrs.delete(name); }
@@ -273,6 +281,7 @@ describe('endless motion out of view is held', () => {
     vi.stubGlobal('window', fakeDocument);
     FakeSizes.made = [];
     vi.stubGlobal('ResizeObserver', FakeSizes);
+    vi.stubGlobal('Node', { DOCUMENT_POSITION_FOLLOWING: 4 });
     vi.stubGlobal('getComputedStyle', (el: FakeElement) => ({ overflowX: 'visible', overflowY: el.scrolls ? 'auto' : 'visible' }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
@@ -481,6 +490,30 @@ describe('endless motion out of view is held', () => {
     io.say(true, far, dot);
     expect(sizes.watching.size).toBe(0);
     void home;
+  });
+
+  it('a row that grows below all that is held moves none of it: no place is read, only where the scroller stands', () => {
+    const { chat } = page();
+    const dot = chat.add(new FakeElement()).add(new FakeElement());
+    const last = chat.add(new FakeElement());
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.say(false, dot);
+    chat.at = [0, 800];
+    dot.at = [300, 310];
+    let reads = 0;
+    dot.getBoundingClientRect = () => { reads++; return { top: 300, bottom: 310, left: 0, right: 100 }; };
+    const sizes = sizesOf();
+    sizes.say([last, 100]);
+    sizes.say([last, 2_600]);
+    frameEnd();
+    expect([reads, pulse.playState]).toEqual([0, 'paused']);
+    // It shrinks, and the scroller with less in it now stands further up.
+    chat.scrollTop = -4_000;
+    sizes.say([last, 100]);
+    frameEnd();
+    expect(pulse.playState).toBe('running');
   });
 
   it('a keeper that scrolls behind the look at what moved has the frame looked at once more, before it is drawn', () => {
