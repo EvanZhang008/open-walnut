@@ -78,8 +78,9 @@ describe('the phone reads threads_holding_ack as the server does', () => {
     expect(ENTRIES).toContain('let answerAt = t.messages[i].answer.map(seenFrom) ?? s.at')
     expect(/static let readByHimFrom = "([^"]+)"/.exec(SWITCH)?.[1]).toBe(HELD_READ_BY_HIM_FROM)
     expect(SWITCH).toContain('static let readByHimID = "threads_held_read_by_him"')
-    // The same cut and the same times: interim, in force, not a bare hold, not before the switch.
-    expect(read('src/core/org/thread-answer-facts.ts')).toContain("if (!a || a.interim !== true || !holdingAckRead() || bareHold(a.text) || heldBeforeSwitch(a)) return false;")
-    expect(SWITCH).toContain('guard let a, a.interim == true, inForce, !OrgThreadEntries.bareHold(a.text), !heldBefore(a)')
+    // The same cut and the same times: interim, in force, a hand-off or not a bare hold, not before the switch.
+    // `news` is said of a reply, on the server alone: no stored answer carries it, so the phone has none to read.
+    expect(read('src/core/org/thread-answer-facts.ts')).toContain("if (!a || a.interim !== true || !holdingAckRead() || (!a.news && a.handedTo === undefined && bareHold(a.text)) || heldBeforeSwitch(a)) return false;")
+    expect(SWITCH).toContain('guard let a, a.interim == true, inForce, a.handedTo != nil || !OrgThreadEntries.bareHold(a.text), !heldBefore(a)')
   })
 })

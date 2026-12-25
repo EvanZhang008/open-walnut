@@ -39,12 +39,12 @@ enum OrgHoldingAck {
         return at
     }
 
-    /// Holding words that carry real words (not a bare hold), filed after the switch came on and
+    /// Holding words that carry real words (not a bare hold), or a hand-off's however short, filed after the switch came on and
     /// from the rule's moment on: read ONLY by his own act on their box (his Acknowledge, his reply
     /// typed in it, his choice there, his close of the card), never by a later message of his
     /// elsewhere, the node's known mark or a seen mark (server heldForHisAct). Pure but for the switch.
     static func heldForHisAct(_ a: OrgThreadMessage.Answer?) -> Bool {
-        guard let a, a.interim == true, inForce, !OrgThreadEntries.bareHold(a.text), !heldBefore(a),
+        guard let a, a.interim == true, inForce, a.handedTo != nil || !OrgThreadEntries.bareHold(a.text), !heldBefore(a),
               let from = WalnutTask.parseISO(readFrom ?? readByHimFrom),
               let at = WalnutTask.parseISO(a.at) else { return false }
         let filed = a.filedAt.flatMap(WalnutTask.parseISO)
