@@ -54,10 +54,3 @@
   top: min(50%, 19px);
   transform: translateY(-50%);
 }
-
-/* Everything under a plugin row (its providers, apps, account, the config form) indents
-   to the title's x, 14px pad + 28px tile + 12px gap, so a child never sits left of its
-   parent's name. The indent token drives both the padding and the hairline start. */
-.plugin-store-entry {
-  --settings-row-indent: 54px;
-}

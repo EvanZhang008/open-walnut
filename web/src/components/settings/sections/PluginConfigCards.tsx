@@ -3,8 +3,9 @@
  *
  * Fetches /api/integrations/settings (every discovered plugin, loaded or
  * skipped for missing required config) and renders one plugin's fields from its
- * manifest configSchema + uiHints as INDENTED ROWS of the plugin's own group
- * (`bare`), or as a group of its own otherwise. Plugins with missing required
+ * manifest configSchema + uiHints as rows of the group its caller draws
+ * (`bare`), or as a group of its own otherwise. The rows are that group's own rows, at its
+ * inset: no plugin row stands above them any more. Plugins with missing required
  * fields get a warning row naming exactly what to fill in.
  */
 import { useState, useEffect, useCallback, useRef, Fragment, type ReactNode } from 'react';
@@ -65,9 +66,8 @@ interface Props {
    */
   onlyIds?: string[];
   /**
-   * Render the fields as indented rows WITHOUT a group of their own. The Plugins section
-   * already shows the plugin's name, its status tag and Configure on the row above, and
-   * the fields continue that row's group (no nested box).
+   * Render the fields as rows WITHOUT a group of their own: the caller's group holds them
+   * (the plugin's page in Apps, a plugin App's own form), so no box is nested.
    */
   bare?: boolean;
   /** The pane that owns some keys is drawn on this same page (Calendar's accounts): no link row to it. */
@@ -291,7 +291,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
           <>
             {needsConfig && (
               <SettingsRow
-                indent
                 state="warning"
                 label="Not active yet"
                 help={`Fill in ${missingLabels.join(', ')} and save.`}
@@ -314,7 +313,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                 return (
                   <SettingsRow
                     key={`owner-${owner.pane}`}
-                    indent
                     className="plugin-config-owned"
                     data-testid={`plugin-config-owned-${plugin.id}`}
                     label={owner.label}
@@ -328,7 +326,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                 return (
                   <SettingsRow
                     key={key}
-                    indent
                     label={label}
                     htmlFor={fieldId}
                     help={help}
@@ -347,7 +344,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                 return (
                   <SettingsRow
                     key={key}
-                    indent
                     wide
                     // A multi-line editor: label on top, editor across the group (N3-22).
                     className="settings-row-stacked"
@@ -378,7 +374,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                 return (
                   <SettingsRow
                     key={key}
-                    indent
                     wide={!numeric}
                     label={<>{label}{requiredTag(key)}</>}
                     htmlFor={fieldId}
@@ -408,7 +403,6 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
               return null;
             })}
             <SettingsRow
-              indent
               label="Save these settings"
               help={needsConfig ? 'The plugin turns on after saving.' : undefined}
               error={saveError?.id === plugin.id ? couldntSave(saveError.message) : undefined}

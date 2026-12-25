@@ -4,8 +4,7 @@
  * settings itself (`walnut.ui.views.PluginSettingsView`, manifest `settingsIn: 'app'`).
  *
  * It owns its config read and save (useSettingsConfig), because outside the Settings page
- * there is no pane context to borrow one from. Its rows are top-level here, not nested
- * under a plugin row, so they start at the row edge (settings-plugin-form.css).
+ * there is no pane context to borrow one from.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Config } from '@open-walnut/core'
@@ -14,7 +13,6 @@ import { PluginConfigCards } from './sections/PluginConfigCards'
 import { SettingsGroup } from './SettingsSection'
 import { PluginSaveNotices, saveNoticesOf } from './PluginSaveNotices'
 import { EmptyState, LoadingState, UnavailableState } from '../common/EmptyState'
-import '@/styles/settings-plugin-form.css'
 
 export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
   const { config, loading, error, saveSection } = useSettingsConfig()

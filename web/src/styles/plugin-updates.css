@@ -316,8 +316,7 @@
 
 /* `1fr` is minmax(auto, 1fr): ONE row with a wide min-content widens the shared track and
    every row with it. minmax(0, 1fr) keeps the track at the group's width. */
-.plugin-store-installed .settings-row-list,
-.plugin-store-installed .plugin-store-entry {
+.plugin-store-installed .settings-row-list {
   grid-template-columns: minmax(0, 1fr);
 }
 
