@@ -79,6 +79,8 @@ describe('every door that hands him a card reads it', () => {
     const AUTHOR_CALLS: Record<string, { author: number; own: number; why: string }> = {
       'web/routes/org-threads-v1.ts': { author: 4, own: 0, why: 'thread_create and thread_update: a node or a task writes its own card (its parent, branch_of, set in the open\'s own write; a branch_of whose follow-up join was refused, written as asked: threads_followup_joins)' },
       'core/org/reply-card-decision.ts': { author: 3, own: 2, why: 'a decision line is its task\'s own card; a close on his words and the old thread answered beside a new decision hand him nothing' },
+      'core/org/ask-on-reply.ts': { author: 1, own: 0, why: 'the question a turn\'s report asks, put on the card of the turn\'s reply: its task\'s own card, read as its thread_update would be' },
+      'core/org/reply-card-op.ts': { author: 0, own: 1, why: 'the latest line alone of a card whose decision stays up: no ask, no state, no card handed to him' },
       'core/human-inbox/letter-to-thread.ts': { author: 0, own: 2, why: 'Walnut files a letter as an update of a thread: a decision letter is read at its own door (user-kind-letter.ts)' },
       'core/topics/topic-host.ts': { author: 0, own: 1, why: 'a topic\'s quiet thread, out of his sight' },
       'web/routes/org-organize-v1.ts': { author: 0, own: 1, why: 'the Outdated flag alone (organize/outdated.ts): one line of why on a card he already has, never a state, a summary or a card handed to him' },
@@ -104,6 +106,7 @@ describe('every door that hands him a card reads it', () => {
     // Every file that writes a needs state, enumerated: a thread's card is read at the door its author used.
     const NEEDS_WRITERS: Record<string, string> = {
       'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
+      'core/org/ask-on-reply.ts': 'the question a turn\'s report asks, on the card of that turn\'s reply: read at task_report_set (report-set.ts), and the store\'s door with author: true',
       'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
       'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
       'core/human-inbox/sign-in-card.ts': 'Walnut\'s own card for the sign-ins he owes: fixed words of Walnut\'s, no card text of a session',
