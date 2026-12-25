@@ -5,7 +5,7 @@ import XCTest
 /// (`tests/fixtures/thread-read-text/cases.json`, pinned on the server by
 /// `tests/core/org/thread-read-text-parity.test.ts`): the stored one, its earlier note inside
 /// `reply`, and the one a client is sent (the server's drawnSummary: `reply` the summary alone, the
-/// note in `replyEarlier`, a merge's mark rebased onto it). 2026-12-07: the phone timed a short
+/// note in `replyEarlier`, a merge's marks rebased onto it). 2026-12-07: the phone timed a short
 /// summary alone, so a quick reply read a long unread earlier result as read.
 final class OrgThreadReadTextParityTests: XCTestCase {
     private struct Drawn: Decodable, Equatable { let reply: String?; let replyEarlier: String?; let seenNote: String? }
@@ -31,6 +31,8 @@ final class OrgThreadReadTextParityTests: XCTestCase {
         if !OrgThreadEntries.besideReply(t) { out.replyWhole = nil }
         let marked = t.seenNote.map { $0 == OrgThreadEntries.replyKeyOf(t.reply) } ?? false
         out.seenNote = marked ? OrgThreadEntries.replyKeyOf(head) : nil
+        // When a merge brought the summary is a mark of the summary sent too (server rebased).
+        out.replyJoined = t.replyJoined.flatMap { $0.key == OrgThreadEntries.replyKeyOf(t.reply) ? .init(key: OrgThreadEntries.replyKeyOf(head), at: $0.at) : nil }
         return out
     }
 
