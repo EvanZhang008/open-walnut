@@ -3869,8 +3869,9 @@ primary box the same endpoints serve directly — no bridge involved.
     the box of that thread's card the person typed in. `threadRe` is the box's ack id (a `tm-...` id
     of his last message in it, or `"opener"` / `"description"` for the node's own box), `threadReAt`
     the time that box's Acknowledge drew (left out when it drew none). The message is filed with
-    `re: threadRe` and reads that box as its Acknowledge would (`ack_answers`), nothing else on the
-    card; the card keeps its state while another box is unread. On a thread waiting on his decision
+    `re: threadRe`. With `threadReAt` it names the one reply that box drew then (`replyTo` on the message, 2026-12-25) and
+    reads that reply, nothing else on the card, a reply beside it in the same Request included; where the thread keeps
+    none under that time it reads what the box's Acknowledge would (`ack_answers`). The card keeps its state while another box is unread. On a thread waiting on his decision
     the box is kept too (2026-12-07): his question about that box, never the decision's answer, so
     the thread stays waiting with its options and the held ask stays on its card. A box the thread
     does not hold, or the experiment off: the box is not kept and the message reads nothing (it

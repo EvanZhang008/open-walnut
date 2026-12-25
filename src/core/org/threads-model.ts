@@ -139,7 +139,7 @@ import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
+import { boxAnswersDecision, namedRepliesRead, replyBoxSeen, replyDrawn } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold, type ThreadWipTold,
@@ -1090,8 +1090,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (repick) { message.repick = repick; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
+  // The one reply that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
+  const drawn = box && live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null;
+  if (drawn) message.replyTo = { thread: named!.id, id: drawn.id };
   const boxSeen = !box || !live ? null
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
+    : drawn ? namedRepliesRead(named!, [drawn.n], sharedAnswers(file.threads)).flatMap((x) => (x.seen ? [x.seen] : []))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
@@ -1127,7 +1131,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Typed in one box of the card (threads_box_input, every answered card's field there): his act too when
     // the box is kept and names what its Acknowledge drew (QA r33: every thanks from a card's box made the card
     // working). It reads that box alone, as its Acknowledge does; the whole card only once no unread box is left.
-    const boxReads = !!box && (Array.isArray(boxSeen) ? boxSeen.length > 0 : !!boxSeen) && !input.reReplies?.includes(BRANCH_OUT);
+    const boxReads = !!box && (!!drawn || (Array.isArray(boxSeen) ? boxSeen.length > 0 : !!boxSeen)) && !input.reReplies?.includes(BRANCH_OUT);
     if (target === named && actOnAnswered(named, message, reopened || (inBox && !boxReads))) {
       const acted: ThreadMessage = { ...message, act: true };
       const next: OrgThread = boxReads ? boxActOn(named, acted, boxSeen, input.at, sharedAnswers(file.threads))

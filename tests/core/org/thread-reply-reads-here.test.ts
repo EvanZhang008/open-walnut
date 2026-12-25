@@ -1,5 +1,5 @@
 import fsp from 'node:fs/promises'
-import { afterAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-reads-here'))
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -10,6 +10,9 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 
 const NODE = 'garden'
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -72,4 +75,70 @@ it('nor does the one answer as the card summary read the other item\'s updates w
     messages: t.messages.map((m) => (m.id !== plums ? m : { ...m, replies: m.replies!.map((r) => (r.text === answer.text ? r : { ...r, from: 'summary' })) })) })) as OrgThread[] } }))
   await hisWords(id, 'And please cut the hedge tomorrow.', ladder, answer.at)
   expect((await repliesOf(id, plums)).filter((r) => r.text !== answer.text).map((r) => r.acted?.how)).toEqual([undefined, undefined, undefined])
+})
+
+/**
+ * 2026-12-25: he pressed Reply on an update that stood beside an answer, both unread. The answer was marked in its place and
+ * the update stayed unread. His words read the reply they reply to, and no other.
+ */
+describe.each([['the JSON files', false], ['the Threads database', true]] as const)('a reply to one of several, on %s', (_name, onDb) => {
+  beforeEach(async () => {
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
+    _resetThreadsBackendForTesting(onDb)
+    expect(await useThreadsDb()).toBe(onDb)
+  })
+  afterAll(() => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined) })
+
+  const ANSWER = 'The hedge is cut on both sides.', UPDATE = 'The gate is painted, and the hedge is done.'
+  /** One message of his, the answer to it, then an update that is the card's summary. */
+  async function answerThenUpdate() {
+    const first = await store.fileThreadMessage(NODE, { text: 'Is the hedge cut?', via: 'chat', at: ago(90) })
+    const id = first.thread.id, asked = first.message.id
+    await store.setThreadAnswers(NODE, new Map([[asked, { text: ANSWER, at: ago(60) }]]))
+    await store.patchThread(NODE, id, { state: 'answered', reply: UPDATE } as never, `task:${NODE}`)
+    const [answer, update] = (await repliesOf(id, asked))
+    expect([[answer!.text, answer!.from, answer!.acted], [update!.text, update!.from, update!.acted]]).toEqual([[ANSWER, 'answer', undefined], [UPDATE, 'summary', undefined]])
+    return { id, asked, answer: answer!, update: update! }
+  }
+  const acts = async (id: string, asked: string) => (await repliesOf(id, asked)).map((r) => [r.text, r.acted?.how])
+  const said = async (id: string, r: { id?: string }) => status5Of((await read(id)) as never, Date.now()).messages[r.id!]
+
+  it.each([['his message with the time of the update', (x: { asked: string }) => x.asked], ['the summary', () => 'description']] as const)('the update, named by %s: read, and the answer beside it stays his to read', async (_box, re) => {
+    const x = await answerThenUpdate()
+    const his = await hisWords(x.id, 'Which colour did it get?', re(x), x.update.at)
+    expect(his.replyTo).toEqual({ thread: x.id, id: x.update.id })
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reply']])
+    expect([await said(x.id, x.answer), await said(x.id, x.update), (await read(x.id)).state]).toEqual(['read', 'acknowledged', 'answered'])
+    // Nor does the next one read what neither named.
+    await hisWords(x.id, 'And the hinges?', re(x), x.update.at)
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reply']])
+  })
+
+  it('the answer: read, and the newer update stays his to read', async () => {
+    const x = await answerThenUpdate()
+    const his = await hisWords(x.id, 'Both sides, really?', x.asked, x.answer.at)
+    expect(his.replyTo).toEqual({ thread: x.id, id: x.answer.id })
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, undefined]])
+  })
+
+  it('his thanks typed there reads the one he thanks for', async () => {
+    const x = await answerThenUpdate()
+    await hisWords(x.id, 'ok, thanks', x.asked, x.update.at)
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reaction']])
+  })
+
+  it('words that say only their box name no reply: they read nothing he has not read', async () => {
+    const x = await answerThenUpdate()
+    await hisWords(x.id, 'Which colour did it get?', x.asked)
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+  })
+
+  it('a reply that says more now than his card drew is not read by them', async () => {
+    const x = await answerThenUpdate()
+    await hisWords(x.id, 'Which colour did it get?', x.asked, ago(61))
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+  })
 })

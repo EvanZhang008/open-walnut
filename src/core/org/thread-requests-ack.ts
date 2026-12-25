@@ -17,7 +17,7 @@
 import type { OrgThread } from './threads-model.js';
 import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
-import { reworded } from './thread-message-fields.js';
+import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
 import type { NamedReply } from './thread-requests-write.js';
@@ -83,6 +83,21 @@ export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[],
   const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
   if (!r || r.no === undefined) return [];
   return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
+}
+
+/**
+ * The one reply the box `box` drew on his card when its Acknowledge read `at`: his words from there reply to it, and read it
+ * alone (2026-12-25: he replied to an update, the answer beside it was marked in its place, and the update stayed unread).
+ * Two of one time: the box's own answer. Null: the box drew none the thread keeps under that time (it changed since), a
+ * decision, or the first post. Pure.
+ */
+export function replyDrawn(t: OrgThread, box: string, at: string): { id: string; n: NamedReply } | null {
+  const drawn = requestsOf(t as unknown as RequestThread)
+    .filter((q) => q.no !== undefined && (box === 'description' || (box === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(box))))
+    .flatMap((q) => q.replies.filter((x) => x.at === at && x.kind !== 'ask' && !!x.id && !isOpenerCopy(x) && (box !== 'description' || x.from === 'summary'))
+      .map((x) => ({ x, n: { req: q.no!, ...(q.node ? { node: q.node } : {}), name: x.name } })));
+  const it = drawn.find(({ x }) => x.from === 'answer') ?? drawn.at(-1);
+  return it ? { id: it.x.id!, n: it.n } : null;
 }
 
 /**
