@@ -63,8 +63,8 @@ describe('every card path that sends his words draws it at once', () => {
     it(f, () => {
       const src = fs.readFileSync(path.join(dir, f), 'utf8')
       const sends = src.match(SEND)?.length ?? 0
-      // The card's one path (useLeaveCard.ts) draws what its leave.words (a box's: leave.boxWords) sends, at once or once it went.
-      const draws = (src.match(/\bstate\.heard\(/g)?.length ?? 0) + (src.match(/\bleave\.(?:words|boxWords)\(/g)?.length ?? 0)
+      // The card's one path (useLeaveCard.ts) draws what its leave.words (a box's: leave.boxWords, by replyFromBox from a box or the card's foot) sends, at once or once it went.
+      const draws =  (src.match(/\bstate\.heard\(/g)?.length ?? 0) + (src.match(/\bleave\.(?:words|boxWords)\(|\breplyFromBox\(leave\b/g)?.length ?? 0)
         // A box's Reply handed that path: replyFromBox (thread-box-reply.tsx) sends through the leave.boxWords or leave.words of the card given.
         + (src.match(/\breplyFromBox\(leave,/g)?.length ?? 0)
       // A pass-through (onSend={(text) => onFollowUp(t.id, text)}) on a card that is not waiting on him moves nothing.

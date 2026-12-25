@@ -26,6 +26,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
+import { fetchWholeThreads } from './threads-whole-answer'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -450,7 +451,7 @@ for (const width of WIDTHS) {
     const looked = new Promise<void>((done) => { letGo = done })
     await page.route((u) => /\/api\/v1\/tasks\/[^/]+\/threads$/.test(u.pathname), async (route) => {
       if (route.request().method() !== 'POST') { await route.continue(); return }
-      const response = await route.fetch()
+      const response = await fetchWholeThreads(route)
       await looked
       await route.fulfill({ response })
     })
