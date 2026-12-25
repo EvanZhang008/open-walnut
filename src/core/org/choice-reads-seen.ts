@@ -17,13 +17,13 @@
  */
 import type { AckSeen } from './thread-answer-ack.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
-import { choiceReadOn } from './choice-reads.js';
+import { choiceReadOn, questionAt } from './choice-reads.js';
 import { decisionRepeats } from './thread-card-boxes.js';
 import { cardView, joinedNoteUnread, type ViewMessage, type ViewThread } from './thread-view.js';
 
 /** The words of `t` that only said its decision again, to read with his answer; none for an answer sent at `sentAt`, before the card asked this. Pure. */
 export function repeatsSeen<M extends ViewMessage>(t: ViewThread<M> & { needsAt?: string }, shared: ReadonlySet<string>, sentAt?: string): AckSeen[] {
-  return sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt ? [] : decisionRepeats(t, cardView(t, shared, { reply: true }));
+  return sentAt !== undefined && (questionAt(t) ?? '') > sentAt ? [] : decisionRepeats(t, cardView(t, shared, { reply: true }));
 }
 
 /** `decision` first, then every entry of `seen` whose id it does not name already. Pure. */

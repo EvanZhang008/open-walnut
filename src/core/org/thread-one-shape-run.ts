@@ -17,6 +17,7 @@
  *   there with a mark of their words; the write marks those and nothing else, and none whose words changed since.
  * - `questions` is named alone too: its dry run looks for what is gone of the decisions he settled (thread-questions-lost.ts) and
  *   keeps it there; the write adds those questions and choices and changes nothing that stands.
+ * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
  *   was written on since, and everything new, stays (takenBack).
@@ -33,7 +34,7 @@ import fs from 'node:fs/promises';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, storedReplies, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { messagesIn, NOT_HERE, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
-import { inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
+import { fromList, inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
 import type { PutBack, PutMark } from './thread-merged-back.js';
 import { wordsAt, type SettleItem } from './thread-settled-list.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
@@ -100,6 +101,8 @@ export interface ShapeReport {
   lost?: LostReport; back?: BackPut;
   /** Of the list given to `settled`: those handled now, those made one with another, and those refused with why; of a thread no node has, too. */
   settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; refused: Array<Partial<ThreadRef> & { reply: string; why: string }> };
+  /** The waiting questions `asked_time` put the time right of. */
+  timed?: MessageRef[];
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -258,7 +261,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   const unknown = o.nodes?.filter((n) => !all.includes(n)) ?? [];
   if (unknown.length) throw new ShapeRefused(404, 'unknown_node', `No threads are kept for: ${unknown.slice(0, LISTED).join(', ')}`);
   const dry = kept.dry;
-  const byName = asked.find(isByName);
+  const byName = asked.find(fromList);
   let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [];
   if (o.dryRun && byName) {
     if (byName === 'settled') ({ settle: given, nowhere } = await onTheirNodes(o.settle ?? [], nodes));
@@ -335,6 +338,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (byName === 'merged_replies') out.back = putIn(threads);
   if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   if (byName === 'questions') out.questions = questionsPut(threads);
+  if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
   return out;

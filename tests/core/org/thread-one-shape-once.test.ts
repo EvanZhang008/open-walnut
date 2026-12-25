@@ -12,6 +12,8 @@ import { normalizeThreads, type OrgThread } from '../../../src/core/org/threads-
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
+/** Without `asked_time`, which gives a question put again its own time: of what joins, only the steps before it tell. */
+const STEPS = SHAPE_STEPS.filter((s) => s !== 'asked_time')
 const T0 = Date.parse('2026-11-10T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const PART = 'The pear trees along the wall are pruned and tied.', FULL = `${PART} The plums wait for a dry day.\n\nTwine is on order.`
@@ -23,7 +25,7 @@ const his = (n: number, replies: Raw[], over: Raw = {}): Raw => ({ id: `tm-00000
 const thread = (messages: Raw[], over: Raw = {}): Raw => ({ id: 'th-0000000000a0', title: 'Pears', state: 'answered', by: 'agent', createdAt: at(0), updatedAt: at(6), tno: 1, messages, ...over })
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((h: Raw | undefined) => h?.replies ?? [])
 const make = (raw: Raw) => {
-  const x = inShape(raw, read, T0 + 60 * 60_000, SHAPE_STEPS, { named: namedOn([raw]) })
+  const x = inShape(raw, read, T0 + 60 * 60_000, STEPS, { named: namedOn([raw]) })
   expect(x.faults).toEqual([])
   expect(takenBack(x.made, raw, x.made, x.joined).thread).toEqual(raw)
   return { ...x, replies: repliesOf(x.made as Raw), why: x.two.map((t) => t.why) }

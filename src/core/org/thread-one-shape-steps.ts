@@ -2,19 +2,21 @@
  * The steps of the one change of older threads, one after the other on one stored thread, each with the numbers it must
  * leave (thread-one-shape-run.ts writes them). A step added later is made on the nodes the earlier ones are done on. Pure.
  */
-import { countThread, COUNTED, faultsOf, isRaw, same, shaped, storedReplies, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
+import { countThread, COUNTED, faultsOf, isRaw, refOf, repliesIn, same, shaped, storedReplies, takenBack, withHeads, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { putBack, type Lost, type PutBack } from './thread-merged-back.js';
 import { questionsBack, type Questions, type QuestionsBack } from './thread-questions-back.js';
 import { settleList, type Settled, type SettleItem } from './thread-settled-list.js';
 import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
 /** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
-export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions', 'asked_time'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 /** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
 export const stillMade = (step: string): boolean => step !== 'words_and_decision';
-/** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), a list of replies he has nothing left to read in (thread-settled-list.ts), and what is gone of the decisions he settled (thread-questions-back.ts). */
-export const isByName = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled' || step === 'questions';
+/** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), a list of replies he has nothing left to read in (thread-settled-list.ts), what is gone of the decisions he settled (thread-questions-back.ts), and the time of a question put otherwise (askedTime). */
+export const isByName = (step: string | undefined): boolean => fromList(step) || step === 'asked_time';
+/** Of those, the ones whose dry run finds or is given what the write works from. */
+export const fromList = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled' || step === 'questions';
 /** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. `settle`: what is settled of each. `questions`: what each gets back of its decisions. */
 export interface OnNode { named: ReadonlySet<string>; lost?: Record<string, Lost>; there?: Set<unknown>; settle?: Record<string, readonly SettleItem[]>; questions?: Record<string, Questions> }
 
@@ -23,11 +25,26 @@ export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, and what came back of his decisions. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack;
+  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, and what came back of his decisions. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; /** The question whose time was put right. */ timed?: string;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
   COUNTED.filter((k) => is[k] !== was[k] && !free.includes(k)).map((k) => ({ what: k, before: was[k], after: is[k] }));
+
+/**
+ * The question a thread waits on him with was written with the time of the first asking though another stood before it: it
+ * takes the time it was filed (2026-12-25; thread-requests-replies.ts writes it so since). Told by the question filed
+ * between: `needsAt` is that one's time, never this one's. Null: nothing to put right. Pure.
+ */
+function askedTime(t: Raw): { made: Raw; reply: string } | null {
+  const since = t.needsAt;
+  if (t.state !== 'needs' || t.closed || typeof since !== 'string') return null;
+  const all = storedReplies(t);
+  const late = (r: Raw): boolean => r.kind === 'ask' && !r.acted && !!r.askId && r.askId === t.askId && r.at === since
+    && all.some((x) => !!x.askId && x.askId !== r.askId && String(x.filedAt) >= since && String(x.filedAt) < String(r.filedAt));
+  const it = all.find(late);
+  return it ? { reply: refOf(it), made: withHeads(t, (h) => (repliesIn(h).some(late) ? { ...h, replies: (h.replies as unknown[]).map((r) => (isRaw(r) && late(r) ? { ...r, at: r.filedAt } : r)) } : h)) } : null;
+}
 
 /** How many characters the messages put on `made` hold, as countThread counts them. */
 function textsOf(made: Raw, put: ReadonlyArray<{ reply: string }>): number {
@@ -84,6 +101,8 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const q = out.questions = questionsBack(out.made, gone, read, now, there ?? new Set()), was = out.after;
     if (q.put.length || q.filled.length || q.picked.length) took('questions', q.made, (after) => unlike({ ...was, messages: was.messages + q.put.length, characters: was.characters + textsOf(q.made, q.put) }, after, ['requests_wip']));
   }
+  const timed = steps.includes('asked_time') && itself ? askedTime(out.made) : null;
+  if (timed) { const was = out.after; out.timed = timed.reply; took('asked_time', timed.made, (after) => unlike(was, after)); }
   return out;
 }
 

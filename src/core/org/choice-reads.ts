@@ -79,6 +79,11 @@ export function decisionMessage(t: DecisionShape & { messages?: readonly unknown
   const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
   return (a && decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId)) ?? null;
 }
+/** When what `t` asks him now was put: its own time once it was put otherwise while he was waited on (`needsAt` keeps since when that is). Pure. */
+export function questionAt(t: DecisionShape & { messages?: readonly unknown[] }): string | undefined {
+  const own = decisionMessage(t)?.reply.at;
+  return own && own > (t.needsAt ?? '') ? own : t.needsAt;
+}
 /** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
 export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
   !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text) && !a.beside.includes(flat(text));
@@ -143,11 +148,11 @@ export function entrySeen<M extends ViewMessage>(e: CardEntry<M>): AckSeen | nul
  *
  * `sentAt`: his choice was not sent live (a drained send, a phone queue past LIVE_SEND_MS), sent at
  * that time. It still answered the decision he saw, so it reads the decision's box when that box was
- * written before he sent and the card asked nothing newer since (`needsAt` not after it); else
+ * written before he sent and the card asked nothing newer since (questionAt not after it); else
  * nothing, as the card he saw is not known. Pure.
  */
 export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, shared: ReadonlySet<string>, sentAt?: string): AckSeen | null {
-  if (sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt) return null;
+  if (sentAt !== undefined && (questionAt(t) ?? '') > sentAt) return null;
   const e = decisionPick(t, cardView(t, shared, { reply: true }))?.entry;
   if (!e) return null;
   // Written by when this leader filed it (seenFrom): words that reached it after his send were not on his card.

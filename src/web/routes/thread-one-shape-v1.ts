@@ -21,6 +21,8 @@
  *     { step: "questions", dry_run: true, history?: path }   what is gone of the decisions he settled: the question his pick
  *                                                was on, the detail of its choices; looked for and counted (minutes), then
  *                                                with dry_run_at added. `history` as above
+ *     { step: "asked_time", dry_run: true }   the questions that wait on him and carry the time of an older one's asking,
+ *                                                by id; then with dry_run_at given the time they were put
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *

@@ -39,7 +39,7 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
-import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, type DecisionSaid, type DecisionShape } from './choice-reads.js';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, questionAt, type DecisionSaid, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
 import { choiceReadsRead } from './reads-nothing.js';
 
@@ -449,8 +449,8 @@ function boxesBefore<M extends ViewMessage>(t: BoxedThread<M>, card: CardView<M>
   // the caller's kind and askedAfterSummary, as before.
   if (decision === 'after' || (decision && (choiceReadsRead() ? decisionApart(t) : askedAfterSummary(t)))) {
     const b = boxesBefore(t, card, shared, false, now);
-    // When it was asked: the task's ask by its place on the thread, the thread's own by its needs.
-    const at = (t.heldAsk ? t.reportAsk?.at : t.needsAt) ?? '';
+    // When it was asked: the task's ask by its place on the thread, the thread's own by its question.
+    const at = (t.heldAsk ? t.reportAsk?.at : questionAt(t)) ?? '';
     return withoutRepeats({ ...b, decision: { key: 'decision', ackId: 'decision', kind: 'decision', messages: [], at, ack: null } }, decisionSaid(t, card));
   }
   const exchanges = exchangesOf({ ...t, messages: cardMessages(t, now) });

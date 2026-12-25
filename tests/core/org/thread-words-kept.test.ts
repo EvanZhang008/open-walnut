@@ -179,12 +179,12 @@ describe('a decision asked again in other words', () => {
     expect(Object.values(s.boxes).filter((b) => b === 'decide' || b === 'read')).toEqual(['decide'])
   })
 
-  it('the same question asked twice is one, and while it waits on him it takes the choices asked now (thread-said-twice.ts)', () => {
+  it('the same question asked twice is one; with other choices it is a new message with its own time, the old one over', () => {
     let f = write(asked(), needs(ASK, 5), 5)
     f = write(f, (t) => ({ ...needs(ASK, 5)(t), needsBuzzedAt: at(7) } as OrgThread), 7)
     expect(said(f)).toHaveLength(1)
     f = write(f, needs(ASK, 9, ['Washer', 'Tape it']), 9)
-    expect(requestsOf(get(f))[0]!.replies.map((r) => r.options)).toEqual([['Washer', 'Tape it']])
+    expect(requestsOf(get(f))[0]!.replies.map((r) => [r.at, r.options, r.acted?.how])).toEqual([[at(5), ['Washer', 'New hose'], 'legacy'], [at(9), ['Washer', 'Tape it'], undefined]])
   })
 
   it('his choice in the box of either asking answers the one that stands', () => {
