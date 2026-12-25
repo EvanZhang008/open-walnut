@@ -73,6 +73,7 @@ export function readDraft(key: string | null | undefined): string {
  */
 export function writeDraft(key: string, text: string, opts?: { own?: boolean }): void {
   try {
+    keyChanges++;
     if (text) {
       // Before the write (its change event reads shownDraft), and also when the key already holds
       // exactly these words: the words of a send on its way written again (the same passage quoted
@@ -92,6 +93,37 @@ let doorWrite: string | null = null;
 /** Words written into the key other than typed (a prefill, a restore, a seed): its newest revision. A removal hides no words: none. */
 function noteWrittenRevision(key: string): void {
   revisions.set(key, { mark: ++saveSeq });
+}
+
+/** Changes of the store's keys this window made or heard of: the list below is read anew after one. */
+let keyChanges = 0;
+const listed = new Map<string, { at: string; keys: readonly string[] }>();
+
+/** Every draft key that starts with `prefix` and holds words or pictures. The same list until a key comes or goes, so a card may ask at each draw. */
+export function draftKeysWith(prefix: string): readonly string[] {
+  try {
+    const at = `${keyChanges} ${localStorage.length}`, was = listed.get(prefix);
+    if (was?.at === at) return was.keys;
+    const all = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').map((k) => (k.startsWith(KEPT_ATTACHMENTS_PREFIX) ? k.slice(KEPT_ATTACHMENTS_PREFIX.length) : k));
+    const keys = [...new Set(all.filter((k) => k.startsWith(prefix)))].sort();
+    listed.set(prefix, { at, keys });
+    return keys;
+  } catch { return []; }
+}
+
+const keyListeners = new Set<() => void>();
+/** `cb` after each change of what is kept: a card draws words saved after it was drawn (draftKeysWith). */
+export function onDraftKeys(cb: () => void): () => void { keyListeners.add(cb); return () => { keyListeners.delete(cb); }; }
+/** A draft, or the pictures beside one, was written or taken away. */
+export function draftKeysChanged(): void {
+  keyChanges++;
+  for (const cb of [...keyListeners]) { try { cb(); } catch { /* one card never stops another */ } }
+}
+
+/** Whether something of his waits under `key`, not sent yet: words, or a picture beside them. */
+export function draftHolds(key: string): boolean {
+  if (shownDraft(key).trim()) return true;
+  try { return localStorage.getItem(KEPT_ATTACHMENTS_PREFIX + key) !== null; } catch { return false; }
 }
 
 /** The draft was sent or the person cleared it. */
@@ -421,6 +453,7 @@ export function subscribeDraft(key: string, cb: DraftListener): () => void {
   return () => { set!.delete(cb); if (set!.size === 0) listeners.delete(key); };
 }
 function emit(key: string): void {
+  draftKeysChanged();
   // A send's own write of its words (they stay stored while it is on its way) is no draft to show.
   const text = shownDraft(key);
   for (const cb of listeners.get(key) ?? []) { try { cb(text); } catch { /* one box never stops another */ } }

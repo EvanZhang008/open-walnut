@@ -38,6 +38,8 @@ export interface ReplyComposerProps {
    * height it had when he sent, so neither the card nor the cards below it move as its words leave it.
    */
   holdHeight?: boolean;
+  /** Its draft was begun in another field, on a card that may still be drawn: its pictures come with the words. */
+  movedHere?: boolean;
   /**
    * His send here can grey its card or box for a stay that is drawn only after the press (a field of a
    * list that holds his presses: useAckStay.tsx useHoldsPresses): the box keeps its height at his send
@@ -54,7 +56,7 @@ export interface ReplyComposerProps {
   onValueChange?: (text: string) => void;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange, answers, movedHere = false }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -145,6 +147,7 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
         inputTestId={testId}
         sendTestId={sendTestId}
         sendTitle={sendTitle}
+        filesFollow={movedHere ? 'drawn' : 'used'}
         {...(onValueChange ? { onValueChange } : {})}
       />
     </div>

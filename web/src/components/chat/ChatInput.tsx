@@ -33,7 +33,7 @@ import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/d
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
-import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -45,6 +45,7 @@ import { keepCommandFirst } from './leading-command';
 import { placePrefill, type PrefillMode } from './prefill-place';
 import type { ComposerControlsBarHandle } from './ComposerControlsBar';
 import { IMAGE_ACCEPT, MAX_IMAGES, pastedImageFiles } from '@/components/common/image-attachments';
+import { claimKeptKey, releaseKeptKey, takeKeptKey, type FilesBox } from '@/components/common/kept-files-keeper';
 import { keptAttachmentsKey, parseSavedAttachments, savedAttachments, sentImages, useComposerAttachments, type ComposerAttachment } from '@/components/common/composer-attachments';
 import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
@@ -112,23 +113,6 @@ function guardPageDrop(): void {
 
 // A draft's uploaded attachments are kept beside its words (composer-attachments.ts).
 const attachmentsKeyOf = keptAttachmentsKey;
-
-/**
- * One box keeps a draft's attachments: the first mounted under its key. Others
- * showing the same draft (the plan popup, a dock card) keep theirs in the box
- * only: two boxes writing one key cleared each other's, and both restoring it
- * sent the same file twice.
- */
-const keptKeyOwners = new Map<string, symbol>();
-function claimKeptKey(key: string | null | undefined, me: symbol): boolean {
-  if (!key) return false;
-  const owner = keptKeyOwners.get(key);
-  if (!owner) { keptKeyOwners.set(key, me); return true; }
-  return owner === me;
-}
-function releaseKeptKey(key: string | null | undefined, me: symbol): void {
-  if (key && keptKeyOwners.get(key) === me) keptKeyOwners.delete(key);
-}
 
 /**
  * The kept attachments of a send on its way, per draft key: they stay kept (a reload finds them),
@@ -233,8 +217,10 @@ function writeKeptAttachments(key: string | null | undefined, items: ComposerAtt
   if (!k) return;
   try {
     // Progress re-renders the box often; only a change in what is kept is written.
-    if (items.length > 0) { const v = JSON.stringify(items); if (localStorage.getItem(k) !== v) localStorage.setItem(k, v); }
-    else localStorage.removeItem(k);
+    const had = localStorage.getItem(k), v = items.length > 0 ? JSON.stringify(items) : null;
+    if (v === had) return;
+    if (v !== null) localStorage.setItem(k, v); else localStorage.removeItem(k);
+    if ((v === null) !== (had === null)) draftKeysChanged();
   } catch { /* quota or storage off: they stay in the box */ }
 }
 
@@ -420,6 +406,8 @@ interface ChatInputProps {
   onValueChange?: (text: string) => void;
   /** Plain "@Name" spans drawn as pills (a topic's members, TopicComposer); keep it stable (useMemo). */
   namedPills?: NamedSpans;
+  /** Attachments another box of this draft keeps come to this one: as he uses it, or already as it is drawn. */
+  filesFollow?: 'used' | 'drawn';
   /** Let an EMPTY composer send. Only an owner that gives '' a meaning sets it: a
    *  bound draft sends its task's title, a fork just branches. Enter counts too. */
   allowEmptySend?: boolean;
@@ -520,7 +508,7 @@ function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: 
   if (waitsForComposition(dictationRef.current)) landAfterComposition(end);
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills, filesFollow }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -640,11 +628,18 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const atAttachLimit = attachments.imageCount >= MAX_IMAGES && (!acceptsFiles || attachments.fileCount >= MAX_FILES);
   const [dragOver, setDragOver] = useState(false);
   // The draft the attachments in the box belong to (they are kept under its key),
-  // and whether this box is the one that keeps them (claimKeptKey).
+  // and whether this box is the one that keeps them (kept-files-keeper.ts).
   const attachmentsKeyRef = useRef<string | null>(draftKey ?? null);
   const keeperRef = useRef(Symbol('composer'));
   const keepsKeyRef = useRef(false);
+  const filesBoxRef = useRef<FilesBox | null>(null);
   useEffect(() => () => { releaseKeptKey(attachmentsKeyRef.current, keeperRef.current); }, []);
+  /** Brings the draft's attachments to this box from the one that keeps them. A box with some of its own keeps those. */
+  const takeFiles = (used: boolean) => {
+    const box = filesBoxRef.current;
+    if (!box || keepsKeyRef.current || attachmentItemsRef.current.length > 0) return;
+    if (takeKeptKey(attachmentsKeyRef.current, box, used)) box.onFree();
+  };
   // Set by MicButton: abandons a live recording without delivering text.
   const micControlRef = useRef<MicControl | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -752,9 +747,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
         attachments.clear();
       }
       attachmentsKeyRef.current = draftKey ?? null;
-      keepsKeyRef.current = claimKeptKey(draftKey, keeperRef.current);
-      const back = keepsKeyRef.current ? notSending(draftKey, readKeptAttachments(draftKey)) : [];
-      if (back.length > 0) {
+      const bringBack = () => {
+        const back = notSending(draftKey, readKeptAttachments(draftKey));
+        if (back.length === 0) return;
         attachments.restore(back);
         // A send that inlines pictures (a new session's first message, a fork)
         // needs their bytes, which are not kept: read them back from the upload.
@@ -762,7 +757,28 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           if (a.kind !== 'image' || !a.image?.url || a.image.data) continue;
           void readUploadedPicture(a.image.url).then((data) => { if (data) attachments.fillImage(a.id, data); });
         }
-      }
+      };
+      const box: FilesBox = {
+        id: keeperRef.current,
+        onFree: () => {
+          // A box with some of its own keeps those in the box only.
+          if (attachmentsKeyRef.current !== draftKey || attachmentItemsRef.current.length > 0) return;
+          keepsKeyRef.current = claimKeptKey(draftKey, box);
+          if (keepsKeyRef.current) bringBack();
+        },
+        give: (used) => {
+          // Not from under his caret, nor one still on its way up or out: the store has no whole copy of it.
+          if (!used && containerRef.current?.contains(document.activeElement)) return false;
+          if (sendingAttachmentsRef.current || attachmentItemsRef.current.some((a) => a.status !== 'done')) return false;
+          keepsKeyRef.current = false;
+          attachments.clear();
+          return true;
+        },
+      };
+      filesBoxRef.current = box;
+      keepsKeyRef.current = claimKeptKey(draftKey, box);
+      if (keepsKeyRef.current) bringBack();
+      else if (filesFollow === 'drawn') takeFiles(false);
     }
 
     if (!mountedRef.current) {
@@ -2381,6 +2397,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       className={`chat-input-container${compact ? ' is-compact' : ''}${dragOver ? ' drag-over' : ''}`}
       // Only while blocked: a composer that can send renders exactly as before.
       data-send-blocked={sendBlocked ? 'true' : undefined}
+      {...(filesFollow ? { onFocusCapture: () => takeFiles(true), onPointerDownCapture: () => takeFiles(true) } : {})}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
