@@ -6,7 +6,7 @@
  * takes back that box only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, headWordOf, localPress, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay, undoWaits } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, headWordOf, localPress, pressFiled, pressGone, readBefore, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay, undoWaits } from '../../web/src/components/org/ack-stay'
 import { settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { filedPress } from '../../web/src/components/org/useAckStay'
 import { undoGone } from '../../web/src/components/org/thread-write-failure'
@@ -220,5 +220,46 @@ describe('a press the server took reading nothing (his choice read that box alre
     const m = choseThenNone(A, 'box')
     expect(undoOf(m, ID, DECISION_BOX)).toBeUndefined()
     expect(undoOf(m, ID)).toBeUndefined()
+  })
+})
+
+describe('two answers of one question, each acknowledged by its own press', () => {
+  const ASK = { ...CARD, reply: 'Clean.', messages: [{ id: A, at: iso(-10), text: 'Is the pump on?', via: 'chat', req: 1, answer: { text: 'It runs.', at: iso(-6) }, replies: [
+    { id: 'rp-1', name: 'A1', at: iso(-6), filedAt: iso(-6), kind: 'answer', text: 'It runs.', from: 'answer' }, { id: 'rp-2', name: 'A2', at: iso(-5), filedAt: iso(-5), kind: 'answer', text: 'Clean.', from: 'summary' }] },
+    { id: B, at: iso(-3), text: 'Another matter', via: 'chat', req: 2 }] } as unknown as OrgThread
+  const FIRST = { at: iso(1), boxes: ['#1 A1'] }
+  // The last one is the Request's own key: it names the boxes that hold the answers too.
+  const LAST = { at: iso(2), boxes: ['#1 A2', A, 'description'] }
+  const both = () => {
+    const one = pressFiled(stayBoxes(NO_STAYS, ASK, FIRST.boxes, T0), ID, FIRST)
+    return pressFiled(boxPressAnswered(stayLastBox(one, ASK, LAST.boxes, T0 + 1000), ID, true, T0 + 2000), ID, LAST)
+  }
+  const greyed = (m: ReturnType<typeof both>) => ['#1 A1', '#1 A2', A, 'description', B].filter((b) => boxGreyed(m, ID, b))
+
+  it('on the card greyed whole the first keeps its own Undo; the last one is the card\'s', () => {
+    const m = both()
+    expect(cardGreyed(m, ID)).toBe(true)
+    expect(readBefore(m, ID, '#1 A1')).toBe(true)
+    expect(readBefore(m, ID, '#1 A2')).toBe(false)
+    expect(undoOf(m, ID)).toEqual(LAST)
+  })
+
+  it('the first taken back: that one alone is live, and no box says it is read; the last keeps its grey and its Undo', () => {
+    const m = undoStay(both(), ID, FIRST)
+    expect(cardGreyed(m, ID)).toBe(false)
+    expect(greyed(m)).toEqual(['#1 A2'])
+    expect(undoOf(m, ID, '#1 A2')).toEqual(LAST)
+    expect(undoStay(m, ID, LAST).stays.has(ID)).toBe(false)
+  })
+
+  it('the last taken back: the first keeps its grey and its Undo', () => {
+    const m = undoStay(both(), ID, LAST)
+    expect(greyed(m)).toEqual(['#1 A1'])
+    expect(undoOf(m, ID, '#1 A1')).toEqual(FIRST)
+  })
+
+  it('a box of another Request stays as he left it', () => {
+    const m = undoStay(pressFiled(stayBoxes(both(), ASK, [B], T0 + 3000), ID, { at: iso(3), boxes: [B] }), ID, FIRST)
+    expect(greyed(m)).toEqual(['#1 A2', B])
   })
 })

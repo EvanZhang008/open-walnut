@@ -5,7 +5,7 @@
  */
 import { useContext, useRef, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { boxGreyed, cardGreyed } from './ack-stay';
+import { boxGreyed, cardGreyed, readBefore } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { EACH_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
@@ -31,9 +31,10 @@ export function EachResponse({ t, each, leave, read, only, when, children }: Eac
   if (each.acks[0]) pressed.current = each.acks[0];
   const own = pressed.current ?? each.own;
   // Only what a press on this one greyed: a press on the whole card has its label at the card's. With no card around it (Time by
-  // conversation) the last of its presses greys the thread whole, and each still says its own, with its own Undo (2026-12-26: both lost theirs).
+  // conversation) the last of its presses greys the thread whole, and each still says its own, with its own Undo (2026-12-26: both lost theirs);
+  // in a card, each he read before that last press does.
   const alone = useContext(BoxAloneContext);
-  const mine = useAckStaysOf((m) => !!own && (boxGreyed(m, t.id, own.id, own.at) || (alone && cardGreyed(m, t.id) && !!m.stays.get(t.id)?.boxes.has(own.id))));
+  const mine = useAckStaysOf((m) => !!own && (boxGreyed(m, t.id, own.id, own.at) || readBefore(m, t.id, own.id) || (alone && cardGreyed(m, t.id) && !!m.stays.get(t.id)?.boxes.has(own.id))));
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
   const done = stay.on || read;
   const status = done && each.status === 'read' ? 'acknowledged' : each.status;

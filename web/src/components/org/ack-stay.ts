@@ -54,6 +54,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
 import { leftOnPress, type Press } from './thread-pressed';
+import { boxesOver } from './stay-reply-names';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
 export { approvalNews, approvalRow, foldHeld, greyedAgain, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
@@ -475,6 +476,16 @@ export function stayFollowedCard(m: AckStays, row: OrgThread, now: number, words
 /** The card stands greyed whole. Pure. */
 export const cardGreyed = (m: AckStays, id: string): boolean => !!m.stays.get(id)?.whole;
 
+/**
+ * An earlier press of his read that box of the card his last press greyed whole: its label, with its own Undo, stays at it, and the
+ * card's says the last one (2026-12-25: with the last, the way to take an earlier one back was gone). Pure.
+ */
+export function readBefore(m: AckStays, id: string, ackId: string | undefined): boolean {
+  const s = m.stays.get(id);
+  const press = s?.whole && ackId && s.boxes.has(ackId) ? undoOf(m, id, ackId, true) : undefined;
+  return !!press && press !== s!.taken!.at(-1);
+}
+
 /** That box stands greyed because his Follow up from its own field read it (it says "Followed up"). Pure. */
 export function boxFollowed(m: AckStays, id: string, ackId: string | undefined): boolean {
   return boxGreyed(m, id, ackId) && !!m.stays.get(id)?.followed?.has(ackId!);
@@ -548,7 +559,9 @@ export function undoStay(m: AckStays, id: string, press: FiledPress): AckStays {
   if (!s) return m;
   const rest = pressGone(m, id, press);
   const card = s.whole ? refusePress(rest, id) : rest;
-  const back = press.boxes.length && card.stays.has(id) ? refusePress(card, id, press.boxes) : card;
+  // An answer taken back by its name is unread again, so the box around it is read whole no more: his presses on its other answers say so by their names.
+  const gone = [...press.boxes, ...boxesOver(s.row, s.boxes, press.boxes)];
+  const back = press.boxes.length && card.stays.has(id) ? refusePress(card, id, gone) : card;
   const left = back.stays.get(id);
   if (!s.whole || !left || left.whole) return back;
   // The card is back in the list by his Undo: no news that would end the grey of the boxes left, as when they were pressed.

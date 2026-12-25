@@ -32,6 +32,7 @@ import { cardView } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 
 const NODE = 'node-ack-undo'
 const T0 = Date.now() - 60 * 60_000
@@ -83,7 +84,7 @@ beforeEach(async () => {
   inForce(true)
   buzzed.ids.length = 0
 })
-afterEach(() => { inForce(false); setThreadsPopUp(false) })
+afterEach(() => { inForce(false); setThreadsPopUp(false); setThreadsRequests(false) })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -249,6 +250,38 @@ describe('his Undo of the press that closed the thread', () => {
       })
     }
   }
+
+  // Several answers to one question of his (threads_request_response): each press names its reply (`#1 A1`), the last one its
+  // boxes too, as its card's one key does. The newest is the thread's summary as well, as an agent's write leaves it.
+  it('the answers of one question, one press each, taken back in any order', async () => {
+    const flags = { ack_means_known: true, threads_requests: true, threads_request_response: true }
+    const said = ['On its shelf.', 'It is used up, new oil is ordered.', 'The new oil is on the shelf.']
+    const made = () => ({ ...card(0), updatedAt: at(13), reply: said[2], replyAt: at(13), by: NODE_BY,
+      messages: [{ ...ask(M1, 1, 'Is the oil in the shed?', said[0]!), req: 1, round: 'A', readsNothing: true, answer: { text: said[0], at: at(11) },
+        replies: said.map((text, i) => ({ id: `rp-a7000${i}`, name: `A${i + 1}`, at: at(11 + i), filedAt: at(11 + i), kind: 'answer', text, from: i === 2 ? 'summary' : 'answer', placed: true })) }] })
+    setThreadsRequests(true)
+    const names = said.map((_, i) => ({ id: `#1 A${i + 1}`, at: at(11 + i) }))
+    const acted = (t: OrgThread) => (t.messages[0] as unknown as { replies: Array<{ acted?: unknown }> }).replies.map((r) => !!r.acted)
+    for (const presses of orders([0, 1, 2])) for (const undos of orders([0, 1, 2])) for (const withBoxes of [false, true]) {
+      const say = `pressed ${presses}, undone ${undos}${withBoxes ? ', the last with its boxes' : ''}`
+      await newHome(flags)
+      await seed([made()])
+      const pressed = new Map<number, { at: string; boxes: string[] }>()
+      for (const [n, i] of presses.entries()) {
+        const seen = withBoxes && n === 2 ? [names[i]!, { id: M1, at: at(13) }, { id: 'description', at: at(13) }] : [names[i]!]
+        const t = await store.patchThread(NODE, ID, { ack_answers: seen, ack_skip_stale: true }, 'human')
+        pressed.set(i, { at: pressAt(t), boxes: t.ackUndo!.at(-1)!.boxes as string[] })
+      }
+      expect(acted(await read()), `${say}: all read`).toEqual([true, true, true])
+      const left = [true, true, true]
+      for (const i of undos) {
+        const back = await store.patchThread(NODE, ID, { unack: pressed.get(i)! }, 'human')
+        left[i] = false
+        expect(acted(back), say).toEqual(left)
+        expect([back.closed, back.ackedAt], say).toEqual([undefined, undefined])
+      }
+    }
+  })
 
   it('an update the node wrote since his last press stays unread when the first press is taken back', async () => {
     await switches({ ack_means_known: true })

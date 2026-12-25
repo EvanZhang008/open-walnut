@@ -245,16 +245,23 @@ function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined)
   if (f?.was !== undefined) o[k] = f.was; else delete o[k];
 }
 
-/** `m` with the replies of it the press `r` named marked again, each where nothing has acted on it since. */
-function repliesAgain<M extends { id: string }>(m: M, r: AckUndo, named: ReadonlySet<string>): M {
-  const { req, reqNode, replies } = m as M & { req?: number; reqNode?: string; replies?: ThreadReply[] };
-  const left = namedList(r.messages?.[m.id]?.replies?.now) as ThreadReply[] | null;
-  if (req === undefined || !replies || !left) return m;
-  const mark = (x: ThreadReply): ThreadReply => {
-    const acted = named.has(replyBox({ req, ...(reqNode ? { node: reqNode } : {}), name: x.name })) && !actedOn(x) ? left.find((y) => y.name === x.name)?.acted : undefined;
-    return acted ? { ...x, acted } : x;
-  };
-  return { ...m, replies: replies.map(mark) };
+/**
+ * `h` (a message, or the first post) with each reply under it that the press marked read marked again, where nothing has
+ * acted on it since: one the press named by itself, by the message it is under (`id`) or as the thread's summary. By name,
+ * for the list has moved on: another press of his on it was taken back (2026-12-25: the Undo of one answer took back both).
+ * `was`, `left`: the holder's record of the press. Pure.
+ */
+function repliesAgain<H extends object>(h: H, id: string, was: unknown, left: unknown, named: ReadonlySet<string>): H {
+  const { req, reqNode, replies } = h as { req?: number; reqNode?: string; replies?: ThreadReply[] };
+  const pressed = namedList(left), before = namedList(was) ?? [];
+  if (!replies || !pressed) return h;
+  const own = (x: ThreadReply): boolean => named.has(id) || (x.from === 'summary' && named.has('description')) || (req !== undefined && named.has(replyBox({ req, ...(reqNode ? { node: reqNode } : {}), name: x.name })));
+  const next = replies.map((x): ThreadReply => {
+    if (actedOn(x) || !own(x)) return x;
+    const acted = pressed.find((y) => y.name === x.name)?.acted as ThreadReply['acted'];
+    return acted && json(before.find((y) => y.name === x.name)?.acted) !== json(acted) ? { ...x, acted } : x;
+  });
+  return next.some((x, k) => x !== replies[k]) ? { ...h, replies: next } : h;
 }
 
 /** The press `r` closed the card or sent it to Acknowledged, and it still stands so. */
@@ -281,7 +288,11 @@ function pressAgain(t: OrgThread, r: AckUndo): OrgThread {
   const { closed: _c, ackedAt: _a, ...fields } = r.fields;
   // A press that ended the card changed the card itself too: of that press only its boxes are made again.
   const marked = endless(r) ? again(t, fields) : named.has('opener') ? again(t, { ...(fields.opener ? { opener: fields.opener } : {}) }) : t;
-  const done = { ...marked, messages: marked.messages.map((m) => (named.has(m.id) ? again(m, r.messages?.[m.id]) : repliesAgain(m, r, named))) };
+  const post = fields.opener as { was?: { replies?: unknown }; now?: { replies?: unknown } } | undefined;
+  const done = {
+    ...marked, ...(marked.opener ? { opener: repliesAgain(marked.opener, 'opener', post?.was?.replies, post?.now?.replies, named) } : {}),
+    messages: marked.messages.map((m) => { const d = r.messages?.[m.id]; return repliesAgain(named.has(m.id) ? again(m, d) : m, m.id, d?.replies?.was, d?.replies?.now, named); }),
+  };
   // Never words written since: a new update has the box name of the one he read.
   const left = unreadBoxes(done).filter((b) => named.has(b.id) && b.at <= r.at);
   const read = left.length ? ackAnswersOn(done, left, r.at) : null;

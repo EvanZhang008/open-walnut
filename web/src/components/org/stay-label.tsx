@@ -6,7 +6,7 @@
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, REPLIED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, readBefore, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
 import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
@@ -31,7 +31,8 @@ export const BoxAloneContext = createContext(false);
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
  * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
- * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole, but the
+ * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole, but one an
+ * earlier press of his read (readBefore: its own Undo stays at it) and the
  * box whose Acknowledge greyed it (cardLabelBox): the card's label, with the card's Undo, stands there.
  * Either label offers his Clear all beside its Undo, as every stay's label does, so a list whose only
  * greyed thing is one box still has the key. It fits the foot at every width because the label is in
@@ -40,7 +41,7 @@ export const BoxAloneContext = createContext(false);
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
   const alone = useContext(BoxAloneContext) && !!ackId;
-  const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
+  const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || readBefore(all, threadId, ackId) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
   const m = useAckStaysFor(mine ? threadId : '');
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
@@ -48,12 +49,12 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const word = choseWordOf(m, threadId, ackId) ?? (followed ? REPLIED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
-  if (alone && cardGreyed(m, threadId)) {
+  if ((alone && cardGreyed(m, threadId)) || readBefore(m, threadId, ackId)) {
     // Each box its own Undo: the press that greyed it, whichever came last on the thread.
     const card = !!undo && !!undoOf(m, threadId, ackId, true);
     return {
-      attrs: { ...STAY_GREYED, 'data-ack-until': String(m.deadline) }, on: true, followed,
-      label: <BoxStayLabel scope={ENTRY_ROWS} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId, ackId) } : {})} />,
+      attrs: alone ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {}, on: true, followed,
+      label: <BoxStayLabel scope={alone ? ENTRY_ROWS : rows} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId, ackId) } : {})} />,
     };
   }
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
