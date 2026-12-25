@@ -152,7 +152,7 @@ describe('no write of a threads file goes around the push', () => {
   // The store, and its database backend (experiment threads_sqlite): the backend writes a file only to
   // copy the database out (the move in, the write back), never a change of its own.
   const STORE_FILES = ['threads-store.ts', 'threads-backend.ts', 'threads-sync.ts']
-  /** Names a node's file only to git, for its older versions (`git log` and `git show`): it opens no file and writes none. */
+  /** Names a node's file only to git, for its older versions (`git log` and `git show`): it writes no file. */
   const HISTORY_READERS = ['thread-merged-lost.ts']
 
   it('the database backend changes threads only through the store\'s one write', () => {
@@ -181,7 +181,7 @@ describe('no write of a threads file goes around the push', () => {
         if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue }
         if (!/\.(ts|tsx|mjs|js)$/.test(e.name) || STORE_FILES.some((f) => p.endsWith(path.join('org', f)))) continue
         const text = fs.readFileSync(p, 'utf8')
-        if (HISTORY_READERS.some((f) => p.endsWith(path.join('org', f)))) { expect(text, p).not.toMatch(/node:fs|\b(?:write|update)Json|writeFile|rename\(/); continue }
+        if (HISTORY_READERS.some((f) => p.endsWith(path.join('org', f)))) { expect(text, p).not.toMatch(/\b(?:write|update)Json|writeFile|appendFile|rename\(|unlink\(/); continue }
         if (/['"]org['"]\s*,\s*['"]threads['"]|org\/threads\//.test(text)) offenders.push(path.relative(process.cwd(), p))
       }
     }
