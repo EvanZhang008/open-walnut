@@ -566,6 +566,8 @@ const JUDGED_CLEAN = new Map<string, string>([
   ['src/core/sessions/session-binding.ts > bindHere', 'the patch is the binding alone (lane, task, project), no status; its predicate only compares who judges the row and where it runs with the row its caller read, and a row that changed hands is read from the write\'s answer and bound once more on the row as it is'],
   ['src/core/sessions/session-binding.ts > bindOnHost > onCopy', 'the same comparison on the leader\'s copy of a row its host judges; a null answer ends the bind before the host is asked, or leaves the copy as the host\'s next record says'],
   ['src/core/sessions/side-thread-manager.ts > SideThreadManager > retireSession', 'the patch is the archive mark alone; its predicate only compares who judges the row and where it runs with the row read before the stop, and a null answer leaves the record for the next sweep'],
+  ['src/core/sessions/session-lifecycle.ts > putSessionModeBack', 'the patch is the mode alone (and auto\'s kept denial with it), no status; its predicate only compares the row\'s mode with the pick the CLI did not take, and a null answer means a newer pick stands, which its caller tells the CLI'],
+  ['src/providers/claude-code-session.ts > ClaudeCodeSession > _handleStreamLine', 'the patch is the mode the CLI\'s line names, no status; its predicate only looks the session up in the set of records whose mode no CLI answered for (untold-mode.ts), and a null answer keeps the saved pick, which this CLI is told next'],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */

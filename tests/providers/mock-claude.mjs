@@ -527,6 +527,14 @@ if (inputFormat === 'stream-json') {
             type: 'control_response',
             response: { subtype: 'success', request_id: parsed.request_id, response: {} },
           }) + '\n');
+        } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'set_permission_mode') {
+          // Live mode switch (real CLI, verified 2.1.170): the answer echoes the new mode, and
+          // the next turn on this same process runs in it.
+          if (typeof parsed.request.mode === 'string') permissionMode = parsed.request.mode;
+          process.stdout.write(JSON.stringify({
+            type: 'control_response',
+            response: { subtype: 'success', request_id: parsed.request_id, response: { mode: parsed.request.mode } },
+          }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_set_servers') {
           const servers = parsed.request.servers ?? {};
           // A server whose file is gone does not start: the real CLI names it in `errors`.

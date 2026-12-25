@@ -28,6 +28,7 @@ import type { SessionHistoryMessage } from '../session-history.js';
 import { DEFAULT_ENGINE, engineCaps, isAcpEngine } from '../agents/engine-registry.js';
 import { unavailableHistoryReason } from './history-unavailable.js';
 import { judgeOf } from './judge-of.js';
+import { markModeUntold } from './untold-mode.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
 import { endedByPerson } from './ended-since.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
@@ -157,14 +158,17 @@ async function applySessionModeControl(
     return;
   }
 
-  const application = await sessionRunner.changePermissionMode(sessionId, mode);
+  // The record already carries the change (persist first): the runner keeps the session marked
+  // until a CLI of it answers for the record's mode, the next one when none can be told now.
+  const application = await sessionRunner.changePermissionMode(sessionId, mode, { saved: true });
   const expectedLive = record.pid != null
     && record.process_status !== 'stopped'
     && record.process_status !== 'error';
   if (application === 'not-live' && expectedLive) {
     // The record is already persisted by the time this runs (persist-first
-    // contract in changeSessionMode) — the mode applies at the next turn.
-    throw new Error('Live session is unavailable; permission mode applies next turn');
+    // contract in changeSessionMode), and the session stays marked: the next
+    // CLI of it that can be told is told the record's mode.
+    throw new Error('Live session is unavailable; permission mode applies at its next start');
   }
 }
 
@@ -186,6 +190,26 @@ export async function persistSessionModeChange(
 
   await reconcileModeSlots(updated, sessionId, existingRecord.mode, mode);
   return updated;
+}
+
+/**
+ * Put a session's record back to the mode its CLI runs in, after that CLI did not take the mode
+ * the record says (`picked`; claude-code-session.ts tellUntoldMode). Written only while the record
+ * still says `picked`, judged in the step that writes, so a mode saved meanwhile is never written
+ * over. The task's slots follow. Answers whether it was written.
+ */
+export async function putSessionModeBack(sessionId: string, picked: SessionMode, mode: SessionMode): Promise<boolean> {
+  const { updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
+  const updated = await updateSessionRecordConditionally(
+    sessionId,
+    { mode, ...(mode !== 'auto' ? { autoPermissionDenial: null } : {}) },
+    (row) => row.mode === picked,
+    { judgeStub: true },
+  );
+  if (!updated) return false;
+  emitSessionStatusChanged(updated, {}, ['*']);
+  await reconcileModeSlots(updated, sessionId, picked, mode);
+  return true;
 }
 
 /**
@@ -236,14 +260,19 @@ export async function reconcileModeSlots(updated: SessionRecord, sessionId: stri
  * blow the client's 15s budget outright. Awaiting it here held the user's
  * click hostage to inference speed (the "mode pill takes 30s" report).
  *
- * Persisting first is safe because record.mode is the durable source of
- * truth: spawn args map it through the registry and processNext falls back to
- * it on a cold --resume, so even if the live hand-shake never lands the very
- * next turn runs in the chosen mode. persistSessionModeChange also emits the
- * status event, so every UI updates immediately off the record.
+ * Persisting first is safe for a session with no CLI to tell: spawn args map
+ * record.mode through the registry and processNext falls back to it on a cold
+ * --resume. For a Claude CLI session it is marked first (untold-mode.ts): until
+ * a CLI of the session answers for the record's mode, the session's own record
+ * writes leave it alone, and the next CLI that can be told is told it (a start
+ * on its way when it lands, claude-code-session.ts settleUntoldMode). Marked
+ * BEFORE the write: a record write of the session's own in between would put
+ * its launch mode back. persistSessionModeChange also emits the status event,
+ * so every UI updates immediately off the record.
  *
- * A live-apply failure therefore does NOT revert the record — it logs and
- * the mode simply takes effect at the next turn boundary instead of mid-turn.
+ * A live-apply failure does NOT revert the record here: it logs. A running CLI
+ * that did not take the mode keeps its own, and the runner puts the record
+ * back to the mode that CLI runs in.
  */
 export async function changeSessionMode(
   existingRecord: SessionRecord,
@@ -253,9 +282,11 @@ export async function changeSessionMode(
 ): Promise<SessionRecord> {
   // A session its host runs: its mode is its host's to keep and apply (host-judged-controls.ts).
   if (judgeOf(sessionId) === 'host') return (await import('./host-judged-controls.js')).changeModeOnHost(existingRecord, sessionId, mode, updates);
+  const acp = engineCaps(existingRecord.engine).modeControl === 'config-options';
+  if (!acp) markModeUntold(sessionId);
   const updated = await persistSessionModeChange(existingRecord, sessionId, mode, updates);
 
-  if (engineCaps(existingRecord.engine).modeControl === 'config-options') {
+  if (acp) {
     await applyAcpModeLive(existingRecord, sessionId, mode);
     return updated;
   }

@@ -190,9 +190,10 @@ describe('PATCH session mode', () => {
     expect((await getSessionByClaudeId('mode-live-rejected-001'))?.mode).toBe('bypass')
     // The live apply is fire-and-forget behind a dynamic import, so it can land
     // after the response resolves — but it MUST still be attempted, or a session
-    // mid-turn would keep the old mode with nothing to correct it.
+    // mid-turn would keep the old mode with nothing to correct it. It asks the
+    // runner knowing the mode is saved, so a CLI that cannot be told now is told later (mode-pick-during-spawn.test.ts).
     await vi.waitFor(() =>
-      expect(apply).toHaveBeenCalledWith('mode-live-rejected-001', 'bypass'),
+      expect(apply).toHaveBeenCalledWith('mode-live-rejected-001', 'bypass', { saved: true }),
     )
   })
 

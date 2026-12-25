@@ -224,7 +224,7 @@ import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
-  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
+  SESSION_MODE_CLI_MAP, SESSION_MODE_IDS, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
@@ -259,6 +259,7 @@ import {
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 import { armKept, armWait, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
+import { clearModeUntold, markModeUntold, modeIsUntold } from '../core/sessions/untold-mode.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -1078,6 +1079,27 @@ function takeEffortHeldForSpawn(sessionId: string): import('../core/types.js').S
   const effort = effortsHeldForSpawn.get(sessionId)
   effortsHeldForSpawn.delete(sessionId)
   return effort
+}
+
+/** How long a CLI's answer to a marked mode is waited for: one still starting reads its first
+ *  control request later than a running one (15 s there). */
+const UNTOLD_MODE_TELL_TIMEOUT_MS = 45_000
+
+/**
+ * What a control request is rejected with when its CLI ended or is being replaced (a Stop, a
+ * Restart, the process's own exit): the request was never a running CLI's to answer. A reader
+ * tells it from a running CLI that left the request unanswered by the code (isCliEndedError).
+ */
+type CliEndedCode = 'SESSION_STOPPED' | 'SESSION_TRANSPORT_REPLACED' | 'SESSION_PROCESS_EXITED'
+const CLI_ENDED_CODES: ReadonlySet<string> = new Set<CliEndedCode>(['SESSION_STOPPED', 'SESSION_TRANSPORT_REPLACED', 'SESSION_PROCESS_EXITED'])
+
+function cliEndedError(message: string, code: CliEndedCode): Error {
+  return Object.assign(new Error(message), { code })
+}
+
+function isCliEndedError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code
+  return typeof code === 'string' && CLI_ENDED_CODES.has(code)
 }
 
 // DUP-DEBUG: per-process counter so each ClaudeCodeSession has a stable id
@@ -1911,6 +1933,17 @@ export class ClaudeCodeSession {
   // Status tracking
   private _processStatus: ProcessStatus = 'stopped'
   private _mode: SessionMode = 'default'
+  /** The mode this start's CLI last answered a set_permission_mode with (applyPermissionMode).
+   *  Cleared by every spawn and attach: what settles a marked mode (settleUntoldMode) is the
+   *  CLI's own answer, never the launch mode or a line read from its stream. */
+  private _modeEchoed: SessionMode | undefined
+  /** This instance's mode was copied from the record when it attached to a running CLI, and that
+   *  CLI has not said which mode it runs in (an answer to a change, a mode line). Until it does,
+   *  the instance's mode is no ground to put a record back to (tellUntoldMode). */
+  private _modeUnverified = false
+  /** settleUntoldMode runs, one at a time; a call made meanwhile makes it look once more. */
+  private _untoldModeSettling = false
+  private _untoldModeLookAgain = false
   private _activity: string | undefined
   /** Preserve status-event order while each event commits its durable projection. */
   private _statusCommit: Promise<void> = Promise.resolve()
@@ -3184,6 +3217,14 @@ export class ClaudeCodeSession {
    * come back under a different id. Delivery waits on this instead.
    */
   private _spawnSettled: Promise<void> | null = null
+  /** The start in flight has landed: its CLI can be told a control request. Set in the landing,
+   *  before _spawnSettled clears a tick later. */
+  private _startLanded = false
+  /** A start of this session is on its way and has not landed: no CLI can be told yet, and its
+   *  landing tells the CLI a mode saved meanwhile (settleUntoldMode). */
+  get startOnItsWay(): boolean {
+    return this._spawnSettled !== null && !this._startLanded
+  }
   /** When this server's hold on the CLI was last made (ms): the latest start stopped being in
    *  flight (on success or failure), or an attach to a running CLI finished; 0 before either. A row
    *  enqueued before it arrived while the session was not live here (delivery-latency.ts deliverySeries). */
@@ -4034,6 +4075,8 @@ export class ClaudeCodeSession {
       : null
     this._spawnedAtMs = Date.now()
     this._switchedFrom = undefined
+    this._modeEchoed = undefined
+    this._modeUnverified = false
 
     const isResume = !!resumeSessionId && !forkSession
     // Pre-assigned id (init-only spawn) names the stream/FIFO files directly —
@@ -4311,6 +4354,9 @@ export class ClaudeCodeSession {
       }
       await this.applySpawnRequestProject(args)
       await this.applySpawnWalnutMount(args, profile, host)
+      // Last, so nothing above waits between it and the start: a mode picked from here on is told
+      // to the CLI when the start lands.
+      await this.startInStricterUntoldMode(args, preassignedId ?? (isResume ? resumeSessionId : null), transport)
       log.session.info('spawn: pre-spawn steps', {
         taskId: this.taskId, sessionId: tmpId, host: host ?? '__local__', resume: isResume && resumeNow,
         ...steps, ...(costStateInTime !== undefined ? { costStateInTime } : {}),
@@ -4408,6 +4454,7 @@ export class ClaudeCodeSession {
       }
       throw err
     })
+    this._startLanded = false
     this._spawnSettled = spawnPromise.then(() => {}, () => {})
       .finally(() => { this._spawnSettled = null; this._startSettledAtMs = Date.now() })
 
@@ -4421,6 +4468,13 @@ export class ClaudeCodeSession {
       // Before anything below persists the record: a pick made while this spawn
       // was on its way is the session's effort now, not the launch value.
       this.adoptEffortHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
+      // Its CLI can be told from here on: a mode saved while this start was on its way goes to
+      // it now. Only the start this instance still runs on: one a Restart replaced meanwhile
+      // leaves it to the newer start's landing.
+      if (this._transport === transport) {
+        this._startLanded = true
+        this.settleUntoldMode(preassignedId ?? (isResume ? resumeSessionId : null))
+      }
 
       // Stale-watermark guard on the (re)spawn path: fileSize is the stream
       // file's CURRENT size — a consumed line-end offset can never exceed the
@@ -4890,6 +4944,7 @@ export class ClaudeCodeSession {
     session._walnutMountVerdict = record.mcpMountStatus?.walnut
     session._processStatus = record.process_status ?? 'running'
     session._mode = record.mode ?? 'default'
+    session._modeUnverified = true
     session._activity = record.activity
     session.planFile = record.planFile ?? null
     session.planCompleted = record.planCompleted ?? false
@@ -6185,9 +6240,7 @@ export class ClaudeCodeSession {
       this.resultEmitted = true
       this.stopMonitoring()
     }
-    this._rejectAllSideQuestions(Object.assign(new Error('session transport replaced'), {
-      code: 'SESSION_TRANSPORT_REPLACED',
-    }))
+    this._rejectAllSideQuestions(cliEndedError('session transport replaced', 'SESSION_TRANSPORT_REPLACED'))
     log.session.info('gracefulStop: using transport', { taskId: this.taskId })
     await this._transport.stop()
     log.session.info('gracefulStop: complete', { taskId: this.taskId })
@@ -7760,7 +7813,7 @@ export class ClaudeCodeSession {
     this._activity = undefined
     this._pendingPermissionRequests.clear()
     this._clearAllPermissionReEmitTimers()
-    this._rejectAllSideQuestions('session stopped')
+    this._rejectAllSideQuestions(cliEndedError('session stopped', 'SESSION_STOPPED'))
     this._stopEpoch++
     // The CLI's queue died with the process: nothing it held will ever run.
     if (!this._sawCommandLifecycle) this._queuedLines.clear()
@@ -7836,26 +7889,33 @@ export class ClaudeCodeSession {
       pending.reject(error)
     }
     this._pendingSideQuestions.clear()
-    // Also settle any ACK-only control_requests (effort switches) so their
-    // promises don't hang until their own timeout on teardown.
-    for (const pending of this._pendingControlAcks.values()) {
-      clearTimeout(pending.timer)
-      pending.reject(error)
-    }
-    this._pendingControlAcks.clear()
-    // Ordinary payload reads settle to null on teardown; strict callers such
-    // as set_permission_mode reject through their per-request wrapper.
-    for (const pending of this._pendingPayloadReads.values()) {
-      clearTimeout(pending.timer)
-      pending.reject(error)
-    }
-    this._pendingPayloadReads.clear()
+    this._rejectPendingControlRequests(error)
     // The model catalog is a property of the CLI PROCESS (its settings snapshot
     // at spawn) — a respawn/cold-resume may see different settings, so drop it
     // here; the new process's init event triggers the eager refetch + push.
     this._transportGeneration++
     this._modelCatalog = null
     this._modelCatalogInflight = null
+  }
+
+  /**
+   * Settle the control requests the CLI has not answered: the ACK-only ones (effort switches) and
+   * the payload reads. Ordinary payload reads settle to null; strict callers such as
+   * set_permission_mode reject through their per-request wrapper. On a teardown, and when the
+   * CLI ended on its own: what it was asked then is never answered, and nothing should wait out
+   * its own timeout on a process that is gone (a mode told to it: tellUntoldMode).
+   */
+  private _rejectPendingControlRequests(error: Error): void {
+    for (const pending of this._pendingControlAcks.values()) {
+      clearTimeout(pending.timer)
+      pending.reject(error)
+    }
+    this._pendingControlAcks.clear()
+    for (const pending of this._pendingPayloadReads.values()) {
+      clearTimeout(pending.timer)
+      pending.reject(error)
+    }
+    this._pendingPayloadReads.clear()
   }
 
   // ── Private ──
@@ -7923,6 +7983,8 @@ export class ClaudeCodeSession {
     this._transport?.stopTail()
 
     this._active = false
+    // After _active: a request's reader that asks whether its CLI still runs reads false.
+    this._rejectPendingControlRequests(cliEndedError('session process exited', 'SESSION_PROCESS_EXITED'))
     // Read before the 'stopped' below: a death between turns keeps a failed turn failed.
     const failedLastTurn = this._processStatus === 'error'
     this._processStatus = 'stopped'
@@ -8149,6 +8211,7 @@ export class ClaudeCodeSession {
     this.resultEmitted = true
     this.pid = null
     this._active = false
+    this._rejectPendingControlRequests(cliEndedError('session process exited', 'SESSION_PROCESS_EXITED'))
     const before = this._processStatus
     // The process is gone, so the session is 'stopped' (it resumes on the next message), never
     // 'idle', which names a live CLI. Only detached work kept a settled failure 'running'; with the
@@ -8207,6 +8270,7 @@ export class ClaudeCodeSession {
     // Whatever the exit means below, a turn still being measured ended without its
     // result; freeze the readout instead of leaving it ticking on every open panel.
     this.finalizeTurnSpeed({ interrupted: true })
+    this._rejectPendingControlRequests(cliEndedError('session process exited', 'SESSION_PROCESS_EXITED'))
 
     // A teardown WE asked for (task completed, capacity eviction, idle timeout) is
     // not an error, regardless of the CLI's exit code — SIGINT surfaces as -1 here.
@@ -9149,10 +9213,16 @@ export class ClaudeCodeSession {
           } else if (mapped && mapped !== this._mode) {
             const oldMode = this._mode
             this._mode = mapped
-            if (this.claudeSessionId) {
-              trackerLater(({ updateSessionRecord }) =>
-                updateSessionRecord(this.claudeSessionId!, { mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) }).catch(() => {}),
-              ).catch((err) => log.session.warn('the confirmed mode could not be saved', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) }))
+            // It runs another mode than the one it last answered a change with.
+            this._modeEchoed = undefined
+            const lineSid = this.claudeSessionId
+            if (lineSid) {
+              // A record marked as saying a mode no CLI answered for keeps it (untold-mode.ts),
+              // judged in the step that writes: this CLI is told that mode below.
+              trackerLater(({ updateSessionRecordConditionally }) =>
+                updateSessionRecordConditionally(lineSid, { mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) },
+                  () => !modeIsUntold(lineSid), { judgeStub: true }).catch(() => {}),
+              ).catch((err) => log.session.warn('the confirmed mode could not be saved', { sessionId: lineSid, error: err instanceof Error ? err.message : String(err) }))
             }
             // Propagate mode change to daemon so it can auto-respond with new policy.
             // All sessions (local + remote) now go through daemon.
@@ -9163,6 +9233,12 @@ export class ClaudeCodeSession {
               oldMode, newMode: mapped,
               subtype: sys.subtype,
             })
+          }
+          if (!staleInit) {
+            // The CLI itself said which mode it runs in: no longer one copied from the record.
+            if (mapped) this._modeUnverified = false
+            // It lives and reads: a mode its record says and no CLI answered for is told to it.
+            this.settleUntoldMode()
           }
         }
 
@@ -11644,10 +11720,10 @@ export class ClaudeCodeSession {
     if (errorMessage) {
       if (this._processStatus === 'error') this._failedTurn = { gen: this._turnGen, text: errorMessage }
     } else if (this._processStatus === 'error') errorMessage = this.failedTurnText()
+    // No mode here: it joins the patch in the step that writes it (below).
     const updates = {
       process_status: this._processStatus,
       activity: this._activity,
-      mode: this._mode,
       planCompleted: this.planCompleted,
       errorMessage,
       ...(stamp ? { ...stamp, last_status_change: new Date().toISOString() } : {}),
@@ -11663,7 +11739,7 @@ export class ClaudeCodeSession {
         updateSessionRecord,
         updateSessionRecordConditionally,
       } = await sessionPort().records.loadTracker()
-      const patch: Partial<SessionRecord> = {
+      const queued: Partial<SessionRecord> = {
         ...opts?.alsoWrite,
         ...updates,
         ...(updates.process_status === 'error' ? { pid: this.hasPipe ? this.pid ?? undefined : undefined } : {}),
@@ -11675,6 +11751,13 @@ export class ClaudeCodeSession {
       const verdict = opts?.afterTurnVerdict && this._turnVerdictWrite?.gen === gen ? this._turnVerdictWrite.write : null
       if (verdict) this._turnVerdictWrite = null
       const ran = verdict ? await verdict.catch(() => null) : null
+      // The mode joins here, after this commit's last wait and in the step that hands the patch
+      // to the store: the instance's mode now, and none while the record says a mode no CLI has
+      // answered for (modeForRow). Read when the commit was queued, a commit from before a pick
+      // landed after the pick's own write and put the old mode back, which the CLI was then told
+      // (settleUntoldMode). From here to the store nothing waits, so a pick saved later is
+      // written after this.
+      const patch: Partial<SessionRecord> = { ...queued, ...this.modeForRow() }
       let record: SessionRecord
       if (!ran) {
         const decidedOn = opts?.decidedOn
@@ -12137,6 +12220,148 @@ export class ClaudeCodeSession {
       .catch((err) => log.session.warn('effort picked during the spawn: live apply failed, the record keeps it for the next spawn', {
         sessionId, effort: held, error: err instanceof Error ? err.message : String(err),
       }))
+  }
+
+  /**
+   * The mode this instance writes on its record: its own, except while the session is marked as
+   * saying a mode no CLI has answered for (markModeUntold). That record carries a pick, and this
+   * instance's mode is still the one its CLI runs in: written, it would take the pick back.
+   */
+  private modeForRow(): { mode?: SessionMode } {
+    return modeIsUntold(this.claudeSessionId) ? {} : { mode: this._mode }
+  }
+
+  /**
+   * A mode saved while this start was being prepared (markModeUntold) is the mode the CLI starts
+   * in, its first turn included, when it is stricter than the launch mode: told only at the
+   * landing, the CLI would run its first seconds in the looser one. A start that names no mode
+   * also names a saved one equal to the mode the engine's settings would pick. A looser pick
+   * waits for the landing, where the CLI itself answers for it; so does Auto, which a start names
+   * only after its own version check. The mark stays either way: the landing tells the CLI the
+   * record's mode and takes its answer (settleUntoldMode).
+   */
+  private async startInStricterUntoldMode(args: string[], sessionId: string | null | undefined, transport: SessionManager): Promise<void> {
+    if (!sessionId || !modeIsUntold(sessionId)) return
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const picked = (await getSessionByClaudeId(sessionId))?.mode
+    // Judged after the read: a Restart may have replaced this start, a CLI may have answered.
+    if (this._transport !== transport || !modeIsUntold(sessionId)) return
+    if (!picked || !VALID_SESSION_MODE_IDS.has(picked) || picked === 'auto') return
+    const at = args.indexOf('--permission-mode')
+    const looser = SESSION_MODE_IDS.indexOf(picked) - SESSION_MODE_IDS.indexOf(this._mode)
+    if (looser > 0 || (looser === 0 && at >= 0)) return
+    if (at >= 0) args.splice(at, 2, '--permission-mode', SESSION_MODE_CLI_MAP[picked])
+    else args.push('--permission-mode', SESSION_MODE_CLI_MAP[picked])
+    log.session.info('mode saved while the start was prepared: the CLI starts in it', {
+      sessionId, taskId: this.taskId, launchMode: this._mode, mode: picked,
+    })
+    this._mode = picked
+    this._modeWasNamed = true
+    this._activity = picked === 'plan' ? 'planning' : 'implementing'
+  }
+
+  /**
+   * Tell this instance's CLI the mode its record says, while the session is marked as saying one
+   * no CLI has answered for (markModeUntold). Called at every moment such a CLI can be told: its
+   * start landed, it was attached to, its CLI named a mode, a change was sent to it. One at a
+   * time; a call made while it runs makes it look once more. A mode is what the session may do
+   * without asking, so it becomes this instance's mode only by the CLI's own answer
+   * (applyPermissionMode), never by the launch mode or a line read from its stream.
+   */
+  settleUntoldMode(sessionId: string | null | undefined = this.claudeSessionId): void {
+    const sid = this.claudeSessionId ?? sessionId
+    if (!sid || !modeIsUntold(sid)) return
+    if (this._untoldModeSettling) { this._untoldModeLookAgain = true; return }
+    this._untoldModeSettling = true
+    // Kept: it reads and may write the session store, and nobody awaits it.
+    void keepStoreWork((async () => {
+      try {
+        do {
+          this._untoldModeLookAgain = false
+          await this.tellUntoldMode(sid)
+        } while (this._untoldModeLookAgain && modeIsUntold(sid))
+      } finally {
+        this._untoldModeSettling = false
+      }
+    })()).catch((err) => log.session.warn('a saved mode could not be settled with the CLI', {
+      sessionId: sid, taskId: this.taskId, error: err instanceof Error ? err.message : String(err),
+    }))
+  }
+
+  /**
+   * One look of settleUntoldMode. What comes of it:
+   *  - no CLI can be told (never started, a start on its way): nothing, its landing comes here;
+   *  - the CLI answers with the record's mode: the instance's mode, and the mark goes;
+   *  - the record names another mode by the time it answered: looked at again;
+   *  - the CLI ended or is being replaced before it answered (a Stop, a Restart, its own exit,
+   *    an instance that holds no running CLI): the mark stays for the session's next CLI, and the
+   *    record keeps the pick, which that start reads;
+   *  - a running CLI does not take it (it answers with another mode or an error, or with nothing
+   *    in time): the record is put back to the mode that CLI runs in, while it still says this
+   *    pick, and the mark goes. The mode it runs in is the one this instance holds for it; an
+   *    instance that only copied its mode from the record (an attach) holds none until the CLI
+   *    names one (in this answer, or a mode line), so there the mark stays until it does.
+   */
+  private async tellUntoldMode(sid: string): Promise<void> {
+    const transport = this._transport
+    if (!transport || this.startOnItsWay) return
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const picked = (await getSessionByClaudeId(sid))?.mode
+    if (this._transport !== transport || this.startOnItsWay || !modeIsUntold(sid)) return
+    if (!picked || !VALID_SESSION_MODE_IDS.has(picked) || picked === this._modeEchoed) {
+      clearModeUntold(sid)
+      return
+    }
+    log.session.info('a mode saved before this CLI could be told: telling it', {
+      sessionId: sid, taskId: this.taskId, cliMode: this._mode, mode: picked,
+    })
+    let asked: { taken: boolean; runs: SessionMode | null } | undefined
+    let failure: unknown
+    try {
+      asked = await this.askPermissionMode(picked, UNTOLD_MODE_TELL_TIMEOUT_MS)
+    } catch (err) {
+      failure = err
+    }
+    if (asked?.taken) {
+      if ((await getSessionByClaudeId(sid))?.mode === picked) clearModeUntold(sid)
+      else this._untoldModeLookAgain = true
+      return
+    }
+    const error = failure === undefined ? undefined : failure instanceof Error ? failure.message : String(failure)
+    if (!asked && (isCliEndedError(failure) || this._transport !== transport || !this._active)) {
+      log.session.info('a saved mode: the CLI ended before it answered; it stays for the session\'s next CLI', {
+        sessionId: sid, taskId: this.taskId, mode: picked, error,
+      })
+      return
+    }
+    if (asked?.runs && this._modeUnverified) {
+      // The CLI named the mode it runs in, and this instance held only the record's copy. An
+      // instance that knows its CLI's mode keeps its own: an answer or a mode line read since
+      // this request went out is newer than this answer.
+      this._mode = asked.runs
+      this._modeUnverified = false
+      void Promise.resolve(transport.setMode?.(asked.runs)).catch(() => {})
+    }
+    const runs = this._modeUnverified ? null : this._mode
+    if (!runs) {
+      log.session.warn('a saved mode: the CLI did not take it and has not said which mode it runs in; it stays until it does', {
+        sessionId: sid, taskId: this.taskId, picked, outcome: asked ? 'declined' : 'failed', error,
+      })
+      return
+    }
+    log.session.warn('a saved mode: the CLI did not take it; the record says the mode it runs in', {
+      sessionId: sid, taskId: this.taskId, picked, mode: runs, outcome: asked ? 'declined' : 'failed', error,
+    })
+    if (runs === picked) {
+      clearModeUntold(sid)
+      return
+    }
+    // Written only while the record still says this pick, judged in the step that writes: a
+    // newer one saved meanwhile is never written over, and is looked at again. The mark stays
+    // until that write: a status commit in between would write the mode alone and leave the slots.
+    const { putSessionModeBack } = await import('../core/sessions/session-lifecycle.js')
+    if (await putSessionModeBack(sid, picked, runs)) clearModeUntold(sid)
+    else this._untoldModeLookAgain = true
   }
 
   /** What decides this session's Walnut MCP mount (core/sessions/walnut-mcp-mount.ts). */
@@ -12761,6 +12986,14 @@ export class ClaudeCodeSession {
    *              each one echoed itself back from set_permission_mode.
    */
   async applyPermissionMode(mode: SessionMode, timeoutMs = 15_000): Promise<boolean> {
+    return (await this.askPermissionMode(mode, timeoutMs)).taken
+  }
+
+  /**
+   * applyPermissionMode, also saying what the CLI answered when it did not take `mode`: `runs`
+   * is the mode it named instead (null when its answer named none this server knows).
+   */
+  private async askPermissionMode(mode: SessionMode, timeoutMs: number): Promise<{ taken: boolean; runs: SessionMode | null }> {
     if (!this._transport) throw new Error('session not started')
     const cliMode = SESSION_MODE_CLI_MAP[mode] ?? mode
     const payload = await this.readControlPayloadWithRequest(
@@ -12770,20 +13003,22 @@ export class ClaudeCodeSession {
     log.session.info('set_permission_mode applied', {
       sessionId: this.claudeSessionId, taskId: this.taskId, requested: cliMode, echoed: echoed ?? null,
     })
-    if (echoed !== cliMode) return false
+    if (echoed !== cliMode) return { taken: false, runs: typeof echoed === 'string' ? mapPermissionMode(echoed) : null }
 
     // Only confirmed state is user-visible or persisted. Keep the daemon's
     // auto-response policy in sync immediately instead of waiting for a later
     // system/status event that may be delayed or absent.
     if (this._mode !== mode) this._switchedFrom = { from: this._mode, to: mode }
     this._mode = mode
+    this._modeEchoed = mode
+    this._modeUnverified = false
     const daemonUpdated = await this._transport.setMode?.(mode)
     if (daemonUpdated === false) {
       log.session.warn('set_permission_mode confirmed but daemon policy update failed', {
         sessionId: this.claudeSessionId, taskId: this.taskId, mode,
       })
     }
-    return true
+    return { taken: true, runs: mode }
   }
 
   /** Shared transport plumbing for apply_flag_settings control_requests (ACK-only). */
@@ -13873,7 +14108,7 @@ export class ClaudeCodeSession {
         outputFile: this._outputFile ?? undefined,
         title: this.pendingTitle,
         description: this.pendingDescription,
-        mode: this._mode,
+        ...this.modeForRow(),
         planFile: this.planFile ?? undefined,
         planCompleted: this.planCompleted ? true : undefined,
         host: this._host ?? undefined,
@@ -14362,6 +14597,8 @@ export class SessionRunner {
         return owner
       }
       this.sessions.set(record.taskId || `reconnected-${sid}`, candidate)
+      // It took the record's mode as its own: one no CLI has answered for is told to this CLI.
+      candidate.settleUntoldMode(sid)
       const early = this.earlySnapshotCron.get(sid)
       this.earlySnapshotCron.delete(sid)
       if (early && Date.now() - early.at < ClaudeCodeSession.CRON_UNKNOWN_AFTER_ATTACH_MS) candidate.setCronArmedFromSnapshot(early.snapshot)
@@ -15433,17 +15670,38 @@ export class SessionRunner {
    * Apply a permission mode to a live CLI and return only after confirmation.
    * Sessions launched before Walnut authorized the bypass capability are
    * gracefully resumed once with the requested mode and current startup flags.
+   *
+   * `saved`: the caller saved the mode on the session's record before this call (after
+   * markModeUntold, see there). The session stays marked until a CLI of it answers for the
+   * record's mode: with none to tell now (the session is not running, or its start is still on
+   * its way) the next one is told when it can be (ClaudeCodeSession.settleUntoldMode). Without
+   * the mark a starting session's record writes put the launch mode back, and its CLI never
+   * heard of the change. A caller that saves only what a CLI confirmed leaves it out.
    */
   async changePermissionMode(
     claudeSessionId: string,
     mode: SessionMode,
+    opts?: { saved?: boolean },
   ): Promise<'applied' | 'reinitialized' | 'not-live'> {
+    // Before the lookup, which may attach: an instance made there takes the record's mode as
+    // its own, and only the mark says its CLI has not heard it.
+    if (opts?.saved) markModeUntold(claudeSessionId)
     const live = await this.getOrAttachLiveSession(claudeSessionId)
     if (!live) return 'not-live'
+    // Saved, and no CLI of this instance can be told yet (never started, or its start is on its
+    // way): the landing of its start tells it the record's mode.
+    if (opts?.saved && (live.startOnItsWay === true || live.transport === null)) {
+      log.session.info('permission mode saved with no CLI to tell yet: the session\'s next CLI is told when it starts', {
+        sessionId: claudeSessionId, mode, startOnItsWay: live.startOnItsWay === true,
+      })
+      return 'not-live'
+    }
 
+    let declined = false
     try {
       const confirmed = await live.applyPermissionMode(mode)
       if (!confirmed) {
+        declined = true
         // A non-echo means the CLI declined the mode without erroring — the
         // likely cause is a mode gated behind a model/feature check on that CLI
         // build. Name that possibility: a bare "did not confirm" reads like a
@@ -15465,12 +15723,25 @@ export class SessionRunner {
           `Claude Code did not confirm permission mode "${mode}" — this CLI build may not support it`,
         )
       }
+      // Saved first: the record may name a newer mode by now, which this CLI is told too.
+      // Confirmed first: the caller saves this mode, so an older mark is not the session's pick.
+      if (opts?.saved) live.settleUntoldMode()
+      else clearModeUntold(claudeSessionId)
       return 'applied'
     } catch (err) {
-      if (mode !== 'bypass' || !isMissingBypassCapabilityError(err)) throw err
+      if (mode !== 'bypass' || !isMissingBypassCapabilityError(err)) {
+        // Not taken, and the record says it. A CLI that answered with another mode, or one
+        // still held as running, keeps its own: the record is put back to it (tellUntoldMode).
+        // For one that ended or is being replaced, the mark stays and the session's next CLI
+        // is told.
+        if (opts?.saved && (declined || (live.active && !isCliEndedError(err)))) live.settleUntoldMode()
+        throw err
+      }
       log.session.info('permission mode requires bypass startup capability — reinitializing', {
         sessionId: claudeSessionId, mode,
       })
+      // The restart names the mode itself.
+      clearModeUntold(claudeSessionId)
       await this.reinitialize(claudeSessionId, mode)
       return 'reinitialized'
     }
