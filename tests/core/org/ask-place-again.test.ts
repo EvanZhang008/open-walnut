@@ -61,8 +61,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   afterEach(() => { vi.useRealTimers() })
 
   it.each([
-    ['the same choices, answered in words of his own', ['Oak', 'Ash'], NEITHER, true, undefined, [[['Oak', 'Ash'], 'choice']]],
-    ['the same choices, answered in words of his own', ['Oak', 'Ash'], NEITHER, false, undefined, [[['Oak', 'Ash'], 'choice']]],
+    ['the same choices, answered in words of his own', ['Oak', 'Ash'], NEITHER, true, undefined, [[['Oak', 'Ash'], 'reply']]],
+    ['the same choices, answered in words of his own', ['Oak', 'Ash'], NEITHER, false, undefined, [[['Oak', 'Ash'], 'reply']]],
     ['other choices, one of them picked', ['Oak', 'Elm'], 'Elm', true, 'Elm', [[['Oak', 'Ash'], 'Oak'], [['Oak', 'Elm'], 'Elm']]],
     ['other choices, one of them picked', ['Oak', 'Elm'], 'Elm', false, 'Elm', [[['Oak', 'Ash'], 'Oak'], [['Oak', 'Elm'], 'Elm']]],
   ] as const)('%s (%j, %s; the agent wrote in between: %s)', async (_what, options, words, wrote, stands, record) => {

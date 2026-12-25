@@ -48,6 +48,18 @@ Two more rules the user set and every part below serves:
   words and the summary's, and puts what else the first post said under the Description. The
   decision's reply takes the place of the first post's copy among the replies. Asked again in other
   words, the old ones are read and go behind Earlier. Threads opened before stay as they are.
+- **Words that put a decision are that decision's message** (2026-12-24: "it is just one message plus
+  decision"). The two are told by how they were written (one write, or the card Walnut opened for that item:
+  `held-marks.ts` openedForAsk), never by comparing words: `thread-requests.ts` `postReplies` (how the first
+  post's replies read and are stored) and `postAsk` (its question). They have one status: decide while it waits
+  (in the decision's box: the first post has none of its own then),
+  then `ended` (below). A merge brings that one message with its decision (`thread-message-numbers.ts`
+  carryFirstPosts): it waits, or is history where the same decision waits already; never an update of its own.
+  His answer is on that message whichever door it came through (`thread-picked.ts` choseOn, the one writer): a
+  choice with its `pick`, his own words as `reply` with `ended`; a `reply` without it only read the words, and the
+  decision waits on (`decisionSettled`). A question a node explains after it stood alone takes those words itself.
+  Cards stored before read so by the rule; nothing is rewritten. `tests/core/org/one-message-with-its-decision.test.ts`
+  holds every way a card opens, and fails on a new one.
 
 ## The default instructions (what agents are told) and where each lives
 
@@ -394,7 +406,8 @@ yet. "Every experiment on" turns it on.
   (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
   messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`:
   decide with choices, read for a task's held ask in words) on every answer of the threads routes that
-  carries a thread, by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
+  carries a thread (`ended`, additive too: how each question that waits no more ended, `replied` or `history`, by message id
+  and `opener`; a message with an entry is never told as Acknowledged, for he pressed no such thing), by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf; with `threads_keys_below` it says read exactly when a message of the card has a key
   to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Snoozed with its end time), and the list reads again at the soonest

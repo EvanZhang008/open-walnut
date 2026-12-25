@@ -111,7 +111,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const after = await read(t.id)
     const reqs = requestsOf(after)
     expect(reqs.map((r) => r.no), 'no new request').toEqual([1])
-    expect(reqs[0]!.replies[0]!.acted?.how).toBe('choice')
+    // Words of his own are kept as his reply on the decision; a choice, his or one made in his place, as the choice.
+    expect(reqs[0]!.replies[0]!.acted?.how).toBe(WAYS[way]!(t).text === 'The smaller one, by the shed' ? 'reply' : 'choice')
     expect(reqs[0]!.status).toBe('working')
     expect(after.messages[after.messages.length - 1]).toMatchObject({ reactsTo: { req: 1 } })
     expect(after.messages[after.messages.length - 1]!.req).toBeUndefined()

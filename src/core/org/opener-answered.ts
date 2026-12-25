@@ -10,7 +10,7 @@
  */
 import { personsReply } from './thread-answer-facts.js';
 
-interface AskReply { kind?: string; at?: string; acted?: { at?: string; how?: string } }
+interface AskReply { kind?: string; at?: string; acted?: { at?: string; how?: string; ended?: true } }
 
 export function openerAnswered(t: { opener?: { at: string }; messages: ReadonlyArray<Parameters<typeof personsReply>[0] & { at: string; mergedFrom?: string }> }): boolean {
   const o = t.opener as { at: string; replies?: unknown } | undefined;
@@ -18,5 +18,5 @@ export function openerAnswered(t: { opener?: { at: string }; messages: ReadonlyA
   const ask = (o.replies as AskReply[]).find((r) => r?.kind === 'ask' && r.at === o.at);
   const end = ask?.acted;
   if (!end) return false;
-  return end.how === 'choice' || t.messages.some((m) => personsReply(m) && !m.mergedFrom && m.at >= o.at && !!end.at && m.at <= end.at);
+  return end.how === 'choice' || !!end.ended || t.messages.some((m) => personsReply(m) && !m.mergedFrom && m.at >= o.at && !!end.at && m.at <= end.at);
 }

@@ -1,7 +1,7 @@
 /**
  * A decision he settled by a choice, as its asking message keeps it: when, and which one (`acted.pick`; 2026-12-26, the
  * page must not guess from words what he picked, and on a letter's or a Board choice's thread there was only the line
- * "You answered: ..."). THE one writer of `how: 'choice'` (tests/core/org/thread-picked-guard.test.ts): his press and his
+ * "You answered: ..."), or that he answered in words of his own (`how: 'reply'`, `ended`). THE one writer of both (tests/core/org/thread-picked-guard.test.ts): his press and his
  * words on a decision (thread-requests-write.ts), a letter or Board choice he answered (held-thread-model.ts), another
  * pick after it, and one he took back before it went (thread-take-back.ts). No pick is kept where he answered in words of
  * his own, or another task answered for him. Pure.
@@ -10,12 +10,16 @@ import { choicesIn, choicesOf, type AskChoice, type Picked } from './thread-ask-
 import { holdsHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
-import { askStands, type ThreadReply } from './thread-requests.js';
+import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
-/** The asking message `r`, settled at `at` by the choice `pick`, or by words of his own (none). */
-export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined): ThreadReply {
-  return { ...r, acted: { at, how: 'choice', ...(pick ? { pick: { ...(pick.id ? { id: pick.id } : {}), label: pick.label } } : {}) } };
+/**
+ * The asking message `r`, settled at `at`: by the choice `pick`, or (none) by an answer in words, whichever door it came
+ * through (2026-12-25: a letter kept a choice with no pick, a card asked on the thread the mark of the old rules).
+ * Not `his`: another task answered in his place, so neither his pick nor his words are said.
+ */
+export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined, his = true): ThreadReply {
+  return { ...r, acted: pick || !his ? { at, how: 'choice', ...(pick ? { pick: { ...(pick.id ? { id: pick.id } : {}), label: pick.label } } : {}) } : { at, how: 'reply', ended: true } };
 }
 
 /** The choice of `r` with this label. */
@@ -38,7 +42,9 @@ const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): OrgThrea
 function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
   const asks = [t.opener, ...t.messages].flatMap((h) => h?.replies ?? []).filter((r) => r.kind === 'ask' && !r.options?.length);
   const its = JSON.stringify(choicesIn(markOf(t, kind) as Parameters<typeof choicesIn>[0]));
-  return asks.find((r) => JSON.stringify(r.choices) === its) ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
+  const same = asks.filter((r) => JSON.stringify(r.choices) === its);
+  // Asked again with other words, it is on two messages: the one that waits, or that he answered, is the question.
+  return same.find((r) => askStands(r, t)) ?? same.find(answeredByHim) ?? same[0] ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
 }
 
 /** How a letter or Board choice ended, as far as its question keeps it: his pick, and what a Board asks there now (`asks`; with no title of its own, its options too, `offers`). A letter has neither. */
@@ -72,7 +78,7 @@ export function pickOn(q: Question, kind: HeldKind, end: Omit<ItemEnd, 'kind'>, 
 /** `t` with the question of its letter or Board choice settled as the item ended (`end`). `said`: the words its thread ends with. */
 export function itemPicked(t: OrgThread, kind: HeldKind, end: ItemEnd, at: string, said?: string): OrgThread {
   const q = itemQuestion(t, kind);
-  return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said)) : r)) : t;
+  return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his') : r)) : t;
 }
 
 /** The option of his that an item's end names; none when he wrote back, or it was not he who answered. */
@@ -84,14 +90,14 @@ export function itemPickMoved(t: OrgThread, kind: HeldKind, end: ItemEnd): boole
   const q = itemQuestion(t, kind), acted = q?.acted, kept = acted?.pick, now = pickIn(end);
   // Its last words are of the pick it holds: only the Board still asking it makes another answer there one on it.
   if (!q || (kind === 'choice' && !asksStill(q, end)) || (now && !pickOn(q, kind, end))) return false;
-  return acted?.how === 'choice' && (kept && (kept.id ?? kept.label)) !== (now && (now.id ?? now.label));
+  return answeredByHim(q) && (kept && (kept.id ?? kept.label)) !== (now && (now.id ?? now.label));
 }
 
 /** `t` with each decision whose changed pick he took back before it went holding the pick before it again. */
 export function pickBefore(t: OrgThread): OrgThread {
   return withReplies(t, (r) => {
     const { acted } = r;
-    if (r.kind !== 'ask' || acted?.how !== 'choice') return r;
+    if (r.kind !== 'ask' || !acted || !answeredByHim(r)) return r;
     const gone = t.messages.find((m) => m.repick && m.delivery?.withdrawn && m.at === acted.at && (m.repick.askId ?? r.askId) === r.askId);
     const was = gone && pickOf(r, t.messages as unknown as RepickThread['messages']);
     return was ? choseOn(r, was.by.at, labelled(r, was.label)) : r;

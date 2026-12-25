@@ -8,7 +8,7 @@
  * Pure.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
-import { replyPlace, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
+import { mergedReplies, postReplies, replyPlace, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 
 export type Msg = ThreadMessage & RequestFields & { re?: string; answers?: { ask_id: string } };
 export interface HeadRef {
@@ -89,7 +89,7 @@ export class Edit {
     }
   }
 
-  private repliesAt(i: number): ThreadReply[] { return validReplies(i < 0 ? this.opener?.replies : this.msgs[i]!.replies); }
+  private repliesAt(i: number): ThreadReply[] { return mergedReplies(this.t as never, i < 0 ? postReplies(this.t as never, validReplies(this.opener?.replies)) : validReplies(this.msgs[i]!.replies)); }
 
   head(key: string): HeadRef | null {
     const at = this.index().at.get(key);

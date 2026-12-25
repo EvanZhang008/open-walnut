@@ -20,6 +20,7 @@
  */
 import { choicesAsked, storedChoices, storedPick, type AskChoice, type Picked } from './thread-ask-choices.js';
 import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
+import { askBrought, openedForAsk } from './held-marks.js';
 import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
@@ -95,7 +96,7 @@ export interface ThreadReply extends ReplyItemFields {
    * many cards at once, or a release from before 2026-12-25 wrote it, and nobody can tell which any more
    * (sessions/settled-asks.ts takes only a marked one for his). An older release keeps the field unread.
    */
-  acted?: { at: string; how: ReplyAct; /** With `choice`: which one he picked (thread-picked.ts writes it). Absent: he answered in his own words, or an older release settled it. */ pick?: Picked; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
+  acted?: { at: string; how: ReplyAct; /** With `choice`: which one he picked (thread-picked.ts writes it). Absent: an older release settled it, by a choice or by words of his. */ pick?: Picked; /** With `reply`, on a decision: his own words answered it (thread-picked.ts). Without it he only read its words by a reply, and it waits on. */ ended?: true; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
   /**
    * A decision that stands while its thread waits on nothing (askStands): his words on another request
    * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by
@@ -208,6 +209,12 @@ export type RequestThread = ViewThread<ReqMessage> & RequestThreadFields & {
   id?: string;
   opener?: ReqOpener;
   askId?: string;
+  /** The card Walnut opened for the task's question, and that question's place here (thread-report-ask.ts). */
+  askThread?: { id: string; at?: string };
+  was?: readonly string[];
+  reportAsk?: { id: string; ask?: string; options?: readonly string[] };
+  /** That question read onto the card (withHeldAsk): `askId` is the item's id then. */
+  heldAsk?: { id?: string };
   options?: ReadonlyArray<{ label: string }>;
   needsAt?: string;
   closed?: { by: string; how?: string; at?: string };
@@ -275,6 +282,12 @@ export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unkn
 
 /** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
 export const actSettlesDecision = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
+
+/** The decision `r` is over by what was done to it: such an act, or an answer in his own words. THE one test of a stored decision. Pure. */
+export const decisionSettled = (r: { acted?: { how: ReplyAct; ended?: true } }): boolean => !!r.acted && (actSettlesDecision(r.acted.how) || !!r.acted.ended);
+
+/** He answered it: a choice, or his own words. Pure. */
+export const answeredByHim = (r: { acted?: { how?: string; ended?: true } }): boolean => r.acted?.how === 'choice' || !!r.acted?.ended;
 
 /** An act he made himself: neither the old marks read as one, nor the node's done, nor words that only tell. */
 export const hisOwnAct = (how: string | undefined): boolean => !!how && how !== 'legacy' && how !== 'done' && how !== 'told';
@@ -410,7 +423,7 @@ export const higherSays = (a: ReplySays, b: ReplySays): ReplySays => (rankOf(b) 
  * standing while the thread waits on him. Pure.
  */
 export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
-  if (r.kind !== 'ask' || t.closed || actSettlesDecision(r.acted?.how)) return false;
+  if (r.kind !== 'ask' || t.closed || decisionSettled(r)) return false;
   if (r.askId && t.askId && r.askId !== t.askId) return false;
   return t.state === 'needs' || !!r.keptOpen;
 }
@@ -456,7 +469,7 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
   if (t.opener) {
     const o = t.opener;
     if (o.req !== undefined) {
-      const v: ThreadRequestView = { no: o.req, ...(o.reqNode ? { node: o.reqNode } : {}), round: o.round ?? FIRST_ROUND, from: o.from, messageIds: [], at: o.at, replies: validReplies(o.replies), status: 'working' };
+      const v: ThreadRequestView = { no: o.req, ...(o.reqNode ? { node: o.reqNode } : {}), round: o.round ?? FIRST_ROUND, from: o.from, messageIds: [], at: o.at, replies: mergedReplies(t, postReplies(t, validReplies(o.replies))), status: 'working' };
       byNo.set(keyOf(o.req, o.reqNode), v);
       out.push(v);
     } else {
@@ -482,7 +495,7 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
     }
     v.messageIds.push(m.id);
     if (m.round && v.round !== m.round && !v.replies.length) v.round = m.round;
-    if (m.replies?.length) v.replies.push(...validReplies(m.replies));
+    if (m.replies?.length) v.replies.push(...mergedReplies(t, validReplies(m.replies)));
   }
   const sharedIn = new Map<ThreadRequestView, ThreadReply[]>();
   for (const v of out) {
@@ -560,7 +573,7 @@ function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: M
   for (const x of exchangesOf(t)) {
     const round = roundLetter(i++);
     if (x.opener) {
-      opener = { round, from: x.opener.from, messageIds: [], at: x.opener.at, replies: [openerReply(x.opener, round, x.known)], status: 'working', derived: true };
+      opener = { round, from: x.opener.from, messageIds: [], at: x.opener.at, replies: postReplies(t, [openerReply(x.opener, round, x.known)]), status: 'working', derived: true };
       views.push(opener);
       continue;
     }
@@ -600,6 +613,63 @@ export function openerReply(o: { text: string; at: string; sid?: string; host?: 
     ...(o.sid ? { sid: o.sid } : {}), ...(o.host ? { host: o.host } : {}),
     ...(read ? { acted: { at: o.at, how: 'legacy' as const } } : {}),
   };
+}
+
+/**
+ * THE rule of a first post that puts a question (2026-12-24, the user: "it is just one message plus decision"): its words
+ * and the decision are one message, told by how they were written, never by their words. A card opened in needs, a letter's
+ * and a Board choice's hold it as one reply from their first write (thread-requests-replies.ts fileOne). The card Walnut
+ * opens for a task's question (held-marks.ts openedForAsk) is opened for that very item, so its first post is that question: written so
+ * now, and one stored as plain words before reads so here, for every reader of the requests and for the next write. Pure.
+ */
+export function postReplies(t: Pick<RequestThread, 'opener' | 'askId' | 'askThread' | 'reportAsk' | 'heldAsk' | 'was'>, replies: ThreadReply[]): ThreadReply[] {
+  const id = openedForAsk(t);
+  if (!id) return replies;
+  const its = t.reportAsk?.id === id ? t.reportAsk : undefined;
+  // Read onto the card, the question goes by its item's id, which may be another than the place's (standingAskId).
+  const askId = its && t.heldAsk && t.askId ? t.askId : id;
+  if (!replies.some((r) => r.from === 'opener' || (r.askId === id && askId !== id))) return replies;
+  return replies.map((r) => {
+    if (r.from !== 'opener') return r.askId === id ? { ...r, askId } : r;
+    const { acted, told: _told, ...words } = r;
+    return { ...words, kind: 'ask', from: 'ask', askId, ...(its?.ask ? { ask: its.ask } : {}), ...(its?.options?.length ? { options: [...its.options] } : {}), ...(acted && hisOwnAct(acted.how) ? { acted } : {}) };
+  });
+}
+
+/**
+ * The same rule for a first post a merge filed among the kept card's replies before 2026-12-25 (thread-message-numbers.ts
+ * carryFirstPosts files it so now): an update from the summary, unread, beside the question it was one message with. Told by
+ * where it was and when it was written: a question that came from the same thread, written at the same time, says how it
+ * ended; the first post of the card Walnut opened for the task's question (the mark the merge brought, of the post's own
+ * time) is that question. Any other first post is a message of its own, his to read. Pure.
+ */
+export function mergedReplies(t: Pick<RequestThread, 'opener' | 'askId' | 'askThread' | 'reportAsk' | 'heldAsk' | 'was'>, replies: ThreadReply[]): ThreadReply[] {
+  const post = (r: ThreadReply) => r.from === 'summary' && r.kind === 'update' && !!r.was && !wasQuestion(r);
+  if (!replies.some(post)) return replies;
+  const mark = askBrought(t), its = mark && t.reportAsk?.id === mark.id ? t.reportAsk : undefined;
+  return replies.map((r) => {
+    if (!post(r)) return r;
+    const q = replies.find((x) => x !== r && wasQuestion(x) && x.at === r.at && x.was?.thread === r.was!.thread);
+    if (q) return { ...r, ...(q.ask ? { ask: q.ask } : {}), ...(q.askId ? { askId: q.askId } : {}), acted: r.acted ?? q.acted ?? { at: r.filedAt, how: 'legacy' } };
+    if (!mark || mark.at !== r.at || replies.some((x) => x.askId === mark.id)) return r;
+    return { ...r, kind: 'ask', askId: its && t.heldAsk && t.askId ? t.askId : mark.id, ...(its?.ask ? { ask: its.ask } : {}), ...(its?.options?.length ? { options: [...its.options] } : {}) };
+  });
+}
+
+/** It put a question to him once, whatever it is now. */
+export const wasQuestion = (r: Pick<ThreadReply, 'kind' | 'ask' | 'askId'>): boolean => r.kind === 'ask' || !!r.ask || !!r.askId;
+
+/**
+ * The question the first post is one message with, among the replies of its request: the first of them (a reply's name is
+ * given once, so the one its opening write filed), or the one that write filed beside its words (stored before 2026-12-24).
+ * A letter's words and its question are the letter, whose own time the post has: the first question there. Null for words
+ * that ask nothing: those are a message of their own. Pure.
+ */
+export function postAsk(round: string, replies: readonly ThreadReply[], from?: string): ThreadReply | null {
+  const first = replies.find((r) => r.name === `${round}1`);
+  if (!first) return null;
+  if (first.from !== 'opener') return wasQuestion(first) ? first : null;
+  return replies.find((r) => r !== first && wasQuestion(r) && (from === 'letter' || r.at === first.at)) ?? null;
 }
 
 /** At most this many replies one Acknowledge names by name (`ack_replies`). */

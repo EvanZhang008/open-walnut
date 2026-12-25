@@ -114,6 +114,7 @@ describe('every door that hands him a card reads it', () => {
       'core/user-status.ts': 'the status he reads, derived from the cards above',
       'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
+      'core/org/thread-message-numbers.ts': 'only read: the task\'s question on the card a merge keeps, while the other\'s first post is filed there',
       'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',
     }
     const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()

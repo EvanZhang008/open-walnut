@@ -3,7 +3,7 @@
  * rule the server's write and the retired request view's Branch out key both read, so the screen never
  * offers a Branch out the server refuses. Web-safe: it reads only thread-requests.ts.
  */
-import { actSettlesDecision, requestsOf, type RequestThread } from './thread-requests.js';
+import { decisionSettled, requestsOf, type RequestThread } from './thread-requests.js';
 
 type BranchMsg = { id: string; re?: string; reactsTo?: { req: number; reqNode?: string } };
 
@@ -35,6 +35,6 @@ export function branchSetOf(t: RequestThread, messageId: string): { ids: string[
       if (head?.re && r.messageIds.includes(head.re)) todo.push(x);
     }
   }
-  const asking = [...taken].some((r) => r.replies.some((x) => x.kind === 'ask' && !actSettlesDecision(x.acted?.how)));
+  const asking = [...taken].some((r) => r.replies.some((x) => x.kind === 'ask' && !decisionSettled(x)));
   return { ids: msgs.filter((m) => going.has(m.id)).map((m) => m.id), first: reqs[0] === start, asking };
 }

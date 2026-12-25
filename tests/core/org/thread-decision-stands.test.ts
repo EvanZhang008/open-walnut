@@ -199,7 +199,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: 'A barrel, but the small one', via: 'follow-up', at: ago(5), threadId: t.id, re: q2, reReplies: ['B1'] })
     let after = await read(t.id)
     const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
-    expect(ask.acted?.how).toBe('choice')
+    expect(ask.acted?.how).toBe('reply')
     expect(requestsOf(after).find((r) => r.no === 2)!.status).not.toBe('needs')
     expect(after.messages[after.messages.length - 1]!.reactsTo).toEqual({ req: 2 })
     // The old layer reads it as his answer too: the thread waits on him no more, so a later write of the node keeping its old fields asks nothing again.
@@ -225,7 +225,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // Sent now: after the answer reached his screen (its filedAt), as a real send is.
     await store.fileThreadMessage(NODE, { text: 'A barrel, the small one', via: 'follow-up', at: new Date().toISOString(), threadId: q1.thread.id, re: q1.message.id, reReplies: ['A2', 'A1'] })
     const after = await read(q1.thread.id)
-    expect(requestsOf(after)[0]!.replies.find((x) => x.name === 'A2')!.acted?.how).toBe('choice')
+    expect(requestsOf(after)[0]!.replies.find((x) => x.name === 'A2')!.acted?.how).toBe('reply')
     expect(after.state).toBe('working')
     expect(unreadOf(after, q1.message.id, ['A1']), 'read by his answer').toEqual([])
   })
@@ -242,7 +242,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: words, via: 'follow-up', at: second, threadId: t.id, re: q2, reReplies: ['B1'] })
     const after = await read(t.id)
     const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
-    expect(ask.acted).toEqual({ at: second, how: 'choice', ...(words === 'Barrel' ? { pick: { id: 'o2', label: 'Barrel' } } : {}) })
+    expect(ask.acted).toEqual({ at: second, ...(words === 'Barrel' ? { how: 'choice', pick: { id: 'o2', label: 'Barrel' } } : { how: 'reply', ended: true }) })
     const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
     expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
     expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])
@@ -265,7 +265,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       }
       await store.fileThreadMessage(NODE, { via: 'follow-up', at: ago(1), threadId: t.id, ...sent })
       const after = await read(t.id)
-      expect(askOn(after).acted?.how).toBe('choice')
+      expect(askOn(after).acted?.how).toBe(sent.text === 'Barrel' ? 'choice' : 'reply')
       expect(stands5(after)).not.toBe('decide')
       // Whatever he wrote with it still waits for the node.
       expect(status5Of(after, Date.now()).boxes[after.messages[after.messages.length - 1]!.id]).toBe(sent.text === 'Barrel' ? 'acknowledged' : 'wip')

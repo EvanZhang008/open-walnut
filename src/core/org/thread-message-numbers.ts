@@ -31,8 +31,9 @@
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { FIRST_ROUND, actedOn, actSettlesDecision, askStands, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
+import { postInAsk } from './thread-first-post-filed.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
@@ -194,7 +195,9 @@ function namesAny(t: OrgThread, ids: ReadonlyMap<string, unknown>): boolean {
  * `was` naming where it was, read if he had read it), then each reply under it as it is (its id, its
  * words, his act on it), numbered next with the rest: a merge loses no message (2026-12-25, a reply he
  * had not read was gone when a newer one had taken its place in the summary). A reply-to that named one
- * of them points there in this same write. A kept card with no request to file it under: nothing (the reply-to goes).
+ * of them points there in this same write. A first post that puts a question is one message with it (postAsk): it goes as
+ * that question, once, so it is the decision's message where the decision went with it, and history (never an update to
+ * acknowledge) where the same decision waits already or is over (2026-12-24). A kept card with no request to file it under: nothing (the reply-to goes).
  */
 function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, repoint: Map<string, ItemRef | null>, newId: (seed: string) => string, o: NumberItemsOpts): void {
   const here = new Set(edits.filter((x) => o.live(x.t)).map((x) => x.t.id));
@@ -212,25 +215,35 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const head = key ? kept.head(key) : null;
     if (!key || !head) { for (const { id } of [first, ...kids]) if (typeof id === 'string') repoint.set(id, null); continue; }
     const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${gone}`);
+    const under = postReplies(was as never, (first.replies ?? []) as ThreadReply[]);
+    const its = postAsk(first.round ?? FIRST_ROUND, under, first.from);
+    const inAsk = its ? postInAsk(first as Parameters<typeof postInAsk>[0]) : undefined;
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
-    const read = copy && actedOn(copy), stands = standingAsk(head.replies(), kept.t);
+    const read = copy && actedOn(copy), waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
+    // The first post's question as it reads here: still asked, or over.
+    const asIts = (r: Pick<ThreadReply, 'kind' | 'acted'>) => ({ ...(stands ? { kind: 'update' as const } : { kind: r.kind }), ...(r.acted ? { acted: r.acted } : r.kind === 'ask' && (stands || !askStands(r as ThreadReply, waits)) ? { acted: { at: o.at, how: 'legacy' as const } } : {}) });
     const names = new Map<string, string>();
-    fileCarried(head, kept.round(key, FIRST_ROUND), {
-      at: first.at, filedAt: o.at, kind: 'update', from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
+    // The post is the question itself (a copy kept with no id); or words the question beside it does not say: part of it
+    // still, over with it, never an update of their own; or words that ask nothing.
+    const how: Pick<ThreadReply, 'kind' | 'acted'> = its && !its.id ? asIts(its)
+      : { kind: 'update', ...(read ? { acted: read } : its ? { acted: { at: o.at, how: 'legacy' } } : {}) };
+    if (!inAsk) fileCarried(head, kept.round(key, FIRST_ROUND), {
+      at: first.at, filedAt: o.at, from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
       ...(validN(first.n) ? { was: { thread: gone, n: first.n } } : {}),
       ...(validWriter(first.by) ? { by: first.by } : {}),
       ...(validTldr(first.tldr) ? { tldr: first.tldr } : {}),
       ...(first.sid ? { sid: first.sid } : {}), ...(first.host ? { host: first.host } : {}),
-      ...(read ? { acted: read } : {}),
+      ...(its ? { ...(its.ask ? { ask: its.ask } : {}), ...(its.askId ? { askId: its.askId } : {}), ...(its.options?.length ? { options: its.options } : {}) } : {}),
+      ...how,
     });
-    if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id });
+    if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id: inAsk?.id ?? id });
     // The replies under it are messages of their own: each as it is, read or not, under the name it gets there. A question
     // this thread does not ask is over, as one a newer question took over: its words stay his to read (wasAsked). Beside a
     // decision that waits here each is news: a result filed after it would read as what settled it (standingAsk).
     for (const { name, n, replaces, was: before, ...r } of kids as Array<ThreadReply & Rec>) {
       const now = replaces === undefined ? undefined : names.get(replaces);
-      const asked = r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!!stands || !askStands({ ...r, name }, kept.t));
-      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: gone, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
+      const asked = r.kind === 'ask' && !decisionSettled(r) && (!!stands || !askStands({ ...r, name }, kept.t));
+      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(r.id && r.id === inAsk?.id ? { ...(first.tldr && validTldr(first.tldr) ? { tldr: first.tldr } : {}), ...r, ...asIts(r) } : { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}) }), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: gone, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
       names.set(name, filed.name);
       if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
     }

@@ -138,6 +138,7 @@ describe('every reader of ask threads goes through ask-threads.ts', () => {
     'core/org/ask-threads.ts': 'the helpers themselves (askThreadsServed, the close)',
     'core/org/thread-report-ask.ts': 'the placement: one decision, one thread (placeOnThreads)',
     'core/org/threads-model.ts': 'its normalisation on read',
+    'core/org/held-marks.ts': 'whether the card\'s own first post is the question it was opened for (openedForAsk)',
     'core/org/thread-merge-way.ts': 'a merge: the mark goes with the task\'s own question onto the card that stays',
   }
   const PREDICATE_CALLERS: Record<string, string> = {

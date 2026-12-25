@@ -46,6 +46,7 @@ import { mayPlaceAsk } from './ask-place-brake.js';
 import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
+import { holdsItsAsk } from './held-marks.js';
 import { askThreadsNow } from './keeps-threads.js';
 import { personsReply } from './thread-answer-facts.js';
 import { notItsItem } from './held-over.js';
@@ -428,14 +429,27 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   });
 }
 
+/** `copy` is `whole` on one line, cut short or not. */
+const isCopyOf = (copy: string, whole: string): boolean => {
+  const line = (s: string) => s.replace(/\s+/g, ' ').trim();
+  return line(whole).startsWith(line(copy).replace(/\u2026$/, '').trimEnd());
+};
+
 /** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk` (`at`: when it was asked). Pure. */
 function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | undefined): T & { heldAsk: ThreadHeldAsk } {
   const reply = t.reply?.trim() ? t.reply : undefined;
   // What the task's own card says under the question (the ask's detail) comes with it: the card that
   // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
-  const more = ask.more?.trim() ? ask.more : undefined;
+  // On the card Walnut opened for it, that detail is the first post (openAskThreadIn): one message with the question
+  // (thread-requests.ts postReplies), so the post's own text is read, whole, where the item's is a copy on one line and cut
+  // short. A detail the report worded otherwise since stands beside it: no text is lost.
+  const post = holdsItsAsk(t) ? t.opener : undefined;
+  const more = !ask.more?.trim() ? undefined : post && isCopyOf(ask.more, post.text) ? post.text : ask.more;
+  // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
+  const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };
-  return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}) };
+  // Never his to read apart from the question.
+  return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}), ...(post ? { entriesRead: { ...t.entriesRead, opener: post.at } } : {}), ...grown };
 }
 
 /**

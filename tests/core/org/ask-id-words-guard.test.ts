@@ -27,6 +27,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',
   'thread-requests-replies.ts#sameAskRenamed': 'a request\'s reply that asks the card\'s own decision follows its id',
   'thread-requests.ts#derivedOf': 'a request\'s reply view names the ask it shows',
+  'thread-requests.ts#mergedReplies': 'a first post a merge filed as a reply names the question it was written with',
   'reflection/inputs.ts#threadsFromRecords': 'the reflection\'s read of a card, never written back',
   'thread-requests-write.ts#openAsks': 'a request\'s open ask names the card\'s id',
   'thread-requests-write.ts#numberRequests': 'a reaction names the ask it answers',

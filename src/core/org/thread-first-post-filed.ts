@@ -6,11 +6,21 @@
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 
 /** A reply as it hangs under a message or a first post. */
-export type FiledReply = { id?: string; at?: string; text?: string; from?: string; acted?: unknown; replyTo?: { thread: string; id: string } };
+export type FiledReply = { id?: string; name?: string; kind?: string; ask?: string; askId?: string; at?: string; text?: string; from?: string; acted?: unknown; replyTo?: { thread: string; id: string } };
 /** A thread's first post, as its merged record kept it. */
-export type FirstPost = { id?: string; at: string; text: string; replies?: readonly FiledReply[] };
+export type FirstPost = { id?: string; round?: string; at: string; text: string; replies?: readonly FiledReply[] };
 
-/** What a merge files of a first post, in order: itself, as a reply from the summary, then each reply under it but its own copy (thread-message-numbers.ts carryFirstPosts). */
+/**
+ * The question under a first post that is one message with it and says its words (thread-requests.ts postAsk): the merge
+ * files that reply and no second copy of the words. The first reply of its request, for a reply's name is given once. Pure.
+ */
+export function postInAsk<R extends FiledReply>(post: Omit<FirstPost, 'replies'> & { replies?: readonly R[] }): R | undefined {
+  const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+  const r = post.replies?.find((x) => x.name === `${post.round ?? 'A'}1`);
+  return r?.id && r.from !== 'opener' && (r.kind === 'ask' || r.ask || r.askId) && flat(r.text).includes(flat(post.text)) ? r : undefined;
+}
+
+/** What a merge files of a first post, in order (the post itself not when postInAsk says its words; a merge before 2026-12-25 filed it then too): itself, as a reply from the summary, then each reply under it but its own copy (thread-message-numbers.ts carryFirstPosts). */
 export const filedOf = (post: FirstPost): FiledReply[] => [
   { ...(post.id ? { id: post.id } : {}), at: post.at, text: post.text.slice(0, THREAD_ANSWER_MAX), from: 'summary' },
   ...(post.replies ?? []).filter((r) => r.from !== 'opener'),

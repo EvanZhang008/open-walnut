@@ -38,6 +38,7 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
 
 /** Files that read a press and tell no session of it in words of their own, with why. */
 const READS: Record<string, string> = {
+  'src/core/org/thread-status5.ts': 'how an answered question reads on his page',
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',
   'src/core/boards/board-items.ts': 'the Board\'s own record',
   'src/core/human-inbox/duplicate-letter.ts': 'whether a letter still waits',

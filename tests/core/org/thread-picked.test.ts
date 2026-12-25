@@ -74,7 +74,7 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     await pick(id, 'Sow now\n\nBut only the first row.', to)
     expect(await acted(id)).toMatchObject([{ how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
     await pick(id, 'Neither, we cover the bed first.', to)
-    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'choice' })
+    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'reply', ended: true })
   })
 
   it('a changed pick he takes back before it went: the one before it, at its own time; the first one taken back: none', async () => {

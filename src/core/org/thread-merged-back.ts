@@ -110,7 +110,7 @@ function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: Readon
     say(p.reply);
     const mine = under.get(head) ?? under.set(head, []).get(head)!, had = [...repliesIn(head), ...mine];
     const round = isStr(head.round) ? head.round : 'A', place = had.reduce((k, x) => Math.max(k, isStr(x.name) ? replyPlace(x.name) : 0), 0) + 1;
-    const { mark, by } = markOf(p.reply), over = r.kind === 'ask' && !actSettlesDecision(actOf(r));
+    const { mark, by } = markOf(p.reply), over = r.kind === 'ask' && !actSettlesDecision(actOf(r)) && !(isRaw(r.acted) && r.acted.ended);
     const kind = mark === 'told' ? 'update' : over ? 'answer' : r.kind, named = isStr(replaces) ? names.get(`${p.gone} ${replaces}`) : undefined;
     const news = kind === 'answer' && (asNews || !!standingAsk(repliesIn(head) as unknown as ThreadReply[], kept as unknown as OrgThread));
     // What it answered went with its thread, but for a message that is here too.

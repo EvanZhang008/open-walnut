@@ -35,13 +35,35 @@ export function holdsHeld(t: Holding, kind: HeldKind): boolean {
 /** The thread waits on him for the item it holds, a letter or a Board choice: its first post is that item, so it is the decision's own words. */
 export const holdsItem = (t: Holding): boolean => holdsHeld(t, 'letter') || holdsHeld(t, 'choice');
 
+/** What tells the card Walnut opened for a task's question from one that took that question in. */
+export interface OpenedFor { askThread?: { id: string; at?: string }; reportAsk?: { id: string }; opener?: { at?: string; by?: unknown; round?: string; replies?: ReadonlyArray<{ name?: string; askId?: string }> }; was?: readonly string[] }
+
+/**
+ * The decision Walnut opened this card for (threads-store.ts openAskThreadIn), so its first post is that question; undefined on
+ * any other. By how it was written: the mark is of the post's own time, or the post's first reply is that question. A mark a
+ * merge brought (thread-merge-way.ts carriedDecision) is neither, and the card's own first post stays a message of its own. Pure.
+ */
+export function openedForAsk(t: OpenedFor): string | undefined {
+  const mark = t.askThread, o = t.opener;
+  if (!mark || !o || o.by === 'human') return undefined;
+  const own = !t.was?.length || mark.at === o.at || o.replies?.some((r) => r.askId === mark.id && r.name === `${o.round ?? 'A'}1`);
+  return own ? mark.id : undefined;
+}
+
+/** The mark a merge brought from the card Walnut opened for that question: its id, and the time of that card's first post. Pure. */
+export const askBrought = (t: OpenedFor): { id: string; at?: string } | undefined => (t.askThread && !openedForAsk(t) ? t.askThread : undefined);
+
+/** That question stands here still: the card is open and holds its place. Pure. */
+export const holdsItsAsk = (t: OpenedFor & { closed?: unknown }): boolean => { const id = openedForAsk(t); return !!id && !t.closed && t.reportAsk?.id === id; };
+
 /**
  * The words of what he answers on a thread that holds it (a decision letter, a Board choice): its first post, and a
  * letter's summary written with it (letter-thread-model.ts openLetterThread). They ARE the item, so answering it reads
- * them (2026-12-24: he wrote back on a letter and its own text stayed "Need you to read"). Pure.
+ * them (2026-12-24: he wrote back on a letter and its own text stayed "Need you to read"). So is the first post of the
+ * card Walnut opened for a task's question, while it holds that question. Pure.
  */
-export function heldAskSeen(t: Holding & { opener?: { at?: string }; replyAt?: string }): Array<{ id: 'opener' | 'description'; at: string }> {
+export function heldAskSeen(t: Holding & OpenedFor & { replyAt?: string }): Array<{ id: 'opener' | 'description'; at: string }> {
   const at = t.opener?.at;
-  if (!at || !holdsItem(t)) return [];
+  if (!at || !(holdsItsAsk(t) || holdsItem(t))) return [];
   return [{ id: 'opener', at }, ...(t.replyAt === at ? [{ id: 'description' as const, at }] : [])];
 }

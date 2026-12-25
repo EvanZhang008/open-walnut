@@ -23,8 +23,8 @@
  * Nesting: `status5Of` takes the children's statuses as given and walks no tree; `statusTree` walks it, once,
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
-import { holdsItem, liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
-import { actSettlesDecision, carriesWords, hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { holdsItem, holdsItsAsk, liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
+import { decisionSettled, carriesWords, hisOwnAct, isPointerThread, isTold, postAsk, requestKey, requestsOf, standingAsk, validReplies, wasQuestion, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
@@ -78,12 +78,28 @@ export function messageStatus(item: StatusItem, now: number): MessageStatus5 {
 export type Status5Thread = RequestThread & { state: string } & Pick<ChoicesThread, 'letter' | 'choice'>;
 
 /** A message's status keyed by its id (his tm-, the node's rp-, the first post's own id, DECISION_KEY), with the thread's. */
-export interface Status5 { thread: ThreadStatus5; messages: Record<string, MessageStatus5>; boxes: Record<string, BoxStatus5> }
+export interface Status5 {
+  thread: ThreadStatus5; messages: Record<string, MessageStatus5>; boxes: Record<string, BoxStatus5>;
+  /** How each question that waits no more ended, by the same keys (its message, the first post's box): never told as Acknowledged, for he pressed no such thing. Absent when none did. */
+  ended?: Record<string, AskEnd>;
+}
+
+/** A question that waits no more: he answered it (`replied`: a choice, his words), or it was taken back or replaced with no answer of his (`history`). */
+export type AskEnd = 'replied' | 'history';
+/** How the question `r`, which stands no more, ended; none for one he acknowledged or closed himself. Pure. */
+function askEnd(r: ThreadReply, messages: ReadonlyArray<{ answers?: { ask_id?: string }; took?: { askId?: string } }>): AskEnd | undefined {
+  const how = r.acted?.how;
+  if (how === 'choice' || how === 'reply' || how === 'reaction') return 'replied';
+  // Kept as read by the rules before his words were stored on the question they answered: the message of his that ended it says so.
+  if (how === 'legacy' && r.askId && messages.some((m) => m.answers?.ask_id === r.askId || (!!m.took && m.took.askId === r.askId))) return 'replied';
+  return how === 'ack' || how === 'close' ? undefined : 'history';
+}
 
 /**
  * What one conversation box of the card says: his message with the node's words for it, by his
  * message's id; the first post by OPENER_KEY; the decision that stands by DECISION_KEY, never also by
- * the box it was asked under. The most urgent of its words; WIP, or Wait on a
+ * the box it was asked under: a first post that IS that decision's message (thread-requests.ts postAsk) has no box of its own
+ * while it stands, and says how it ended after. The most urgent of its words; WIP, or Wait on a
  * thread handed on, while he waits for an answer there.
  */
 export type BoxStatus5 = MessageStatus5 | 'wip';
@@ -110,7 +126,7 @@ export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t
 export const decidesNow = (r: Pick<ThreadReply, 'options' | 'askId' | 'acted'>, t: ChoicesThread, stands: boolean): boolean => stands && !(r.acted && !askHasChoices(r, t));
 
 /** One message of a thread: the key it is served under (none for a reply written before ids) the boxes of the card its words are drawn in, whether he waits for an answer there (`owed`), and whether that message has yet to reach the node (`onItsWay`). */
-export interface Served5 { key?: string; item: StatusItem; boxes?: readonly string[]; owed?: boolean; onItsWay?: boolean }
+export interface Served5 { key?: string; item: StatusItem; boxes?: readonly string[]; owed?: boolean; onItsWay?: boolean; /** How this question ended (askEnd). */ ended?: AskEnd; /** The first post's own id, when its message is kept under another. */ post?: string; /** The stored reply it is, with its request. */ reply?: { req?: number; node?: string; r: ThreadReply } }
 
 /**
  * Which messages of request `v` its reply `r` answers (`answers`) and the boxes it is drawn in
@@ -119,13 +135,14 @@ export interface Served5 { key?: string; item: StatusItem; boxes?: readonly stri
  * reply of its own on; any other (a thread stored before) answers and is drawn in all. Neither answers what he wrote after it. Pure.
  */
 function placesOf(t: Status5Thread, v: { replies: readonly ThreadReply[] }, ids: readonly string[]): { answers: (r: ThreadReply, i: number) => boolean; drawnIn: (r: ThreadReply) => readonly string[] } {
-  const home = new Map<ThreadReply, number>();
+  // By the reply's name, given once in a request: requestsOf may read one as more than it was stored (mergedReplies).
+  const home = new Map<string, number>();
   if (ids.length > 1) for (const m of t.messages) {
     const i = ids.indexOf(m.id);
-    if (i >= 0) for (const r of validReplies((m as { replies?: unknown }).replies)) home.set(r, i);
+    if (i >= 0) for (const r of validReplies((m as { replies?: unknown }).replies)) home.set(r.name, i);
   }
-  const homes = [...new Set(v.replies.flatMap((r) => home.get(r) ?? []))];
-  const placed = (r: ThreadReply) => (r.placed ? home.get(r) : undefined);
+  const homes = [...new Set(v.replies.flatMap((r) => home.get(r.name) ?? []))];
+  const placed = (r: ThreadReply) => (r.placed ? home.get(r.name) : undefined);
   const askedAt = new Map(t.messages.map((m) => [m.id, m.at]));
   return {
     // Words written before his message never answer it, wherever they are stored.
@@ -193,6 +210,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   if (withBoxes) for (const m of t.messages) out.push({ key: m.id, item: { author: 'him' } });
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
   let standing = false;
+  // The first post's own item, and the question it is one message with.
+  let post: { asks: ThreadReply; item: Served5 } | undefined, postBox: Served5 | undefined;
   const wayOf = new Map(t.messages.map((m) => [m.id, (m as { delivery?: { state?: string } }).delivery?.state]));
   // An "ok, thanks" of his asks for nothing, so it waits for nothing.
   const asks = new Set(withBoxes ? t.messages.filter(asksAnswer).map((m) => m.id) : []);
@@ -209,30 +228,46 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     // The boxes that say what `r` says: those its words are drawn in, and those of his messages elsewhere it answers.
     const saidIn = (r: ThreadReply): readonly string[] => [...drawnIn(r), ...(also.get(r) ?? [])];
     const news = v.replies.filter((r) => !isTold(r));
+    const its = opener && v === requests[0] && !hisOpener(opener) ? postAsk(v.round, v.replies, opener.from) : null;
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
     // Words that are the decision's stand in its box; a first post with nothing else to say has no box of its own.
-    const decides = (r: ThreadReply): boolean => r === stood || (item && isOpenerCopy(r));
+    const decides = (r: ThreadReply): boolean => r === stood || (isOpenerCopy(r) && (item || (!!its && its === stood)));
     const drawnAlone = v.messageIds.length > 0 || !v.replies.length || v.replies.some((r) => !decides(r));
     if (withBoxes && drawnAlone) boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
       const owed = asks.has(b) && !covered.has(b) && !news.some((r) => way === 'dropped' || answers(r, i));
-      out.push({ item: { author: 'him' }, boxes: [b], owed, ...(owed && isOnItsWay(b) ? { onItsWay: true } : {}) });
+      const box: Served5 = { item: { author: 'him' }, boxes: [b], owed, ...(owed && isOnItsWay(b) ? { onItsWay: true } : {}) };
+      out.push(box);
+      if (b === OPENER_KEY) postBox = box;
     });
     for (const r of v.replies) {
+      const reply = { ...(v.no !== undefined ? { req: v.no } : {}), ...(v.node ? { node: v.node } : {}), r };
       // The first post's copy among its replies is the first post: its id and its snooze are on the post.
-      const copy = isOpenerCopy(r);
+      const copy = isOpenerCopy(r) || (r === its && r.name === `${v.round}1`);
       const key = r.id ?? (copy ? opener?.id : undefined);
       const snoozed = r.snoozed ?? (copy ? opener?.snoozed : undefined);
       if (r.kind === 'ask') {
         const stands = r === stood;
         if (stands) standing = true;
         // One that stands is his to answer; one that no longer stands is history.
-        out.push({ key, item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) }, boxes: stands ? [DECISION_KEY] : saidIn(r) });
+        // The card Walnut opened for the task's question, put aside by him while the task still asks it: aside with it.
+        const aside = r === its && !stands && !r.acted && holdsItsAsk(t) ? (t as { snoozed?: ReplySnooze }).snoozed : undefined;
+        const said: Served5 = { key, reply, ...(r === its && opener?.id && opener.id !== key ? { post: opener.id } : {}), item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: (!stands && !aside) || !!r.acted, ...(snoozed ?? aside ? { snoozed: snoozed ?? aside } : {}) }, boxes: stands ? [DECISION_KEY] : saidIn(r), ...(stands ? {} : { ended: askEnd(r, t.messages as never) }) };
+        out.push(said);
+        if (r === its) post = { asks: r, item: said };
+        continue;
+      }
+      // Words the write that put the question filed beside it (stored before they were one): what the question says, they say.
+      if (copy && its && isOpenerCopy(r)) {
+        const stands = its === stood;
+        const said: Served5 = { key, reply, item: { author: 'node', kind: its.kind, decision: decidesNow(its, t, stands), acted: !stands || !!its.acted }, boxes: [stands ? DECISION_KEY : OPENER_KEY], ...(stands ? {} : { ended: askEnd(its, t.messages as never) }) };
+        out.push(said);
+        post ??= { asks: its, item: said };
         continue;
       }
       // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
       const author = copy && hisOpener(opener) ? 'him' : 'node';
-      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted || decides(r), ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : { boxes: decides(r) ? [DECISION_KEY] : saidIn(r) }) });
+      out.push({ key, reply, item: { author, kind: r.kind, acted: !!r.acted || decides(r), ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : { boxes: decides(r) ? [DECISION_KEY] : saidIn(r) }), ...(wasQuestion(r) && r.acted ? { ended: askEnd(r, t.messages as never) } : {}) });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older
@@ -241,8 +276,18 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     // His until he acts on that very question, whatever the stored state still says: a choice he made leaves the thread at work at
     // once. A task's own question asked again under its id is newer than his pick on it. One with no choices, or no record, on the thread is his just the same.
     const { heldAsk, needsAt } = t as { heldAsk?: { at?: string }; needsAt?: string }, asked = heldAsk?.at ?? needsAt ?? '';
-    const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || actSettlesDecision(r.acted?.how)) && r.acted!.at >= asked));
-    if (!over) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
+    const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || decisionSettled(r)) && r.acted!.at >= asked));
+    if (!over) {
+      out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
+      // The same question by its id, held by the task's report while the node wrote on under it: its first post waits with it, in its box.
+      if (post && post.asks.askId && post.asks.askId === t.askId) {
+        const { item: said } = post;
+        said.item = { ...said.item, decision: true };
+        said.boxes = [DECISION_KEY];
+        delete said.ended;
+        if (postBox && !out.some((x) => x !== postBox && x.boxes?.includes(OPENER_KEY))) postBox.boxes = [];
+      }
+    }
   }
   // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
   if (unreadUnrecorded(t, requests)) out.push({ item: { author: 'node', kind: 'update' }, boxes: ['description'] });
@@ -254,7 +299,8 @@ function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requests
   return !t.closed && !!summaryWords(t) && summaryUnread(t as never) && !requests.some((v) => v.replies.some((r) => saysSummary(t, r.text)));
 }
 const own = (text: string): string => flat(splitEarlier(text).head || text);
-const summaryWords = (t: Status5Thread): string => own(descriptionOf(t as Parameters<typeof descriptionOf>[0]) ?? '');
+/** With the task's question read onto the card (heldAsk), the summary leads with that question: only what the card's own summary says is a summary here. */
+const summaryWords = (t: Status5Thread): string => { const held = (t as { heldAsk?: { reply?: string } }).heldAsk; return own((held ? held.reply : descriptionOf(t as Parameters<typeof descriptionOf>[0])) ?? ''); };
 /** `text` says the thread's summary: the same words, or they stand in it, for a decision says the words it came with too. */
 export function saysSummary(t: Status5Thread, text: string): boolean {
   const words = summaryWords(t);
@@ -338,11 +384,13 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   const pointer = isPointer(t);
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
   const boxes: Record<string, BoxStatus5> = {};
+  const over: Record<string, AskEnd> = {};
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
   // Where a box he waits on stands: with the node, or with whom it handed the thread to; on a closed thread nothing is waited on.
   const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : 'acknowledged';
-  for (const { key, boxes: drawn, owed, onItsWay, m } of items) {
-    if (key) messages[key] = m;
+  for (const { key, post, boxes: drawn, owed, onItsWay, m, ended } of items) {
+    for (const k of [key, post]) if (k) messages[k] = m;
+    if (ended && m === 'acknowledged') { for (const k of [key, post]) if (k) over[k] = ended; if (drawn?.includes(OPENER_KEY)) over[OPENER_KEY] ??= ended; }
     // A message still on its way is work to come, whatever the node said before it.
     const says: BoxStatus5 = owed ? (onItsWay && !t.closed ? 'wip' : waitsOn) : m;
     for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
@@ -350,7 +398,8 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   s = withAll(t, s, items.map((x) => x.m), now, children);
   // A message of his that opened no request (an ok, a choice) asks for nothing.
   if (!pointer) for (const m of t.messages) boxes[m.id] ??= 'acknowledged';
-  return { thread: s, messages, boxes };
+  if (over[OPENER_KEY] && boxes[OPENER_KEY] !== 'acknowledged') delete over[OPENER_KEY];
+  return { thread: s, messages, boxes, ...(Object.keys(over).length ? { ended: over } : {}) };
 }
 
 /** The thread's status alone, the one status5Of gives it, without the boxes: every list and count asks it of every thread. Pure. */

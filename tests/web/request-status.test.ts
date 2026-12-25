@@ -271,9 +271,9 @@ describe('any thread', () => {
         const over = (where === 'List' ? box?.more ?? [] : []).filter((m) => eachOf({ ...t, status5: status5Of(t as never, NOW) } as never, box!, m as never).acks.length).map((m) => m.text)
         for (const { b, says, open, dot } of boxes) {
           if (b?.kind === 'decision') continue
-          // One he put aside keeps its Acknowledge and says Snoozed.
+          // One he put aside keeps its Acknowledge and says Snoozed. A first post written with the decision waits with it: its key is the choices.
           const key = !!b?.ack
-          if (says !== 'wait' && dot !== key) wrong.set(`${where}: ${b?.kind} says ${says}, dot ${dot}, key ${key}`, t)
+          if (says !== 'wait' && !(says === 'decide' && !key) && dot !== key) wrong.set(`${where}: ${b?.kind} says ${says}, dot ${dot}, key ${key}`, t)
           if (says !== 'wait' && key && !asking.some((x) => wordsOf(b).some((y) => y.includes(x)))) wrong.set(`${where}: a key on ${b?.kind} ${b?.key.slice(0, 5)}, whose words ask nothing`, t)
           if (key && !open) wrong.set(`${where}: a key out of view`, t)
           if (t.state === 'needs' && !key && !b?.messages.length && boxes.some((x) => x.b?.kind === 'decision' && [x.b.text, (t as { ask?: string }).ask].includes(b?.text))) wrong.set(`${where}: the decision's words again in ${b?.kind}`, t)

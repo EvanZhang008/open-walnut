@@ -78,8 +78,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const q = await says(id, 'Why not one long trough?')
     expect((await reads(id)).head).toBe('read')
     expect(status5Of(await read(id), Date.now()).boxes[q]).toBe('wip')
-    // Over, as any reply of his ends it: its asking is history (read, 'legacy'), and no choice was taken from his words.
-    expect(new Set((await asks(id)).map((r) => r.acted?.how))).toEqual(new Set(['legacy']))
+    // Over, as any reply of his ends it: his words are kept on its asking as his reply, and no choice was taken from them.
+    expect(new Set((await asks(id)).map((r) => r.acted?.how))).toEqual(new Set(['reply']))
     await answers(q, 'A trough does not fit the sill.')
     await write(id, { ...ASK, decision: 'same' })
     const t = await read(id)

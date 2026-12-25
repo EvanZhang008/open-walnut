@@ -71,7 +71,7 @@ it('answered the second time in words of his own: no pick stands, whether the ch
   expect(pickNow(first.threads[0], ID)).toMatchObject({ label: 'Oak', decision: ID })
   for (const f of [again(first, ['Oak', 'Ash']), again(first, ['Oak', 'Elm'])]) {
     const [t] = pick(f, ID, 21, false, 'Neither, leave the old gate in.').threads
-    expect([pickNow(t, ID), pickNow(t), asks(t).at(-1).acted]).toEqual([undefined, undefined, { at: at(21), how: 'choice' }])
+    expect([pickNow(t, ID), pickNow(t), asks(t).at(-1).acted]).toEqual([undefined, undefined, { at: at(21), how: 'reply', ended: true }])
     // What stood before that answer is still told.
     expect(pickNow(t, ID, at(15))?.label).toBe('Oak')
   }
