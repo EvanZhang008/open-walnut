@@ -624,9 +624,9 @@ for (const width of WIDTHS) {
     await expect(card).toBeVisible()
     await expect(head).toHaveText('Snoozed')
     await still(page, card, '5c-head-all-read', width)
-    // His Undo of one brings its ask back at once, and his Acknowledge of it ends it again.
+    // Nothing on it waits for him: greyed whole, its one Undo in its last row. That brings the last one's ask back at once, and his Acknowledge of it ends it again.
     const last = boxOf(card, msg(width, HEAD, 'mine'))
-    await last.getByTestId('thread-ack-stay-undo').click()
+    await card.getByTestId('thread-ack-stay-undo').click()
     await expect(head, 'after his Undo').toHaveText('Needs you')
     await last.getByTestId('org-thread-entry-ack').click()
     await expect(head).toHaveText('Snoozed')
@@ -637,7 +637,7 @@ for (const width of WIDTHS) {
     await way('list')
     await expect(head).toHaveText('Snoozed')
     await bring(last)
-    await last.getByTestId('thread-ack-stay-undo').click()
+    await card.getByTestId('thread-ack-stay-undo').click()
     await expect(head, 'after his Undo in a List drawn anew').toHaveText('Needs you')
   })
 
@@ -981,7 +981,7 @@ for (const width of WIDTHS) {
     await expect(ackKey(box), 'greyed: its room kept, no key').toBeHidden()
     await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
-  for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${{ Reply: 'decision\'s Reply', own: 'field of its card', card: 'field of a card of a task below' }[where]} stays unread, and what stood there greys`, async ({ page, request }) => {
+  for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${{ Reply: 'decision\'s Reply', own: 'field of its card', card: 'field of a card of a task below' }[where]} stays unread, as what stood there does: only the decision greys`, async ({ page, request }) => {
     const id = threadId(width, on), card = await openCard(page, width, id), words = 'Saturday, if it stays dry.', task = where === 'card' ? lead.below : lead.task
     const decision = decisionBox(card), came = boxOf(card, msg(width, joins, 'short')), stood = boxOf(card, msg(width, on, 'short'))
     const field = where === 'Reply' ? replyField(decision) : cardField(card)
@@ -998,10 +998,12 @@ for (const width of WIDTHS) {
     await answered(request, task, id, words)
     await afterRest(page)
     await expect(ackKey(came), 'it was not there as he began: his to acknowledge').toBeVisible()
-    await expect(ackKey(stood), 'what he saw greys with his answer').toBeHidden()
+    // A press greys its own part alone while another is unread (37c09ecfa0): what stood there is his to acknowledge too.
+    await expect(decision, 'his answer greys the decision').toHaveAttribute('data-ack-stay-box', /.*/)
+    await expect(ackKey(stood), 'and only the decision').toBeVisible()
     const t = await stored(request, task, id), read = (m: string) => t.messages.find((x) => x.id === m)!.readAt
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
-    expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
+    expect(read(msg(width, on, 'short')), 'and so is what stood there').toBeUndefined()
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
     expect(await betweenFaults(card), 'and no message lies over what stands under it').toEqual([])
     await still(page, card, `came-as-he-decided-${where}`, width)
