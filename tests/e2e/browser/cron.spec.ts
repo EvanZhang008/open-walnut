@@ -351,7 +351,7 @@ test('edit job from the open row opens form with pre-filled values and saves cha
     // Form should appear in edit mode
     const form = page.locator('.routine-modal')
     await expect(form).toBeVisible({ timeout: 5000 })
-    await expect(form.locator('h3')).toContainText('Edit routine')
+    await expect(form.locator('.app-modal-title')).toContainText('Edit routine')
 
     // Name should be pre-filled
     const nameInput = form.locator('#routine-name')

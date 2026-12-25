@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, type RefObject, type SetStateAction } from 'react';
+import { useState, useEffect, useMemo, useRef, useContext, type RefObject, type SetStateAction } from 'react';
 import type {
   Routine, CreateRoutineInput, RoutineSchedule, RoutineExecutorRef, RoutineCheck,
   RoutineCheckTestResult, RoutineCheckTimeLimit, ExecutorInfo, ExecutorOptions, ExecutorFieldSpec,
@@ -19,6 +19,9 @@ import { Radio, SegmentedControl, type SegmentedOption } from '@/components/cont
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { ICON_CLOSE } from '@/components/common/Icons';
+import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { RouteShownContext } from '@/contexts/RouteShownContext';
 
 interface RoutineFormProps {
   /** Prefill from an AI draft or an existing routine (edit mode). */
@@ -325,12 +328,17 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
   const closeRef = useRef(requestClose);
   closeRef.current = askDiscard ? () => {} : requestClose;
 
-  // Close on Escape, like every other modal (the discard question answers its own Esc)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // Escape closes it, the page under it does not scroll, and the panel's shortcuts stay quiet, as
+  // under every dialog (the discard question, opened later, answers its own Escape first).
+  useModalOverlay(() => closeRef.current());
+  const phone = usePhoneLayout();
+  // Home stays mounted, out of the window, while another page shows (RouteShownContext), and this
+  // form is in its tree: left open there it would hold Escape, the scroll lock and the shortcuts
+  // of a page it is not on. It closes when its page goes away; what was typed is kept for next time.
+  const pageShown = useContext(RouteShownContext);
+  const leave = useRef(onCancel);
+  leave.current = onCancel;
+  useEffect(() => { if (pageShown === false) leave.current(); }, [pageShown]);
 
   const executorInfo = executors.find((e) => e.type === executorType);
   const setField = (fieldName: string, value: unknown) => {
@@ -562,11 +570,13 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) requestClose(); }}>
-      <div className="modal card routine-modal">
-        <div className="routine-modal-header" data-fit-header="">
-          <h3 data-fit-title="">{routine ? 'Edit routine' : 'New routine'}</h3>
-          <button type="button" className="btn btn-icon wn-dialog-close routine-modal-close" onClick={requestClose} disabled={saving} aria-label="Close">{ICON_CLOSE}</button>
+    // The family's dialog (overlay-family.css: wn-scrim, wn-dialog, wn-dialog-head). It stays in the
+    // page's own tree, not a portal: the Routines page's phone rules reach the form's fields by it.
+    <div className={`app-modal-overlay routine-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) requestClose(); }}>
+      <div className="app-modal routine-modal wn-dialog" role="dialog" aria-modal="true" aria-label={routine ? 'Edit routine' : 'New routine'}>
+        <div className="routine-modal-header wn-dialog-head" data-fit-header="">
+          <div className="app-modal-title" data-fit-title="">{routine ? 'Edit routine' : 'New routine'}</div>
+          <button type="button" className="btn btn-icon wn-dialog-close" onClick={requestClose} disabled={saving} aria-label="Close">{ICON_CLOSE}</button>
         </div>
         <form onSubmit={handleSubmit} ref={formRef}>
           {restored && (

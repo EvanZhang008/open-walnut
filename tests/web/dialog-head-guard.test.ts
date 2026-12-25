@@ -119,7 +119,6 @@ const SAME_LINE: Record<string, string> = {
 const HEAD_BY_ANOTHER_NAME: Record<string, string> = {
   'components/drawing/LibraryBrowser.tsx | drawing-library-head': 'a head that is a tool row: the title, a search field that takes the room, then the key (the family\'s head gives the room to its first part)',
   'components/tasks/HomeBoardSheet.tsx | home-board-head': 'the board is a sheet as large as the window: its head is a page header that holds the board\'s controls',
-  'components/routines/RoutineForm.tsx | routine-modal-header': 'the routine form is an older modal (`modal card`), not a family dialog yet',
 };
 
 /**

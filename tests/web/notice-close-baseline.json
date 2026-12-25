@@ -213,6 +213,7 @@
   "web/src/components/tasks/QuickSortView.tsx": 2,
   "web/src/components/tasks/ReleaseWorkerFlyout.tsx": 1,
   "web/src/components/tasks/TagEditor.tsx": 1,
+  "web/src/components/tasks/TaskForm.tsx": 1,
   "web/src/components/topics/TopicComposer.tsx": 1,
   "web/src/components/transfer/MoveHostMenuItems.tsx": 1,
   "web/src/components/transfer/TransferDialog.tsx": 1,

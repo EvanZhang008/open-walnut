@@ -570,7 +570,7 @@ test.describe('Tasks', () => {
     test.setTimeout(120_000)
     await openTasksPage(page)
     await page.locator('.tp-newtask-btn').click()
-    const form = page.locator('form.modal.card')
+    const form = page.locator('form.task-form-modal')
     await expect(form).toBeVisible()
     const title = form.locator('#task-title')
     const note = form.locator('#task-note')

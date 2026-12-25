@@ -591,10 +591,11 @@
   position: sticky;
   bottom: -20px;
   z-index: 2;
-  margin: 16px -20px -20px;
-  padding: 12px 20px 16px;
+  margin: 16px var(--dialog-bleed) -20px;
+  padding: 12px var(--dialog-inset) 16px;
   border-top: 1px solid var(--border);
-  background: var(--card-bg);
+  /* The dialog's own ground (overlay-family.css), so the rows scrolling under it do not show through. */
+  background: var(--bg-elevated, var(--card-bg));
 }
 .routine-modal .routine-form-footer .form-actions {
   margin-top: 0;

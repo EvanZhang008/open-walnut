@@ -1,4 +1,4 @@
-import { useRef, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { Task, TaskPriority } from '@open-walnut/core';
 import { BoxMic, type BoxMicHandle } from '../common/BoxMic';
 import { useShowPriority } from '@/hooks/useShowPriority';
@@ -6,6 +6,8 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { useDraftValue } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import { MicInput } from '@/components/common/BoxMic';
+import { ICON_CLOSE } from '@/components/common/Icons';
+import { useModalOverlay } from '@/hooks/useModalOverlay';
 
 export interface TaskFormData {
   title: string;
@@ -40,6 +42,12 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
   const setDueDate = field('due_date');
   const setNote = field('note');
   const cancel = () => { form.clear(); onCancel(); };
+  // A task with an id is being edited; one that only names its project is still a new task.
+  const editing = Boolean(initial?.id);
+  // Escape and the close key leave the dialog and keep the draft, as a press beside it does.
+  useModalOverlay(onCancel);
+  // Why the task was not added, said in the form: the notice corner is dimmed under a dialog.
+  const [error, setError] = useState('');
   const titleBox = useRef<HTMLInputElement | null>(null);
   const titleMic = useRef<BoxMicHandle | null>(null);
   const noteBox = useRef<HTMLTextAreaElement | null>(null);
@@ -52,13 +60,16 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
     titleMic.current?.clear();
     noteMic.current?.clear();
     const sentKey = form.key;
+    setError('');
     void Promise.resolve(onSubmit({
       title: title.trim(),
       priority,
       project: project.trim(),
       due_date: dueDate,
       note: note.trim(),
-    })).then(() => form.clear(sentKey), () => {});
+    })).then(() => form.clear(sentKey), (err: unknown) => {
+      setError(err instanceof Error && err.message ? err.message : 'The task was not added. Try again.');
+    });
   };
   // Save while a mic records waits for the final words, then submits.
   const gate = useSendAfterDictation([titleMic, noteMic, projectMic], submitNow);
@@ -69,9 +80,14 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
   };
 
   return (
-    <div className="modal-overlay" onClick={onCancel}>
-      <form className="modal card" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
-        <h2 className="mb-4">{initial ? 'Edit task' : 'Add task'}</h2>
+    // The family's dialog (overlay-family.css: wn-scrim, wn-dialog, wn-dialog-head). No phone layer:
+    // a phone never shows the Tasks page (apps/TasksApp.tsx).
+    <div className="app-modal-overlay wn-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <form className="app-modal task-form-modal wn-dialog" role="dialog" aria-modal="true" aria-label={editing ? 'Edit task' : 'Add task'} onSubmit={handleSubmit}>
+        <div className="task-form-head wn-dialog-head" data-fit-header="">
+          <div className="app-modal-title" data-fit-title="">{editing ? 'Edit task' : 'Add task'}</div>
+          <button type="button" className="btn btn-icon wn-dialog-close" onClick={onCancel} aria-label="Close">{ICON_CLOSE}</button>
+        </div>
 
         <div className="form-group">
           <label htmlFor="task-title">Title</label>
@@ -153,9 +169,10 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
           </div>
         )}
 
+        {error && <div className="wn-form-error cron-form-error" role="alert">{error}</div>}
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={cancel}>Cancel</button>
-          <button type="submit" className="btn btn-primary" {...dictationWaitProps(gate)}>{initial ? 'Save' : 'Add task'}</button>
+          <button type="submit" className="btn btn-primary" {...dictationWaitProps(gate)}>{editing ? 'Save' : 'Add task'}</button>
         </div>
       </form>
     </div>
