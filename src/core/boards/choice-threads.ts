@@ -26,6 +26,7 @@ import path from 'node:path';
 import { IMAGES_DIR } from '../../constants.js';
 import { settleHeldInWords, type HisHeldWords } from '../org/held-his-words.js';
 import type { BoardChoice, BoardFile } from './board-store.js';
+import { itemPickMoved } from '../org/thread-picked.js';
 import { choiceHisWords, choiceOutcome, choiceThreadId, choiceWordsKey, holdsChoice, openChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
 import { heldAside, liveHeld } from '../org/held-thread-model.js';
 import { briefOffOn, briefOffFlag } from '../org/brief-off.js';
@@ -115,9 +116,11 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     // A thread that holds it, closed or not: never a second one after it is deleted.
     else if (holder) await noteHolder(holder.thread);
     if (answer || !keeps) {
-      if (!holder || !liveHeld(holder.thread, 'choice')) continue;
+      if (!holder) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
       const outcome: ChoiceOutcome = answer ? choiceOutcome(answer) : { kind: 'off' };
+      // Answered before, and another option picked on the Board since: its question keeps the one that stands.
+      if (!liveHeld(holder.thread, 'choice') && !itemPickMoved(holder.thread, 'choice', outcome)) continue;
       // On another task's card now, the Board's own session answers him, not that card's: it only ends there.
       await settle(holder.node, threadId, outcome, answer && holder.node === owner ? await hisWords(owner, id, answer) : undefined);
       if (outcome.kind === 'off') await noteHeld(threadId, 'choice', `${owner}/${id}`, 'off');

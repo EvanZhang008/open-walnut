@@ -31,6 +31,7 @@ import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
+import { choseOn, pickedIn } from './thread-picked.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -179,6 +180,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
   // An answer this write put under a message that was here is filed below by what the write says (fileReplies), never as an old one.
   const heldBefore = (e: Edit, m: Msg) => !acting(e) || !curMsgs.has(m.id) || (!!m.answer && curAnswers.has(`${m.id} ${answerMark(m.answer)}`));
+  // Before his pick is read below: the choice he picked is one of them, with its id.
+  if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
@@ -207,7 +210,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
-    for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
+    for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
@@ -309,7 +312,7 @@ function decideInWords(e: Edit, before: OrgThread): void {
   if (open.length !== 1) return;
   const { key, r } = open[0]!;
   const m = said.find((x) => x.at >= r.at && decidesInWords(x.text, (r.options ?? []).map((label) => ({ label }))));
-  if (m) actOnAskReply(e, key, r.name, m.at);
+  if (m) actOnAskReply(e, key, r.name, m);
 }
 
 /**
@@ -337,27 +340,27 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
     if (!head || !replies?.length) continue;
     const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
       (ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
-    if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted } : r)) });
+    const { pick: _asked, ...read } = acted;
+    if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted: read } : r)) });
   }
 }
 
 /**
  * The decision the thread asks, or asked until this write, keeps its choices whole on its message (thread-ask-choices.ts):
- * from the thread, whose own go with the question. So every door that asks is covered here, and an open one asked by
+ * from the thread (`asks`: as it was before this write, then as the write leaves it), whose own go with the question. So every door that asks is covered here, and an open one asked by
  * an older release gets them at its next write, his pick itself at the latest. That one message alone: an older question
  * with the same labels ("Yes", "No") may still read as standing, and would be given the details of another.
  */
-function keepChoices(e: Edit, before: OrgThread | undefined): void {
-  for (const at of before && !isPointerThread(before) ? [new Edit(before), e] : [e]) {
-    const asked = at.t.closed ? null : choicesAsked(at.t);
-    if (!asked) continue;
-    const stand = at.keys().flatMap((key) => (at.head(key)?.replies() ?? []).filter((r) => askStands(r, at.t)).map((r) => ({ key, r })));
-    const its = stand.filter(({ r }) => !!r.askId && r.askId === at.t.askId);
-    const one = (its.length ? its : stand).reduce<(typeof stand)[number] | null>((a, b) => (a && a.r.filedAt > b.r.filedAt ? a : b), null);
-    const head = one && e.head(one.key), replies = head?.replies() ?? [];
-    const next = replies.map((r) => (r.name === one!.r.name ? withChoices(r, asked) : r));
-    if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
-  }
+function keepChoices(e: Edit, asks: OrgThread | undefined): void {
+  const asked = !asks || asks.closed || isPointerThread(asks) ? null : choicesAsked(asks);
+  if (!asked) return;
+  const at = asks === e.t ? e : new Edit(asks!);
+  const stand = at.keys().flatMap((key) => (at.head(key)?.replies() ?? []).filter((r) => askStands(r, at.t)).map((r) => ({ key, r })));
+  const its = stand.filter(({ r }) => !!r.askId && r.askId === at.t.askId);
+  const one = (its.length ? its : stand).reduce<(typeof stand)[number] | null>((a, b) => (a && a.r.filedAt > b.r.filedAt ? a : b), null);
+  const head = one && e.head(one.key), replies = head?.replies() ?? [];
+  const next = replies.map((r) => (r.name === one!.r.name ? withChoices(r, asked) : r));
+  if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
 }
 
 /** How this write of his ended the decision `before` waited on: his choice on it, how he answered the letter or Board choice it held (no message of his: settleHeldThread) or, with threads_answer_before_ask on, any reply that took the thread out of needs (thread-return.ts); null while it stands. */
@@ -628,8 +631,8 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       e.setMessage(i, { reactsTo: { req: Number(key.slice(at + 1)), ...(node ? { reqNode: node } : {}) } });
       if (!acting(e) || curMsgs.has(m.id)) return;
       if (r.how === 'choice') {
-        if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m.at, !!r.again);
-        else actOnAsk(e, askId, m.at);
+        if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m, !!r.again);
+        else actOnAsk(e, askId, m);
       }
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
@@ -662,19 +665,22 @@ function boxReplies(e: Edit, curMsgs: ReadonlySet<string>, shared: () => Readonl
   }
 }
 
+/** The asking message `r` settled by his message `m`: the choice it names is his pick. */
+const settledBy = (r: ThreadReply, m: Msg): ThreadReply => choseOn(r, m.at, pickedIn(r, m));
+
 /**
  * His choice in words picked this stored decision reply: it is answered. `again`: his words sent to
  * the decision's own box answer it even when answered before (Change answer): his newest answer is
  * the one it holds (`acted.at`, the time of his message); the earlier one stays in the thread.
  */
-function actOnAskReply(e: Edit, key: string, name: string, at: string, again = false): void {
+function actOnAskReply(e: Edit, key: string, name: string, m: Msg, again = false): void {
   const head = e.head(key);
   const replies = head?.replies() ?? [];
-  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && (again ? !(r.acted && r.acted.at >= at) : !actSettlesDecision(r.acted?.how)));
-  if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
+  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && (again ? !(r.acted && r.acted.at >= m.at) : !actSettlesDecision(r.acted?.how)));
+  if (head && hit >= 0) { replies[hit] = settledBy(replies[hit]!, m); head.set({ replies }); }
 }
 
-function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
+function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
   let done = false;
   if (askId) for (const key of e.keys()) {
     const head = e.head(key);
@@ -682,7 +688,7 @@ function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
     if (!head || !replies?.length) continue;
     const hit = replies.findIndex((r) => r.kind === 'ask' && r.askId === askId && !actSettlesDecision(r.acted?.how));
     if (hit < 0) continue;
-    replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } };
+    replies[hit] = settledBy(replies[hit]!, m);
     head.set({ replies });
     done = true;
   }
@@ -693,7 +699,7 @@ function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
   const replies = head?.replies() ?? [];
   let hit = -1;
   for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === 'ask' && !replies[i]!.askId && !actSettlesDecision(replies[i]!.acted?.how)) { hit = i; break; }
-  if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
+  if (head && hit >= 0) { replies[hit] = settledBy(replies[hit]!, m); head.set({ replies }); }
 }
 
 /**

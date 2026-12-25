@@ -13,6 +13,7 @@
 import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
 import type { ThreadMessage, TookDecision } from './thread-message-types.js';
+import { pickBefore } from './thread-picked.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -80,10 +81,11 @@ export function wordsTakenBack(cur: ThreadsFile, row: string, at: string): Threa
     if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) return t;
     const marked: OrgThread = t.messages.some((m) => wentAs(m, row) && !m.delivery && !m.answer)
       ? { ...t, messages: t.messages.map((m) => (wentAs(m, row) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
-    const back = decisionBack(marked);
-    if (!back && marked === t) return t;
+    // Another pick he took back leaves the decision made, with the pick before it.
+    const back = decisionBack(marked) ?? pickBefore(marked);
+    if (back === t) return t;
     changed = true;
-    return { ...(back ?? marked), updatedAt: at };
+    return { ...back, updatedAt: at };
   });
   return changed ? { ...cur, threads } : cur;
 }

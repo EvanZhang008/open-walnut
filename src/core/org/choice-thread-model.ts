@@ -89,7 +89,7 @@ export function choiceOutcome(answer: { option: string; label?: string; text?: s
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
   if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}` };
-  return { kind: 'his', words: `You answered: ${said || 'an answer'}` };
+  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}) };
 }
 
 /** The user's own words as the whole answer of a choice (no option picked), or undefined: his message on its thread (held-his-words.ts). Pure. */

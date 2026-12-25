@@ -1,0 +1,163 @@
+/**
+ * What he picked stays on the message that asked (`acted.pick`, src/core/org/thread-picked.ts): from the thread's own
+ * options, a letter and a Board choice; another pick after it, and one taken back; none where he answered in words of his
+ * own or another task answered. Through the store with the switches of daily use, on both backends. Invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-picked'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { setBoardChoice } from '../../../src/core/boards/board-items.js'
+import { setBoardHtml } from '../../../src/core/boards/board-store.js'
+import { syncBoardChoiceThreads } from '../../../src/core/boards/choice-threads.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { choiceOutcome, choiceThreadId, openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
+import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
+import { writeHeldThread } from '../../../src/core/org/held-threads.js'
+import { letterThreadId, openLetterThread } from '../../../src/core/org/letter-thread-model.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { repickOn, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import { validReplies, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+
+const T0 = Date.now() - 60 * 60_000
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const ASK = 'Sow the beans now, or wait?'
+const OPTIONS = [{ id: 'now', label: 'Sow now', detail: 'The soil is at 12 degrees', recommended: true }, { id: 'wait', label: 'Wait', detail: 'Two weeks, until the frost is over' }]
+const NEEDS = { state: 'needs', ask: ASK, reply: 'The beds are ready.', options: OPTIONS, user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money' } as never
+let NODE = '', n = 0
+const by = () => `task:${NODE}` as const
+
+const heads = (t: OrgThread) => [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>
+const asksOn = (t: OrgThread): ThreadReply[] => heads(t).flatMap((h) => validReplies(h?.replies)).filter((r) => r.ask || r.kind === 'ask')
+const read = async (id: string, node = NODE): Promise<OrgThread> => (await store.readThreads(node)).threads.find((t) => t.id === id)!
+const mine = async (text = 'What do we do with the beans?') => (await store.fileThreadMessage(NODE, { text, via: 'chat', at: at(1) })).thread.id
+const pick = async (id: string, text: string, box?: { re: string; replies: string[] }) => (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: id, key: `qm-${n}-${text}`, ...(box ? { box } : {}) }))!.commit({ told: false })
+
+describe.each([['the files', false], ['the database', true]] as const)('kept in %s', (_name, database) => {
+  beforeEach(async () => {
+    NODE = `node-picked-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database } })
+    _resetThreadsBackendForTesting(database)
+    _forgetNumberMarks()
+    await refreshPromptInputs()
+  })
+  afterAll(async () => {
+    closeThreadsDb()
+    _resetThreadsBackendForTesting(undefined)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+  })
+
+  const acted = async (id: string) => asksOn(await read(id)).map((r) => r.acted)
+  const asked = async () => { const id = await mine(); await store.patchThread(NODE, id, NEEDS, by()); return id }
+  const again = async (id: string) => { const t = await read(id); return repickOn(t as unknown as RepickThread, asksOn(t)[0]!.askId!)! }
+
+  it('an option he presses, with its id; another one after it takes its place; words of his own leave none', async () => {
+    const id = await asked()
+    await pick(id, 'Wait')
+    expect(await acted(id)).toEqual([{ at: expect.any(String), how: 'choice', pick: { id: 'wait', label: 'Wait' } }])
+    // Only the question says it, no other message read with it.
+    expect(heads(await read(id)).flatMap((h) => validReplies(h?.replies)).filter((r) => r.kind !== 'ask' && r.acted?.pick)).toEqual([])
+    const to = await again(id)
+    await pick(id, 'Sow now\n\nBut only the first row.', to)
+    expect(await acted(id)).toMatchObject([{ how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
+    await pick(id, 'Neither, we cover the bed first.', to)
+    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'choice' })
+  })
+
+  it('a changed pick he takes back before it went: the one before it, at its own time; the first one taken back: none', async () => {
+    const id = await asked()
+    await pick(id, 'Wait')
+    const first = (await acted(id))[0]!
+    await new Promise((r) => setTimeout(r, 5))
+    await pick(id, 'Sow now', await again(id))
+    expect((await acted(id))[0]!.pick).toEqual({ id: 'now', label: 'Sow now' })
+    await store.noteWordsTakenBack(NODE, `qm-${n}-Sow now`)
+    expect(await acted(id)).toEqual([first])
+    expect(first.pick).toEqual({ id: 'wait', label: 'Wait' })
+
+    const other = await asked()
+    await pick(other, 'Wait')
+    await store.noteWordsTakenBack(NODE, `qm-${n}-Wait`)
+    // Both threads hold words of that key; the one read by nobody since asks again.
+    expect((await read(other)).state).toBe('needs')
+    expect(await acted(other)).toEqual([undefined])
+  })
+
+  it('a letter and a Board choice: the item\'s own option; words of his own, and an answer another task gave, leave none', async () => {
+    const letter = (k: string) => ({ id: `lt-beans-${k}`, task: NODE, subject: ASK, detail: 'The beds are ready.', createdAt: T0, options: OPTIONS.map(({ detail, ...o }) => ({ ...o, description: detail })) })
+    const board = (k: string) => ({ board: 'board-beds', id: `c-beans-${k}`, task: NODE, title: ASK, options: OPTIONS.map((o) => ({ value: o.id, label: o.label })), recommended: 'now' })
+    const record = (answered?: object, thread: object[] = []) => ({ answered, thread }) as never
+    const { letterOutcome } = await import('../../../src/core/human-inbox/letter-threads.js')
+    const PICK = { id: 'wait', label: 'Wait' }
+    const CASES = [
+      ['letter', '1', letterOutcome(record({ actionId: 'wait', label: 'Wait', at: T0 }), 'withdrawn'), PICK],
+      ['letter', '2', letterOutcome(record({ actionId: 'wait', label: 'Wait', at: T0, by: { sessionId: 's-1', name: 'Lead' } }), 'withdrawn'), undefined],
+      ['choice', '1', choiceOutcome({ option: 'wait', label: 'Wait' }), PICK],
+      ['choice', '2', choiceOutcome({ option: 'wait' }), { id: 'wait', label: 'wait' }],
+      ['choice', '3', choiceOutcome({ option: '', text: 'We cover the bed first.' }), undefined],
+      ['choice', '4', choiceOutcome({ option: 'wait', label: 'Wait', by: 'task:other', by_name: 'Lead' }), undefined],
+    ] as const
+    for (const [kind, k, outcome, want] of CASES) {
+      const id = kind === 'letter' ? letterThreadId(`lt-beans-${k}`) : choiceThreadId('board-beds', `c-beans-${k}`)
+      await writeHeldThread(NODE, id, (cur) => (kind === 'letter' ? openLetterThread(cur, { letter: letter(k), by: by(), at: at(1) } as never) : openChoiceThread(cur, { choice: board(k), by: by(), at: at(1) } as never)))
+      const settle = (o: typeof outcome, min: number) => writeHeldThread(NODE, id, (cur) => { const r = settleHeldInWords(cur, id, kind, o!, undefined, at(min)); return r && { file: r.file, changed: 'settled' as const } })
+      await settle(outcome, 5)
+      expect((await acted(id)).map((a) => a?.pick), `${kind} ${k}`).toEqual([want])
+      if (!want) continue
+      // The same record read again changes nothing; another option picked on its page since does.
+      const was = await read(id)
+      await settle(outcome, 6)
+      expect(await read(id)).toEqual(was)
+      await settle({ kind: 'his', words: 'You answered: Sow now', pick: { id: 'now', label: 'Sow now' } }, 7)
+      expect(await acted(id)).toEqual([{ at: at(7), how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
+    }
+  })
+
+  it.each(['a pick', 'words'])('on the Board itself, answered first by %s: the question keeps the option of his that stands there, and none after his own words or another task\'s answer', async (first) => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database, brief_off: true } })
+    const sync = () => syncBoardChoiceThreads(NODE, [{ id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', threads_on: true }] as never)
+    await setBoardHtml(NODE, `<html><body><walnut-choice id="beans" title="${ASK}" options="now:Sow now,wait:Wait"></walnut-choice></body></html>`, { by: by() })
+    await sync()
+    const id = choiceThreadId(NODE, 'beans')
+    expect((await read(id)).state).toBe('needs')
+    const WAIT = { id: 'wait', label: 'Wait' }, NOW = { id: 'now', label: 'Sow now' }, WORDS = { option: '', text: 'We cover the bed first.' }, lead = { writer: { by: 'task:lead', by_name: 'Lead' }, overrideUser: true }
+    const steps: Array<[{ option: string; text?: string }, typeof WAIT | undefined, object?]> = [[{ option: 'wait' }, WAIT], [{ option: 'now' }, NOW], [WORDS, undefined], [{ option: 'now' }, NOW], [{ option: 'wait' }, undefined, lead], [{ option: 'wait' }, WAIT]]
+    for (const [answer, want, who] of first === 'words' ? steps.slice(2) : steps) {
+      await setBoardChoice(NODE, 'beans', answer, who as never)
+      await sync()
+      expect((await acted(id)).map((a) => a?.pick), `${JSON.stringify(answer)} ${!!who}`).toEqual([want])
+      const was = await read(id)
+      await sync()
+      expect(await read(id)).toEqual(was)
+    }
+  })
+
+  it('a split, a merge and a move carry it', async () => {
+    const id = await asked()
+    await pick(id, 'Wait')
+    const more = await store.fileThreadMessage(NODE, { text: 'And the peas?', via: 'follow-up', threadId: id, at: at(40) })
+    const split = await store.splitThread(NODE, id, more.message.id, 'human'), there = `${NODE}-there`
+    await store.mergeThread(NODE, id, split.thread.id, 'human')
+    await store.moveThread({ from: { task: NODE, title: NODE }, to: { task: there, title: there }, threadId: split.thread.id, by: 'human' })
+    expect(asksOn(await read(split.thread.id, there)).map((r) => r.acted?.pick)).toEqual([{ id: 'wait', label: 'Wait' }])
+  })
+})
+
+it('read tolerant: a malformed pick is left out, and the act and the rest of the message stay', () => {
+  const reply = (pick: unknown) => ({ name: 'A1', at: at(2), filedAt: at(2), kind: 'ask', from: 'ask', text: ASK, ask: ASK, acted: { at: at(3), how: 'choice', pick } })
+  for (const bad of ['Wait', null, {}, { id: 'wait' }, { label: '' }, { label: 'Wait', id: 3 }]) expect(validReplies([reply(bad)])[0], JSON.stringify(bad)).toEqual({ ...reply(0), acted: { at: at(3), how: 'choice' } })
+  expect(validReplies([reply({ label: 'Wait' })])[0]!.acted!.pick).toEqual({ label: 'Wait' })
+})

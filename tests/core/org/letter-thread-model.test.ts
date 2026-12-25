@@ -114,7 +114,7 @@ describe('the thread says how its letter ended', () => {
   it('the words for each way a letter ends', () => {
     const base = { id: 'lt-orchard-1', type: 'action_required', thread: [], archived: false } as unknown as LetterRecord
     expect(letterOutcome(base, 'withdrawn')).toBeNull()
-    expect(letterOutcome({ ...base, answered: { actionId: 'a', label: '72 cells', at: 1 } }, 'withdrawn')).toEqual({ kind: 'his', words: 'You answered: 72 cells' })
+    expect(letterOutcome({ ...base, answered: { actionId: 'a', label: '72 cells', at: 1 } }, 'withdrawn')).toEqual({ kind: 'his', words: 'You answered: 72 cells', pick: { id: 'a', label: '72 cells' } })
     expect(letterOutcome({ ...base, answered: { actionId: 'a', label: '72 cells', at: 1, by: { sessionId: 's-vp', name: 'Orchard VP' } } }, 'withdrawn'))
       .toEqual({ kind: 'for_him', words: 'Answered for you by Orchard VP: 72 cells' })
     expect(letterOutcome({ ...base, answered: { actionId: 'withdrawn', label: 'Withdrawn', at: 1 } }, 'withdrawn')?.kind).toBe('moot')

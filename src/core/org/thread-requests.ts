@@ -18,7 +18,7 @@
  *
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
-import { choicesAsked, storedChoices, type AskChoice } from './thread-ask-choices.js';
+import { choicesAsked, storedChoices, storedPick, type AskChoice, type Picked } from './thread-ask-choices.js';
 import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
 import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -95,7 +95,7 @@ export interface ThreadReply extends ReplyItemFields {
    * many cards at once, or a release from before 2026-12-25 wrote it, and nobody can tell which any more
    * (sessions/settled-asks.ts takes only a marked one for his). An older release keeps the field unread.
    */
-  acted?: { at: string; how: ReplyAct; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
+  acted?: { at: string; how: ReplyAct; /** With `choice`: which one he picked (thread-picked.ts writes it). Absent: he answered in his own words, or an older release settled it. */ pick?: Picked; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
   /**
    * A decision that stands while its thread waits on nothing (askStands): his words on another request
    * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by
@@ -327,6 +327,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (!(REPLY_KINDS as readonly string[]).includes(says.kind as string) || !(REPLY_SOURCES as readonly string[]).includes(x.from as string)) return null;
   let out = x as ThreadReply;
   if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
+  if (out.acted?.pick !== undefined && !storedPick(out.acted.pick)) { const { pick: _bad, ...acted } = out.acted; out = { ...out, acted }; }
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }

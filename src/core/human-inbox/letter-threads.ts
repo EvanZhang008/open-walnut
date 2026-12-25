@@ -78,7 +78,7 @@ export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutco
     const said = `${a.label}${a.freeText?.trim() ? ` (${clip(a.freeText, 300)})` : ''}`;
     return a.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${a.by.name || 'another task'}: ${said}` }
-      : { kind: 'his', words: `You answered: ${said}` };
+      : { kind: 'his', words: `You answered: ${said}`, pick: { id: a.actionId, label: a.label } };
   }
   if (userAnsweredInThread(l)) {
     const last = [...l.thread].reverse().find((t) => t.from === 'human');

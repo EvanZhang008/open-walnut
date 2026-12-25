@@ -363,6 +363,11 @@ yet. "Every experiment on" turns it on.
   the order asked, written with the question and kept after his pick, when the thread's own `options` are gone
   (`thread-ask-choices.ts`). `options` stays the labels alone, which every match goes by; a letter's or a Board choice's
   message has only `choices`. Read both through `choicesOf`: a label with nothing beside it (an older row) has no detail.
+- A decision he settled by a choice says which: `replies[].acted.pick`, `{ id?, label }`, on the message that asked, for the
+  thread's own options, a letter and a Board choice alike (since 2026-12-26). One writer, `thread-picked.ts` `choseOn`: another
+  pick takes its place, one taken back before it went leaves the pick before it, and it goes with `acted` when the decision
+  is his again. Absent when he answered in his own words, when another task answered for him, and on what an older release
+  settled: say then what `acted.how` says, never a pick read out of "You answered: ...". A malformed one is left out on read.
 - **Old threads**: a thread with no numbers reads as requests derived from its exchanges
   (`thread-requests.ts` `requestsOf`); its node's first write with the switch on numbers it whole,
   oldest first, its answers becoming its first replies with their read state. Replay on a copy of his

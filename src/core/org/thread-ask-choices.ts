@@ -22,12 +22,15 @@ const choice = (o: Option, best?: string): AskChoice => {
   return { label: o.label, ...(id ? { id } : {}), ...(detail ? { detail } : {}), ...(o.recommended || (best !== undefined && best === o.value) ? { recommended: true as const } : {}) };
 };
 
+/** The choices of an option list, or of the letter or Board choice that holds one, as a message keeps them. Pure. */
+export const choicesIn = (m: Marked): AskChoice[] => (m.options ?? []).map((o) => choice(o, m.recommended));
+
 /** What `t` lets him pick from now: its own options, else those of the letter or Board choice it holds (`item`). Pure. */
 export function choicesAsked(t: Asks): { choices: AskChoice[]; item?: true } | null {
-  if (t.options?.length) return { choices: t.options.map((o) => choice(o)) };
+  if (t.options?.length) return { choices: choicesIn({ options: t.options }) };
   const held = (['letter', 'choice'] as const).find((k) => holdsHeld(t as Holding, k));
   const mark = held && (t[held] as Marked);
-  return mark?.options?.length ? { choices: mark.options.map((o) => choice(o, mark.recommended)), item: true } : null;
+  return mark?.options?.length ? { choices: choicesIn(mark), item: true } : null;
 }
 
 /** `choices` as stored, or undefined when any of it is malformed: the labels then say what they can. Pure. */
@@ -36,6 +39,14 @@ export function storedChoices(v: unknown): AskChoice[] | undefined {
   const ok = (x: unknown): x is AskChoice => !!x && typeof x === 'object' && typeof (x as AskChoice).label === 'string' && text((x as AskChoice).id) && text((x as AskChoice).detail)
     && ((x as AskChoice).recommended === undefined || (x as AskChoice).recommended === true);
   return Array.isArray(v) && v.length > 0 && v.every(ok) ? v : undefined;
+}
+
+/** The choice he picked, as the message that asked keeps it (thread-picked.ts). `id`: the option's own, when it had one (a Board choice's `value`). */
+export interface Picked { id?: string; label: string }
+/** `v` as stored is one. Pure. */
+export function storedPick(v: unknown): v is Picked {
+  const x = v as Partial<Picked> | null;
+  return !!x && typeof x === 'object' && typeof x.label === 'string' && !!x.label && (x.id === undefined || typeof x.id === 'string');
 }
 
 /** The choices of a message that asked him: THE one reader. A label with nothing kept beside it (an old row) is a choice with no detail. Pure. */
