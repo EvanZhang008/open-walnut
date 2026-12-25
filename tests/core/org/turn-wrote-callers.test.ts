@@ -69,6 +69,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-ended.ts writeThreadsFor': [1, SETTLE],
   'src/core/org/organize/guards.ts writeThreadsFor': [1, 'quiet: the Organize key\'s close of threads he has seen (guardedWrite), at his press or a caller\'s, never a thread op of a turn: only the close, no summary, state or new thread'],
   'src/core/org/organize/merge.action.ts mergeThread': [1, 'quiet: his Apply of a merge the Organize key proposed: two cards become one with every mark as it was, no summary or state of a turn'],
+  'src/core/org/thread-goes-on.ts writeThreadsFor': [1, 'read marks alone: the answer his chat words go on from is replied to; the line that says so is written, and linked, by the turn end right after'],
   'src/web/routes/thread-items-v1.ts writeThreadsFor': [1, 'quiet: message fields set by id (thread-message-numbers.ts: a TL;DR, a reply-to, a snooze, the artifacts): no summary, state or new words, so the turn that set them links nothing'],
   'src/web/routes/org-organize-v1.ts patchThread': [1, 'quiet: the Outdated flag alone (organize/outdated.ts): the card neither moves nor reads newer, so the turn that set it links nothing to it'],
   'src/core/org/request-apart.ts writeThreadsFor': [1, 'quiet: a question of his taken apart from an earlier one, or joined back: only the pointer between his messages moves, no summary, state or new words'],
