@@ -252,7 +252,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
         <div className="agent-form-section">
           <div className="form-group">
             <label>Context Sources</label>
-            <p className="text-muted" style={{ fontSize: '0.85rem', margin: '0 0 8px' }}>
+            <p className="text-xs text-muted" style={{ margin: '0 0 8px' }}>
               Select which context to inject when this agent is invoked with a task.
             </p>
             <div className="context-sources-list">

@@ -51,9 +51,9 @@ export function ProjectSourcePicker({ value, onChange }: {
       {/* Said in words, not only on hover: choosing a service other people read is the step
           that put private tasks on a work tracker (2026-11-01). */}
       <div
-        className="proj-src-explain"
+        className="proj-src-explain text-xs text-muted"
         data-audience={value === 'local' ? 'local' : (chosen?.audience ?? 'shared')}
-        style={{ fontSize: 11, lineHeight: 1.35, color: 'var(--fg-muted)', marginTop: 4 }}
+        style={{ lineHeight: 1.35, marginTop: 4 }}
       >
         {sourceExplanation(value, chosen)}
       </div>
