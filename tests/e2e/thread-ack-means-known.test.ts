@@ -153,6 +153,12 @@ afterAll(async () => {
 
 /** The node's thread_update on `id` from its own session. */
 const nodePatch = (id: string, body: Record<string, unknown>) => api<{ thread: OrgThread; error?: string }>('PATCH', `/tasks/${lead}/threads/${id}`, body, sid)
+/** The node writes words he must read, then hands the work on: with pending in the same call they would only tell (reply-said.ts saidOfPatch). */
+async function newsThenPending(id: string, reply: string): Promise<void> {
+  expect((await nodePatch(id, { reply })).status).toBe(200)
+  expect((await nodePatch(id, { state: 'pending' })).status).toBe(200)
+  expect((await threadOf(id)).state).toBe('pending')
+}
 /** Ten minutes after now, and a little: past the node's time to decide. */
 const pastDeadline = () => Date.now() + KNOWN_CLOSE_MS + 1_000
 
@@ -389,7 +395,7 @@ describe('his Acknowledge means he knows', () => {
     const id = await runningThread('Wash the trays before Monday', [tray])
     await ack(id)
     pendingRiding(sid)?.markTold()
-    expect((await nodePatch(id, { state: 'pending', reply: 'All twelve trays are washed and stacked.' })).status).toBe(200)
+    await newsThenPending(id, 'All twelve trays are washed and stacked.')
     await updateTaskRaw(tray, { phase: 'COMPLETE' } as never, { emitEvent: true })
     await runThreadFollowPass({ now: pastDeadline() })
     const back = await readOne(id)
@@ -399,12 +405,23 @@ describe('his Acknowledge means he knows', () => {
     await noBuzz(id)
   })
 
+  it('words written with pending only tell how it goes: they are no news, and at the deadline it waits, out of his sight', async () => {
+    const tins = await newTask('Grease the bread tins')
+    const id = await runningThread('Grease the tins before Sunday', [tins])
+    await ack(id)
+    pendingRiding(sid)?.markTold()
+    expect((await nodePatch(id, { state: 'pending', reply: 'Half of the tins are greased.' })).status).toBe(200)
+    await updateTaskRaw(tins, { phase: 'COMPLETE' } as never, { emitEvent: true })
+    await runThreadFollowPass({ now: pastDeadline() })
+    expect(await readOne(id)).toMatchObject({ state: 'pending', shown: false, ackPlaced: { to: 'waiting', by: 'walnut' } })
+  })
+
   it('the same news on one he then put aside himself: the pass leaves his snooze, and it stays out of his sight until his time', async () => {
     const racks = await newTask('Oil the cooling racks')
     const id = await runningThread('Oil the racks before Tuesday', [racks])
     await ack(id)
     pendingRiding(sid)?.markTold()
-    expect((await nodePatch(id, { state: 'pending', reply: 'All six racks are oiled and back on the wall.' })).status).toBe(200)
+    await newsThenPending(id, 'All six racks are oiled and back on the wall.')
     expect((await api('PATCH', `/tasks/${lead}/threads/${id}`, { snooze: '2d' })).status).toBe(200)
     const his = (await threadOf(id)).snoozed
     expect(his).toMatchObject({ by: 'human' })
