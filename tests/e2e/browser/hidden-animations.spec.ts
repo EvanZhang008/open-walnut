@@ -34,9 +34,11 @@
  * The hold is a mark on the element (data-motion-held, web/src/utils/hidden-motion.ts) that one
  * style rule turns into a pause. Read with the rule above, every time: each marked element sits in
  * a hidden box, or is out of view where its mark says so, and carries an endless animation (a mark
- * left behind would stop what shows, or an animation with an end). And in the cases that watch for it, script wrote to no CSS animation at
- * all: no pause, play, end, seek or rate (the tab strip's slide seeked every running animation of
- * its strip, a Working dot in a tab too; its case puts such a dot in a real strip and moves the pick).
+ * left behind would stop what shows, or an animation with an end). And in the cases that watch for it,
+ * script wrote to no CSS animation: no pause, play, end, seek or rate (the tab strip's slide seeked
+ * every running animation of its strip, a Working dot in a tab too; its case puts such a dot in a real
+ * strip and moves the pick). One write is let through: a running animation given back the very start
+ * time it had before it was held, so that it is where it would be had it never stood still.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -199,9 +201,17 @@ const markCount = (page: Page) => page.evaluate((HELD) => document.querySelector
  * el.animate(), are not CSS animations and are not recorded.
  */
 async function watchAnimationWrites(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __animationWrites: string[] }
+  await page.addInitScript((HELD) => {
+    const w = window as unknown as { __animationWrites: string[]; __startsPutBack: number }
     w.__animationWrites = []
+    w.__startsPutBack = 0
+    // Each animation's own start time, read as the mark goes on: the only value that may be written to it, and only while it runs.
+    const own = new WeakMap<Animation, unknown>()
+    const mark = Element.prototype.setAttribute
+    Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
+      if (name === HELD && !this.hasAttribute(HELD)) for (const a of this.getAnimations({ subtree: true })) if (a.startTime !== null) own.set(a, a.startTime)
+      mark.call(this, name, value)
+    }
     const note = (a: Animation, what: string) => { if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) w.__animationWrites.push(`${what} on ${a.animationName}`) }
     const proto = Animation.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
     for (const name of ['pause', 'play', 'reverse', 'finish', 'cancel', 'updatePlaybackRate']) {
@@ -210,13 +220,19 @@ async function watchAnimationWrites(page: Page): Promise<void> {
       proto[name] = function (this: Animation, ...args: unknown[]) { note(this, `${name}()`); return real.apply(this, args) }
     }
     for (const name of ['currentTime', 'startTime', 'playbackRate']) {
-      const own = Object.getOwnPropertyDescriptor(Animation.prototype, name)
-      if (!own?.set || !own.get) continue
-      const { get, set } = own
-      Object.defineProperty(Animation.prototype, name, { configurable: true, enumerable: own.enumerable, get, set(this: Animation, v: unknown) { note(this, `${name} =`); set.call(this, v) } })
+      const real = Object.getOwnPropertyDescriptor(Animation.prototype, name)
+      if (!real?.set || !real.get) continue
+      const { get, set } = real
+      Object.defineProperty(Animation.prototype, name, { configurable: true, enumerable: real.enumerable, get, set(this: Animation, v: unknown) {
+        if (name === 'startTime' && this.playState === 'running' && v !== null && own.get(this) === v) w.__startsPutBack++
+        else note(this, `${name} =`)
+        set.call(this, v)
+      } })
     }
-  })
+  }, HELD)
 }
+/** How many held animations had their own start time put back since the page began. */
+const startsPutBack = (page: Page) => page.evaluate(() => (window as unknown as { __startsPutBack?: number }).__startsPutBack ?? -1)
 /** The writes recorded since the last look. */
 const animationWrites = (page: Page) => page.evaluate(() => (window as unknown as { __animationWrites?: string[] }).__animationWrites?.splice(0) ?? ['not watched'])
 
@@ -315,7 +331,7 @@ const DOT = '[data-pw-dot] .task-working-pulse'
 
 /**
  * Puts Working dots into the first working chat as a thread's task chips draw them (ThreadTaskChips.tsx):
- * `up` of them spread over its earlier messages, `end` in its last one; the chat stands at its end.
+ * `up` of them spread over all its messages, `end` in its last one; the chat stands at its end.
  */
 async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
   const made = await page.evaluate(({ up, end, sel }) => {
@@ -328,8 +344,7 @@ async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
       row.innerHTML = '<button type="button" class="org-thread-task"><i class="wn-fixed task-working-pulse" style="background: var(--success)"></i><span class="wn-title">A task at work</span></button>'
       to.append(row)
     }
-    const early = messages.slice(0, Math.floor(messages.length / 2))
-    for (let i = 0; i < up; i++) chip(early[Math.floor(i * early.length / up)]!)
+    for (let i = 0; i < up; i++) chip(messages[Math.floor(i * messages.length / up)]!)
     for (let i = 0; i < end; i++) chip(messages.at(-1)!)
     chat.scrollTop = chat.scrollHeight
     return document.querySelectorAll('[data-pw-dot]').length
@@ -338,24 +353,51 @@ async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
 }
 const CHAT = `.session-panel[data-session-id="${WORKING_COLUMNS[0]}"] .session-history`
 
-/** From now on, at every frame's callbacks (the frame about to be drawn): the elements held as out of view that he can see. */
+interface Frames { frames: number; stopped: string[]; late: string[]; beats: number }
+/**
+ * From now on every frame is read as it is about to be drawn, after its callbacks and its layout, and
+ * after what the page does in its own observers of size (the deepest box of all is told of last): of the dots in view in the chat, those held
+ * (`stopped`), those whose clock did not move since the frame before (`late`), and how many different
+ * beats they had at most (`beats`: they all began together, so one).
+ */
 const watchFrames = (page: Page) => page.evaluate(({ HELD, OUT, sel }) => {
-  const w = window as unknown as { __stoppedInView: string[]; __framesLooked: number }
-  w.__stoppedInView = []
-  w.__framesLooked = 0
+  const w = window as unknown as { __frames: Frames }
+  const f = w.__frames = { frames: 0, stopped: [], late: [], beats: 0 } as Frames
   const chat = document.querySelector(sel)!
-  const look = () => {
-    w.__framesLooked++
-    const c = chat.getBoundingClientRect()
-    for (const el of chat.querySelectorAll(`[${HELD}="${OUT}"]`)) {
+  const dots = new Map([...chat.querySelectorAll('[data-pw-dot] .task-working-pulse')].map((el) => [el, el.getAnimations()[0]!]))
+  let was = new Map<Element, number>(), then = 0
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none'
+  document.body.append(probe)
+  let deepest = probe
+  for (let i = 0; i < 80; i++) { const inner = document.createElement('div'); inner.style.cssText = 'width:1px;height:1px'; deepest.append(inner); deepest = inner }
+  const last = new ResizeObserver(() => {
+    last.disconnect()
+    f.frames++
+    const now = Number(document.timeline.currentTime), c = chat.getBoundingClientRect(), clocks = new Map<Element, number>(), beats = new Set<number>()
+    for (const [el, a] of dots) {
       const r = el.getBoundingClientRect()
-      if (r.bottom > Math.max(0, c.top) && r.top < Math.min(innerHeight, c.bottom)) w.__stoppedInView.push(`frame ${w.__framesLooked}, ${Math.round(r.top - c.top)} px down the chat`)
+      if (r.bottom <= Math.max(0, c.top) || r.top >= Math.min(innerHeight, c.bottom) || r.right <= Math.max(0, c.left) || r.left >= Math.min(innerWidth, c.right)) continue
+      const at = Number(a.currentTime), where = `frame ${f.frames}, ${Math.round(r.top - c.top)} px down the chat`
+      if (el.getAttribute(HELD) === OUT) f.stopped.push(where)
+      else if (now > then && (a.startTime === null || was.get(el) === at)) f.late.push(where)
+      clocks.set(el, at)
+      beats.add(Math.round(now - at))
     }
-    requestAnimationFrame(look)
-  }
-  requestAnimationFrame(look)
+    f.beats = Math.max(f.beats, beats.size)
+    was = clocks; then = now
+  })
+  new ResizeObserver(() => last.observe(deepest)).observe(probe)
+  const turn = () => { probe.style.width = probe.style.width === '1px' ? '2px' : '1px'; requestAnimationFrame(turn) }
+  requestAnimationFrame(turn)
 }, { HELD, OUT, sel: CHAT })
-const framesSeen = (page: Page) => page.evaluate(() => { const w = window as unknown as { __stoppedInView: string[]; __framesLooked: number }; return { frames: w.__framesLooked, stopped: w.__stoppedInView } })
+const framesSeen = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frames }).__frames)
+/** Counts from here on, start times put back too: what a case did to get where it begins is not the case. */
+const countAnew = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { __frames: Frames; __startsPutBack: number }
+  Object.assign(w.__frames, { frames: 0, stopped: [], late: [], beats: 0 })
+  w.__startsPutBack = 0
+})
 
 /**
  * A chat with dots all along it, at its end, every frame looked at from here on, and what each case
@@ -394,10 +436,12 @@ async function chatOfDots(page: Page): Promise<{ dots: () => Promise<Array<{ sta
     await page.waitForTimeout(300)
   }
   const ended = async () => {
-    const { frames, stopped } = await framesSeen(page)
-    console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20) })}`)
+    const { frames, stopped, late, beats } = await framesSeen(page)
+    console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20), late: late.slice(0, 20), beats, putBack: await startsPutBack(page) })}`)
     expect(frames, 'frames looked at').toBeGreaterThan(20)
     expect(stopped, `dots on show that stood still, in ${frames} frames`).toEqual([])
+    expect(late, `dots on show, let go, whose clock did not move from one frame to the next, in ${frames} frames`).toEqual([])
+    expect(beats, 'different beats among the dots on show in one frame: they began together').toBe(1)
     expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
   }
   return { dots, turn, settled, ended }
@@ -435,6 +479,157 @@ test('no animation without end runs scrolled out of view, and none he can see st
     if (where === 'just past the first dot') expect((await chat.dots()).filter((d) => d.past > 0 && d.past < JUST_OUT).map((d) => d.state), 'dots just past the edge').toContain('running')
   }
   await chat.ended()
+})
+
+/** Puts dot `n` of the chat's earlier messages `down` px below the chat's top edge, by script; the reader has left the end. */
+const dotAt = (page: Page, n: number, down: number) => page.evaluate(({ sel, n, down }) => {
+  const chat = document.querySelector<HTMLElement>(sel)!
+  chat.scrollTop += chat.querySelectorAll('[data-pw-dot]')[n]!.getBoundingClientRect().top - chat.getBoundingClientRect().top - down
+}, { sel: CHAT, n, down })
+
+/** What brings a dot in from far out of view with no scroll: each does it a few times and waits between. */
+const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: string) => Promise<void>) => Promise<void> }> = [
+  { how: 'the window made low and tall again', bring: async (page, settled) => {
+    const tall = async () => (await page.locator(CHAT).boundingBox())!.height
+    const full = { width: page.viewportSize()!.width, height: 1363 }
+    await page.setViewportSize(full)
+    const most = await tall()
+    for (let i = 0; i < 2; i++) {
+      await page.setViewportSize({ width: full.width, height: 320 })
+      // Farther out than the low window looks, and on show in the tall one.
+      const least = await tall() + WELL_OUT
+      expect(most, 'the tall chat shows more than the low one looks past its edge').toBeGreaterThan(least + 100)
+      await dotAt(page, 12 + i, (least + most) / 2)
+      await settled('the window low')
+      await page.setViewportSize(full)
+      await observersTold(page)
+    }
+  } },
+  ...(['a press', 'a frame\'s callback'] as const).map((by) => ({ how: `a long block above closed in ${by}`, bring: async (page: Page, settled: (where: string) => Promise<void>) => {
+    await page.evaluate((sel) => {
+      const block = document.createElement('div')
+      block.id = 'pw-block'
+      document.querySelectorAll(`${sel} [data-pw-dot]`)[15]!.before(block)
+    }, CHAT)
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => { document.getElementById('pw-block')!.style.height = '2500px' })
+      await observersTold(page)
+      await page.evaluate(({ sel, i }) => { const chat = document.querySelector<HTMLElement>(sel)!; chat.scrollTop += document.getElementById('pw-block')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60 - 20 * i }, { sel: CHAT, i })
+      await settled('the block open')
+      await page.evaluate((frame) => new Promise<void>((done) => {
+        const close = () => { document.getElementById('pw-block')!.style.height = '0px'; done() }
+        if (frame) requestAnimationFrame(close); else setTimeout(close, 0)
+      }), by !== 'a press')
+      await observersTold(page)
+    }
+  } })),
+  { how: 'a row above taken away', bring: async (page, settled) => {
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate((sel) => {
+        const chat = document.querySelector<HTMLElement>(sel)!
+        let row: Element = chat.querySelectorAll('[data-pw-dot]')[15]!
+        while (row.parentElement !== chat) row = row.parentElement!
+        const block = document.createElement('div')
+        block.id = 'pw-row'
+        block.style.height = '2500px'
+        row.before(block)
+      }, CHAT)
+      await observersTold(page)
+      await page.evaluate((sel) => { const chat = document.querySelector<HTMLElement>(sel)!; chat.scrollTop += document.getElementById('pw-row')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60 }, CHAT)
+      await settled('the row there')
+      await page.evaluate(() => { document.getElementById('pw-row')!.remove() })
+      await observersTold(page)
+    }
+  } },
+  { how: 'the divider between two chats dragged', bring: async (page, settled) => {
+    const bar = (await page.locator('.main-page-sessions-area .session-col-resize-handle').first().boundingBox())!
+    const x = bar.x + bar.width / 2, y = bar.y + bar.height / 2
+    // Taller the narrower its chat is, as long text is: far taller than the chat as it stands, nothing once it is 200 px wider.
+    await page.evaluate((sel) => {
+      const chat = document.querySelector<HTMLElement>(sel)!, dot = chat.querySelectorAll('[data-pw-dot]')[15]!
+      const text = document.createElement('div')
+      text.style.paddingTop = `max(0px, calc(${2500 + 12.5 * dot.parentElement!.clientWidth}px - 1250%))`
+      dot.before(text)
+      chat.scrollTop += text.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60
+    }, CHAT)
+    await settled('the chat as wide as it was')
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (const by of [200, 0, 200]) { await page.mouse.move(x + by, y); await observersTold(page) }
+    await page.mouse.up()
+    await settled('the divider let go')
+  } },
+  { how: 'a long block above closed, and the page scrolls to keep a place in the same frame', bring: async (page, settled) => {
+    await page.evaluate((sel) => {
+      const chat = document.querySelector<HTMLElement>(sel)!, block = document.createElement('div')
+      block.id = 'pw-block'
+      block.style.height = '2500px'
+      chat.querySelectorAll('[data-pw-dot]')[15]!.before(block)
+      new ResizeObserver(() => { chat.scrollTop += chat.querySelectorAll('[data-pw-dot]')[block.offsetHeight > 0 ? 6 : 24]!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100 }).observe(block)
+    }, CHAT)
+    await settled('the block open')
+    for (const height of ['0px', '2500px']) {
+      await page.evaluate((height) => { document.getElementById('pw-block')!.style.height = height }, height)
+      await settled(`the block ${height} high`)
+    }
+  } },
+  { how: 'a jump made inside a frame\'s callback after his key', bring: async (page, settled) => {
+    for (const n of [24, 6]) {
+      await page.keyboard.press('Shift')
+      await page.evaluate(({ sel, n }) => new Promise<void>((done) => requestAnimationFrame(() => {
+        const chat = document.querySelector<HTMLElement>(sel)!
+        chat.scrollTop += chat.querySelectorAll('[data-pw-dot]')[n]!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100
+        done()
+      })), { sel: CHAT, n })
+      await settled(`a jump to dot ${n}`)
+    }
+  } },
+]
+for (const { how, bring } of BROUGHT_IN) {
+  test(`a dot brought into view with no scroll moves in the frame it comes in: ${how}`, async ({ page }) => {
+    const chat = await chatOfDots(page)
+    if (!chat) return
+    await chat.turn(-120, 5)
+    await dotAt(page, 12, 100)
+    await chat.settled('dots about the middle of the chat')
+    await countAnew(page)
+    await bring(page, chat.settled)
+    await chat.ended()
+    // The case has members: held ones came in.
+    expect(await startsPutBack(page), 'held dots let go').toBeGreaterThan(0)
+  })
+}
+
+test('an animation whose start time was put back is still the style\'s: the mark holds it again, and it ends with its rule', async ({ page }) => {
+  const chat = await chatOfDots(page)
+  if (!chat) return
+  await chat.turn(-120, 5)
+  // Held, then let go by a jump to it: its start time is put back.
+  await dotAt(page, 12, 100)
+  await chat.settled('dot 12 on show')
+  expect(await startsPutBack(page), 'start times put back').toBeGreaterThan(0)
+  const dot = () => page.evaluate((sel) => {
+    const el = document.querySelectorAll<HTMLElement>(`${sel} [data-pw-dot] i`)[12]!
+    return { mark: el.getAttribute('data-motion-held'), states: el.getAnimations().map((a) => a.playState) }
+  }, CHAT)
+  expect(await dot(), 'let go').toEqual({ mark: null, states: ['running'] })
+  // Away and held again, and back: the mark still stops it.
+  await page.evaluate((sel) => { const chat = document.querySelector<HTMLElement>(sel)!; chat.scrollTop = chat.scrollHeight }, CHAT)
+  await expect.poll(dot, { message: 'scrolled away' }).toEqual({ mark: OUT, states: ['paused'] })
+  // Its rule ends while it is held: it ends too, and so does the mark; the rule back, it carries one.
+  const working = (on: boolean) => page.evaluate(({ sel, on }) => { document.querySelectorAll(`${sel} [data-pw-dot] i`)[12]!.classList.toggle('task-working-pulse', on) }, { sel: CHAT, on })
+  await working(false)
+  await expect.poll(dot, { message: 'its rule gone while held' }).toEqual({ mark: null, states: [] })
+  await working(true)
+  await expect.poll(dot, { message: 'working again, out of view' }).toEqual({ mark: OUT, states: ['paused'] })
+  await chat.turn(-120, 5)
+  await dotAt(page, 12, 100)
+  await expect.poll(dot, { message: 'working again, on show' }).toEqual({ mark: null, states: ['running'] })
+  await working(false)
+  await expect.poll(dot, { message: 'its rule gone on show' }).toEqual({ mark: null, states: [] })
+  await working(true)
+  await expect.poll(dot, { message: 'and back' }).toEqual({ mark: null, states: ['running'] })
+  expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
 })
 
 /**

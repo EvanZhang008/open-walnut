@@ -28,7 +28,15 @@ import { stripComments } from './strip-comments';
 class FakeAnimation {
   /** Its rule stopped applying: the engine ended it, and the page no longer lists it. */
   gone = false;
-  constructor(public effect: { target: FakeElement; getComputedTiming: () => { iterations: number } }) {}
+  /** Every start time script wrote, with what the animation did then. */
+  writes: Array<{ to: number; while: string }> = [];
+  private start: number;
+  constructor(public effect: { target: FakeElement; getComputedTiming: () => { iterations: number } }, began = 1_000) { this.start = began; }
+  /** As the engine has it: a paused one has none, and one let go has none until its clock starts. */
+  get startTime(): number | null { return this.playState === 'running' && !this.waits ? this.start : null; }
+  set startTime(to: number | null) { this.writes.push({ to: to!, while: this.playState }); this.start = to!; this.waits = false; }
+  /** Paused at some time since it last had a start time. */
+  waits = false;
   /** As the style has it: paused while its element carries the mark. */
   get playState(): 'running' | 'paused' | 'idle' {
     return this.gone ? 'idle' : this.effect.target.hasAttribute(HELD_ATTR) ? 'paused' : 'running';
@@ -39,7 +47,10 @@ class FakeAnimation {
 
 /** The page's document: the hold listens there, in the capture phase, while any box is hidden. */
 const listeners = new Map<string, Set<(e: Event) => void>>();
+let onPage: FakeAnimation[] = [];
 const fakeDocument = {
+  body: null as FakeElement | null,
+  getAnimations: () => onPage.filter((a) => !a.gone),
   addEventListener: (type: string, fn: (e: Event) => void) => { (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn); },
   removeEventListener: (type: string, fn: (e: Event) => void) => { listeners.get(type)?.delete(fn); },
 };
@@ -55,18 +66,23 @@ class FakeElement {
   at: [number, number] = [0, 10];
   scrollTop = 0;
   scrollLeft = 0;
+  clientWidth = 100;
+  /** Whether its style has it scroll. */
+  scrolls = false;
   add(child: FakeElement): FakeElement { child.parent = this; this.children.push(child); return child; }
   contains(el: FakeElement): boolean { for (let e: FakeElement | null = el; e; e = e.parent) if (e === this) return true; return false; }
-  setAttribute(name: string, value = ''): void { this.attrs.set(name, value); }
+  setAttribute(name: string, value = ''): void { this.attrs.set(name, value); if (name === HELD_ATTR) for (const a of this.own) a.waits = true; }
+  get parentElement(): FakeElement | null { return this.parent; }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
   getBoundingClientRect() { return { top: this.at[0], bottom: this.at[1], left: 0, right: 100 }; }
   removeAttribute(name: string): void { this.attrs.delete(name); }
   hasAttribute(name: string): boolean { return this.attrs.has(name); }
   getAnimations(_opts?: { subtree?: boolean }): FakeAnimation[] { return [...this.own.filter((a) => !a.gone), ...this.children.flatMap((c) => c.getAnimations({ subtree: true }))]; }
   /** An animation starts on this element, and the page hears its start event. */
-  start(iterations = Infinity): FakeAnimation {
-    const a = new FakeAnimation({ target: this, getComputedTiming: () => ({ iterations }) });
+  start(iterations = Infinity, began = 1_000): FakeAnimation {
+    const a = new FakeAnimation({ target: this, getComputedTiming: () => ({ iterations }) }, began);
     this.own.push(a);
+    onPage.push(a);
     send('animationstart', this);
     return a;
   }
@@ -81,6 +97,7 @@ beforeEach(() => { (globalThis as { document?: unknown }).document = fakeDocumen
 afterEach(() => {
   resetHiddenMotionForTests();
   listeners.clear();
+  onPage = [];
   delete (globalThis as { document?: unknown }).document;
 });
 
@@ -89,6 +106,7 @@ const page = () => {
   const panel = home.add(new FakeElement());
   const glyph = panel.add(new FakeElement());
   const chat = home.add(new FakeElement());
+  chat.scrolls = true;
   const dot = chat.add(new FakeElement());
   return { home, panel, glyph, chat, dot };
 };
@@ -206,6 +224,19 @@ describe('a hidden box holds its endless motion', () => {
   });
 });
 
+/** The observer of sizes: what it watches, and a way to have it tell a change. */
+class FakeSizes {
+  static made: FakeSizes[] = [];
+  watching = new Set<FakeElement>();
+  constructor(private tell: (entries: unknown[]) => void) { FakeSizes.made.push(this); }
+  /** The ones it watches by their inside, which a scroller's keeper changes in the same delivery (its padding). */
+  inside = new Set<FakeElement>();
+  observe(el: FakeElement, how?: { box?: string }): void { this.watching.add(el); if (how?.box !== 'border-box') this.inside.add(el); }
+  unobserve(el: FakeElement): void { this.watching.delete(el); }
+  disconnect(): void { this.watching.clear(); }
+  say(...told: Array<[FakeElement, number]>): void { this.tell(told.filter(([el]) => this.watching.has(el)).map(([target, height]) => ({ target, borderBoxSize: [{ inlineSize: 500, blockSize: height }] }))); }
+}
+
 /** The view's observer: what it watches, and a way to have it tell where elements are. */
 class FakeViewObserver {
   static made: FakeViewObserver[] = [];
@@ -229,6 +260,9 @@ describe('endless motion out of view is held', () => {
   let stop: () => void = () => {};
   const view = () => FakeViewObserver.made.at(-1)!;
   const watching = () => { stop = watchMotionInView(); return view(); };
+  /** The observer of sizes, and the one that tells at the end of a frame's callbacks. */
+  const sizesOf = () => FakeSizes.made.at(-2)!;
+  const frameEnd = () => { const o = FakeSizes.made.at(-1)!; const told = [...o.watching]; o.say(...told.map((el) => [el, 0] as [FakeElement, number])); return told; };
 
   beforeEach(() => {
     frames = [];
@@ -237,6 +271,9 @@ describe('endless motion out of view is held', () => {
     vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
     vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
     vi.stubGlobal('window', fakeDocument);
+    FakeSizes.made = [];
+    vi.stubGlobal('ResizeObserver', FakeSizes);
+    vi.stubGlobal('getComputedStyle', (el: FakeElement) => ({ overflowX: 'visible', overflowY: el.scrolls ? 'auto' : 'visible' }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
   afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -384,13 +421,14 @@ describe('endless motion out of view is held', () => {
     frame();
     io.say(false, dot, far);
     chat.at = [0, 800];
+    chat.scrollTop = 1_000;
     send('scroll', chat);
     expect([near.playState, away.playState]).toEqual(['running', 'running']);
     io.say(false, dot, far);
     dot.at = [300, 310];
     far.at = [9_000, 9_010];
     // A turn of the wheel: the observer has the time, and no box is read.
-    chat.scrollTop = 100;
+    chat.scrollTop = 1_100;
     send('scroll', chat);
     expect([near.playState, away.playState]).toEqual(['paused', 'paused']);
     chat.scrollTop = 6_000;
@@ -416,6 +454,153 @@ describe('endless motion out of view is held', () => {
     chat.scrollTop = 6_000;
     send('scroll', chat);
     expect(steps).toEqual(['read', 'read', 'write', 'write']);
+  });
+
+  it('content that moved with no scroll by more than the margin has room for lets go of what comes near, in the same callback', () => {
+    const { home, chat, dot } = page();
+    const above = chat.add(new FakeElement());
+    const far = chat.add(new FakeElement());
+    const io = watching();
+    const near = dot.start();
+    const away = far.start();
+    frame();
+    io.say(false, dot, far);
+    const sizes = sizesOf();
+    expect([...sizes.watching], 'the scroller of what is held, and its rows').toEqual([chat, dot, above, far]);
+    expect([...sizes.inside], 'each by the room it takes up').toEqual([]);
+    chat.at = [0, 800];
+    dot.at = [300, 310];
+    far.at = [9_000, 9_010];
+    // The first word on each is where it stands; text that streams in is the observer's.
+    sizes.say([chat, 800], [above, 2_600]);
+    sizes.say([above, 2_640]);
+    expect([near.playState, away.playState]).toEqual(['paused', 'paused']);
+    sizes.say([above, 100]);
+    expect([near.playState, away.playState]).toEqual(['running', 'paused']);
+    // Nothing held in it any more, nothing of it is watched.
+    io.say(true, far, dot);
+    expect(sizes.watching.size).toBe(0);
+    void home;
+  });
+
+  it('a keeper that scrolls behind the look at what moved has the frame looked at once more, before it is drawn', () => {
+    const { chat, dot } = page();
+    const row = chat.add(new FakeElement());
+    const inner = row.add(new FakeElement());
+    const io = watching();
+    const [near, away] = [inner.start(), dot.start()];
+    frame();
+    io.say(false, inner, dot);
+    chat.at = [0, 800];
+    inner.at = dot.at = [9_000, 9_010];
+    const sizes = sizesOf();
+    sizes.say([row, 2_600]);
+    expect(frameEnd(), 'nothing moved: nothing asked').toEqual([]);
+    sizes.say([row, 100]);
+    expect(near.playState).toBe('paused');
+    // In the same delivery, after it.
+    chat.scrollTop = 4_000;
+    inner.at = [300, 310];
+    expect(frameEnd(), 'deeper than the row it was told of').toEqual([inner]);
+    expect([near.playState, away.playState]).toEqual(['running', 'paused']);
+    expect(frameEnd(), 'told once').toEqual([]);
+  });
+
+  it('for a second after his press each frame looks at its end whether a scroller jumped in it, only while something is held', () => {
+    const { chat, dot } = page();
+    const body = fakeDocument.body = new FakeElement();
+    let now = 5_000;
+    vi.stubGlobal('performance', { now: () => now });
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.say(true, dot);
+    send('click', dot);
+    expect(frames, 'nothing is held').toEqual([]);
+    send('scroll', chat);
+    vi.runAllTimers();
+    io.say(false, dot);
+    expect(frames, 'no input').toEqual([]);
+    dot.at = [300, 310];
+    chat.at = [0, 800];
+    send('pointerdown', dot);
+    send('click', dot);
+    expect(frames).toHaveLength(1);
+    frame();
+    chat.scrollTop = 200;
+    expect(frameEnd()).toEqual([body]);
+    expect(pulse.playState, 'less than the margin has room for').toBe('paused');
+    frame();
+    chat.scrollTop = 4_000;
+    frameEnd();
+    expect(pulse.playState).toBe('running');
+    frame();
+    expect(frames, 'nothing held any more').toEqual([]);
+    io.say(false, dot);
+    send('keydown', dot);
+    now += 1_000;
+    frame();
+    expect([frameEnd(), frames]).toEqual([[body], []]);
+  });
+
+  it('one in view that content pushed out with no scroll is asked about again soon', () => {
+    const { chat, dot } = page();
+    const above = chat.add(new FakeElement());
+    const far = chat.add(new FakeElement());
+    const io = watching();
+    dot.start();
+    far.start();
+    frame();
+    io.say(true, dot);
+    io.say(false, far);
+    vi.runAllTimers();
+    io.say(true, dot);
+    far.at = [9_000, 9_010];
+    const sizes = sizesOf();
+    sizes.say([above, 100]);
+    const before = io.asked.length;
+    sizes.say([above, 140]);
+    vi.runAllTimers();
+    expect(io.asked.slice(before)).toEqual([]);
+    sizes.say([above, 2_600]);
+    vi.runAllTimers();
+    expect(io.asked.slice(before)).toEqual([dot]);
+  });
+
+  it('let go, an endless animation has its own start time back, once every mark is off', () => {
+    const { chat, dot } = page();
+    const other = chat.add(new FakeElement());
+    const io = watching();
+    const [a, b, fade] = [dot.start(Infinity, 1_000), other.start(Infinity, 2_500), dot.start(1, 3_000)];
+    frame();
+    io.say(false, dot, other);
+    expect([a.startTime, b.startTime]).toEqual([null, null]);
+    const steps: string[] = [];
+    for (const [el, anim] of [[dot, a], [other, b]] as const) {
+      const write = el.removeAttribute.bind(el);
+      el.removeAttribute = (name: string) => { write(name); steps.push(`mark off, ${anim.writes.length} written`); };
+    }
+    io.say(true, dot, other);
+    expect(steps).toEqual(['mark off, 0 written', 'mark off, 0 written']);
+    expect([a.writes, b.writes, fade.writes]).toEqual([[{ to: 1_000, while: 'running' }], [{ to: 2_500, while: 'running' }], []]);
+    // Held and let go again: the same one.
+    send('scroll', chat);
+    vi.runAllTimers();
+    io.say(false, dot);
+    io.say(true, dot);
+    expect(a.writes.map((w) => w.to)).toEqual([1_000, 1_000]);
+  });
+
+  it('an animation whose rule ended while it was held is written nothing', () => {
+    const { dot } = page();
+    const io = watching();
+    const pulse = dot.start();
+    const spin = dot.start();
+    frame();
+    io.say(false, dot);
+    dot.end(pulse);
+    io.say(true, dot);
+    expect([pulse.writes, spin.writes.length]).toEqual([[], 1]);
   });
 
   it('a jump counts as one after scrolls made while nothing was held', () => {
@@ -506,7 +691,18 @@ describe('the hold is the style\'s, read in the source', () => {
     },
     'components/org/leave-motion-settle.ts': { writes: 8, why: 'pauses, plays and seeks a close\'s own clocks, made with el.animate()' },
     'components/org/leave-motion.ts': { writes: 4, why: 'starts and cancels a close\'s own timer, slides and fades, made with el.animate()' },
+    'utils/hidden-motion.ts': {
+      writes: 1,
+      why: 'the hold itself: gives a running animation back the start time it had before it was held, which leaves it the style\'s (the browser spec shows both engines holding and ending one so written)',
+      reads: /\bgetAnimations\(\{ subtree: true \}\)|\bdocument\.getAnimations\(\)/,
+    },
   };
+
+  it('the hold writes a start time in one place, to a running animation, and the value it took down', () => {
+    const [{ code }] = sourcesWith(/function playOn/) as [{ code: string }];
+    expect(code).toMatch(/for \(const \[a, start\] of starts\.get\(el\) \?\? \[\]\) if \(a\.playState === 'running'\) a\.startTime = start;/);
+    expect(code).toMatch(/a\.playState !== 'running' \|\| a\.startTime === null \|\| !endless\(a\)\) continue;/);
+  });
 
   it('no file of web/src writes to an animation the style started: each write that pauses, plays, ends, seeks or sets the rate of one is in a listed file, with why', () => {
     const dealing = sourcesWith(DEALS).filter(({ code }) => DEALS.test(code));
