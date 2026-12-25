@@ -7,6 +7,7 @@
  * was read (runRequest, called by the request logger past the parsers), and the answer's JSON.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { ROUTE_HEADER } from '../../lib/route-header.js'
 import { openWork, type Work } from '../../core/observability/work-memory.js'
 import { isLongPoll, registeredTemplate } from '../../core/usage-watch/normalize.js'
 import { streamKindOfType } from './stream-answer.js'
@@ -40,6 +41,20 @@ function templateOf(baseUrl: string, routePath: unknown): string {
   return t
 }
 
+/**
+ * The template an answer is named by for the page (ROUTE_HEADER), or undefined with no route. Express
+ * keeps a mount's own path as the URL had it, so what follows `/api/plugins/` there is the plugin's
+ * name, and past it a plugin's mount may hold a parameter's value: neither is said. No other mount of
+ * the server holds a parameter (guard: tests/web/route-header.test.ts).
+ */
+export function routeForPage(req: Pick<Request, 'baseUrl' | 'route'>): string | undefined {
+  const path: unknown = req.route?.path
+  if (typeof path !== 'string') return undefined
+  const plugin = /^\/api\/plugins\/[^/]+(\/.+)?$/.exec(req.baseUrl)
+  const template = templateOf(plugin ? `/api/plugins/:pluginId${plugin[1] ? '/*' : ''}` : req.baseUrl, path)
+  return template === 'unmatched' ? undefined : template
+}
+
 export function meterRequests(req: Request, res: Response, next: NextFunction): void {
   const work = openWork(() => labelOf(req))
   works.set(req, work)
@@ -48,6 +63,16 @@ export function meterRequests(req: Request, res: Response, next: NextFunction): 
   // The answer's JSON is written in here. A route that sends text of its own wrote it before `send`.
   const json = target.json!
   target.json = function (this: unknown, ...a: unknown[]) { return work.run(() => json.apply(this, a)) }
+  // Every answer written whole passes here, `json` too. A name a plugin's own answer carried is not the server's.
+  const send = target.send!
+  target.send = function (this: unknown, ...a: unknown[]) {
+    if (!res.headersSent) {
+      const route = routeForPage(req)
+      if (route) res.setHeader(ROUTE_HEADER, route)
+      else res.removeHeader(ROUTE_HEADER)
+    }
+    return send.apply(this, a)
+  }
   // A feed stays open for hours with nothing to do: only what it writes in its own stretches is its.
   for (const name of ['flushHeaders', 'write']) {
     const write = target[name]!
