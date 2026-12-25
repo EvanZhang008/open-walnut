@@ -84,12 +84,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told).toMatchObject({ told: true, acted: { how: 'told' } })
     expect((await now(id)).status).toBe('wip')
 
+    const from = new Date().toISOString()
     await unread(id, told.id!)
+    const to = new Date().toISOString()
     const after = await read(id), { told: _t, acted: _a, ...words } = told
     expect(await now(id)).toEqual({ status: 'read', says: [[SAID, 'update', 'unread']] })
     const mark = (await reply(id)).unread!
     expect(await reply(id)).toEqual({ ...words, unread: { at: mark.at, by: by(), was: { told: true, acted: told.acted, words: expect.any(String) } } })
-    expect(Math.abs(Date.now() - Date.parse(mark.at))).toBeLessThan(60_000)
+    expect(mark.at >= from && mark.at <= to, `${from} <= ${mark.at} <= ${to}`).toBe(true)
     // Nothing else on the thread moved.
     const but = (t: typeof after) => ({ ...t, messages: t.messages.map(({ replies: _r, ...m }: { replies?: unknown }) => m) })
     expect(but(after)).toEqual(but(before))

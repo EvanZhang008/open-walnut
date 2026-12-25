@@ -176,12 +176,12 @@ describe('a decision asked again in other words', () => {
     expect(Object.values(s.boxes).filter((b) => b === 'decide' || b === 'read')).toEqual(['decide'])
   })
 
-  it('other choices are other words, the same question asked twice is one', () => {
+  it('the same question asked twice is one, and while it waits on him it takes the choices asked now (thread-said-twice.ts)', () => {
     let f = write(asked(), needs(ASK, 5), 5)
     f = write(f, (t) => ({ ...needs(ASK, 5)(t), needsBuzzedAt: at(7) } as OrgThread), 7)
     expect(said(f)).toHaveLength(1)
     f = write(f, needs(ASK, 9, ['Washer', 'Tape it']), 9)
-    expect(requestsOf(get(f))[0]!.replies.map((r) => r.options)).toEqual([['Washer', 'New hose'], ['Washer', 'Tape it']])
+    expect(requestsOf(get(f))[0]!.replies.map((r) => r.options)).toEqual([['Washer', 'Tape it']])
   })
 
   it('his choice in the box of either asking answers the one that stands', () => {
@@ -216,11 +216,12 @@ describe('a decision asked again in other words', () => {
     }
   })
 
-  it('one chat message that asks twice, another question or fewer choices the second time, keeps both', () => {
-    for (const second of [needs(AGAIN, 5), needs(ASK, 5, ['Washer'])]) {
+  it('one chat message that asks twice: another question keeps both, the same one with fewer choices is one message with those', () => {
+    const FIRST = [ASK, ['Washer', 'New hose']]
+    for (const [second, kept] of [[needs(AGAIN, 5), [FIRST, [AGAIN, ['Washer', 'New hose']]]], [needs(ASK, 5, ['Washer']), [[ASK, ['Washer']]]]] as const) {
       let f = write(asked(), needs(ASK, 5), 5, { row: 'msg-1' })
       f = write(f, second, 5.1, { row: 'msg-1' })
-      expect(requestsOf(get(f))[0]!.replies.map((r) => [r.ask, r.options])).toContainEqual([ASK, ['Washer', 'New hose']])
+      expect(requestsOf(get(f))[0]!.replies.map((r) => [r.ask, r.options])).toEqual(kept)
       expect(requestCounts(get(f)).needs).toBe(1)
     }
   })
