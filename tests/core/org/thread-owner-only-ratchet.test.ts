@@ -72,10 +72,10 @@ describe('every export of the threads store is classified', () => {
     expect(exported).toEqual([...Object.keys(WRITERS), ...READERS].sort())
   })
 
-  it('under the experiment a move relocates: the copy-and-close step runs only with it off', () => {
+  it('under the experiment a move relocates: the copy-and-close step runs only with it off, and never on a way back', () => {
     const src = fs.readFileSync(SRC, 'utf8')
-    expect(src).toMatch(/const relocate = threadsPopUpNow\(\);/)
-    expect(src).toMatch(/\(relocate \? relocateThreadOut : moveThreadOut\)\(f, threadId/)
+    expect(src).toMatch(/const relocate = !!input\.back \|\| threadsPopUpNow\(\);/)
+    expect(src).toMatch(/\(relocate \? relocateThreadOut : moveThreadOut\)\(step\(f\), threadId/)
   })
 })
 

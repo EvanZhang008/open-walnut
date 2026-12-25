@@ -171,6 +171,7 @@ const CLOSERS: Array<{ file: string; what: string; closed: ThreadClosed; his: bo
   { file: 'thread-ended.ts', what: 'its task ended or was replaced', closed: { how: 'dropped', at: T(3), by: 'agent' }, his: false },
   { file: 'thread-layers.ts', what: 'a parent that only groups, closed as it is made', closed: { how: 'acked', at: T(3), by: 'agent' }, his: false },
   { file: 'thread-merged-record.ts', what: 'merged into another thread', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
+  { file: 'thread-acked-since.ts', what: 'back from a merge with nothing left for him: his own Acknowledge of its replies on the kept card, counted', closed: { how: 'acked', at: T(3), by: 'human' }, his: true },
   { file: 'thread-supersede.ts', what: 'stepped aside for a newer card', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'sign-in-card.ts', what: 'the card of the sign-ins he owes, closed or acknowledged by him', closed: { how: 'acked', at: T(3), by: 'human', told: true }, his: true },
   { file: 'sign-in-card.ts', what: 'that card once no letter asks for a sign-in any more', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
