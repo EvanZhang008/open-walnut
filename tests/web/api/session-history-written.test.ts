@@ -26,12 +26,12 @@ const PLAIN = [ROWS[0], { role: 'assistant', msgId: 'reply', timestamp: '2026-04
 /** Every history read the page makes, by the query it sends. */
 const READS: Array<{ what: string; open?: true; ask: () => Promise<unknown>; query: string }> = [
   { what: "an open's first screen", open: true, ask: () => fetchSessionHistory(SID, { source: 'streams', tail: 400 }), query: 'source=streams&screen=1&tail=400&turns=10' },
-  { what: "an open's whole read", open: true, ask: () => fetchSessionHistory(SID, { tail: 400, copyOk: true }), query: 'tail=400&turns=10&loadingOk=1&copyOk=1' },
-  { what: 'the whole read of a chat that holds more rows', open: true, ask: () => fetchSessionHistory(SID, { tail: 900 }), query: 'tail=900&turns=10&loadingOk=1' },
-  { what: 'a delta', ask: () => fetchSessionHistory(SID, { since: 5, tail: 400 }), query: 'tail=400&since=5&staleOk=1&loadingDeltaOk=1&loadingOk=1' },
-  { what: 'a few rows for a card', ask: () => fetchSessionHistory(SID, { tail: 12 }), query: 'tail=12&turns=10&loadingOk=1' },
-  { what: 'every row', ask: () => fetchSessionHistory(SID), query: 'loadingOk=1' },
-  { what: "the reader's own read", ask: () => fetchSessionHistory(SID, { tail: 600, turns: 0, raw: true }), query: 'tail=600&turns=0&raw=1&loadingOk=1' },
+  { what: "an open's whole read", open: true, ask: () => fetchSessionHistory(SID, { tail: 400, copyOk: true }), query: 'tail=400&turns=10&loadingOk=1&olderFromOk=1&copyOk=1' },
+  { what: 'the whole read of a chat that holds more rows', open: true, ask: () => fetchSessionHistory(SID, { tail: 900 }), query: 'tail=900&turns=10&loadingOk=1&olderFromOk=1' },
+  { what: 'a delta', ask: () => fetchSessionHistory(SID, { since: 5, tail: 400 }), query: 'tail=400&since=5&staleOk=1&loadingDeltaOk=1&loadingOk=1&olderFromOk=1' },
+  { what: 'a few rows for a card', ask: () => fetchSessionHistory(SID, { tail: 12 }), query: 'tail=12&turns=10&loadingOk=1&olderFromOk=1' },
+  { what: 'every row', ask: () => fetchSessionHistory(SID), query: 'loadingOk=1&olderFromOk=1' },
+  { what: "the reader's own read", ask: () => fetchSessionHistory(SID, { tail: 600, turns: 0, raw: true }), query: 'tail=600&turns=0&raw=1&loadingOk=1&olderFromOk=1' },
   { what: 'an older page', ask: () => fetchSessionHistoryBefore(SID, ROWS[0]!.timestamp, 'ask'), query: `before=${encodeURIComponent(ROWS[0]!.timestamp)}&beforeId=ask&turns=20&loadingOk=1` },
 ]
 const sent = () => mocks.apiGet.mock.calls.map(([, params]) => new URLSearchParams(params as Record<string, string>).toString())
@@ -90,7 +90,7 @@ describe('a chat found to be drawn plain while its whole read is out', () => {
     await left
     mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(PLAIN), cursor: 2 }))
     await whole()
-    expect(sent()[1]).toBe('tail=400&turns=10&loadingOk=1')
+    expect(sent()[1]).toBe('tail=400&turns=10&loadingOk=1&olderFromOk=1')
   })
 })
 
