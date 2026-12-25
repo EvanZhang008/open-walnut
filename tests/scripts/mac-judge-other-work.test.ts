@@ -68,17 +68,42 @@ describe('the production verdict judges the production server and its daemons, n
     ]))
     expect(n.filesFile).toBe('other-work-processes.txt')
   })
-  it('red: only a recognised kind is other work: an unrecognised Walnut-shaped process outside the production (ppid 1) that came is still a production change (review r1 B8: only what is proved is let through); a production-shaped one too', () => {
-    const sync = row(760, 1, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --watch`)
-    const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, sync], { tz: TZ_LA }))
-    expect(prodCheck(c).ok).toBe(false)
-    expect(prodCheck(c).detail).toContain('came: pid 760 ')
-    expect(otherNote(c)).toBeUndefined()
+  it('a command that only names Walnut (a script over the repository, gh) comes and goes all day and is logged only (2026-12-25: two within half a minute on the real Mac); one that had lasted before the run and went, or a program of the production\'s own shape that came, is a production change', () => {
+    const at = (tz: string | undefined, ps: string[]) => gate(ps, { ...(tz ? { tz } : {}), nowMs: Date.parse('2026-12-08T03:50:30Z') })
+    const young = [row(760, 1, 'Mon Dec  7 19:50:00 2026', `/bin/bash ${H}/look/github-run.sh ${H}/look/run open-walnut`), row(762, 760, 'Mon Dec  7 19:50:01 2026', 'gh run view 123 -R example/open-walnut')]
+    for (const [b, a] of [[PROD, [...PROD, ...young]], [[...PROD, ...young], PROD]] as const) {
+      const c = judge(at(TZ_LA, b), at(TZ_LA, a))
+      expect(prodCheck(c).ok).toBe(true)
+      expect(otherNote(c)!.name).toMatch(/^mac: 2 Walnut-shaped/)
+    }
+    // Ten minutes make it one that keeps running: its going is a change. Its coming is not, however long the run goes on after it.
+    const old = row(760, 1, 'Mon Dec  7 19:40:00 2026', `${H}/bin/walnut-sync --watch`)
+    const went = judge(at(TZ_LA, [...PROD, old]), at(TZ_LA, PROD))
+    expect(prodCheck(went).ok).toBe(false)
+    expect(prodCheck(went).detail).toContain('went: pid 760 ')
+    const late = gate([...PROD, ...young], { tz: TZ_LA, nowMs: Date.parse('2026-12-08T04:30:00Z') })
+    expect(prodCheck(judge(at(TZ_LA, PROD), late)).ok).toBe(true)
+    // The gate's clock and its rows not known to be the same clock: every one of them counts, as before.
+    expect(prodCheck(judge(at(undefined, PROD), at(undefined, [...PROD, ...young]))).ok).toBe(false)
+    // What replaces the production, or serves beside it under another name, counts at any age.
+    for (const cmd of [`bash ${H}/open-walnut/scripts/dev-prod.sh`, `bash -e -x ${H}/open-walnut/scripts/deploy-web.sh`, `node ${H}/open-walnut/scripts/web-swap.mjs x`, `/bin/sh ${H}/Library/Caches/Walnut/apply-update.sh 140 /Applications/Walnut.app`,
+      `${H}/.local/share/open-walnut/versions/1.2.3/walnut update --auto`, 'walnut-core walnut daemon update --scope cron', `bun ${H}/open-walnut/dist/cli.js web --port 4000`, `${H}/open-walnut/versions/1.2.3/walnut web --port 4000`, `${H}/open-walnut/daemon-binaries/daemon-darwin-arm64 --service`]) {
+      expect(prodCheck(judge(at(TZ_LA, PROD), at(TZ_LA, [...PROD, row(763, 1, 'Mon Dec  7 19:50:00 2026', cmd)]))).ok, cmd).toBe(false)
+    }
     for (const cmd of ['/private/var/folders/xx/T/stage-2/dist-bin/walnut-darwin-arm64 --port 4000', `${H}/.local/share/open-walnut/daemon/versions/bbb222/daemon --service`, `${H}/.local/state/open-walnut/net/bin/walnut-net-0.4.0 run`]) {
       const x = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(761, 1, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
       expect(prodCheck(x).ok, cmd).toBe(false)
       expect(prodCheck(x).detail).toContain('came: pid 761 ')
     }
+  })
+  it('red: a process of the run left after the cleanup, its folder and program elsewhere, is found by the root in its words; the gate\'s own job names the root too and is none', () => {
+    const root = '/private/tmp/wrb-abc123'
+    const of = (ps: string[]) => gateText({ ps: ps.join('\n'), listeners: LISTEN, tz: TZ_LA, root, self: 801 })
+    const job = [row(800, 110, 'Mon Dec  7 19:50:00 2026', '/bin/sh -c x=$1; shift walnut-detached'), row(801, 800, 'Mon Dec  7 19:50:00 2026', `/bin/bash -c export ROOT=${root} OUT=${root}.since.ev/post.txt`)]
+    const left = (ps: string[]) => judge(of([...PROD, ...job]), of([...PROD, ...job, ...ps])).find((x) => x.id === 'no-run-process')!
+    expect(left([]).ok).toBe(true)
+    expect(left([row(770, 1, 'Mon Dec  7 19:50:00 2026', `tail -f ${root}.since.ev/judge.txt`)]).ok, 'the evidence folder is not the root').toBe(true)
+    for (const cmd of [`/usr/bin/perl -e 1 ${root}/code/x.ts`, `sh -c "cd ${root} && sleep 9"`, `node --dir=${root}/run`]) expect(left([row(770, 1, 'Mon Dec  7 19:50:00 2026', cmd)]).ok, cmd).toBe(false)
   })
   it('red: below the person\'s own Claude session (run c7a0ba: Claude Code\'s own ugrep, whose arguments named open-walnut) is other work, named by the session above it', () => {
     const sess = row(770, 1, 'Mon Dec  7 17:00:00 2026', 'claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000770')
@@ -186,6 +211,36 @@ describe('the production verdict judges the production server and its daemons, n
     const unknown = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(130, 110, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --watch`)], { tz: TZ_LA }))
     expect(prodCheck(unknown).ok).toBe(true)
     expect(unknown.find((x) => x.note && /child process\(es\) of the production server came or went/.test(x.name))!.files).toEqual([expect.stringMatching(/^came: pid 130 .*: a child of the production server \(pid 110\)/)])
+  })
+  it('Walnut.app\'s own helpers come and go all day (a page of the Electron app, its GPU process, its dictation helper, one calendar or file question) and are no production change; the app itself, or a --session-host, is', () => {
+    const APP = '/Applications/Walnut.app/Contents'
+    const app = row(140, 1, 'Mon Dec  7 19:00:00 2026', `${APP}/MacOS/Walnut`)
+    const late = 'Mon Dec  7 19:50:00 2026'
+    const all = [...PROD, app]
+    const helpers: Array<[number, string]> = [
+      [140, `${APP}/Frameworks/Walnut Helper (Renderer).app/Contents/MacOS/Walnut Helper (Renderer) --type=renderer --lang=en`], [140, `${APP}/Frameworks/Walnut Helper (GPU).app/Contents/MacOS/Walnut Helper (GPU) --type=gpu-process`],
+      [1, `${APP}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler --no-rate-limit`], [140, `${APP}/Helpers/Walnut Dictation.app/Contents/MacOS/Walnut Dictation`],
+      [140, `${APP}/MacOS/Walnut --app-core`], ...['--calendar-bridge list', '--reader-bridge read /x', '--desktop-update-bridge status'].map((a): [number, string] => [110, `${APP}/MacOS/Walnut ${a}`]),
+    ]
+    for (const [ppid, cmd] of helpers) {
+      const h = row(141, ppid, late, cmd)
+      expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...all, h], { tz: TZ_LA }))).ok, `came: ${cmd}`).toBe(true)
+      expect(prodCheck(judge(gate([...all, h], { tz: TZ_LA }), gate(all, { tz: TZ_LA }))).ok, `went: ${cmd}`).toBe(true)
+    }
+    expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))).ok, 'the app quit').toBe(false)
+    expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...PROD, row(150, 1, late, `${APP}/MacOS/Walnut`)], { tz: TZ_LA }))).ok, 'the app started again').toBe(false)
+    expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...all, row(150, 1, late, `${APP}/MacOS/Walnut --session-host -- /x --calendar-bridge`)], { tz: TZ_LA }))).ok, 'a session host').toBe(false)
+    expect(prodCheck(judge(gate(all, { tz: TZ_LA }), gate([...all, row(150, 110, late, `${APP}/MacOS/Walnut --desktop-update-bridge restart 140:aa:bb`)], { tz: TZ_LA }))).ok, 'the app about to be replaced').toBe(false)
+    // lsof may list the framework the app loads before its own program.
+    const framework = `p140\nfcwd\nn/\nftxt\nn${APP}/Frameworks/Electron Framework.framework/Electron Framework\n`
+    expect(prodCheck(judge(gate(all, { tz: TZ_LA, paths: framework }), gate(PROD, { tz: TZ_LA }))).ok, 'the app quit, its program read as the framework').toBe(false)
+    expect(prodCheck(judge(gate([...all, row(141, 110, late, `${APP}/Helpers/walnut-activity-v5 stream`)], { tz: TZ_LA }), gate(all, { tz: TZ_LA }))).ok, 'the activity reader the app ships').toBe(false)
+  })
+  it('one question to the server\'s own binary below the server (its version, the store formats: asked after each start) is its helper; the same words beside a server\'s arguments are not', () => {
+    const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'
+    const came = (cmd: string) => prodCheck(judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(131, 110, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))).ok
+    for (const cmd of [`${BIN} --version`, `${BIN} /$bunfs/root/walnut --version`, `${BIN} --json store-formats`]) expect(came(cmd), cmd).toBe(true)
+    for (const cmd of [`${BIN} --json store-formats web --port 4000`, `${BIN} web --version`, `${BIN} --json`]) expect(came(cmd), cmd).toBe(false)
   })
   it('red: a second server whose other arguments name a runtime folder or the word mcp is no server helper: only argv[1] under runtime/<v>/dist/ (the embed worker), or the binary\'s own `mcp` (review r2)', () => {
     const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'

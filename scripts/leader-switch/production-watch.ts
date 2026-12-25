@@ -46,7 +46,7 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   embed children, host_exec jobs. A busy server's children always come and go (run c7a0ba): logged only. Its
  *                   resident components stay `service` (PRODUCTION_RESIDENT: walnut-net, walnut-activity, the plugin-job runner, a
  *                   `--session-host`, a second server), and so does any process of the production's own shape but the server's
- *                   helpers. A holder with another pid is a holder gone: an ABORT;
+ *                   helpers. A holder with another pid is a holder gone: an ABORT. Walnut.app's own helpers (isAppHelper) too;
  *   other-work      outside the holders' trees, a Walnut-shaped process of a kind otherWorkKind recognises by its own command
  *                   line (another task's host_exec job, this run's own, an ssh control master, the pipeline tool's trunk-follow,
  *                   a Walnut CLI call, a Walnut terminal session), or below one, or a macOS tool with no write or run option (systemToolOf: run 0a66ee's
@@ -74,15 +74,41 @@ export interface ClassifyOptions {
   runTask?: string
   /** The pids of the person's own Claude sessions (the snapshot's `turn` lines, which the Mac judge drops before it classifies). */
   sessions?: ReadonlySet<number>
+  /**
+   * When the first gate was read (epoch seconds; the processes' ticks are the same clock). With it and `production`, a Walnut-worded
+   * process of no known kind counts as the production only when it had run for LASTING_S by then. Without it, always.
+   */
+  at?: number
 }
+/**
+ * The production is what keeps running. A command that only names Walnut (a script over the repository, `gh run view -R .../open-walnut`)
+ * comes and goes every few seconds: on 2026-12-25 the real Mac showed two within half a minute, and each would have ended a run. No list
+ * of such commands is ever complete, so one is judged by its age, and the production's own programs (PRODUCTION_SHAPES, PRODUCTION_RESIDENT,
+ * LEADS_TO_PRODUCTION) at any age.
+ */
+export const LASTING_S = 600
+/**
+ * What replaces the production or serves beside it under another name, counted at any age: a deploy's own scripts started by hand, an update
+ * of the app, the server or the daemon, and a server or daemon run from the repository or a release.
+ */
+const LEADS_TO_PRODUCTION = /(?:^|[/\s])(?:scripts\/(?:dev-prod|deploy-web)\.sh|web-swap\.mjs|publish-serve-root-dist\.mjs|apply-update\.sh)(?:\s|$)|(?:^|[/\s])walnut (?:daemon )?update(?:\s|$)|(?:cli\.js|\/walnut) web(?:\s|$)|\/daemon-(?:darwin|linux)-\S+ --service(?:\s|$)/
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
 const nameWords = (p: SnapProc) => [p.program, ...p.cmd.split(' ').slice(0, 3)].filter(Boolean)
 /** The production's own programs: the server's binary, Walnut.app, walnut-net, the launcher script, and a daemon of a version directory. */
 const PRODUCTION_SHAPES: readonly RegExp[] = [/\/walnut-(darwin|linux)-(arm64|x64)$/, /\/Walnut\.app\/Contents\//, /(^|\/)walnut-net(-[0-9][0-9.]*)?$/, /(^|\/)walnut-launcher\.sh$/, /\/versions\/[^/]+\/daemon$/]
+/**
+ * What Walnut.app starts and ends by itself all the time, never the production: its page, GPU and crash processes and its helper
+ * (Contents/Frameworks, Contents/Helpers: a page opened or closed starts or ends one), and its main binary asked one question by the
+ * server or the app (the calendar, a protected file, the update's status, `--app-core`). By the command: lsof may name the framework the
+ * app loads as its program. `--desktop-update-bridge restart` replaces the app. The app, `--session-host` and the
+ * server's resident programs (walnut-activity, wherever it ships) are not among them.
+ */
+const isAppHelper = (p: SnapProc) => (/^\S*\/Walnut\.app\/Contents\/(?:Frameworks|Helpers)\//.test(p.cmd) && !PRODUCTION_RESIDENT(p)) ||
+  /^\S*\/Walnut\.app\/Contents\/MacOS\/Walnut --(?:calendar-bridge|reader-bridge|app-core|desktop-update-bridge (?:status|probe))( |$)/.test(p.cmd)
 /** The desktop program itself (Walnut.app's main binary, not its --session-host helpers, which are in a holder's start chain). */
-const isDesktopApp = (p: SnapProc) => /\/Walnut\.app\/Contents\/MacOS\/Walnut$/.test(p.program) && !/ --session-host( |$)/.test(` ${p.cmd} `)
+const isDesktopApp = (p: SnapProc) => (/\/Walnut\.app\/Contents\/MacOS\/Walnut$/.test(p.program) || /^\S*\/Walnut\.app\/Contents\/MacOS\/Walnut( |$)/.test(p.cmd)) && !isAppHelper(p) && !/ --session-host( |$)/.test(` ${p.cmd} `)
 /** Whether any of these words (a program path, the first words of a command) is a production program. */
 export const productionShapedWords = (words: readonly string[]): boolean => words.some((w) => PRODUCTION_SHAPES.some((re) => re.test(w)))
 const isProductionShaped = (p: SnapProc) => productionShapedWords(nameWords(p))
@@ -163,12 +189,14 @@ const SERVER_BINARY = /\/walnut-(darwin|linux)-(arm64|x64)$/
 /**
  * A helper the server's binary runs, by its first arguments only: a script of the runtime as argv[1] (its embed worker,
  * `<binary> .../runtime/<v>/dist/...`), or its own `mcp` (`<binary> mcp`, `<binary> /$bunfs/root/<name> mcp`). A runtime folder
- * or the word mcp elsewhere in the arguments (a second server's `--log`, `--profile mcp`) makes no helper (review r2).
+ * or the word mcp elsewhere in the arguments (a second server's `--log`, `--profile mcp`) makes no helper (review r2). One question to
+ * the binary is one too, with nothing after it: `--version`, `--json store-formats` (the server asks both after each start).
  */
 const serverHelper = (p: SnapProc) => {
   if (!SERVER_BINARY.test(p.program)) return false
   const a = p.cmd.trim().split(/\s+/).slice(1)
   if (/^\/\S*\/runtime\/[^/]+\/dist\/\S+$/.test(a[0] ?? '')) return true
+  if (/^(?:\/\$bunfs\/root\/[^/ ]+ )?(?:--version|--json store-formats)$/.test(a.join(' '))) return true
   return a[0] === 'mcp' || (/^\/\$bunfs\/root\/[^/]+$/.test(a[0] ?? '') && a[1] === 'mcp')
 }
 /**
@@ -216,10 +244,12 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (d !== undefined && o.mac && core.size && !productionBelow(p)) out.set(p.pid, 'production-child')
     else if (o.mac && !isProductionShaped(p) && under(p, deploys)) out.set(p.pid, 'deploy')
     else if (core.has(p.pid)) out.set(p.pid, 'service')
+    else if (core.size && isAppHelper(p)) out.set(p.pid, 'production-child')
     else if (core.size && p.chain.some((a) => holderPids.has(a))) out.set(p.pid, productionBelow(p) ? 'service' : 'production-child')
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
     else if (core.size && p.kind === 'service' && !isProductionShaped(p) && (otherWork(p) || systemToolOf(p) !== null)) out.set(p.pid, 'other-work')
+    else if (core.size && o.at !== undefined && p.kind === 'service' && !isProductionShaped(p) && !PRODUCTION_RESIDENT(p) && !LEADS_TO_PRODUCTION.test(p.cmd) && Number(p.tick) > o.at - LASTING_S) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out

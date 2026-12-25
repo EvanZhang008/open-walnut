@@ -3,7 +3,7 @@
  * prints it). The deploy queue's log lines name tasks, commits and log paths, the self test's output names programs and errors: each is
  * read there, and one word per fact leaves. Every line printed is a word of the constants below, a time of day, or a count.
  */
-import { heldByRunFreeze, runnerDeploying } from './mac-judge.js'
+import { heldByRunFreeze, nothingWaits, runnerDeploying } from './mac-judge.js'
 import { judgeSelfTest, SELFTEST_CHECKS } from './mac-sandbox.js'
 
 /** What the deploy queue's last line (scripts/lib/deploy-queue.sh dq_log) means for F1: only `nothing-waits` and `held-by-run-freeze` go on. */
@@ -13,7 +13,7 @@ export function runnerState(line: string | null, run: string): RunnerState {
   if (line === null) return 'missing'
   const l = line.trim()
   if (!l) return 'empty'
-  if (/^(?:\S+Z )?runner \d+ done: nothing waits$/.test(l)) return 'nothing-waits'
+  if (nothingWaits(l)) return 'nothing-waits'
   if (heldByRunFreeze(l, run)) return 'held-by-run-freeze'
   if (runnerDeploying(l)) return 'deploying'
   return /^(?:\S+Z )?the freeze ended: /.test(l) ? 'freeze-ended' : 'other'

@@ -6,11 +6,13 @@
  * are the ones the run's post.txt showed); the red controls are the production's own processes changing, which must stay a FAIL,
  * also when a deploy's pipeline started them.
  */
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { macWatch } from '../../scripts/leader-switch/mac-watch.js'
 import { gateJobPids, heldByRunFreeze, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows, waitingDeployKeys } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
@@ -319,12 +321,61 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     expect(v.wait.join('\n')).toMatch(/pid 785 /)
     expect(v.wait.join('\n')).not.toMatch(/pid 780 /)
   })
-  it('red: a deploy tree with any process outside the waiting shape is a wait at the gate (dev-prod.sh, bun, git under the runner)', () => {
-    for (const child of ['bash scripts/dev-prod.sh', 'bun /Users/sam/src/q/scripts/build-binary.ts --target darwin-arm64', 'git -C /Users/sam/src/q fetch', 'bash scripts/deploy-web.sh 916452676a']) {
+  it('red: a deploy tree with any process outside the waiting shape is a wait at the gate (a build, a git that writes, a web swap under the runner)', () => {
+    for (const child of ['node /Users/sam/src/q/node_modules/.bin/vite build', 'git -C /Users/sam/src/q checkout -q abc1234', 'bun /Users/sam/src/q/scripts/build-binary.ts --target darwin-arm64', 'git -C /Users/sam/src/q fetch', 'bash scripts/deploy-web.sh 916452676a']) {
       const v = judgeMacGate(parseGate(g(ps(`\n${row(795, 770, child, 'Thu Dec  5 21:31:00 2026')}`), 801, OURS)))
       expect(v.verdict, child).toBe('wait')
       expect(v.wait.join('\n')).toMatch(/pid 770 /)
     }
+  })
+  // 2026-12-24, run 8cbf00, as read on the Mac: the build was ready and dev-prod.sh itself held for the freeze.
+  const HELD_IN_DEVPROD = [row(700, 1, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', 'Thu Dec  5 20:50:00 2026'), row(701, 700, 'bash /Users/sam/src/q/scripts/deploy-committed.sh 916452676ab0', 'Thu Dec  5 21:10:00 2026'),
+    row(702, 701, 'bash /private/var/folders/x/T/build/scripts/dev-prod.sh', 'Thu Dec  5 21:12:00 2026'), row(703, 702, 'sleep 5', 'Thu Dec  5 21:30:00 2026')].join('\n')
+  const only = (body: string, runner: string, self = 801) => gateText({ ps: `${PROD}\n${body}\n${GATE_JOB(self - 1)}`, self, root: ROOT, runner })
+  const HOLDS = '2026-12-05T21:32:42Z the deploy\'s build is ready; it waits for a freeze (leader-switch drill abc123) to end at 22:17Z'
+  it('go for a deploy whose build is ready and whose dev-prod.sh holds for this run\'s freeze; a wait once it builds, or with no queue above it', () => {
+    expect(judgeMacGate(parseGate(only(HELD_IN_DEVPROD, HOLDS)))).toMatchObject({ verdict: 'go', wait: [] })
+    expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${row(704, 702, 'bun /private/var/folders/x/T/build/scripts/build-binary.ts', 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict).toBe('wait')
+    expect(judgeMacGate(parseGate(only(HELD_IN_DEVPROD, '2026-12-05T21:32:42Z the deploy goes on'))).verdict).toBe('wait')
+  })
+  it('red: a deploy forced by hand (WALNUT_DEVPROD_FORCE) passes the freeze and writes no line, so it is a wait while the queue holds another; its forks too', () => {
+    const at = 'Thu Dec  5 21:31:00 2026'
+    const call = 'bash /Users/sam/src/q/scripts/deploy-committed.sh'
+    for (const top of [call, `${call} 916452676ab0`]) for (const child of [null, 'rm -rf /private/var/folders/x/T/open-walnut-stage.123', 'lsof -nP -tiTCP:3456 -sTCP:LISTEN', 'sleep 1']) {
+      const forced = [row(710, 1, top, at), row(711, 710, top, at), row(712, 711, 'bash /private/var/folders/x/T/b/scripts/dev-prod.sh', at), ...(child ? [row(713, 712, child, at)] : [])].join('\n')
+      expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${forced}`, HOLDS))).verdict, `${top} ${child}`).toBe('wait')
+    }
+  })
+  it('red: the queue said during the run that it replaced production (a web app swapped between two samples): not the same, though no process is left', () => {
+    for (const said of ['deploying 916452676a', 'deployed 916452676a (production serves 916452676a)', 'runner 777 done: nothing waits']) {
+      expect(evidence(only('', IDLE), only('', `2026-12-05T21:35:00Z ${said}`, 901)), said).toMatchObject({ ok: false })
+      expect(evidence(only('', `2026-12-05T20:35:00Z ${said}`), only('', `2026-12-05T20:35:00Z ${said}`, 901)), `${said}, from before the run`).toMatchObject({ ok: true })
+    }
+  })
+  it('the queue\'s own looks while it waits are waiting, below its own code only', () => {
+    for (const look of ['git -C /Users/sam/src/q merge-base --is-ancestor a b', 'git -C /Users/sam/src/q cherry a b', 'curl -H x-walnut-caller: script:deploy -s -m 3 http://localhost:3456/api/config', 'lsof -tiTCP:3456 -sTCP:LISTEN', 'cksum /Users/sam/a', '/Users/sam/.bun/bin/bun run - {"build":{"commit":"916452676ab0"}}', '(bash)', '(git)', 'bash -n /Users/sam/src/q/scripts/lib/deploy-queue.sh', 'rmdir /Users/sam/q/runner.lock', 'bash -c set -euo pipefail; . "$1" _ /Users/sam/src/q/scripts/lib/deploy-queue.sh',
+      'env -u TASK_ID WALNUT_DEPLOY_RUNNER_LOOP=1 nohup perl -e use POSIX qw(setsid); my $p = fork; bash /Users/sam/src/q/scripts/deploy-committed.sh', 'perl -e use POSIX qw(setsid); my $p = fork; bash x']) {
+      expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${row(704, 700, look, 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict, look).toBe('go')
+    }
+  })
+  const IDLE = '2026-12-05T20:40:00Z runner 700 done: nothing waits'
+  const evidence = (a: string, b: string) => judgeMacEvidence(files(a, b)).find((x) => /production processes are the same/.test(x.name))
+  it('a land during a run that began with an empty queue only waits for the freeze: the same (the watch and the final judge); one that builds is not', () => {
+    expect(evidence(only('', IDLE), only(QUEUED, OURS, 901))).toMatchObject({ ok: true })
+    const builds = `${QUEUED}\n${row(704, 781, 'bun /Users/sam/src/q/scripts/build-binary.ts', 'Thu Dec  5 21:31:00 2026')}`
+    expect(evidence(only('', IDLE), only(builds, OURS, 901))).toMatchObject({ ok: false })
+    expect(evidence(only('', IDLE), only(QUEUED, '2026-12-05T21:35:00Z runner 777 done: nothing waits', 901)), 'a deploy went through').toMatchObject({ ok: false })
+    expect(evidence(only('', IDLE), only(QUEUED, '2026-12-05T21:31:00Z deploying 916452676a', 901))).toMatchObject({ ok: false })
+    const watch = (now: string, runner = IDLE) => {
+      const raw = only('', runner); const later = parsePs(`${PROD}\n${now}`)
+      const w = macWatch({ root: ROOT, uid: 501, snapshot: () => snapshotFromRows(later, { uid: 501, selfPid: -1 }), rows: () => later, listening: () => null, gate: () => raw, keep: () => {} })
+      w.watchStart({ gateSha256: createHash('sha256').update(raw).digest('hex') })
+      return w.watchSample().kind
+    }
+    expect(watch('')).toBe('same')
+    expect(watch(QUEUED)).toBe('same')
+    expect(watch(builds)).not.toBe('same')
+    expect(watch(QUEUED, '2026-12-05T21:31:00Z deployed 916452676a (production serves 916452676a)'), 'a queue that had not stood still').not.toBe('same')
   })
   it('sleep churn: new sleep pids under the waiting deploy and runner between snapshots stay the same (watcher and final judge)', () => {
     const b = snapOf(ps('', '0:00'))
@@ -333,7 +384,7 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     const c = judgeMacEvidence(files(g(ps('', '0:00'), 801, OURS), g(ps('', '1:00').replace(/^\s*790 /m, '  796 '), 901, OURS)))
     expect(c.find((x) => /production processes are the same/.test(x.name))).toMatchObject({ ok: true })
   })
-  it('the queue\'s short utilities and subshells under a waiting parent are waiting; git, bun or a utility under anything else is not', () => {
+  it('the queue\'s short utilities and subshells under a waiting parent are waiting; a git that writes, a bun script or another shell is not', () => {
     const b = snapOf(ps())
     const v = (extra: string) => productionVerdict(b, [snapOf(ps(extra))], null, ctx, false, { before: true, later: [true] }).kind
     const at = 'Thu Dec  5 21:30:00 2026'
@@ -342,7 +393,7 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     }
     // A subshell's own child utility is waiting too (the subshell has its parent's command line).
     expect(v(`\n${row(798, 770, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', at)}\n${row(799, 798, 'date +%s', at)}`)).toBe('same')
-    for (const [ppid, cmd] of [[781, 'git -C /Users/sam/src/q rev-parse HEAD'], [781, 'bun /Users/sam/src/q/scripts/x.ts'], [770, 'kill -TERM 4242'], [782, 'date +%s'], [770, 'bash -c other']] as const) {
+    for (const [ppid, cmd] of [[781, 'git -C /Users/sam/src/q checkout -q main'], [781, 'bun /Users/sam/src/q/scripts/x.ts'], [781, '/Users/sam/.bun/bin/bun run - /Users/sam/src/q'], [770, 'kill -TERM 4242'], [770, 'bash -c other']] as const) {
       expect(v(`\n${row(799, ppid, cmd, at)}`), cmd).toBe('abort')
     }
     // A utility under deploy-web.sh: the tree holds deploy-web.sh, so it is no wait.

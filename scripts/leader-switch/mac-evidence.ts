@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, otherWorkChanges, type OtherWorkChange, parseDeployShape, parseGate, productionPids, productionVerdict, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
+import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, gateSeconds, judgeMacGate, newDialogs, nothingWaits, otherWorkChanges, type OtherWorkChange, parseDeployShape, parseGate, productionPids, productionVerdict, queueStands, runnerDeploying, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
@@ -182,32 +182,41 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   add('cleanup-ended', 'mac: the cleanup ended every process of the run by pid and removed its root', cleanupEnded, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
   add('root-gone', 'mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
 
+  // A process of the run whose folder and program are elsewhere and that no list recorded is known only by the root in its words.
+  const own = new Set(gateJobPids(after))
+  const named = before.root ? after.rows.filter((r) => !own.has(r.pid) && r.cmd.split(/[\s'"=:]+/).some((w) => isUnder(w, before.root!))) : []
+  add('no-run-process', 'mac: no process names the run\'s root after the cleanup', !named.length, named.length ? named.slice(0, 5).map((r) => `pid ${r.pid} ${r.cmd.slice(0, 120)}`).join(' | ') : 'none')
+
   const ctx = { home: before.home, uid: String(before.uid) }
   // Each gate's own host_exec job (its shell, its wrapper, its ps) is not a process of the production; the server that carried it stays in.
   const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1, paths: before.paths, ownPids: gateJobPids(before) })
   const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1, paths: after.paths, ownPids: gateJobPids(after) })
-  // A deploy whose whole tree has the waiting shape is logged only when BOTH gates' runner lines are this run's freeze lines (a freeze
-  // that ended mid-run, then a deploy, leaves another line at post). The driver's during snapshots carry no line: post's stands for them.
+  // A deploy whose whole tree has the waiting shape is logged only when the queue stood still from gate to gate (queueStands; a freeze that
+  // ended mid-run, then a deploy, leaves another line at post). The driver's during snapshots carry no line: post's stands for them.
   const run = runOfRoot(before.root) ?? runOfRoot(after.root)
   const later = [...(o.during ?? []), snapA]
-  const both = heldByRunFreeze(before.runner, run) && heldByRunFreeze(after.runner, run)
+  const both = queueStands(before.runner, run, after.runner)
   // The production: what holds its ports (3456, 3457, 3491) at either gate, the holders' start chain and Walnut.app (and a process of
   // the production's own shape elsewhere). The holders' children (run c7a0ba: forwards, session hooks, gh, mcp, host_exec jobs) and
   // every other Walnut-shaped process that came or went are logged only: a NOTE each that names each process (run c509f8).
   const production = productionPids(before, after)
-  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task)
+  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task, gateSeconds(before))
   // A start second is true UTC when both gates printed the Mac's zone; else it is the Mac's wall time, and said to be local time.
   const local = !(before.startsUtc && after.startsUtc)
-  if (v.kind === 'same') add('production-same', `mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
+  // The queue's last line is not the one the run began with and says a deploy began or ended, or that a later runner is done: a web app
+  // swapped between two samples leaves no process to see.
+  const swapped = after.runner?.trim() !== before.runner?.trim() && (runnerDeploying(after.runner) || (!!run && nothingWaits(after.runner)))
+  if (v.kind === 'same' && swapped) add('production-same', 'mac: the production processes are the same before and after', false, 'the deploy queue says a deploy began or ended during the run')
+  else if (v.kind === 'same') add('production-same', `mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
   else if (v.kind === 'void') add('production-same', `mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('production-same', 'mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed, 6, { local })}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
 
   const workLine = (x: OtherWorkChange) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`
   const first = (xs: OtherWorkChange[]) => `${xs.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${xs.length > 3 ? ' | ...' : ''}`
-  const other = otherWorkChanges(snapB, later, production, o.task)
+  const other = otherWorkChanges(snapB, later, production, o.task, 'other-work', gateSeconds(before))
   if (other.length) out.push({ id: 'other-work-processes', name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, their start chain or Walnut.app, nor below a holder), not a finding, each named in other-work-processes.txt: ${first(other)}`, ok: true, detail: '', note: true,
     files: other.map(workLine), filesFile: 'other-work-processes.txt' })
-  const children = otherWorkChanges(snapB, later, production, o.task, 'production-child')
+  const children = otherWorkChanges(snapB, later, production, o.task, 'production-child', gateSeconds(before))
   if (children.length) out.push({ id: 'production-children', name: `mac: ${children.length} child process(es) of the production server came or went (its forwards, session hooks, gh, git, mcp children and host_exec jobs, this run's own among them, and its daemon's; the server itself is the same or a FAIL above), not a finding, each named in production-children.txt: ${first(children)}`, ok: true, detail: '', note: true,
     files: children.map(workLine), filesFile: 'production-children.txt' })
 

@@ -32,7 +32,8 @@ export function describeOtherWork(p: { cmd: string; chain: number[]; program?: s
   if (s !== undefined) return `below the person's own Claude session (pid ${s})`
   const tool = p.program ? systemToolOf({ program: p.program, cmd: p.cmd }) : null
   if (tool) return `a macOS tool with no write or run option (${tool})${p.chain.length ? `, its parent pid ${p.chain[0]}` : ''}`
-  return 'below a process of other work'
+  if (/\/Walnut\.app\/Contents\//.test(p.cmd)) return 'a helper process of Walnut.app'
+  return p.chain.length ? `a program that is not the production's and did not last, or one below other work (its parent pid ${p.chain[0]})` : 'a program that is not the production\'s and did not last'
 }
 
 /** One process of other work that came or went (otherWorkChanges), with what it is. */
@@ -41,21 +42,21 @@ export interface OtherWorkChange { sign: '+' | '-'; pid: number; tick: string; c
  * Every process of other work (classifyProcs `other-work`, with `production`; with `cls` 'production-child', every child of the
  * production server instead) that came or went from `before` through `later`, once each.
  */
-export function otherWorkChanges(before: string, later: string[], production: ReadonlySet<number>, runTask?: string, cls: 'other-work' | 'production-child' = 'other-work'): OtherWorkChange[] {
+export function otherWorkChanges(before: string, later: string[], production: ReadonlySet<number>, runTask?: string, cls: 'other-work' | 'production-child' = 'other-work', at?: number): OtherWorkChange[] {
   if (!production.size) return []
   const out: OtherWorkChange[] = []
   const seen = new Set<string>()
   const b = parseSnapshot(withoutTurns(before))
   // Each snapshot's own sessions (a pid that is a session later may have been another process before: the Mac reuses pids).
   const sessionsB = sessionPids(before)
-  const cb = classifyProcs(b, { mac: true, production, sessions: sessionsB, ...(runTask ? { runTask } : {}) })
+  const cb = classifyProcs(b, { mac: true, production, sessions: sessionsB, ...(runTask ? { runTask } : {}), ...(at !== undefined ? { at } : {}) })
   const key = (p: { pid: number; tick: string }) => `${p.pid} ${p.tick}`
   const bKeys = new Set(b.map(key))
   const add = (sign: '+' | '-', p: (typeof b)[number], in_: typeof b, sessions: ReadonlySet<number>) => { const k = `${sign} ${key(p)}`; if (seen.has(k)) return; seen.add(k); out.push({ sign, pid: p.pid, tick: p.tick, cmd: p.cmd, what: describeOtherWork(p, in_, runTask, cls === 'production-child' ? production : undefined, sessions) }) }
   for (const snap of later) {
     const procs = parseSnapshot(withoutTurns(snap))
     const sessions = sessionPids(snap)
-    const c = classifyProcs(procs, { mac: true, production, sessions, ...(runTask ? { runTask } : {}) })
+    const c = classifyProcs(procs, { mac: true, production, sessions, ...(runTask ? { runTask } : {}), ...(at !== undefined ? { at } : {}) })
     const keys = new Set(procs.map(key))
     for (const p of b) if (!keys.has(key(p)) && cb.get(p.pid) === cls) add('-', p, b, sessionsB)
     for (const p of procs) if (!bKeys.has(key(p)) && c.get(p.pid) === cls) add('+', p, procs, sessions)
