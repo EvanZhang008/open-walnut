@@ -432,10 +432,13 @@ describe('inFlight marks the running turn, and only it', () => {
       })
     const code = async (r: Response): Promise<string> => `${r.status} ${((await r.json()) as { error?: { code?: string } }).error?.code ?? 'taken'}`
     for (const [starter, joiners] of [
-      [{}, [[AGENT, '409 turn_active'], [{}, '202 taken']]],
+      // His first: once it is taken the turn is known to take messages, so the agent's is refused for who sent it.
+      [{}, [[{}, '202 taken'], [AGENT, '409 turn_active']]],
       [AGENT, [[{}, '409 turn_active'], [AGENT, '409 turn_active']]],
     ] as Array<[Record<string, string>, Array<[Record<string, string>, string]>]>) {
       started = []
+      taken = []
+      const acceptedIds: string[] = []
       holdNextTurn()
       const convId = await createConv()
       const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
@@ -443,10 +446,29 @@ describe('inFlight marks the running turn, and only it', () => {
         expect((await post(convId, { text: 'start the long job' }, starter)).status).toBe(202)
         await sse.waitFor((e) => e.event === 'message-start')
         await waitForLane(convId)
+        // The fake runner has the turn's own message: the turn is under way (the door itself, which
+        // opens only for a turn he started, is pinned in api-v1-join.test.ts).
+        await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 10_000 })
         for (const [i, [who, answer]] of joiners.entries()) {
-          const joined = await post(convId, { text: 'and check the logs', messageId: `qm-mobile-join-${i}`, join: true }, who)
-          expect(await code(joined), JSON.stringify({ starter, who })).toBe(answer)
+          const messageId = `qm-mobile-join-${i}`
+          // The turn takes messages from a moment after its lane is made; a refused one claimed nothing, so it is asked again.
+          await vi.waitFor(async () => {
+            const joined = await post(convId, { text: 'and check the logs', messageId, join: true }, who)
+            expect(await code(joined), JSON.stringify({ starter, who })).toBe(answer)
+          }, { timeout: 10_000 })
+          if (answer.startsWith('202')) acceptedIds.push(messageId)
         }
+        // The turn ends on the first answer that comes after it knows the CLI has every line it took, and
+        // this fake answers the moment it is let go: so the turn is let go only once it wrote the taken
+        // line's chat-history copy, which it does when it learns the CLI has that line (api-v1-join.ts).
+        // A refused message never goes anywhere.
+        for (const id of acceptedIds) {
+          await vi.waitFor(async () => {
+            const kept = await fs.readFile(conversationFile('general', convId), 'utf8').catch(() => '')
+            expect(kept.includes(id), `the chat-history copy of ${id}`).toBe(true)
+          }, { timeout: 10_000 })
+        }
+        expect(taken).toHaveLength(acceptedIds.length)
         releaseTurn?.()
         await sse.waitFor((e) => e.event === 'message-end', 30_000)
       } finally {
