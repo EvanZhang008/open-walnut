@@ -69,6 +69,9 @@ const otherwise = (r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply 
 function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, first: Asked | undefined): B {
   const all = [...boxes.open, ...boxes.earlier];
   if (!first?.chose || all.some((b) => b.kind === 'opener' || b.chose || b.more?.some((r) => r.chose))) return boxes;
+  // The words it is told with came later than the item itself: they are its box, with its choices, never a second one.
+  const told = (b: B['open'][number]): boolean => !b.messages.length && !!first.words && flat(ownPart(b.text ?? '')) === first.words;
+  if (all.some(told)) { const with1 = (b: B['open'][number]) => (told(b) ? { ...b, chose: first.chose } : b); return { ...boxes, open: boxes.open.map(with1), earlier: boxes.earlier.map(with1) }; }
   const box: B['open'][number] = { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: first.text, at: first.at, ack: null, chose: first.chose };
   const i = boxes.open.findIndex((b) => (b.asked ?? b.at) > first.at), n = i < 0 ? boxes.open.length : i;
   return { ...boxes, open: [...boxes.open.slice(0, n), box, ...boxes.open.slice(n)] };

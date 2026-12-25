@@ -97,7 +97,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCard';
+import { holdsUnread, MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCard';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { RunFold, runName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
@@ -495,8 +495,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useFoldAway(t.id, groundRef, inPlace);
   usePinnedName(groundRef, !!heads);
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
-  // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same.
-  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys?.(b.ack);
+  // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
+  // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
+  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys?.(b.ack) && !holdsUnread(t, b, stayGreys);
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const handled = (b: Box, earlier: boolean): boolean => inPlace && drawnQuiet(b) && (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) : earlier);

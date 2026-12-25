@@ -322,6 +322,9 @@ export function MessagesOver({ b, t, now, tasks, words, leave }: { b: Box; t: Or
 const NOWHERE = () => null;
 const NOT_READ = () => false;
 
+/** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
+export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
+
 /** The Responses of box `b`, in the order they were said. */
 function piecesOf(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);

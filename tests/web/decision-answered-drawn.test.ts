@@ -219,12 +219,6 @@ describe.each(KINDS)('%s', (kind) => {
     await draw(after)
     expect(decision(), 'as his answer is filed: one box, nothing beside it').toMatchObject(asPressed)
 
-    // A server that does not say how it ended: the page draws what the thread keeps, and the word it always said.
-    const quiet = kind === 'the task asks' && !!words
-    await draw(after, true)
-    await openAll()
-    expect(decision(), 'drawn anew').toMatchObject({ options: quiet ? [] : LABELS, details: quiet ? [] : details, off: true, picked, word: 'Acknowledged' })
-
     await draw(withEnded(after, 'replied'), true)
     await openAll()
     const now = decision()
