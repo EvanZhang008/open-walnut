@@ -102,6 +102,7 @@ const NOT_A_COUNT: Record<string, string> = {
   'src/core/org/thread-recheck.ts': 'the overdue clock again, for the message the card reads as open (thread-ended.ts hisOpenWords)',
   'src/core/org/thread-reply-standing.ts': 'ReplyStanding.unanswered: his last message has its reply',
   'src/core/org/thread-one-shape.ts': 'the count of messages the card\'s own status reads as waiting for an answer (thread-status5.ts statusItemsOf, `owed`), the same before and after the one change of older threads',
+  'src/core/org/thread-one-shape-steps.ts': 'that same count, less those a list by name ended the wait of (thread-answered-list.ts)',
 }
 const COUNTERS = [...new Set([...['src/ops', 'src/core/org', 'src/web/routes'].flatMap(srcFiles).filter((f) => f !== RULE && COUNT_WORDS.test(code(read(f)))), ...Object.keys(NOT_A_COUNT)])].sort()
 

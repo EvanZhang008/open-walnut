@@ -223,8 +223,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   // The first post's own item, and the question it is one message with.
   let post: { asks: ThreadReply; item: Served5 } | undefined, postBox: Served5 | undefined;
   const wayOf = new Map(t.messages.map((m) => [m.id, (m as { delivery?: { state?: string } }).delivery?.state]));
-  // An "ok, thanks" of his asks for nothing, so it waits for nothing.
-  const asks = new Set(withBoxes ? t.messages.filter(asksAnswer).map((m) => m.id) : []);
+  // An "ok, thanks" of his asks for nothing, so it waits for nothing; nor does one found later to have asked for nothing.
+  const asks = new Set(withBoxes ? t.messages.filter((m) => asksAnswer(m) && !(m as { asksNothing?: true }).asksNothing).map((m) => m.id) : []);
   const requests = requestsOf(t);
   const isOnItsWay = (id: string) => { const way = wayOf.get(id); return way === 'pending' || way === 'claimed'; };
   const { also, heard } = withBoxes ? coveredIn(t, requests, isOnItsWay) : NOTHING_COVERED;

@@ -23,6 +23,10 @@
  *                                                with dry_run_at added. `history` as above
  *     { step: "asked_time", dry_run: true }   the questions that wait on him and carry the time of an older one's asking,
  *                                                by id; then with dry_run_at given the time they were put
+ *     { step: "answered_by", dry_run: true, answers?: [{ thread, message, reply }], no_answer?: [{ thread, message }] }
+ *                                                his messages that read as answered by nobody and are not, by id: a reply
+ *                                                under another request of the thread answers it too, or it asked for
+ *                                                nothing; then with dry_run_at written, no word, act, read mark or time
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
@@ -37,6 +41,7 @@ import { isFollower } from '../../core/server-role.js'
 import { taskDirRoot } from '../../lib/task-dir.js'
 import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
 import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
+import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
 import type { SettleItem } from '../../core/org/thread-settled-list.js'
 import { callerOf } from './org-threads-v1.js'
 import { fail, primaryOnly, runHoldMs, TIMED_OUT, within } from './threads-read-hold.js'
@@ -53,8 +58,17 @@ async function keptHistory(named: string): Promise<string | null> {
 }
 
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 5_000 && v.every((x) => typeof x === 'string' && !!x)
-const settleItems = (v: unknown): v is SettleItem[] => Array.isArray(v) && v.length > 0 && v.length <= 500 && v.every((x) => !!x && typeof x === 'object'
-  && Object.entries(x).every(([k, id]) => ['thread', 'reply', 'in', 'same'].includes(k) && typeof id === 'string' && !!id) && 'thread' in x && 'reply' in x)
+/** A list of at most 500 things named by id: each with every key of `must`, and none but those and `may`. */
+const named = (v: unknown, must: readonly string[], may: readonly string[] = []): boolean => Array.isArray(v) && v.length > 0 && v.length <= 500 && v.every((x) => !!x && typeof x === 'object'
+  && Object.entries(x).every(([k, id]) => (must.includes(k) || may.includes(k)) && typeof id === 'string' && !!id) && must.every((k) => k in x))
+/** What a step's dry run is given beside its name: for that dry run alone, and there it must be. */
+function badList(b: Record<string, unknown>): string | null {
+  const dryOf = (step: string): boolean => b.step === step && b.dry_run === true && b.restore === undefined
+  if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(b.settle, ['thread', 'reply'], ['in', 'same']))) return 'settle'
+  if (b.answers === undefined && b.no_answer === undefined) return dryOf('answered_by') ? 'answers' : null
+  if (b.answers !== undefined && !(dryOf('answered_by') && named(b.answers, ['thread', 'message', 'reply']))) return 'answers'
+  return b.no_answer !== undefined && !(dryOf('answered_by') && named(b.no_answer, ['thread', 'message'])) ? 'no_answer' : null
+}
 
 threadOneShapeV1Router.get('/org/threads-one-shape', (_req: Request, res: Response) => {
   if (isFollower()) { primaryOnly(res); return }
@@ -65,17 +79,17 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history', 'settle'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history', 'settle', 'answers', 'no_answer'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
             : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
-              : (b.settle !== undefined || (b.step === 'settled' && b.dry_run === true && b.restore === undefined)) && !(b.step === 'settled' && b.dry_run === true && b.restore === undefined && settleItems(b.settle)) ? 'settle' : null)
+              : badList(b))
     if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at; each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

@@ -1569,6 +1569,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   The report adds `questions_lost`: `picks` (`all`, `with_message`, `asked_still`, `no_message` on open and closed threads, `answered_twice` (of those, answered again under the same id: the first asking comes back), `found` by place (`took`, `item`, `copy`, `git`) and by what it has (`whole`, `labels`, `words`), `no_source` with `why`, `by_day` and ids), `labels_only` (`all`,
   `asked_still`, `found` by place, `nothing_more` for those that never had more than labels, `no_source`), `picks_unsaid` (`all`, `found` by `took` or `item`, `own_words`, `no_record`), `nodes.not_reached`; and `questions`: `asked`, `choices` and `picks` (how many of each are added), `threads`, `by` place, `asked_open` (each question put on an open thread) and `left` with `why`: `there`, `no_words`,
   `no_time`, `no_message`, `only_one_that_waits` (its thread's one message still waits for an answer), `would_change_more`, `not_its_labels`, `pick_there`.
+  `step: "answered_by"` (2026-12-25) ends the wait of his messages that read as answered by nobody (`status5.unanswered`) and are not: its dry run is given
+  `answers: [{ thread, message, reply }]` (a reply under another request of that thread answers the message too: the reply's own `for` takes the number of the
+  message's request) and `no_answer: [{ thread, message }]` (it asked for nothing: the message holds `asksNothing`), at most 500 of each; its write puts down those facts alone, no word,
+  act, read mark or time, and `unanswered` drops by exactly those. The report adds `answered_by`: `answers`, `no_answer` and `refused` with `why`: `no_thread`, `message_not_found`,
+  `reply_not_found`, `closed`, `no_number`, `another_node` (the reply is of another node's numbering), `same_request`, `not_waiting`, `still_waits` (a reply that only says "on it", or a message
+  still on its way), `answers_more` (it would end the wait of a message of the same number that is not on the list).
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

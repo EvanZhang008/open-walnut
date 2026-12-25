@@ -95,7 +95,7 @@ export function faultsOf(kept: unknown, made: Raw, before: ShapeCounts, now: Sha
 
 /**
  * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
- * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. No other field was the change's.
+ * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. A mark the change put on a message of his goes too. No other field was the change's.
  */
 export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[] = []): { thread: Raw; back: number; kept: number } {
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };
@@ -108,7 +108,17 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   const free = away.filter((j) => !!stays(is, j) && same(stays(is, j), stays(left, j)));
   // One that stays as it was stored tells of no change itself, so its copy that does not come back is told here.
   let back = free.length, kept = away.filter((j) => !free.includes(j) && same(stays(old, j), stays(left, j))).length;
-  const thread = withHeads(t, (h) => {
+  const headsBy = (x: Raw): Map<unknown, Raw> => { const out = new Map<unknown, Raw>(); withHeads(x, (h) => { out.set(h.id ?? null, h); return h; }); return out; };
+  const oldHeads = headsBy(was), leftHeads = headsBy(made);
+  const unmarked = (h: Raw): Raw => {
+    const o = oldHeads.get(h.id ?? null), m = leftHeads.get(h.id ?? null);
+    const marks = o && m ? Object.keys(m).filter((k) => k !== 'replies' && !(k in o)) : [];
+    const mine = marks.filter((k) => same(h[k], m![k]));
+    if (mine.length) back++; else if (marks.some((k) => k in h)) kept++;
+    return mine.length ? Object.fromEntries(Object.entries(h).filter(([k]) => !mine.includes(k))) : h;
+  };
+  const thread = withHeads(t, (now) => {
+    const h = unmarked(now);
     if (!Array.isArray(h.replies)) return h;
     const replies: unknown[] = h.replies.flatMap((r: unknown): unknown[] => {
       if (!isRaw(r)) return [r];

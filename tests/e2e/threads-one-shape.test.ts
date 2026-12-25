@@ -74,6 +74,10 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect((await call('POST', SHAPE, { dry_run: true, step: 'said_once', settle: [{ thread: 'th-1', reply: 'rp-1' }] })).body.error.code).toBe('bad_input')
   const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1' }] })
   expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
+  // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
+  for (const o of [{}, { answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
+  const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
+  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')
