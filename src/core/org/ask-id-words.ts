@@ -153,6 +153,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
   'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },
+  'src/core/org/thread-requests-write.ts#keepChoices': { how: 'own', why: 'which message of the card asks the decision the card holds, to keep its choices on' },
   'src/core/org/thread-merge-way.ts#needsWordsOf': { how: 'sentence', why: 'the words of a card for a refusal\'s sentence; the merge keys by certainAskId (waitingOn)' },
   'src/core/org/thread-merge-way.ts#carriedDecision': { how: 'carries', why: 'the moving card\'s id and mark go onto the card that stays' },
   'src/core/org/thread-merge-way.ts#heldAsTaskAsk': { how: 'carries', why: 'a needs held as the task\'s ask drops its id and mark (destructured away)' },
