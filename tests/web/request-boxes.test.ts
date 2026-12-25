@@ -337,7 +337,7 @@ describe('the boxes of a card drawn as Requests', () => {
       const t = { ...(thread({ ...msg('m1', 1, [r('rp-000000000001', 'Old.', 2)]), req: 1 }, { ...msg('m2', 3, [r('rp-000000000002', 'New.', 4)]), req: 2 }) as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'read' }, boxes: {} } } as never
       const out = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), t, conversationsOf(t))
       expect(said(out)).toEqual([['m1', 'Old.'], ['m2', 'New.']])
-      expect((open(out) as Array<B & { unread?: true }>).map((b) => [b.key, b.unread, b.ack])).toEqual([['m2', true, { id: 'm2', at: at(4) }]])
+      expect((open(out) as Array<B & { unread?: true }>).map((b) => [b.key, b.unread, b.ack])).toEqual([['m2', true, { id: '#2 A1', at: at(4) }]])
       const seen = { ...(t as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'acknowledged' }, boxes: {} } } as never
       const quiet = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), seen, conversationsOf(seen))
       expect(open(quiet)).toEqual([])
@@ -356,10 +356,10 @@ describe('the boxes of a card drawn as Requests', () => {
       expect(rows({ open: [last], earlier: [] } as never)[0]![2]).toEqual(['First.', 'Second.', 'Third.', 'The end.'])
       const pressed = pressedReplies(t as never, acksOf(last))
       expect(pressed.replies.map((x) => `${x.req}/${x.name}`).sort()).toEqual(['1/A1', '2/A1', '2/A2', '2/A3', '2/A4', '2/A5'])
-      // The same words of another turn are another answer: not read with them.
+      // The same words of another turn are another answer: a press that does not name it leaves it.
       const later = { ...(t as { messages: Array<{ replies: Array<{ at: string }> }> }) }
       later.messages = [{ ...later.messages[0]!, replies: [{ ...later.messages[0]!.replies[0]!, at: at(1) }] }, later.messages[1]!]
-      expect(pressedReplies(later as never, acksOf(last)).replies.map((x) => x.req)).not.toContain(1)
+      expect(pressedReplies(later as never, acksOf(last).filter((a) => !a.id.startsWith('#1 '))).replies.map((x) => x.req)).not.toContain(1)
     })
 
     it('what the node said on a thread it opened, before he wrote, stands with its first post', () => {

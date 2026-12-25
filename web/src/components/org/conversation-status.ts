@@ -138,13 +138,14 @@ export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefin
 export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
   // His answer greyed the decision's box, drawn as at his press: it stands no more, and says what the one list says of a decision he answered.
   if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0) };
-  return boxStatusOf(c, refOf(boxes, b, at));
+  return boxStatusOf(c, refOf(c, boxes, b, at));
 }
 
-const refOf = (boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below, greyed }: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): BoxRef => {
+const refOf = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below, greyed }: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): BoxRef => {
   const key = (!earlier && b.ack) || readsWithOf(boxes, b);
   const readKey = below && b.kind !== 'decision' ? !!key && !greyed?.(key) : undefined;
-  return { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
+  // A decision that stands is asked by its own box, or its own item of the Time view, never by the words it was asked under.
+  return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
 };
 
 /** A stored message of the node a box says its status by, and its words. */
@@ -165,7 +166,7 @@ export function boxSnoozeOf(c: ThreadConversations, boxes: Pick<CardBoxes, 'deci
 
 /** What each box of `run` says, by the served status of its message. */
 const saidBy = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, run: ReadonlyArray<{ b: CardBoxes['open'][number]; earlier: boolean }>) =>
-  (c.of ? run.flatMap(({ b, earlier }) => servedBoxStatus(c.of!, c, refOf(boxes, b, { earlier, below: true })) ?? []) : []);
+  (c.of ? run.flatMap(({ b, earlier }) => servedBoxStatus(c.of!, c, refOf(c, boxes, b, { earlier, below: true })) ?? []) : []);
 
 /**
  * Whether boxes `run` have nothing to put aside (boxSnoozeOf) only because their replies have no id yet. The node's next

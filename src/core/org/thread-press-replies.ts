@@ -29,10 +29,10 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   const replies: PressedReply[] = [];
   const requests = requestsOf(t as unknown as RequestThread);
   for (const s of seen) {
-    // One reply by its own name (thread-requests.ts replyBox): that one alone.
+    // One reply by its own name (thread-requests.ts replyBox): that one alone, never what was written under that name since.
     const one = replyOfBox(s.id);
     if (one) {
-      if (requests.some((r) => r.no === one.req && r.node === one.node && r.replies.some((x) => x.name === one.name && unread(x)))) replies.push(one);
+      if (requests.some((r) => r.no === one.req && r.node === one.node && r.replies.some((x) => x.name === one.name && unread(x) && (!s.at || x.at <= s.at)))) replies.push(one);
       continue;
     }
     const own = s.id === 'opener' || s.id === 'description';

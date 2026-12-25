@@ -20,7 +20,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.STATUS_WORDS_STILLS ?? 'test-results/status-words'
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group']
-const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true, threads_done_group: true, threads_node_closes_finished: true }
+const SERVER_ON = { letters_as_threads: true, threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true, threads_done_group: true, threads_node_closes_finished: true }
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -224,4 +224,43 @@ test('in the List, an option picked beside news he has not read: at once, later 
   await stillHis('after a reload')
   await news.getByTestId('org-thread-entry-ack').click()
   await expect(head).toHaveText(STATUS5_WORDS.wip)
+})
+
+test('a letter that asks him to choose: its words stand whole above its two choices, in one box, in the List, the Tree and both Time views', async ({ page, request }) => {
+  const words = 'The north bed gets the most rain. Mulch holds it, a drain carries it off.'
+  const subject = `What do we do with the north bed? ${STAMP}`
+  const res = await request.post('/api/v1/human-inbox', {
+    headers: { 'x-walnut-caller-sid': sid },
+    data: { subject, type: 'action_required', markdown: words, actions: [{ id: 'mulch', label: 'Lay the mulch' }, { id: 'drain', label: 'Dig a drain' }], user_kind: 'user_own', user_kind_why: 'He plants that bed himself' },
+  })
+  expect(res.ok(), await res.text()).toBe(true)
+  const letter = ((await res.json()) as { id: string }).id
+  const lead = made[made.length - 1]!
+  let id = ''
+  await expect.poll(async () => (id = ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; letter?: { id: string } }> }).threads.find((t) => t.letter?.id === letter)?.id ?? ''), { timeout: 30_000 }).not.toBe('')
+
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
+  fs.mkdirSync(STILLS, { recursive: true })
+  for (const [name, ...path] of [['list', 'org-threads-view-list'], ['tree', 'org-threads-view-tree'], ['time-thread', 'org-threads-view-time', 'org-threads-time-thread'], ['time-conversation', 'org-threads-view-time', 'org-threads-time-conversation']] as const) {
+    for (const step of path) await view.getByTestId(step).click()
+    // Its first sentence may stand in the card's own line, under the title; nothing of it is behind a fold.
+    await expect(view.getByText('The north bed gets the most rain.').filter({ visible: true }).first(), `${name}: its first sentence`).toBeVisible()
+    const said = view.getByText('Mulch holds it, a drain carries it off.').filter({ visible: true })
+    await expect(said, `${name}: its words, once`).toHaveCount(1)
+    await expect(said, name).toBeVisible()
+    const box = view.locator('.org-thread-box').filter({ hasText: 'a drain carries it off.' }).filter({ visible: true })
+    await expect(box, `${name}: one box`).toHaveCount(1)
+    for (const label of ['Lay the mulch', 'Dig a drain']) await expect(box.getByRole('button', { name: label }), `${name}: ${label}`).toBeVisible()
+    await expect(box.getByRole('button', { name: 'Acknowledge', exact: true }), `${name}: nothing to acknowledge beside a choice`).toHaveCount(0)
+    await box.scrollIntoViewIfNeeded()
+    await page.mouse.move(0, 0)
+    await view.screenshot({ path: `${STILLS}/letter-${name}-1440.png`, animations: 'disabled' })
+  }
 })

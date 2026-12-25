@@ -13,12 +13,14 @@ import { DECISION_KEY, status5Of } from '../../src/core/org/thread-status5'
 import type { ReplyAct, ReplyKind } from '../../src/core/org/thread-requests'
 import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
 import { cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, heldHeadStatus, onMessage, STATUS_LOOK } from '../../web/src/components/org/conversation-status'
+import { eachOf } from '../../web/src/components/org/request-each'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { everyBoxAck } from '../../web/src/components/org/thread-card-ack'
 import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { pressedReplies } from '../../src/core/org/thread-press-replies'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import { messageRowsOf } from '../../web/src/components/org/thread-message-rows'
 
@@ -197,14 +199,20 @@ describe('any thread', () => {
       const marks = old && chance() < 0.8 ? { answer: { text: old.text, at: old.at, part: true, ...(old.told ? { interim: true } : {}), ...(chance() < 0.5 ? { readAt: at(min + 1) } : {}) } } : {}
       return his(`q${j}`, req, asked, replies, marks)
     })
+    // The answer a reply gave to several of his messages was once copied onto each of them.
+    const given = messages.flatMap((m) => m.replies).filter((r) => r.kind === 'update' || r.kind === 'answer')
+    for (const m of messages) if (given.length && !m.replies.length && chance() < 0.6) { const r = pick(given); Object.assign(m, { answer: { text: r.text, at: r.at, part: true } }) }
     const state = pick(['working', 'answered', 'pending', 'needs'])
+    const asked = messages[messages.length - 1]!
     // A first post the node opened it with, its own copy among its replies as the store files it, or none (an older one).
     const line = 'Which bed do we take?'
     const words = pick(['A bed by the wall is free this spring.', 'A bed by the wall is free this spring.', line])
     const post = chance() < 0.4 ? { opener: { id: 'rp-post00000000', from: 'node', by: 'agent', at: at(0), text: words, ...(chance() < 0.7 ? { req: 90, round: 'A', replies: [{ name: 'A1', at: at(0), filedAt: at(0), kind: 'answer', text: words, from: 'opener', ...(chance() < 0.4 ? { acted: { how: 'ack', at: at(1) } } : {}) }, ...(chance() < 0.4 ? [said(pick(['update', 'answer'] as const), (min += 2), `Bed ${++bed} is next to it.`)] : [])] } : {}) } } : {}
     // A decision he is asked, its question the words over it or words of its own.
     const over = pick([line, 'Both have sun till noon.'])
-    if (state === 'needs') messages[messages.length - 1]!.replies.push(said('ask', (min += 2), over, undefined, { from: 'ask', ask: line, askId: 'ak-beds', options: ['The first', 'The second'] }))
+    if (state === 'needs') asked.replies.push(said('ask', (min += 2), over, undefined, { from: 'ask', ask: line, askId: 'ak-beds', options: ['The first', 'The second'] }))
+    // The words it asks with are the answer of his message as well: its box then holds that message, and what was said on the way over them.
+    if (state === 'needs' && chance() < 0.5) Object.assign(asked, { answer: { text: over, at: at(min), part: true } })
     const asks = state === 'needs' ? { ask: line, askId: 'ak-beds', needsAt: at(min), options: ['The first', 'The second'].map((label) => ({ label })), reply: over, replyAt: at(min) } : {}
     // A summary no reply records, read or not.
     const own = state !== 'needs' && chance() < 0.15 ? { reply: `Bed ${++bed} is measured.`, replyAt: at((min += 2)), ...(chance() < 0.5 ? { ackedAt: at(min + 1), reactedAt: at(min + 1), ackedResult: true, entriesRead: { description: at(min) } } : {}) } : {}
@@ -238,6 +246,7 @@ describe('any thread', () => {
     const all = [...(post ? [{ id: post.id, text: post.text }] : []), ...[...(post?.replies ?? []), ...t.messages.flatMap((m) => m.replies)].filter((r) => r.id)]
     return [...all.filter((r) => of.messages[r.id] === 'read').map((r) => r.text), ...(of.boxes.description === 'read' ? [(t as { reply?: string }).reply!] : [])]
   }
+  const repliesOf = (t: ReturnType<typeof anyThread>) => t.messages.flatMap((m) => m.replies.map((r) => ({ ...r, req: (m as { req?: number }).req })))
   const wordsOf = (b: { text?: string; more?: Array<{ text: string }> } | null) => [b?.text, ...(b?.more ?? []).map((y) => y.text)].filter((x): x is string => !!x)
 
   it('its head says the word of its group, and exactly the messages the server says ask him have a key, each in view, in the List and in Time', () => {
@@ -255,18 +264,29 @@ describe('any thread', () => {
           else for (const x of decisionWords(t)) if (!wordsOf(box).some((y) => y.includes(x))) wrong.set(`${where}: the choices without the decision's words`, t)
           for (const { b } of boxes) if (b && b !== box && decisionWords(t).some((x) => x.length > 30 && b.text === x) && !askingOf(t).includes(b.text!)) wrong.set(`${where}: the decision's words in a box of their own (${b.kind})`, t)
         }
+        // What was said on the way to the decision stands over it, each with its key (RequestCard.tsx MessagesOver).
+        const box = where === 'List' ? d.decision : boxes.find((x) => x.b?.kind === 'decision')?.b
+        const over = (box?.more ?? []).filter((m) => eachOf({ ...t, status5: status5Of(t as never, NOW) } as never, box!, m as never).acks.length).map((m) => m.text)
         for (const { b, says, open, dot } of boxes) {
           if (b?.kind === 'decision') continue
           // One he put aside keeps its Acknowledge and says Snoozed.
-          const key = !!(b?.ack || b?.readBy)
+          const key = !!b?.ack
           if (says !== 'wait' && dot !== key) wrong.set(`${where}: ${b?.kind} says ${says}, dot ${dot}, key ${key}`, t)
           if (says !== 'wait' && key && !asking.some((x) => wordsOf(b).some((y) => y.includes(x)))) wrong.set(`${where}: a key on ${b?.kind} ${b?.key.slice(0, 5)}, whose words ask nothing`, t)
           if (key && !open) wrong.set(`${where}: a key out of view`, t)
           if (t.state === 'needs' && !key && !b?.messages.length && boxes.some((x) => x.b?.kind === 'decision' && [x.b.text, (t as { ask?: string }).ask].includes(b?.text))) wrong.set(`${where}: the decision's words again in ${b?.kind}`, t)
         }
+        // The Acknowledge of one box reads nothing that stands in another.
+        for (const { b } of boxes) {
+          const press = b?.ack && pressedReplies(t as never, [b.ack, ...(b.also ?? [])]).replies
+          const beyond = press && [...repliesOf(t)].filter((r) => press.some((x) => x.name === r.name && x.req === r.req) && asking.includes(r.text) && !wordsOf(b!).some((w) => w.includes(r.text)) && boxes.some((y) => y.b !== b && wordsOf(y.b).some((w) => w.includes(r.text))))
+          if (beyond?.length) wrong.set(`${where}: the key of ${b!.kind} reads words of another box`, t)
+        }
+        // Each message stands in one place.
+        for (const x of asking) if (repliesOf(t).filter((r) => r.text === x).length === 1 && [...over, ...boxes.filter((y) => y.b?.kind !== 'decision').flatMap((y) => wordsOf(y.b))].filter((w) => w === x).length > 1) wrong.set(`${where}: a message drawn twice`, t)
         const keys = boxes.flatMap((x) => (x.b?.ack ? [x.b.ack, ...(x.b.also ?? [])] : []))
         if (keys.length && t.state !== 'needs' && !asking.includes((t as { reply?: string }).reply ?? '') && leftOnPress({ ...t, status5: status5Of(t as never, NOW) } as never, keys, NOW).his) wrong.set(`${where}: every key pressed, and something still asks`, t)
-        for (const x of asking) if (!boxes.some((y) => (y.b?.ack || y.b?.readBy) && y.open && wordsOf(y.b).some((w) => w.includes(x)))) wrong.set(`${where}: ${/^(A|Which) bed/.test(x) ? 'the first post' : 'a message'} asks him, with no key (${boxes.filter((y) => wordsOf(y.b).some((w) => w.includes(x))).map((y) => `${y.b?.kind} ${y.says}`).join() || 'drawn nowhere'})`, t)
+        for (const x of asking) if (!over.some((w) => w.includes(x)) && !boxes.some((y) => y.b?.ack && y.open && wordsOf(y.b).some((w) => w.includes(x)))) wrong.set(`${where}: ${/^(A|Which) bed/.test(x) ? 'the first post' : 'a message'} asks him, with no key (${boxes.filter((y) => wordsOf(y.b).some((w) => w.includes(x))).map((y) => `${y.b?.kind} ${y.says}`).join() || 'drawn nowhere'})`, t)
       }
     }
     expect([...wrong.keys()]).toEqual([])

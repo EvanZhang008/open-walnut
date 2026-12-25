@@ -106,4 +106,21 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(box?.querySelector(`[data-testid^="${choices}"]`), host.innerHTML.slice(0, 4000)).toBeTruthy()
     expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length).toBe(0)
   })
+
+  // 2026-12-25: an update on the way to a decision stood in the Request and again in a box of its own, one copy grey and one unread after his pick.
+  it.each([
+    ['before his pick', undefined],
+    ['after it, read again', { acted: { how: 'choice', at: at(10) } }],
+  ])('no reply is drawn twice, %s: the update stands in its Request, with its key there', async (_when, act) => {
+    const words = 'Both stand in pots at the nursery.', first = 'Six hurdles are left over.'
+    const raw = thread([reply(1, 40, 'answer', first, { acted: { how: 'ack', at: at(35) } }), { ...news, name: 'A3', id: 'rp-0a1b2c3d4e03' }, asks(act)], act ? { state: 'working', ...ask, reply: words, replyAt: at(20) }
+      : { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: words, replyAt: at(20) })
+    const under = raw.messages[0] as Record<string, unknown>
+    await draw({ ...raw, messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }, every)
+    expect(head()).toBe(act ? STATUS5_WORDS.read : STATUS5_WORDS.decide)
+    for (const text of [NEWS, words]) expect(host.textContent!.split(text).length - 1, `${text} in: ${host.textContent}`).toBe(1)
+    const part = Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => el.textContent?.includes(NEWS))
+    expect(part?.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, host.textContent ?? '').toBe(1)
+    expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, 'one key on the card').toBe(1)
+  })
 })

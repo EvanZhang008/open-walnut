@@ -180,7 +180,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? null : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
-  const acks = [...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)];
+  const acks = [...new Map([...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)].map((a) => [`${a.id} ${a.at}`, a])).values()];
   // Only one left: the Request's key is that message's, and stands in its row, before his press and after it.
   const lone = useRef<string | null>(null);
   if (left.length) lone.current = key && left.length === 1 ? left[0]!.key : null;

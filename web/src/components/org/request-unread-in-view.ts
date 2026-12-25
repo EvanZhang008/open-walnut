@@ -17,7 +17,7 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { descriptionOf } from '../../../../src/core/org/thread-reply-view';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { replyBox, replyOfBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { messageStatus, type MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { hisOpener } from '../../../../src/core/org/thread-view';
 import type { ThreadConversations } from './conversation-status';
@@ -26,10 +26,11 @@ import { ownPart } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
+type Key = NonNullable<Box['ack']>;
 type Holds = { replies?: ThreadReply[] } | undefined;
 
 /** A message of the node on the thread: its words, where it is stored (his message's id, or the first post), and what the server says of it. */
-interface Said { r: ThreadReply; words: string; under: string; status: MessageStatus5 }
+interface Said { r: ThreadReply; words: string; under: string; status: MessageStatus5; /** His messages in its Request: a key that names one of them reads its replies up to a time. */ asked: readonly string[]; /** The key that reads it alone. */ name?: Key }
 const OPENER = 'opener', SUMMARY = 'description';
 const own = (text: string | undefined): string => flat(ownPart(text ?? ''));
 
@@ -41,7 +42,8 @@ function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
     const copy = isOpenerCopy(r);
     if (copy && hisOpener(opener)) return [];
     const id = r.id ?? (copy ? opener?.id : undefined);
-    return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), under: (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
+    return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
+      ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at } } : {}),
       status: held.of?.status5.messages[id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, acted: !!r.acted }, 0) }];
   }));
 }
@@ -57,14 +59,17 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   const asksHim = (x: Said, b: Box): boolean => x.status === 'read' || (x.status === 'wait' && (!b.messages.length || holds(b, x)));
   /** The messages the box's words are, the older ones it draws over them too, under any message: the same words said twice stand in one box, and that one asks for them. None for words no reply records. */
   const kept = (b: Box): Said[] => { const words = [b.text, ...(b.more ?? []).map((m) => m.text)].map(own).filter(Boolean); return all.filter((x) => words.includes(x.words)); };
-  // A message another box says is that box's to ask for: one unread message has one key.
+  // A message another box says is that box's to ask for: one unread message has one key. What was said on the way to a
+  // decision stands over it, in its box, each with its key (RequestCard.tsx MessagesOver).
   const saidBy = new Map<Said, Set<string>>();
-  for (const b of [...boxes.open, ...boxes.earlier]) for (const x of kept(b)) (saidBy.get(x) ?? saidBy.set(x, new Set()).get(x)!).add(b.key);
+  for (const b of [...(boxes.decision ? [{ ...boxes.decision, text: undefined }] : []), ...boxes.open, ...boxes.earlier]) for (const x of kept(b)) (saidBy.get(x) ?? saidBy.set(x, new Set()).get(x)!).add(b.key);
   const here = (x: Said, b: Box): boolean => { const at = saidBy.get(x); return !at || at.has(b.key); };
   // The summary no reply records, unread: the server's word too (thread-status5.ts unreadUnrecorded).
   const summary = served?.boxes?.[SUMMARY] === 'read' ? own(descriptionOf(t as Parameters<typeof descriptionOf>[0])) : '';
   /** The key `k` reads message `x`, as the store does (core/org/thread-press-replies.ts). */
-  const reads = (k: NonNullable<Box['ack']>, x: Said): boolean => (k.id === SUMMARY ? x.r.from === 'summary' && x.r.at === k.at : k.id === x.under && k.at >= x.r.at);
+  const reads = (k: Key, x: Said): boolean => (replyOfBox(k.id) ? k.id === x.name?.id : k.id === SUMMARY ? x.r.from === 'summary' && x.r.at === k.at : k.id === x.under && k.at >= x.r.at);
+  /** What the store reads with it as well: every reply of that message's Request up to its time. */
+  const takes = (k: Key, x: Said): boolean => reads(k, x) || (x.asked.includes(k.id) && k.at >= x.r.at);
   // A key by the old marks, where it reads no message of the box the server says asks him: none.
   const byActs = (b: Box): Box => {
     if (!served || !(b.ack || b.unread) || b.kind === 'decision' || b.live || b.part) return b;
@@ -76,9 +81,6 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     return { ...rest, ack: ack ?? null, ...(ack ? { ackId: ack.id, unread: true as const } : {}), ...(also.length ? { also } : {}) };
   };
   const acted = { open: boxes.open.map(byActs), earlier: boxes.earlier.map(byActs) };
-  // The newest time each message's keys name, and the key that does: what was said by then is read with it.
-  const keyOf = new Map<string, NonNullable<Box['ack']>>();
-  for (const b of acted.open) for (const a of b.ack ? [b.ack, ...(b.also ?? [])] : []) if ((keyOf.get(a.id)?.at ?? '') < a.at) keyOf.set(a.id, a);
   /** The time a key on message `id` names for words said at `last`: its newest answer's where nothing after them asks him, as a key from before that answer reads as pressed on older words. */
   const upTo = (id: string, last: string): string => {
     const newest = t.messages.find((m) => m.id === id)?.answer?.at;
@@ -86,19 +88,23 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   };
   const one = (b: Box, was: Box): Box => {
     if (b.kind === 'decision' || b.live || b.part) return b;
-    // Its words stored under a message it does not hold (news in a box of its own, one answer under two Requests) are named by that message.
-    // Drawn beside others of its message, the summary is named by that message too: one press reads every one of them.
-    const keys = b.ack ? [b.ack, ...(b.also ?? [])] : [];
-    const read = (x: Said): boolean => keys.some((k) => reads(k, x) && !(k.id === SUMMARY && b.more?.length && holds(was, x)));
-    const its = all.filter((x) => x.r.kind !== 'ask' && x.status === 'read' && here(x, b) && (holds(was, x) || saidBy.get(x)?.has(b.key)) && !read(x));
-    const asks = [...new Set(its.map((x) => x.under))].map((id) => ({ id, at: upTo(id, its.filter((x) => x.under === id).map((x) => x.r.at).sort().pop()!) }));
-    // Its own key reads some of them; the rest go with it.
-    if (b.ack) return asks.length ? { ...b, also: [...(b.also ?? []), ...asks] } : b;
-    const ack = asks.pop();
-    const by = ack && keyOf.get(ack.id);
-    if (ack && by && by.at >= ack.at) return { ...b, unread: true, readBy: by };
-    const { readBy: _readBy, ...bare } = b;
-    return ack ? { ...bare, ack, ackId: ack.id, unread: true as const, ...(asks.length ? { also: asks } : {}) } : b;
+    const unread = all.filter((x) => x.r.kind !== 'ask' && x.status === 'read');
+    const its = unread.filter((x) => here(x, b) && (holds(was, x) || saidBy.get(x)?.has(b.key)));
+    if (!its.length) return b;
+    // The card's own keys, less one that would read what stands in another box: no press reads words he is not looking at.
+    const beyond = (k: Key): boolean => unread.some((x) => !its.includes(x) && takes(k, x));
+    // Drawn beside others of its message, the summary is named with them: one press reads every one of them.
+    const readsHere = (k: Key, x: Said): boolean => reads(k, x) && !(k.id === SUMMARY && !!b.more?.length && holds(was, x));
+    const had = [...(b.ack ? [b.ack] : []), ...(b.also ?? [])].filter((k) => !beyond(k));
+    const rest = its.length > 1 ? its : its.filter((x) => !had.some((k) => readsHere(k, x)));
+    // Several, or one its key does not read, are named each by itself, its own words first; a thread from before numbers names the message they are stored under.
+    const last = [...rest].reverse().find((x) => x.words === own(b.text)) ?? rest[rest.length - 1];
+    const named = rest.every((x) => x.name) ? [...(last ? [last] : []), ...rest.filter((x) => x !== last)].map((x) => x.name!)
+      : [...new Set(rest.map((x) => x.under))].map((id): Key => ({ id, at: upTo(id, rest.filter((x) => x.under === id).map((x) => x.r.at).sort().pop()!) }));
+    const [ack, ...also] = [...had, ...named];
+    if (!ack || (!named.length && ack === b.ack && also.length === (b.also?.length ?? 0))) return b;
+    const { readBy: _readBy, also: _also, ...bare } = b;
+    return { ...bare, ack, ackId: ack.id, unread: true, ...(also.length ? { also } : {}) };
   };
   // The decision's own box says its words: with nothing else to ask or to show, a box of the same words is not drawn again.
   const decided = boxes.decision ? [boxes.decision.text, (t as { ask?: string }).ask].map(own).filter(Boolean) : [];
