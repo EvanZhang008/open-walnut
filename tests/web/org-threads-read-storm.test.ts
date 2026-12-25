@@ -306,8 +306,8 @@ describe('every read of a node goes through the one scheduler', () => {
     const reasons = new Set([...src.matchAll(/\bload\('([a-z-]+)'\)/g)].map((m) => m[1]))
     const events = new Set([...src.matchAll(/useEvent\('([^']+)'/g)].map((m) => m[1]))
     // Driven above: open (mount), changed, reconnect, owner-changed (task:updated), write (update, heard).
-    // failed and split go the way write does (DROPS_IN_FLIGHT); snooze-ended is a timer of its own read.
-    expect([...reasons].sort()).toEqual(['changed', 'failed', 'open', 'reconnect', 'snooze-ended', 'split', 'write'])
+    // failed goes the way write does (DROPS_IN_FLIGHT); snooze-ended is a timer of its own read.
+    expect([...reasons].sort()).toEqual(['changed', 'failed', 'open', 'reconnect', 'snooze-ended', 'write'])
     // org-threads:queued is no read (driven below): it lays its list over the threads held.
     expect([...events].sort()).toEqual(['_ws:reconnected', 'org-threads:changed', 'org-threads:queued', 'task:completed', 'task:deleted', 'task:updated'])
     // An owner change never reads by itself: it goes through the node-wide, throttled timer.

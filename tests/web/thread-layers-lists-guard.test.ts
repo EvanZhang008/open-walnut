@@ -30,6 +30,7 @@ const LISTS: Record<string, string> = {
   'web/src/components/org/OrgThreadsByState.tsx': 'the groups layout, each thread its own card in its own group',
   'web/src/components/org/OrgThreadsFlat.tsx': 'the flat layout\'s open, snoozed, in-progress and closed lists, each thread its own card',
   'web/src/components/org/OrgThreadsWatching.tsx': 'Watching: copies of threads that are each drawn in their own group too',
+  'web/src/components/org/ThreadTimeList.tsx': 'Time by conversation: what is for him, and the rest under one line; a thread of a task below is its one card',
   'web/src/components/org/TopThread.tsx': 'the top of a chat draws one card at a time, stepping through them',
   'web/src/components/org/ThreadAskCard.tsx': 'a task\'s held ask drawn as its one card outside its Threads',
   'web/src/components/org/ThreadRefCard.tsx': 'one thread\'s card under a chat reply that names it, or where he clicked it',

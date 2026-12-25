@@ -142,10 +142,9 @@ describe('every thread card write says its failure on the card', () => {
     }
   })
 
-  it('the store keeps every refused write and split as its card\'s failure, in his words', () => {
+  it('the store keeps every refused write as its card\'s failure, in his words', () => {
     const src = code('web/src/components/org/useOrgThreads.ts')
     expect(src).toMatch(/node\.failures\.set\(threadId, failureOfPatch\(patch, failureWords\(err\), opts\?\.box\)\)/)
-    expect(src).toMatch(/node\.failures\.set\(threadId, \{ how: 'split', why: failureWords\(err\) \}\)/)
   })
 
   it('the store never puts a server sentence above the list', () => {

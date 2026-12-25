@@ -159,6 +159,17 @@ describe('right after he picks a choice', () => {
   })
 })
 
+describe('a message of his nobody answered', () => {
+  it('waits for its answer on a card whose other messages he is through with', () => {
+    const raw = thread([his('beans', 1, 0, [said('answer', 10, DUG, ['ack', 20])]), his('leeks', 2, 30)], { state: 'answered' })
+    const five = status5Of(raw as never, NOW)
+    expect(five.unanswered).toEqual(['tm-leeks'])
+    expect(five.boxes?.['tm-leeks']).toBeUndefined()
+    const box = drawn(raw).boxes.find((x) => (x.b as { messages: Array<{ id: string }> }).messages.some((m) => m.id === 'tm-leeks'))!
+    expect(box).toMatchObject({ says: 'wip', grey: false, open: true })
+  })
+})
+
 describe('a summary no reply records', () => {
   it('goes by the old marks, the same on the server and on the page, and unread wins', () => {
     const words = 'Both beds have beans.'

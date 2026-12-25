@@ -11,6 +11,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 /** What this visit drew so far: above the line, and under it while it is open. */
 export interface Drawn { top: ReadonlySet<string>; rest: ReadonlySet<string> }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** `list` in its order: what stands above the line, and what under it. Pure. */
 export function splitForHim<T>(list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean, drawn: Drawn): { top: T[]; rest: T[] } {
   const top: T[] = [], rest: T[] = [];
@@ -32,7 +34,8 @@ export function useForHim<T>(view: string, turn: number, list: readonly T[], idO
   const visit = `${view}\n${turn}`;
   const [opened, setOpened] = useState<string | null>(null);
   const open = opened === visit;
-  const { top, rest } = splitForHim(list, idOf, forHim, drawn.current!);
+  // Shut, the line holds nothing that is for him.
+  const { top, rest } = splitForHim(list, idOf, forHim, open ? drawn.current! : { top: drawn.current!.top, rest: NONE });
   useLayoutEffect(() => {
     const d = drawn.current!;
     for (const x of top) d.top.add(idOf(x));

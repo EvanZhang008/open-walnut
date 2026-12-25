@@ -22,7 +22,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { eachOf, eachWord, type Each } from './request-each';
-import { RunFold, runName, useLine } from './request-folds';
+import { RunFold, requestLine, runName, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
@@ -115,7 +115,7 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 /** One Request: whole, or its name and its status on one line. */
 export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
   const { run, h, t, status } = card;
-  const [open, setOpen] = useLine(`thread-request\n${t.id}\n${id}`, done, rests);
+  const [open, setOpen] = useLine(requestLine(t.id, id), done, rests);
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0;
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const last = run[run.length - 1]!.b;

@@ -9,6 +9,9 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
+// Where a draft is kept: there before the page's modules read it.
+vi.hoisted(() => { class S { m = new Map<string, string>(); getItem(k: string) { return this.m.has(k) ? this.m.get(k)! : null } setItem(k: string, v: string) { this.m.set(k, String(v)) } removeItem(k: string) { this.m.delete(k) } clear() { this.m.clear() } key(i: number) { return [...this.m.keys()][i] ?? null } get length() { return this.m.size } }
+  const g = globalThis as any; Object.defineProperty(g, 'Storage', { value: S, configurable: true, writable: true }); Object.defineProperty(g, 'localStorage', { value: new S(), configurable: true, writable: true }) })
 const flags: Record<string, boolean> = {}
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
@@ -22,7 +25,10 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { requestsName } = await import('../../web/src/components/org/request-folds')
-const { splitForHim } = await import('../../web/src/components/org/time-for-him')
+const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { writeDraft } = await import('../../web/src/utils/drafts')
+const { firstDrawn, foldsOf } = await import('../../web/src/components/org/drawn-open')
+const { splitForHim, useForHim } = await import('../../web/src/components/org/time-for-him')
 const { requestSwitches } = await import('../helpers/request-page')
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z')
@@ -50,8 +56,11 @@ beforeEach(() => {
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
+  // What a card was drawn as goes a tick after the last one of its thread.
+  await new Promise((r) => { setTimeout(r, 0) })
   document.body.innerHTML = ''
   requestSwitches(false)
+  localStorage.clear()
   for (const k of Object.keys(flags)) delete flags[k]
 })
 
@@ -73,6 +82,24 @@ async function draw(t: object): Promise<void> {
 const lines = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => x.textContent!.trim())
 const entries = () => [...host.querySelectorAll('[data-testid="org-thread-entry"]')]
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+
+/** What is watched for leaving his sight, on a page where everything is in it: each call says so of the late ones. */
+const watched = () => {
+  const seen: Array<(out: boolean) => Promise<void>> = []
+  const g = globalThis as unknown as Record<string, unknown>
+  g.IntersectionObserver = class {
+    els: Element[] = []
+    constructor(private cb: (e: object[]) => void) { seen.push((out) => act(async () => { const late = this.els.filter((x) => x.hasAttribute('data-late')); if (late.length) this.cb(late.map((target) => ({ target, isIntersecting: !out }))) })) }
+    observe(x: Element) { this.els.push(x) }
+    disconnect() { this.els = [] }
+  }
+  const rects = { getClientRects: () => [1], getBoundingClientRect: () => ({ top: 0, bottom: 10, height: 10, left: 0, right: 10, width: 10 }) }
+  Object.assign((window as unknown as { Element: { prototype: object } }).Element?.prototype ?? {}, rects)
+  Object.assign((globalThis as unknown as { document: { body: { constructor: { prototype: object } } } }).document.body.constructor.prototype, rects)
+  return { seen, end: () => { delete g.IntersectionObserver } }
+}
+const line = () => host.querySelector('[data-testid="org-request-read"]')!
+const card = (n: number) => host.querySelector(`[data-request="tm-0a1b2c3d4f0${n - 1}"]`)!
 
 it('names a run of them, whatever their numbers', () => {
   expect(requestsName([1, 2, 3], 0)).toBe('Requests 1 to 3')
@@ -98,17 +125,7 @@ it('a message in no Request is in that line too, and drawn as the others are', a
 })
 
 it('one done with elsewhere while the card is open stays as he sees it, and is a line once it is out of his sight', async () => {
-  const seen: Array<(out: boolean) => Promise<void>> = []
-  const g = globalThis as unknown as Record<string, unknown>
-  g.IntersectionObserver = class {
-    els: Element[] = []
-    constructor(private cb: (e: object[]) => void) { seen.push((out) => act(async () => { const late = this.els.filter((x) => x.hasAttribute('data-late')); if (late.length) this.cb(late.map((target) => ({ target, isIntersecting: !out }))) })) }
-    observe(x: Element) { this.els.push(x) }
-    disconnect() { this.els = [] }
-  }
-  const rects = { getClientRects: () => [1], getBoundingClientRect: () => ({ top: 0, bottom: 10, height: 10, left: 0, right: 10, width: 10 }) }
-  Object.assign((window as unknown as { Element: { prototype: object } }).Element?.prototype ?? {}, rects)
-  Object.assign((globalThis as unknown as { document: { body: { constructor: { prototype: object } } } }).document.body.constructor.prototype, rects)
+  const { seen, end } = watched()
   await draw(row(2))
   await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
   expect(host.textContent, 'in front of him').toContain('Bed 2 is planted.')
@@ -118,7 +135,56 @@ it('one done with elsewhere while the card is open stays as he sees it, and is a
   for (const s of seen) await s(true)
   expect(host.textContent, 'out of his sight').not.toContain('Bed 2 is planted.')
   expect(lines()).toEqual(['Requests 1 to 2Acknowledged'])
-  delete g.IntersectionObserver
+  end()
+})
+
+it('words he types in a Request inside the open line keep their field, and close with none of it hidden', async () => {
+  await draw(row(5))
+  await click(line())
+  await click(card(2).querySelector('[data-testid="org-thread-box-line"]')!)
+  await click(card(2).querySelector('[data-testid="org-thread-box-reply"]')!)
+  const field = card(2).querySelector('textarea')
+  expect(field, card(2).outerHTML).toBeTruthy()
+  await act(async () => { writeDraft(boxReplyDraftKey('th-0a1b2c3d4f08', card(2).getAttribute('data-entry')!), 'Water it please') })
+  await draw(row(5))
+  expect(card(2).querySelector('textarea') === field).toBe(true)
+  expect(lines()).toEqual(['Requests 1 to 4'])
+  await click(line())
+  expect(card(2).querySelector('textarea') === field, 'shut, the line lets go of the words he did not send').toBe(true)
+})
+
+it('one he reads stays open as another beside it, done with elsewhere, leaves his sight', async () => {
+  const { seen, end } = watched()
+  await draw(row(2))
+  await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
+  await click(card(1).querySelector('[data-testid="org-thread-box-line"]')!)
+  expect(host.textContent).toContain('Bed 1 is planted.')
+  for (const s of seen) await s(true)
+  expect(host.textContent, 'the one he reads').toContain('Bed 1 is planted.')
+  expect(host.textContent, 'the other').not.toContain('Bed 2 is planted.')
+  end()
+})
+
+it('after Expand all, one he folds stays folded', async () => {
+  await draw(row(4))
+  const all = () => host.querySelector('[data-testid="org-request-all"]')!
+  await click(all())
+  expect(all().textContent).toBe('Collapse all')
+  await click(line())
+  expect(host.textContent).not.toContain('Bed 1 is planted.')
+  expect(all().textContent).toBe('Expand all')
+})
+
+it('news in an open line leaves the others as they are; shut, it stands between two lines', () => {
+  const runs = (news?: string) => [...'abcde'].map((key) => ({ key, rests: key !== news }))
+  const no = () => false, open = (line: string) => line === 'a'
+  const said = (m: ReadonlyMap<string, string>) => [...'abcde'].map((k) => m.get(k) ?? '-').join('')
+  for (const id of ['th-one', 'th-two']) firstDrawn(id, { open: [], earlier: [] }, no, () => [])
+  expect(said(foldsOf('th-one', runs(), no, no))).toBe('aaaaa')
+  expect(said(foldsOf('th-one', runs('c'), open, no))).toBe('aaaaa')
+  expect(said(foldsOf('th-one', runs('c'), no, no))).toBe('aa-dd')
+  expect(said(foldsOf('th-one', runs(), no, no)), 'done with again while he looks: by itself').toBe('aa-dd')
+  expect(said(foldsOf('th-two', runs(), no, (k) => k === 'b')), 'one he has open').toBe('-bccc'.replace('b', '-'))
 })
 
 it('Time: what is not for him is under the line, what he had in front of him or opened there stays where it is', () => {
@@ -126,4 +192,17 @@ it('Time: what is not for him is under the line, what he had in front of him or 
   expect(split('bd', [], [])).toEqual({ top: ['b', 'd'], rest: ['a', 'c'] })
   expect(split('d', ['b'], []), 'he did b in this visit').toEqual({ top: ['b', 'd'], rest: ['a', 'c'] })
   expect(split('bcd', ['b', 'd'], ['c']), 'news on one he has open under the line').toEqual({ top: ['b', 'd'], rest: ['a', 'c'] })
+})
+
+it('Time: the line shuts over nothing that is for him', async () => {
+  let his = 'a', now = {} as ReturnType<typeof useForHim<string>>
+  const Probe = () => { now = useForHim('v', 0, [...'abc'], (x) => x, (x) => his.includes(x)); return null }
+  const again = () => act(async () => { root!.render(createElement(Probe)) })
+  await again()
+  await act(async () => now.setOpen(true))
+  his = 'ab'
+  await again()
+  expect(now.rest, 'news on one under the open line stays there').toEqual(['b', 'c'])
+  await act(async () => now.setOpen(false))
+  expect(now).toMatchObject({ top: ['a', 'b'], rest: ['c'] })
 })

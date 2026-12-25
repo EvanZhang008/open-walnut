@@ -106,7 +106,7 @@ describe('which messages offer it', () => {
     expect(said(served(thread({}, { id: undefined })), answer).snooze).toBeNull();
     const { status5: _off, ...t } = served(thread());
     expect(said(t as Row, answer).snooze).toBeNull();
-    expect(boxMenuItems(null, [])).toEqual([]);
+    expect(boxMenuItems(null)).toEqual([]);
   });
 });
 
@@ -217,7 +217,7 @@ describe('his press', () => {
   });
 
   it('the menu: Snooze 10 min, or End snooze', () => {
-    const rows = (waits: boolean) => boxMenuItems(null, [], { waits, onSelect: () => {} }).map((x) => x.label);
+    const rows = (waits: boolean) => boxMenuItems(null, { waits, onSelect: () => {} }).map((x) => x.label);
     expect(rows(false)).toEqual(['Snooze 10 min']);
     expect(rows(true)).toEqual(['End snooze']);
   });

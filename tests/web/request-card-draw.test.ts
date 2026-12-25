@@ -135,7 +135,11 @@ describe('a thread of Requests', () => {
     if (OUT) pages.push(`<h2>mixed</h2>${host.innerHTML}`)
     expect(host.querySelector('[data-testid="org-thread-history"]')).toBeNull()
     const all = Array.from(host.querySelectorAll<HTMLElement>('[data-request]')).map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`)
-    expect(all).toEqual(['1', '2', '3 whole', '4', '5'])
+    // The two he is done with, side by side, are one line; a press shows each as its own.
+    expect(all).toEqual(['3 whole', '4', '5'])
+    const run = host.querySelector('[data-testid="org-request-fold"] button')!
+    expect(words(run)).toBe('Requests 1 to 2Acknowledged')
+    await press(run)
     expect(words(request(1))).toBe('Request 1 Why does the heater stop at night?Acknowledged')
     expect(words(request(4))).toBe('Request 4 Should we fit a bigger switch?No reply yet')
     // No title: the first of his words stand for one.
@@ -173,7 +177,8 @@ describe('a thread of Requests', () => {
     expect(host.textContent).toContain('Both open and close.')
     expect(words(key())).toBe('Collapse all')
     await press(key())
-    expect(host.querySelectorAll('[data-folded]')).toHaveLength(4)
+    expect(host.querySelectorAll('[data-folded]')).toHaveLength(2)
+    expect(host.querySelectorAll('[data-testid="org-request-fold"][data-open]')).toHaveLength(0)
   })
 
   it('a decision is never in a line', async () => {

@@ -44,7 +44,7 @@ interface Waits { ids: Set<string>; from: HTMLElement | undefined; row: HTMLElem
 export interface ClearAll {
   clear: ListClear | null;
   /** A write of his on the card `id` is on its way, till the end this returns runs, once. A newer act of his on a card that waits to go keeps it. */
-  sending: (id: string) => () => void;
+  pressOut: (id: string) => () => void;
 }
 
 /** `latest`: the model as drawn. `key`: the list; another one shown has nothing to put back. */
@@ -54,7 +54,7 @@ export function useClearAll({ on, listKey, m, latest, setModel }: { on: boolean;
   const out = useRef(new Map<string, number>());
   const waits = useRef<Waits | null>(null);
   const [, setAnswered] = useState(0);
-  const sending = useLeanCallback((id: string): (() => void) => {
+  const pressOut = useLeanCallback((id: string): (() => void) => {
     out.current.set(id, (out.current.get(id) ?? 0) + 1);
     waits.current?.ids.delete(id);
     let done = false;
@@ -106,5 +106,5 @@ export function useClearAll({ on, listKey, m, latest, setModel }: { on: boolean;
   const n = on ? greyedCount(m) : 0;
   const last = on && cleared?.key === listKey ? backCount(cleared.m) : 0;
   const clear = useMemo(() => (on ? { n, run, ready, back: last ? { n: last, run: undo } : null } : null), [on, n, last, run, ready, undo]);
-  return { clear, sending };
+  return { clear, pressOut };
 }

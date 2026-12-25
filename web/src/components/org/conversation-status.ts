@@ -345,6 +345,9 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false;
   const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
   if (over) return { status: 'acknowledged' };
+  // The server says nobody answered it (Status5.unanswered; a box's own word goes first: a snoozed one has both).
+  const nobody = his && !t.closed && !!b.messages?.some((m) => !t.status5.boxes?.[m.id] && t.status5.unanswered?.includes(m.id));
+  if (nobody) return { status: 'wip' };
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
   if (b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed)))) return { status: 'wip' };
   return { status: 'acknowledged', ...(post ? { ended: post } : {}) };

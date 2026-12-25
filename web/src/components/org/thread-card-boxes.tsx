@@ -91,7 +91,7 @@ import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
 import { CardHeadStatus, MESSAGE_KEYS } from './message-keys';
-import { drawnRun, firstDrawn, useDrawnOpen, type FirstDrawn } from './drawn-open';
+import { drawnRun, firstDrawn, foldsOf, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
@@ -101,7 +101,7 @@ import { holdsUnread, MessagesOver, RequestAsked, RequestRow, type Heads } from 
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
-import { RunFold, requestsName, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
+import { RunLine, requestLine, requestsName, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
@@ -546,21 +546,21 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;
     const mergesTo = (at?: string) => { for (; next < merges.length && (at === undefined || merges[next]!.at < at); next++) out.push(<MergedInLine key={`merged/${merges[next]!.id}`} t={t} m={merges[next]!} state={state} now={now} />); };
-    for (let i = 0; i < runs.length;) {
-      const run = runs[i]!;
-      mergesTo(runAt(run));
-      // What he is done with, side by side, is one line where it stands, however many Requests.
-      let end = i;
-      while (end < runs.length && rested(runs[end]!)) end++;
-      if (end - i > 1) {
-        const those = runs.slice(i, end), first = those[0]![0]!.b.key;
-        const numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n ?? []);
-        out.push(<RunFold as="li" key={`fold/${first}`} id={`thread-run\n${t.id}\n${first}`} name={requestsName(numbers, those.length - numbers.length)} says={STATUS5_WORDS.acknowledged} from={fromThreads(those.flat().map((x) => x.b))}>{those.map(request)}</RunFold>);
-        i = end;
-        continue;
+    // What he is done with, side by side, is one line where it stands, however many Requests; open, they stand after it.
+    const lineKey = (key: string) => `thread-run\n${t.id}\n${key}`;
+    const behind = inPlace ? foldsOf(t.id, runs.map((run) => ({ key: runKey(run[0]!.b), rests: rested(run) })), (line) => lines.value.isOpen(lineKey(line)), (key) => lines.value.isOpen(requestLine(t.id, key))) : null;
+    const lineOf = (run: Line[]) => behind?.get(runKey(run[0]!.b));
+    const said = new Set<string>();
+    for (const run of runs) {
+      const fold = lineOf(run);
+      if (fold === undefined || !said.has(fold)) mergesTo(runAt(run));
+      if (fold !== undefined && !said.has(fold)) {
+        said.add(fold);
+        const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n ?? []);
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length)} says={those.every(rested) ? STATUS5_WORDS.acknowledged : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
       }
+      if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
-      i++;
     }
     mergesTo();
     return out;

@@ -40,7 +40,7 @@ describe('the held order of a Threads list', () => {
     // What is drawn is derived from the hold in ONE place (thread-cards-tree.tsx useDrawnLists): the List
     // draws the held lists as they are, the Tree the same held lists with each family together, so
     // neither moves under his pointer. The list hands that place the hold itself, never a list of its own.
-    expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, byTime ? NO_LISTS : { snoozed, hidden, closed });')
+    expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, below);')
     expect(src.split('useDrawnLists(').length - 1, 'one call').toBe(1)
     expect(src).toMatch(/<OrgThreadsByState [^\n]*groups=\{drawn\.groups\}/)
     expect(src).toContain('const flatDrawn = drawn.flat;')

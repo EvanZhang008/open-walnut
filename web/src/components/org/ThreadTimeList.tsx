@@ -47,6 +47,7 @@ import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
+import { quietTitle } from '@/components/approvals/thread-approvals';
 import { filedAs, type SentInPlace } from './sent-in-place';
 import { restWords, useForHim } from './time-for-him';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -188,8 +189,8 @@ export interface TimeListHandle { /** Brings a thread's newest conversation for 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, from, name, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
-  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
+export function ConversationList({ threads, root, handle, from, name, waiting, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
+  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
   // The read ones he opened, this visit only.
@@ -215,7 +216,13 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   // What he sent stands where he wrote it, and nothing scrolls or comes in under it for it (2026-12-24: an item of its own right
   // under dropped what he read next by 199 px, and by 54 px more at its reply).
   const [stood, setStood] = useState<readonly Stood[]>(NONE);
-  const onStood = useLeanCallback((thread: string, s: SentInPlace, on: boolean) => setStood((p) => (on ? [...p, { thread, s }] : p.filter((x) => x.s !== s))), []);
+  // All he sent from an item since the order was made: they stay in his sight once they are an item, whatever he does there next.
+  const sent = useRef<{ order: string; from: Stood[] }>({ order: '', from: [] });
+  const order = `${name}\n${turn}`;
+  const onStood = useLeanCallback((thread: string, s: SentInPlace, on: boolean) => {
+    if (on) sent.current = { order, from: [...(sent.current.order === order ? sent.current.from : []), { thread, s }] };
+    setStood((p) => (on ? [...p, { thread, s }] : p.filter((x) => x.s !== s)));
+  }, [order]);
   const list = useMemo(() => {
     const drawn = new Set(was.current?.order);
     const all = withPicks(byConversation(threads, shared, now, facts, made), (id) => drawn.has(id));
@@ -223,8 +230,12 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     const kept = keepsAnswered ? withAnswered(all, answered.current, threads, (c) => answersDecision(stays.get(c.t.id)) && !asksAnew(stays.get(c.t.id), c.t), (id) => stays.has(id), beside.current) : all;
     return withoutStanding(kept, stood, answered.current);
   }, [threads, shared, now, facts, made, keepsAnswered, staysNow, holds, stood]); // eslint-disable-line react-hooks/exhaustive-deps -- `holds`: the part of staysNow() it reads
-  // What is for him, and the rest under one line at the end. What he sent from an item is in his sight: it stays above as it becomes an item.
-  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => !c.b || !(c.read || c.his) || stood.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))), from);
+  // What is for him, and the rest under one line at the end. What he sent from an item stays above as it becomes one.
+  // One his press greyed is under it from the next visit on, though the list still holds the press.
+  const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => greyedIn(m, c)).map((c) => c.id).join('\n') : ''));
+  const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
+  const sentHere = sent.current.order === order ? sent.current.from : NONE;
+  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))), from);
   const place = placed(was.current, top);
   const restWas = useRef<Placed | null>(null);
   const restPlace = restOpen ? placed(restWas.current, rest) : null;
@@ -234,8 +245,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const more = place.order.length > drawn.length;
   const under = more ? [] : (restPlace?.order ?? []).slice(0, count + place.added + (restPlace?.added ?? 0) - drawn.length).map((id) => byId.get(id)!);
   const total = place.order.length + (restPlace?.order.length ?? 0);
-  const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => greyedIn(m, c)).map((c) => c.id).join('\n') : ''));
-  const firsts = useMemo(() => firstsOf(list, new Set(greys.split('\n')), document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greys]);
+  const firsts = useMemo(() => firstsOf(list, greyed, document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greyed]);
   const whole = useRef(new Map<string, string | undefined>());
   const kept = useKept(whole);
   const itemOf = (id: string) => root.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
@@ -246,7 +256,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   useLayoutEffect(() => {
     was.current = place;
     restWas.current = restPlace;
-    for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.kind === 'decision' ? DECISION_BOX : c.b?.ack?.id);
+    for (const c of [...drawn, ...under]) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.kind === 'decision' ? DECISION_BOX : c.b?.ack?.id);
   });
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);
@@ -320,7 +330,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     <NewsDot list={news} unseen={unseen} root={root} onGo={toTop} />
     {drawn.length > 0
       ? <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">{drawn.map(draw)}</ul>
-      : <EmptyState size="section" title="Nothing for you now" hint="Each one below comes back here when there is news." testId="thread-time-empty" />}
+      : <EmptyState size="section" title={quietTitle(waiting)} hint="Each one below comes back here when there is news." testId="thread-time-empty" />}
     {!more && rest.length > 0 && <DisclosureButton expanded={restOpen} className="org-threads-closed-toggle" data-testid="thread-time-rest" onClick={() => { if (!restOpen) setCount(Math.max(countNow.current, place.order.length + STEP)); openRest(!restOpen); }}>{restWords(rest.length)}</DisclosureButton>}
     {under.length > 0 && <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list-rest">{under.map(draw)}</ul>}
     {(more || (restOpen && total > drawn.length + under.length)) && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}

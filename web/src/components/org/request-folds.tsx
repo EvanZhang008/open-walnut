@@ -19,8 +19,9 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import { drawAnew, foldBoxes } from './drawn-open';
 
+interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
-interface Lines { note: (key: string, line: { open: boolean; set: (open: boolean) => void } | null) => void; /** Expand all was the last word on them: a line drawn since, inside one it opened, opens too. */ all: { open: boolean } }
+interface Lines { note: (key: string, line: Line | null) => void; /** Expand all was the last word on them: a line drawn since, inside one it opened, opens too. */ all: { open: boolean }; /** Whether he opened the line `key`; one that only stands whole since he finished with it is not. */ isOpen: (key: string) => boolean }
 const LinesContext = createContext<Lines | null>(null);
 export const LinesProvider = LinesContext.Provider;
 
@@ -39,17 +40,19 @@ export function useLine(key: string, on: boolean, folded = true): [boolean, (ope
   set.current = setOpen;
   useLayoutEffect(() => {
     if (!on || !lines) return undefined;
-    lines.note(key, { open, set: (o) => set.current(o) });
     return () => lines.note(key, null);
-  }, [lines, key, on, open]);
+  }, [lines, key, on]);
+  // Told apart from its end: taken out and put back, one he folded after Expand all was new, and opened at once (2026-12-25).
+  useLayoutEffect(() => { if (on) lines?.note(key, { open, opened: folded && open, set: (o) => set.current(o) }); }, [lines, key, on, open, folded]);
   return [open, setOpen];
 }
 
 /** What a line tells its card. Made here, so it keeps no render of the card alive (useLeanCallback.ts). */
-const linesOf = (all: Map<string, { open: boolean; set: (open: boolean) => void }>, told: () => void): Lines => {
+const linesOf = (all: Map<string, Line>, told: () => void): Lines => {
   const last = { open: false };
   return {
     all: last,
+    isOpen: (key) => !!all.get(key)?.opened,
     note: (key, line) => {
       if (!line) all.delete(key);
       else {
@@ -66,7 +69,7 @@ const linesOf = (all: Map<string, { open: boolean; set: (open: boolean) => void 
 
 /** The lines of one card, and the key that turns them all: "Expand all" while one is shut. */
 export function useLines(): { value: Lines; key: ReactNode } {
-  const all = useRef(new Map<string, { open: boolean; set: (open: boolean) => void }>());
+  const all = useRef(new Map<string, Line>());
   const [, told] = useReducer((n: number) => n + 1, 0);
   const [value] = useState(() => linesOf(all.current, told));
   const some = [...all.current.values()];
@@ -79,6 +82,9 @@ export function useLines(): { value: Lines; key: ReactNode } {
 /** What a line of handled messages says: "Acknowledged" only when he acknowledged each. Pure. */
 export const runName = (n: number, acknowledged: boolean, first: boolean): string => (acknowledged ? `Acknowledged \u00b7 ${n}` : `${n}${first ? ' earlier' : ''} message${n > 1 ? 's' : ''}`);
 
+/** The key of a Request's own line. */
+export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;
+
 /** What the one line of handled Requests says: which they are, and how many updates stand among them (2026-12-25, the user: "you have that three dots thing, collapse everything together"). Pure. */
 export function requestsName(numbers: readonly number[], updates: number): string {
   const n = numbers.length, first = numbers[0], last = numbers[n - 1];
@@ -87,17 +93,29 @@ export function requestsName(numbers: readonly number[], updates: number): strin
   return [asked, said].filter(Boolean).join(' and ');
 }
 
+/** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
+export function RunLine({ id, name, says, from }: { id: string; name: string; /** The status they all have. */ says?: string | undefined; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
+  const [open, setOpen] = useLine(id, true);
+  return (
+    <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined}>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={says && <span className="org-request-state">{says}</span>}>
+        <span className="org-request-fold-name">{ICON_MORE}{name}</span>
+      </DisclosureButton>
+    </li>
+  );
+}
+
 /** Messages he handled, side by side: one line, open in place. */
-export function RunFold({ id, name, span, says, from, as: As = 'div', children }: { id: string; name: string; /** The merged threads its messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined; /** When they were said. */ span?: string; /** The status they all have. */ says?: string; as?: 'div' | 'li'; children: ReactNode }) {
+export function RunFold({ id, name, span, children }: { id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   const body = useId();
   return (
-    <As className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={says ? <span className="org-request-state">{says}</span> : span && <span className="org-request-when">{span}</span>}>
+    <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined}>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={span && <span className="org-request-when">{span}</span>}>
         <span className="org-request-fold-name">{ICON_MORE}{name}</span>
       </DisclosureButton>
-      {open && (As === 'li' ? <ol id={body} className="org-thread-boxes">{children}</ol> : <div id={body} className="org-request-fold-body">{children}</div>)}
-    </As>
+      {open && <div id={body} className="org-request-fold-body">{children}</div>}
+    </div>
   );
 }
 
@@ -105,6 +123,18 @@ const FIELDS = 'textarea, [contenteditable="true"]';
 /** He types, speaks, or has words here he did not send. */
 const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIELDS) && card.contains(document.activeElement))
   || [...card.querySelectorAll<HTMLTextAreaElement>('textarea')].some((x) => !!x.value.trim()) || !!card.querySelector('[aria-pressed="true"][data-testid*="mic"], [data-recording]');
+
+/**
+ * What stands still in `card` as rows over it fold: the first row he sees that is no line and none that folds, else a line,
+ * else its name. Never its name first: pinned, it is at the top of his view wherever the rows under it go (2026-12-25: a
+ * Request folded over the decision he read threw it 425 px up).
+ */
+function heldRow(card: Element, view: DOMRect): Element {
+  const head = card.querySelector('.org-thread-head'), pin = head ? head.getBoundingClientRect() : null;
+  const from = Math.max(view.top, pin && pin.top <= view.top + 1 ? pin.bottom : view.top);
+  const rows = [...card.querySelectorAll<HTMLElement>('.org-thread-boxes > li')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > from + 1 && r.top < view.bottom; });
+  return rows.find((x) => !x.dataset.late && !x.matches('.org-request-fold, .is-line')) ?? rows.find((x) => !x.dataset.late) ?? head ?? card;
+}
 
 /** Folds what `how` says of a card (none: all he is done with), what stands at `el` held where it is. */
 type Fold = (el: Element | null, how?: () => () => void) => void;
@@ -125,9 +155,11 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
   useLayoutEffect(() => {
     const h = held.current;
     held.current = null;
-    if (!h?.el.isConnected) return;
-    keepAt(h.el, h.at);
-    if (Math.abs(h.el.getBoundingClientRect().top - h.top) <= 1) return;
+    if (!h) return;
+    if (h.el.isConnected) {
+      keepAt(h.el, h.at);
+      if (Math.abs(h.el.getBoundingClientRect().top - h.top) <= 1) return;
+    }
     h.undo();
     redraw((n) => n + 1);
   }, [turn]);
@@ -163,7 +195,7 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
       if (card.getBoundingClientRect().top >= view.bottom) { fold(null); return; }
       const next = [...document.querySelectorAll('.org-thread')].find((x) => x !== card && scrollerOf(x) === box && x.getBoundingClientRect().bottom > view.top && x.getBoundingClientRect().top < view.bottom);
       if (!next || !box) return;
-      const inner = [...next.querySelectorAll('[data-testid="org-thread-entry"], .org-thread-head')].find((x) => x.getBoundingClientRect().bottom > view.top) ?? next;
+      const inner = heldRow(next, view);
       holdInBox(box, { el: inner });
       fold(inner);
     }, { root: box, threshold: 0 });
@@ -198,7 +230,7 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
       const view = (box ?? document.documentElement).getBoundingClientRect();
       const inView = (x: Element) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; };
       const top = [...document.querySelectorAll('.org-thread')].find((x) => scrollerOf(x) === box && inView(x));
-      const held = top && ([...top.querySelectorAll('[data-testid="org-thread-entry"], .org-thread-head')].find((x) => inView(x) && !out.includes(x as HTMLElement)) ?? top);
+      const held = top && heldRow(top, view);
       if (held && box) holdInBox(box, { el: held });
       fold(held ?? null, () => foldBoxes(id, out.flatMap((x) => (x.dataset.late ?? '').split('\n'))));
     }, { root: box, threshold: 0 });
