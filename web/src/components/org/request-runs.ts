@@ -52,8 +52,10 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   // An answer an older server filed on it is its own, unless the one after it holds the same.
   const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
   const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
+  // Never into words he typed in another box, a question's or the first post's or the summary's: they are that one's.
+  const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const { re } = byId.get(id) as Msg & { re?: string }; return !!re && !ids.includes(re); });
   const into = new Map<string, string>();
-  for (let i = all.length - 2; i >= 0; i--) if (loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
+  for (let i = all.length - 2; i >= 0; i--) if (!elsewhere(all[i]!, all[i + 1]!) && loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
   for (const ids of all) {
     const own = into.get(ids[0]!);
     if (own) { (groups.get(own) ?? groups.set(own, { ids: [], times: 0 }).get(own)!).ids.push(...ids); continue; }

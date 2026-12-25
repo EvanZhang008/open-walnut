@@ -435,13 +435,21 @@ function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
 }
 
 /**
- * His message `m` may join the request of `prev` right before it: a plain line, or a line typed in the
- * same card's box as `prev` (same `re` and the same reply names). Pure.
+ * His message `m` may join the request of `prev` right before it: a line typed in no box, which goes by time, or one
+ * typed in `prev`'s own box, or in the same box as `prev` (same `re` and the same reply names). Words typed in another
+ * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
+ * Request 2, asked later and not answered yet). Pure.
  */
-function joinsAfter(prev: Pick<Msg, 're' | 'reReplies'>, m: Pick<Msg, 're' | 'reReplies'>): boolean {
-  if (!m.reReplies?.length) return true;
-  const a = prev.reReplies ?? [];
-  return !!m.re && prev.re === m.re && a.length === m.reReplies.length && m.reReplies.every((n) => a.includes(n));
+function joinsAfter(prev: Pick<Msg, 'id' | 're' | 'reReplies'>, m: Pick<Msg, 're' | 'reReplies'>): boolean {
+  if (!m.re) return !m.reReplies?.length;
+  const a = prev.reReplies ?? [], b = m.reReplies ?? [];
+  return (prev.id === m.re && !b.length) || (prev.re === m.re && a.length === b.length && b.every((n) => a.includes(n)));
+}
+
+/** The question his words `m` were typed in the box of: his message there they are read under (`sameAs`, same-question.ts headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
+function askedIn(e: Edit, m: Msg): Pick<Msg, 'sameAs'> {
+  const box = m.re && !m.sameAs && !m.followsTo && !m.apartFrom ? e.msgs.find((x) => x.id === m.re && x.id !== m.id && !x.reactsTo) : undefined;
+  return box ? { sameAs: box.id } : {};
 }
 
 function sameAnswer(a: Msg['answer'], b: Msg['answer']): boolean {
@@ -518,7 +526,7 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
       const x = xs.byMsg.get(m.id);
       const replies = m.answer && heldBefore(g.e, m) ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
-      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
+      g.e.setMessage(i, { req: no, round, ...askedIn(g.e, m), ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
     });
   }
   return reactions;
