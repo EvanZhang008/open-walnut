@@ -1492,6 +1492,16 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   min-width: 0;
 }
 
+/* On a phone a form's paired fields stand one under the other, each the card's width: side by
+   side, two halves of a 320 px card cut their own placeholders, and a third of it cut a select's
+   value ("This M"). Each stacked group keeps its own 12 px below, so the row adds no gap; in the
+   routine's check box, whose groups have none, the row takes the box's own 10 px. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .form-row { flex-direction: column; gap: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .form-row .form-group { flex: none; }
+  :is(.app-shell-navigation, .is-phone-layer) .routine-check-box .form-row { gap: 10px; }
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -13562,6 +13572,20 @@ html .task-kebab-section-label.wn-menu-heading {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On a phone a source's description stands under its name, whole: beside it, 130 px cut six of
+   nine to an ellipsis. It starts where the name does (past the 16 px box and its 8 px gap), close
+   under the row's 44 px finger target, and reads at 12 px. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .context-source-row { flex-wrap: wrap; row-gap: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .context-source-desc {
+    flex: 1 1 100%;
+    margin-top: -8px;
+    padding-left: 24px;
+    font-size: var(--font-size-sm);
+    white-space: normal;
+  }
 }
 
 /* ===== Responsive ===== */

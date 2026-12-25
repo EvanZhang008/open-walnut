@@ -103,7 +103,7 @@ export function CommandForm({ command, onSave, onCancel }: CommandFormProps) {
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short description shown in autocomplete"
+                placeholder="Shown in autocomplete"
               />
             </MicField>
           </div>
