@@ -82,15 +82,15 @@ describe('Threads on by his own switch: the whole set, on a real server', () => 
     expect(view.threads.find((x) => x.id === id)).toMatchObject({ shown: true })
   }, 90_000)
 
-  it('his Acknowledge files it as known and records his press: the card greys in place, his Undo drawn', async () => {
+  it('his Acknowledge files it as done and records his press: the card greys in place, his Undo drawn', async () => {
     const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
     expect(res.status, await res.clone().text()).toBe(200)
     const t = (await readThreads(flow.taskId)).threads.find((x) => x.id === id)!
     // Acknowledge means he knows (ack_means_known, one of the set): the task's work still runs, so the
-    // card goes to Known, by his hand, and leaves his sight.
+    // card goes to Done (the group the set draws, thread-done-kind.ts), by his hand, and leaves his sight.
     expect(t.known?.by).toBe('human')
     const view = await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).json() as { threads: Array<{ id: string; shown?: boolean; group?: string }> }
-    expect(view.threads.find((x) => x.id === id)).toMatchObject({ shown: false, group: 'known' })
+    expect(view.threads.find((x) => x.id === id)).toMatchObject({ shown: false, group: 'finished' })
     // His press is recorded only while greyed cards stay (threads_ack_stays): the card greys where it
     // stands, his Undo drawn on it.
     expect(t.ackUndo?.length).toBe(1)

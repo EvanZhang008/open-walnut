@@ -50,7 +50,7 @@ export const stands = (e: DayEntry, saidAt: string): boolean => e.corrected === 
 export const complaintOf = (e: DayEntry): string => e.repeats ?? e.at;
 
 /** The finding the judge named; of several about that complaint, the one whose correction stands, so none goes twice. Pure. */
-export function repeatOf(found: readonly FoundBefore[], named: string | undefined, saidAt: string): FoundBefore | undefined {
+export function complaintSeen(found: readonly FoundBefore[], named: string | undefined, saidAt: string): FoundBefore | undefined {
   const f = found.find((x) => x.id === named);
   if (!f) return undefined;
   const all = found.filter((x) => complaintOf(x.entry) === complaintOf(f.entry));

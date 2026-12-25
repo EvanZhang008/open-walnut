@@ -59,8 +59,8 @@ export function markdownHits(file: string, text: string): string[] {
 const NAME_ATTRIBUTES = new Set(['className', 'data-testid', 'id', 'key', 'htmlFor']);
 /** Attributes whose value is text on the screen: one word of it counts. */
 const TEXT_ATTRIBUTES = new Set(['title', 'label', 'placeholder', 'aria-label', 'alt', 'hint', 'description', 'tooltip']);
-/** `log.warn(...)`, `log.session[level](...)`, `opts.log(...)`, `d.log?.(...)`. */
-const LOG_CALL = /(^|\.)(log|logger|console)([.[]|$)/;
+/** `log.warn(...)`, `log.session[level](...)`, `opts.log(...)`, `d.log?.(...)`, `holdLog(...)` (daemon-hold-news.ts: a warn once, then info). */
+const LOG_CALL = /(^|\.)(log|logger|console|holdLog)([.[]|$)/;
 /** What a string may sit inside and still be the argument itself: `a ? 'x' : 'y'`, `'x' + y`, `('x')`. */
 const passesThrough = (n: ts.Node) => ts.isConditionalExpression(n) || ts.isBinaryExpression(n) || ts.isParenthesizedExpression(n);
 

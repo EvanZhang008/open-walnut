@@ -15,6 +15,7 @@ import { VoiceSpeaker, type PieceRead } from '../../../web/src/voice/voice-speak
 import { goesOnFrom } from '../../../web/src/voice/broken-piece'
 import { estimatedSeconds } from '../../../web/src/voice/stream-reader'
 import type { SpokenReply } from '../../../web/src/api/voice'
+import { timersArmed } from '../../helpers/wall-clock-cures'
 
 const RATE = 1000
 const ZH = '\u8fd9\u4e2a\u95ee\u9898\u7684\u539f\u56e0\u662f\uff0c\u6bcf\u6b21\u66f4\u65b0\u7684\u65f6\u5019\uff0c\u65e7\u7684\u8bb0\u5f55\u6ca1\u6709\u88ab\u6e05\u6389\uff0c\u6240\u4ee5\u5217\u8868\u91cc\u4f1a\u51fa\u73b0\u4e24\u6761\u4e00\u6837\u7684\u5185\u5bb9\u3002'
@@ -256,9 +257,10 @@ describe('a piece whose stream breaks part way', () => {
     open({ ...WAITS, awayMs: 1_200 })
     server.cutAt = 5
     server.onCut = () => { server.silent = true }
-    const from = performance.now()
-    expect(await speaker.enqueue(reply(ZH, NEXT))).toBe('done')
-    expect(performance.now() - from).toBeLessThan(4_000)
+    const { outcome, delays } = await timersArmed(() => speaker.enqueue(reply(ZH, NEXT)), { from: () => server.silent })
+    expect(outcome).toEqual({ status: 'fulfilled', value: 'done' })
+    // The server never answers, so only the ask's own deadline ends it: what is left of the limit, not the usual one.
+    expect(delays.filter((ms) => ms > 1_000 && ms <= 1_200), `timers armed: ${delays.join(', ')}`).not.toEqual([])
     expect(waitings).toBeGreaterThan(0)
     expect(cutOffs).toBe(1)
   })

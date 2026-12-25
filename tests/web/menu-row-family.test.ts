@@ -40,6 +40,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sourceLiterals } from '../helpers/source-literals';
 import { scanCss, walk } from './css-scan';
 
 const WEB_SRC = path.join(__dirname, '../../web/src');
@@ -373,7 +374,7 @@ function writtenClasses(plain: string | undefined, expr: string | undefined): st
   if (plain !== undefined) return [...new Set(plain.split(/\s+/).filter(Boolean))];
   const text = expr ?? '';
   const templates = [...text.matchAll(/`((?:[^`$]|\$(?!\{)|\$\{(?:[^{}]|\{[^{}]*\})*\})*)`/g)].map((m) => m[1].replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, ' '));
-  const quoted = [...text.matchAll(/'([^']*)'|"([^"]*)"/g)].map((m) => m[1] ?? m[2]);
+  const quoted = sourceLiterals(text).filter((l) => l.quote === "'" || l.quote === '"').map((l) => l.value);
   return [...new Set([...templates, ...quoted].join(' ').split(/[^\w-]+/).filter(Boolean))];
 }
 /** What the family's danger rule must name for each danger row the components write: `.row.danger` for a

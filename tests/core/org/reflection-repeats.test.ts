@@ -16,7 +16,7 @@ import { dayLines } from '../../../src/core/org/reflection/nightly.js'
 import { readPains } from '../../../src/core/org/reflection/pains-store.js'
 import type { Finding } from '../../../src/core/org/reflection/judge.js'
 import { readDayEntries, reflectionDayFileOf, type DayEntry } from '../../../src/core/org/reflection/records.js'
-import { addsNothing, repeatOf, type FoundBefore } from '../../../src/core/org/reflection/repeats.js'
+import { addsNothing, complaintSeen, type FoundBefore } from '../../../src/core/org/reflection/repeats.js'
 import { localDate, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const START = Date.parse('2026-12-22T18:00:00Z')
@@ -128,11 +128,11 @@ describe('which finding a repeat is, and whether it adds anything', () => {
 
   it('of several about one complaint, the one whose correction went, so it never goes twice', () => {
     const found = [was('F1', T('10:05')), was('F2', T('10:10'), { corrected: 'sent', repeats: T('10:05') }), was('F3', T('10:12'))]
-    expect(repeatOf(found, 'F1', T('10:00'))?.id).toBe('F2')
-    expect(repeatOf(found, 'F3', T('10:00'))?.id).toBe('F3')
-    expect(repeatOf(found, undefined, T('10:00'))).toBeUndefined()
+    expect(complaintSeen(found, 'F1', T('10:00'))?.id).toBe('F2')
+    expect(complaintSeen(found, 'F3', T('10:00'))?.id).toBe('F3')
+    expect(complaintSeen(found, undefined, T('10:00'))).toBeUndefined()
     // Written after that correction reached the session, whichever of the two the judge names.
-    expect(repeatOf(found, 'F1', T('10:30'))).toBeUndefined()
+    expect(complaintSeen(found, 'F1', T('10:30'))).toBeUndefined()
   })
 
   it('a note of the step check, a dropped hold, or a hold older than his words is no correction that stands', () => {

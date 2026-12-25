@@ -32,8 +32,11 @@ const OPENS = /\bopenGrouped\(|\bopenGroupLine\(/
 const EVERY_ROW = /querySelectorAll\(\s*'\[data-testid="mail-row"\]'\s*\)/
 const GROUP_ROWS_READ = /\.locator\(\s*'\[data-testid="mail-row"\]'\s*\)\.(?:evaluateAll|count|allTextContents)\(/
 
+/** The place of the Important section, which every open group above it pushes down as its pages come. */
+const BELOW_GROUPS_PLACE = /'mail-important-head'\)\.boundingBox\(\)\)!\.y/
+
 /**
- * Lines of `src` that read mail rows after the test opened the grouped list or a group (the
+ * Lines of `src` that read mail rows, or note where the Important section stands, after the test opened the grouped list or a group (the
  * `test(` block's last openGrouped / openGroupLine before it) with no busy wait between the two: a
  * page.evaluate over every row, a call of a closure that does one, or a read of a locator's rows.
  */
@@ -56,7 +59,7 @@ export function readsTooSoon(src: string): number[] {
       if (opened < 0) return
       const declares = /^\s*const \w+ = (?:async )?\([^)]*\) => page\.evaluate\(/.test(l)
       const calls = [...readers].some((name) => new RegExp(`\\bawait ${name}\\(\\)`).test(l))
-      const reads = calls || GROUP_ROWS_READ.test(l) || (!declares && EVERY_ROW.test(l) && /page\.evaluate\(/.test(l))
+      const reads = calls || GROUP_ROWS_READ.test(l) || BELOW_GROUPS_PLACE.test(l) || (!declares && EVERY_ROW.test(l) && /page\.evaluate\(/.test(l))
       if (reads && !block.slice(opened + 1, i).some((b) => BUSY_WAIT.test(b))) bad.push(start + i + 1)
     })
   })
@@ -91,6 +94,10 @@ describe('open mail groups are counted once they stop reading pages', () => {
     expect(readsTooSoon(settled)).toEqual([])
     const group = [`test('a group', async ({ page }) => {`, `    const group = await openGroupLine(page, id)`, `    const shown = await group.locator('[data-testid="mail-row"]').evaluateAll((rows) => rows.length)`, `})`].join('\n')
     expect(readsTooSoon(group)).toEqual([3])
+    // Where Important stands: noted at 594 px, read again at 1251 once the groups had their pages (2026-12-24).
+    const place = [`test('place', async ({ page }) => {`, `    await openGrouped(page, fixture)`, `    const headY = (await page.getByTestId('mail-important-head').boundingBox())!.y`, `})`]
+    expect(readsTooSoon(place.join('\n'))).toEqual([3])
+    expect(readsTooSoon([...place.slice(0, 2), wait, ...place.slice(2)].join('\n'))).toEqual([])
     // A group opened after the wait starts a new chain: it needs its own wait.
     const again = [`test('two', async ({ page }) => {`, `    await openGrouped(page, fixture)`, wait, `    await openGroupLine(page, id)`, `    const shown = await group.locator('[data-testid="mail-row"]').evaluateAll((rows) => rows.length)`, `})`].join('\n')
     expect(readsTooSoon(again)).toEqual([5])

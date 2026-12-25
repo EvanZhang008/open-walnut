@@ -55,6 +55,8 @@ test.describe('the ordinary fixture', () => {
 
   test('new mail changes numbers under the pointer and moves no line; the group moves up once the pointer leaves', async ({ page }) => {
     await openGrouped(page, fixture)
+    // The groups above Important read their pages one after another: its place is noted once none grows.
+    await expect(page.locator('[data-testid="mail-group-kids"][aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 })
     await pointerOnList(page)
     const order = await lineIds(page)
     const pay = (await getGroups(fixture, ALL_INBOXES)).groups.find((one: { label: string }) => one.label === 'Pay & statements')

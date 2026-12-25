@@ -31,7 +31,7 @@ import { readPains } from './pains-store.js';
 import { backfillDropped, mergeGuidance, type MergeDeps } from './guidance-merge.js';
 import { alignGuidance } from './guidance-align.js';
 import { recordPain } from './pain-record.js';
-import { addsNothing, complaintOf, foundBefore, foundLine, lessonOf, repeatOf, stands } from './repeats.js';
+import { addsNothing, complaintOf, foundBefore, foundLine, lessonOf, complaintSeen, stands } from './repeats.js';
 
 export { ANSWER_GRACE_MS, MOMENT_MAX_AGE_MS, type Candidate } from './candidates.js';
 export { nearlySame } from './records.js';
@@ -247,7 +247,7 @@ export async function reflectOnCandidate(
   const f1 = verdict.verdict === 'bad_decision' ? verdict.finding : null;
   const said1 = f1 ? quoteTimeOf(c, f1.user_quote, sources) : '';
   // The same complaint found before (repeats.ts): with nothing to add it is only counted on that finding, so nothing is kept for a restart.
-  const first = f1?.repeats ? repeatOf(await foundBefore(node.id, c.task.id, judgedAt), f1.repeats, said1) : undefined;
+  const first = f1?.repeats ? complaintSeen(await foundBefore(node.id, c.task.id, judgedAt), f1.repeats, said1) : undefined;
   const toldBefore = !!first && stands(first.entry, said1);
   const nothingNew = !!first && addsNothing(first.entry, f1!, said1, !lessonOnly && !f1!.already_fixed && !!f1!.correction);
   // Judged: from here on a restart never gives the moment back, so its correction, hold, lesson, pain and record are
