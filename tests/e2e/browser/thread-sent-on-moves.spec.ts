@@ -20,7 +20,10 @@ import { PROD } from './thread-leave-stay-helpers'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_node_closes_finished', 'threads_ack_clear', 'threads_organize']
-const SERVER_ON = Object.fromEntries(['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up', 'threads_ack_stays', 'threads_done_group', 'threads_node_closes_finished', 'threads_one_card', 'threads_layers'].map((k) => [k, true]))
+// `threads_answer_before_ask`: as production has it, his own words on a decision end it and read the words it was asked with.
+// Since 2026-12-24 (b7c4eda9e1, a card's word and group go by what he did with each message) a card whose decision his
+// words did not end stays under Needs you, so the walk needs it.
+const SERVER_ON = Object.fromEntries(['threads_answer_before_ask', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up', 'threads_ack_stays', 'threads_done_group', 'threads_node_closes_finished', 'threads_one_card', 'threads_layers'].map((k) => [k, true]))
 const shot = shotTo(process.env.SENT_STILLS ?? 'test-results/sent-on')
 /** Longer than a write of this page's own is remembered (own-thread-writes.ts OWN_MOVE_MS, read off Date.now, which the page's clock moves). */
 const PAST_OWN_WRITE = 8_500

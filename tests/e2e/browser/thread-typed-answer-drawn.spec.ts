@@ -26,8 +26,10 @@ let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
     ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
-  // The server keeps what an Acknowledge changed, so his Undo can name it.
-  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
+  // The server keeps what an Acknowledge changed, so his Undo can name it. His own words on a decision end it, as production
+  // has it: without that the decision stands after them and, a card's word going by what he did with each message since
+  // 2026-12-24, the card is his again.
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true, threads_answer_before_ask: true })
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
 

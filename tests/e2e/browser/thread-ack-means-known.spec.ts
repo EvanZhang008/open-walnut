@@ -211,17 +211,23 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   expect(pageErrors).toEqual([])
 })
 
-test('with the Brief on, the placed thread is in the quiet in-progress list, saying what it waits on', async ({ page, request }) => {
+test('with the Brief on, the placed thread is in the quiet snoozed list, saying what it waits on', async ({ page, request }) => {
   await flags(request, { brief_off: false })
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await openLead(page)
-  const toggle = page.getByTestId('org-threads-hidden')
-  await expect(toggle).toBeVisible({ timeout: 20_000 })
+  // Since 2026-12-24 a wait the lead's AI sets is a snooze with a time (thread-wait-time.ts), so the card stands with the
+  // snoozed ones; what is at work stays in the in-progress list beside it.
+  const toggle = page.getByTestId('org-threads-snoozed')
+  await expect(toggle).toHaveText('1 snoozed', { timeout: 20_000 })
   await expect(page.getByTestId('org-threads-known')).toHaveCount(0)
   await toggle.click()
-  const held = page.locator(`ul[data-show="hidden"] [data-testid="org-thread"][data-thread-id="${ids.work}"]`)
+  const held = page.locator(`ul[data-show="snoozed"] [data-testid="org-thread"][data-thread-id="${ids.work}"]`)
   await expect(held).toBeVisible()
+  await expect(held.getByTestId('org-thread-state')).toHaveText('Snoozed')
+  await page.getByTestId('org-threads-hidden').click()
+  await expect(page.locator(`ul[data-show="hidden"] [data-testid="org-thread"][data-thread-id="${ids.wip}"]`)).toBeVisible()
+  await expect(page.locator(`ul[data-show="hidden"] [data-testid="org-thread"][data-thread-id="${ids.work}"]`)).toHaveCount(0)
   await expect(held.getByTestId('org-thread-known-wait')).toContainText(`Fix the oven timer ${STAMP}`)
   await shot(page, '4-brief-on-held')
   expect(pageErrors).toEqual([])
