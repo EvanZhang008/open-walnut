@@ -391,8 +391,10 @@ code, pre, .mono {
   font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Menlo', monospace;
 }
 
+/* A link's words read in the accent's text twin, as the family's link key does (.btn-link):
+   `--accent` is a fill, 4.0:1 as words on white (measured 2026-12-25; the twin reads 5.7:1). */
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -14130,7 +14132,6 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg-muted);
 }
 .sps-raw-host-nudge a {
-  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -25711,7 +25712,6 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 }
 
 .create-plugin-links a {
-  color: var(--accent);
   font-size: var(--font-size-md);
 }
 /* Two links on a line of their own, not in a sentence: on a phone each takes a finger (C19: 44 px). */

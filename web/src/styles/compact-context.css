@@ -38,5 +38,4 @@
 .idle-compact-percent[aria-invalid='true'] { border-color: var(--warning); }
 .idle-compact-saved { color: var(--fg-muted); font-size: var(--font-size-xs); }
 .idle-compact-setting-help { color: var(--fg-muted); font-size: var(--font-size-xs); }
-.idle-compact-setting-help a { color: var(--accent); }
 .idle-compact-error { color: var(--warning); font-size: var(--font-size-xs); }
