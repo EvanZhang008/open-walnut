@@ -561,9 +561,10 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     setOptimisticMsgs((prev) => [...prev, optimistic]);
     const chatRow = (news: ChatRowNews) => !!opts?.chatRow && tellChatRow(sessionId, news);
     const inChat = chatRow({ kind: 'sent', bubble: optimistic });
-    // Only a message somebody draws: here, or by the panel of the chat a card's reply is told to, which
-    // sets its row in this same step, so one commit holds both. A caller that only sends draws none.
-    if (acked && (!sendOnly || inChat)) ownWords.current.set(tempId, acked);
+    // Only a message somebody is known to draw: a chat that resends its bubbles, or the panel of the chat
+    // a card's reply is told to, which sets its row in this same step, so one commit holds both. A caller
+    // that names no option may take `send` alone, so the dock's and the search follow-up's chats go untimed too.
+    if (acked && (autoResend || inChat)) ownWords.current.set(tempId, acked);
     opts?.chatRow?.();
     // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
     // a second copy, and the saved one stays (useSavedMessages releases it).
@@ -635,7 +636,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       if (!waits) opts?.onRefused?.(err.message);
       return false;
     }
-  }, [touch, autoResend, sendOnly]);
+  }, [touch, autoResend]);
 
   const interruptSend = useCallback(async (sessionId: string, message: string, images?: ImageAttachment[], opts?: SessionSendOptions): Promise<boolean> => {
     const acked = images?.length ? null : clientBudgets().start('send', eventStart());
@@ -678,7 +679,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ...(opts?.hints ? { requestedHints: opts.hints } : {}),
       ...(opts?.draftOrigin ? { draftOrigin: opts.draftOrigin } : {}),
     };
-    if (acked) ownWords.current.set(tempId, acked);
+    if (acked && autoResend) ownWords.current.set(tempId, acked); // as `send`: a chat known to draw it
     setOptimisticMsgs((prev) => [...prev, optimistic]);
 
     try {
@@ -707,7 +708,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ));
       return false;
     }
-  }, [touch]);
+  }, [touch, autoResend]);
 
   /** Retry a failed message — resets to pending and re-sends via RPC.
    *

@@ -56,9 +56,9 @@ describe('the speed budgets are wired', () => {
     expect(src.match(/clientBudgets\(\)\.start\('send'/g)?.length).toBe(2);
     expect(src.match(/acked\?\.done\(\)/g)?.length).toBe(2);
     // Each times its own message from the commit that holds it, not from the state set before it.
-    // A caller that only sends draws none (tests/web/queue-read-once.test.ts); an interrupt is the drawing panel's own.
-    expect(src.match(/if \(acked && \(!sendOnly \|\| inChat\)\) ownWords\.current\.set\(tempId, acked\);/g)?.length).toBe(1);
-    expect(src.match(/if \(acked\) ownWords\.current\.set\(tempId, acked\);\n\s*setOptimisticMsgs\(/g)?.length).toBe(1);
+    // Only for a caller known to draw it (tests/web/queue-read-once.test.ts).
+    expect(src.match(/if \(acked && \(autoResend \|\| inChat\)\) ownWords\.current\.set\(tempId, acked\);/g)?.length).toBe(1);
+    expect(src.match(/if \(acked && autoResend\) ownWords\.current\.set\(tempId, acked\);[^\n]*\n\s*setOptimisticMsgs\(/g)?.length).toBe(1);
     expect(src).toMatch(/useLayoutEffect\(\(\) => \{[^}]*for \(const \{ queueId \} of optimisticMsgs\) \{\s*ownWords\.current\.get\(queueId\)\?\.drew\('ownWords'\);/);
   });
 

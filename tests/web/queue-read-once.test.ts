@@ -152,7 +152,8 @@ describe('when a send says its own message was on screen (ownWords, client-budge
     const Panel = () => { hooks.panel = useSessionSend('s1', { autoResend: true }); return null }
     const Sender = () => { hooks.sender = useSessionSend('s1', { sendOnly: true }); return null }
     const Alone = () => { hooks.alone = useSessionSend('s2', { sendOnly: true }); return null }
-    const m = mount(() => createElement('div', null, createElement(Panel), createElement(Sender), createElement(Alone)))
+    const Plain = () => { hooks.plain = useSessionSend('s1'); return null }
+    const m = mount(() => createElement('div', null, createElement(Panel), createElement(Sender), createElement(Alone), createElement(Plain)))
     await wait(50)
     const send = async (by: string, hook: Hook, sid: string, opts?: Parameters<Hook['send']>[3]) => {
       sending = by
@@ -163,6 +164,8 @@ describe('when a send says its own message was on screen (ownWords, client-budge
     expect(drew).toEqual(['panel ownWords'])
     await send('sender', hooks.sender!, 's1', { threadId: 'th-1' })
     expect(drew, 'a caller that only sends draws no message').toEqual(['panel ownWords'])
+    await send('plain', hooks.plain!, 's1', { threadId: 'th-1' })
+    expect(drew, 'nor is one known to be drawn by a caller that names no option').toEqual(['panel ownWords'])
     await send('card', hooks.sender!, 's1', { threadId: 'th-1', chatRow: () => {} })
     expect(drew, 'a card\'s reply stands in its chat').toEqual(['panel ownWords', 'card ownWords'])
     await send('unheard card', hooks.alone!, 's2', { threadId: 'th-2', chatRow: () => {} })
