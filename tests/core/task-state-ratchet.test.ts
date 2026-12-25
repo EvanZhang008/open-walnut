@@ -109,6 +109,8 @@ const PHASE_READERS: Record<string, number> = {
   // A scoped receiver's phase write validates NEED_ACTION before saving the note and report.
   'src/core/routines/trigger-api.ts': 2,
   'src/core/session-health-monitor.ts': 1,
+  // the clock a parked task wakes by, which a thread snoozed with no time takes for its own; it says no state of the task
+  'src/core/org/thread-wait-settle.ts': 1,
   // a parked task's requests stay open on a host the server is away from (the server's twin: request-progress.ts)
   'src/providers/offline-host-core.ts': 1,
   'src/core/session-hooks/builtins.ts': 3,

@@ -87,12 +87,12 @@ describe('a line for a thread another node holds', () => {
       const id = await childThread({ state: 'answered', reply: table })
       for (const state of ['working', 'waiting']) {
         const told: unknown[] = []
-        // No reply is written, so no word of its place is judged or told.
+        // No reply is written, so no word of its place is judged or told; a wait with no time hears when it is woken.
         await write([{ thread: id, part: step, latest: `Pond pumps: two of four checked (${state})`, state, continues: [57] }], told)
         const t = await threadOf(CHILD, id)
         expect(t.reply, state).toBe(table)
         expect(t.latest).toBe(`Pond pumps: two of four checked (${state})`)
-        expect(told).toEqual([])
+        expect(told, state).toEqual(state === 'waiting' ? [expect.objectContaining({ kind: 'until', key: 'until:none', thread: id })] : [])
       }
       // A progress line with only a summary says it as the TL;DR.
       await write([{ thread: id, state: 'working', summary: 'Pond pumps: three of four checked' }])
