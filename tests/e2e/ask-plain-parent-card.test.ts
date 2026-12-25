@@ -237,6 +237,17 @@ describe('a subtask\'s turn ends asking what a card of its plain parent asks him
     }
   })
 
+  it('the parent closes the card with no word of his: the subtask\'s own ask is his again', async () => {
+    const { parent, sub } = await family('th-7e4a0009', 'ask-wall0009')
+    answers(sub, asking(OWN_ASK), namesTheCard)
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    await waitsOnCard(sub, parent, 'th-7e4a0009')
+    const at = new Date().toISOString()
+    await putCard(parent.id, { ...card(parent.id, 'th-7e4a0009', 'ask-wall0009', [sub.id]), state: 'answered', updatedAt: at, closed: { how: 'dropped', at, by: `task:${parent.id}` } } as unknown as OrgThread)
+    await settle()
+    expect((await getTask(sub.id)).user_status).toMatchObject({ state: 'needs', ask: OWN_ASK })
+  })
+
   it('it says it is another decision: its ask is put on him as it said it', async () => {
     const { sub } = await family('th-7e4a0006', 'ask-wall0006')
     const asked = answers(sub, asking(OWN_ASK), asking(OWN_ASK, 'different'))
