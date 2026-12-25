@@ -4,6 +4,14 @@
  */
 import { chatCardPieces, chatCards, foldCardPieces, replyMerges, type ChatCards, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import { heldEndLine } from '../../../../src/lib/card-held-line';
+import { BoundedCache } from '../../../../src/lib/bounded-cache';
+
+/**
+ * A whole reply's pieces, kept by its text: the row that draws them and the scan of which rows hold a card
+ * (kept-cards.ts) ask for the same reply in one draw, and reading it is most of what either does. The pieces are
+ * read only, by everyone. The bound suits the rows a few open chats draw.
+ */
+const wholeReplies = new BoundedCache<ChatCards | null>(1_000, 1_000_000);
 
 /**
  * The reply's pieces as the chat draws them (chatCards), the part of an end line still written already its card once
@@ -12,7 +20,14 @@ import { heldEndLine } from '../../../../src/lib/card-held-line';
  * chatCards draws it: a line that cannot read so far keeps its words plain. Pure.
  */
 export function chatCardsWhileWritten(raw: string, streaming: boolean): ChatCards | null {
-  const held = streaming ? heldEndLine(raw) : null;
+  if (!streaming) {
+    const known = wholeReplies.get(raw);
+    if (known !== undefined) return known;
+    const cards = chatCards(raw, false);
+    wholeReplies.set(raw, cards);
+    return cards;
+  }
+  const held = heldEndLine(raw);
   if (!held) return chatCards(raw, streaming);
   const pieces = chatCardPieces(held.text, true);
   const last = pieces?.[pieces.length - 1];

@@ -133,7 +133,7 @@ import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from '
 import { cardTimesKept, ownWordsKept, type OwnWords } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
-import { keptCardKeys } from './kept-cards';
+import { keptCardKeys, keptCardRows } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -4768,11 +4768,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (last && settledShapes.current.get(keyOf(last)) !== last.kind) shapes[li] = { ...last, kind: 'open', answer: -1 };
     return { shapes, running: rows.flatMap((i) => messages[i].msgId ?? []).join('\n') };
   }, [messages, isStreaming, noActionSet, threadTree, rowThreadKey]);
-  // The rows that hold their turn's newest card of a thread (kept-cards.ts).
-  const cardRows = useMemo(() => new Set(!chatCardsOn ? [] : turnShapes.flatMap((t) => [...keptCardKeys([...turnRows(t)].flatMap((g) => {
-    const m = messages[g];
-    return m?.role === 'assistant' && m.hidden ? [[g, { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined }] as const] : [];
-  }))])), [chatCardsOn, turnShapes, messages, writtenReplies]);
+  // The rows drawn that hold their turn's newest card of a thread (kept-cards.ts).
+  const cardRows = useMemo(() => {
+    if (!chatCardsOn) return new Set<number>();
+    const drawn = new Set(historyParts.flatMap((part) => (part.kind === 'msg' ? [part.globalIndex] : [])));
+    return keptCardRows(turnShapes.map(turnRows), drawn, (g) => {
+      const m = messages[g];
+      return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined } : null;
+    });
+  }, [chatCardsOn, historyParts, turnShapes, messages, writtenReplies]);
   // processToolsOf's per-part answers; a new map whenever what they read changes.
   const processToolsCache = useMemo(
     () => new WeakMap<HistoryPart, SessionHistoryTool[] | null>(),

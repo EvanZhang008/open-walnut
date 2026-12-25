@@ -14,9 +14,9 @@ export interface FakeSession { id: string; taskId: string; title: string }
 /**
  * A row of a session's history as a test sets it (`net.histories`). `rawText` and `asides` are
  * what the raw read (`raw=1`) adds to it: the reply as written, and the lines no chat draws that
- * stand beside it. The chat's own reads never carry them.
+ * stand beside it. The chat's own reads never carry them. `hidden`: the lines the server took out of its words.
  */
-export interface FakeRow { role: string; msgId: string; timestamp: string; text: string; rawText?: string; asides?: unknown[] }
+export interface FakeRow { role: string; msgId: string; timestamp: string; text: string; hidden?: string; rawText?: string; asides?: unknown[] }
 
 /**
  * The instant the server's records are dated from, taken once: a record reads the same whenever

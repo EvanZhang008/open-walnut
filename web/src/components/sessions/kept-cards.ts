@@ -42,3 +42,20 @@ export function keptCardKeys<K>(replies: Iterable<readonly [K, CardReply]>): Rea
   for (const [key, r] of replies) for (const id of threadsOf(r).split(' ')) if (id) newest.set(id, key);
   return new Set(newest.values());
 }
+
+/**
+ * The rows drawn that hold their turn's newest card of some thread. `turns`: each turn's rows in order; `replyAt`: the
+ * row's reply, or null when it holds no card line. A turn is read from its first row drawn on: a row above that decides
+ * nothing of the ones under it, and one the window leaves out below may still write a card again. Turns with no row
+ * drawn are not read: a chat holds hundreds of rows and draws a part of them. Pure.
+ */
+export function keptCardRows(turns: Iterable<readonly number[]>, drawn: ReadonlySet<number>, replyAt: (row: number) => CardReply | null): ReadonlySet<number> {
+  const out = new Set<number>();
+  for (const rows of turns) {
+    const from = rows.findIndex((g) => drawn.has(g));
+    if (from < 0) continue;
+    const replies = rows.slice(from).flatMap((g) => { const reply = replyAt(g); return reply ? [[g, reply] as const] : []; });
+    for (const g of keptCardKeys(replies)) if (drawn.has(g)) out.add(g);
+  }
+  return out;
+}
