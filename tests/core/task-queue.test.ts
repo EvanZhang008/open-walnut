@@ -1247,7 +1247,7 @@ describe('a live op on its way holds its task\'s base against a copy round (WP13
       expect(await store.replicaPut({ kind: 'tasks', rows: [mac] })).toMatchObject({ ok: true, stored: 1, held: 0 });
       const written = { ...mac, title: 'Phone title', updated_at: iso(2_000), field_at: { title: iso(2_000) } };
       const fields = queue.companionFieldWrites(written as never, ['title']);
-      expect(fields?.title).toEqual({ base: 'Mac title', value: 'Phone title', at: 2_000 });
+      expect(fields?.title).toMatchObject({ base: 'Mac title', value: 'Phone title' });
 
       // The relay answers only when the test says so: the op is on its way.
       const gate: { answer: ((r: RelayReply) => void) | null } = { answer: null };

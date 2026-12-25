@@ -37,17 +37,13 @@ function orders<T>(xs: T[]): T[][] {
 
 let n = 0
 let seq = 0
-/** Drain one record; whether the leader took it. */
-async function drainOne(record: Record<string, unknown>): Promise<boolean> {
+async function drainOne(record: Record<string, unknown>): Promise<void> {
   let sent = false
-  let acked = false
   await runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
-    if (cmd === 'offline.ack') { acked = true; return { ok: true } }
     if (cmd !== 'offline.drain' || sent) return { ok: true, records: [], remaining: 0 }
     sent = true
     return { ok: true, records: [record], now: Date.now() }
   }) as never } as never)
-  return acked
 }
 
 async function start(o: { program: boolean; stopped: boolean }) {
@@ -118,17 +114,24 @@ describe('a store error while his message is made its task\'s input', () => {
   const mend = () => getDb()!.exec('DROP TRIGGER IF EXISTS t_break')
 
   it('the record is not taken, and its retry makes the run his', async () => {
-    _setHandoverBackoffForTesting([1, 1, 1])
+    _setHandoverBackoffForTesting([100, 100, 100])
     for (const stopped of [true, false]) {
       const t = await start({ program: true, stopped })
       const record = message(t, 'wrote', Date.now() - 60 * MIN, stopped)
+      // The host keeps the record until it is acked.
+      let acked = false
+      const drain = () => runOfflineHandover({ hostKey: 'devbox', journalV2: true, send: (async (cmd: string) => {
+        if (cmd === 'offline.ack') { acked = true; return { ok: true } }
+        return cmd === 'offline.drain' ? { ok: true, records: acked ? [] : [record], remaining: 0, now: Date.now() } : { ok: true }
+      }) as never } as never)
       breakRow(t.id)
-      try { expect(await drainOne(record), 'taken with the store broken').toBe(false) } finally { mend() }
+      try { await drain() } finally { mend() }
+      expect(acked, 'taken with the store broken').toBe(false)
       expect((await getTask(t.id)).tags).toEqual(['walnut:plugin-run'])
-      await new Promise((ok) => setTimeout(ok, 20))
-      expect(await drainOne(record), 'taken once it works').toBe(true)
-      expect(await getTask(t.id), `stopped ${stopped}`).toMatchObject({ phase: stopped ? 'NEED_ACTION' : 'IN_PROGRESS' })
-      expect((await getTask(t.id)).tags ?? []).toEqual([])
+      await vi.waitFor(async () => { await drain(); expect(acked, 'taken once it works').toBe(true) }, { timeout: 20_000, interval: 50 })
+      const now = await getTask(t.id)
+      expect(now.phase, `stopped ${stopped}`).toBe(stopped ? 'NEED_ACTION' : 'IN_PROGRESS')
+      expect(now.tags ?? []).toEqual([])
     }
-  })
+  }, 60_000)
 })

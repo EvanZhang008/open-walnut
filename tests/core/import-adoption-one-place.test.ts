@@ -35,7 +35,7 @@ describe('adoption of an imported task happens in one place', () => {
     // Its callers: applySessionPhase, a host's replayed delivery into a task that is not complete, and a
     // person's message a host's resume or the companion delivered without this leader.
     expect(src.filesWith(/(?<!function )\badoptOnInput\(/)).toEqual(['src/core/offline-handover.ts', 'src/core/phase.ts', 'src/core/sessions/person-delivery.ts'])
-    expect(src.code('src/core/sessions/person-delivery.ts')).toMatch(/if \(reopens \|\| [^\n]*\) \{\s*await applySessionPhase\(taskId, 'session:input',[\s\S]*?\n\s*return\s*\}\s*await adoptOnInput\(taskId, source, via, task\)/)
+    expect(src.code('src/core/sessions/person-delivery.ts')).toMatch(/if \(reopens \|\| [^\n]*\) \{\s*await applySessionPhase\(taskId, 'session:input',[\s\S]*?\n\s*\} else \{\s*await adoptOnInput\(taskId, source, via, task\)/)
     expect(src.code('src/core/offline-handover.ts')).toMatch(/if \(task\.phase !== 'COMPLETE'\) \{\s*await adoptOnInput\(/)
   })
 
