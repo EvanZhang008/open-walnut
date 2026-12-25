@@ -102,11 +102,11 @@ async function seen(card: Locator) {
         each: Array.from(b.querySelectorAll<HTMLElement>('[data-testid="org-request-response"]')).map((e) => e.dataset.each ?? ''),
         stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey'),
       })),
-      // The names of its Requests something can be read through: each stays in sight over its words, so it has a ground of its own, and nothing of its Request is drawn over it.
+      // The names of its Requests something can be read through: each stays in sight over its words, so it has a ground of its own, and nothing of its Request is drawn over it but its last row, whose keys he presses.
       seeThrough: Array.from(c.querySelectorAll<HTMLElement>('.is-request:not(.is-line) > .org-request-title')).flatMap((n) => {
         const r = n.getBoundingClientRect(), x = r.left + 60, at = document.elementFromPoint(x, r.top + 24);
         const ground = getComputedStyle(n).backgroundColor, name = (n.innerText ?? '').replace(/\s+/g, ' ').trim();
-        const over = at && n.parentElement!.contains(at) && !n.contains(at) ? `${name}: under ${at.className}` : null;
+        const over = at && n.parentElement!.contains(at) && !n.contains(at) && !at.closest('.org-thread-entry-meta') ? `${name}: under ${at.className}` : null;
         return [...(/^rgb\(|^color\([^/]*\)$/.test(ground) ? [] : [`${name}: ${ground}`]), ...(over ? [over] : [])];
       }),
       acks: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).filter((b) => shown(b.querySelector<HTMLElement>('[data-testid="org-thread-entry-ack"]'))).map((b) => b.dataset.ackId ?? ''),
