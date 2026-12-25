@@ -11,10 +11,10 @@
  * merged thread's own row says it on its one line (MergedThreadRow.tsx).
  *
  * The page stays still: the line he pressed stays where it is and says what the thread is now, until
- * the card is drawn anew. A split taken back leaves no thread of its own, so its card goes and its
+ * the card is drawn anew, in the height it had at his press, so nothing under it moves. A split taken back leaves no thread of its own, so its card goes and its
  * words are on the card they came from. A refusal is one sentence on the same line.
  */
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -50,14 +50,16 @@ export function changeWords(c: UndoableChange): { did: string; undone: string } 
 
 /** His press on one change's Undo: the change as pressed, held until the card is drawn anew once it went. */
 export function useTakeBack(t: Pick<OrgThread, 'id' | 'owner'>, state: OrgThreadsState | undefined) {
-  const [held, setHeld] = useState<{ c: UndoableChange; done: boolean } | null>(null);
+  const [held, setHeld] = useState<{ c: UndoableChange; done: boolean; height?: number } | null>(null);
+  const line = useRef<HTMLParagraphElement>(null);
   const press = useLeanCallback(async (c: UndoableChange) => {
     if (!state || (held && !held.done)) return;
-    setHeld({ c, done: false });
+    const height = line.current?.getBoundingClientRect().height;
+    setHeld({ c, done: false, height });
     const ok = await state.takeBack(t.id, c, t.owner?.task_id);
-    setHeld(ok ? { c, done: true } : null);
+    setHeld(ok ? { c, done: true, height } : null);
   }, [state, held, t.id, t.owner?.task_id]);
-  return { held, press };
+  return { held, press, line: { ref: line, style: held?.height ? { minHeight: held.height } : undefined } };
 }
 
 const NEVER = () => () => {};
@@ -82,14 +84,14 @@ export function ChangeBy({ by }: { by: string }) {
 }
 
 export function ThreadUndoLine({ t, state, parent = false }: { t: OrgThread; state: OrgThreadsState | undefined; /** The card has a parent line (ThreadParentLine.tsx). */ parent?: boolean }) {
-  const { held, press } = useTakeBack(t, state);
+  const { held, press, line } = useTakeBack(t, state);
   const undone = held?.done ? held.c : undefined;
   // The one he took back is on the list still until its read is in: never offered twice.
   const left = undone ? { ...t, undoable: t.undoable?.filter((x) => x.kind !== undone.kind || x.at !== undone.at || x.thread !== undone.thread) } : t;
   const c = held && !held.done ? held.c : t.closed ? undefined : changeOnLine(left, parent);
   if (!state || (!c && !undone)) return null;
   return (
-    <p className="org-thread-parent-line org-thread-undo-line" data-testid="org-thread-undo-line" data-kind={(c ?? undone)!.kind} {...(undone ? { 'data-undone': '' } : {})}>
+    <p {...line} className="org-thread-parent-line org-thread-undo-line" data-testid="org-thread-undo-line" data-kind={(c ?? undone)!.kind} {...(undone ? { 'data-undone': '' } : {})}>
       {undone && changeWords(undone).undone}
       {undone && c && ' \u00b7 '}
       {c && <>{changeWords(c).did} by <ChangeBy by={c.by} /><UndoKey t={t} c={c} state={state} busy={!!held && !held.done} onPress={(x) => void press(x)} /></>}
