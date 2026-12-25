@@ -213,6 +213,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const staysNow = useAckStaysNow();
   // Those he answered here stay where he answered them while the list holds his press; `holds`: which presses those are, so his Clear all takes them at once.
   const answered = useRef(new Map<string, Conversation>());
+  const beside = useRef(new Set<string>());
   const keepsAnswered = useKeysBelow();
   const holds = useAckStaysOf((m) => (keepsAnswered ? [...m.stays].filter(([id, s]) => answersDecision(s) || [...answered.current.values()].some((c) => c.t.id === id)).map(([id]) => id).join(' ') : ''));
   // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.
@@ -226,7 +227,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     const drawn = new Set(was.current?.order);
     const all = withPicks(byConversation(threads, shared, now, facts, made), (id) => drawn.has(id));
     const { stays } = staysNow();
-    const kept = keepsAnswered ? withAnswered(all, answered.current, threads, (c) => answersDecision(stays.get(c.t.id)) && !asksAnew(stays.get(c.t.id), c.t), (id) => stays.has(id)) : all;
+    const kept = keepsAnswered ? withAnswered(all, answered.current, threads, (c) => answersDecision(stays.get(c.t.id)) && !asksAnew(stays.get(c.t.id), c.t), (id) => stays.has(id), beside.current) : all;
     return withoutStanding(kept, stood, answered.current);
   }, [threads, shared, now, facts, made, keepsAnswered, staysNow, holds, stood]); // eslint-disable-line react-hooks/exhaustive-deps -- `holds`: the part of staysNow() it reads
   const place = placed(was.current, list);

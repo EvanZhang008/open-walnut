@@ -18,9 +18,9 @@ const heat = thread('heat', [said('m1', 1500, 'Why the alarm?', 'Still looking i
 const quote = thread('quote', [said('m3', 60, 'Are the quotes in?', 'Both are in.')]);
 const water = thread('water', [said('m4', 20, 'Move the watering to six')], { state: 'working' });
 
+const reply = (id: string, min: number, text: string, kind = 'answer') => ({ id, name: id, at: ago(min), filedAt: ago(min), text, kind, from: 'summary', placed: true });
+const asked = (id: string, min: number, text: string, replies: unknown[]) => ({ ...said(id, min, text), replies });
 describe('an answer the node wrote on the thread', () => {
-  const reply = (id: string, min: number, text: string, kind = 'answer') => ({ id, name: id, at: ago(min), filedAt: ago(min), text, kind, from: 'summary', placed: true });
-  const asked = (id: string, min: number, text: string, replies: unknown[]) => ({ ...said(id, min, text), replies });
   const itemsOf = (t: OrgThread) => byConversation([t], NONE, NOW, FACTS);
 
   it('is in the item of the question it answers, once, with its Acknowledge; not a second item over a question with no answer', () => {
@@ -44,6 +44,41 @@ describe('an answer the node wrote on the thread', () => {
     const read = (status: boolean) => byConversation([labels], NONE, NOW, { ...FACTS, once: true, status }).map((c) => [c.b?.messages[0]?.id, c.read]).sort();
     expect(read(true)).toEqual([['tm-1', true], ['tm-2', false]]);
     expect(read(false), 'with no status said, by its marks as before').toEqual([['tm-1', false], ['tm-2', false]]);
+  });
+
+  it('is as new as the newest of its answers, in its place and in the time it says', () => {
+    const once = (t: OrgThread, decides = false) => byConversation([t], NONE, NOW, { ...FACTS, once: true, decision: (x) => ({ stored: x, decides }) });
+    const shed = thread('shed', [asked('m8', 9000, 'Why is the shed door open?', [reply('A1', 6000, 'The hinge is loose.'), reply('A2', 60, 'A new hinge is here.'), reply('A3', 10, 'It is on, the door shuts.')])]);
+    const list = once(shed);
+    expect(list.map((c) => [c.at, c.said])).toEqual([[ago(10), ago(10)]]);
+  });
+  it('a decision under his question is an item beside his words with the answer they had', () => {
+    const words = 'Please decide: does the order go today?';
+    const order = thread('order', [{ ...asked('m9', 90, 'So many orders, put them together', [reply('A1', 80, 'Six orders became two.'), { ...reply('A2', 5, words), ask: 'Does the order go today?' }]), answer: { text: words, at: ago(5), part: true } }],
+      { state: 'needs', needsAt: ago(5), askId: 'ask-9', ask: 'Does the order go today?', reply: words, replyAt: ago(5) });
+    const list = byConversation([order], NONE, NOW, { ...FACTS, once: true, decision: (x) => ({ stored: x, decides: true }) });
+    const asks = list.filter((c) => c.b?.kind === 'decision'), said = list.filter((c) => c.b?.messages.some((m) => m.id === 'm9'));
+    expect(asks.map((c) => c.read)).toEqual([false]);
+    expect(said.map((c) => [c.b!.kind, c.b!.text])).toEqual([['answer', 'Six orders became two.']]);
+    // As before the question came: the item he has in front of him, and a draft begun in it, stay that one's.
+    expect(said.map((c) => [c.id, c.b!.key])).toEqual([['/order/m9', 'm9']]);
+    expect(asks.map((c) => c.id)).toEqual(['/order/decision']);
+  });
+  it('an answer he has not read beside a decision is said once, under his words, with its Acknowledge; one he has read asks nothing', () => {
+    const words = 'Please decide: does the order go today?', first = 'Six orders became two.';
+    const items = (read: boolean, more: unknown[] = []) => {
+      const a1 = { ...reply('rp-0000000001', 80, first), ...(read ? { acted: { at: ago(70), how: 'ack' } } : {}) }, a2 = { ...reply('rp-0000000002', 5, words, 'ask'), ask: 'Does the order go today?' };
+      const order = thread('order', [{ ...asked('tm-9', 90, 'So many orders, put them together', [a1, a2, ...more]), answer: { text: words, at: ago(5), part: true }, req: 1, round: 'A' }],
+        { state: 'needs', needsAt: ago(5), askId: 'ask-9', ask: 'Does the order go today?', reply: words, replyAt: ago(5), status5: { thread: 'decide', messages: { 'rp-0000000001': read ? 'acknowledged' : 'read', 'rp-0000000002': 'decide', 'rp-0000000003': 'read' }, boxes: {} } });
+      return byConversation([order], NONE, NOW, { ...FACTS, once: true, status: true, decision: (x) => ({ stored: x, decides: true }) });
+    };
+    const drawn = (list: Conversation[]) => list.filter((c) => c.b?.kind !== 'decision').map((c) => [c.b!.messages.map((m) => m.id), c.b!.text, c.b!.ack?.id ?? null, c.read]);
+    expect(drawn(items(false))).toEqual([[['tm-9'], first, 'tm-9', false]]);
+    expect(drawn(items(true))).toEqual([[['tm-9'], first, null, true]]);
+    // One more after the question: the items keep the names they had.
+    const later = items(true, [reply('rp-0000000003', 2, 'The van is full.')]);
+    expect(later.map((c) => c.id).sort()).toEqual(items(true).map((c) => c.id).sort());
+    expect(later.find((c) => c.b?.kind !== 'decision')).toMatchObject({ read: false, b: { ack: { id: 'tm-9' } } });
   });
 
   it('what he asked after it waits in an item of its own, whether he has read the answer or not', () => {
@@ -257,6 +292,97 @@ describe('a decision he answered in the By conversation view', () => {
     withAnswered(list(next), was, [next], answers, () => true);
     const shows = withoutStanding(withAnswered(list(wrote), was, [wrote], answers, () => true), [], was);
     expect(shows.flatMap((c) => c.b!.messages.map((m) => m.id))).toContain('c1');
+  });
+  const words = 'Please decide: does the order go today?', ASK = 'Does the order go today?';
+  const asking = { ...reply('rp-0000000002', 30, words, 'ask'), ask: ASK };
+  const picked = { ...asking, acted: { at: ago(2), how: 'choice' } };
+  /** The list as the page makes it: `steps`, what the thread keeps under his message each time the server serves it, the first with the question open. `slot`: what the message's one answer is (default the last). */
+  const walk = (steps: ReadonlyArray<ReadonlyArray<{ id: string; at: string; text: string; acted?: unknown }>>, slot = (l: ReadonlyArray<{ at: string; text: string }>) => l[l.length - 1]!) => {
+    const was = new Map<string, Conversation>(), beside = new Set<string>();
+    return steps.map((replies, i) => {
+      const last = slot(replies), open = i === 0;
+      const status5 = { thread: open ? 'decide' : 'read', messages: Object.fromEntries(replies.map((x) => [x.id, x.acted ? 'acknowledged' : x.text === words ? 'decide' : 'read'])), boxes: {} };
+      const t = thread('order', [{ ...asked('tm-9', 90, 'So many orders, put them together', [...replies]), answer: { text: last.text, at: last.at, part: true }, ...(replies.every((x) => x.acted) ? { readAt: ago(2) } : {}) }],
+        open ? { state: 'needs', needsAt: ago(30), askId: 'ask-9', ask: ASK, reply: words, replyAt: ago(30), status5 } : { state: 'working', status5 });
+      const items = byConversation([t], NONE, NOW, { ...FACTS, once: true, status: true, decision: (x) => ({ stored: x, decides: open }) });
+      return withAnswered(items, was, [t], () => open, () => true, beside);
+    });
+  };
+  const stays = (l: readonly Conversation[]) => l.filter((c) => c.b?.kind !== 'decision').map((c) => ({ id: c.id, texts: [...(c.b!.more ?? []).map((r) => r.text), c.b!.text], read: c.read }));
+  it('an answer beside it that he has not read stays where it is, unread, once he has picked and the next reply came', () => {
+    const van = reply('rp-0000000003', 10, 'The van is full.');
+    const [before, after, next] = walk([[asking, van], [picked, van], [picked, van, reply('rp-0000000004', 1, 'It goes at noon.')]], (l) => (l.length > 2 ? l[2]! : l[0]!));
+    expect(stays(before!)).toEqual([{ id: '/order/tm-9/said', texts: ['The van is full.'], read: false }]);
+    expect(stays(after!)).toEqual(stays(before!));
+    expect(stays(next!)).toEqual([{ id: '/order/tm-9/said', texts: ['The van is full.', 'It goes at noon.'], read: false }]);
+    expect(decision(next!).map((c) => c.id), 'and the decision is once where he answered it').toEqual(['/order/tm-9']);
+  });
+  it('the reply that comes under the words the decision stood on is an item of its own', () => {
+    const [, after, next] = walk([[asking], [picked], [picked, reply('rp-0000000004', 1, 'It goes at noon.')]]);
+    expect(stays(after!), 'the question is said on the decision alone').toEqual([]);
+    expect(stays(next!)).toEqual([{ id: '/order/tm-9/said', texts: ['It goes at noon.'], read: false }]);
+  });
+  it('his words with no answer under them are on the decision alone, and are one line by their own name once it goes', () => {
+    const was = new Map<string, Conversation>(), beside = new Set<string>();
+    const open = thread('order', [{ ...asked('tm-9', 90, 'So many orders, put them together', [asking]), answer: { text: words, at: ago(30), part: true } }], { state: 'needs', needsAt: ago(30), askId: 'ask-9', ask: ASK, reply: words, replyAt: ago(30) });
+    const wrote = thread('order', [said('tm-9', 90, 'So many orders, put them together')], { state: 'working' });
+    const made = (t: OrgThread, decides: boolean) => byConversation([t], NONE, NOW, { ...FACTS, once: true, decision: (x) => ({ stored: x, decides }) });
+    withAnswered(made(open, true), was, [open], () => true, () => true, beside);
+    expect(withAnswered(made(wrote, false), was, [wrote], () => false, () => true, beside).map((c) => [c.id, c.b?.kind])).toEqual([['/order/tm-9', 'decision']]);
+    expect(withAnswered(made(wrote, false), was, [wrote], () => false, () => false, beside).map((c) => c.id)).toEqual(['/order/tm-9']);
+  });
+  it('a read answer beside it does not take the question in once he picked', () => {
+    const first = { ...reply('rp-0000000001', 80, 'Six orders became two.'), acted: { at: ago(70), how: 'ack' } };
+    const [before, after] = walk([[first, asking], [first, picked]]);
+    const says = (l: readonly Conversation[]) => stays(l).map((c) => [c.id, c.texts]);
+    expect(says(before!)).toEqual([['/order/tm-9', ['Six orders became two.']]]);
+    expect(says(after!)).toEqual(says(before!));
+  });
+  it('a Reply begun in it is kept by the same key beside the decision, after it and on the next visit', () => {
+    const van = reply('rp-0000000003', 10, 'The van is full.');
+    const lists = walk([[asking, van], [picked, van]], (l) => l[0]!);
+    const t = thread('order', [asked('tm-9', 90, 'So many orders, put them together', [picked, van])], { state: 'working' });
+    const again = byConversation([t], NONE, NOW, { ...FACTS, once: true });
+    expect([...lists, again].map((l) => l.filter((c) => c.b?.kind !== 'decision').map((c) => c.b!.key))).toEqual([['tm-9'], ['tm-9'], ['tm-9']]);
+  });
+  it('a decision he made before stays under his words when he answers the next one', () => {
+    const old = { ...reply('rp-0000000001', 80, 'The red one is free.', 'ask'), ask: 'Which van do we take?', options: ['Red', 'Blue'], acted: { at: ago(70), how: 'choice' } };
+    const [before, after] = walk([[old, asking], [old, picked]]);
+    expect(stays(before!).map((c) => c.texts)).toEqual([['The red one is free.']]);
+    expect(stays(after!).map((c) => [c.id, c.texts])).toEqual(stays(before!).map((c) => [c.id, c.texts]));
+  });
+  it('an earlier answer that names the question, not read yet, stays once he picked', () => {
+    const early = reply('rp-0000000001', 80, `Six orders became two, and the baker is short of flour. ${ASK} I will ask Ann first.`);
+    const [before, after] = walk([[early, asking], [early, picked]]);
+    expect(stays(before!).map((c) => [c.texts, c.read])).toEqual([[[early.text], false]]);
+    expect(stays(after!)).toEqual(stays(before!));
+  });
+  it('what he wrote after his pick shows, on a thread whose messages keep no replies', () => {
+    const was = new Map<string, Conversation>(), beside = new Set<string>();
+    const his = { ...said('tm-9', 90, 'So many orders, put them together'), answer: { text: words, at: ago(30), part: true } };
+    const open = thread('order', [his], { state: 'needs', needsAt: ago(30), askId: 'ask-9', ask: ASK, reply: words, replyAt: ago(30) });
+    const next = thread('order', [said('tm-9', 90, 'So many orders, put them together'), said('p1', 3, 'Yes'), said('m10', 1, 'And tell Ann')], { state: 'working' });
+    const list = (t: OrgThread, decides: boolean) => withAnswered(byConversation([t], NONE, NOW, { ...FACTS, once: true, decision: (x) => ({ stored: x, decides }) }), was, [t], () => decides, () => true, beside);
+    list(open, true);
+    expect(list(next, false).filter((c) => c.b?.kind !== 'decision').flatMap((c) => c.b!.messages.map((m) => m.text))).toEqual(['And tell Ann']);
+  });
+  it('two questions answered in one visit are each said on their own decision alone', () => {
+    const was = new Map<string, Conversation>(), beside = new Set<string>();
+    const second = { ...reply('rp-0000000005', 5, 'Does it go by van?', 'ask'), ask: 'Does it go by van?' };
+    const at = (replies: unknown[], more: object) => {
+      const now = replies[replies.length - 1] as { text: string; at: string };
+      const t = thread('order', [{ ...asked('tm-9', 90, 'So many orders, put them together', replies), answer: { text: now.text, at: now.at, part: true } }], more);
+      return withAnswered(byConversation([t], NONE, NOW, { ...FACTS, once: true, decision: (x) => ({ stored: x, decides: (more as { state: string }).state === 'needs' }) }), was, [t], () => true, () => true, beside);
+    };
+    at([asking], { state: 'needs', needsAt: ago(30), askId: 'ask-9', ask: ASK, reply: words, replyAt: ago(30) });
+    at([picked, second], { state: 'needs', needsAt: ago(5), askId: 'ask-10', ask: 'Does it go by van?', reply: 'Does it go by van?', replyAt: ago(5) });
+    const last = at([picked, { ...second, acted: { at: ago(1), how: 'choice' } }, reply('rp-0000000006', 1, 'Good.')], { state: 'working' });
+    expect(stays(last).flatMap((c) => c.texts)).toEqual(['Good.']);
+  });
+  it('its name stays for the visit, so nothing moves as the decision goes', () => {
+    const van = reply('rp-0000000003', 10, 'The van is full.'), was = new Map<string, Conversation>(), beside = new Set(['/order/tm-9']);
+    const t = thread('order', [asked('tm-9', 90, 'So many orders, put them together', [picked, van])], { state: 'working' });
+    expect(withAnswered(byConversation([t], NONE, NOW, { ...FACTS, once: true }), was, [t], () => false, () => false, beside).map((c) => c.id)).toEqual(['/order/tm-9/said']);
   });
   it('one he did not answer goes with its question', () => {
     const was = new Map<string, Conversation>();

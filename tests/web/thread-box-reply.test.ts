@@ -88,7 +88,7 @@ const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { boxReplyDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { noteBegun } = await import('../../web/src/components/org/words-begun')
-const { draftKeysChanged, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
+const { draftKeysChanged, readDraft, readDraftJson, writeDraft, writeDraftJson } = await import('../../web/src/utils/drafts')
 const { _forgetServerSends } = await import('../../web/src/utils/server-sends')
 
 const NOW = Date.now()
@@ -294,6 +294,24 @@ describe('a reply from a box while the card waits on his decision', () => {
       // An answer names no box; a reply names the one it is for.
       expect(sent.map((s) => [s.text, !!s.box])).toEqual([['After the rain.', false], ['And bring the rake.', true]])
     } finally { taken = null; take(); await act(async () => {}) }
+  })
+
+  // 2026-12-25: By conversation draws the answer his words had by the key the decision has in the List, so its draft opens in the decision's field there.
+  it('words begun as a reply to another box, open again in the decision\'s field, are a reply there too, never its answer', async () => {
+    await draw(CARDS[0], STATUSES.decide)
+    await press(keysOf(boxOf(OLD))[0]!)
+    await type(own(boxOf(OLD))!, 'And for the tulips?')
+    const begun = () => readDraftJson(`${boxReplyDraftKey(ID, OLD)}:for`)
+    await vi.waitFor(() => expect(begun()).toEqual({ to: 'reply' }))
+    const decision = () => boxes().find((b) => b.dataset.kind === 'decision')!
+    const key = boxReplyDraftKey(ID, decision().dataset.entry!)
+    writeDraft(key, 'And for the tulips?')
+    writeDraftJson(`${key}:for`, begun())
+    active = null
+    flags.threads_keys_below = true
+    await draw(CARDS[0], STATUSES.decide)
+    await press(own(decision())!.closest('[data-testid="org-thread-box-reply-field"]')!.querySelector('[data-testid="org-thread-box-follow-send"]')!)
+    await vi.waitFor(() => expect(sent.map((s) => [s.text, !!s.box])).toEqual([['And for the tulips?', true]]))
   })
 
   it('an empty field closes on a second press, the focus back on the key', async () => {

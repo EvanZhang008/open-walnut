@@ -106,6 +106,8 @@ const SENT_BELOW = 'Sent, see below';
 /** The same at a card's end (useWordsAtEnd): the message stands over the field. */
 const SENT_ABOVE = 'Sent, see above';
 const GONE = 'That question is no longer open: this goes as a reply here';
+/** Over words begun as a reply elsewhere, open again in the decision's field. */
+const REPLY_HERE = 'This goes as a reply here, not as your answer';
 
 /** The decision left the card while his words waited in its Reply: into the card's own field, with what they were begun for, when that is empty. */
 export function useDecisionWordsBack(threadId: string, decision: { key: string } | null): void {
@@ -229,12 +231,12 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // What his words under the decision are for: the question asked as they began.
   const onWords = (value: string) => {
     if (!onWay.current) noteBegun(draft, value, at, decides ? cardNow() : undefined);
-    if (!decides) return;
-    const now = lockOf(decisionOf(t));
+    // Words begun on any other box say so: opened again in a decision's field that has the same key, they never answer it.
+    const now = lockOf(decides ? decisionOf(t) : null);
     const was = begun();
     if (!value.trim()) { if (was && !answering.has(t.id)) clearDraft(begunKey(draft)); setGone(false); return; }
     if (!was) writeDraftJson(begunKey(draft), now);
-    setGone(!!was && !sameLock(was, now));
+    setGone(decides && !!was && !sameLock(was, now));
   };
   // They answer it while the question they were begun for is the one asked.
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
@@ -256,7 +258,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     const ok = await (answers ? answer(text, images, draft) : to.send(asBegun(draft, at, !!wrote), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
     if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, decides ? cardNow() : undefined); }
     // Words he typed on since were begun for the question he answered: they keep its name, so they never answer the next one.
-    if (ok && decides && !holds()) clearDraft(begunKey(draft));
+    if (ok && !holds()) clearDraft(begunKey(draft));
     // Words he typed while it was on its way stay, in the open field; so does the field he went back into and typed nothing in yet.
     if (!ok) back(); else if (!holds() && fieldIn(root.current) !== document.activeElement) setOpen(false); else setSent(null);
     return ok;
@@ -273,7 +275,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
         <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           onWords={onWords} {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure } : {})} />
-        {gone && <span className="org-answer-note">{GONE}</span>}</div>
+        {gone && <span className="org-answer-note">{begun()?.to === 'reply' ? REPLY_HERE : GONE}</span>}</div>
         {!asMessage && said}
       </div>
     ) : asMessage ? null : said}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} />)}</>,

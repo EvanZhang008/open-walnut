@@ -18,8 +18,8 @@ import { withDecidedQuestions } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { oneAnswerOnce } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
-import { storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
-import { boxesOfCard, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { ownPart, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { boxesOfCard, flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
 import { filedAs, type SentInPlace } from './sent-in-place';
 
@@ -81,11 +81,11 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
-  const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once }), t, storedAlone(!!card.decision, facts.once));
+  const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once, news: facts.once }), t, storedAlone(!!card.decision, facts.once));
   // What asks him goes by his acts on each reply, as on the card (request-unread-in-view.ts).
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withUnreadInView(alone(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(each, t)), t)), t, conversationsOf(t)) : each;
+  const boxes = facts.once ? withUnreadInView(alone(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, t))), t)), t, conversationsOf(t)) : each;
   const conv = facts.status ? conversationsOf(t) : null;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
@@ -93,15 +93,35 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
     const read = by === 'asks' ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    // The answers that came after the first are its words too: a new one is as new here as one of its own.
+    const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {
-      id: `${key}/${b.key}`, t, b: box,
-      at: latest(b.at, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
-      said: b.kind === 'waiting' ? '' : b.at,
+      id: `${key}/${(b as Apart).item ?? b.key}`, t, b: box,
+      at: latest(news, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
+      said: b.kind === 'waiting' ? '' : news,
       read,
       his: b.kind === 'waiting' || (by === 'works' && !read),
     };
   };
   return [...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))];
+}
+
+/** The end of the name of his words' item beside a decision that has their own. The box in it keeps its key: a Reply begun in it is kept by that, for the List and the next visit. */
+const SAID = '/said';
+type Apart = CardBox<OrgThreadMessage> & { /** Its item's name, where another item has its key. */ item?: string };
+
+/**
+ * `boxes` with what the decision's box holds in a box each: his words with the answers they had, and the question it asks him now, which
+ * is no answer to them (2026-12-25: with the answers left out, "put them together if you can" was met with "Does the order go today?").
+ * Whichever of the two came first keeps the key, so the item he has in front of him stays that one and the other comes in above. An answer
+ * he has not read gets its Acknowledge as any box does (request-unread-in-view.ts), on his words. Pure.
+ */
+function decisionApart(boxes: CardBoxes<OrgThreadMessage>): CardBoxes<OrgThreadMessage> {
+  const d = boxes.decision, last = d?.more?.[d.more.length - 1];
+  if (!d || !last || !d.messages.length) return boxes;
+  const { more, ...asks } = d, rest = more!.slice(0, -1), before = more![0]!.at < d.at;
+  const said: Apart = { key: d.key, ...(before ? {} : { item: `${d.key}${SAID}` }), ackId: d.ackId, kind: 'answer', messages: d.messages, asked: d.asked ?? d.messages[0]!.at, at: last.at, text: last.text, ack: null, waits: false, ...(rest.length ? { more: rest } : {}) };
+  return { ...boxes, decision: { ...asks, ...(before ? { key: 'decision', ackId: 'description' } : {}), messages: [] }, earlier: [...boxes.earlier, said] };
 }
 
 /** Nothing on it but words of his. */
@@ -138,21 +158,62 @@ export function byConversation(threads: readonly OrgThread[], shared: ReadonlySe
 }
 
 /**
+ * `c`, an item of his words, without the questions of the decisions kept on its thread (`asked`): each is said on its
+ * decision while that stays. Null when nothing else is on it. A reply is the question when it is kept as that decision or
+ * says the very words the decision has: an answer that only names it stays, for he may not have read it. Pure.
+ */
+function withoutAsked(c: Conversation, asked: readonly Conversation[]): Conversation | null {
+  const b = c.b!;
+  const isIt = (r: { text?: string; decided?: string }) => asked.some((a) => {
+    const ask = a.t.ask?.trim(), words = flat(ownPart(r.text ?? ''));
+    return (!!ask && r.decided === ask) || (!!words && (words === flat(ownPart(a.b!.text ?? '')) || words === flat(ask ?? '')));
+  });
+  const more = b.more?.filter((r) => !isIt(r));
+  if (b.kind !== 'answer' || (!isIt(b) && more?.length === b.more?.length)) return c;
+  if (!isIt(b)) return { ...c, b: { ...b, more } };
+  const last = more?.[more.length - 1];
+  if (!last) return null;
+  const { decided: _d, chose: _c, more: _m, ...own } = b;
+  return { ...c, b: { ...own, ...last, ...(more!.length > 1 ? { more: more!.slice(0, -1) } : {}) } };
+}
+
+/**
  * `list` with the decisions he answered from it still items of it, each done with, while the list holds his press on its
  * thread (`holds`): a thread that asks nothing now has no such conversation, and its item went from under his eyes with
- * everything under it coming up. `was`: those kept so far, by item; `answered`: he answered this one. Pure but for `was`.
+ * everything under it coming up. `was`: those kept so far, by item; `answered`: he answered this one. An item of his words
+ * whose name such a decision has (it was asked under them) stands beside it by the name it has beside an open one, never
+ * left out: an answer he had not read went with it (2026-12-25). `beside`: the ones so named, for the rest of the visit, so
+ * none moves as the decision goes. Pure but for the two.
  */
-export function withAnswered(list: readonly Conversation[], was: Map<string, Conversation>, threads: readonly OrgThread[], answered: (c: Conversation) => boolean, holds: (id: string) => boolean): Conversation[] {
+export function withAnswered(list: readonly Conversation[], was: Map<string, Conversation>, threads: readonly OrgThread[], answered: (c: Conversation) => boolean, holds: (id: string) => boolean, beside: Set<string> = new Set()): Conversation[] {
   for (const c of list) if (c.b?.kind === 'decision' && answered(c)) was.set(c.id, { ...c, had: hadOf(was.get(c.id), c.t) ?? new Set(c.t.messages.filter((m) => !isLocalWords(m)).map((m) => m.id)) });
   const here = new Map(list.map((c) => [c.id, c]));
   const kept = new Map<string, Conversation>();
   for (const [id, c] of was) {
     const t = holds(c.t.id) ? threads.find((x) => x.id === c.t.id && x.owner?.task_id === c.t.owner?.task_id) : undefined;
     if (!t) was.delete(id);
-    // Its question of his may have an item of its own again, by the same name: the one he looks at stays.
     else if (here.get(id)?.b?.kind !== 'decision') kept.set(id, { ...c, t, read: true });
   }
-  return [...list.filter((c) => !kept.has(c.id)), ...kept.values()].sort(byNewest);
+  if (!kept.size && !beside.size) return [...list];
+  const on = (t: OrgThread) => [...kept].flatMap(([id, c]) => (c.t === t ? [was.get(id)!] : []));
+  const live = list.flatMap((c) => {
+    if (!c.b || c.b.kind === 'decision') return [c];
+    const asked = on(c.t), said = asked.length && c.b.messages.length ? withoutAsked(c, asked) : c;
+    if (!said) return [];
+    if (kept.has(c.id)) {
+      const d = was.get(c.id)!, b = said.b!;
+      beside.add(c.id);
+      // Nothing under them: those the decision has, and his answer to it, stand there already; what he wrote since stands here.
+      if (!b.text?.trim() && !b.live) {
+        const his = c.t.messages.find((m) => !d.had!.has(m.id))?.id;
+        const messages = b.messages.filter((m) => m.id !== his && !d.b!.messages.some((x) => x.id === m.id));
+        if (!messages.length) { beside.delete(c.id); return []; }
+        return [{ ...said, id: `${c.id}${SAID}`, at: messages[messages.length - 1]!.at, b: { ...b, messages } }];
+      }
+    }
+    return [beside.has(c.id) ? { ...said, id: `${c.id}${SAID}` } : said];
+  });
+  return [...live, ...kept.values()].sort(byNewest);
 }
 
 export interface Placed {
@@ -183,7 +244,7 @@ export function withoutStanding(list: readonly Conversation[], stood: readonly S
     const { messages } = c.b!;
     let n = messages.length;
     while (n && stands(c.t, messages[n - 1]!)) n--;
-    return n === messages.length ? [c] : n ? [{ ...c, b: { ...c.b!, messages: messages.slice(0, n) } }] : [];
+    return n === messages.length ? [c] : n ? [{ ...c, at: messages[n - 1]!.at, b: { ...c.b!, messages: messages.slice(0, n) } }] : [];
   });
 }
 
