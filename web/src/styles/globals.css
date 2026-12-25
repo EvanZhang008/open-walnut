@@ -42,8 +42,10 @@
   --warning: #FF9500;
   --error: #FF3B30;
   /* Tinted fills behind a state (a failed row, a warning strip): the state's colour at 10%. */
-  /* Success as small text on a light surface (--success reads 2.2:1 on white). */
-  --success-text: #248A3D;
+  /* Success as small text on a light surface (--success reads 2.2:1 on white): 5.0:1 on white and
+     4.6:1 on the secondary card, as the other text twins clear 4.5:1 on both (#248A3D read 4.4:1
+     and 4.0:1; tests/web/text-twin-contrast-guard.test.ts). */
+  --success-text: #208038;
   --success-subtle: color-mix(in srgb, var(--success) 10%, transparent);
   --warning-subtle: color-mix(in srgb, var(--warning) 10%, transparent);
   --error-subtle: color-mix(in srgb, var(--error) 10%, transparent);
