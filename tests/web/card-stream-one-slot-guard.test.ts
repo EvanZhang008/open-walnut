@@ -137,7 +137,7 @@ describe('the live words are drawn by the stored row, in its place', () => {
     const uses = (re: RegExp) => lines.filter((l) => re.test(l) && !/^\s*\/\//.test(l))
     for (const l of uses(/\brows\??\.t\b/)) expect(l, 'the rows thread goes only into a row model').toMatch(/cardView\(rows\.t\b|storedOfHeld\(rows\?\.t\b/)
     for (const l of uses(/\browCard\b/).filter((l) => !/const rowCard =/.test(l))) expect(l, 'what is built from it is marked live (liveRows, liveRow) or goes to the boxes').toMatch(/liveRows\(d\.entries\)|liveRow\(rowCard\.summary\)|const boxView = /)
-    for (const l of uses(/\bboxThread\b/).filter((l) => !/const boxThread =/.test(l))) expect(l, 'the boxes thread builds the boxes only (useCardBoxes marks them: liveBoxes; requestBoxes groups those marked ones)').toMatch(/const boxView = |useCardBoxes\(boxThread\b|requestBoxes\(rowsNow, justSaid \? boxThread : t\b/)
+    for (const l of uses(/\bboxThread\b/).filter((l) => !/const boxThread =/.test(l))) expect(l, 'the boxes thread builds the boxes only (useCardBoxes marks them: liveBoxes)').toMatch(/const boxView = |useCardBoxes\(boxThread\b/)
     expect(bodyOf(sources.get(`${ORG}/thread-card-boxes.tsx`)!, 'useCardBoxes'), 'every box is marked before it is drawn').toMatch(/return liveBoxes\(/)
   })
 })

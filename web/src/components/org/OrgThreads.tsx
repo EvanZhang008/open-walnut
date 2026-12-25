@@ -384,6 +384,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // the card now: from its foot it is a message of the thread at once (foot-sent.ts).
   const fieldSlot = useCardFieldSlot();
   const boxThread = useFootSent(storedThread, fieldSlot.sent), justSaid = boxThread !== storedThread;
+  // The same words in the stored thread, which every reader of the card gets (card-live-thread.ts: the rows thread builds row models alone).
+  const readThread = useFootSent(t, fieldSlot.sent);
   const boxView = useMemo(() => (held || justSaid ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [held, justSaid, boxThread, shared, replyCard, rowCard]);
   const boxCard = useMemo(() => (known && !justSaid ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known, justSaid]);
   const decisionKind: DecisionKind | null = !boxed ? null : decisionKindOf({ t, held: !!held, item: !!heldItem && !!owner, oneCard, letter, choice });
@@ -403,7 +405,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Compact, it draws one message, and its key names that one (drawn-keys.ts).
   const one = requestsOn && boxed && !!compact;
   const conv = useConversations(once || one ? t : undefined);
-  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, justSaid ? boxThread : t, conv) : one ? namedAsDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, conv, justSaid, boxThread]);
+  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, readThread, conv) : one ? namedAsDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, readThread, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
@@ -435,7 +437,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t: justSaid ? boxThread : t, sent: fieldSlot.sent, now, state, leave, tasks, decides: decides && !below, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, reply: boxReply, ...(compact ? { compact } : {}) };
+  const boxProps = { t: readThread, sent: fieldSlot.sent, now, state, leave, tasks, decides: decides && !below, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, reply: boxReply, ...(compact ? { compact } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
