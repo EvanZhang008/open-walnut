@@ -390,6 +390,17 @@
   transition: background-color 120ms ease-out, box-shadow 120ms ease-out, color 120ms ease-out;
 }
 
+/* A form's field-title rule (`.form-group label`: 11 px, bold, muted, all caps) must not reach a
+   segment's words (a segment with a radio inside is a label): a segment reads the same in a form
+   as in a pane or a menu. It stands before the states below, so each of them still wins. */
+.wn-seg-item.wn-seg-item {
+  color: var(--fg-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .wn-seg-item:hover:not([aria-checked='true']):not([aria-disabled='true']) {
   background: var(--bg-hover);
   color: var(--fg);
