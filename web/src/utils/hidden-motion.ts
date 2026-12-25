@@ -60,6 +60,7 @@
  * Guards: tests/e2e/browser/hidden-animations.spec.ts, tests/web/hidden-motion.test.ts.
  */
 import '@/styles/held-motion.css';
+import { clippingAncestors, type ClipFactsCache } from './clip-ancestors';
 
 /** The mark on an element whose animations are held (styles/held-motion.css pauses them). */
 export const HELD_ATTR = 'data-motion-held';
@@ -264,7 +265,7 @@ function unwatch(el: Element): void {
   view?.unobserve(el);
 }
 
-/** The scrollers around each element (what script alone can scroll too) out of view, inmost first, and what is out of view in each. */
+/** The boxes around each element out of view that cut it off, and so may scroll, inmost first, and what is out of view in each. */
 const around = new Map<Element, Element[]>();
 const outIn = new Map<Element, Set<Element>>();
 /** Tells of a change of size of those scrollers and of their rows, after the layout and before the frame is drawn. */
@@ -283,24 +284,17 @@ function watchSize(el: Element): void {
   sizes?.observe(el, { box: 'border-box' });
 }
 
-function scrollersAround(el: Element, seen: Map<Element, boolean>): Element[] {
-  const out: Element[] = [];
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    let scrolls = seen.get(p);
-    if (scrolls === undefined) {
-      const { overflowX, overflowY } = getComputedStyle(p);
-      seen.set(p, scrolls = /auto|scroll|hidden/.test(overflowX + overflowY));
-    }
-    if (scrolls || p === document.scrollingElement) out.push(p);
-  }
+function boxesAround(el: Element, cache: ClipFactsCache): Element[] {
+  const out = clippingAncestors(el, { cache }).map((c) => c.el);
+  if (document.scrollingElement) out.push(document.scrollingElement);
   return out;
 }
 
 /** `el` is out of view from here on: what could bring it in with no scroll is watched. */
-function goOut(el: Element, seen: Map<Element, boolean>): void {
+function goOut(el: Element, cache: ClipFactsCache): void {
   outOfView.add(el);
   if (around.has(el)) return;
-  const boxes = scrollersAround(el, seen);
+  const boxes = boxesAround(el, cache);
   around.set(el, boxes);
   for (const box of boxes) {
     const its = outIn.get(box);
@@ -441,7 +435,7 @@ function onRows(records: MutationRecord[]): void {
 
 function onView(entries: IntersectionObserverEntry[]): void {
   const told = new Set<Element>();
-  const seen = new Map<Element, boolean>();
+  const cache: ClipFactsCache = new Map();
   for (const { target: el, isIntersecting } of entries) {
     if (!watched.has(el)) continue;
     if (!el.isConnected) { drop(el); continue; }
@@ -450,7 +444,7 @@ function onView(entries: IntersectionObserverEntry[]): void {
       comeIn(el);
       view?.unobserve(el);
     } else {
-      goOut(el, seen);
+      goOut(el, cache);
       // Watched for as long as it is held, also when an older answer had let it go.
       view?.observe(el);
     }

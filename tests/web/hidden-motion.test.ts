@@ -51,12 +51,15 @@ let onPage: FakeAnimation[] = [];
 const fakeDocument = {
   body: null as FakeElement | null,
   getAnimations: () => onPage.filter((a) => !a.gone),
+  getComputedStyle: (el: FakeElement) => ({ position: 'static', overflowX: 'visible', overflowY: el.scrolls ? 'auto' : 'visible', contain: 'none', willChange: 'auto' }),
   addEventListener: (type: string, fn: (e: Event) => void) => { (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn); },
   removeEventListener: (type: string, fn: (e: Event) => void) => { listeners.get(type)?.delete(fn); },
 };
 const send = (type: string, target: FakeElement) => { for (const fn of listeners.get(type) ?? []) fn({ target } as unknown as Event); };
 
 class FakeElement {
+  nodeType = 1;
+  ownerDocument = { documentElement: null, defaultView: null };
   children: FakeElement[] = [];
   own: FakeAnimation[] = [];
   parent: FakeElement | null = null;
@@ -282,7 +285,6 @@ describe('endless motion out of view is held', () => {
     FakeSizes.made = [];
     vi.stubGlobal('ResizeObserver', FakeSizes);
     vi.stubGlobal('Node', { DOCUMENT_POSITION_FOLLOWING: 4 });
-    vi.stubGlobal('getComputedStyle', (el: FakeElement) => ({ overflowX: 'visible', overflowY: el.scrolls ? 'auto' : 'visible' }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
   afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
