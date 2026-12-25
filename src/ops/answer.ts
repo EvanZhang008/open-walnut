@@ -264,7 +264,7 @@ const NOTE_ROOM = 420
 /** The most cut fields the note names; the rest are counted. */
 const NOTE_FIELDS = 6
 
-/** From this size an answer gets the one-walk coarse cut first. */
+/** From this size an answer gets the one-walk coarse cut (coarseCopy) first. */
 const COARSE_FROM_CHARS = 400_000
 
 /**
@@ -279,7 +279,7 @@ export function newestLast(list: readonly unknown[]): boolean {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return false
     const row = item as Record<string, unknown>
     if (typeof row.role !== 'string') return false
-    const t = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN
+    const t = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : row.timestamp instanceof Date ? row.timestamp.getTime() : NaN
     if (Number.isNaN(t)) continue
     if (t < prev) return false
     prev = t
@@ -288,25 +288,70 @@ export function newestLast(list: readonly unknown[]): boolean {
   return timed >= 2
 }
 
-/** One walk: every long text to 2,000 characters and every long list to 40 rows (a conversation's newest 40). */
-function coarse(value: unknown, note: (path: string, chars: number, items: number, older?: boolean) => void, path = '', depth = 0): void {
-  if (!value || typeof value !== 'object' || depth > 12) return
-  const container = value as Record<string | number, unknown>
-  if (Array.isArray(value) && value.length > 40) {
-    const older = newestLast(value)
-    note(path, 0, value.length - 40, older)
-    if (older) value.splice(0, value.length - 40)
-    else value.length = 40
+/** The most a very large answer keeps of one text, and the most rows of one list, before it is measured. */
+const COARSE_TEXT = 2_000
+const COARSE_ROWS = 40
+
+/** What JSON.stringify writes for a value that has its own `toJSON` (a Date). */
+const plain = (value: unknown, key: string | number): unknown => {
+  const own = value && typeof value === 'object' ? (value as { toJSON?: unknown }).toJSON : undefined
+  return typeof own === 'function' ? own.call(value, String(key)) as unknown : value
+}
+
+/**
+ * Whether `value` is surely over `limit` characters of JSON, counted from below (no escapes) and
+ * stopped at the limit: a long list or text past it costs no more than one at it. (An object's keys
+ * are listed before they are counted.)
+ */
+function surelyOver(value: unknown, limit: number): boolean {
+  let count = 0
+  const todo: unknown[] = [value]
+  while (todo.length) {
+    const v = todo.pop()
+    if (typeof v === 'string') count += v.length + 2
+    else if (Array.isArray(v)) {
+      count += v.length + 1
+      if (count > limit) return true
+      for (const item of v) todo.push(item)
+    } else if (v && typeof v === 'object') {
+      if (typeof (v as { toJSON?: unknown }).toJSON === 'function') continue
+      for (const [k, x] of Object.entries(v)) {
+        if (x === undefined || typeof x === 'function') continue
+        count += k.length + 4
+        todo.push(x)
+      }
+    }
+    if (count > limit) return true
   }
-  const keys: (string | number)[] = Array.isArray(value) ? value.map((_, i) => i) : Object.keys(value)
-  for (const k of keys) {
-    const v = container[k]
+  return false
+}
+
+/**
+ * One walk that copies what a very large answer keeps: every long text to COARSE_TEXT characters and
+ * every long list to COARSE_ROWS rows (a conversation's newest); an object keeps every key. The rows and
+ * text left out are never written out. `within`: what holds this value, so a value that holds itself
+ * throws, as JSON.stringify does, where a walk would copy it over and over. 2026-12-24: a read of every task (63 MB) was written out whole twice and parsed whole
+ * once before this cut, 1.1 s of the server's one thread for an answer of a few thousand characters.
+ */
+function coarseCopy(value: unknown, note: (path: string, chars: number, items: number, older?: boolean) => void, path = '', within: readonly unknown[] = []): unknown {
+  if (!value || typeof value !== 'object' || within.length > 12) return value
+  if (within.includes(value)) throw new TypeError('a value that holds itself has no JSON')
+  const inside = [...within, value]
+  const copyOf = (raw: unknown, k: string | number): unknown => {
+    const v = plain(raw, k)
     const at = typeof k === 'number' ? `${path}[${k}]` : path ? `${path}.${k}` : k
-    if (typeof v === 'string' && v.length > 2_000) {
-      container[k] = `${v.slice(0, 2_000)}… ${cutMark(v.length - 2_000)}`
-      note(at, v.length - 2_000, 0)
-    } else coarse(v, note, at, depth + 1)
+    if (typeof v !== 'string' || v.length <= COARSE_TEXT) return coarseCopy(v, note, at, inside)
+    note(at, v.length - COARSE_TEXT, 0)
+    return `${v.slice(0, COARSE_TEXT)}… ${cutMark(v.length - COARSE_TEXT)}`
   }
+  if (Array.isArray(value)) {
+    const left = value.length - COARSE_ROWS
+    if (left <= 0) return value.map(copyOf)
+    const older = newestLast(value)
+    note(path, 0, left, older)
+    return (older ? value.slice(left) : value.slice(0, COARSE_ROWS)).map(copyOf)
+  }
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copyOf(v, k)]))
 }
 
 /**
@@ -316,10 +361,14 @@ function coarse(value: unknown, note: (path: string, chars: number, items: numbe
  * made to fit (nothing left to cut) is returned as far as it got.
  */
 export function cutToFit(value: unknown, max: number, whole?: string): unknown {
-  if (size(value) <= max) return value
-  const root: Record<string, unknown> = value && typeof value === 'object' && !Array.isArray(value)
-    ? JSON.parse(JSON.stringify(value)) as Record<string, unknown>
-    : { result: JSON.parse(JSON.stringify(value ?? null)) as unknown }
+  // A very large answer loses its long texts and long lists before anything measures it: the steps
+  // below write the whole of it out, and a few megabytes of that would hold the server up.
+  let large = surelyOver(value, Math.max(COARSE_FROM_CHARS, max))
+  if (!large) {
+    const chars = size(value)
+    if (chars <= max) return value
+    large = chars > COARSE_FROM_CHARS
+  }
   const cuts = new Map<string, { chars: number; items: number; older: number }>()
   const note = (path: string, chars: number, items: number, older = false): void => {
     // A cut inside a list item is told once for the list.
@@ -327,6 +376,8 @@ export function cutToFit(value: unknown, max: number, whole?: string): unknown {
     const had = cuts.get(name) ?? { chars: 0, items: 0, older: 0 }
     cuts.set(name, { chars: had.chars + chars, items: had.items + (older ? 0 : items), older: had.older + (older ? items : 0) })
   }
+  const named = value && typeof value === 'object' && !Array.isArray(value) ? value : { result: value ?? null }
+  const root = JSON.parse(JSON.stringify(large ? coarseCopy(plain(named, ''), note) : named)) as Record<string, unknown>
   let budget = Math.max(200, max - NOTE_ROOM)
   const collect = (): { strings: Leaf[]; arrays: Leaf[] } => {
     const found: { strings: Leaf[]; arrays: Leaf[] } = { strings: [], arrays: [] }
@@ -407,9 +458,6 @@ export function cutToFit(value: unknown, max: number, whole?: string): unknown {
       note(best.path, best.size, 0)
     }
   }
-  // A very large answer first loses its long texts and long lists in one walk: the passes below
-  // measure the whole answer each round, and a few megabytes of that would hold the server up.
-  if (size(root) > COARSE_FROM_CHARS) coarse(root, note)
   const noteOf = (): Record<string, unknown> => {
     const entries = [...cuts.entries()]
     const fields: Record<string, string> = {}
