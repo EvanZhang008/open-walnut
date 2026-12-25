@@ -37,30 +37,31 @@ holdVaultLock('shared', 'file')
 
 const SCHEME = (process.env.OFFKEY_SCHEME ?? 'light') as 'light' | 'dark'
 const OUT = process.env.OFFKEY_OUT ?? ''
-const HOLD = 3000
 const stamp = Date.now().toString(36)
 if (OUT) fs.mkdirSync(OUT, { recursive: true })
 const note = (line: string) => { if (OUT) fs.appendFileSync(path.join(OUT, `busy-${SCHEME}.txt`), `${line}\n`) }
 
 type Mode = 'pass' | 'fail' | 'ok'
 /**
- * In every page and frame of the browser: while `window.__zzBusy` is set, the background's answers come `ms` late.
+ * In every page and frame of the browser: while `window.__zzBusy` is set, the background's answers are held, and
+ * they come once it is cleared: by the test, never by a clock (an answer 3 s late came before the checks of the wait
+ * were through on a busy machine).
  * `pass` is the real answer, `fail` says no, `ok` says yes (for a key whose real yes needs a server to pair with).
  * A permission request (Allow) gets the same: its answer is yes, or no.
  */
 const HOLD_SCRIPT = () => {
   try {
     const rt = (globalThis as any).chrome?.runtime
-    const cfg = () => (window as any).__zzBusy as { ms: number; mode: 'pass' | 'fail' | 'ok'; only?: string[] } | undefined
+    const cfg = () => (window as any).__zzBusy as { mode: 'pass' | 'fail' | 'ok'; only?: string[]; letGo: Array<() => void> } | undefined
     if (rt?.sendMessage) {
       const orig = rt.sendMessage.bind(rt)
       rt.sendMessage = (...a: any[]) => {
         const c = cfg()
         const type = a[0]?.type as string | undefined
-        if (!c || !c.ms || (c.only && !c.only.includes(type ?? ''))) return orig(...a)
-        if (c.mode === 'fail') return new Promise((res) => setTimeout(() => res({ ok: false, error: 'Walnut did not answer this time.', code: 'zz_failed' }), c.ms))
-        if (c.mode === 'ok') return new Promise((res) => setTimeout(() => res({ ok: true }), c.ms))
-        return new Promise((res, rej) => setTimeout(() => orig(...a).then(res, rej), c.ms))
+        if (!c || (c.only && !c.only.includes(type ?? ''))) return orig(...a)
+        if (c.mode === 'fail') return new Promise((res) => c.letGo.push(() => res({ ok: false, error: 'Walnut did not answer this time.', code: 'zz_failed' })))
+        if (c.mode === 'ok') return new Promise((res) => c.letGo.push(() => res({ ok: true })))
+        return new Promise((res, rej) => c.letGo.push(() => orig(...a).then(res, rej)))
       }
     }
     const perm = (globalThis as any).chrome?.permissions
@@ -68,14 +69,19 @@ const HOLD_SCRIPT = () => {
       const orig = perm.request.bind(perm)
       perm.request = (...a: any[]) => {
         const c = cfg()
-        if (!c || !c.ms) return orig(...a)
-        return new Promise((res) => setTimeout(() => res(c.mode !== 'fail'), c.ms))
+        if (!c) return orig(...a)
+        return new Promise((res) => c.letGo.push(() => res(c.mode !== 'fail')))
       }
     }
   } catch { /* a page without the extension API */ }
 }
 
-const hold = (target: Page | Frame) => (c: { ms: number; mode: Mode; only?: string[] } | null) => target.evaluate((v) => { (window as any).__zzBusy = v ?? undefined }, c)
+/** Holds the answers, or (null) lets go of those held: after this call's own answer, for one of them may close its page. */
+const hold = (target: Page | Frame) => (c: { mode: Mode; only?: string[] } | null) => target.evaluate((v) => {
+  const held = ((window as any).__zzBusy?.letGo ?? []) as Array<() => void>;
+  (window as any).__zzBusy = v ? { ...v, letGo: held } : undefined
+  if (!v) setTimeout(() => { for (const f of held) f() }, 0)
+}, c)
 
 interface Look { color: string; bg: string; cursor: string; opacity: string }
 const lookOf = (k: Locator): Promise<Look> => k.evaluate((el) => { const cs = getComputedStyle(el); return { color: cs.color, bg: cs.backgroundColor, cursor: cs.cursor, opacity: cs.opacity } })
@@ -131,7 +137,7 @@ async function exercise(o: Run): Promise<void> {
   if (o.keepPointer) await key.hover()
   const restLook = await lookOf(key)
   const rest = await shoot(o.page, key, o.name, 'rest', o.pad, o.keepPointer)
-  await hold(o.owner)({ ms: HOLD, mode: o.mode, only: o.only })
+  await hold(o.owner)({ mode: o.mode, only: o.only })
   await o.click()
   await expect(key).toHaveAttribute('aria-busy', 'true', { timeout: 5000 })
   await expect(key).toHaveText(o.busy)
@@ -337,7 +343,7 @@ for (const mode of ['pass', 'fail'] as const) {
     await exercise({ name: 'popup-fill', page: panel, owner: pwFrame, key: pill, rest: /^Fill$/, busy: /^Filling…$/, mode, only: ['fill-tab'], click: () => pill.click(), leaves: false, keepPointer: true, after: mode === 'pass' ? filled : undefined })
     // The row itself: the row's Fill key is the one that shows the wait.
     await row.hover()
-    await hold(pwFrame)({ ms: HOLD, mode, only: ['fill-tab'] })
+    await hold(pwFrame)({ mode, only: ['fill-tab'] })
     await row.locator('.row-title').click()
     await expect(pill).toHaveAttribute('aria-busy', 'true')
     await expect(pill).toHaveText('Filling…')
@@ -459,7 +465,7 @@ test('the save bar: the save target stays fixed while a request is out, and the 
   const target = bar.getByTestId('savebar-target')
   const update = bar.getByTestId('savebar-update')
   await expect(update).toHaveText('Update')
-  await hold(bar)({ ms: HOLD, mode: 'fail', only: ['savebar-action'] })
+  await hold(bar)({ mode: 'fail', only: ['savebar-action'] })
   await update.click()
   await expect(update).toHaveAttribute('aria-busy', 'true', { timeout: 5000 })
   await expect(update).toHaveText('Updating…')
