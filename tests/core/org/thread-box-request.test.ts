@@ -25,6 +25,8 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { withRequestWords } from '../../../src/core/org/request-words-write.js'
+import { requestHomes } from '../../../src/core/org/thread-requests-said.js'
 import { withinThread } from '../../../src/core/org/request-apart.js'
 import { requestHeads } from '../../../web/src/components/org/request-runs'
 
@@ -111,6 +113,17 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(second).toMatchObject({ under: TWO })
     expect(mine!.req).not.toBe(second!.req)
     expect((await read(id)).messages[1]!.id).toBe(two)
+  })
+
+  it('the agent saying they go on from the question of their box is no fault, and changes nothing', async () => {
+    const { id, one } = await garden(), first = (await drawn(id))[0]!.req!
+    await write(id, 'Is the ladder still out there?', one)
+    const t = await read(id)
+    const say = (x: typeof t) => withRequestWords(x, { follows: [first] } as never, () => true, () => requestHomes([x]))
+    expect(say(t)).toEqual({ t, refused: [] })
+    // Words typed in no box, more of that question by the agent's own word: still told.
+    const typedInNone = { ...t, messages: t.messages.map(({ re: _re, ...m }) => m) } as typeof t
+    expect(say(typedInNone).refused).toMatchObject([{ what: 'follows', code: 'own' }])
   })
 
   it('two lines in a row in the box of Request 1 are one', async () => {
