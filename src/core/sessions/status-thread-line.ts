@@ -384,8 +384,8 @@ export function stateOnlyLine(line: StatusThreadLine): StatusThreadLine {
 
 /** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
 function doneOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan | 'nothing_to_read' {
-  // Every field but the state: it writes no state at all.
-  const other = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'state')) as ThreadPatch;
+  // Every field but the state: it writes no state at all, and no done mark, for the work it says done is not.
+  const other = Object.fromEntries(Object.entries(rest).filter(([k, v]) => k !== 'state' && !(k === 'line_done' && v === true))) as ThreadPatch;
   return Object.keys(other).length ? heldOff(t, plan, other) : 'nothing_to_read';
 }
 
