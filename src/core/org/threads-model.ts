@@ -139,7 +139,7 @@ import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { boxAnswersDecision, repliedSeen, replyBoxSeen, replyDrawn, replyNamed } from './thread-requests-ack.js';
+import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold, type ThreadWipTold,
@@ -1084,11 +1084,15 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   // Typed in one box of the named card: about that box alone, read as its Acknowledge reads it, only
   // on a live filing. Every refusal (BOX_REFUSALS, tests/core/org/thread-box-lost-guard.test.ts) keeps the marks above.
-  const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
+  // A closed card his words open again keeps no box: a line under it was typed with every answer there out of his sight, so it
+  // reads none. But his reply to one message is his reading of that message, wherever the card stood (2026-12-25): one that names
+  // a reply keeps its box and reads that reply, nothing else there.
+  const opensOnReply = reopened && inBox && !input.boxOff && namesBoxOf(named, input.re) && namesReplyOn(named, input.re!, input);
+  const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : opensOnReply ? input.re : undefined;
   if (box) message.re = box;
   if (box && input.reReplies?.length) message.reReplies = input.reReplies;
   // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts). His alone to change, never a task's.
-  const repick = box && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
+  const repick = box && !reopened && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
   if (repick) { message.repick = repick; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
@@ -1173,7 +1177,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // his answer in the decision's own field reads the entries its box names too (round 4, D2).
     const next: OrgThread = answers ? { ...boxFollowUpOn(added, decisionReads(added, boxSeen), input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
       : box || (inBox && !toOldLetter && !reopened && target.state !== 'needs')
-      ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
+      ? { ...boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads)), ...(reopened ? { state: 'working' as ThreadState } : {}) }
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };

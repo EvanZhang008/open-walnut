@@ -17,6 +17,7 @@
 import type { OrgThread } from './threads-model.js';
 import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
+import { BRANCH_OUT } from './box-ref.js';
 import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
@@ -76,6 +77,9 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
   });
 }
 
+/** The numbered request of the box `re` names: his message there, or `opener` for the first post's. */
+const requestOfBox = (t: OrgThread, re: string) => requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
+
 /**
  * His Reply from one card of the retired request view (BoxRef.replies): the old entries that hold the
  * words of the replies `names` of the request box `re` names (his message there, or `opener` for the
@@ -83,7 +87,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
  * (namedRepliesRead), so the phone and the counts follow. Pure.
  */
 export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
-  const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
+  const r = requestOfBox(t, re);
   if (!r || r.no === undefined) return [];
   return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
 }
@@ -95,6 +99,15 @@ export function replyNamed(t: OrgThread, r: { id: string; at?: string }): { id: 
     if (x) return x.kind === 'ask' || isOpenerCopy(x) || (r.at !== undefined && x.at > r.at) ? null : { id: r.id, n: { req: q.no!, ...(q.node ? { node: q.node } : {}), name: x.name } };
   }
   return null;
+}
+
+/**
+ * His words from the box `re` name a reply this thread holds, by its id or by its name there; never a decision, nor a branch
+ * out. On a card his words open again, only such a box is kept (threads-model.ts fileMessage). Pure.
+ */
+export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: string; at?: string }; reReplies?: readonly string[] }): boolean {
+  if (said.reReplies?.includes(BRANCH_OUT)) return false;
+  return (!!said.reReply && !!replyNamed(t, said.reReply)) || (!!said.reReplies?.length && !!requestOfBox(t, re)?.replies.some((x) => x.kind !== 'ask' && said.reReplies!.includes(x.name)));
 }
 
 /**
@@ -136,6 +149,6 @@ export function replyDrawn(t: OrgThread, box: string, at: string): { id: string;
  */
 export function boxAnswersDecision(t: OrgThread, re: string, names: readonly string[]): boolean {
   if (t.state !== 'needs' || t.closed) return false;
-  const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
+  const r = requestOfBox(t, re);
   return !!r?.replies.some((x) => x.kind === 'ask' && names.includes(x.name) && (x.askId ?? null) === (t.askId ?? null));
 }

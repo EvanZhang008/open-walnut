@@ -3883,7 +3883,9 @@ primary box the same endpoints serve directly — no bridge involved.
     (`rp-...`) of the one reply he pressed Reply on. It goes before `threadReplies`, the time and the box:
     the message names it (`replyTo`) and reads it alone. `threadReAt` is then that reply's own `at` as
     drawn; a reply that says more since is not read. An id the thread does not hold, or a decision's,
-    is ignored and the message is filed as without it, never refused. `POST /tasks/:id/threads` takes
+    is ignored and the message is filed as without it, never refused. On a closed card, which
+    his words open again, a named reply (`threadReply`, or `threadReplies`) is read too, and nothing else there; a
+    message that names none reads nothing. `POST /tasks/:id/threads` takes
     it too, beside `thread` and `threadRe`. A client sends the two
     fields only to a server whose `GET /api/config` (the phone: `GET /api/v1/config`) lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
     host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is

@@ -12,6 +12,7 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
+import { settledThread } from '../../../src/core/org/thread-settle.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 
 const NODE = 'garden'
@@ -161,5 +162,62 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const x = await answerThenUpdate()
     await hisWords(x.id, 'Which colour did it get?', x.asked, ago(61))
     expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+  })
+
+  it('a decision\'s id is left out: his words are filed as before, and the decision waits on', async () => {
+    const x = await answerThenUpdate()
+    await store.patchThread(NODE, x.id, { state: 'needs', ask: 'Paint the fence too?', options: ['Yes', 'No'], user_kind: 'user_own', user_kind_why: 'It is his own garden' } as never, `task:${NODE}`)
+    const ask = (await read(x.id)).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask')!
+    const his = await hisWords(x.id, 'What would it cost?', x.asked, x.answer.at, { reply: ask.id! })
+    expect(his.replyTo).toEqual({ thread: x.id, id: x.answer.id })
+    const now = await read(x.id)
+    expect([now.state, now.options?.map((o) => o.label), now.messages.flatMap((m) => m.replies ?? []).find((r) => r.id === ask.id)!.acted]).toEqual(['needs', ['Yes', 'No'], undefined])
+  })
+
+  /** Everyone who can close a card while he has unread messages there. */
+  const CLOSERS: ReadonlyArray<[string, (id: string) => Promise<unknown>]> = [
+    ['an agent', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: 'The hedge and the gate are done.' } as never, `task:${NODE}`)],
+    ['Walnut', (id) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? settledThread(t, ago(95), new Date().toISOString()) : t)) } }))],
+    ['him', (id) => store.patchThread(NODE, id, { close: 'dropped' } as never, 'human')],
+  ]
+  describe.each(CLOSERS)('on a card closed by %s', (who, close) => {
+    const closedCard = async () => {
+      const x = await answerThenUpdate()
+      await close(x.id)
+      expect((await read(x.id)).closed).toBeTruthy()
+      return x
+    }
+    const open = async (id: string) => { const t = await read(id); return [t.closed, t.state] }
+
+    it.each([
+      ['by its id', (r: { id?: string; at: string }) => ({ at: r.at, more: { reply: r.id! } })],
+      ['by its name, as an older page sends it', (r: { name: string }) => ({ at: undefined, more: { replies: [r.name] } })],
+    ] as const)('his reply to one message, named %s, opens the card and reads that one alone', async (_how, named) => {
+      for (const which of ['answer', 'update'] as const) {
+        const x = await closedCard()
+        const { at, more } = named(x[which] as never)
+        const his = await hisWords(x.id, 'Which colour did it get?', x.asked, at, more)
+        expect([his.text, his.re, await open(x.id)]).toEqual(['Which colour did it get?', x.asked, [undefined, 'working']])
+        expect(await acts(x.id, x.asked)).toEqual([[ANSWER, which === 'answer' ? 'reply' : undefined], [UPDATE, which === 'update' ? 'reply' : undefined]])
+        // His own close and Walnut's put the older mark on every answer already.
+        if (who === 'an agent') expect(!!(await read(x.id)).messages[0]!.readAt, 'the older mark of the answer').toBe(which === 'answer')
+      }
+    })
+
+    it('a line that names no reply, or one the thread does not hold, opens it and reads nothing', async () => {
+      for (const more of [{}, { reply: 'rp-ffffffffffff' }, { replies: ['A9'] }]) {
+        const x = await closedCard()
+        const his = await hisWords(x.id, 'Which colour did it get?', x.asked, x.update.at, more)
+        expect([his.re, his.readsNothing, await open(x.id)]).toEqual([undefined, true, [undefined, 'working']])
+        expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+      }
+    })
+  })
+
+  it('a message the node\'s word had handled is his own act once he replies to it', async () => {
+    const x = await answerThenUpdate()
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== x.id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, replies: m.replies?.map((r) => ({ ...r, acted: { at: ago(1), how: 'done' as const } })) })) })) as OrgThread[] } }))
+    await hisWords(x.id, 'Which colour did it get?', x.asked, x.update.at, { reply: x.update.id! })
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'done'], [UPDATE, 'reply']])
   })
 })
