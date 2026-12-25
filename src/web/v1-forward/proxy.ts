@@ -91,6 +91,8 @@ export interface ForwardDeps {
   servesLedAsk?: (id: string) => boolean | Promise<boolean>
   /** Resolves true once the Mac's bridge is up (at once when it is), false after `timeoutMs`. */
   bridgeBack?: (timeoutMs: number) => Promise<boolean>
+  /** A short rest between two asks. */
+  rest?: (ms: number) => Promise<void>
 }
 
 
@@ -102,13 +104,16 @@ export const FORWARD_WRITE_TIMEOUT_MS = 25_000
 const UNSUPPORTED_REST_MS = 10 * 60_000
 /**
  * A bridge that dropped is soon back: in 1 to 1.5 s when the line broke, in 4 to 15 s (half within 5.3)
- * when the Mac's server restarted for a deploy (104 drops of 2026-12-25). A call only the Mac can answer
- * (policy.ts onlyLeaderAnswers) waits this long for it when the drop is this fresh, rather than be refused
- * by a box that holds nothing to answer it from. A Mac gone longer is not waited for.
+ * when the Mac's server restarted for a deploy (104 drops of 2026-12-25); after a restart its daemon dials
+ * in a moment before its server can take a call ("no primary server connected"). A call only the Mac can
+ * answer (policy.ts onlyLeaderAnswers) waits this long in all for both when the drop is this fresh, rather
+ * than be refused by a box that holds nothing to answer it from. A Mac gone longer is not waited for.
  * That day his Acknowledge on the phone was refused five times in the 9 s after one drop.
  */
-const BRIDGE_BACK_MS = 12_000
-const FRESH_DROP_MS = 15_000
+const MAC_BACK_MS = 15_000
+const FRESH_DROP_MS = 20_000
+/** Between two asks of a Mac whose server is not up yet. */
+const ASK_AGAIN_MS = 500
 /** The phone gives up on a call after 30 s: every wait of one call together stays under this. */
 const CALL_MS = 28_000
 /** At most this many reads are in flight to the Mac; more are answered here. */
@@ -158,7 +163,7 @@ export interface ForwardStatus {
 }
 
 /** What a call that went out and got no answer does: the mark against the Mac, and what a read then answers. */
-interface Unanswered { mark: () => void; read: () => Promise<void> }
+interface Unanswered { mark: () => void; read: () => Promise<void>; refused: (status: unknown) => Promise<void>; notSent: () => Promise<void> }
 
 function hasBody(req: Request): boolean {
   return Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined
@@ -286,7 +291,7 @@ export function createV1Forward(deps: ForwardDeps) {
    */
   async function askAgain(req: Request, came: number, askedAt: number): Promise<boolean> {
     const left = CALL_MS - FORWARD_READ_TIMEOUT_MS - (deps.now() - came)
-    if (left <= 0 || !onlyLeaderAnswers(req.originalUrl) || !(await deps.bridgeBack?.(Math.min(left, BRIDGE_BACK_MS)))) return false
+    if (left <= 0 || !onlyLeaderAnswers(req.originalUrl) || !(await deps.bridgeBack?.(Math.min(left, MAC_BACK_MS)))) return false
     return ((await deps.primary())?.bridgeSince ?? 0) > askedAt
   }
 
@@ -295,15 +300,19 @@ export function createV1Forward(deps: ForwardDeps) {
    * held family (a task write, an inbox call, a session patch), which stays here while this box
    * holds changes of that family for the Mac.
    */
-  async function toMac(req: Request, res: Response, next: NextFunction, method: string, held: HeldCall | null, again = false): Promise<void> {
-    const came = deps.now()
+  async function toMac(
+    req: Request, res: Response, next: NextFunction, method: string, held: HeldCall | null,
+    // The same call asked again: when it came, and whether it is a read that was cut (it had its wait, askAgain).
+    first?: { came: number; cut?: boolean },
+  ): Promise<void> {
+    const came = first?.came ?? deps.now()
     const onlyMac = onlyLeaderAnswers(req.originalUrl)
     let snap = await deps.primary()
-    // A read asked again had its wait (askAgain).
+    const left = () => came + MAC_BACK_MS - deps.now()
     const lostAt = snap?.bridgeLostAt
-    let waited = 0
-    if (onlyMac && !again && snap && !snap.bridge && typeof lostAt === 'number' && came - lostAt <= FRESH_DROP_MS && deps.bridgeBack) {
-      if (await deps.bridgeBack(BRIDGE_BACK_MS)) snap = await deps.primary()
+    let waited = first ? deps.now() - came : 0
+    if (onlyMac && !first?.cut && snap && !snap.bridge && typeof lostAt === 'number' && came - lostAt <= FRESH_DROP_MS && deps.bridgeBack && left() > 0) {
+      if (await deps.bridgeBack(left())) snap = await deps.primary()
       waited = deps.now() - came
     }
     const now = deps.now()
@@ -333,8 +342,18 @@ export function createV1Forward(deps: ForwardDeps) {
       read: async () => {
         // It went out: the Mac ran it, as far as anyone knows, and counted it.
         markCountedOnMac(res)
-        if (!again && !res.closed && await askAgain(req, came, now)) return toMac(req, res, next, method, held, true)
+        if (!first?.cut && !res.closed && await askAgain(req, came, now)) return toMac(req, res, next, method, held, { came, cut: true })
         return answerHere('unanswered', req, res, next)
+      },
+      // Nothing ran there: a server linked and not listening yet says 503 (target.ts), and is soon up.
+      refused: async (status) => (status === 503 ? unanswered.notSent() : answerHere('refused', req, res, next)),
+      notSent: async () => {
+        // The Mac just came back, or just left: nothing ran there, so the call goes again till the wait is over.
+        const at = onlyMac && !first?.cut && !res.closed && deps.rest && left() > ASK_AGAIN_MS ? await deps.primary() : null
+        const turned = Math.max(at?.bridgeSince ?? 0, at?.bridgeLostAt ?? 0)
+        if (!deps.rest || !turned || came - turned > FRESH_DROP_MS) return answerHere('not-sent', req, res, next)
+        await deps.rest(ASK_AGAIN_MS)
+        return toMac(req, res, next, method, held, { came })
       },
     }
     if (onStream && deps.stream) return viaStream(req, res, next, method, body, isRead, timeoutMs, deps.stream.open, unanswered)
@@ -392,9 +411,9 @@ export function createV1Forward(deps: ForwardDeps) {
       return answerHere('primary-too-old', req, res, next)
     }
     // Refused before the route ran (a call the Mac would not take): nothing happened there.
-    if (f.kind === 'error' && f.code === 'forward_refused') return answerHere('refused', req, res, next)
-    // Never reached the Mac: answer here, whatever the method.
-    if (f.kind === 'bridge_offline' && f.notSent) return answerHere('not-sent', req, res, next)
+    if (f.kind === 'error' && f.code === 'forward_refused') return unanswered.refused(f.status)
+    // Never reached the Mac: asked again while it comes back, else answered here, whatever the method.
+    if (f.kind === 'bridge_offline' && f.notSent) return unanswered.notSent()
     // It went out and no answer came: the Mac is not asked again until it is heard.
     unanswered.mark()
     if (isRead) return unanswered.read()
@@ -441,7 +460,7 @@ export function createV1Forward(deps: ForwardDeps) {
       notePrimaryAnswered()
       return
     }
-    if (o.kind === 'refused') return answerHere('refused', req, res, next)
+    if (o.kind === 'refused') return unanswered.refused(o.status)
     // The phone left first: nobody to answer, and nothing learned about the Mac.
     if (o.kind === 'caller-gone') {
       status.callerGone++
@@ -546,6 +565,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
     },
     heldFor: companionHeldFor,
     bridgeBack: async (timeoutMs) => (await import('../ws/bridge-registry.js')).waitForBridge('__local__', timeoutMs),
+    rest: (ms) => new Promise((done) => { setTimeout(done, ms) }),
     servesLedAsk: async (id) => (await import('../../core/approvals/led-asks.js')).servesLedAsk(id),
     stream: {
       capable: async () => {

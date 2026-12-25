@@ -48,6 +48,7 @@ function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Reco
       return opts.call ? opts.call(params, timeoutMs) : reply(200, { from: 'mac' })
     },
     ...(opts.bridgeBack ? { bridgeBack: opts.bridgeBack } : {}),
+    rest: async (ms) => { now += ms },
   })
   const app = express()
   app.use(express.json())
@@ -788,13 +789,35 @@ describe('a call only the Mac can answer, across a short drop of the bridge', ()
       call: async (_p, t) => { limits.push(t); spend(t); snap = fresh({ lastSeenAt: NOW + spent, bridge: false, bridgeLostAt: NOW + spent }); return cut },
     })
     expect((await request(h.app).get('/api/v1/tasks/t1/threads?open=1')).body).toMatchObject({ from: 'companion' })
-    expect(waits[0]).toBe(12_000)
+    expect(waits[0]).toBe(15_000)
     expect(limits, 'no time is left to ask a second time').toEqual([8_000])
     expect(spent).toBeLessThan(30_000)
     spent = 0
     snap = fresh({ bridge: false, bridgeLostAt: NOW + 28_000 })
     expect((await request(h.app).patch(PRESS).send({})).status).toBe(504)
     expect(spent).toBeLessThan(30_000)
+  })
+
+  // Found by using it: after a restart the Mac's daemon dials in before its server can take a call.
+  it('a press that finds the bridge back and no server behind it yet is asked again till the server is up', async () => {
+    const noServer: CallOutcome = { ok: false, failure: { kind: 'bridge_offline', message: 'no primary server connected', notSent: true } }
+    // Linked, and its port not open yet (target.ts "This server is not listening yet").
+    const notListening: CallOutcome = { ok: false, failure: { kind: 'error', status: 503, code: 'forward_refused', message: 'This server is not listening yet' } }
+    let n = 0
+    const back = harness({ primary: () => fresh({ bridgeSince: NOW - 500 }), call: async () => (++n < 3 ? noServer : n < 5 ? notListening : reply(200, { from: 'mac' })) })
+    expect((await request(back.app).patch(PRESS).send({})).body).toEqual({ from: 'mac' })
+    expect(n).toBe(5)
+    // Every other call is answered here at once, and a server that stays away is not asked for ever.
+    n = -1000
+    expect((await request(back.app).get('/api/v1/usage/overview')).body).toMatchObject({ from: 'companion' })
+    expect(n).toBe(-999)
+    expect((await request(back.app).patch(PRESS).send({})).body).toMatchObject({ from: 'companion' })
+    expect(n).toBeLessThan(-960)
+    // A Mac whose server has been away for long is not waited for.
+    const long = harness({ primary: () => fresh({ bridgeSince: NOW - 600_000 }), call: async () => { n++; return noServer } })
+    n = 0
+    expect((await request(long.app).patch(PRESS).send({})).body).toMatchObject({ from: 'companion' })
+    expect(n).toBe(1)
   })
 
   it('a read that ran out on a bridge still up is not asked twice, nor is a write that was cut', async () => {
