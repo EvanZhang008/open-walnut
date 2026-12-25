@@ -314,7 +314,7 @@ describe('every join of two reads of a transcript goes through the one rule', ()
       .filter((l) => /\bcollected\s*=(?!=)(?!\s*\[\];)/.test(l) && !/^\s*(let|const)\b/.test(l));
     expect(joins.length).toBeGreaterThan(0);
     for (const l of joins) expect(l.trim()).toMatch(/olderNotHeld\(/);
-    expect(source('src/web/routes/sessions.ts')).toContain('olderNotHeld(page.messages, history.messages)');
+    expect(source('src/core/sessions/open-history-read.ts')).toContain('olderNotHeld(page.messages, history.messages)');
     const merge = source('web/src/hooks/history-merge.ts');
     const prepend = merge.slice(merge.indexOf('export function prependOlderPage'));
     expect(prepend.slice(0, prepend.indexOf('\n}\n'))).toContain('olderNotHeld(page, held)');

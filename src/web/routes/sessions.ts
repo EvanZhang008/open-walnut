@@ -931,22 +931,13 @@ import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
+import { openReadBounds, readOpenHistory } from '../../core/sessions/open-history-read.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
 import { keepProbeFresh } from '../../core/sessions/host-history-probe-keep.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 import { isPersonWriting } from './person-caller.js'
-
-/** A full history read this slow logs its steps ('history read slow'). */
-const SLOW_HISTORY_READ_MS = 2_000
-/**
- * A tail read this slow says the host link is slow: the older turns of a windowed answer
- * would cost about as much again, inside the read the person waits on. They are left to
- * "Load earlier" (the answer stays windowed). 2026-11-17: a 119 MB session on clouddev,
- * 14.6 s for the tail and 65 s more for the backfill, 60 s before the chat was current.
- */
-const BACKFILL_AFTER_SLOW_READ_MS = 3_000
 
 /**
  * The rows of a remote session's disk copy as a page shows them: their pictures planned and their
@@ -2061,7 +2052,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // The copy `copyHeld` found (history-copy-first.ts): what a cut read answers, and nothing else.
     let shownCopy: SessionHistoryMessage[] | undefined
     // The arguments of the read below; the copy shown first is the kept answer of the same.
-    const coldRead = tail && tail > 0 ? { maxColdReadBytes: HISTORY_COLD_TAIL_READ_BYTES } : undefined
+    const coldRead = openReadBounds(!!(tail && tail > 0))
     try {
       // skipSubagents: frontend lazy-loads each subagent via /subagent/:agentId/history on demand.
       // Tail-bounded request → bound a COLD read to the last few MB too
@@ -2070,47 +2061,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // A host still connecting answers at once from the caches below, or
       // degraded: this request never waits out a dial (remote-read-bound.ts).
       let ownRead: CountedRead | undefined
-      const readHistory = () => countedRead(async () => {
-        const readAt = Date.now()
-        const history = await readProviderSessionHistory(sessionId, record, record?.host, true, coldRead)
-        const readMs = Date.now() - readAt
-        const readWindowed = history.windowed
-        let backfill: { ms: number; windows: number; messages: number } | { skipped: 'slow-read' } | undefined
-        const wantsBackfill = req.query.since === undefined && turnCount > 0 && history.windowed && record
-          && engineCaps(record.engine).historySource !== 'acp-journal'
-          && history.messages.filter(isMainTurn).length < turnCount
-        if (wantsBackfill && readMs >= BACKFILL_AFTER_SLOW_READ_MS) backfill = { skipped: 'slow-read' }
-        else if (wantsBackfill && record) {
-          const before = history.messages[0]?.timestamp
-          if (before) {
-            const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
-            const backfillAt = Date.now()
-            const page = await readSessionHistoryBefore(sessionId, record.cwd, record.host, before,
-              // One window: the cold read's own byte budget. 2026-11-16: a 440 MB tool-heavy
-              // session's ten turns spanned more than 16 MB, so every page load of its (hidden)
-              // column pulled four windows, 5 s on the host link, and still fell short. What is
-              // older stays one "Load earlier" away (the answer stays windowed).
-              { minMessages: 0, minText: turnCount, isText: isMainTurn, maxWindows: 1, beforeId: history.messages[0]?.msgId }, history.windowStart)
-            backfill = { ms: Date.now() - backfillAt, windows: page?.windowsRead ?? 0, messages: page?.messages.length ?? 0 }
-            if (page?.messages.length) {
-              const { olderNotHeld } = await import('../../core/history-same-send.js')
-              const older = olderNotHeld(page.messages, history.messages)
-              history.messages = [...older, ...history.messages]
-              if (page.reachedStart) history.windowed = false
-            }
-          }
-        }
-        // Which step a slow full read waited on (2026-11-16: 10.5 s with nothing to say
-        // where): the read itself, or the older-turns backfill and its windows.
-        if (readMs + (backfill && 'ms' in backfill ? backfill.ms : 0) >= SLOW_HISTORY_READ_MS) {
-          log.web.info('history read slow', {
-            sessionId, host: record?.host ?? '__local__', readMs, windowed: readWindowed, reachedStart: !history.windowed,
-            ...(history.windowStart ? { windowStartByte: history.windowStart.byte } : {}),
-            ...(backfill ? { backfill } : {}), messages: history.messages.length,
-          })
-        }
-        return history
-      }, (c) => { ownRead = c })
+      const readHistory = () => countedRead(
+        // The older turns of a windowed answer come with a whole read only (`turns` 0 for a delta).
+        () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 }),
+        (c) => { ownRead = c })
       // A full read is shared: one still arriving when this request had to
       // answer ("Still loading") goes on, and the client's next request joins
       // it rather than starting over. A delta (?since=) is always fresh.
