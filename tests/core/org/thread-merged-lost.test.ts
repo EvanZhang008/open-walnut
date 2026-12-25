@@ -116,6 +116,18 @@ it('two of the same words and time come back as one, the one he read; one that s
   expect(wrote.after.unread).toBe(wrote.before.unread)
 })
 
+it.each(['done', 'legacy', 'told'])('words marked %s by a writer or the store never stand for the same words he has still to read', async (how) => {
+  const other = 'th-0000000000a2', marked = { acted: { at: at(6), how }, ...(how === 'told' ? { told: true, kind: 'update' } : {}) }, text = 'The hedge is cut.'
+  const before = (replies: Raw[]) => kept([GONE, other], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.'), ...replies] })] })
+  // Both came with merges.
+  const both = await merged([opened(GONE, [reply(3, text)]), opened(other, [reply(3, text, { id: 'rp-0000000000b3', ...marked })]), kept([])], [before([]), record(GONE), record(other)])
+  expect([both.first.back!.mark, both.first.back!.left.map((x) => [x.reply, x.why]), both.wrote.after.unread - both.wrote.before.unread]).toEqual([{ unread: 1, read: 0, told: 0 }, [['rp-0000000000b3', 'twice']], 1])
+  // The marked one stands on the thread: the rule itself, for the search takes words a message says for not lost.
+  const into = before([reply(3, text, { id: 'rp-0000000000b3', name: 'A9', ...marked })]), read = (t: unknown) => normalizeThreads({ version: 1, taskId: 'bed-a', threads: [structuredClone(t)] } as never, 'bed-a').threads[0]
+  const x = inShape(into, read, Date.parse(at(90)), ['merged_replies'], { named: new Set(), there: new Set(), lost: { [KEPT]: { put: [{ gone: GONE, merged_at: at(60), source: 'git', version_at: at(55), reply: reply(3, text) }], acts: [] } } as never })
+  expect([x.faults, x.back!.put.map((p) => p.mark), x.after.unread - x.before.unread]).toEqual([[], ['unread'], 1])
+})
+
 it('a reply that is a first post now, or stands on another task, is not gone; one that is nowhere is', async () => {
   const lone = opened('th-00000000000c', [reply(5, 'The gate is shut.'), reply(6, 'The hedge is cut.'), reply(7, 'The shed is dry.')])
   await merged([opened(GONE, [reply(2, ONE)]), kept([]), lone], [kept([GONE], { nextN: 2, messages: [msg({ replies: [reply(8, 'Yes.')] })] }), record(GONE), lone])

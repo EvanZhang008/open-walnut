@@ -83,20 +83,26 @@ const asks = ({ closed: _closed, ...t }: Raw, read: ReadBy, now: number): ShapeC
 /** Its summary is his to read and no reply says it: counted as a message of its own. */
 const summaryAlone = ({ closed: _closed, ...t }: Raw, read: ReadBy): boolean => { const x = read(t); return !!x && statusItemsOf(x as unknown as Status5Thread, { boxes: false }).some((i) => !i.key && i.item.author === 'node' && !!i.boxes?.includes('description')); };
 
+/** Which of two of the same words and time says them for both: the one he acted on, then one that is his to read; one that a writer or the store marked is no proof he read them, and stands for no unread one. */
+const standing = (r: Raw): number => (hisOwnAct(actOf(r)) ? 2 : markOf(r).mark === 'unread' ? 1 : 0);
+
 function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: ReadonlySet<unknown>, asNews: boolean): PutBack {
   const out: PutBack = { made: kept, put: [], acts: [], left: [] };
   const under = new Map<Raw, Raw[]>(), names = new Map<string, string>(), ids = new Set<unknown>();
   let next = typeof kept.nextN === 'number' ? kept.nextN : undefined;
-  // Of two of the same words and time the one he acted on comes back.
-  const all = [...lost.put].sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)) || Number(!!actOf(b.reply)) - Number(!!actOf(a.reply)));
-  const sayingOf = (r: Raw): string => JSON.stringify([r.at, norm(String(r.text))]), said = new Set(storedReplies(kept).map(sayingOf));
+  // Of two of the same words and time one comes back (standing).
+  const all = [...lost.put].sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)) || standing(b.reply) - standing(a.reply));
+  const sayingOf = (r: Raw): string => JSON.stringify([r.at, norm(String(r.text))]), said = new Map<string, number>();
+  const say = (r: Raw): void => { said.set(sayingOf(r), Math.max(said.get(sayingOf(r)) ?? 0, standing(r))); };
+  storedReplies(kept).forEach(say);
   for (const p of all) {
     const { name, n, replaces, was, for: _for, placed: _placed, snoozed: _aside, replyTo, ...r } = p.reply;
     const id = isStr(r.id) && REPLY_ID_RE.test(r.id) ? r.id : newReplyId(`${String(kept.id)}|${p.gone}|${String(name)}|${String(r.at)}|back`);
     const head = headFor(kept, p, waits);
     if (there.has(id) || ids.has(id) || !head) { out.left.push({ reply: id, gone: p.gone, why: head ? 'there' : waits.size ? 'only_one_that_waits' : 'no_message' }); continue; }
-    if (said.has(sayingOf(p.reply))) { out.left.push({ reply: id, gone: p.gone, why: 'twice' }); continue; }
-    said.add(sayingOf(p.reply));
+    const has = said.get(sayingOf(p.reply));
+    if (has !== undefined && (has > 0 || !standing(p.reply))) { out.left.push({ reply: id, gone: p.gone, why: 'twice' }); continue; }
+    say(p.reply);
     const mine = under.get(head) ?? under.set(head, []).get(head)!, had = [...repliesIn(head), ...mine];
     const round = isStr(head.round) ? head.round : 'A', place = had.reduce((k, x) => Math.max(k, isStr(x.name) ? replyPlace(x.name) : 0), 0) + 1;
     const { mark, by } = markOf(p.reply), over = r.kind === 'ask' && !actSettlesDecision(actOf(r));
