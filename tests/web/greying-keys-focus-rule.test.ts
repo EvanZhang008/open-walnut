@@ -23,7 +23,7 @@ const RULES = ['focusOnward', 'focusAfterWords', 'focusHomeAgain'] as const
 const GREYS: Readonly<Record<string, (typeof RULES)[number]>> = {
   stayAcked: 'focusOnward', stayBoxes: 'focusOnward', stayLastBox: 'focusOnward', staySnoozed: 'focusOnward',
   stayChose: 'focusOnward', stayApproved: 'focusOnward', stayFolded: 'focusOnward',
-  stayFollowed: 'focusAfterWords', stayFollowedCard: 'focusAfterWords', boxPressMoved: 'focusHomeAgain',
+  stayFollowed: 'focusAfterWords', stayFollowedCard: 'focusAfterWords', boxPressMoved: 'focusHomeAgain', boxPressAnswered: 'focusHomeAgain',
 }
 
 /** The hook's callbacks, each from its `useLeanCallback(` to the next one. */
@@ -34,8 +34,8 @@ describe('every key that greys a card has a focus rule', () => {
   it('the hook is read up to its end', () => { expect(END).toBeGreaterThan(0); expect(callbacks.length).toBeGreaterThan(8) })
 
   it('every greying function of the model is in the list', () => {
-    const exported = [...MODEL.matchAll(/^export function (stay[A-Z]\w*|boxPressMoved)\(/gm)].map((m) => m[1]!)
-    const used = [...new Set([...HOOK.matchAll(/\b(stay[A-Z]\w*|boxPressMoved)\(h\.m/g)].map((m) => m[1]!))]
+    const exported = [...MODEL.matchAll(/^export function (stay[A-Z]\w*|boxPress[A-Z]\w*)\(/gm)].map((m) => m[1]!)
+    const used = [...new Set([...HOOK.matchAll(/\b(stay[A-Z]\w*|boxPress[A-Z]\w*)\(h\.m/g)].map((m) => m[1]!))]
     // stayGone greys a card another's write took (no press of his, no key that held the focus);
     // stayAside greys no card (one message of it, from its menu, which gives the focus back to its key): its place alone is held.
     const his = [...new Set([...exported, ...used])].filter((n) => n !== 'stayGone' && n !== 'stayAside')
@@ -49,6 +49,11 @@ describe('every key that greys a card has a focus rule', () => {
       for (const c of at) expect(RULES.some((r) => c.includes(`${r}(`)), `the callback that calls ${grey} places the focus (${rule})`).toBe(true)
     })
   }
+
+  it('each way the server\'s answer greys the card whole takes the focus to the card\'s own label', () => {
+    const update = callbacks.find((c) => c.includes('boxPressAnswered('))!
+    expect(update, 'its last box, or one that takes the card from its group').toMatch(/if \(ok && !none && \(last \|\| \(oneBox && moved\)\)\) focusHomeAgain\(/)
+  })
 
   it('the rule keeps the focus in the pressed card: it reads no other card and no head of the list', () => {
     const body = FOCUS.slice(FOCUS.indexOf('export function focusOnwardFrom('), FOCUS.indexOf('/** What on a greyed card\'s own label takes the focus'))

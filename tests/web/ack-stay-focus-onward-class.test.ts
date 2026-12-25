@@ -198,6 +198,23 @@ describe('focusOnwardFrom on a Threads list: never the page', () => {
     expect(d.document.activeElement).toBe(d.$('card-undo'))
   })
 
+  it('the card greys whole some frames after the server\'s answer, the box\'s label drawn at his press: the card\'s own label still takes the focus', () => {
+    const d = drawn('')
+    // The label of a box pressed where its usual place is out of his view stands in the card itself, in no box.
+    d.$('opener').setAttribute('data-ack-stay-box', '')
+    d.card.insertAdjacentHTML('beforeend', '<span id="at-press" data-testid="thread-ack-stay-slot"><button id="press-undo" data-testid="thread-ack-stay-undo">Undo</button></span>')
+    d.set(d.$('press-undo'))
+    focusHomeAgain('th-orch0001')
+    for (let i = 0; i < 4; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('press-undo'))
+    d.$('opener').removeAttribute('data-ack-stay-box')
+    d.$('at-press').remove()
+    d.card.setAttribute('data-ack-stay', '')
+    d.card.insertAdjacentHTML('beforeend', '<span data-testid="thread-ack-stay-slot"><button id="card-undo" data-testid="thread-ack-stay-undo">Undo</button></span>')
+    for (let i = 0; i < 3; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('card-undo'))
+  })
+
   it('a box greyed while its card stays his: another live Acknowledge in the card takes it first', () => {
     const d = drawn(NEXT_KINDS[0]!.html)
     d.$('decision').insertAdjacentHTML('afterend', '<li id="later" data-testid="org-thread-entry" data-entry="tm-later" data-ack-id="tm-later"><button id="ack-later" data-testid="org-thread-entry-ack">Acknowledge</button></li>')

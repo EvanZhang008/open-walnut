@@ -333,11 +333,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // The card's own key read what it named, and the server still has a message for him: only what he read stays grey.
       else if (whole && owed && seen.length) setHeld((h) => { const m = stayBoxes(refusePress(h.m, threadId, undefined), row!, seen.map((a) => a.id), Date.now(), false, at), s = m.stays.get(threadId)!; return { key: h.key, m: { ...m, stays: new Map(m.stays).set(threadId, { ...s, kept: true }) } }; })
       else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now(), owed) }));
-      else if (oneBox && moved && !none) {
-        setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
-        // The card greys whole: its own label takes the place of the box's, which held the focus.
-        focusHomeAgain(threadId, onward);
-      }
+      else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
+      // The card greys whole at the server's answer: its own label takes the place of the box's, which held the focus.
+      if (ok && !none && (last || (oneBox && moved))) focusHomeAgain(threadId, onward);
       const record = ok && (whole || boxes) ? pressRecordOf(filed, whole && owed && seen.length ? seen.map((a) => a.id) : boxes, none, Date.now()) : undefined;
       if (record) setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, record) }));
       return ok;

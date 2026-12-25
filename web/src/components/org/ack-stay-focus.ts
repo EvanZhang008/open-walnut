@@ -65,7 +65,7 @@ const GROUP_HEAD = '[data-testid="org-thread-group-head"]';
 export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement, at?: HomeFrom) => void; pressedIn?: (threadId: string, rows: string) => HTMLElement | null }
 
 /** Where `home` takes the focus from: the part of the card he pressed (a box: its own label first), and the key that held the focus at his press (it may be taken). */
-export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
+export interface HomeFrom { pressed?: HTMLElement; from?: Element | null; /** The label that holds the focus and that the card's own is about to replace: it is no end of the wait. */ replaced?: Element | null }
 
 /**
  * Where the focus goes when his press greyed what held his key (`pressed`: a box or the whole card,
@@ -148,7 +148,7 @@ export function focusOwnLabel(card: HTMLElement, at: HomeFrom = {}): void {
     const a = document.activeElement;
     if (!(!a || a === document.body || a === at.from || (card.contains(a) && !!a.closest(OWN_ANY)))) return;
     const label = ownLabelOf(card, part());
-    if (label) { if (a !== label) focusLabel(label); return; }
+    if (label && label !== at.replaced) { if (a !== label) focusLabel(label); return; }
     // No label came (the card draws none for this press): the card itself, never the page.
     if (frames === OWN_LABEL_FRAMES) { if (!card.contains(a)) focusCard(card); return; }
     requestAnimationFrame(tick);
@@ -311,9 +311,10 @@ export function focusThroughUndo(threadId: string, o?: FocusOnward): () => void 
 }
 
 /**
- * The focus his box press left on that box's own label, after the server filed the press as taking the
- * card from its group (useAckStay boxPressMoved): the card greys whole and its own label takes the box's
- * place, so the focus goes there, never to the page. Only while it is on the page or on that card's own
+ * The focus his box press left on that box's own label, after the server filed the press as the card's whole
+ * (useAckStay: its last box, boxPressAnswered, or one that takes the card from its group, boxPressMoved): the
+ * card greys whole and its own label takes the box's place, so the focus goes there, never to the page
+ * (2026-12-25: in the Time view a card's last Acknowledge left it on the page). Only while it is on the page or on that card's own
  * label (focusOwnLabel's rule); a list with no `home` keeps its focus as it is.
  */
 export function focusHomeAgain(threadId: string, o: FocusOnward = LIST_ONWARD): void {
@@ -323,7 +324,7 @@ export function focusHomeAgain(threadId: string, o: FocusOnward = LIST_ONWARD): 
   const card = lost
     ? o.pressedIn?.(threadId, CARD_ROWS) ?? document.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${cssValue(threadId)}"]:not([data-copy])`)
     : a.closest(OWN_ANY) ? a.closest<HTMLElement>(CARD_ROWS) : null;
-  if (card?.dataset.threadId === threadId) o.home(card, { from: null });
+  if (card?.dataset.threadId === threadId) o.home(card, { from: null, ...(lost ? {} : { replaced: a }) });
 }
 
 /** A box's own Acknowledge. */
