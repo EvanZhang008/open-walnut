@@ -406,7 +406,7 @@ enum OrgThreadBoxes {
     /// The card's boxes from the thread as the phone holds it (web boxesOfCard). `decision`: it
     /// waits on his decision. `bodyless`: a card whose body is its acknowledgement or the task that
     /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`).
-    /// `byReply`: the server reads one reply by its id, so the boxes are the thread's list. Pure.
+    /// `byReply`: the server reads one reply by its name, so the boxes are the thread's list. Pure.
     static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false) -> Boxes {
         OrgThreadsPerf.count(.boxes)
         if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t)) {

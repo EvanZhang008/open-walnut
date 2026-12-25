@@ -204,8 +204,10 @@ apiV1Router.post('/devices/self', async (req: Request, res: Response, next: Next
  * which the primary computes itself. 'host-exec-pinned-v1' = this server serves
  * POST /api/v1/host-exec/grants/:id/exec (a run under one named grant, rechecked
  * before it is sent); a REPLICA answers it 404 leader_only like every host_exec route.
+ * 'thread-ack-by-name' = his Acknowledge may name one reply (`ack_replies` of a thread's PATCH), and
+ * reads that one alone; the phone draws a key by each unread reply only then (ios OrgThreadItems).
  */
-const V1_CAPABILITIES: readonly string[] = ['asks', 'host-exec-pinned-v1']
+const V1_CAPABILITIES: readonly string[] = ['asks', 'host-exec-pinned-v1', 'thread-ack-by-name']
 
 apiV1Router.get('/status', async (_req: Request, res: Response) => {
   // mode: LIVE = talking to the leader (the Mac); REPLICA = a replica answering

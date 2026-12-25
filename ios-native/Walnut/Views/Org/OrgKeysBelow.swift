@@ -121,7 +121,8 @@ enum OrgKeysBelow {
         }.compactMap(\.ack)
         guard all.count >= ackAllMin else { return nil }
         let left = all.filter { !greyed.contains($0.id) }
-        return left.isEmpty ? .done : .reads(Array(left.prefix(ackAllMax)))
+        var named = 0
+        return left.isEmpty ? .done : .reads(Array(left.prefix(while: { named += $0.ids.count; return named <= ackAllMax })))
     }
 
     static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }

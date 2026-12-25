@@ -51,17 +51,17 @@ final class OrgThreadItemsTests: XCTestCase {
     func testEveryUnreadReplyOfOneMessageIsABoxWithItsOwnAcknowledge() throws {
         let b = boxes(try several())
         XCTAssertEqual(b.open.map(\.ack), [
-            OrgThreadAckSeen(id: "rp-000000000003", at: "2026-12-23T09:10:00.000Z"),
-            OrgThreadAckSeen(id: "rp-000000000004", at: "2026-12-23T09:20:00.000Z"),
-            OrgThreadAckSeen(id: "rp-000000000005", at: "2026-12-23T09:35:00.000Z"),
+            OrgThreadAckSeen(id: "#1 A3", at: "2026-12-23T09:10:00.000Z", words: "The oak one is sold out until Friday."),
+            OrgThreadAckSeen(id: "#1 A4", at: "2026-12-23T09:20:00.000Z", words: "The pine one is in stock."),
+            OrgThreadAckSeen(id: "#2 A1", at: "2026-12-23T09:35:00.000Z", words: "Two brackets are enough."),
         ])
         XCTAssertEqual(b.open.map { $0.messages.map(\.id) }, [[], [], ["tm-aaaa02"]], "his words head the first reply after them, once")
         XCTAssertEqual(b.earlier.map(\.key), ["rp-000000000001", "tm-aaaa01"], "what he read is behind Earlier")
         XCTAssertEqual(b.open.map { OrgKeysBelow.status($0, earlier: false, closed: false, served: ["tm-aaaa02": "acknowledged"]) }, [.read, .read, .read])
-        XCTAssertEqual(OrgKeysBelow.ackAll(b, closed: false, greyed: ["rp-000000000003"]), .reads(b.open.dropFirst().compactMap(\.ack)))
+        XCTAssertEqual(OrgKeysBelow.ackAll(b, closed: false, greyed: ["#1 A3"]), .reads(b.open.dropFirst().compactMap(\.ack)))
     }
 
-    func testAServerThatReadsNoReplyByItsIdKeepsTheOldBoxes() throws {
+    func testAServerThatReadsNoReplyByItsNameKeepsTheOldBoxes() throws {
         let old = OrgThreadBoxes.of(try several(), shared: [], decision: false, now: Self.now)
         XCTAssertFalse(old.byReply)
         XCTAssertFalse(old.open.contains { $0.ack.map { OrgThreadItems.isReply($0.id) } == true })
@@ -115,7 +115,7 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertNil(try said("The brush is new.").did, "a plain Acknowledge")
         XCTAssertEqual(try said("The shop has a sale.").snoozedUntil, "2026-12-25T09:00:00.000Z")
         XCTAssertEqual(OrgThreadItems.afterWords(try thread("answered", "read", served: ["rp-000000000066": "read"], his("dddd04", "09:00", "And the shed?", req: 1, reply("66", "A1", "09:05", "It is dry."))),
-                                                on: "rp-000000000066", now: Self.stamp).messages[0].replies?.list[0].acted?.how, "reply", "said at once, never Acknowledged first")
+                                                on: ["#1 A1"], now: Self.stamp).messages[0].replies?.list[0].acted?.how, "reply", "said at once, never Acknowledged first")
     }
 
     func testNewsBeforeADecisionStaysInSightWithItsOwnKey() throws {
@@ -125,19 +125,19 @@ final class OrgThreadItemsTests: XCTestCase {
         let b = boxes(t, decision: true)
         XCTAssertEqual(b.decision?.text, "Which colour?")
         XCTAssertNil(b.decision?.ack)
-        XCTAssertEqual(b.open.map { $0.ack?.id }, ["rp-000000000021"])
+        XCTAssertEqual(b.open.map { $0.ack?.id }, ["#1 A1"])
         XCTAssertEqual(b.earlier, [])
         XCTAssertEqual(OrgAckStay.othersWait(b, greyed: []), true, "his choice greys the decision alone")
     }
 
-    func testTheFirstPostIsReadByItsOwnId() throws {
-        let post = #","opener":{"id":"rp-0000000000a0","text":"The bus route changes.","at":"2026-12-23T09:00:00.000Z","from":"task:x","by":"agent","replies":[{"name":"A1","at":"2026-12-23T09:00:00.000Z","text":"The bus route changes.","kind":"update","from":"opener"},\#(reply("a1", "A2", "09:30", "It stops at the library now."))]}"#
+    func testTheFirstPostIsReadByItsOwnName() throws {
+        let post = #","opener":{"id":"rp-0000000000a0","text":"The bus route changes.","at":"2026-12-23T09:00:00.000Z","from":"task:x","by":"agent","req":1,"replies":[{"name":"A1","at":"2026-12-23T09:00:00.000Z","text":"The bus route changes.","kind":"update","from":"opener"},\#(reply("a1", "A2", "09:30", "It stops at the library now."))]}"#
         let t = try thread("answered", "read", served: ["rp-0000000000a0": "read", "rp-0000000000a1": "read"], opener: post)
         let b = boxes(t)
         XCTAssertEqual(b.open.map(\.kind), [.opener, .update])
-        XCTAssertEqual(b.open.map { $0.ack?.id }, ["rp-0000000000a0", "rp-0000000000a1"])
+        XCTAssertEqual(b.open.map { $0.ack?.id }, ["#1 A1", "#1 A2"])
         let one = OrgThreadModel.optimistic(t, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
-        XCTAssertEqual(boxes(one).open.map { $0.ack?.id }, ["rp-0000000000a1"])
+        XCTAssertEqual(boxes(one).open.map { $0.ack?.id }, ["#1 A2"])
     }
 
     func testAReadCardDrawsItsNewestAndAskedInATaskKeepsWhatHeHasNotRead() throws {
@@ -151,28 +151,84 @@ final class OrgThreadItemsTests: XCTestCase {
 
     func testAPressReadsThatOneReplyAlone() throws {
         let t = try several()
-        let after = try press(t, "rp-000000000004")
-        XCTAssertEqual(boxes(after).open.compactMap { $0.ack?.id }, ["rp-000000000003", "rp-000000000005"])
+        let after = try press(t, "#1 A4")
+        XCTAssertEqual(boxes(after).open.compactMap { $0.ack?.id }, ["#1 A3", "#2 A1"])
         XCTAssertNil(after.closed)
         XCTAssertEqual(OrgThreadModel.statusGroup(after, now: Self.now), .read, "the card stays where it is")
         // While it is greyed in its place, the box is drawn as at his press.
-        let stayed = OrgAckStay.asAtPress(after, t, boxes: ["rp-000000000004"])
-        XCTAssertEqual(boxes(stayed).open.compactMap { $0.ack?.id }, ["rp-000000000003", "rp-000000000004", "rp-000000000005"])
-        XCTAssertFalse(OrgAckStay.boxNews("rp-000000000004", was: t, now: after))
+        let stayed = OrgAckStay.asAtPress(after, t, boxes: ["#1 A4"])
+        XCTAssertEqual(boxes(stayed).open.compactMap { $0.ack?.id }, ["#1 A3", "#1 A4", "#2 A1"])
+        XCTAssertFalse(OrgAckStay.boxNews("#1 A4", was: t, now: after))
         XCTAssertEqual(OrgAckStay.readBase(after), OrgAckStay.readBase(t))
     }
 
     /// The grey box and its Undo hang on the box as he pressed it, for a reply that came after his first press too.
     func testAReplyThatCameAfterHisFirstPressGreysInItsPlaceToo() throws {
         let first = try several()
-        var later = try press(first, "rp-000000000003")
+        var later = try press(first, "#1 A3")
         later.messages[1].replies?.list.append(.init(id: "rp-000000000006", name: "A2", at: "2026-12-23T09:58:00.000Z", text: "Three is safer.", kind: "update"))
         later.status5?.messages?["rp-000000000006"] = "read"
-        let after = try press(later, "rp-000000000006")
-        XCTAssertFalse(OrgAckStay.boxNews("rp-000000000006", was: first, now: after))
-        let drawn = boxes(OrgAckStay.asAtPress(after, first, boxes: ["rp-000000000003", "rp-000000000006"]))
-        XCTAssertEqual(drawn.open.last?.ack?.id, "rp-000000000006")
+        let after = try press(later, "#2 A2")
+        XCTAssertFalse(OrgAckStay.boxNews("#2 A2", was: first, now: after))
+        let drawn = boxes(OrgAckStay.asAtPress(after, first, boxes: ["#1 A3", "#2 A2"]))
+        XCTAssertEqual(drawn.open.last?.ack?.id, "#2 A2")
         XCTAssertEqual(drawn.open.count, 4)
+    }
+
+    /// One reply filed under two of his messages, or as the answer and as the update, is one box; its
+    /// press names both, or the other would come back as news.
+    func testOneReplyFiledTwiceIsOneBoxAndOnePressReadsBoth() throws {
+        let t = try thread("answered", "read", served: ["rp-000000000051": "read", "rp-000000000052": "read", "rp-000000000053": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:10", "Both are dry.", kind: "answer", from: "answer")),
+                           his("eeee02", "09:01", "And the fence?", req: 2, reply("52", "A1", "09:10", "Both are dry."), reply("53", "A2", "09:40", "Both are dry.")))
+        let b = boxes(t)
+        XCTAssertEqual(b.open.map { $0.messages.map(\.id) }, [["tm-eeee01", "tm-eeee02"], []], "said again later is news of its own")
+        XCTAssertEqual(b.open.map { $0.ack?.ids }, [["#2 A1", "#1 A1"], ["#2 A2"]])
+        let after = OrgThreadModel.optimistic(t, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
+        XCTAssertEqual(boxes(after).open.compactMap { $0.ack?.id }, ["#2 A2"])
+        // One of the two read elsewhere: the words still ask, by the same key.
+        let half = OrgThreadItems.reading(t, ids: ["#2 A1"], now: Self.stamp)
+        XCTAssertEqual(boxes(half).open.map { $0.ack?.ids }, [["#2 A1", "#1 A1"], ["#2 A2"]])
+        XCTAssertEqual(OrgAckStay.ackIDs(.ackAnswers([b.open[0].ack!])), ["#2 A1", "#1 A1"], "the server's record of the press names both, and his Undo finds it")
+    }
+
+    /// His words on the one box read it wherever the reply is filed.
+    func testAReplyOnAReplyFiledTwiceReadsBoth() throws {
+        let t = try thread("answered", "read", served: ["rp-000000000051": "read", "rp-000000000052": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:10", "Both are dry.", kind: "answer", from: "answer")),
+                           his("eeee02", "09:01", "And the fence?", req: 2, reply("52", "A1", "09:10", "Both are  dry.")))
+        let ref = OrgKeysBelow.replyRef(try XCTUnwrap(boxes(t).open.first), reads: true)
+        XCTAssertEqual(ref.reply, "A1")
+        XCTAssertEqual(boxes(OrgThreadModel.optimistic(t, .boxFollowUp(ref.seen), now: Self.now)).open.compactMap(\.ack), [])
+    }
+
+    /// Words of the node that no reply of the thread records stand on the card with their own key.
+    func testWordsNoReplyRecordsAreNeverLost() throws {
+        let t = try thread("answered", "read", served: ["rp-000000000051": "acknowledged"],
+                           his("ffff01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:05", "It is dry.", read: true)),
+                           his("ffff02", "09:10", "And the fence?", req: 2, answered: ("09:20", "The fence needs a day.")))
+        let b = boxes(t)
+        XCTAssertEqual(b.open.map(\.text), ["The fence needs a day."])
+        XCTAssertEqual(b.open.map { $0.ack?.id }, ["tm-ffff02"])
+        let after = OrgThreadModel.optimistic(t, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
+        XCTAssertEqual(boxes(after).open.compactMap(\.ack), [])
+        XCTAssertEqual(boxes(OrgAckStay.asAtPress(after, t, boxes: ["tm-ffff02"])).open.map { $0.ack?.id }, ["tm-ffff02"], "greyed where it stands")
+        // A server that numbers no request keeps no reply: the old boxes draw the card.
+        let bare = try thread("answered", "read", served: [:], his("ffff03", "09:10", "And the fence?", req: 1, answered: ("09:20", "The fence needs a day.")))
+        XCTAssertFalse(boxes(bare).byReply)
+        XCTAssertEqual(boxes(bare).open.map(\.text), ["The fence needs a day."])
+    }
+
+    func testAPressSendsTheReplyByItsNameAndItsWords() throws {
+        func sent(_ seen: OrgThreadAckSeen...) throws -> [String: [[String: AnyHashable]]] {
+            let data = try JSONEncoder().encode(OrgThreadEdit.ackAnswers(seen).body)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [[String: AnyHashable]]])
+        }
+        let at = "2026-12-23T09:10:00.000Z"
+        XCTAssertEqual(try sent(.init(id: "#5 A3", at: at, words: "Yes.", copies: [.init(id: "mx1a-9f#12 B2", at: at, words: "Yes.")])),
+                       ["ack_replies": [["req": 5, "name": "A3", "words": "Yes."], ["req": 12, "node": "mx1a-9f", "name": "B2", "words": "Yes."]]])
+        XCTAssertEqual(try sent(.init(id: "tm-aaaa01", at: at)), ["ack_answers": [["id": "tm-aaaa01", "at": AnyHashable(at)]]], "an older server's card")
+        for id in ["tm-aaaa01", "opener", "description", OrgAckStay.decisionBox, "#5", "#x A1", "#5 "] { XCTAssertFalse(OrgThreadItems.isReply(id), id) }
     }
 
     func testOnePressNamesNoMoreThanTheServerTakes() throws {
@@ -183,7 +239,7 @@ final class OrgThreadItemsTests: XCTestCase {
     }
 
     func testTheLastPressClosesTheCard() throws {
-        let after = try press(try several(), "rp-000000000003", "rp-000000000004", "rp-000000000005")
+        let after = try press(try several(), "#1 A3", "#1 A4", "#2 A1")
         XCTAssertEqual(after.closed?.how, "acked")
         XCTAssertEqual(OrgThreadItems.left(after), nil)
     }
@@ -191,7 +247,7 @@ final class OrgThreadItemsTests: XCTestCase {
     func testTheLastPressOnWorkInProgressPutsItBackWithIt() throws {
         let t = try thread("working", "read", served: ["rp-000000000031": "read"],
                            his("dddd01", "09:00", "Paint the fence.", req: 1, reply("31", "A1", "09:10", "The first coat is on.")))
-        let after = try press(t, "rp-000000000031")
+        let after = try press(t, "#1 A1")
         XCTAssertNil(after.closed)
         XCTAssertEqual(after.status5?.thread, "wip")
         XCTAssertEqual(OrgThreadModel.statusGroup(after, now: Self.now), .working)
@@ -203,9 +259,9 @@ final class OrgThreadItemsTests: XCTestCase {
         let t = try several()
         let b = boxes(t).open[0]
         let ref = OrgKeysBelow.replyRef(b, reads: true)
-        XCTAssertEqual(ref, .init(re: "tm-aaaa01", at: "2026-12-23T09:10:00.000Z", reply: "A3", ack: "rp-000000000003"))
+        XCTAssertEqual(ref, .init(re: "tm-aaaa01", at: "2026-12-23T09:10:00.000Z", reply: "A3", ack: "#1 A3"))
         let after = OrgThreadModel.optimistic(t, .boxFollowUp(ref.seen), now: Self.now)
-        XCTAssertEqual(boxes(after).open.compactMap { $0.ack?.id }, ["rp-000000000004", "rp-000000000005"])
+        XCTAssertEqual(boxes(after).open.compactMap { $0.ack?.id }, ["#1 A4", "#2 A1"])
     }
 
     // MARK: - The wire
@@ -228,7 +284,7 @@ final class OrgThreadItemsTests: XCTestCase {
         }
         let s = make()
         XCTAssertFalse(s.acksByReply)
-        s.heard(try status(#","capabilities":["asks","thread-ack-by-reply"]"#))
+        s.heard(try status(#","capabilities":["asks","thread-ack-by-name"]"#))
         XCTAssertTrue(s.acksByReply)
         XCTAssertTrue(make().acksByReply, "a card opens as it was drawn last")
         s.heard(try status(""))

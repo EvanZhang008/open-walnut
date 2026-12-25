@@ -17,9 +17,10 @@ extension OrgThreadBoxes {
         /// The one reply it draws: its name under `re`, and its own id (`OrgThreadItems`).
         var reply: String? = nil
         var ack: String? = nil
+        var copies: [OrgThreadAckSeen] = []
 
         /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
-        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: ack ?? re, at: $0) } }
+        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: ack ?? re, at: $0, copies: copies) } }
     }
 
     /// The card takes box fields at all: open, and not waiting on his decision (whose words there
@@ -38,7 +39,7 @@ extension OrgThreadBoxes {
         if b.named != nil, b.kind == .decision { return nil }
         let re = b.named?.re ?? b.ack?.id ?? b.messages.last?.id ?? b.key
         guard re == "opener" || re == "description" || isMessageId(re) else { return nil }
-        return Ref(re: re, at: b.ack?.at, reply: b.named?.reply, ack: b.named == nil ? nil : b.ack?.id)
+        return Ref(re: re, at: b.ack?.at, reply: b.named?.reply, ack: b.named == nil ? nil : b.ack?.id, copies: b.named?.copies ?? [])
     }
 
     /// Server box-ref.ts BOX_MESSAGE_ID, `^tm-[a-f0-9]{6,32}$`. Pure.

@@ -432,6 +432,8 @@ is the `launch` field of the `GET /api/v1/asks` answer, which the primary
 computes itself. `"host-exec-pinned-v1"` (2026-11-04): this server serves
 `POST /api/v1/host-exec/grants/:grantId/exec`, a command run under one named grant
 (see "Commands on another host"); a REPLICA answers it `404 leader_only`.
+`"thread-ack-by-name"` (2026-12-25): a thread's `PATCH` takes `ack_replies`, and reads the
+named replies alone.
 
 ### GET /api/v1/agents
 
@@ -2322,6 +2324,12 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   His `close: "acked"` on a card with a question on holding words (the switch on) reads the answers
   the card draws and leaves it open, the question still waiting and its `state` back to `working`
   (`409 no_answer` when it draws no answer to read); he closes it himself with `close: "dropped"`.
+- `ack_replies: [{ "req": 5, "name": "A3", "node"?: "<task id>", "words"?: "<as drawn>" }]` (1 to 50, on
+  the same `PATCH`; ask `thread-ack-by-name` in `GET /api/v1/status` first): the replies he read, each
+  by its request's number and its name there (`messages[].req`, `reqNode`, `replies[].name`). Those are
+  read and no other reply of the message. One whose words changed since (`words`) is left for him
+  and named in the answer's `skipped`. The press is kept in `ackUndo` with `"#5 A3"` (`"<node>#5 A3"`) as
+  its boxes, which `unack` takes back.
 - `POST /api/v1/tasks/:id/threads` (his words filed on a thread, `thread` naming it) may carry
   `card_seen` (additive, 2026-12-11, optional): on a thread of a task below waiting on his decision,
   his choice (an option clicked) or his reply in the decision's own field names every entry that

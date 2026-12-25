@@ -117,7 +117,7 @@ enum OrgAckStay {
     static func ackIDs(_ edit: OrgThreadEdit) -> [String] {
         switch edit {
         case .ackAnswer(let id, _): return [id]
-        case .ackAnswers(let seen): return seen.map(\.id)
+        case .ackAnswers(let seen): return seen.flatMap(\.ids)
         default: return []
         }
     }
@@ -540,7 +540,7 @@ enum OrgAckStay {
         if OrgThreadItems.isReply(ack) {
             // One that came after his first press on the card is on `now` alone: no news of its own.
             guard let b = OrgThreadItems.reply(ack, on: now) else { return true }
-            return OrgThreadItems.reply(ack, on: was).map { $0.at != b.at } ?? false
+            return OrgThreadItems.reply(ack, on: was).map { $0.at != b.at || $0.text != b.text } ?? false
         }
         guard let a = was.messages.first(where: { $0.id == ack }), let b = now.messages.first(where: { $0.id == ack }) else { return true }
         // By its time only: a read brings a long answer cut or whole (as `readBase`).

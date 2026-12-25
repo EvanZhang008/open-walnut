@@ -549,7 +549,7 @@ final class OrgThreadsStore {
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread edit failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
-            // A server put back to an older release reads no reply by its id: ask what this one takes.
+            // A server put back to an older release reads no reply by its name: ask what this one takes.
             if OrgAckStay.ackIDs(edit).contains(where: OrgThreadItems.isReply), let now = try? await WalnutAPI().status() {
                 ServerClientSettings.shared.heard(now)
             }

@@ -2,16 +2,35 @@ import Foundation
 
 /// THE list of a thread's messages, his and the node's as they are stored, each once, in time order,
 /// and the card's boxes read off it: the phone's side of the server's `thread-status5.ts`
-/// (`threadItems`) and `thread-card-boxes.ts` (`cardBoxesOf`). No words and no times are compared, and
-/// each message's status is the one the server serves (`status5.messages`).
+/// (`threadItems`) and `thread-card-boxes.ts` (`cardBoxesOf`). Each message's status is the one the
+/// server serves (`status5.messages`), and one reply filed twice is one message (`once`).
 ///
 /// 2026-12-23, the user: "I have not read it". A card drew one answer of a message with several, and
 /// its Acknowledge read them all. Here every unread one is a box with its own Acknowledge, which names
-/// that one reply. Used with a server that reads one reply by its id (`capability`); an older one
-/// keeps `OrgThreadBoxes.boxes`. Pure.
+/// that one reply as the server's record of his press does (`Name`). Used with a server that says it
+/// reads one reply by its name (`capability`); an older one keeps `OrgThreadBoxes.boxes`. Pure.
 enum OrgThreadItems {
-    /// What `GET /api/v1/status` lists when `ack_answers` takes a reply's own id.
-    static let capability = "thread-ack-by-reply"
+    /// What `GET /api/v1/status` lists when `ack_replies` reads the named replies alone.
+    static let capability = "thread-ack-by-name"
+
+    /// A reply as his press names it: its request's number, the node that gave the number, its name
+    /// there. `id` is the server's own word for it (thread-requests.ts replyBox), in its record of his
+    /// press too, so his Undo finds the press by it: `#5 A3`, `mx1a-9f#5 A3`.
+    struct Name: Equatable {
+        let req: Int
+        var node: String? = nil
+        let name: String
+        var id: String { "\(node ?? "")#\(req) \(name)" }
+
+        init(req: Int, node: String?, name: String) { self.req = req; self.node = node; self.name = name }
+        /// Nil: `id` names something else (his message, a node entry).
+        init?(_ id: String) {
+            guard let hash = id.lastIndex(of: "#") else { return nil }
+            let rest = id[id.index(after: hash)...].split(separator: " ", omittingEmptySubsequences: false)
+            guard rest.count == 2, let req = Int(rest[0]), !rest[1].isEmpty else { return nil }
+            self.init(req: req, node: hash == id.startIndex ? nil : String(id[..<hash]), name: String(rest[1]))
+        }
+    }
 
     struct Item: Equatable {
         let id: String
@@ -23,22 +42,45 @@ enum OrgThreadItems {
         var head: String? = nil
         var req: Int? = nil
         var reqNode: String? = nil
+        /// What his Acknowledge of it names (`Name.id`), as it is drawn.
+        var name: String? = nil
         /// decide, read, wait or acknowledged.
         var status = "acknowledged"
+        /// The same reply where it is filed too (`once`).
+        var copies: [Item] = []
         var decision: Bool { reply == nil ? message == nil : reply?.kind == "ask" && status == "decide" }
     }
 
-    static func isReply(_ id: String) -> Bool { id.hasPrefix("rp-") }
+    static func isReply(_ id: String) -> Bool { Name(id) != nil }
 
-    /// The list; nil when the server judged no message of it, or a reply of it has no id to name it by.
+    /// The name of the reply `r` kept under a message (or first post) numbered `req` by `node`.
+    private static func nameOf(_ r: OrgThreadReply, _ req: Int?, _ node: String?) -> String? {
+        guard let req, let n = r.name else { return nil }
+        return Name(req: req, node: node, name: n).id
+    }
+
+    /// The list; nil when the server judged no message of it, or a reply of it has no name to press by.
     static func of(_ t: OrgThread) -> [Item]? {
         guard let served = t.status5?.messages else { return nil }
         var out: [Item] = []
+        // Words of the node no reply records (an older writer's, a card this server never numbered) have no
+        // name: they stand here too, read by the old marks. With no reply at all the old boxes draw it.
+        func own(_ text: String) -> String { OrgThreadEntries.flat(OrgThreadEntries.splitEarlier(text).head) }
+        let said = ([t.opener?.replies] + t.messages.map(\.replies)).flatMap { $0?.list ?? [] }.map { own($0.text) }
+        func recorded(_ text: String, cut: Bool = false) -> Bool {
+            var words = own(text)
+            if cut, words.hasSuffix("\u{2026}") { words.removeLast() }
+            return words.isEmpty || said.contains { $0.contains(words) || (!$0.isEmpty && words.contains($0)) }
+        }
+        func unnamed(_ text: String, at: String, kind: String, from: String, head: String, unread: Bool, _ m: OrgThreadMessage? = nil) -> Item {
+            Item(id: "\(from)-\(head)", at: at, reply: OrgThreadReply(at: at, text: text, kind: kind, from: from, sid: m?.answer?.sid, host: m?.answer?.host),
+                 head: head, req: m?.req, reqNode: m?.reqNode, status: unread && t.closed == nil ? "read" : "acknowledged")
+        }
         func add(_ replies: OrgThreadReplies?, under head: String, req: Int?, node: String?) -> Bool {
             for r in replies?.list ?? [] {
                 // The first post's copy among its replies is the first post: its id is on the post.
-                guard let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil), isReply(id) else { return false }
-                out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node,
+                guard let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil), let name = nameOf(r, req, node) else { return false }
+                out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node, name: name,
                                 status: served[id] ?? (r.acted != nil || r.onlyTells ? "acknowledged" : "read")))
             }
             return true
@@ -47,11 +89,61 @@ enum OrgThreadItems {
         for m in t.messages {
             out.append(Item(id: m.id, at: m.at, message: m))
             guard add(m.replies, under: m.id, req: m.req, node: m.reqNode) else { return nil }
+            if let a = m.answer, a.interim != true, !recorded(a.text, cut: a.clipped == true) {
+                if said.isEmpty { return nil }
+                out.append(unnamed(a.text, at: a.at, kind: "answer", from: "answer", head: m.id, unread: (m.readAt ?? "") < a.at, m))
+            }
+        }
+        let summary = OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head
+        if t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)), !t.messages.contains(where: { $0.answer.map { own($0.text) == own(summary) } == true }) {
+            guard !said.isEmpty, let at = OrgThreadEntries.describedAt(t) else { return nil }
+            out.append(unnamed(summary, at: at, kind: "update", from: "summary", head: "description", unread: OrgThreadEntries.descriptionUnread(t)))
         }
         if let held = served[OrgAckStay.decisionBox] {
             out.append(Item(id: OrgAckStay.decisionBox, at: t.replyAt ?? out.last?.at ?? t.createdAt, status: held))
         }
-        return out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element)
+        return once(out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element))
+    }
+
+    /// `items` with a reply filed twice (under two of his messages, or as the answer and as the update)
+    /// once, where the later one stands: the same words within a minute (server one-reply.ts sameEnd,
+    /// web request-each.ts eachOf). It is unread while either is, and his press names both.
+    private static func once(_ items: [Item]) -> [Item] {
+        var out: [Item] = []
+        for var x in items {
+            if let r = x.reply, r.kind != "ask", !r.text.isEmpty,
+               let i = out.lastIndex(where: { $0.reply.map { $0.kind != "ask" && same($0.text, r.text) } == true && near($0.at, x.at) }) {
+                var before = out.remove(at: i)
+                x.copies = before.copies
+                before.copies = []
+                x.copies.append(before)
+                if let open = ["read", "wait"].first(where: { $0 == x.status || $0 == before.status }) { x.status = open }
+                // The words stand as the reply they are, where one of the two only told how the work goes.
+                if r.onlyTells, before.reply?.onlyTells == false { x.reply?.told = nil }
+            }
+            out.append(x)
+        }
+        return out
+    }
+
+    /// The same words, whatever the white space and the earlier note under them.
+    private static func same(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        guard a.prefix(8) == b.prefix(8) else { return false }
+        return OrgThreadEntries.flat(OrgThreadEntries.splitEarlier(a).head) == OrgThreadEntries.flat(OrgThreadEntries.splitEarlier(b).head)
+    }
+
+    private static func near(_ a: String, _ b: String) -> Bool {
+        guard a != b else { return true }
+        guard let a = WalnutTask.parseISO(a), let b = WalnutTask.parseISO(b) else { return false }
+        return abs(a.timeIntervalSince(b)) <= 60
+    }
+
+    /// What his Acknowledge of `x` names: itself (words no reply records by the old marks' names), with
+    /// its copies he has not read.
+    private static func ack(_ x: Item) -> OrgThreadAckSeen {
+        OrgThreadAckSeen(id: x.name ?? x.head ?? "description", at: x.at, words: x.reply?.text ?? "",
+                         copies: x.copies.filter { $0.status == "read" || $0.status == "wait" }.map(ack))
     }
 
     // MARK: - The boxes
@@ -80,7 +172,7 @@ enum OrgThreadItems {
             b.status = closed ? "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
-            b.named = .init(re: x.head ?? "description", reply: x.reply?.name)
+            b.named = .init(re: x.head ?? "description", reply: x.reply?.name, copies: x.copies.map(ack))
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
             b.waits = !working || (x.id == newest && !closed)
@@ -91,7 +183,7 @@ enum OrgThreadItems {
                 out.decision = b
                 continue
             }
-            if unread, !x.decision { b.ack = OrgThreadAckSeen(id: x.id, at: x.at) }
+            if unread, !x.decision { b.ack = ack(x) }
             // Unread is always in sight with its key, the news that led to a decision too (the server's rule
             // folds that behind Earlier, where the phone draws no key).
             if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
@@ -145,9 +237,11 @@ enum OrgThreadItems {
     private static func said(_ his: inout [OrgThreadMessage], before x: Item) -> [OrgThreadMessage] {
         func asked(_ m: OrgThreadMessage) -> Bool { m.reactsTo == nil && m.req != nil }
         var upTo = his.count
-        if let head = x.head {
+        if let head = x.head, head != "description" {
             upTo = (his.lastIndex { m in
-                m.id == head || (asked(m) && m.reqNode == x.reqNode && ((head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
+                ([x] + x.copies).contains { x in
+                    m.id == x.head || (asked(m) && m.reqNode == x.reqNode && ((x.head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
+                }
             } ?? -1) + 1
             while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
         }
@@ -157,17 +251,29 @@ enum OrgThreadItems {
 
     // MARK: - His Acknowledge, before the server answers
 
-    /// `t` with the replies `ids` read at `now`, each alone, by his Acknowledge or his words (`how`).
-    static func reading(_ t: OrgThread, ids: Set<String>, now: String, how: String = "ack") -> OrgThread {
-        func read(_ rs: inout OrgThreadReplies?) {
-            for i in rs?.list.indices ?? 0..<0 where rs!.list[i].acted == nil && ids.contains(rs!.list[i].id ?? "") {
-                rs!.list[i].acted = .init(at: now, how: how)
+    /// Every reply of `t` with its name, for `change` to change; true from it when it did. Its served
+    /// status goes with it, to `status`.
+    private static func each(_ t: inout OrgThread, status: String, _ change: (String, inout OrgThreadReply) -> Bool) {
+        var changed: [String] = []
+        func go(_ rs: inout OrgThreadReplies?, _ req: Int?, _ node: String?, first: String?) {
+            for i in rs?.list.indices ?? 0..<0 {
+                guard let name = nameOf(rs!.list[i], req, node), change(name, &rs!.list[i]) else { continue }
+                if let id = rs!.list[i].id ?? (rs!.list[i].from == "opener" ? first : nil) { changed.append(id) }
             }
         }
+        go(&t.opener.replies, t.opener?.req, t.opener?.reqNode, first: t.opener?.id)
+        for i in t.messages.indices { go(&t.messages[i].replies, t.messages[i].req, t.messages[i].reqNode, first: nil) }
+        for id in changed { t.status5?.messages?[id] = status }
+    }
+
+    /// `t` with the replies `ids` read at `now`, each alone, by his Acknowledge or his words (`how`).
+    static func reading(_ t: OrgThread, ids: Set<String>, now: String, how: String = "ack") -> OrgThread {
         var t = t
-        read(&t.opener.replies)
-        for i in t.messages.indices { read(&t.messages[i].replies) }
-        for id in ids where isReply(id) { t.status5?.messages?[id] = "acknowledged" }
+        each(&t, status: "acknowledged") { name, r in
+            guard ids.contains(name) else { return false }
+            if r.acted == nil { r.acted = .init(at: now, how: how) }
+            return true
+        }
         return t
     }
 
@@ -185,7 +291,8 @@ enum OrgThreadItems {
     /// read and no other; with nothing left, an answered card that owes him nothing closes, else it is
     /// back with its work.
     static func afterAck(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String) -> OrgThread {
-        var t = reading(t, ids: Set(seen.map(\.id)), now: now)
+        var t = reading(t, ids: Set(seen.flatMap(\.ids)), now: now)
+        for s in seen.flatMap({ [$0] + $0.copies }) where !isReply(s.id) { t = OrgThreadEntries.readingAcks(t, seen: [s], now: now).thread }
         if let left = left(t) {
             let word = left == "wait" ? stands(t) : left
             t.status5?.thread = word
@@ -207,10 +314,10 @@ enum OrgThreadItems {
         return t
     }
 
-    /// The thread once the server took his words on the reply `id` (server boxFollowUpOn): that one read,
-    /// and with nothing left to read it is the node's turn.
-    static func afterWords(_ t: OrgThread, on id: String, now: String) -> OrgThread {
-        var t = reading(t, ids: [id], now: now, how: "reply")
+    /// The thread once the server took his words on the reply `ids` names, its copies with it (server
+    /// boxFollowUpOn): that one read, and with nothing left to read it is the node's turn.
+    static func afterWords(_ t: OrgThread, on ids: [String], now: String) -> OrgThread {
+        var t = reading(t, ids: Set(ids), now: now, how: "reply")
         if let left = left(t), left != "wait" { t.status5?.thread = left; return t }
         t.state = "working"
         t.status5?.thread = "wip"
@@ -220,22 +327,22 @@ enum OrgThreadItems {
         return t
     }
 
-    /// The reply `id` on `t`.
+    /// The reply his press names `id` on `t`.
     static func reply(_ id: String, on t: OrgThread) -> OrgThreadReply? {
-        for r in t.opener?.replies?.list ?? [] where r.id == id || (r.id == nil && r.from == "opener" && t.opener?.id == id) { return r }
-        for m in t.messages { if let r = m.replies?.list.first(where: { $0.id == id }) { return r } }
+        func find(_ rs: OrgThreadReplies?, _ req: Int?, _ node: String?) -> OrgThreadReply? { rs?.list.first { nameOf($0, req, node) == id } }
+        if let r = find(t.opener?.replies, t.opener?.req, t.opener?.reqNode) { return r }
+        for m in t.messages { if let r = find(m.replies, m.req, m.reqNode) { return r } }
         return nil
     }
 
     /// `live` with the replies `ids`, which his presses read, drawn as before them (`OrgAckStay.asAtPress`).
     static func unreading(_ live: OrgThread, ids: Set<String>) -> OrgThread {
-        func back(_ rs: inout OrgThreadReplies?) {
-            for i in rs?.list.indices ?? 0..<0 where ids.contains(rs!.list[i].id ?? "") { rs!.list[i].acted = nil }
-        }
         var t = live
-        back(&t.opener.replies)
-        for i in t.messages.indices { back(&t.messages[i].replies) }
-        for id in ids where isReply(id) { t.status5?.messages?[id] = "read" }
+        each(&t, status: "read") { name, r in
+            guard ids.contains(name) else { return false }
+            r.acted = nil
+            return true
+        }
         return t
     }
 }
@@ -253,6 +360,8 @@ extension OrgThreadBoxes.Box {
     struct Named: Equatable {
         let re: String
         let reply: String?
+        /// The same reply where it is filed too: his words read it there as well.
+        var copies: [OrgThreadAckSeen] = []
     }
 
     /// A decision drawn as its words, its choices elsewhere.

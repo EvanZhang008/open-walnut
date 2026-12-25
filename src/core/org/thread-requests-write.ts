@@ -27,6 +27,7 @@ import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
+import { sameEnd } from './one-reply.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
@@ -693,17 +694,26 @@ function boxKey(e: Edit, box: string): string | null {
   return m?.req !== undefined ? requestKey(m.req, m.reqNode) : m?.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
 }
 
+const ownWords = (r: ThreadReply): string => flat(splitEarlier(r.text).head || r.text);
+
 /**
  * His new words typed in a box: each reads that box. A Reply from one card of the retired request view
  * (`reReplies`) reads those replies of the box's request and nothing else (a newer reply of the same
- * request stays his to read); any other box the words it says (actOn).
+ * request stays his to read), and where the same reply is filed too (the same words within a minute, under
+ * another of his messages: a card draws it once, so it would come back as news); any other box the words it says (actOn).
  */
 function boxReplies(e: Edit, curMsgs: ReadonlySet<string>, shared: () => ReadonlySet<string>): void {
   for (const m of e.msgs) {
     if (curMsgs.has(m.id) || m.reactsTo || !m.re) continue;
     if (!m.reReplies?.length) { actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply', shared); continue; }
     const key = boxKey(e, m.re);
-    if (key) actOnNamedKey(e, key, new Set(m.reReplies), m.at, 'reply');
+    if (!key) continue;
+    const read = (e.head(key)?.replies() ?? []).filter((r) => m.reReplies!.includes(r.name) && r.kind !== 'ask');
+    actOnNamedKey(e, key, new Set(m.reReplies), m.at, 'reply');
+    for (const k of e.keys()) {
+      const same = (e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && read.some((x) => sameEnd(x.at, r.at) && ownWords(x) === ownWords(r)));
+      if (k !== key && same.length) actOnNamedKey(e, k, new Set(same.map((r) => r.name)), m.at, 'reply');
+    }
   }
 }
 

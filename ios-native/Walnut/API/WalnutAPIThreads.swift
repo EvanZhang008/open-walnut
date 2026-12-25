@@ -429,8 +429,18 @@ enum OrgThreadEdit: Equatable {
     }
 
     /// `ack_answers` as the server reads it (core/org/thread-answer-ack.ts parseAckAnswers): each `{ id, at }`.
+    /// A reply named by itself goes in `ack_replies` (core/org/thread-requests.ts parseAckReplies; web
+    /// namingReplies), which reads it alone.
     private static func ackAnswersBody(_ seen: [OrgThreadAckSeen]) -> [String: AnyEncodable] {
-        ["ack_answers": AnyEncodable(seen.map { ["id": $0.id, "at": $0.at] })]
+        struct Named: Encodable { let req: Int; let node: String?; let name: String; let words: String? }
+        let named = seen.flatMap { [$0] + $0.copies }.compactMap { s in
+            OrgThreadItems.Name(s.id).map { Named(req: $0.req, node: $0.node, name: $0.name, words: s.words) }
+        }
+        let marks = seen.flatMap { [$0] + $0.copies }.filter { !OrgThreadItems.isReply($0.id) }
+        var body: [String: AnyEncodable] = [:]
+        if !named.isEmpty { body["ack_replies"] = AnyEncodable(named) }
+        if !marks.isEmpty || named.isEmpty { body["ack_answers"] = AnyEncodable(marks.map { ["id": $0.id, "at": $0.at] }) }
+        return body
     }
 }
 
@@ -462,7 +472,10 @@ struct OrgThreadAckUndos: Codable, Equatable {
 struct OrgThreadWriteAnswer: Decodable {
     var thread: OrgThread?
     var ackUndo: [OrgThreadAckPress]
-    private enum CodingKeys: String, CodingKey { case thread }
+    /// What his press named that the server did not read (its words changed since his card drew it).
+    var skipped: [String] = []
+    private struct Skip: Decodable { let id: String }
+    private enum CodingKeys: String, CodingKey { case thread, skipped }
     private struct Records: Decodable { var ackUndo: OrgThreadAckUndos? }
     init(thread: OrgThread? = nil, ackUndo: [OrgThreadAckPress] = []) { self.thread = thread; self.ackUndo = ackUndo }
     init(from decoder: Decoder) throws {
@@ -470,15 +483,24 @@ struct OrgThreadWriteAnswer: Decodable {
         thread = (try? c?.decodeIfPresent(OrgThread.self, forKey: .thread)) ?? nil
         // The records alone, so a thread this build cannot read whole still offers its Undo.
         ackUndo = ((try? c?.decodeIfPresent(Records.self, forKey: .thread)) ?? nil)?.ackUndo?.records ?? []
+        skipped = ((try? c?.decodeIfPresent([Skip].self, forKey: .skipped)) ?? nil)?.map(\.id) ?? []
     }
 }
 
 /// One answer he read, as his card drew it (server thread-answer-ack.ts AckSeen): his message it
-/// answers (`tm-...`), the reply itself (`rp-...`, `OrgThreadItems`) or a node entry's kind ("opener",
+/// answers (`tm-...`), the reply itself (`#5 A3`, `OrgThreadItems.Name`) or a node entry's kind ("opener",
 /// "description"), and its time as drawn.
 struct OrgThreadAckSeen: Equatable {
     let id: String
     let at: String
+    /// The words as a card drawn from the thread's list drew them (`OrgThreadItems`; nil on any other): a
+    /// reply is read only while it says them.
+    var words: String? = nil
+    /// The same reply where it is filed too: read with it.
+    var copies: [OrgThreadAckSeen] = []
+
+    /// Every id the press names.
+    var ids: [String] { [id] + copies.map(\.id) }
 }
 
 /// A value of any Encodable type, so one dictionary body can mix strings and booleans.

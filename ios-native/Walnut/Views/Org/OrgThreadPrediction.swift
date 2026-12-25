@@ -49,9 +49,9 @@ extension OrgThreadModel {
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
-            if let one = seen.first?.id, OrgThreadItems.isReply(one) {
+            if let one = seen.first, OrgThreadItems.isReply(one.id) {
                 t.status5 = thread.status5
-                return OrgThreadItems.afterWords(t, on: one, now: at)
+                return OrgThreadItems.afterWords(t, on: one.ids, now: at)
             }
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
             for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }
@@ -74,7 +74,7 @@ extension OrgThreadModel {
             // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
             return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, keptForReply: keptForReply)
         case .edit(.ackAnswers(let seen)):
-            if seen.contains(where: { OrgThreadItems.isReply($0.id) }) {
+            if seen.contains(where: { $0.words != nil }) {
                 t.status5 = thread.status5
                 return OrgThreadItems.afterAck(t, seen: seen, now: at)
             }
