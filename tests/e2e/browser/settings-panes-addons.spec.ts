@@ -710,7 +710,9 @@ test('C65 C36: cascade asks before writing, quarantine offers Try again, setup r
   const settings = page.getByTestId('plugin-settings-tracker-sync')
   const form = page.getByTestId('plugin-config-tracker-sync')
   await expect(form.locator('#plugin-tracker-sync-base_url')).toBeVisible()
-  await expect(form.locator('.settings-row.settings-row-indent').first()).toBeVisible()
+  // The group's own rows, at its inset: no plugin row stands above them to be nested under.
+  await expect(form.locator('.settings-row').first()).toBeVisible()
+  await expect(form.locator('.settings-row-indent')).toHaveCount(0)
   expect(await form.evaluate((el) => !!el.closest('[data-testid="plugin-settings-tracker-sync"]'))).toBe(true)
   // Settings lead the page: before About.
   expect(await settings.evaluate((el) => {
