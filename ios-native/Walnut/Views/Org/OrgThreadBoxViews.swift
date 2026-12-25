@@ -457,6 +457,10 @@ struct OrgThreadBoxRow: View {
         guard let below, live == nil, !opened, !replyOpen, !replyHolds else { return false }
         return couldBeLine(below)
     }
+    /// He is done with it: grey wherever it is drawn whole, so what he pressed never turns white again when
+    /// the agent's next message ends the press's own hold (`OrgAckStay`), and grey means one thing.
+    private var handled: Bool { below.map { status($0) == .acknowledged } == true && live == nil && !snoozed && !line }
+
     /// Never the one he just acknowledged: it greys where it stands.
     private func couldBeLine(_ k: OrgBoxBelow) -> Bool { asLine && !boxStayed && OrgKeysBelow.quiet(box, status: status(k)) }
 
@@ -477,6 +481,7 @@ struct OrgThreadBoxRow: View {
         VStack(alignment: .leading, spacing: below == nil ? 6 : 8) {
             if let below { if line { lineBody(below) } else { belowBody(below) } } else { plainBody }
         }
+        .modifier(OrgAckStayInk(on: stayed || handled))
         .padding(.horizontal, below == nil ? 10 : 12)
         .padding(.vertical, below == nil ? 10 : line ? 0 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,7 +494,7 @@ struct OrgThreadBoxRow: View {
                 Color.clear
             } else if below != nil {
                 shape.fill(OrgKeysBelowLook.box)
-                if stayed { shape.fill(Color.primary.opacity(OrgAckStayLook.ground(colorScheme))) }
+                if stayed || handled { shape.fill(Color.primary.opacity(OrgAckStayLook.ground(colorScheme))) }
             } else {
                 shape.fill(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground))
             }
@@ -688,7 +693,7 @@ struct OrgThreadBoxRow: View {
         }
         // Never over the choices of a decision: they are pressed one by one.
         .orgPinned(.conversation, edge: 12, when: box.kind != .decision) {
-            OrgKeysBelowLook.box.overlay { if stayed { Color.primary.opacity(OrgAckStayLook.ground(colorScheme)) } }
+            OrgKeysBelowLook.box.overlay { if stayed || handled { Color.primary.opacity(OrgAckStayLook.ground(colorScheme)) } }
         }
         .orgPinReplying(box.key, k.canReply && replyOpen)
         if k.canReply, replyOpen {
