@@ -427,6 +427,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     return back(feed ? enteredStamped(cur, asked, entryInputs) : asked);
   };
   const file = threadsFile(taskId);
+  let fileWritten = false;
   // A question of the card's own takes the place of the item it holds (held-over.ts): the write stops at it with nothing written, the item is ended, and it goes on.
   await endingItems(taskId, itemsEnded, (words) => new ThreadError('bad_input', 409, words), async () => {
     // false: the experiment went off before the database write began, so the file takes it.
@@ -435,7 +436,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       let same = false;
       try {
         await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
-        if (!same) noteThreadsWrite();
+        fileWritten = !same;
       } finally {
         // The shared read goes now, not at the next stamp check. A write that changed no byte left the
         // file as it was, so readers keep their one object, and every view of it stands (the sweep writes every node).
@@ -443,6 +444,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       }
     }
   });
+  if (fileWritten) noteThreadsWrite();
   // And once they changed: a read while the write ran kept the copy from before it, and a kept view
   // checked against that copy would hold over the write for as long as it is kept.
   forgetPointerThreads(taskId);

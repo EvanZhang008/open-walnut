@@ -1104,9 +1104,9 @@ export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => 
  * Who changes threads, on each memory sample (`threadsWritesBy`, docs/reference/logs-and-debugging.md):
  * a write that changed something (here, and on the JSON files threads-store.ts mutateThreads), the
  * sweep's delete, a file changed outside and read back in. Each gives the node's readers a new list, so
- * its views are computed again.
+ * its views are computed again. Eight frames: a database write has three of the store's own over who asked for it.
  */
-export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 6)
+export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 8)
 /** Of its own, so the line begins with syncFromJson: the counter leaves out the function that calls it. */
 function noteFileTakenIn(): void { noteThreadsWrite() }
 

@@ -125,8 +125,9 @@ export async function endingItems(node: string, ended: Set<string>, refusal: (wo
   const ends: Array<() => void> = [];
   try {
     for (;;) {
-      const over = await write().then(() => null, (err: unknown) => { if (err instanceof ItemsOver) return err.items; throw err; });
-      if (!over) return;
+      let over: ItemsOver['items'];
+      // Awaited, no `.then`: that ends the stack here, and who wrote is read from it (threads-sync.ts noteThreadsWrite).
+      try { await write(); return; } catch (err) { if (!(err instanceof ItemsOver)) throw err; over = err.items; }
       for (const item of over) {
         const about = { taskId: node, threadId: item.card.id, item: item.key };
         try {
