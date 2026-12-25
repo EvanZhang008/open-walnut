@@ -386,6 +386,42 @@ struct OrgThreadsReply: Decodable {
     var shown_count: Int? = nil
 }
 
+/// A list read that names the answer the phone holds (`known`, server threads-known-digest.ts): the same
+/// bytes come back as `unchanged`, a few words in place of 2 MB (2026-12-25: his phone read one busy
+/// list about 530 times in 12 minutes, 250 MB). An older server ignores it and answers whole.
+struct OrgThreadsKnown: Decodable {
+    let digest: String?
+    /// Nil: the answer is the one held.
+    let reply: OrgThreadsReply?
+
+    private enum CodingKeys: String, CodingKey { case digest, unchanged }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        digest = try? c.decodeIfPresent(String.self, forKey: .digest)
+        let unchanged = (try? c.decodeIfPresent(Bool.self, forKey: .unchanged)) == true
+        if unchanged { reply = nil } else { reply = try OrgThreadsReply(from: decoder) }
+    }
+
+    /// The last answer of each list read, by its path: the digest is over the bytes, so whichever server
+    /// says "unchanged" to it holds these very threads. The newest few, for each is megabytes.
+    @MainActor private static var held: [(path: String, digest: String, reply: OrgThreadsReply)] = []
+    private static let most = 4
+
+    /// The list at `path` (it has a query already). `get` reads one path. Pure but for what it holds.
+    @MainActor static func read(_ path: String, get: (String) async throws -> OrgThreadsKnown) async throws -> OrgThreadsReply {
+        let mine = held.first { $0.path == path }
+        let got = try await get("\(path)&known=\(mine?.digest ?? "")")
+        if let reply = got.reply {
+            held.removeAll { $0.path == path }
+            if let digest = got.digest { held.insert((path, digest, reply), at: 0) }
+            if held.count > most { held.removeLast(held.count - most) }
+            return reply
+        }
+        if let mine { return mine.reply }
+        throw APIError.badResponse
+    }
+}
+
 /// A thread write the phone makes: one field at a time, as the web's buttons do.
 enum OrgThreadEdit: Equatable {
     case acknowledge
@@ -591,8 +627,8 @@ extension WalnutAPI {
     func orgThreads(taskId: String, closedLimit: Int = 30) async throws -> OrgThreadsRead {
         let base = "/tasks/\(escape(taskId))/threads"
         let closedPath = "\(base)?closed=1&limit=\(closedLimit)&answer_max=\(Self.closedThreadAnswerMax)"
-        async let closedRead: OrgThreadsReply? = try? await get(closedPath)
-        let open: OrgThreadsReply = try await get("\(base)?open=1&answer_max=\(Self.threadAnswerMax)")
+        async let closedRead: OrgThreadsReply? = try? await OrgThreadsKnown.read(closedPath) { try await get($0) }
+        let open = try await OrgThreadsKnown.read("\(base)?open=1&answer_max=\(Self.threadAnswerMax)") { try await get($0) }
         let openOnes = open.threads.filter { $0.closed == nil }
         guard (open.closed_count ?? 1) > 0 else { return OrgThreadsRead(threads: openOnes, shownCount: open.shown_count, closedCount: open.closed_count) }
         // The closed list is a fold below: when it cannot be read, the open ones still show.

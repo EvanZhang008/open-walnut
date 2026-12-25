@@ -514,4 +514,23 @@ final class OrgThreadModelTests: XCTestCase {
         print("live read: \(reply.threads.count) threads, \(checked) folded ones checked against the server's group")
         XCTAssertGreaterThan(reply.threads.count, 0)
     }
+
+    /// 2026-12-25: his phone read one busy list about 530 times in 12 minutes, 250 MB, most of it as it was.
+    @MainActor func testAListReadNamesWhatItHoldsAndTakesUnchangedForIt() async throws {
+        let whole = #"{"digest":"12.ab","threads":[{"id":"th-1","title":"T","state":"answered","messages":[],"createdAt":"2026-12-25T09:00:00Z","updatedAt":"2026-12-25T09:00:00Z"}],"closed_count":2}"#
+        var asked: [String] = []
+        func read(_ path: String, _ json: String) async throws -> OrgThreadsReply {
+            try await OrgThreadsKnown.read(path) { asked.append($0); return try JSONDecoder().decode(OrgThreadsKnown.self, from: Data(json.utf8)) }
+        }
+        let first = try await read("/tasks/known-t/threads?open=1", whole)
+        XCTAssertEqual(first.threads.map(\.id), ["th-1"])
+        let again = try await read("/tasks/known-t/threads?open=1", #"{"unchanged":true,"digest":"12.ab"}"#)
+        XCTAssertEqual(again.threads, first.threads)
+        XCTAssertEqual(again.closed_count, 2)
+        XCTAssertEqual(asked, ["/tasks/known-t/threads?open=1&known=", "/tasks/known-t/threads?open=1&known=12.ab"])
+        // An older server knows no digest: its answer is taken whole, and nothing is held against the next.
+        _ = try await read("/tasks/known-t/threads?open=1", #"{"threads":[]}"#)
+        _ = try await read("/tasks/known-t/threads?open=1", #"{"threads":[]}"#)
+        XCTAssertEqual(asked.last, "/tasks/known-t/threads?open=1&known=")
+    }
 }
