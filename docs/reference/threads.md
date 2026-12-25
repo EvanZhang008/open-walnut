@@ -2769,7 +2769,7 @@ The node already hears that task's news where it belongs: its subtask notice and
 worker's leader), or the reply to its request (a task it sent work to). Walnut's own closes take a
 thread whose tasks completed (`thread-ended.ts`, and `thread-follow.ts` with
 `threads_complete_task_closes`). What still names a thread in the thread reminder is
-the thread's own state: overdue, a word of his, unread replies (`NOTE_REASONS` in
+the thread's own state: overdue, a word of his, unread replies, a wip nobody works on (`NOTE_REASONS` in
 `thread-recheck.ts`, each of whose rules reads the thread, never a listed task's progress).
 The id is in `RETIRED_THREADS_EXPERIMENTS`; a stored `endedTold` mark or a change snapshot's `ends`
 stamp from an older version is left as it is and read by nothing.
@@ -2837,6 +2837,20 @@ unread stayed under Waiting with nobody told.
   store (`org/thread-snooze-wake.json`, written once) is only marked. Every later one wakes its session, however
   long the server was off.
 - **Off** with the org, with `WALNUT_THREAD_RECHECK=0` and on an ephemeral server, as the reminder is.
+
+### A wip nobody works on (2026-12-25)
+
+He reads WIP as "wait for it". So a thread, or a request of one, whose agent last said wip (`status5Of`) and on
+which nobody works any more is told to its session: go on, write it done with the result, or snooze it to a time
+(`thread-wip-left.ts`, the reason `wip` of `NOTE_REASONS`; on with `threads_conversation_status`).
+
+- **Nobody works**: not the task that holds it, no task listed on it, and no task below either (`atWorkOrAbove`).
+- **When**: a minute after the session's turn at the earliest, for Walnut's own question at the turn's end may
+  still write the thread, and never during a turn.
+- **Once for one standing** (`wipTold`): until he writes there again or its state changes. Another wip from the
+  session is no change, or its answer to the note would ask for the next note.
+- **Never beside the overdue reminder**: a message of his with no word under it is that one's, and "on it" words
+  one of the two named are not named by the other.
 
 ### threads_compact_ask: the agent decides first how its unread replies are shown
 

@@ -102,6 +102,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsUnseenTold': [1, BOOK],
+  'src/core/org/thread-recheck.ts noteThreadsWipTold': [1, BOOK],
   'src/core/org/thread-one-shape-run.ts rewriteThreads': [2, 'quiet: the one change of older threads and its way back, asked for by hand: no turn, no new words'],
   'src/core/org/thread-snooze-wake.ts noteSnoozesEnded': [2, BOOK],
   'src/core/org/thread-snooze-wake.ts patchThread': [1, 'quiet: the timer\'s own message on a card whose snooze ended with no session to go on: no turn wrote it'],

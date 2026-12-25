@@ -91,6 +91,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-question.ts': 'a writer: the state a card takes when another joins it (mergedState)',
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
+  'src/core/org/thread-wip-left.ts': 'the node\'s reminder too: a request it still owes after "on it", while nobody works on it',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
   'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',

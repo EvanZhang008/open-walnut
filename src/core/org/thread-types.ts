@@ -360,6 +360,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   recheck?: ThreadRecheck;
   /** Walnut asked the node how the batch of unread replies whose newest is `batch` is shown (thread-unseen-ask.ts): once per batch. An older version keeps it unread. */
   unseenTold?: ThreadUnseenTold;
+  /** Its session was told that this thread says wip and nobody works on it (thread-wip-left.ts): once while his newest message is `on` and the state stays. */
+  wipTold?: ThreadWipTold;
   /** Closed here as `moved`: the node it went to (the open copy lives there now). */
   movedTo?: ThreadMove;
   /** Closed here as merged: the thread it went into (thread-merged-record.ts), its messages there. */
@@ -470,6 +472,14 @@ export interface ThreadRecheck {
   since: string;
   at: string;
   why: 'reply' | 'needs';
+  /** Recorded before the send and not confirmed after it: not delivered (yet). */
+  pending?: boolean;
+}
+
+/** The reminder of a wip nobody works on (thread-wip-left.ts): `on` is his newest message then, `at` when the note went. */
+export interface ThreadWipTold {
+  on: string;
+  at: string;
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;
 }

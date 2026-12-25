@@ -14,7 +14,8 @@
  * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
  * The same pass finds the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
  * behind its own switch): a thread with several replies he has not read, whose node decides how he
- * reads them (thread-unseen-ask.ts); with no answer they stay as they are. What the next pass would
+ * reads them (thread-unseen-ask.ts); with no answer they stay as they are; and a thread or request whose node
+ * last said wip while nobody works on it any more (thread-wip-left.ts). What the next pass would
  * send is counted, never sent, by thread-note-count.ts.
  *
  * A listed task's own progress (a turn end, a merged or deployed change, its completion) is never a
@@ -47,12 +48,13 @@ import { parkClock } from './thread-wait-settle.js';
 import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
-import { handedWorkOf } from './thread-at-work.js';
+import { handedWorkOf, type WorkingTasks } from './thread-at-work.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
 import { standingLine } from '../hints/standing-lines.js';
 import { UNSEEN_HEAD, UNSEEN_HEAD_SHORT, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
+import { atWorkOrAbove, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipTold, wipToldMark, type WipLeft } from './thread-wip-left.js';
 
 /** The send source of the threads reminder's notes (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_RECHECK_SOURCE = 'thread-recheck';
@@ -88,6 +90,8 @@ export function threadsDueRecheck(
     // A question he sent while a turn ran is older than the answer that turn filed to the one before it: the
     // clock reads that answer as the last word, yet his question has none (2026-12-24: its reminder was lost).
     const open = o && !o.unanswered && !o.holding ? hisOpenWords(t).map((m) => m.at).sort()[0] : undefined;
+    // Only holding words on it, and the session was told so already (thread-wip-left.ts): nothing changed.
+    if (o?.holding && !o.unanswered && !open && wipTold(t)) continue;
     if (!o || (!o.unanswered && !o.holding && !open) || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS) || (r?.since === o.since && !r.pending)) continue;
     out.push({ thread: t, overdue: open ? { ...o, unanswered: true, hisAt: open } : o });
     if (out.length >= MAX_PER_NOTE) break;
@@ -114,6 +118,8 @@ export interface NoteReasonContext {
   node: { id: string }; nowMs: number;
   /** The answers shared between the node's threads (thread-view.ts sharedAnswers; noteLinesDue reads them once). */
   shared?: ReadonlySet<string>;
+  /** The tasks at work now, with every task above one (thread-wip-left.ts atWorkOrAbove). */
+  working?: WorkingTasks;
 }
 
 /**
@@ -132,6 +138,8 @@ export interface NoteReason<F> {
   line(t: OrgThread, fact: F, nowMs: number): string;
   /** Its marks, written for the threads named: `at` when the note goes. */
   mark(taskId: string, facts: ReadonlyMap<string, F>, at: string, pending: boolean): Promise<void>;
+  /** How long after the session's turn its line waits: Walnut's own question at the turn's end may still write the thread. */
+  afterTurnMs?: number;
   /** What the note's head line says when it carries one of its lines, and the envelope's `note`. */
   head: string;
   about: string;
@@ -152,6 +160,19 @@ export const NOTE_REASONS = {
       await noteThreadsUnseenTold(taskId, new Map([...facts].map(([id, b]) => [id, unseenToldMark(b, at, pending)])));
     },
   } satisfies NoteReason<UnseenBatch>,
+  wip: {
+    // His page says WIP by this one rule only with it on.
+    switch: 'threads_conversation_status',
+    head: WIP_HEAD,
+    about: 'threads that say wip and nobody works on',
+    afterTurnMs: 60_000,
+    due: (t, ctx) => wipLeftDue(t, ctx.node.id, ctx.working, ctx.nowMs, RETRY_MS),
+    line: (t, f, nowMs) => wipLeftLine(t, f, agoWords(nowMs - Date.parse(f.since))),
+    mark: async (taskId, facts, at, pending) => {
+      const { noteThreadsWipTold } = await import('./threads-store.js');
+      await noteThreadsWipTold(taskId, new Map([...facts].map(([id, f]) => [id, wipToldMark(f, at, pending)])));
+    },
+  } satisfies NoteReason<WipLeft>,
 } as const;
 export type NoteReasonName = keyof typeof NOTE_REASONS;
 const reasonOf = (name: NoteReasonName): NoteReason<unknown> => NOTE_REASONS[name] as unknown as NoteReason<unknown>;
@@ -209,6 +230,7 @@ export async function noteReasonsOn(): Promise<NoteReasonName[]> {
 
 // The note's own standing sentences: whole once in a conversation, then short (hints/standing-lines.ts).
 standingLine('threads-unseen', UNSEEN_HEAD, UNSEEN_HEAD_SHORT);
+standingLine('threads-wip-left', WIP_HEAD, WIP_HEAD_SHORT);
 standingLine('threads-write-end', THREADS_WRITE_END, THREADS_WRITE_END_SHORT);
 
 /** What the envelope says of the overdue lines, and the rest of their head line. */
@@ -363,6 +385,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     const records = settle.recordsOnce();
     // The reasons beside the overdue clock that are on (NOTE_REASONS): once per pass.
     const reasons = await noteReasonsOn();
+    const working = atWorkOrAbove(all);
     for (const node of nodes) {
       let file = await store.readThreads(node.id).catch(() => null);
       if (!file?.threads.length) continue;
@@ -381,10 +404,13 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id, { reader: 'recheck' })).threads;
       const due = threadsDueRecheck(threads, nowMs, all);
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
-      let extra = reasons.length ? noteLinesDue(threads, { node, nowMs }, reasons) : [];
+      let extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working }, reasons) : [];
       if (!due.length && !extra.length) continue;
       const { target } = await tellTargetOf(node.id);
       if (!target) continue;
+      const sinceTurn = nowMs - Date.parse(target.last_status_change ?? '');
+      extra = extra.filter((l) => !(sinceTurn < (reasonOf(l.reason).afterTurnMs ?? 0)));
+      if (!due.length && !extra.length) continue;
       // The node is in a turn now, often the one the same event started (a subtask's notice): that turn
       // writes its threads at its end, and a note queued behind it would arrive stale and cost a turn
       // more. Such a line waits, unmarked, for the first pass that finds the node between turns.

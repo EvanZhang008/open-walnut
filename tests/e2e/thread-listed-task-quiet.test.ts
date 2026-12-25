@@ -113,7 +113,7 @@ describe('a task listed on two threads of its lead', () => {
     const asked = await fetch(`${root}/api/v1/thread-note-count?every=1`);
     expect(asked.status).toBe(200);
     const body = await asked.json() as { reasons: string[]; nodes: Array<{ named: Record<string, number> }> };
-    expect(body.reasons).toEqual(['unseen']);
+    expect(body.reasons).toEqual(['unseen', 'wip']);
     for (const n of body.nodes) expect(Object.keys(n.named).sort()).toEqual(['lines', 'overdue']);
     const totals = await (await fetch(`${root}/api/v1/thread-note-count?every=1&totals=1`)).json() as Record<string, unknown>;
     expect(Object.keys(totals).sort()).toEqual(['at', 'reasons', 'totals']);

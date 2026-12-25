@@ -140,14 +140,14 @@ import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from
 import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
-  type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold,
+  type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold, type ThreadWipTold,
   type ThreadMove, type ThreadMoveKind, type ThreadSnoozed, type ThreadsFile,
 } from './thread-types.js';
 export {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadApart, type ThreadApartOut, type ThreadClosed,
   type ThreadCloseHow, type ThreadSettled, type ThreadKnown, type ThreadOpener, type ThreadSource,
   type ThreadSnoozed, type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck,
-  type ThreadUnseenTold, type ThreadMove, type ThreadMoveKind, type ThreadAskOwner, type ThreadReportAsk,
+  type ThreadUnseenTold, type ThreadWipTold, type ThreadMove, type ThreadMoveKind, type ThreadAskOwner, type ThreadReportAsk,
   type ThreadAskMark, type ThreadsFile,
 } from './thread-types.js';
 import type { ThreadWriter, ThreadMessage, ThreadDelivery, MatterHome } from './thread-message-types.js';
@@ -579,6 +579,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
   if (next.recheck && !(typeof next.recheck === 'object' && isStr(next.recheck.since) && isStr(next.recheck.at))) delete next.recheck;
   if (next.unseenTold !== undefined && !(next.unseenTold && typeof next.unseenTold === 'object' && isStr(next.unseenTold.batch) && isStr(next.unseenTold.at))) delete next.unseenTold;
+  if (next.wipTold !== undefined && !(next.wipTold && typeof next.wipTold === 'object' && isStr(next.wipTold.on) && isStr(next.wipTold.at))) delete next.wipTold;
   liftLegacyWatch(next);
   if (next.watched && !(typeof next.watched === 'object' && isStr(next.watched.at) && Number.isFinite(Date.parse(next.watched.at)))) delete next.watched;
   else if (next.watched && !isStr(next.watched.by)) next.watched = { ...next.watched, by: 'human' };
@@ -1843,6 +1844,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }
   else if (patch.state !== undefined || patch.close || patch.reopen) delete next.lineState;
   if (handing && by !== 'human') next.needsAt = at;
+  // Another state is another standing: a wip said after it may be asked about again (thread-wip-left.ts).
+  if (next.state !== cur.state) delete next.wipTold;
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
@@ -2286,7 +2289,7 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   checkMovable(cur);
   // His press records stay behind with nothing: a thread moved away is no card his Undo reaches (thread-ack-undo.ts).
   // Its record of combined replies goes with the thread (`cur`, the copy the other node gets), never stays on what is left.
-  const { watched: _w, snoozed: _s, recheck: _r, unseenTold: _n, ackUndo: _u, compact: _k, ...rest } = cur;
+  const { watched: _w, snoozed: _s, recheck: _r, unseenTold: _n, wipTold: _p, ackUndo: _u, compact: _k, ...rest } = cur;
   const movedTo: ThreadMove = { task: to.task, title: to.title, at, by, kind, ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}) };
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
@@ -2326,7 +2329,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
-  const { closed, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
+  const { closed, movedTo: _t, recheck: _r, unseenTold: _n, wipTold: _p, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
   // The old holder's snooze is this node's now: the work is, so this node is the one woken (thread-snooze-wake.ts).
   if (rest.snoozed?.by === `task:${from.task}`) rest.snoozed = { ...rest.snoozed, by: `task:${file.taskId}` };
   const movedFrom: ThreadMove = {
@@ -2601,6 +2604,11 @@ const undoesSnooze = (t: OrgThread, until: string): boolean => t.snoozed?.by ===
 function undoneSnooze(next: OrgThread, at: string): void {
   const over = next.snoozed?.over;
   if (over && over.until > at) next.snoozed = over; else delete next.snoozed;
+}
+
+/** The node was told these threads say wip and nobody works on them (thread-wip-left.ts). Moves no clock. */
+export function markWipTold(file: ThreadsFile, marks: ReadonlyMap<string, ThreadWipTold>): ThreadsFile {
+  return marks.size ? { ...file, threads: file.threads.map((t) => (marks.has(t.id) ? { ...t, wipTold: marks.get(t.id)! } : t)) } : file;
 }
 
 /** A snooze he set on `t` still runs at `at`. Pure. */

@@ -483,3 +483,44 @@ it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on
   expect(await bare.thread()).toMatchObject({ state: 'working' })
   expect((await bare.thread()).snoozed).toBeUndefined()
 })
+
+it('a wip nobody works on is told to its session once, with why; again only when he wrote or its state changed', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const { task, sid, id } = await newTask(60)
+  const wip = () => turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" latest="Looking at the paint"/>`)
+  /** Its session is between turns; what a pass `min` minutes later tells it. */
+  const notes = async () => (await told.rowsTo(sid)).filter((r) => r.source === THREAD_RECHECK_SOURCE && !r.message.includes('snooze-ended'))
+  const toldAt = async (min: number) => {
+    await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+    // No CLI takes the notes here: one still in the queue would keep the task at work.
+    await updateTaskRaw(task, { user_status: { state: 'waiting', at: new Date().toISOString(), lines: [] } } as never)
+    const before = (await notes()).length
+    await runThreadRecheck(Date.now() + min * 60_000)
+    return (await notes()).slice(before).map((m) => m.message)
+  }
+  await wip()
+  // Right after the turn Walnut may still ask it where the thread stands.
+  expect(await toldAt(0)).toEqual([])
+  const first = await toldAt(2)
+  expect(first).toHaveLength(1)
+  expect(first[0]).toContain(`- ${id} "`)
+  expect(first[0]).toContain('worked on by nobody now')
+  expect(first[0]).toContain('"state":"snoozed"')
+  // Unchanged, and wip said once more by the session itself: not told again, by the overdue reminder neither.
+  await wip()
+  for (const min of [3, 60, 24 * 60]) expect(await toldAt(min), `${min} min`).toEqual([])
+  // Snoozed it waits, with a time; wip again is a new standing.
+  await turnEnds(task, sid, `The paint is wet.\n\n<walnut-card thread="${id}" state="snoozed" until="2h" latest="The paint is wet"/>`)
+  expect(await toldAt(10)).toEqual([])
+  await wip()
+  expect(await toldAt(12)).toHaveLength(1)
+  // While its own task or one below it works, nobody is told.
+  await fileThreadMessage(task, { text: 'and the door too', via: 'thread', threadId: id, at: new Date().toISOString() })
+  await wip()
+  const below = (await addTask({ title: 'Shed door', project: 'Shed60', source: 'local', parent_task_id: task } as never)).task.id
+  await updateTaskRaw(below, { phase: 'IN_PROGRESS', status: 'in_progress', user_status: { state: 'working', at: new Date().toISOString(), lines: [] } } as never)
+  expect(await toldAt(14)).toEqual([])
+  await updateTaskRaw(below, { phase: 'COMPLETE', status: 'done' } as never)
+  expect(await toldAt(16)).toHaveLength(1)
+}, 60_000)

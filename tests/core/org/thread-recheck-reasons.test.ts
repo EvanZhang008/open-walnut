@@ -51,7 +51,7 @@ describe('every reason of the note', () => {
   const entries = Object.entries(NOTE_REASONS)
 
   it('has a switch that is its own experiment, off by default and on with Threads (in the Threads set)', () => {
-    expect(entries.map(([name]) => name)).toEqual(['unseen'])
+    expect(entries.map(([name]) => name)).toEqual(['unseen', 'wip'])
     for (const [name, reason] of entries) {
       const feature = EXPERIMENTAL_FEATURES.find((f) => f.id === reason.switch)
       expect(feature, name).toBeTruthy()

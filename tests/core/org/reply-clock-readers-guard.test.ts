@@ -47,6 +47,7 @@ const READERS: Record<string, 'passes' | 'registered'> = {
   'src/core/org/thread-recheck.ts threadsDueRecheck': 'passes',
   'src/core/org/thread-view.ts overdueLine': 'passes',
   'src/core/org/thread-view.ts overdueShown': 'registered',
+  'src/core/org/thread-wip-left.ts wipLeftDue': 'registered',
   'src/core/sessions/status-thread-pick.ts needName': 'registered',
 }
 

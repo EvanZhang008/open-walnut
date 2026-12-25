@@ -1566,7 +1566,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:
   what the thread reminder's next pass would send, counted and never sent (no note, no mark on a thread; ids and
   counts only). `due` holds a count per reason beside the overdue clock (`unseen`: a thread with several
-  replies he has not read; the `ended` reason and `named.alone` were removed 2026-12-21); `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
+  replies he has not read; `wip`: a thread that says wip and nobody works on; the `ended` reason and `named.alone` were removed 2026-12-21); `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
   the rows out; `at` counts the pass as if it ran then (the threads are read as they are now); `target` is `none`,
   `stopped`, `in_turn` or `between_turns`. `held` lines wait for the end of the node's turn, so on a copy of a home
   (sessions as they were when copied) the nodes a switch would wake are `nodesWoken` plus `nodesHeld`. The overdue
