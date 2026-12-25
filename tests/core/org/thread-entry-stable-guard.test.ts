@@ -149,7 +149,8 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   'only:needs': () => ({ t: base('needs', { ask: 'Net the row now or in May?', messages: [exchange(-10, false)] }), working: [] }),
   'only:finished': () => ({ t: base('answered', { carries: 'th-subject', doneAt: at(-30), replyAt: at(-31), messages: [exchange(-31, true)] }), working: [] }),
   'reads:result_in': () => ({ t: base('answered', { carries: 'th-subject', replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
-  'only:known': () => ({ t: base('pending', { ...acked(), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
+  // Answered before he read it: one nobody answered keeps the thread at work (works:still_owed).
+  'only:known': () => ({ t: base('pending', { ...acked(), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) }, answer: { text: 'The finer one is on.', at: at(-80) } }] }), working: [] }),
   'waits:placed_closed': () => ({ t: base('pending', { ...acked('closed'), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:pending': () => ({ t: base('pending', { messages: [exchange(-3 * 24 * 60, true), onItsWay()] }), working: [] }),
   // His Follow up typed on its card in this node's list: what a reply there stores (thread-reply.ts replyOnThread, `delivery.via`).
