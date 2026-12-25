@@ -230,6 +230,40 @@ describe('a decision asked again in other words', () => {
   })
 })
 
+describe('a decision put in the words of the message before it', () => {
+  const Q = 'The hose leaks at its joint. A washer, or a new hose?'
+  const ask = (min: number) => (t: OrgThread): OrgThread => ({ ...t, state: 'needs', ask: 'Washer or new hose?', askId: 'ak-0000000001', options: [{ label: 'Washer' }, { label: 'New hose' }], needsAt: at(min) } as OrgThread)
+  const all = (f: ThreadsFile) => requestsOf(get(f)).flatMap((r) => r.replies.map((x) => [x.name, x.kind, x.text]))
+  const unread = (f: ThreadsFile) => statusItemsOf(get(f)).filter((x) => x.item.author === 'node' && messageStatus(x.item, NOW) === 'read').length
+
+  it('by another write seconds later: that message asks now', () => {
+    const f = write(write(asked(), summary(Q, 5, 'answered'), 5, { op: 'thread_update', call: 'op-1' }), ask(5.2), 5.3, { op: 'thread_update', call: 'op-2' })
+    expect([all(f), decisions(f), unread(f)]).toEqual([[['A1', 'ask', Q]], 1, 0])
+    expect(requestsOf(get(f))[0]!.replies[0]).toMatchObject({ ask: 'Washer or new hose?', options: ['Washer', 'New hose'], askId: 'ak-0000000001' })
+  })
+
+  it('as the first post, days later: the post asks now', () => {
+    const f = write({ version: 1, taskId: NODE, threads: [] }, () => ({ id: T, title: 'Hose', state: 'working', by: 'agent', opener: { text: Q, at: at(1), from: 'node', by: 'agent' }, reply: Q, replyAt: at(1), messages: [], createdAt: at(1), updatedAt: at(1) } as unknown as OrgThread), 1)
+    const g = write(f, ask(8000), 8000)
+    expect([all(g).filter(([, , text]) => text === Q), decisions(g), unread(g)]).toEqual([[['A1', 'ask', Q]], 1, 0])
+    // The session went on without his pick: he never read the post, so it is his to read again.
+    const { ask: _ask, options: _options, ...rest } = get(g) as unknown as Record<string, unknown>
+    const h = write(g, () => ({ ...rest, state: 'working' }) as unknown as OrgThread, 8001)
+    expect([decisions(h), unread(h), threadStatus(get(h) as never, NOW + 8001 * 60_000)]).toEqual([0, 1, 'read'])
+  })
+
+  it('his message, his Acknowledge or another answer between them: two', () => {
+    const first = write(asked(), summary(Q, 5, 'answered'), 5)
+    const wrote = write(first, (t) => ({ ...t, messages: [...t.messages, msg('tm-a00002', 6, 'Is it the old hose?')] } as OrgThread), 6)
+    const read = structuredClone(first); (get(read).messages[0] as unknown as { replies: Array<Record<string, unknown>> }).replies[0]!.acted = { at: at(6), how: 'ack' }
+    const answered = write(first, answer('tm-a00001', SECOND, 6), 6)
+    for (const [i, f] of [wrote, read, answered].entries()) {
+      const g = write(f, (t) => ({ ...ask(7)(t), reply: Q, replyAt: at(7) }) as OrgThread, 7)
+      expect([all(g).filter(([, , text]) => text === Q).map(([, kind]) => kind), decisions(g)], String(i)).toEqual([['answer', 'ask'], 1])
+    }
+  })
+})
+
 describe('no limit on how many', () => {
   it('a hundred updates he has not read are all kept', () => {
     let f = asked()

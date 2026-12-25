@@ -600,10 +600,12 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
   const rewordsPost = (r: ThreadReply): boolean => !!post && oneMessage(post, r) && !partOf(r.text, ev.text);
   // The reply is on the message these words are for: the one they name, else the last read. One stored before places is on every one.
   const here = (r: ThreadReply): boolean => !r.placed || head.home(r) === target;
+  // The decision put in the very words of an unread message before it, with nothing of his and no other answer since: that message, asking now.
+  const itsText = (i: number): boolean => { const r = replies[i]!; return !actedOn(r) && same(r.text, ev.text) && !replies.slice(i + 1).some((x) => x.kind === 'answer') && !his().some((x) => x > r.filedAt); };
   // The words of the write that put the decision, filed apart from it: one message, which carries the choices. The answer before the "on it".
   const itsWords = (): number => {
     const asks = replies.filter(wasQuestion);
-    const beside = (r: ThreadReply): boolean => !wasQuestion(r) && !isOpenerCopy(r) && !actedOn(r) && cameWith(r, { ...ev, filedAt: at }, asks) && fits(r, ev);
+    const beside = (r: ThreadReply): boolean => !wasQuestion(r) && !isOpenerCopy(r) && !actedOn(r) && ((cameWith(r, { ...ev, filedAt: at }, asks) && fits(r, ev)) || itsText(replies.indexOf(r)));
     const news = findLast(replies, (r) => beside(r) && !isTold(r));
     return news >= 0 ? news : findLast(replies, beside);
   };
@@ -611,11 +613,15 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     // Asked again while he has not answered it: the same question is stored once; one in other words
     // stands alone, the old asking read (history) behind it. Any other: a reply of its own.
     const open = findLast(replies, (r) => r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
-    const first = open < 0 && post && oneMessage(post, ev) ? replies.findIndex((r) => isOpenerCopy(r) && !actedOn(r)) : -1;
+    const first = open < 0 && post ? replies.findIndex((r, i) => isOpenerCopy(r) && !actedOn(r) && (oneMessage(post, ev) || itsText(i))) : -1;
     const was = replies[open];
     // Put again, with another id or other choices, while it still waits and nothing of his came since: the same message, which takes the choices asked now.
     const again = findLast(replies, (r) => r.kind === 'ask' && !r.acted && !rewordsPost(r) && sameQuestion(r, ev) && fits(r, ev) && !his().some((x) => x > r.filedAt));
-    if (first >= 0) merge(first);
+    if (first >= 0) {
+      merge(first);
+      // Words he had not read before they asked him stay his to read once the question is over (wasAsked).
+      if (!oneMessage(post!, ev)) replies[first] = { ...replies[first]!, from: 'answer' };
+    }
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
     else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
       if (was && open !== again) replies[open] = wasAsked(was, at);
