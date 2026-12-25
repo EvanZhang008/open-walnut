@@ -1,0 +1,93 @@
+/**
+ * A message he replied to is read for good: his Reply from any box of a card drawn as Requests, sent as the page names it
+ * (thread-box-reply.tsx boxReplyRef) and filed by the store, leaves that message no longer asking him once the page is opened
+ * anew, and every other message he has not read still his to read (2026-12-25: a message he had replied to said "Needs you"
+ * again after a reload). A question of his or a short "ok, thanks" alike. Made-up garden threads, on a temp home.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-stays-read'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { closeThreadsDb } from '../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../src/core/org/threads-backend.js'
+import * as store from '../../src/core/org/threads-store.js'
+import { prepareThreadCapture } from '../../src/core/org/thread-capture.js'
+import { boxOfWire, boxWire } from '../../src/core/org/box-ref.js'
+import { forgetBoxInput } from '../../src/core/org/box-input-switch.js'
+import { updateConfig } from '../../src/core/config-manager.js'
+import { status5Of } from '../../src/core/org/thread-status5.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { ownWords } from '../../web/src/components/org/request-more-answers'
+import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
+import { requestPageBoxes, requestSwitches } from '../helpers/request-page.js'
+
+const NODE = 'node-reply-stays-read'
+const ago = (min: number) => new Date(T0 - min * 60_000).toISOString()
+const T0 = Date.now()
+const read = async (id: string): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+/** The words that ask him to read them; one reply filed under two messages is one. */
+const asking = (t: OrgThread): string[] => {
+  const of = status5Of(t as never, Date.now()).messages
+  const all = t.messages.flatMap((m) => (m as { replies?: Array<{ id: string; text: string }> }).replies ?? [])
+  return [...new Set(all.filter((r) => of[r.id] === 'read').map((r) => r.text))].sort()
+}
+
+let made = 0
+type Kind = 'answer' | 'update'
+const reply = (name: string, kind: Kind, min: number, acked = false) => { made += 1; return { id: `rp-${String(made).padStart(12, '0')}`, name, kind, text: `Bed ${made} is dug and warm enough.`, at: ago(min), filedAt: ago(min), from: kind === 'answer' ? 'answer' : 'summary', placed: true, ...(acked ? { acted: { how: 'ack', at: ago(1) } } : {}) } }
+/** Messages of his with their replies: `u` an update, `a` an answer, a capital one he acknowledged. */
+const thread = (id: string, shape: readonly string[], state: 'answered' | 'working') => {
+  let min = 90
+  const messages = shape.map((s, i) => {
+    const asked = ago(min -= 3)
+    const replies = [...s].map((c, j) => reply(`A${j + 1}`, c.toLowerCase() === 'a' ? 'answer' : 'update', (min -= 3), c !== c.toLowerCase()))
+    const own = replies.filter((r) => r.from === 'answer').pop()
+    return { id: `tm-${id.slice(-10)}${i}0`, at: asked, text: `When is bed ${i + 1} dug?`, via: 'chat', by: 'human', readsNothing: true, req: i + 1, round: 'A', replies, ...(own ? { answer: { text: own.text, at: own.at, part: true } } : {}) }
+  })
+  const summary = messages.flatMap((m) => m.replies).filter((r) => r.from === 'summary').pop()
+  return { id, title: 'Beds by the wall', titled: true, state, tno: 1, by: 'agent', createdAt: ago(95), updatedAt: ago(1), messages, ...(summary ? { reply: summary.text, replyAt: summary.at } : {}) }
+}
+const SHAPES = [['a'], ['u'], ['aa'], ['au'], ['ua'], ['uu'], ['aua'], ['Aa'], ['aA'], ['a', 'a'], ['u', 'a'], ['aa', 'u'], ['a', ''], ['ua', 'uu', 'a'], ['A', 'a', 'u']] as const
+
+beforeAll(async () => {
+  requestSwitches(true)
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await updateConfig({ experimental: { threads_box_input: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_requests: true, threads_request_response: true, threads_card_boxes: true } })
+  forgetBoxInput()
+})
+afterAll(async () => {
+  requestSwitches(false)
+  forgetBoxInput()
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s"', (words) => {
+  it.each(SHAPES.flatMap((s) => (['answered', 'working'] as const).map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: each message he replies to is read after a reload, and no other', async (_name, state, shape) => {
+    const count = requestPageBoxes(thread('th-0123456789ab', shape, state) as never).boxes.open.length
+    let tried = 0
+    for (let i = 0; i < count; i++) {
+      made += 1
+      const id = `th-${String(made).padStart(12, '0')}`
+      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, thread(id, shape, state) as never] }, out: null }))
+      const before = await read(id)
+      const { t, boxes } = requestPageBoxes(before)
+      const b = boxes.open[i]
+      const his = b && ownWords(b).text
+      if (!b || !his) continue
+      tried += 1
+      const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: words, inChat: true, threadId: id, box: boxOfWire(boxWire(boxReplyRef(t, b) as never) as never)! })
+      await cap!.commit({ told: false })
+      closeThreadsDb()
+      const after = await read(id)
+      expect(after.messages.filter((m) => m.text === words)).toHaveLength(1)
+      expect(asking(after), `replied to ${his}`).toEqual(asking(before).filter((x) => x !== his))
+    }
+    expect(tried).toBeGreaterThan(0)
+  })
+})

@@ -8,7 +8,7 @@ import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../src/core/org/one-matter-switch.js'
 import { drawDoneGroup, groupLabel, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
-import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
+import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
 import { cardBoxStatus, cardHeadStatus, conversationsOf, STATUS_LOOK } from '../../web/src/components/org/conversation-status'
@@ -21,9 +21,16 @@ const NONE = new Set<string>()
 
 /** The switches of the store and the page, as the user has them. */
 export const requestSwitches = (on: boolean): void => {
-  setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on)
+  setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
   drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
+}
+
+/** The boxes of `raw` as the page draws them, and the thread with its statuses. */
+export function requestPageBoxes(raw: OrgThread) {
+  const t = { ...raw, status5: status5Of(raw as never, Date.now()) } as never as Parameters<typeof conversationsOf>[0]
+  const made = everyBoxAck(boxesOfCard(t as never, cardView(t as never, NONE, { reply: true }) as never, NONE, raw.state === 'needs', Date.now()))
+  return { t, boxes: requestBoxes(messageRowsOf(made, { title: t.title }, false), t, conversationsOf(t)!) }
 }
 
 /** What the page draws of `raw`: its group and head, and each box that says something with its word and key. */
