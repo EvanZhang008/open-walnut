@@ -13,12 +13,12 @@
  *   GET  /api/topics/mail-accounts                { accounts: [{ accountId, address, canSend }], available }
  *   POST /api/topics/:id/mail                     { accountId: string | null, everyMinutes? } -> { topic }  (the user's own choice)
  *
- * The author is the caller (topicCaller): a session (`x-walnut-caller-sid`) is its task, which must
+ * The author is the caller (callerOf): a session (`x-walnut-caller-sid`) is its task, which must
  * be a member (409 not_member); with no session it is the user only when the request is a person's
  * (person-caller.ts: no automation mark, this computer or a paired device, and no browser under
- * automation on the user's own install). Anything else (a script, an automated browser) is refused
- * as the user: 403 human_only, so it can never post his words, confirm a person or choose the
- * mailbox. The experiment off: 404 topics_off for every route. A POST with the same `clientId` from
+ * automation or test run on the user's own install). Anything else (a script, an automated browser,
+ * a test run) is refused as the user: 403 human_only, so it can never post his words, confirm a
+ * person or choose the mailbox. The experiment off: 404 topics_off for every route. A POST with the same `clientId` from
  * the same caller within 2 minutes answers the first result again; a message keeps its clientId,
  * answered to its author only.
  */
@@ -29,7 +29,7 @@ import { TopicError, TOPIC_MESSAGE_ID_RE, summarize, type MemberRef, type Topic,
 import { assertTopicsOn, listTopics, readTopic } from '../../core/topics/topics-store.js';
 import { callerMemberAsync, changeMembers, chooseTopicMail, closeTopic, confirmMember, createTopic, parseMemberRef, postMessage, topicMailAccounts, userName } from '../../core/topics/topic-post.js';
 import { body, header, param } from './board-v1.js';
-import { isPersonCaller } from './person-caller.js';
+import { isPersonWriting } from './person-caller.js';
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js';
 import { sendV1Error as sendError } from './v1-control-relay.js';
 
@@ -53,14 +53,17 @@ function route(fn: (req: Request, res: Response) => Promise<Answer>) {
 
 /** Who is calling: the user (a person only), a session's task, or a session Walnut cannot place (never a member). */
 async function callerOf(req: Request): Promise<TopicActor | 'agent'> {
-  const by = (await resolveThreadCaller(header(req, 'x-walnut-caller-sid'))).by;
-  if (by === 'human' && !isPersonCaller(req)) personOnly('writes as the user');
-  return by;
+  const sid = header(req, 'x-walnut-caller-sid');
+  // No session is the user, and only his own request writes as him. A stand-in (a browser under
+  // automation, a test run) is refused here by name: the writer rule (thread-caller.ts) calls it
+  // an agent, which would answer it as a session with no task (409 not_member).
+  if (!sid && !isPersonWriting(req)) personOnly('writes as the user');
+  return (await resolveThreadCaller(sid)).by;
 }
 
 /** The refusal of a caller that is not the person; `what` finishes "Only the user ...". */
 function personOnly(what: string): never {
-  throw new TopicError('human_only', 403, `Only the user ${what}: a script, an automated browser or another host's caller cannot (a session posts as its own task).`);
+  throw new TopicError('human_only', 403, `Only the user ${what}: a script, an automated browser, a test run or another host's caller cannot (a session posts as its own task).`);
 }
 
 function writer(by: TopicActor | 'agent'): TopicActor {

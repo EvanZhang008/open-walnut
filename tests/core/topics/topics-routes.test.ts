@@ -163,6 +163,44 @@ describe('only a person is the user (H3)', () => {
     expect(his.body.message.author).toBe('human')
   })
 
+  it('a test run on the user\'s own install is not the user, and is told so (not that it is a session with no task)', async () => {
+    const { testRunMiddleware } = await import('../../../src/web/middleware/test-run.js')
+    const was = process.env.WALNUT_TEST_RUN_MARK
+    process.env.WALNUT_TEST_RUN_MARK = '1'
+    let real: express.Express
+    try {
+      real = express()
+      real.use(express.json())
+      real.use('/api', await testRunMiddleware())
+      real.use('/api', topicsV1Router)
+    } finally {
+      if (was === undefined) delete process.env.WALNUT_TEST_RUN_MARK
+      else process.env.WALNUT_TEST_RUN_MARK = was
+    }
+    const { id, dana } = await freshTopic()
+    for (const [path, body] of [
+      ['/api/topics', { title: 'From a test run', members: [{ kind: 'task', taskId: ids.Marina }] }],
+      [`/api/topics/${id}/messages`, { text: 'Typed by a test run' }],
+      [`/api/topics/${id}/members`, { add: [{ kind: 'task', taskId: ids.Orchard }] }],
+      [`/api/topics/${id}/members/${dana}/confirm`, {}],
+      [`/api/topics/${id}/mail`, { accountId: null }],
+      [`/api/topics/${id}/close`, {}],
+    ] as const) {
+      const res = await request(real).post(path).set('x-walnut-test-run', 'topics-check').send(body)
+      expect(res.status, path).toBe(403)
+      expect(res.body.error.code, path).toBe('human_only')
+      expect(res.body.error.message, path).toContain('a test run')
+    }
+    const read = await request(real).get(`/api/topics/${id}`)
+    expect(read.body.topic.messages.some((m: { text: string }) => m.text === 'Typed by a test run')).toBe(false)
+    expect(read.body.topic.members.some((m: { ref: { taskId?: string } }) => m.ref.taskId === ids.Orchard)).toBe(false)
+    expect(read.body.topic.members.find((m: { id: string }) => m.id === dana).status).toBe('pending')
+    // The same server, the label gone: his own request posts as him.
+    const his = await request(real).post(`/api/topics/${id}/messages`).send({ text: 'Typed by him after the run' })
+    expect(his.status).toBe(201)
+    expect(his.body.message.author).toBe('human')
+  })
+
   it('a message keeps its clientId, shown to its author only', async () => {
     const { id } = await freshTopic()
     const his = await request(app).post(`/api/topics/${id}/messages`).send({ text: 'Mine', clientId: 'c-his' })
