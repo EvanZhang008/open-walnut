@@ -101,3 +101,14 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   const said = open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]) ? boxes : { ...boxes, open, earlier };
   return withFirstQuestion(said, asked.filter((a) => a.first && a.chose).pop());
 }
+
+/**
+ * The boxes without his click on an option: the question it answered keeps every option and marks his ("Replied (Chose On
+ * Monday)"), so a "Message On Monday" line beside it said it a second time (2026-12-25). One the node said something
+ * under stays, and so do words he typed. Pure.
+ */
+export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const picks = new Set(t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) => (r.kind === 'ask' && r.acted?.pick ? [flat(r.acted.pick.label)] : []))));
+  const isPick = (b: CardBoxes<OrgThreadMessage>['open'][number]): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.more?.length && !b.live && !b.ack && b.messages.length > 0 && b.messages.every((m) => !!(m as OrgThreadMessage).chose && picks.has(flat(m.text)));
+  return picks.size ? { ...boxes, open: boxes.open.filter((b) => !isPick(b)), earlier: boxes.earlier.filter((b) => !isPick(b)) } : boxes;
+}

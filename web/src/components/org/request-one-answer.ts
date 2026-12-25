@@ -9,7 +9,7 @@
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
-import { withDecidedQuestions } from './request-decided';
+import { withDecidedQuestions, withoutPicks } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { moreBox, withMoreAnswers } from './request-more-answers';
@@ -103,7 +103,7 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return withUnreadInView(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t, conv);
+  return withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv);
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */

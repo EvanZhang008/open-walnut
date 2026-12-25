@@ -192,7 +192,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const more = b.more ? besideOwn(b) : null;
   const answers = !more ? null : heads ? <MessagesOver b={b} t={t} now={now} tasks={tasks} words={drawWords} leave={leave} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
-  const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}>{lead}{answers}</li> : null;
+  const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);

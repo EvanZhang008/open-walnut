@@ -30,6 +30,8 @@
 
 /* --- messages */
 .org-request-asked { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px var(--request-edge) 6px; }
+/* What he was answered before a decision, a row of its own over it: no name line and no last row, so their room is its own. */
+.org-thread-box.is-request > .org-request-asked:only-child { padding-block: 12px 12px; }
 /* Clear of the shade over the pinned last row. */
 .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
 /* What he sent from here, in the room its field had. */

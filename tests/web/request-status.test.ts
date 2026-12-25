@@ -170,6 +170,16 @@ describe('a message of his nobody answered', () => {
   })
 })
 
+describe('the option he clicked', () => {
+  const picked = (extra: object = {}) => thread([his('beans', 1, 0, [said('ask', 10, NORTH, ['choice', 20], { from: 'ask', ask: NORTH, askId: 'ask-1', options: ['Mulch', 'A drain'], acted: { how: 'choice', at: at(20), pick: { label: 'Mulch' } } })]), his('pick', 2, 20, [], { text: 'Mulch', chose: true, readsNothing: true, ...extra })])
+  const has = (raw: ReturnType<typeof thread>) => drawn(raw).boxes.some((x) => (x.b as { messages: Array<{ id: string }> }).messages.some((m) => m.id === 'tm-pick'))
+  it('is said once, on the question it answered; words he typed stay', () => {
+    expect(has(picked())).toBe(false)
+    expect(has(picked({ chose: undefined }))).toBe(true)
+    expect(has(picked({ text: 'Mulch, but only half' }))).toBe(true)
+  })
+})
+
 describe('a summary no reply records', () => {
   it('goes by the old marks, the same on the server and on the page, and unread wins', () => {
     const words = 'Both beds have beans.'
