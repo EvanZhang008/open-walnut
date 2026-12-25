@@ -311,7 +311,7 @@ const UPDATE_INPUT = {
   separate_reason: SEPARATE_REASON_ARG,
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   tasks: z.array(z.string().min(1)).max(12).optional().describe('Every task it went to (replaces the list)'),
-  add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add to it'),
+  add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all": they leave the card. Refused before he reacted'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),
@@ -342,7 +342,7 @@ const UPDATE_INPUT = {
 defineOp({
   name: 'thread_update',
   title: 'Update a Thread',
-  description: 'Change one of your Threads. The common calls: '
+  description: 'Change one of your Threads. Common calls: '
     + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"done"}; '
     + 'ask him: {"id":"th-...","needs":"you","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
