@@ -248,7 +248,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read' | 'private_card';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */

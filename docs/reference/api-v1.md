@@ -138,7 +138,6 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `primary_timeout` | 504 | Cloud companion only: a write it carried to the primary got no answer in time. It may have been applied there; read before trying again |
 | `content_rule` | 422 | A task write (create, update, note, description, summary) whose text the task's sync plugin refuses: `message` is the plugin's own reason. Nothing is written (additive, 2026-11-26: it was a 500 `internal` before) |
 | `bad_input` | 400 (404 or 409 where the thread itself or its state refuses) | A thread write that cannot be applied as asked (`merge_into` with another field, a state the thread cannot take). The op's own check answers the same code |
-| `private_card` | 403 | Reserved for a read of one thread that belongs to a private task, asked by a task that may not read it (additive, 2026-12-25; no route answers it yet). The user, the thread's own task, the tasks above it and the tasks it lists are never refused. The message names the task to ask, and nothing of the thread |
 | `internal` | 500 | Unhandled server error |
 
 A refusal that carries its own status and code is answered by them on every route, whichever router it came through (`src/lib/coded-refusal.ts`): only an error with neither is a 500 `internal`.
