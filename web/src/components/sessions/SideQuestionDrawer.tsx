@@ -50,7 +50,8 @@ import { ThreadArchiveIcon } from './ThreadIcons';
 import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useLaunchBubble, useSessionSend } from '@/hooks/useSessionSend';
-import { useSessionStatus } from '@/hooks/useSessionStatus';
+import { useSessionSettings, useSessionStatus } from '@/hooks/useSessionStatus';
+import { applySessionSettings, clearSessionSettings } from '@/stores/session-status-store';
 import { useEvent } from '@/hooks/useWebSocket';
 import { engineCaps } from '@/utils/engine-capabilities';
 import { log } from '@/utils/log';
@@ -528,7 +529,14 @@ function SideQuestionDrawerBody({
   // One control, two subjects: with a thread active it switches THAT session's
   // permission mode; before one exists it picks the mode the next thread will be
   // created in. Same cycle as the main composer's pill (useEnabledModes).
-  const pillMode = ((activeThreadSid ? threadRecord?.mode : newThreadMode)
+  // A thread's mode is read where the main composer's pill reads it, the shared session store
+  // (stores/session-status-store.ts): a pick shows at once as its pending mode and gives way to the
+  // server's next word on the session. So a pick the thread's CLI did not take, which the server
+  // puts back, shows here too (2026-12-25: the pill kept a private copy of the pick and showed
+  // Plan for a thread that ran in Default, also after a close and reopen).
+  const threadSettings = useSessionSettings(activeThreadSid);
+  const threadMode = activeThreadStatus?.mode ?? threadSettings?.mode ?? threadRecord?.mode;
+  const pillMode = ((activeThreadSid ? threadMode : newThreadMode)
     ?? parentMode ?? 'default') as SessionMode;
   const nextPillMode = enabledModes[
     (enabledModes.indexOf(pillMode) + 1) % enabledModes.length
@@ -536,15 +544,16 @@ function SideQuestionDrawerBody({
 
   const pickMode = useCallback((next: SessionMode) => {
     if (!activeThreadSid) { setNewThreadMode(next); return; }
-    patchThreadRecord({ mode: next });
-    updateSession(activeThreadSid, { mode: next }).catch((err) => {
-      patchThreadRecord({ mode: pillMode });
+    const sid = activeThreadSid;
+    applySessionSettings(sid, { mode: next });
+    updateSession(sid, { mode: next }).catch((err) => {
+      clearSessionSettings(sid, ['mode']);
       log.warn('sideThreads', 'mode change failed', {
-        sessionId: activeThreadSid, mode: next,
+        sessionId: sid, mode: next,
         error: err instanceof Error ? err.message : String(err),
       });
     });
-  }, [activeThreadSid, pillMode, patchThreadRecord]);
+  }, [activeThreadSid]);
   const cycleMode = useCallback(() => pickMode(nextPillMode), [pickMode, nextPillMode]);
 
   // Inject: flatten the thread's Q&A (TEXT parts only — no tool blocks, no

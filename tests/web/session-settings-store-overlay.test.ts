@@ -17,6 +17,8 @@
  *    retire when a fetched record CONFIRMS them, and a stale record cannot.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applySessionSettings,
   clearSessionSettings,
@@ -212,5 +214,50 @@ describe('settings no status snapshot carries', () => {
   it('leaves a record untouched when the store knows nothing', () => {
     const base = record({ model: 'sonnet' });
     expect(resolveSessionRecordStatus(base)).toBe(base);
+  });
+});
+
+/**
+ * 2026-12-25: the side chat drawer's mode pill kept the pick in a ledger of its own, which nothing
+ * retired. A pick the thread's CLI did not take was put back on the server and the pill went on
+ * showing it, for a thread that ran in another mode. Every surface that changes a session's mode
+ * shows the pick through this store (its pending mode gives way to the server's next word) and reads
+ * it back from the store.
+ */
+describe('every surface that changes a session\'s mode goes through the store (ratchet)', () => {
+  const WEB = path.resolve(__dirname, '../../web/src');
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p, out);
+      else if (/\.tsx?$/.test(e.name)) out.push(p);
+    }
+    return out;
+  };
+  // A call, never the function's own declaration (its parameter type names `mode` too).
+  const CHANGES_MODE = /(?<!function )\bupdateSession\([^)]*\{[^}]*\bmode\b/;
+  const changers = walk(WEB).filter((f) => CHANGES_MODE.test(fs.readFileSync(f, 'utf8')));
+
+  it('finds the surfaces (the detector itself)', () => {
+    const names = changers.map((f) => path.relative(WEB, f).split(path.sep).join('/')).sort();
+    expect(names).toEqual(['components/sessions/SessionPanel.tsx', 'components/sessions/SideQuestionDrawer.tsx']);
+    expect(CHANGES_MODE.test("updateSession(sid, { mode: next }).catch(() => {})")).toBe(true);
+    expect(CHANGES_MODE.test("updateSession(sid, { title })")).toBe(false);
+  });
+
+  for (const f of changers) {
+    it(`${path.relative(WEB, f)}: the pick is shown through the store and taken back there when the write fails`, () => {
+      const src = fs.readFileSync(f, 'utf8');
+      expect(src).toMatch(/\bapplySessionSettings\(\w+, \{ mode: \w+ \}\)/);
+      expect(src).toMatch(/\bclearSessionSettings\(\w+, \['mode'\]\)/);
+      // No private copy of the pick: `patchThreadRecord({ mode })`, `setSession({ ...s, mode })`.
+      expect(src).not.toMatch(/\bpatchThreadRecord\(\{\s*mode\b/);
+      expect(src).not.toMatch(/\bsetSession\(\s*\{[^}]*\bmode:/);
+    });
+  }
+
+  it('the drawer\'s pill reads the thread\'s live mode, before its own copy of the record', () => {
+    const src = fs.readFileSync(path.join(WEB, 'components/sessions/SideQuestionDrawer.tsx'), 'utf8');
+    expect(src).toMatch(/const threadMode = activeThreadStatus\?\.mode \?\? threadSettings\?\.mode \?\? threadRecord\?\.mode/);
   });
 });
