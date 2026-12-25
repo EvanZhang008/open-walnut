@@ -6,11 +6,12 @@
  * every process that stays (a wait that moves, a new script around it) and most of the short looks, not one of a few milliseconds.
  */
 import { afterAll, describe, expect, it } from 'vitest'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { gitChildEnv } from '../../src/lib/git-env.js'
+import { ownGroups, type OwnGroups } from '../helpers/own-process-group.js'
 import { heldByRunFreeze, snapshotFromRows, waitingDeployKeys } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { deployLines } from '../../scripts/leader-switch/mac-judge.js'
@@ -26,14 +27,13 @@ printf '%s leader-switch drill ${RUN}\\n' "$(( $(date +%s) + 120 ))" > "$WALNUT_
 dq_hold_freeze
 exit 9
 `
-const made: string[] = []
-const kids: ChildProcess[] = []
+const made: Array<{ root: string; own: OwnGroups }> = []
 afterAll(() => {
-  for (const k of kids) { if (k.exitCode !== null || k.signalCode !== null) continue; try { process.kill(-k.pid!, 'SIGKILL') } catch { /* ended */ } }
-  for (const d of made) {
+  for (const { root: d, own } of made) {
+    own.killAll()
     // The runner has its own group: by the pid it wrote into this test's own folder.
     const pid = Number((() => { try { return fs.readFileSync(path.join(d, 'queue', 'runner.lock', 'pid'), 'utf8') } catch { return '' } })())
-    if (Number.isInteger(pid) && pid > 1) for (const p of below(pid)) { try { process.kill(p, 'SIGKILL') } catch { /* ended */ } }
+    if (own.owns(pid)) for (const p of below(pid)) { try { process.kill(p, 'SIGKILL') } catch { /* ended */ } }
     fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 })
   }
 })
@@ -46,7 +46,7 @@ function below(pid: number): number[] {
 
 /** The queue in a throwaway repository, `callers` deploys asked for; resolves once its log's last line is this run's freeze. */
 async function held(callers: number, frozenFirst: boolean): Promise<{ root: string; last: () => string | null }> {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-deploy-'))); made.push(root)
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-deploy-'))); const own = ownGroups(root); made.push({ root, own })
   const repo = path.join(root, 'repo'); const queue = path.join(root, 'queue')
   for (const d of [path.join(repo, 'scripts', 'lib'), path.join(root, 'tmp'), queue]) fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"open-walnut"}')
@@ -58,12 +58,12 @@ async function held(callers: number, frozenFirst: boolean): Promise<{ root: stri
   fs.mkdirSync(path.join(repo, 'node_modules', 'leftpad'), { recursive: true })
   if (frozenFirst) fs.writeFileSync(path.join(queue, 'freeze'), `${Math.floor(Date.now() / 1000) + 120} leader-switch drill ${RUN}\n`)
   for (let i = 0; i < callers; i++) {
-    kids.push(spawn('bash', [path.join(repo, 'scripts', 'deploy-committed.sh')], {
+    own.spawn('bash', [path.join(repo, 'scripts', 'deploy-committed.sh')], {
       cwd: repo, detached: true, stdio: 'ignore',
       env: { ...gitChildEnv(), TMPDIR: path.join(root, 'tmp'), WALNUT_DEPLOY_QUEUE_DIR: queue, WALNUT_DEPLOY_CONFIG_URL: `file://${path.join(root, 'config.json')}`,
         WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999',
         WALNUT_DEPLOY_LOOK_SECS: '3', WALNUT_DEPLOY_MOVE_POLL_SECS: '1', WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(root, 'moves'), WALNUT_DEPLOY_DEPS_DIR: path.join(root, 'deps') },
-    }))
+    })
   }
   const last = () => { try { return fs.readFileSync(path.join(queue, 'runner.log'), 'utf8').trimEnd().split('\n').pop() ?? null } catch { return null } }
   for (const end = Date.now() + 90_000; !heldByRunFreeze(last(), RUN);) { if (Date.now() > end) throw new Error(`the queue never held: ${last()}`); await new Promise((r) => setTimeout(r, 100)) }
