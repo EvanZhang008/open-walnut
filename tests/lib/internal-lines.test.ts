@@ -280,6 +280,8 @@ describe('no text Walnut gives a session tells it to write the report in a reply
   const ASKS_THE_REPORT = new Set([
     'src/core/session-hooks/builtins.ts',
     'src/core/sessions/status-question.ts',
+    // The same side question to a task still at work, for its words alone (2026-12-25): it asks two lines and reads them back.
+    'src/core/sessions/working-status.ts',
     // The status side question's per-thread lines (2026-11-20): it asks them and reads them back.
     'src/core/sessions/status-threads.ts',
     // Its split line for a message joined only for coming right after his last one (2026-11-23).
