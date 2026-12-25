@@ -45,16 +45,22 @@ describe('GET /api/v1/threads/:id/holder', () => {
   it('a found thread names its task and title; a closed one says so', async () => {
     state.locate = async (id) => ({ node: 'task-garden-1', thread: { id, title: 'Tomato seedlings' } })
     expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body)
-      .toEqual({ thread_id: ID, task_id: 'task-garden-1', title: 'Tomato seedlings', closed: false })
+      .toEqual({ thread_id: ID, task_id: 'task-garden-1', title: 'Tomato seedlings', closed: false, tasks: [] })
     state.locate = async (id) => ({ node: 'task-garden-1', thread: { id, title: 'Straw mulch', closed: { how: 'acked', at: '2026-12-01T00:00:00Z' } } })
     expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body.closed).toBe(true)
+  })
+
+  it('says which tasks the thread lists, by id only', async () => {
+    state.locate = async (id) => ({ node: 'task-garden-1', thread: { id, title: 'Tomato seedlings', summary: 'Potted on', tasks: ['task-orchard', 'task-gone'], messages: [{ id: 'tm-0a0b0c', text: 'Water them' }] } })
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body)
+      .toEqual({ thread_id: ID, task_id: 'task-garden-1', title: 'Tomato seedlings', closed: false, tasks: ['task-orchard', 'task-gone'] })
   })
 
   it('a thread of a task with no chat says no_view; a node with none still has its Org page', async () => {
     state.locate = async (id) => ({ node: 'task-orchard', thread: { id, title: 'Pruning' } })
     state.fields = { 'task-orchard': { project: 'Orchard', threads_on: true } }
     expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body)
-      .toEqual({ thread_id: ID, task_id: 'task-orchard', title: 'Pruning', closed: false, no_view: true })
+      .toEqual({ thread_id: ID, task_id: 'task-orchard', title: 'Pruning', closed: false, tasks: [], no_view: true })
     // Any session slot is a chat to open the Threads beside.
     for (const slot of [{ exec_session_id: 's-1' }, { plan_session_id: 's-2' }, { session_ids: ['s-3'] }]) {
       state.fields = { 'task-orchard': slot }

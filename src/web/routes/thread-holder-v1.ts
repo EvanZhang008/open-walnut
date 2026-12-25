@@ -4,7 +4,8 @@
  * holds it (web/src/components/org/ThreadLinkOpener.tsx). Additive; no phone build calls it.
  *
  *   GET /api/v1/threads/:id/holder   200 { thread_id, task_id, title, closed,     the live record (a moved
- *             no_view? }             thread's new home, a closed one too: its view can show it); no_view
+ *             tasks, no_view? }      thread's new home, a closed one too: its view can show it); tasks:
+ *                                    the ids of the tasks it lists, [] for none; no_view
  *                                    true when nothing can show its Threads (a task that never had a chat
  *                                    and is no Org node), so the page says so instead of opening the task
  *                                    404 no_thread                                 no node holds it
@@ -50,7 +51,7 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       if (!hit) { sendV1Error(res, 404, 'no_thread', `No thread ${id}.`); return }
       if (hit.gone) { sendV1Error(res, 404, 'task_gone', `The task that kept thread ${id} no longer exists.`); return }
       log.web.info('thread holder found', { threadId: id, taskId: hit.node, ms: Date.now() - started })
-      res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed, ...(hit.noView ? { no_view: true } : {}) })
+      res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed, tasks: hit.thread.tasks ?? [], ...(hit.noView ? { no_view: true } : {}) })
     })
     .catch((err: unknown) => {
       // A host away (a read that met a link failure) is the 503 every host outage is, never a 500 card.
