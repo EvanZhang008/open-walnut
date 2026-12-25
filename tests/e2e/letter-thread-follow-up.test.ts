@@ -140,6 +140,9 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
+/** What the session reads beside words that are exactly one of the letter's buttons (src/core/pressed-button.ts). */
+const pressLine = (...labels: string[]) => `The user pressed this button on the letter you wrote; they did not type it. Its buttons: ${labels.map((l) => `"${l}"`).join('; ')}.`
+
 async function expectAnsweredByWords(letterId: string, words: string, before: number, line = WORDS_ANSWER_LINE): Promise<void> {
   // The letter reads answered in his words, and its thread leaves needs: his words make it the node's turn (working).
   await vi.waitFor(async () => {
@@ -222,7 +225,7 @@ describe('his words on a thread holding a letter answer the letter', () => {
     const r = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "The photos are in: shall I send the orchard newsletter to all the members now?": Send it today', userUuid: randomUUID() })
     expect(r.ok, r.error).toBe(true)
     expect(r.result?.answeredLetter).toMatchObject({ id: letter, threadId: letterThreadId(letter) })
-    await expectAnsweredByWords(letter, 'Send it today', before)
+    await expectAnsweredByWords(letter, 'Send it today', before, pressLine('Send it today', 'Hold it a week'))
     // No second card for the matter, and the quoted ask never reached the chat as a message of his.
     expect((await readThreads(vp.taskId)).threads).toHaveLength(threads)
     expect(rowsSince(before).some((m) => m.includes('Answer to "'))).toBe(false)
@@ -237,7 +240,7 @@ describe('his words on a thread holding a letter answer the letter', () => {
     expect(r.ok, r.error).toBe(true)
     expect(r.result?.answeredLetter).toMatchObject({ id: letter, threadId: letterThreadId(letter) })
     // His words are the label he tapped: no piece of the quoted ask rides them.
-    await expectAnsweredByWords(letter, 'Repaint it now', before)
+    await expectAnsweredByWords(letter, 'Repaint it now', before, pressLine('Repaint it now', 'Leave it as it is'))
     expect((await readThreads(vp.taskId)).threads).toHaveLength(threads)
     expect(rowsSince(before).some((m) => m.includes('before the fair?"'))).toBe(false)
   })
@@ -248,7 +251,7 @@ describe('his words on a thread holding a letter answer the letter', () => {
     const r = await api<{ answeredLetter?: { id: string } }>('POST', `/sessions/${vp.sid}/messages`, { text: 'Answer to "Shall I order the winter mulch for the vegetable beds before the first frost?": Order ten bags', messageId: 'qm-card-answer-1' })
     expect(r.status).toBe(202)
     expect(r.json.answeredLetter?.id).toBe(letter)
-    await expectAnsweredByWords(letter, 'Order ten bags', before)
+    await expectAnsweredByWords(letter, 'Order ten bags', before, pressLine('Order ten bags', 'Skip this year'))
     // An answer to an ask no thread holds goes to the chat as before.
     const plain = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "Which gate gets the new latch?": the east gate', userUuid: randomUUID() })
     expect(plain.ok, plain.error).toBe(true)

@@ -10,6 +10,11 @@
  * 120 presses were read right, in either voice. So the line never says whose voice a label is in: three
  * tried lines that did each broke the labels written in the other one.
  *
+ * And it never says something false: a line that calls typed words a press makes the session read his own "I"
+ * as its label. Only a message that is exactly a label is a press. A label with more words after it is what a
+ * press with words beside it sends and what he may have typed, alike: that line names the button and leaves the
+ * rest to him. Words Walnut itself read as a pick are told as typed, with the button they were read as.
+ *
  * It rides only the message that carries the press, once, and holds at most PRESSED_MAX_BYTES: the details
  * give way first, then the labels' ends. Every delivery of a press calls this one function
  * (tests/core/pressed-button-guard.test.ts). Pure.
@@ -21,8 +26,21 @@ export interface PressedOption { label: string; detail?: string }
 /** Where the button stood, as the sentence names it. */
 export type PressedOn = 'decision card' | 'letter' | 'Board choice' | 'question';
 
-/** A press as a session is told it: where, and the buttons that stood there. */
-export interface PressedButton { on: PressedOn; options: readonly PressedOption[] }
+/** The buttons a message is, or opens with (`more`: words of his follow them). */
+export interface ButtonsSaid { picked: readonly string[]; more?: true }
+
+/** A press as a session is told it: where, the buttons that stood there, and what his message was. With no `picked`, a press of one. */
+export interface PressedButton extends Partial<ButtonsSaid> {
+  on: PressedOn;
+  options: readonly PressedOption[];
+  /** He typed these words, and Walnut read them as the button in `picked`: no press. */
+  typed?: string;
+}
+
+/** Each place as the line names it. A card may have been handed over with its thread: the task that reads this did not write it. */
+const PLACE: Record<PressedOn, string> = {
+  'decision card': 'decision card on this thread', letter: 'letter you wrote', 'Board choice': 'Board choice you wrote', question: 'question you wrote',
+};
 
 export const PRESSED_MAX_BYTES = 700;
 const DETAIL_CUTS = [160, 110, 80, 50, 25, 0];
@@ -38,19 +56,62 @@ function oneLine(text: string, max: number): string {
 }
 
 /**
+ * The label `text` is, or opens with when one of `ends` follows it; the longest that fits, so a label that
+ * holds another one is never read as the short one with words after it. `as`: how both are compared.
+ */
+export function openingLabel(text: string, labels: readonly string[], ends: readonly string[], as = (s: string): string => s.trim()): string | null {
+  const said = as(text);
+  return labels.filter((l) => { const n = as(l); return !!n && (said === n || ends.some((e) => said.startsWith(n + e))); })
+    .sort((a, b) => as(b).length - as(a).length)[0] ?? null;
+}
+
+/**
+ * The buttons his message is, or opens with; null when it names none that way. A press sends the label alone,
+ * or the label with his words on the lines under it; `card`: words of a card answer (user-status.ts
+ * askAnswerText), which joins the two with ". " (one typed there may use ", "). `several`: more than one could
+ * be ticked, sent joined with ", ". Labels are compared letter for letter: "no" typed for "No" is no button.
+ */
+export function buttonsIn(text: string, labels: readonly string[], how: { card?: boolean; several?: boolean } = {}): ButtonsSaid | null {
+  const ends = how.card ? ['\n', '. ', ', '] : ['\n'];
+  const picked: string[] = [];
+  let rest = text.trim().replace(/[^\S\n]+\n/g, '\n');
+  for (let next: string | null = rest; next !== null;) {
+    const label = openingLabel(next, labels, ends);
+    if (label === null) break;
+    picked.push(label);
+    rest = next.slice(label.trim().length);
+    next = how.several && rest.startsWith(', ') ? rest.slice(2) : null;
+  }
+  return picked.length ? { picked, ...(rest ? { more: true as const } : {}) } : null;
+}
+
+/** A press as another task is told it, whose decision that place was: the quoted words are a button there, not his. */
+export const pressedThere = (label: string): string => `he pressed its button "${label}"`;
+
+/**
  * The line, or '' with no buttons to name. `who` pressed it: the user, unless another of his tasks
  * answered in his place.
  */
 export function pressedButtonLine(press: PressedButton, who = 'the user'): string {
   const options = press.options.filter((o) => o.label.trim());
   if (!options.length) return '';
+  const quoted = (text: string, max: number): string => JSON.stringify(oneLine(text, max));
+  const picked = press.picked ?? [];
+  const [s, it, this_] = picked.length > 1 ? ['s', 'them', 'these'] : ['', 'it', 'this'];
+  const Who = `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
+  const head = (max: number): string => {
+    const names = picked.map((l) => quoted(l, max)).join(', ');
+    if (press.typed !== undefined) return `${Who} typed ${quoted(press.typed, max)}; Walnut read it as the button ${names}.`;
+    if (press.more) return `${Who}'s message opens with the button${s} ${names} of the ${PLACE[press.on]}; the words after ${it} are their own.`;
+    return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
+  };
   const line = (labelMax: number, detailMax: number, shown = options.length): string => {
     const buttons = options.slice(0, shown).map((o) => {
       const detail = detailMax && o.detail ? oneLine(o.detail, detailMax) : '';
-      return `${JSON.stringify(oneLine(o.label, labelMax))}${detail ? ` (${detail})` : ''}`;
+      return `${quoted(o.label, labelMax)}${detail ? ` (${detail})` : ''}`;
     });
     if (shown < options.length) buttons.push(`and ${options.length - shown} more`);
-    return `${who.charAt(0).toUpperCase()}${who.slice(1)} pressed this button on the ${press.on} you wrote; they did not type it. Its buttons: ${buttons.join('; ')}.`;
+    return `${head(labelMax)} Its buttons: ${buttons.join('; ')}.`;
   };
   const fits = (text: string): boolean => bytes(text) <= PRESSED_MAX_BYTES;
   for (const max of DETAIL_CUTS) { const text = line(LABEL_MAX, max); if (fits(text)) return text; }

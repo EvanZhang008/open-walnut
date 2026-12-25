@@ -1,22 +1,19 @@
 /**
- * Whether his message pressed a button of the decision it answers, with the buttons that stood there, for the
- * line its session reads (pressed-button.ts). A press goes as the button's label, so it is told from typed
- * words by the marks its filing reads already: a first line that is one of the card's choices
- * (thread-return.ts picksChoice), or a card answer (`Answer to "<ask>": ...`, user-status.ts askAnswerText)
- * whose words are one (card-answer-thread.ts pickedLabel). Nothing else in his words is read.
+ * Whether his message is a button of the decision it answers, or opens with one, with the buttons that stood
+ * there, for the line its session reads (pressed-button.ts, which says why the two are told apart). A press
+ * goes as the button's label, so it is found by its first line, or in a card answer (`Answer to "<ask>": ...`,
+ * user-status.ts askAnswerText) by the label its words open with (buttonsIn). Nothing else in his words is read.
  */
 import type { AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
-import type { PressedButton } from '../pressed-button.js';
-import { cardAnswerFit, pickedLabel } from './card-answer-thread.js';
-import { picksChoice } from './thread-return.js';
+import { buttonsIn, type PressedButton } from '../pressed-button.js';
+import { cardAnswerFit } from './card-answer-thread.js';
 import type { ThreadCapture, ThreadHintState } from './thread-capture.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
 const YES_NO: AskOption[] = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
 
-const pressedOne = (options: AskOption[], text: string, inFrame: boolean): boolean =>
-  picksChoice({ options }, text) || (inFrame && pickedLabel(text, options.map((o) => o.label)) !== null);
+const labelsOf = (options: readonly { label: string }[]): string[] => options.map((o) => o.label);
 
 /**
  * His press on the card of thread `t`. `took`: the decision his filed message ended, whose choices left the
@@ -29,7 +26,12 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
     { on: 'letter', options: (t.letter?.options ?? []).map((o) => ({ label: o.label, ...(o.description ? { detail: o.description } : {}) })) },
     { on: 'question', options: (t.reportAsk?.options ?? []).map((label) => ({ label })) },
   ];
-  return shown.find((p) => pressedOne(p.options.map((o) => ({ id: o.label, label: o.label })), frame ?? text, frame !== undefined));
+  for (const p of shown) {
+    // The thread keeps no kind of its task's question: several ticked at once are read there too.
+    const said = buttonsIn(frame ?? text, labelsOf(p.options), { card: frame !== undefined, several: p.on === 'question' });
+    if (said) return { ...p, ...said };
+  }
+  return undefined;
 }
 
 /** His press on the options of the task's own question (its status ask), sent as a card answer that quotes it. */
@@ -37,7 +39,20 @@ export function pressedOnAsk(status: Pick<UserStatus, 'askForm'> | undefined, te
   const form = status?.askForm;
   const options = form?.kind === 'yes_no' ? YES_NO : form?.options;
   if (!form || !options?.length) return undefined;
-  return cardAnswerReadings(text).some((r) => r.ask === form.summary && pressedOne(options, r.words, true)) ? { on: 'question', options } : undefined;
+  for (const r of cardAnswerReadings(text)) {
+    const said = r.ask === form.summary ? buttonsIn(r.words, labelsOf(options), { card: true, several: form.kind === 'multi' }) : null;
+    if (said) return { on: 'question', options, ...said };
+  }
+  return undefined;
+}
+
+/** His words answering a letter with no button named: the button they are, or open with (sent from its thread, or as the answer to a question it holds). */
+export function pressedOnLetter(options: PressedButton['options'], text: string): PressedButton | undefined {
+  for (const words of [text, ...cardAnswerReadings(text).map((r) => r.words)]) {
+    const said = buttonsIn(words, labelsOf(options), { card: true });
+    if (said) return { on: 'letter', options, ...said };
+  }
+  return undefined;
 }
 
 /**

@@ -83,7 +83,7 @@ async function choiceSettler(input: SettleInput): Promise<() => Promise<SettledV
     ? { kind: 'task' as const, taskId: input.callerTaskId, sessionId: input.callerSessionId }
     : { kind: 'human' as const };
   return async () => {
-    const { delivery } = await answerBoardChoice(ref.board, ref.id, answer, caller);
+    const { delivery } = await answerBoardChoice(ref.board, ref.id, answer, caller, option ? { said: words } : {});
     return { via: 'board_choice', board: ref.board, choice: ref.id, delivery: delivery.state };
   };
 }

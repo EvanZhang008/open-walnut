@@ -62,6 +62,8 @@ import { decisionReply, personsReply } from '../org/thread-answer-facts.js';
 import { threadAskText } from '../org/thread-view.js';
 import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
+import { pressedOnThread } from '../org/thread-pressed.js';
+import { pressedThere } from '../pressed-button.js';
 import { cardEnd, endWords, threadsReader } from './card-end.js';
 import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
@@ -365,7 +367,8 @@ export interface PlaceNow {
 }
 
 export type Ended =
-  | { how: 'answered'; chose: string; at: string; by?: string }
+  /** `pressed`: `chose` is the label of a button of that card, not words he typed. */
+  | { how: 'answered'; chose: string; at: string; by?: string; pressed?: true }
   /** He wrote on the card (or, `chat`, in that task's chat) after the mark, with no decision named: his words are there to read, never "no answer". */
   | { how: 'spoke'; at: string; chat?: true }
   | { how: 'changed'; now?: string }
@@ -409,7 +412,10 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
       // His choice of that decision: only a message he wrote himself.
       const id = msg.answers?.ask_id;
       if (!id || msg.answers!.stale || !decisionReply(msg) || QUESTION_BACK.test(msg.text)) continue;
-      if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) return { how: 'answered', chose: msg.text, at: msg.at };
+      if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) {
+        const press = pressedOnThread(card, msg.text, msg.took);
+        return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };
+      }
     }
     // His words on the card since the mark: whatever ended it, and wherever else it is asked, the
     // follower reads them before anything (its own card may be the other place).
@@ -451,9 +457,10 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
   const first = `At ${m.at.slice(5, 16).replace('T', ' ')} UTC you were told the user is asked ${tell ? `"${flat(m.said ?? '', ASK_MAX)}"` : 'a decision of yours'} ${where}, and to leave that decision to it.`;
   if (ended.how === 'answered') {
     const who = ended.by ? `${flat(ended.by, 40)} answered it there in his place` : 'He answered it there';
+    const chose = withoutCredentials(ended.chose).replace(/\s+/g, ' ').trim().slice(0, 80);
     return [
       first,
-      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: "${withoutCredentials(ended.chose).replace(/\s+/g, ' ').trim().slice(0, 80)}".` : `${who} (${read}).`,
+      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${read}).`,
       'Act on that choice, only for what that place asked, and do not ask him again. If your work needs another decision, ask that one.',
     ].join('\n');
   }

@@ -15,6 +15,9 @@
  * words is the same answer (the Board keeps one per choice; an unchanged one is not delivered
  * again).
  *
+ * An option his words picked goes with those words (`said`): the task reads what he typed and which option
+ * it was read as, and a press only when they are exactly the option's label (board-delivery.ts).
+ *
  * With threads_answer_before_ask on, any reply of his ends the choice, as on a thread's card
  * (org/thread-return.ts): words that pick no option (a question, one letter, a bare yes to nothing
  * recommended) and pictures are his answer in his own words, and the Board's task answers them first.
@@ -96,7 +99,8 @@ export async function answerChoiceOnThread(input: {
     } else {
       if (s?.file && replyEnds && !('option' in pick)) await s.file(holdsChoice(t));
       const { answerBoardChoice } = await import('./board-choice-answer.js');
-      await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
+      await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' },
+        s ? { inSession: true } : { ...('option' in pick ? { said: input.text } : {}), ...(input.relayed ? { relayed: input.relayed } : {}) });
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {

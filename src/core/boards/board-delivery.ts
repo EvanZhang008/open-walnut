@@ -77,9 +77,10 @@ function answeredBy(by: BoardWriter | undefined, name: string | undefined): stri
  * for the deploy") for "Deploy timing" (choice deploy-when, about task …)`, the
  * label quoted, the words quoted below it when there are any (or instead of it:
  * "answered in their own words, picking no option"), and the next step. Each part
- * names who wrote it: "the user", or the agent ("the CEO chose ...").
+ * names who wrote it: "the user", or the agent ("the CEO chose ..."). `said`: the words the option was read from,
+ * when nobody clicked it: unless they are exactly its label they are told as typed, and quoted instead of the label.
  */
-export async function buildChoicePrompt(html: string, choiceId: string, choice: BoardChoice, threadId?: string): Promise<string> {
+export async function buildChoicePrompt(html: string, choiceId: string, choice: BoardChoice, threadId?: string, said?: string): Promise<string> {
   const spec = own(choiceSpecs(html), choiceId);
   const options = spec?.options ?? [];
   const what = spec?.title ? ` for "${spec.title}"` : '';
@@ -100,9 +101,10 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
         ? ' (the recommended one)'
         : ` (recommended was ${r + 1} "${options[r].label}")`;
     }
-    head = `On your Board ${picker} chose option ${num} "${label}"${recommended}${what} ${where}:\n\n${quote(`${num}. ${label}`)}\n\n`
+    const typed = said && said.trim() !== label.trim() ? said.trim() : undefined;
+    head = `On your Board ${picker} ${typed ? 'typed words that Walnut read as' : 'chose'} option ${num} "${label}"${recommended}${what} ${where}:\n\n${quote(typed ?? `${num}. ${label}`)}\n\n`
       + (words ? `and ${writer === picker ? '' : `${writer} `}wrote in their own words:\n\n${quote(words)}\n\n` : '')
-      + (options.length ? `${pressedButtonLine({ on: 'Board choice', options }, picker)}\n\n` : '');
+      + (options.length ? `${pressedButtonLine({ on: 'Board choice', options, ...(typed ? { picked: [label], typed } : {}) }, picker)}\n\n` : '');
   } else {
     head = `On your Board ${writer} answered${what} ${where} in their own words, picking no option:\n\n${quote(words)}\n\n`;
     // The choice has gone from him with his words: the same one back, or acting on a question as on a yes, reads as his words ignored.

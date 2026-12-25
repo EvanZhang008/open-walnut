@@ -1,7 +1,8 @@
 /**
  * A button he presses reaches the session as a press, with every button that stood there
  * (src/core/pressed-button.ts), on a real server: what the session's queue holds for it, whichever of the
- * four kinds of button it was. His typed words on the same thing carry none of it.
+ * four kinds of button it was. His typed words on the same thing are never called a press: they carry none of
+ * it, or, where they open with a label or were read as one, a line that says just that.
  *
  * The case, with invented garden data (2026-12-24): a card offered "turn the pump up, I do it" and "turn the
  * pump up, you click it yourself"; he pressed the first, the session read "I" as him and waited six days.
@@ -26,6 +27,9 @@ import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-stat
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { setBoardHtml } from '../../src/core/boards/board-store.js'
+import { syncBoardChoiceThreads } from '../../src/core/boards/choice-threads.js'
+import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
+import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 
 const I_DO = 'Turn the pump up, I do it'
@@ -33,7 +37,9 @@ const YOU_DO = 'Turn the pump up, you click it yourself'
 const LEAVE = 'Leave it'
 const OPTIONS = [{ id: 'agent', label: I_DO, detail: 'Through the pump tool, two minutes' }, { id: 'human', label: YOU_DO, detail: 'On the pump page' }, { id: 'leave', label: LEAVE, detail: 'The beds stay dry until spring' }]
 const LISTED = `Its buttons: "${I_DO}" (Through the pump tool, two minutes); "${YOU_DO}" (On the pump page); "${LEAVE}" (The beds stay dry until spring).`
-const line = (on: string) => `The user pressed this button on the ${on} you wrote; they did not type it. ${LISTED}`
+const where = (on: string) => (on === 'decision card' ? 'decision card on this thread' : `${on} you wrote`)
+const line = (on: string) => `The user pressed this button on the ${where(on)}; they did not type it. ${LISTED}`
+const opens = (on: string) => `The user's message opens with the button "${I_DO}" of the ${where(on)}; the words after it are their own. ${LISTED}`
 const PRESSED = 'pressed this button'
 const TYPED = 'Why is it so low? Tell me before you touch it.'
 const OWN = { user_kind: 'user_own', user_kind_why: 'It is his own water' }
@@ -110,10 +116,12 @@ describe('a thread card\'s option', () => {
     expect(read.startsWith(`${I_DO}\n\n<system-reminder>`)).toBe(true)
   })
 
-  it('a press with words of his under it does too', async () => {
+  it('a press with words of his under it names them too, and leaves the words to him', async () => {
     const { sid, threadId } = await card('Pump, pressed with words')
     await api('POST', `/sessions/${sid}/messages`, { text: `${I_DO}\n\nBefore noon please`, threadId })
-    expect(await readBy(sid, 'Before noon please')).toContain(line('decision card'))
+    const read = await readBy(sid, 'Before noon please')
+    expect(read).toContain(opens('decision card'))
+    expect(read).not.toContain(PRESSED)
   })
 
   it('his typed words, and a message about another thing, carry nothing of it', async () => {
@@ -220,5 +228,117 @@ describe('an option of the task\'s own question', () => {
     const { sid } = await asking('Pump question, typed', ASK)
     await api('POST', `/sessions/${sid}/messages`, { text: `Answer to "${ASK}": ${TYPED}` })
     expect(await readBy(sid, TYPED)).not.toContain(PRESSED)
+  })
+
+  it('words he typed that open with a label are his own, not a press', async () => {
+    const ASK = 'Water the south bed on Sunday?'
+    const t = await taskWithSession('South bed', false)
+    await api('PUT', `/tasks/${t.id}/report`, { state: 'needs', ask: ASK, ask_more: 'It is dry. I recommend it.', ask_kind: 'yes_no', ...OWN }, t.sid)
+    await derive(t.id)
+    const HIS = 'No, I do it myself on Monday'
+    await api('POST', `/sessions/${t.sid}/messages`, { text: `Answer to "${ASK}": ${HIS}` })
+    const read = await readBy(t.sid, HIS)
+    expect(read).not.toContain(PRESSED)
+    expect(read).not.toContain('did not type')
+    expect(read).toContain('The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".')
+  })
+})
+
+describe('a decision his words answer from its thread', () => {
+  const setExperiments = async (experimental: Record<string, boolean>) => {
+    const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
+    expect(put.status).toBe(200)
+  }
+  const WORDS = 'They answered in words, with no button'
+
+  describe('a letter that holds the question', () => {
+    async function held(title: string, ask: string): Promise<{ sid: string; threadId: string }> {
+      await setExperiments({ letters_as_threads: true, threads_one_card: true })
+      const t = await taskWithSession(title, true)
+      let threadId = ''
+      await vi.waitFor(async () => expect(await (await import('../../src/core/org/one-card.js')).oneCardOn()).toBe(true), { timeout: 5000 })
+      const sent = await api('POST', '/human-inbox', {
+        subject: ask, type: 'action_required', markdown: 'The beds are dry. I recommend it.',
+        actions: OPTIONS.map(({ id, label, detail }) => ({ id, label, description: detail })), ...OWN,
+      }, t.sid)
+      threadId = letterThreadId(sent.id as string)
+      await vi.waitFor(async () => expect((await readThreads(t.id)).threads.find((x) => x.id === threadId)?.state).toBe('needs'), { timeout: 5000 })
+      return { sid: t.sid, threadId }
+    }
+
+    it.each([
+      ['the status ask\'s button', 'Turn the greenhouse pump up to level one this week?', (ask: string) => ({ text: `Answer to "${ask}": ${I_DO}` })],
+      ['the label sent in the letter\'s own thread', 'Turn the orchard sprinkler up to level two this month?', (_a: string, threadId: string) => ({ text: I_DO, threadId })],
+      ['the status ask\'s button, sent with the thread that holds it', 'Turn the fountain by the gate up to level three tonight?', (ask: string, threadId: string) => ({ text: `Answer to "${ask}": ${I_DO}`, threadId })],
+    ])('%s is delivered as the letter\'s button', async (name, ask, body) => {
+      const { sid, threadId } = await held(`Held, ${name}`, ask)
+      await api('POST', `/sessions/${sid}/messages`, body(ask, threadId))
+      const read = await readBy(sid, I_DO)
+      // Still his message in the fence: his thread files it from there (org/thread-row-words.ts letterWords).
+      expect(read).toMatch(/\nnote: /)
+      expect(read).toContain(`${I_DO}\n---letter-answer-`)
+      expect(read).toContain(line('letter'))
+      expect(times(read, PRESSED)).toBe(1)
+      expect(read).not.toContain('user typed in their inbox')
+      expect(read).not.toContain(WORDS)
+    })
+
+    it('the button with words of his after it: his whole message, and which part is the button', async () => {
+      const ask = 'Turn the well pump up to level four on Friday?'
+      const { sid } = await held('Held, with words', ask)
+      await api('POST', `/sessions/${sid}/messages`, { text: `Answer to "${ask}": ${I_DO}. Before noon please` })
+      const read = await readBy(sid, 'Before noon please')
+      expect(read).toContain(`note: ${I_DO}. Before noon please`)
+      expect(read).not.toContain('user typed in their inbox')
+      expect(read).toContain(opens('letter'))
+      expect(read).not.toContain(PRESSED)
+      expect(read).not.toContain(WORDS)
+    })
+
+    it('words with no label stay words, read as before', async () => {
+      const { sid, threadId } = await held('Held, typed', 'Turn the pond pump up to level five in May?')
+      await api('POST', `/sessions/${sid}/messages`, { text: TYPED, threadId })
+      const read = await readBy(sid, TYPED)
+      expect(read).toContain(WORDS)
+      expect(read).not.toContain('Its buttons:')
+    })
+  })
+
+  describe('a Board choice', () => {
+    // "Turn the pump up, I do it" with a full-width comma: his short words are the run after it.
+    const CJK = '\u628a\u6cf5\u5f00\u5927\uff0c\u6211\u6765\u505a'
+    const CJK_WORDS = '\u6211\u6765\u505a'
+    async function held(title: string, label: string): Promise<{ sid: string; threadId: string }> {
+      await setExperiments({ letters_as_threads: true, threads_one_card: true, brief_off: true })
+      await vi.waitFor(async () => expect(await (await import('../../src/core/org/brief-off.js')).briefOffOn()).toBe(true), { timeout: 5000 })
+      const t = await taskWithSession(title, true)
+      await setBoardHtml(t.id, `<html><body><walnut-choice id="pump" title="Turn the pump up?" options="agent:${label},leave:${LEAVE}" recommended="leave"></walnut-choice></body></html>`, { by: `task:${t.id}` })
+      await syncBoardChoiceThreads(t.id)
+      return { sid: t.sid, threadId: choiceThreadId(t.id, 'pump') }
+    }
+
+    it.each([
+      ['a piece of the label', CJK, CJK_WORDS, 1, CJK],
+      ['the option\'s own value', 'Turn the pump up', 'agent', 1, 'Turn the pump up'],
+      ['a bare yes to the recommended one', 'Turn the pump up', 'ok', 2, LEAVE],
+    ])('typed words read as an option are told as typed: %s', async (name, label, words, num, option) => {
+      const { sid, threadId } = await held(`Board words, ${name}`, label)
+      await api('POST', `/sessions/${sid}/messages`, { text: words, threadId })
+      const read = await readBy(sid, 'On your Board')
+      expect(read).toContain(`On your Board the user typed words that Walnut read as option ${num} "${option}"`)
+      expect(read).toContain(`\n\n> ${words}\n\n`)
+      expect(read).toContain(`The user typed "${words}"; Walnut read it as the button "${option}". Its buttons: "${label}"; "${LEAVE}".`)
+      expect(read).not.toContain(PRESSED)
+      expect(read).not.toContain('did not type')
+      expect(read).not.toContain('the user chose')
+    })
+
+    it('exactly a label is its press', async () => {
+      const { sid, threadId } = await held('Board words, the label', CJK)
+      await api('POST', `/sessions/${sid}/messages`, { text: CJK, threadId })
+      const read = await readBy(sid, 'On your Board')
+      expect(read).toContain(`the user chose option 1 "${CJK}"`)
+      expect(read).toContain('The user pressed this button on the Board choice you wrote; they did not type it.')
+    })
   })
 })

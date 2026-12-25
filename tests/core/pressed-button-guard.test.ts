@@ -5,7 +5,7 @@
  *
  * Found from the source by the fields that hold a press, never by words: a letter's answered action, a Board
  * choice's option, the mark and the choices a thread message keeps (`picked`, `took`), the picked options of a
- * status answer, and the two readers of a pressed label. Every function that reads one is in DELIVERS (it, or
+ * status answer, and the readers of a pressed label. Every function that reads one is in DELIVERS (it, or
  * the function named beside it, calls the shared line) or its file is in READS with why no session is told
  * anything there. A new reader fails here until it is put in one.
  *
@@ -19,11 +19,15 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const code = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-const PRESS = /\banswered\??\.(?:actionId|label)\b|\bhuman\.choice\b|\b(?:choice|answer|pick)\.option\b|\b(?:message|m)\.(?:took|picked)\b|\banswer\.picked\b|\b(?:picksChoice|pickedLabel)\(/
+const PRESS = /\banswered\??\.(?:actionId|label)\b|\bhuman\.choice\b|\b(?:choice|answer|pick)\.option\b|\b(?:message|msg|m)\.(?:took|picked)\b|\banswer\.picked\b|\b(?:picksChoice|pickedLabel|buttonsIn|openingLabel)\(/
 
 /** Each way a press reaches a session: the function that words it, and the code in it that adds the shared line. */
 const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }> = [
   { kind: 'a letter\'s action', file: 'src/core/human-inbox/letter-ops.ts', fn: 'buildLetterDeliveryText', tells: /pressedButtonLine\(/ },
+  { kind: 'a letter\'s action, sent as words (what is read)', file: 'src/core/human-inbox/letter-ops.ts', fn: 'buildLetterDeliveryText', tells: /pressedOnLetter\(/ },
+  { kind: 'words read as a Board choice\'s option (told as typed)', file: 'src/core/boards/choice-follow-up.ts', fn: 'answerChoiceOnThread', tells: /\bsaid: input\.text\b/ },
+  { kind: 'a card\'s option, to another task that left the decision to it (what is read)', file: 'src/core/sessions/standing-asks.ts', fn: 'endedHow', tells: /pressedOnThread\(/ },
+  { kind: 'a card\'s option, to another task (its words)', file: 'src/core/sessions/standing-asks.ts', fn: 'endedBody', tells: /pressedThere\(/ },
   { kind: 'a Board choice', file: 'src/core/boards/board-delivery.ts', fn: 'buildChoicePrompt', tells: /pressedButtonLine\(/ },
   { kind: 'a thread card\'s option (what is read)', file: 'src/core/org/thread-capture.ts', fn: 'prepareThreadCapture', tells: /pressedOnThread\(/ },
   { kind: 'a question\'s option on its own thread (what is read)', file: 'src/core/org/thread-capture.ts', fn: 'askThreadCapture', tells: /pressedOnThread\(/ },
@@ -36,7 +40,6 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
 const READS: Record<string, string> = {
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',
   'src/core/boards/board-items.ts': 'the Board\'s own record',
-  'src/core/boards/choice-follow-up.ts': 'matches his words to an option and answers through board-choice-answer.ts',
   'src/core/human-inbox/duplicate-letter.ts': 'whether a letter still waits',
   'src/core/human-inbox/normalize.ts': 'a letter read from disk',
   'src/core/human-inbox/replica-state.ts': 'whether a turn is the same answer',
@@ -49,6 +52,7 @@ const READS: Record<string, string> = {
   'src/core/org/thread-return.ts': 'the mark itself, and whether his words wait for an answer',
   'src/core/org/thread-take-back.ts': 'puts the decision back when he takes his words back',
   'src/core/org/threads-model.ts': 'files his message with the mark',
+  'src/core/pressed-button.ts': 'the matcher of a label and the shared line itself',
   'src/core/sessions/letter-pointer.ts': 'whether a letter was withdrawn',
   'src/core/user-status.ts': 'the web\'s and the phone\'s text of his answer: his message, so Walnut\'s line rides beside it (hint-send.ts)',
   'src/web/routes/human-inbox-replica.ts': 'whether a turn is the same answer',

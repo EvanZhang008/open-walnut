@@ -108,9 +108,9 @@ describe('answerFollowUp', () => {
     expect(await answerFollowUp({ ...base, threadId: CHOICE_TH, text: 'Blue', ...inSession() })).toMatchObject({ kind: 'choice', board: 'lead-1', choiceId: 'gate-color', option: 'blue' })
     expect(h.choose).toHaveBeenCalledWith('lead-1', 'gate-color', { option: 'blue' }, { kind: 'human' }, { inSession: true })
     h.choose.mockClear()
-    // Live (the leader's own route): the Board delivers it.
+    // Live (the leader's own route): the Board delivers it, with the words he typed.
     await answerFollowUp({ ...base, threadId: CHOICE_TH, text: 'Blue' })
-    expect(h.choose).toHaveBeenCalledWith('lead-1', 'gate-color', { option: 'blue' }, { kind: 'human' }, {})
+    expect(h.choose).toHaveBeenCalledWith('lead-1', 'gate-color', { option: 'blue' }, { kind: 'human' }, { said: 'Blue' })
   })
 
   it('after the fact: his words of minute 5 answer a decision waiting since minute 0 with nothing newer', async () => {

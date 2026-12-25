@@ -29,6 +29,7 @@
 import { cardAnswerReadings, type CardAnswer } from '../user-status.js';
 import { askIsPartOf, askShape, sameAskReworded, sameAskText } from '../same-ask.js';
 import { answersOnly } from '../ask-decision.js';
+import { openingLabel } from '../pressed-button.js';
 import { threadAskText } from './thread-task-ask.js';
 import { liveLetter } from './letter-thread-model.js';
 import type { OrgThread } from './threads-model.js';
@@ -49,8 +50,7 @@ function labelsOf(t: AskingThread): string[] {
 
 /** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
 export function pickedLabel(words: string, labels: readonly string[]): string | null {
-  const said = flat(words);
-  return labels.find((l) => { const n = flat(l); return said === n || said.startsWith(`${n}. `) || said.startsWith(`${n}, `); }) ?? null;
+  return openingLabel(words, labels, ['. ', ', '], flat);
 }
 
 /** A question this short is never "within" another by its words alone. */

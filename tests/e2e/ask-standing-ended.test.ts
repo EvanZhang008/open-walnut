@@ -210,7 +210,8 @@ describe('he answers on the followed card', () => {
     expect((await readThreads(gate.id)).threads.find((t) => t.id === 'th-9a7e0001')!.state).not.toBe('needs')
     expect(await pass()).toEqual([w.id])
     expect(sent[0]!.text).toContain('He answered it there')
-    expect(sent[0]!.text).toContain('Not tonight')
+    // The label is that card's own words: it says so, or its "I" reads as his (pressed-button.ts).
+    expect(sent[0]!.text).toContain(' UTC: he pressed its button "Not tonight".')
     expect(sent[0]!.text).toContain('do not ask him again')
     expect(await pass()).toEqual([])
   })
@@ -346,6 +347,23 @@ describe('endedHow, pure', () => {
     const long = `Choose how the orchard water pipe is laid this spring: under the gravel path beside the barn, or around the pear trees along the stone wall, which takes longer yet spares the roots; the digger is booked, the neighbour agreed to lend a trailer, and the pipe itself is already stored in the shed next to the ladder, behind the wheelbarrow and the two rolls of fence wire that came last week. Either way the work starts at 7 on day 14?`
     expect(long.length).toBeGreaterThan(400)
     expect(endedHow({ ask: '', with: 'n1:status', at, node: 'n1', said: long.slice(0, 400), key: askKey(long) }, asking(long), [])).toBeNull()
+  })
+  it('his answer on a card is told as its button only when it was one (2026-12-24: a label\'s "I" read as his)', () => {
+    const I_DO = 'Restart it tonight, I do it'
+    const card = (text: string) => ({ task: { id: 'n1', phase: 'IN_PROGRESS' }, threads: [{
+      id: 'th-0a0a0a0a', title: 'Restart', state: 'answered', messages: [{
+        id: 'tm-0a0000000001', at: new Date().toISOString(), text, via: 'follow-up', answers: { ask_id: 'ak-1' },
+        took: { ask: 'Restart the greenhouse computer tonight?', options: [{ id: 'o1', label: I_DO }, { id: 'o2', label: 'Leave it' }] },
+      }],
+    }] } as never)
+    const m = { ask: '', with: 'n1:th-0a0a0a0a:ak-1', at, node: 'n1', threadId: 'th-0a0a0a0a', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?' }
+    const told = (text: string) => endedBody(m, endedHow(m, card(text), [])!, 'Greenhouse heating', true)
+    expect(told(I_DO)).toContain(` UTC: he pressed its button "${I_DO}".`)
+    for (const typed of ['I do it', `${I_DO}\nBefore noon`]) {
+      expect(told(typed)).toContain(` UTC: "${typed.replace('\n', ' ')}".`)
+      expect(told(typed)).not.toContain('pressed')
+    }
+    expect(endedBody(m, endedHow(m, card(I_DO), [])!, 'Greenhouse heating', false)).not.toContain('Restart it tonight')
   })
   it('another decision at the place is told with its words when they may be told, and without them when not', () => {
     const m = { ask: '', with: 'n1:status:ak-1', at, node: 'n1', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?' }

@@ -7,9 +7,10 @@
  * as his own words and waited for him for six days.
  */
 import { describe, expect, it } from 'vitest'
-import { PRESSED_MAX_BYTES, pressedButtonLine } from '../../src/core/pressed-button.js'
+import { buttonsIn, PRESSED_MAX_BYTES, pressedButtonLine } from '../../src/core/pressed-button.js'
 import { hintWithPress, pressedOnAsk, pressedOnThread } from '../../src/core/org/thread-pressed.js'
 import { threadHintText, type ThreadHintState } from '../../src/core/org/thread-capture.js'
+import { buildChoicePrompt } from '../../src/core/boards/board-delivery.js'
 import { emptyThreads, fileMessage, openThread } from '../../src/core/org/threads-model.js'
 import { askAnswerText, askFormFrom } from '../../src/core/user-status.js'
 
@@ -24,9 +25,29 @@ const wide = (n: number) => '\u6c34\u6cf5'.repeat(n / 2)
 describe('the line', () => {
   it('says it was a press, on what, and names every button with the line under it', () => {
     expect(pressedButtonLine({ on: 'decision card', options: PUMP }))
-      .toBe(`The user pressed this button on the decision card you wrote; they did not type it. ${PUMP_BUTTONS}`)
+      .toBe(`The user pressed this button on the decision card on this thread; they did not type it. ${PUMP_BUTTONS}`)
     expect(pressedButtonLine({ on: 'letter', options: [{ label: 'Leave it' }] }, 'that task'))
       .toBe('That task pressed this button on the letter you wrote; they did not type it. Its buttons: "Leave it".')
+  })
+
+  it('a label with more words after it names the button and leaves the rest to the user: never a press', () => {
+    expect(pressedButtonLine({ on: 'question', options: [{ label: 'Yes' }, { label: 'No' }], picked: ['No'], more: true }))
+      .toBe('The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".')
+    expect(pressedButtonLine({ on: 'decision card', options: PUMP, picked: [I_DO], more: true }))
+      .toBe(`The user's message opens with the button "${I_DO}" of the decision card on this thread; the words after it are their own. ${PUMP_BUTTONS}`)
+  })
+
+  it('several options picked at once are several buttons', () => {
+    const options = [{ label: 'Beans' }, { label: 'Peas' }, { label: 'Kale' }]
+    expect(pressedButtonLine({ on: 'question', options, picked: ['Beans', 'Kale'] }))
+      .toBe('The user pressed these buttons on the question you wrote; they did not type them. Its buttons: "Beans"; "Peas"; "Kale".')
+    expect(pressedButtonLine({ on: 'question', options, picked: ['Beans', 'Kale'], more: true }))
+      .toContain('opens with the buttons "Beans", "Kale" of the question you wrote; the words after them are their own.')
+  })
+
+  it('typed words read as a pick: his words as typed, and the button they were read as', () => {
+    expect(pressedButtonLine({ on: 'Board choice', options: [{ label: I_DO }, { label: 'Leave it' }], picked: [I_DO], typed: 'I do it' }))
+      .toBe(`The user typed "I do it"; Walnut read it as the button "${I_DO}". Its buttons: "${I_DO}"; "Leave it".`)
   })
 
   it('one button is a list of one; none says nothing', () => {
@@ -46,9 +67,12 @@ describe('the line', () => {
     ['the same in three-byte characters', Array.from({ length: 5 }, (_, i) => ({ label: `${i}${wide(78)}`, detail: wide(200) }))],
     ['a Board choice with thirty options', Array.from({ length: 30 }, (_, i) => ({ label: `${i}${wide(60)}` }))],
   ])('never passes the cap: %s', (_n, options) => {
-    const line = pressedButtonLine({ on: 'Board choice', options })
-    expect(size(line)).toBeLessThanOrEqual(PRESSED_MAX_BYTES)
-    expect(line).not.toContain('\ufffd')
+    const labels = options.map((o) => o.label)
+    for (const how of [{}, { picked: [labels[0]!], more: true as const }, { picked: labels.slice(0, 5), more: true as const }, { picked: [labels[0]!], typed: labels[0]! }]) {
+      const line = pressedButtonLine({ on: 'Board choice', options, ...how })
+      expect(size(line)).toBeLessThanOrEqual(PRESSED_MAX_BYTES)
+      expect(line).not.toContain('\ufffd')
+    }
   })
 
   it('cuts the details before any label', () => {
@@ -57,6 +81,44 @@ describe('the line', () => {
     for (const label of labels) expect(line).toContain(JSON.stringify(label))
     expect(line).toContain('\u2026)')
     expect(size(line)).toBeLessThanOrEqual(PRESSED_MAX_BYTES)
+  })
+})
+
+describe('buttonsIn: which button a message is, or opens with', () => {
+  const labels = ['Turn the pump up', I_DO, 'Leave it']
+  it.each<[string, string, Parameters<typeof buttonsIn>[2], ReturnType<typeof buttonsIn>]>([
+    ['exactly a label', I_DO, {}, { picked: [I_DO] }],
+    ['the longest label that fits, never a shorter one with the rest as his words', I_DO, { card: true }, { picked: [I_DO] }],
+    ['a label with words under it', 'Leave it\n\nBefore noon', {}, { picked: ['Leave it'], more: true }],
+    ['a label, a comma and more words, in a card answer', 'Leave it, I do it on Monday', { card: true }, { picked: ['Leave it'], more: true }],
+    ['the same in a plain message', 'Leave it, I do it on Monday', {}, null],
+    ['the label in other case, typed', 'leave it', { card: true }, null],
+    ['a piece of a label', 'I do it', { card: true }, null],
+    ['two labels, where several can be picked', `Leave it, ${I_DO}`, { card: true, several: true }, { picked: ['Leave it', I_DO] }],
+    ['two labels and his words, where several can be picked', `Leave it, ${I_DO}. At noon`, { card: true, several: true }, { picked: ['Leave it', I_DO], more: true }],
+    ['two labels where one can be picked', `Leave it, ${I_DO}`, { card: true }, { picked: ['Leave it'], more: true }],
+    ['nothing', '  ', {}, null],
+  ])('%s', (_n, text, how, want) => {
+    expect(buttonsIn(text, labels, how)).toEqual(want)
+  })
+})
+
+describe('a Board choice answered in words', () => {
+  const html = '<walnut-choice id="pump" title="Turn the pump up?" options="up:Turn the pump up,leave:Leave it"></walnut-choice>'
+  const prompt = (said?: string, by = {}) => buildChoicePrompt(html, 'pump', { option: 'leave', label: 'Leave it', at: '2026-12-24T10:00:00.000Z', ...by }, undefined, said)
+
+  it('is a press only when nobody typed it, or the words are exactly the label', async () => {
+    for (const said of [undefined, 'Leave it']) {
+      expect(await prompt(said)).toContain('the user chose option 2 "Leave it"')
+      expect(await prompt(said)).toContain('The user pressed this button on the Board choice you wrote; they did not type it.')
+    }
+  })
+
+  it('names who typed it, a task answering in his place too', async () => {
+    const read = await prompt('leave', { by: 'task:hose-2', by_name: 'the task "Hose"' })
+    expect(read).toContain('On your Board the task "Hose" typed words that Walnut read as option 2 "Leave it" for "Turn the pump up?" (choice pump):\n\n> leave\n\n')
+    expect(read).toContain('The task "Hose" typed "leave"; Walnut read it as the button "Leave it". Its buttons: "Turn the pump up"; "Leave it".')
+    expect(read).not.toContain('pressed')
   })
 })
 
@@ -78,7 +140,9 @@ describe('a press on a thread card', () => {
     expect(after.options).toBeUndefined()
     for (const t of [before, after]) {
       const pressed = pressedOnThread(t, message.text, message.took)
-      expect(pressed && pressedButtonLine(pressed)).toContain(PUMP_BUTTONS)
+      expect(pressed && pressedButtonLine(pressed)).toBe(text === I_DO
+        ? `The user pressed this button on the decision card on this thread; they did not type it. ${PUMP_BUTTONS}`
+        : `The user's message opens with the button "${I_DO}" of the decision card on this thread; the words after it are their own. ${PUMP_BUTTONS}`)
     }
   })
 
@@ -102,11 +166,25 @@ describe('a press on the task\'s own question', () => {
   const askForm = askFormFrom('Turn the pump up today?', 'single', PUMP)
   const press = askAnswerText(askForm, { picked: ['o1'] })
 
-  it('names the options, with words of his after it too, as the web and the phone write them', () => {
-    for (const text of [press, askAnswerText(askForm, { picked: ['o1'], words: 'Before noon' }), `${press}\n\nBefore noon`]) {
-      const pressed = pressedOnAsk({ askForm }, text)
-      expect(pressed && pressedButtonLine(pressed)).toBe(`The user pressed this button on the question you wrote; they did not type it. ${PUMP_BUTTONS}`)
+  const told = (form: typeof askForm, text: string) => { const p = pressedOnAsk({ askForm: form }, text); return p && pressedButtonLine(p) }
+
+  it('names the options; with words of his after it, as the web and the phone write them, the words are his', () => {
+    expect(told(askForm, press)).toBe(`The user pressed this button on the question you wrote; they did not type it. ${PUMP_BUTTONS}`)
+    for (const text of [askAnswerText(askForm, { picked: ['o1'], words: 'Before noon' }), `${press}\n\nBefore noon`]) {
+      expect(told(askForm, text)).toBe(`The user's message opens with the button "${I_DO}" of the question you wrote; the words after it are their own. ${PUMP_BUTTONS}`)
     }
+  })
+
+  it('words he typed that start with a label are not called a press (2026-12-24)', () => {
+    const yesNo = askFormFrom('Water the south bed on Sunday?', 'yes_no')
+    const line = told(yesNo, askAnswerText(yesNo, { words: 'No, I do it myself on Monday' }))
+    expect(line).toBe('The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".')
+  })
+
+  it('several options ticked at once are all named as buttons, none as his own words', () => {
+    const multi = askFormFrom('Which beds today?', 'multi', [{ label: 'Beans' }, { label: 'Peas' }, { label: 'Kale' }])
+    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'] }))).toMatch(/^The user pressed these buttons on the question you wrote; they did not type them\./)
+    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'], words: 'At noon' }))).toContain('opens with the buttons "Beans", "Kale"')
   })
 
   it('a yes or no names those two', () => {

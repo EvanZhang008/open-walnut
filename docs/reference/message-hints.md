@@ -258,6 +258,9 @@ under each (`src/core/pressed-button.ts`, told from typed words in `src/core/org
 most 700 bytes, on that one message. 2026-12-24: a session read a pressed "I do it" as his own words,
 with the card gone from its conversation, and waited for him for six days. A letter's action and a Board
 choice say the same in their own delivery text (guard: `tests/core/pressed-button-guard.test.ts`).
+Only a message that is exactly a label is called a press. A label with more words after it may be a press with
+words beside it or words he typed, so the line names the button and says the rest is his own; words Walnut
+read as a Board choice's option are told as typed, with the option they were read as.
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).

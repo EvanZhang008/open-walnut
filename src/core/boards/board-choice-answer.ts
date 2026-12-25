@@ -26,9 +26,10 @@ export async function answerBoardChoice(
   /**
    * `inSession`: his words are in the session already as a message of their own: recorded, never over
    * an answer the Board has by then (whileOpen), and not delivered again. `relayed`: the companion
-   * relayed his words; the prompt goes as that relay's row (sessions/relayed-row.ts).
+   * relayed his words; the prompt goes as that relay's row (sessions/relayed-row.ts). `said`: the words
+   * Walnut read the option from, when nobody clicked it; the prompt tells them as typed.
    */
-  opts: { overrideUser?: boolean; inSession?: boolean; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
+  opts: { overrideUser?: boolean; inSession?: boolean; said?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
 ): Promise<{ choice: Awaited<ReturnType<typeof setBoardChoice>>['choice']; delivery: ChoiceDelivery }> {
   const result = await setBoardChoice(boardTaskId, choiceId, input, {
     writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}),
@@ -47,7 +48,7 @@ export async function answerBoardChoice(
   else if (opts.inSession) delivery = { state: 'skipped', reason: 'in_session' }
   else {
     const board = await getBoard(boardTaskId)
-    const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice, await wordsThread(boardTaskId, choiceId, result.choice))
+    const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice, await wordsThread(boardTaskId, choiceId, result.choice), opts.said)
     delivery = await deliverBoardText(boardTaskId, text, { choice: choiceId, option: result.choice.option },
       caller.kind === 'human' ? (opts.relayed ? { relayed: opts.relayed } : undefined) : { callerSid: caller.sessionId })
     result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored')
