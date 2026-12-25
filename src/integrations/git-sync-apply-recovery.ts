@@ -43,6 +43,7 @@ import {
   DEAD_APPLY_LOCK_MS, IndexLock, applyDir, applyInFlight, clearApplyDir, journalPath, markIndexStale, readJournal,
   refreshIndex, removeTemps, rollBack, staleIndexPath, stateIs, writeDrainMsNow, type Journal, type Op, type PathState, type RollbackResult,
 } from './git-sync-apply-journal.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 const heldRoot = (gitDir: string): string => path.join(gitDir, 'walnut-apply-held');
 const exists = (p: string): Promise<boolean> => fsp.access(p).then(() => true, () => false);
@@ -172,13 +173,13 @@ async function settleHeld(run: GitStatusRunner, repoDir: string, gitDir: string)
     }
     const waiting = await bytesHeadLacks(run, repoDir, journal.ops);
     if (waiting.length === 0) {
-      await fsp.rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
       released.push(id);
     } else {
       held.push({ id, reason, branch: journal.branch, oldHead: journal.oldHead, target: journal.target, waiting });
     }
   }
-  if (held.length === 0) await fsp.rm(heldRoot(gitDir), { recursive: true, force: true });
+  if (held.length === 0) await removeTree(heldRoot(gitDir));
   return { held, released };
 }
 

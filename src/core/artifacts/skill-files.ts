@@ -7,6 +7,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { writeTextFile } from '../../utils/fs.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export interface SkillFile {
   name: string;
@@ -103,5 +104,5 @@ export async function writeSkillFile(dir: string, s: SkillFile, scope: 'own' | '
 }
 
 export async function removeSkillFile(dir: string, name: string): Promise<void> {
-  await fsp.rm(path.join(dir, name), { recursive: true, force: true });
+  await removeTree(path.join(dir, name));
 }

@@ -61,6 +61,7 @@ import {
 } from './host-file-download.js'
 import type { HostFileTarget } from './host-target.js'
 import { readRunningBuild, runningDist } from './package.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export { defaultNpmRegistry, defaultReleaseBase, sumsFor, type Published, type PublishedAsset } from './host-file-download.js'
 
@@ -276,7 +277,7 @@ export async function versionHere(file: string, target: HostFileTarget): Promise
     }
     return { line, assetsId }
   } finally {
-    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => undefined)
+    await removeTree(tmp).catch(() => undefined)
   }
 }
 
@@ -438,7 +439,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       const names = await fs.promises.readdir(filesDir).catch(() => [] as string[])
       const aged = await Promise.all(names.map(async (n) => ({ n, t: (await fs.promises.stat(path.join(filesDir, n)).catch(() => null))?.mtimeMs ?? 0 })))
       const old = aged.filter((a) => a.n !== keepId).sort((a, b) => b.t - a.t).slice(others)
-      for (const { n } of old) await fs.promises.rm(path.join(filesDir, n), { recursive: true, force: true })
+      for (const { n } of old) await removeTree(path.join(filesDir, n))
       // The host packages of the Node layout (package.ts's host family): nothing sends them any more.
       for (const n of await fs.promises.readdir(opts.cacheDir)) {
         const file = path.join(opts.cacheDir, n)
@@ -446,7 +447,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
         else if (/^build-.+\.log$/.test(n) || /^download-/.test(n)) {
           // Build logs: a week, long enough to read why one failed. A download's dir: a process that died in it.
           const age = Date.now() - ((await fs.promises.stat(file).catch(() => null))?.mtimeMs ?? Date.now())
-          if (age > (n.startsWith('download-') ? DOWNLOAD_KEEP_MS : LOG_KEEP_MS)) await fs.promises.rm(file, { recursive: true, force: true })
+          if (age > (n.startsWith('download-') ? DOWNLOAD_KEEP_MS : LOG_KEEP_MS)) await removeTree(file)
         }
       }
     } catch { /* hygiene only */ }
@@ -533,7 +534,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       }
       return out
     } finally {
-      await fs.promises.rm(work, { recursive: true, force: true })
+      await removeTree(work)
     }
   }
 
@@ -604,7 +605,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       }
       throw new NoHostFile(`Walnut ${version} has no walnut file for ${target} to download: ${missing.join(', and ')}. And ${noCheckout}: install a released Walnut, or run Walnut from a checkout.`)
     } finally {
-      await fs.promises.rm(work, { recursive: true, force: true })
+      await removeTree(work)
     }
   }
 

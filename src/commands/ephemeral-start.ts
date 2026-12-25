@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { removeTree } from '../utils/remove-tree.js'
 
 /**
  * How long the ephemeral launcher waits for its server to write ephemeral.json. A child that dies
@@ -114,7 +115,7 @@ export async function endServerThenRemove(
   }
   const tries = opts.tries ?? 3
   for (let i = 0; i < tries; i++) {
-    try { await fsp.rm(dir, { recursive: true, force: true }) } catch { /* a file written meanwhile: try again */ }
+    try { await removeTree(dir) } catch { /* a file written meanwhile: try again */ }
     try { await fsp.access(dir) } catch { return true }
     await sleep(200)
   }

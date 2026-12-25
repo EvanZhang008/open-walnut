@@ -29,6 +29,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { killChildGroup } from '../../process-group-kill.js'
+import { removeTree } from '../../../utils/remove-tree.js'
 
 export interface CliResult {
   /** Exit code, or -1 when the process died without one. */
@@ -217,7 +218,7 @@ export async function withSecretFile<T>(
     await fsp.writeFile(file, content, { encoding: 'utf-8', mode: 0o600 })
     return await fn(file)
   } finally {
-    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(dir).catch(() => {})
   }
 }
 

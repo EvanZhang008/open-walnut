@@ -6,6 +6,7 @@ import { closeDemoSignIns, prepareDemoSignIns } from './demo-sign-ins.js'
 import { assertNoDemoResidualProcesses, assertResidualReportClean, sweepDemoResidualProcesses, type ResidualReport } from './demo-residual-processes.js'
 import { demoSearchPath, prepareDemoSsh } from './demo-ssh.js'
 import { FIRST_RUN_STEPS } from '../core/first-run.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export const DEMO_PORT = 3458
 export const DEMO_URL = `http://127.0.0.1:${DEMO_PORT}`
@@ -164,7 +165,7 @@ export async function clearDemoHome(paths: DemoPaths, keepUnconfirmed = false): 
   // First, while the data dir its marker names still exists: a dir that is not this Demo's throws and nothing is cleared.
   await removeDemoTerminalDir(paths.terminals, paths.data)
   for (const dir of [paths.home, paths.data, paths.daemon, `${paths.daemon}-streams`, path.join(paths.root, 'task-dirs', path.basename(paths.home))]) {
-    await fs.rm(dir, { recursive: true, force: true })
+    await removeTree(dir)
   }
   return true
 }

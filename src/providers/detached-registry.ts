@@ -33,6 +33,7 @@ import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { psProgramOr } from '../utils/ps-program.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export type DetachedKind = 'host-exec' | 'host-script' | 'acp'
 
@@ -274,7 +275,7 @@ export async function removeStaleTemps(dir: string, alive: (pid: number) => bool
     }
     const taken = tempBeside(p)
     try { await fs.promises.rename(p, taken) } catch { continue }
-    try { await fs.promises.rm(taken, { recursive: true, force: true }); n++ } catch { /* the next look */ }
+    try { await removeTree(taken); n++ } catch { /* the next look */ }
   }
   return n
 }

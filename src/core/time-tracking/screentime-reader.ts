@@ -106,6 +106,7 @@ import {
   type ReaderRoute,
 } from '../protected-reader.js';
 import { log } from '../../logging/index.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 /** The three files a WAL-mode SQLite database needs to be read consistently. */
 const DB_SUFFIXES = ['', '-wal', '-shm'] as const;
@@ -312,7 +313,7 @@ export async function readScreenTime(sinceDate: string): Promise<ScreenTimeSnaps
     return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
   } finally {
     // The copy holds another app's data; it must not outlive the read.
-    await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+    await removeTree(work).catch(() => {});
   }
 }
 

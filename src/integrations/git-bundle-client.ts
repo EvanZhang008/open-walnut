@@ -49,6 +49,7 @@ import { refuseGitInQuiet, trackOwnGit } from './git-children.js'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { killChildGroup } from '../core/process-group-kill.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** Chunk size — small enough that filters ignore it, big enough to be quick.
  *  The daemon deployer's proven value is 1MB; 8MB keeps request count sane
@@ -587,6 +588,6 @@ export async function pushViaBundle(opts: {
   } catch (err) {
     return { ok: false, bytes: 0, chunks: 0, error: err instanceof Error ? err.message : String(err) }
   } finally {
-    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(tmpDir).catch(() => {})
   }
 }

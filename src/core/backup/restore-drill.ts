@@ -41,6 +41,7 @@ import {
   checkDatabases, checkMustHave, checkRestoredFiles, defaultOutsideRoots, notInBackups, readBackNote,
   type DatabaseReport, type DrillCheck, type NotInBackupEntry,
 } from './restore-drill-checks.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export type { DrillCheck, NotInBackupEntry, DatabaseReport } from './restore-drill-checks.js';
 
@@ -137,7 +138,7 @@ export async function removeLeftoverDrills(tmpRoot: string, now = Date.now()): P
     const age = now - st.mtimeMs;
     const gone = ownerPid === null ? age > UNOWNED_STALE_MS : ownerPid !== process.pid && !pidAlive(ownerPid);
     if (!gone && age <= MAX_AGE_MS) continue;
-    await fs.rm(dir, { recursive: true, force: true }).then(() => { removed++; }, () => {});
+    await removeTree(dir).then(() => { removed++; }, () => {});
   }
   return removed;
 }
@@ -317,7 +318,7 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
     return finish();
   } finally {
     clearInterval(watch);
-    await fs.rm(dir, { recursive: true, force: true }).catch((err) => {
+    await removeTree(dir).catch((err) => {
       log.session.warn('backup: restore drill folder not removed (the next drill removes it)', { dir, error: message(err) });
     });
     await reservation.release();

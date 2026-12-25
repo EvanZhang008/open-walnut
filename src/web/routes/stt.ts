@@ -4,7 +4,7 @@
 
 import { endForGoneClient } from '../client-gone.js';
 import express, { Router, type Request, type Response, type NextFunction } from 'express';
-import { unlink, stat, readFile, appendFile, rm, mkdir } from 'node:fs/promises';
+import { unlink, stat, readFile, appendFile, mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { WALNUT_HOME, STT_VOCAB_FILE } from '../../constants.js';
 import { getConfig, updateConfig } from '../../core/config-manager.js';
@@ -23,6 +23,7 @@ import { NeedsLeaderError } from '../../core/replication/needs-leader.js';
 import { COPY_AS_OF_HEADER } from '../../core/replication/kinds/gate.js';
 import { finishTake, hearRest, hearWavIn, holdUntilText, noteLiveDraft, TAKE_ID, MAX_TAKE_BYTES, type TakeResult } from '../../core/stt/take-ahead.js';
 import { log } from '../../logging/index.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export const sttRouter = Router();
 
@@ -978,7 +979,7 @@ sttRouter.delete('/sherpa-models/:name', async (req: Request, res: Response, nex
       await updateConfig({ stt: { ...config.stt, sherpa_model_dir: undefined } });
     }
 
-    await rm(modelDir, { recursive: true });
+    await removeTree(modelDir, { mustExist: true });
     log.stt.info(`Deleted sherpa model: ${modelDir}`);
     res.json({ deleted: name });
   } catch (err) {

@@ -43,6 +43,7 @@ import { performance } from 'node:perf_hooks'
 import { singleFile } from '../lib/single-file.js'
 import { RUNTIME_DIR_ENV, isServiceSetRuntimeTreesDir, serviceSetEnv, type ServiceSet } from './service-set.js'
 import { RUNTIME_TRIAL_ENV, walnutLineRuntimeDir } from '../binary/runtime-tree.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface BootProofOptions {
   executable: string
@@ -235,7 +236,7 @@ async function trial(o: BootProofOptions): Promise<string | null> {
     return null
   } finally {
     if (child) await stop(child, () => end.exited !== null)
-    await fs.rm(root, { recursive: true, force: true }).catch(() => {})
+    await removeTree(root).catch(() => {})
   }
 }
 
@@ -272,7 +273,7 @@ export async function sweepProofDirs(base: string, now = Date.now()): Promise<nu
     if (Number.isSafeInteger(pid) && pid > 1) {
       try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EPERM') continue }
     }
-    await fs.rm(dir, { recursive: true, force: true }).then(() => { removed++ }, () => {})
+    await removeTree(dir).then(() => { removed++ }, () => {})
   }
   return removed
 }

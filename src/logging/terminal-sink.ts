@@ -56,6 +56,7 @@ import path from 'node:path'
 import tty from 'node:tty'
 import { Worker } from 'node:worker_threads'
 import { trackWorker } from '../lib/worker-census.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export type TerminalLogMode = 'direct' | 'queued'
 
@@ -534,7 +535,7 @@ export async function terminalWriterSelftest(lines = 1_000): Promise<string> {
     if (ring.timer) clearTimeout(ring.timer)
     await ring.worker!.terminate()
     fs.closeSync(fd)
-    fs.rmSync(dir, { recursive: true, force: true })
+    removeTreeSync(dir)
   }
 }
 

@@ -41,6 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from '../lib/spawn-off-thread.js';
 import { noteDiskWrite } from './observability/disk-writes.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 const GiB = 1024 ** 3;
 
@@ -150,11 +151,11 @@ async function withLedgerLock<T>(dir: string, fn: () => Promise<T>): Promise<T> 
     try { await fsp.mkdir(lock); held = true; break } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') break;
       const st = await fsp.stat(lock).catch(() => null);
-      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) { await fsp.rm(lock, { recursive: true, force: true }).catch(() => {}); continue }
+      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) { await removeTree(lock).catch(() => {}); continue }
       await new Promise((r) => setTimeout(r, 50));
     }
   }
-  try { return await fn() } finally { if (held) await fsp.rm(lock, { recursive: true, force: true }).catch(() => {}) }
+  try { return await fn() } finally { if (held) await fsp.rmdir(lock).catch(() => {}) }
 }
 
 /** What writer `r` may still write: its need minus what the disk lost since it started. */

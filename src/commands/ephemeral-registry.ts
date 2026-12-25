@@ -19,6 +19,7 @@ import { exitLineRecorded, recordEphemeralExit } from './ephemeral-exit-record.j
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 /**
  * Registry path relative to WALNUT_HOME. Sits under tmp/ because the snapshot
@@ -212,7 +213,7 @@ export function removeEphemeralRuntimeDirs(runtimeDir: string): Promise<void> {
 export function removeEphemeralRuntimeDirsNow(runtimeDir: string): void {
   if (!EPHEMERAL_RUNTIME_DIR_RE.test(path.basename(runtimeDir))) return
   for (const dir of [runtimeDir, `${runtimeDir}-streams`]) {
-    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(dir) } catch { /* best-effort */ }
   }
 }
 
@@ -358,7 +359,7 @@ export function reapStaleEphemeralDirs(walnutHome: string, opts: ReapOptions = {
       const data = JSON.parse(fs.readFileSync(path.join(dir, 'ephemeral.json'), 'utf-8')) as ControlData
       if (data.pid && (!isProcessAlive(data.pid) || heartbeatLost(dir, data))) {
         noteReapedServer(dir, data)
-        fs.rmSync(dir, { recursive: true, force: true })
+        removeTreeSync(dir)
         removed = true
       } else if (data.pid) {
         liveSuffixes.add(path.basename(dir).slice('open-walnut-'.length))
@@ -367,7 +368,7 @@ export function reapStaleEphemeralDirs(walnutHome: string, opts: ReapOptions = {
       // No control file or unparseable — the child never came up. Age it out.
       try {
         if (Date.now() - fs.statSync(dir).mtimeMs > NO_CONTROL_FILE_GRACE_MS) {
-          fs.rmSync(dir, { recursive: true, force: true })
+          removeTreeSync(dir)
           removed = true
         }
       } catch {

@@ -26,6 +26,7 @@
  */
 
 import type { createGitAttribution, CommitHunk, AttrOp, ChosenHunk, FileOwner } from './git-attribution-core.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface GitCommitDeps {
   /** Why a writing git may not run in that folder now, or null (lib/leader-home-gate.ts daemonGitWriteRefusal: a Walnut data home under a leader switch). */
@@ -798,7 +799,7 @@ export function createGitCommitCore(deps: GitCommitDeps) {
       if (post.code !== 0) result.postCommitExit = post.code
       return result
     } finally {
-      await deps.fs.promises.rm(tmp, { recursive: true, force: true }).catch(function () { /* best effort */ })
+      await removeTree(tmp, { fs: deps.fs }).catch(function () { /* best effort */ })
     }
   }
 

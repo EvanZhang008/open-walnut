@@ -21,6 +21,7 @@ import { consoleDir, readConsoleFileAsync } from '../core/handed-over-console.js
 import { readHandOverStrict } from '../lib/leader-home-gate.js'
 import { validatePluginId } from '../core/plugins/ids.js'
 import { credentialFilePlaces, credentialPlacesOf } from '../core/plugins/credential-places.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export type HandedOverHome = { home: string } | { why: string }
 
@@ -201,7 +202,7 @@ export async function carryPluginData(home: string, pluginId: string, to: string
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     await fs.promises.rename(tmp, to)
   } catch (err) {
-    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {})
+    await removeTree(tmp).catch(() => {})
     throw err
   }
   return { carried: files.length, bytes }

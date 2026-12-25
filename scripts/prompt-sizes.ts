@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { removeTreeSync } from '../src/utils/remove-tree.js'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-prompt-sizes-'))
 process.env.OPEN_WALNUT_HOME = home
@@ -39,5 +40,5 @@ try {
   if (json) console.log(JSON.stringify(out, null, 2))
   else console.log(`\nmcp-instructions: ${mcp} / ${promptBlock('mcp-instructions').cap}`)
 } finally {
-  fs.rmSync(home, { recursive: true, force: true })
+  removeTreeSync(home)
 }

@@ -45,6 +45,7 @@
  * Imported by daemon-standalone.ts (createPluginJobSupervisor). The factory body references NOTHING at module scope; every side effect arrives through deps.
  */
 import type { GatewayCaller } from './follower-gateway-core.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export type PluginJobKind = 'every' | 'long-running'
 
@@ -1011,7 +1012,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
       try {
         const st = fs.lstatSync(file)
         if (now - st.mtimeMs < BUNDLE_KEEP_MS) continue
-        if (st.isDirectory()) fs.rmSync(file, { recursive: true, force: true })
+        if (st.isDirectory()) removeTreeSync(file)
         else if (st.isFile()) fs.unlinkSync(file)
         else continue
         deps.log('info', 'plugin jobs: removed code no job uses', { file: name })
@@ -1030,7 +1031,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
           if (live.has(dir) || !ID.test(plugin) || !JOB_NAME.test(job)) continue
           if (now - newestIn(dir) < RUN_DIR_KEEP_MS) continue
           try {
-            fs.rmSync(dir, { recursive: true, force: true })
+            removeTreeSync(dir)
             deps.log('info', 'plugin jobs: removed the logs of a job gone for 7 days', { job: `${plugin}/${job}` })
           } catch { /* the next pass */ }
         }

@@ -59,6 +59,7 @@ import { proveDaemonBoot } from './daemon-boot-proof.js'
 import { PREVIOUS_DIR, previousKeyOf } from './daemon-previous-key.js'
 import { BUILD_BACKOFF_MS, type BuildBackoffEntry } from './daemon-build-backoff.js'
 import { fileIdentity, singleFile } from '../lib/single-file.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export { PREVIOUS_DIR, previousKeyOf }
 // The probation's watch lives in local-daemon-stay.ts; still importable from here.
@@ -174,7 +175,7 @@ export async function previousDaemon(o: { daemonDir: string; binaryPath: string;
     const kept = path.join(keep, path.basename(o.binaryPath))
     try {
       await fsp.mkdir(path.dirname(keep), { recursive: true, mode: 0o700 })
-      await fsp.rm(keep, { recursive: true, force: true })
+      await removeTree(keep)
       await fsp.mkdir(keep, { mode: 0o700 })
       await fsp.copyFile(exe, `${kept}.tmp`)
       await fsp.chmod(`${kept}.tmp`, 0o700)
@@ -184,7 +185,7 @@ export async function previousDaemon(o: { daemonDir: string; binaryPath: string;
       return kept
     } catch (error) {
       // It did not fit there (a quota, a full disk): the next place.
-      await fsp.rm(keep, { recursive: true, force: true }).catch(() => {})
+      await removeTree(keep).catch(() => {})
       failed = error instanceof Error ? error.message : String(error)
     }
   }
@@ -241,7 +242,7 @@ export async function promotePending(daemonDir: string, version: string): Promis
     const next = `${keep}${NEXT_SUFFIX}`
     if ((await fsp.readFile(path.join(next, NEXT_STAMP), 'utf8').catch(() => '')).trim() !== version) continue
     const old = `${keep}.old`
-    await fsp.rm(old, { recursive: true, force: true }).catch(() => {})
+    await removeTree(old).catch(() => {})
     try {
       await fsp.rename(keep, old).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
       await fsp.rename(next, keep)
@@ -249,7 +250,7 @@ export async function promotePending(daemonDir: string, version: string): Promis
       await fsp.rename(old, keep).catch(() => {})
       return false
     }
-    await fsp.rm(old, { recursive: true, force: true }).catch(() => {})
+    await removeTree(old).catch(() => {})
     return true
   }
   return false
@@ -260,7 +261,7 @@ export async function discardPending(daemonDir: string, version?: string): Promi
   for (const keep of keepDirs(daemonDir)) {
     const next = `${keep}${NEXT_SUFFIX}`
     const was = (await fsp.readFile(path.join(next, NEXT_STAMP), 'utf8').catch(() => '')).trim()
-    if (version === undefined || was === version) await fsp.rm(next, { recursive: true, force: true }).catch(() => {})
+    if (version === undefined || was === version) await removeTree(next).catch(() => {})
   }
 }
 
@@ -284,7 +285,7 @@ async function cloneRunningBinary(o: { daemonDir: string; binaryPath: string; co
     const kept = path.join(keep, path.basename(o.binaryPath))
     try {
       // The pending slot holds one build: whatever was there (another build's) goes first.
-      if (slot === 'next') await fsp.rm(keep, { recursive: true, force: true })
+      if (slot === 'next') await removeTree(keep)
       await fsp.mkdir(keep, { recursive: true, mode: 0o700 })
       await fsp.copyFile(o.binaryPath, `${kept}.tmp`, fs.constants.COPYFILE_FICLONE)
       // A deploy that replaced the file during the copy: what was copied is not that build.

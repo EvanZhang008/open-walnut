@@ -12,6 +12,7 @@ import { execFile } from '../lib/spawn-off-thread.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTree } from '../utils/remove-tree.js';
 
 export const STORE_FORMAT_PROBE_TIMEOUT_MS = 45_000;
 
@@ -77,7 +78,7 @@ export async function probeStoreFormats(
   } catch (error) {
     return { noAnswer: String((error as Error)?.message ?? error).slice(0, 300) };
   } finally {
-    if (root) await fs.rm(root, { recursive: true, force: true });
+    if (root) await removeTree(root);
   }
 }
 

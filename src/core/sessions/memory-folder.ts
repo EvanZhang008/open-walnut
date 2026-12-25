@@ -39,6 +39,7 @@ import { writeTextFile } from '../../utils/fs.js'
 import { byteLength, promptBlock, walnutFileKey, walnutFolderBlock, type PromptOverflow, type PromptPart } from './prompt-blocks.js'
 import { FROM_THE_USER_FILE, LEFT_OUT_FILE, isAppendedFile } from './agent-memory-limits.js'
 import { NOTE_LEFT_OUT_FILE } from '../note-sections.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export const SHARED_FOLDER = SHARED_KEY
 export const MEMORY_FILE_NAME_RE = NOTE_NAME_RE
@@ -273,8 +274,8 @@ export async function removeMemoryFolder(taskId: string): Promise<void> {
   let dir: string
   try { dir = memoryFolderOf(taskId) } catch { return }
   if (isShared(dir)) return
-  await fsp.rm(dir, { recursive: true, force: true }).catch(() => {})
-  await fsp.rm(`${dir}.notes.lock`, { recursive: true, force: true }).catch(() => {})
+  await removeTree(dir).catch(() => {})
+  await removeTree(`${dir}.notes.lock`).catch(() => {})
   // Its MEMORY.md beside the folder goes with the task, as it did on the task's row.
   await fsp.rm(memoryCopyOf(taskId.trim()), { force: true }).catch(() => {})
 }

@@ -22,6 +22,7 @@
 import { noteForReader, readableNoteText } from '../core/notes/locked-note.js'
 import { memoryAcrossText, memoryDocName, type MemoryTexts } from '../lib/memory-doc-name.js'
 import { readKeysAsExecutor } from '../ops/close-call.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export type ReplicaKind = 'notes' | 'memory' | 'skills'
 
@@ -449,7 +450,7 @@ export function createHostReplica(deps: HostReplicaDeps) {
     if (typeof home !== 'string' || !home) throw new Error('replica.drop: missing home')
     if (!isKind(kind)) throw new Error(`replica.drop: unknown kind ${String(kind)}`)
     const existed = has(home, kind)
-    try { fs.rmSync(kindDir(home, kind), { recursive: true, force: true }) } catch { /* nothing kept */ }
+    try { removeTreeSync(kindDir(home, kind)) } catch { /* nothing kept */ }
     bodies.delete(stateKey(home, kind))
     manifests.delete(stateKey(home, kind))
     // The mark says the user turned it off here: a read of it is the leader's, not "not copied yet".

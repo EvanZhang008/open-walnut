@@ -8,6 +8,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pidAlive } from '../self-update/install-lock.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 /** A batch's staging folder: `batch-<pid>-<time>` (batch.ts). */
 export const STAGING_NAME = /^batch-(\d+)-\d+$/
@@ -27,7 +28,7 @@ export async function removeDeadOwners(root: string, pattern: RegExp, now = Date
       const st = await fs.stat(dir).catch(() => null)
       if (!st || now - st.mtimeMs < LEFT_OVER_MS) continue
     }
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(dir).catch(() => {})
     removed++
   }
   return removed

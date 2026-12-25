@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { gitChildEnv } from '../lib/git-env.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 export interface ChainCommit {
   hash: string;
@@ -105,7 +106,7 @@ export async function buildCompactedChain(repoDir: string, kept: ChainCommit[]):
   // and the next run removes what it left.
   const gitDir = (await gitOut(repoDir, ['rev-parse', '--absolute-git-dir'])).trim();
   const tmp = path.join(gitDir, 'walnut-compact-chain');
-  await fsp.rm(tmp, { recursive: true, force: true });
+  await removeTree(tmp);
   await fsp.mkdir(tmp, { recursive: true });
   try {
     const files: string[] = [];
@@ -127,6 +128,6 @@ export async function buildCompactedChain(repoDir: string, kept: ChainCommit[]):
     }
     return parent;
   } finally {
-    await fsp.rm(tmp, { recursive: true, force: true });
+    await removeTree(tmp);
   }
 }

@@ -20,6 +20,7 @@ import {
 } from './conversation-bodies.js'
 import { copyPath, copyRefusal, markCopyOff } from './gate.js'
 import { copyStateIo } from './state-io.js'
+import { removeTree } from '../../../utils/remove-tree.js'
 
 const bodiesDir = (): string => copyPath(path.join(WALNUT_HOME, 'conversation-bodies'))
 const bodyFile = (agent: string, id: string): string => path.join(bodiesDir(), agent, `${id}.json`)
@@ -86,7 +87,7 @@ export function conversationBodiesFollower(): RowSetFollower {
     changed: () => {},
     purge: async () => {
       const keys = await localKeys()
-      await fsp.rm(bodiesDir(), { recursive: true, force: true })
+      await removeTree(bodiesDir())
       await markCopyOff('conversation-bodies')
       io.reset()
       return { removed: keys.length }

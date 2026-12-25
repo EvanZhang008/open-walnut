@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { unpackArchive, type ArchiveEntry } from './asset-archive.js'
 import { isServiceSetRuntimeTreesDir } from '../providers/service-set.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 /** Written last into an unpacked tree; its content is the build's id. */
 export const RUNTIME_MARKER = '.walnut-runtime'
@@ -226,12 +227,12 @@ export function unpackRuntime(
       if (isComplete(root, id)) return done
       // A tree without the marker is a leftover of a broken unpack, and one missing a listed
       // entry lost files to a cleaner: replace it.
-      fs.rmSync(root, { recursive: true, force: true })
+      removeTreeSync(root)
       fs.renameSync(staging, root)
     }
     return done
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true })
+    removeTreeSync(staging)
   }
 }
 
@@ -256,7 +257,7 @@ export function pruneRuntimes(parent: string, keepId: string, now = Date.now()):
       if (name === keepId || name === serviceBuild) continue
       try {
         if (name.includes('.partial-')) {
-          if (now - fs.statSync(dir).mtimeMs > STALE_PARTIAL_MS) fs.rmSync(dir, { recursive: true, force: true })
+          if (now - fs.statSync(dir).mtimeMs > STALE_PARTIAL_MS) removeTreeSync(dir)
           continue
         }
         // Only trees this code unpacked: they carry the marker naming their own dir.
@@ -266,7 +267,7 @@ export function pruneRuntimes(parent: string, keepId: string, now = Date.now()):
       } catch { /* not ours, or already gone */ }
     }
     others.sort((a, b) => b.mtime - a.mtime)
-    for (const { dir } of others.slice(KEEP_OTHER_BUILDS)) fs.rmSync(dir, { recursive: true, force: true })
+    for (const { dir } of others.slice(KEEP_OTHER_BUILDS)) removeTreeSync(dir)
   } catch { /* hygiene only */ }
 }
 

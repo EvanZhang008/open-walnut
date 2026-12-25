@@ -31,6 +31,7 @@ import { COMPONENTS_MANIFEST } from '../../src/core/components/manifest-data.js'
 import { installComponent } from '../../src/core/components/install.js';
 import { currentPlatform } from '../../src/core/components/platform.js';
 import { COMPONENT_NAMES, PLATFORMS, type ComponentName, type ComponentsManifest, type Platform } from '../../src/core/components/types.js';
+import { removeTreeSync } from '../../src/utils/remove-tree.js';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 
@@ -91,7 +92,7 @@ async function verify(built: BuiltArchive[], manifest: ComponentsManifest): Prom
       }
     }
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeTreeSync(root);
   }
   return ok;
 }

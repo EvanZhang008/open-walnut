@@ -2,6 +2,7 @@
 import { withoutCredentials } from '../core/credential-text.js'
 import { createFeatureRelay } from './feature-relay-core.js'
 import { installSignalAudit } from './daemon-signal-audit.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 'use strict'
 
 /**
@@ -8268,8 +8269,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
         sayWhyItStops(STOP_WHY.leaseEnded)
         cleanup()
         if (root) {
-          try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* /tmp is swept anyway */ }
-          try { fs.rmSync(DAEMON_DIR + '-images', { recursive: true, force: true }) } catch { /* same */ }
+          try { removeTreeSync(root) } catch { /* /tmp is swept anyway */ }
+          try { removeTreeSync(DAEMON_DIR + '-images') } catch { /* same */ }
         }
         endSelf(0)
       }

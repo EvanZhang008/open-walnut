@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** /tmp, not os.tmpdir(): /var/folders/…/T/ alone is 49 bytes on macOS. */
 export const DEMO_TERMINAL_BASE = '/tmp'
@@ -122,5 +123,5 @@ export async function removeDemoTerminalDir(dir: string, owner: string): Promise
     return
   }
   if (claimed !== owner) throw new Error(`Demo terminal directory belongs to another Walnut (${claimed}); it was kept: ${dir}`)
-  await fs.promises.rm(dir, { recursive: true, force: true })
+  await removeTree(dir)
 }

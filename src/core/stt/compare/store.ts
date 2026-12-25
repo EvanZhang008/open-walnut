@@ -15,6 +15,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { dirname, join } from 'node:path'
 import { isTrainingPair } from './training-pair.js'
 import type { AudioRef, CompareTake, EngineResult } from './types.js'
+import { removeTree } from '../../../utils/remove-tree.js'
 
 export const MAX_TAKES = 500
 const TAKE_ID = /^(rec|phone)-[0-9A-Za-z-]{1,80}$/
@@ -159,9 +160,9 @@ export class CompareStore {
   clear(): Promise<void> {
     return this.queue(async () => {
       const dir = await this.dirOf()
-      await rm(dir, { recursive: true, force: true })
+      await removeTree(dir)
       // The default store's folder is stt-compare/takes: its parent is Voice Accuracy's own.
-      if (dirname(dir).endsWith('stt-compare')) await rm(dirname(dir), { recursive: true, force: true })
+      if (dirname(dir).endsWith('stt-compare')) await removeTree(dirname(dir))
       this.takes = new Map()
     })
   }

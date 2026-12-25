@@ -29,6 +29,7 @@
 import type fsType from 'node:fs'
 import type pathType from 'node:path'
 import type cryptoType from 'node:crypto'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface AttachmentCopyDeps {
   fs: typeof fsType
@@ -281,7 +282,7 @@ export function createAttachmentCopy(deps: AttachmentCopyDeps) {
 
   async function drop(home: string): Promise<AttachmentReply> {
     const existed = Object.keys(load(home).rows).length > 0
-    await fsp.rm(deps.dirOf(home), { recursive: true, force: true }).catch(() => {})
+    await removeTree(deps.dirOf(home)).catch(() => {})
     // The mark says the user turned them off here: a read is the leader's, never this side's disk.
     const st: State = { rows: {}, asOf: null, pendingAsOf: null, off: now() }
     states.set(home, st)

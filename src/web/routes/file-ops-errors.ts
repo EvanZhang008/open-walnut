@@ -73,6 +73,8 @@ export const FILE_OP_ERRNO_TABLE: Record<string, ErrnoRule> = {
   EISDIR: { code: 'is_directory', message: (t) => `${t} is a directory` },
   ERR_FS_EISDIR: { code: 'is_directory', message: (t) => `${t} is a directory` },
   ENOTEMPTY: { code: 'exists', message: (t) => `${t} is a non-empty folder` },
+  /** A folder that did not go whole (utils/remove-tree.ts), or a mount point. */
+  EBUSY: { code: 'exists', message: (t) => `${t} is still there: something writes in it, or part of it may not be removed` },
   EACCES: { code: 'forbidden', message: (t) => `Permission denied: ${t}` },
   EPERM: { code: 'forbidden', message: (t) => `Permission denied: ${t}` },
   EROFS: { code: 'forbidden', message: (t) => `${t} is on a read-only filesystem` },

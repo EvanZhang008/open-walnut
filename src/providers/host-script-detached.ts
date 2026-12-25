@@ -51,6 +51,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { NEVER_TOLD, detachedChild, exitOf, isWrapperLine, readExitFile, wrapperArgv, type DetachedChild } from './detached-run.js'
 import { ROLLBACK_NOTE, installStopScript, registerRun, registryFile, removeStaleTemps, tempBeside, unregisterRun, writeWhole, writtenWithin } from './detached-registry.js'
 import { SCRIPT_STDERR_TAIL, type ScriptResult } from './host-script-core.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export const SCRIPT_ID_RE = /^hs-[A-Za-z0-9_-]{4,64}$/
 /** Said in a let-go run's stderr: nothing stopped it, and it may still run. */
@@ -300,7 +301,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       run.settle(answer)
       return
     }
-    if (run.made) await fs.promises.rm(run.made, { recursive: true, force: true }).catch(() => {})
+    if (run.made) await removeTree(run.made).catch(() => {})
     if (runs.get(run.id) === run) runs.delete(run.id)
     run.settle(run.lost && run.yieldTo ? run.yieldTo() : answer)
   }
@@ -514,7 +515,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       fds = [outFh.value.fd, errFh.value.fd, scriptFh.value.fd]
     } catch (err) {
       closeFiles()
-      await fs.promises.rm(made, { recursive: true, force: true }).catch(() => {})
+      await removeTree(made).catch(() => {})
       throw err
     }
     const run = newRun(s.scriptId, dir, meta)
@@ -535,7 +536,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       runs.delete(s.scriptId)
       const failed = { code: null, stdout: '', stderr: (err as Error).message, timedOut: false, truncated: false }
       run.settle(failed)
-      await fs.promises.rm(made, { recursive: true, force: true }).catch(() => {})
+      await removeTree(made).catch(() => {})
       return failed
     }
     // Closed once the child holds its own copies (Bun hands the fds over when it starts it).
@@ -563,7 +564,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       try { at = (await fs.promises.stat(files(dir).result)).mtimeMs } catch { continue }
       if (now() - at > RESULT_KEEP_MS) {
         runs.delete(name)
-        await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {})
+        await removeTree(dir).catch(() => {})
       }
     }
   }

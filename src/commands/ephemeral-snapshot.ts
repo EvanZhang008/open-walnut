@@ -17,6 +17,7 @@ import yaml from 'js-yaml'
 import { CRON_JOBS_FILE, cronStepsPath, readCronDefinitionsSync, writeWholeSync } from '../core/cron/definition-steps-file.js'
 import { SNAPSHOT_SKIP_TOP_LEVEL, copySnapshotTree, type SnapshotCopyOptions, type SnapshotReport } from './ephemeral-snapshot-copy.js'
 import { snapshotStoreDatabases } from './ephemeral-snapshot-stores.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export { SNAPSHOT_SKIP_TOP_LEVEL } from './ephemeral-snapshot-copy.js'
 export { SNAPSHOT_SQLITE_INDEXES, snapshotSqliteStores, snapshotStoreDatabases, type SnapshotStoreOptions } from './ephemeral-snapshot-stores.js'
@@ -173,7 +174,7 @@ function dropSnapshotQueueSpool(file: string): number {
   const dir = `${file}.spool`
   let rows = 0
   try { rows = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).length } catch { return 0 }
-  try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* checked below */ }
+  try { removeTreeSync(dir) } catch { /* checked below */ }
   if (fs.existsSync(dir)) throw new Error(`could not remove the copied session queue spool ${dir}`)
   return rows
 }

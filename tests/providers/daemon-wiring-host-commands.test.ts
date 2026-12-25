@@ -444,7 +444,7 @@ describe('codex outside usage (codex-outside-v1)', () => {
     }
     // Read-only: the scan names no write call.
     const core = fs.readFileSync(path.join(ROOT, 'src/providers/codex-outside-core.ts'), 'utf8')
-    expect(core).not.toMatch(/writeFile|appendFile|unlink|rename\(|rm\(|mkdir|O_WRONLY|O_RDWR|O_CREAT/)
+    expect(core).not.toMatch(/writeFile|appendFile|unlink|rename\(|rm\(|removeTree|mkdir|O_WRONLY|O_RDWR|O_CREAT/)
   })
 })
 
@@ -458,7 +458,7 @@ describe('claude outside usage (claude-outside-v1)', () => {
   it('the listing reads transcripts and writes only its own cache, never a Claude file', () => {
     const core = fs.readFileSync(path.join(ROOT, 'src/providers/claude-outside-core.ts'), 'utf8')
     expect(core).toMatch(/O_RDONLY/)
-    expect(core).not.toMatch(/unlink|rm\(|O_WRONLY|O_RDWR|O_CREAT/)
+    expect(core).not.toMatch(/unlink|rm\(|removeTree|O_WRONLY|O_RDWR|O_CREAT/)
     // The writes are the cache's beside the usage scan index: a line added to it, or all of it folded
     // into one again. Both are in saveCache, whose one caller gives it the cache file.
     expect(core.match(/(?:appendFile|writeFile|rename)\(/g)).toEqual(['appendFile(', 'writeFile(', 'rename('])

@@ -37,6 +37,7 @@ import type {
   BackupRunResult,
   ManifestEntry,
 } from './types.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 const NETWORK_TIMEOUT_MS = 30_000;
 const UPLOAD_CONCURRENCY = 4;
@@ -209,7 +210,7 @@ async function doRunBackup(cfg: BackupConfig, opts: RunBackupOptions): Promise<B
     }
 
     // Scan + sqlite snapshots (staging dir is inside excluded tmp/).
-    await fs.rm(stagingDir, { recursive: true, force: true });
+    await removeTree(stagingDir);
     await fs.mkdir(stagingDir, { recursive: true });
     const scanned = await scanDataDir(dataDir, { withoutBackupSecrets: true });
     const snapshots = await snapshotSqliteDbs(dataDir, stagingDir);
@@ -328,7 +329,8 @@ async function doRunBackup(cfg: BackupConfig, opts: RunBackupOptions): Promise<B
       }),
     );
 
-    await fs.rm(stagingDir, { recursive: true, force: true });
+    // The backup is up already: a leftover here is the next run's to remove, never this run's failure.
+    await removeTree(stagingDir).catch((err) => log.session.warn('backup: staging folder not removed (the next run removes it)', { stagingDir, error: String(err) }));
     const durationMs = Date.now() - start;
     const uploadedOk = diff.upload.length - uploadFailures.length;
     log.session.info('backup: run complete', {
@@ -349,7 +351,7 @@ async function doRunBackup(cfg: BackupConfig, opts: RunBackupOptions): Promise<B
         : {}),
     };
   } catch (err) {
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    await removeTree(stagingDir).catch(() => {});
     const msg = (err instanceof Error ? err.message : String(err)) + unnamedProfileHint(cfg.auth, 'Backup');
     log.session.warn('backup: run failed', { error: msg });
     return fail(msg);

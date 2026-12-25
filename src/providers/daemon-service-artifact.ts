@@ -4,6 +4,7 @@ import * as fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readServiceMode, SERVICE_MODE_FILE, serviceRoleOf } from '../binary/service-mode.js'
 import { psProgram } from '../utils/ps-program.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export const DAEMON_ARTIFACT_NAME = 'daemon'
 export const DAEMON_ARTIFACT_VERSIONS_DIR = 'versions'
@@ -275,7 +276,7 @@ export async function stageDaemonServiceArtifact(
     await syncPath(versions, DIR_SYNC_FLAGS)
     return staged()
   } finally {
-    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {})
+    await removeTree(staging).catch(() => {})
   }
 }
 
@@ -367,7 +368,7 @@ export async function pruneDaemonServiceVersions(
     if (!stat || !stat.isDirectory() || stat.isSymbolicLink() || (uid !== null && stat.uid !== uid) || (stat.mode & 0o077)) continue
     // Staged a moment ago (an update that has not asked for its switch yet): never this one's to remove.
     if (opts.keepNewerThanMs && Date.now() - stat.mtimeMs < opts.keepNewerThanMs) continue
-    await fsp.rm(dir, { recursive: true, force: true })
+    await removeTree(dir)
     removed.push(dir)
   }
   return removed

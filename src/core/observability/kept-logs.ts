@@ -32,6 +32,7 @@ import { log } from '../../logging/index.js'
 import { todayFileName } from '../../logging/logger.js'
 import { moveOne, myUid, prepareKeptFile, prepareKeptFolder, samePlace } from './kept-move.js'
 import { excludeFromTimeMachine } from './time-machine.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 // The move itself lives in kept-move.ts; its callers and tests name it here.
 export { besideName, prepareKeptFile, prepareKeptFolder } from './kept-move.js'
@@ -108,7 +109,7 @@ export async function pruneKeptFolder(
     if (f === newest) break
     if (now - f.mtime <= maxAgeMs && total <= maxBytes) continue
     try {
-      await (f.folder ? fsp.rm(f.file, { recursive: true, force: true }) : fsp.unlink(f.file))
+      await (f.folder ? removeTree(f.file) : fsp.unlink(f.file))
       removed.push(f.file)
       total -= f.size
     } catch { /* gone already, or not ours: the next round sees it */ }

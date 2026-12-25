@@ -37,6 +37,7 @@ import { log } from '../logging/index.js'
 import { writeFileAtomic } from './config-file-io.js'
 import { noteDiskAppend } from './observability/disk-writes.js'
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 const VERSION = 1
 /**
@@ -246,7 +247,7 @@ export function startTailWindowDisk(at?: string): Promise<void> {
     }
     // A temp a stop cut short, a data file with no description, anything not a whole window.
     for (const name of names) {
-      if (!keep.has(name)) await fsp.rm(path.join(where, name), { force: true, recursive: true }).catch(() => {})
+      if (!keep.has(name)) await removeTree(path.join(where, name)).catch(() => {})
     }
     prune()
     if (index.size > 0) log.session.info('tail windows: kept windows found', { windows: index.size })

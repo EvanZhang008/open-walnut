@@ -12,6 +12,7 @@ import path from 'node:path'
 import { RECORDINGS_DIR } from '../constants.js'
 import { getConfig } from './config-manager.js'
 import { log } from '../logging/index.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 const REAP_INTERVAL_MS = 60 * 60 * 1000   // every hour
 const INITIAL_DELAY_MS = 2 * 60 * 1000    // 2 minutes after server start
@@ -89,7 +90,7 @@ class RecordingReaper {
           const ageMs = now - dirDate.getTime()
           if (ageMs > retentionDays * 24 * 60 * 60 * 1000) {
             try {
-              await fs.rm(dateDir, { recursive: true, force: true })
+              await removeTree(dateDir)
               deletedDirs++
               log.audio.info('recording reaper: deleted old date dir', { dateStr, ageDays: Math.floor(ageMs / 86400000) })
             } catch (err) {

@@ -17,6 +17,7 @@ import { Writable, type Readable } from 'node:stream'
 import type { HistoryRemoteConfig } from '../types.js'
 import type { FetchStore, OffloadStore } from '../../providers/transcript-offload.js'
 import { REMOTE_CREDENTIALS_FAILED } from './credential-failure.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export const DEFAULT_REMOTE_DAYS = 180
 export const DEFAULT_REMOTE_PREFIX = 'walnut-history'
@@ -298,7 +299,7 @@ export async function testRemote(r: ResolvedRemote): Promise<{ ok: boolean; step
   } catch (e) {
     return { ok: false, step, error: plainError(e), ms: Date.now() - started }
   } finally {
-    await fsp.rm(dir, { recursive: true, force: true })
+    await removeTree(dir)
   }
 }
 

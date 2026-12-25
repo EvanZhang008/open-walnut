@@ -435,8 +435,8 @@ describe('Demo sign-in admission source ratchet', () => {
     for (const { rel, text } of sources) {
       if (!/\bDemoPaths\b|\bdemoPaths\(/.test(text)) continue
       for (const fn of functions(text)) {
-        // A recursive removal (its own options say so) is what clears a generation; one file removed beside a recursive mkdir is not.
-        const removal = fn.body.search(/\b(?:rm|rmSync|rmdir|rmdirSync)\([^;]*?\brecursive\b/)
+        // A folder's removal (removeTree, src/utils/remove-tree.ts) is what clears a generation; one file removed beside a recursive mkdir is not.
+        const removal = fn.body.search(/\bremoveTree(?:Sync)?\(/)
         if (removal < 0 || !/\.(?:home|data)\b/.test(fn.body)) continue
         clears.push(`${rel}:${fn.name}`)
         const close = fn.body.indexOf('closeDemoSignIns(')

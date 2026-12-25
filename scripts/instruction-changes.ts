@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { removeTreeSync } from '../src/utils/remove-tree.js'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-instruction-changes-'))
 process.env.OPEN_WALNUT_HOME = home
@@ -24,6 +25,6 @@ try {
     console.log(`\nWrote ${sentences.size} sentences to ${SNAPSHOT_FILE}.`)
   }
 } finally {
-  fs.rmSync(home, { recursive: true, force: true })
+  removeTreeSync(home)
 }
 process.exit(0)

@@ -47,6 +47,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gated } from './write-gate.js';
+import { removeTree, removeTreeSync } from './remove-tree.js';
 
 const STALE_AGE_MS = 30_000;  // Age-based fallback: an unclaimed lock older than 30s is stale
 const TIMEOUT_MS = 10_000;    // Give up (throw) after 10s
@@ -353,7 +354,7 @@ export function releaseHeldLocksSync(): void {
   for (const t of [...taking]) {
     taking.delete(t);
     try {
-      fs.rmSync(prepFor(t.lock, t.token), { recursive: true, force: true });
+      removeTreeSync(prepFor(t.lock, t.token));
       const holder = runSync(findHolder(t.lock));
       if (holder !== null && holder !== 'foreign' && holder.token === t.token) {
         const pid = runStepSync({ kind: 'pid', path: path.join(t.lock, PID) }) as number;
@@ -422,7 +423,7 @@ function runStepSync(step: Step): Reply {
         fs.renameSync(prep, path.join(step.lock, step.entry));
         return 'ok';
       } catch (err) {
-        try { fs.rmSync(prep, { recursive: true, force: true }); } catch { /* gone with its lock */ }
+        try { removeTreeSync(prep); } catch { /* gone with its lock */ }
         return claimResult(err, step.lock);
       }
     }
@@ -448,7 +449,7 @@ function runStepSync(step: Step): Reply {
       try { fs.rmdirSync(step.path); } catch { /* not empty: someone else's now */ }
       return null;
     case 'remove':
-      try { fs.rmSync(step.path, { recursive: true, force: true }); } catch { /* next sweep */ }
+      try { removeTreeSync(step.path); } catch { /* next sweep */ }
       return null;
   }
 }
@@ -476,7 +477,7 @@ function releaseSync(lock: string, token: string, entry: string): void {
   } catch (err) {
     // ENOENT: already gone, and anything at the path now is someone else's.
     if (errCode(err) !== 'ENOENT') {
-      try { fs.rmSync(lock, { recursive: true, force: true }); } catch { /* ignore */ }
+      try { removeTreeSync(lock); } catch { /* ignore */ }
     }
     strand(token);
     return;
@@ -495,18 +496,13 @@ function releaseSync(lock: string, token: string, entry: string): void {
 
 /**
  * A claim that looked the lock up just before its release moved it can still land in the grave
- * (see holds) while it is removed, so a remove can come up short: remove again until it is gone.
- * Once gone it stays gone (a removed folder takes no entry, and its name is this release's own).
- * A grave still there after the tries stays until a later release's sweep finds this pid gone: it
- * is off the lock's path, so no locker waits on it.
+ * (see holds) while it is removed; removeTreeSync goes on until it is gone. Once gone it stays
+ * gone (a removed folder takes no entry, and its name is this release's own). A grave still there
+ * after that stays until a later release's sweep finds this pid gone: it is off the lock's path,
+ * so no locker waits on it.
  */
-const GRAVE_TRIES = 5;
-
 function removeGraveSync(grave: string): void {
-  for (let i = 0; i < GRAVE_TRIES; i++) {
-    try { fs.rmSync(grave, { recursive: true, force: true }); } catch { /* an entry landed meanwhile */ }
-    try { fs.lstatSync(grave); } catch { return; }
-  }
+  try { removeTreeSync(grave); } catch { /* a later sweep */ }
 }
 
 /**
@@ -580,7 +576,7 @@ async function runStep(step: Step): Promise<Reply> {
         await fsp.rename(prep, path.join(step.lock, step.entry));
         return 'ok';
       } catch (err) {
-        await fsp.rm(prep, { recursive: true, force: true }).catch(() => { /* gone with its lock */ });
+        await removeTree(prep).catch(() => { /* gone with its lock */ });
         return claimResult(err, step.lock);
       }
     }
@@ -606,7 +602,7 @@ async function runStep(step: Step): Promise<Reply> {
       await fsp.rmdir(step.path).catch(() => { /* not empty: someone else's now */ });
       return null;
     case 'remove':
-      await fsp.rm(step.path, { recursive: true, force: true }).catch(() => { /* next sweep */ });
+      await removeTree(step.path).catch(() => { /* next sweep */ });
       return null;
   }
 }
@@ -627,7 +623,7 @@ async function release(lock: string, token: string, entry: string): Promise<void
   try {
     await fsp.rename(lock, grave);
   } catch (err) {
-    if (errCode(err) !== 'ENOENT') await fsp.rm(lock, { recursive: true, force: true }).catch(() => { /* ignore */ });
+    if (errCode(err) !== 'ENOENT') await removeTree(lock).catch(() => { /* ignore */ });
     strand(token); // only now: see `stranded`
     return;
   }
@@ -643,10 +639,7 @@ async function release(lock: string, token: string, entry: string): Promise<void
 
 /** removeGraveSync, for the async variant. */
 async function removeGrave(grave: string): Promise<void> {
-  for (let i = 0; i < GRAVE_TRIES; i++) {
-    await fsp.rm(grave, { recursive: true, force: true }).catch(() => { /* an entry landed meanwhile */ });
-    try { await fsp.lstat(grave); } catch { return; }
-  }
+  await removeTree(grave).catch(() => { /* a later sweep */ });
 }
 
 /**

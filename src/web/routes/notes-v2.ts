@@ -86,6 +86,7 @@ import { isPersonInOwnWindow } from './person-caller.js'
 import { assertLockedNoteDelete, assertLockedNoteMove } from '../../core/notes/locked-note-moves.js'
 import { walnutWritesNote } from '../../core/notes/vault-files.js'
 import { appLaunchEnv } from '../../providers/session-env.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export const MAX_NOTE_SIZE = 2_000_000 // 2 MB
 
@@ -931,7 +932,7 @@ export async function deleteNotesFolder(folderPath: unknown, opts: { person?: bo
   // A locked or hidden note is the person's to delete: anyone else's delete of a folder holding one is refused.
   await asNotesOp(() => assertLockedNoteDelete(fullPath, { person: opts.person === true }))
 
-  await fsp.rm(fullPath, { recursive: true })
+  await removeTree(fullPath, { mustExist: true })
   invalidateNotesTree()
 
   for (const rel of containedNotes) scheduleNotesIndexUpdate(rel)

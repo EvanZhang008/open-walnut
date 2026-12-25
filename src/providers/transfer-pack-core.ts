@@ -26,6 +26,7 @@
 import type fsType from 'node:fs'
 import type pathType from 'node:path'
 import type cryptoType from 'node:crypto'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface PackChild {
   stdin: { end(data?: unknown): void; on(ev: string, cb: (...a: unknown[]) => void): void } | null
@@ -739,7 +740,7 @@ export function createTransferPack(deps: TransferPackDeps) {
     try {
       return await applyGit(cmd, meta, dest, bundleDir, has, steps)
     } catch (err) {
-      await deps.fs.promises.rm(dest, { recursive: true, force: true }).catch(function () { /* none */ })
+      await removeTree(dest, { fs: deps.fs }).catch(function () { /* none */ })
       if (existed) await deps.fs.promises.mkdir(dest, { recursive: true }).catch(function () { /* none */ })
       var data = (err as { data?: Record<string, unknown> }).data
       if (data) data.removed = true
@@ -920,7 +921,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       if (cloneFrom) {
         cloned = await git(deps.path.dirname(dest), ['clone', '-q', '--shared', '--no-checkout', cloneFrom, dest], { timeoutMs: CLONE_MS })
         if (cloned.code === 0) { clonedFrom = cloneFrom; steps.push('cloned --shared from ' + cloneFrom) }
-        else await deps.fs.promises.rm(dest, { recursive: true, force: true }).catch(function () { /* none */ })
+        else await removeTree(dest, { fs: deps.fs }).catch(function () { /* none */ })
       }
       if (!clonedFrom && url) {
         cloned = await git(deps.path.dirname(dest), ['clone', '-q', '--no-checkout', '--', url, dest], { timeoutMs: CLONE_MS })
@@ -935,7 +936,7 @@ export function createTransferPack(deps: TransferPackDeps) {
           if (cloned) throw stepFail('clone', cloned, steps, dest)
           throw fail('apply_failed', 'clone: no checkout of this repository on this host and no URL to clone it from')
         }
-        await deps.fs.promises.rm(dest, { recursive: true, force: true }).catch(function () { /* none */ })
+        await removeTree(dest, { fs: deps.fs }).catch(function () { /* none */ })
         await deps.fs.promises.mkdir(dest, { recursive: true })
         var gi = await git(dest, ['init', '-q'])
         if (gi.code !== 0) throw stepFail('init', gi, steps, dest)

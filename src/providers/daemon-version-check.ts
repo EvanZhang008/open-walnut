@@ -139,6 +139,7 @@ export const DAEMON_SOURCE_FILES = [
   // and the follow and resend of a call lost across a sleep: imported by the daemon, CLI and MCP server.
   'src/lib/awake-deadline.ts',
   'src/utils/in-flight.ts',
+  'src/utils/remove-tree.ts',
   'src/lib/sleep-ledger.ts',
   // A failed trigger check's own machine record (sleeps, wakes), read on the sleep ledger above.
   'src/providers/machine-record.ts',

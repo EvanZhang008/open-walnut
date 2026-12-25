@@ -54,6 +54,7 @@ import {
   type PendingFile,
   type StagePlan,
 } from './git-sync-large-files.js';
+import { removeTreeSync } from '../utils/remove-tree.js';
 
 export interface SyncStatus {
   initialized: boolean;
@@ -2343,7 +2344,7 @@ export async function recoverOrphanedGitSurgery(
     const headNamePath = path.join(stateDir, 'head-name');
     if (!fs.existsSync(headNamePath)) {
       // No head-name = not a real rebase (e.g. a leftover pause marker) — debris.
-      try { fs.rmSync(stateDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+      try { removeTreeSync(stateDir); } catch { /* best-effort */ }
       log.git.warn('git-sync removed an orphaned surgery marker dir', { dir: stateDir });
       return { recovered: true, kind: 'marker' };
     }
@@ -2394,7 +2395,7 @@ export async function recoverOrphanedGitSurgery(
     const preMergeTip = await gitSafeAsync('rev-parse HEAD', opts);
     // 3. Drop the dead rebase state (quit keeps refs; fall back to rm).
     if (await gitSafeAsync('rebase --quit', opts) === null) {
-      try { fs.rmSync(stateDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+      try { removeTreeSync(stateDir); } catch { /* best-effort */ }
     }
 
     // 4. Merge the live snapshot back — live disk wins content conflicts.

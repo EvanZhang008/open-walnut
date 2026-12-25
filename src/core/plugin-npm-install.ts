@@ -49,6 +49,7 @@ import { createSubsystemLogger } from '../logging/index.js';
 import { bunCommand } from '../lib/runtime.js';
 import { killChildGroup } from './process-group-kill.js';
 import { npmrcNetworkEnv } from './plugin-npm-env.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 const log = createSubsystemLogger('plugin-sources');
 
@@ -480,7 +481,7 @@ export async function resolveNpmSpecIsolated(raw: string, stagingRoot: string): 
     await writeScopePackageJson(scope);
     return await resolveNpmSpec(raw, { cwd: scope });
   } finally {
-    await fsp.rm(scope, { recursive: true, force: true }).catch(() => undefined);
+    await removeTree(scope).catch(() => undefined);
   }
 }
 
@@ -730,7 +731,7 @@ async function stagePackage(
     return { stagingDir, packageRoot, resolved: verified };
   } catch (err) {
     // Only ever remove the staging dir THIS call created.
-    await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    await removeTree(stagingDir).catch(() => {});
     throw err;
   }
 }
@@ -768,7 +769,7 @@ export async function installNpmPlugin(opts: {
   try {
     await fsp.rename(staged.packageRoot, opts.finalDir);
   } finally {
-    await fsp.rm(staged.stagingDir, { recursive: true, force: true }).catch(() => {});
+    await removeTree(staged.stagingDir).catch(() => {});
   }
   log.info('npm plugin installed', { resolved: staged.resolved.resolved, dir: opts.finalDir });
   return { ...staged.resolved, dir: opts.finalDir };
@@ -808,7 +809,7 @@ export async function replaceNpmPlugin(opts: {
     let rollbackError: unknown;
     if (swappedIn) {
       try {
-        await fsp.rm(opts.finalDir, { recursive: true, force: true });
+        await removeTree(opts.finalDir);
         swappedIn = false;
       } catch (failure) {
         rollbackError = failure;
@@ -841,9 +842,9 @@ export async function replaceNpmPlugin(opts: {
     }
     throw error;
   } finally {
-    await fsp.rm(staged.stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    await removeTree(staged.stagingDir).catch(() => undefined);
     if (completed && backedUp) {
-      await fsp.rm(backupDir, { recursive: true, force: true }).catch((error) => {
+      await removeTree(backupDir).catch((error) => {
         log.warn('could not remove old npm Plugin backup', { backupDir, error: String(error) });
       });
     }

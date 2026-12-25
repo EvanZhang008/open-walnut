@@ -18,6 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { bunCommand } from '../../lib/runtime.js'
 import { callerHeaders } from '../../lib/caller-name.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 /** Variables that would point the smoke server at the live server's state, or make it a test. */
 const DROP_ENV = new Set(['VITEST', 'OPEN_WALNUT_EPHEMERAL', 'WALNUT_STREAMS_DIR', 'WALNUT_GIT_HUB_DIR', 'WALNUT_SETUP_TOKEN_FILE', 'WALNUT_SETUP_TOKEN'])
@@ -192,7 +193,7 @@ export async function smokeBoot(opts: {
     if (child) await stopChild(child, exited)
     process.removeListener('exit', onExit)
     await stopDaemon(tmp)
-    await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {})
+    await removeTree(tmp).catch(() => {})
   }
   return { ...result, logTail: result.ok ? [] : await tailLines(opts.logFile, 3), ms: Date.now() - started }
 }

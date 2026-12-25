@@ -29,6 +29,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { removeTree } from '../../utils/remove-tree.js'
 
 /** The default number of days a step's picture is kept. */
 export const DEFAULT_REPLAY_DAYS = 7
@@ -390,7 +391,7 @@ async function sweepOnce(now: number, cap: number): Promise<{ deleted: number; b
 
 /** The folder holds exactly these steps: the index rewritten whole, other pictures deleted, an empty folder removed. */
 async function rewrite(dir: string, keep: ReplayStep[], before: number): Promise<void> {
-  if (!keep.length) { await fs.rm(dir, { recursive: true, force: true }); return }
+  if (!keep.length) { await removeTree(dir); return }
   // The index first: a crash between the two leaves a picture no line names (the next sweep
   // deletes it), never a line naming a deleted picture.
   if (keep.length !== before) {

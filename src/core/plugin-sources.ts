@@ -45,6 +45,7 @@ import {
   resolveNpmSpecIsolated, installNpmPlugin, replaceNpmPlugin,
 } from './plugin-npm-install.js';
 import { sortedByName } from '../lib/dir-order.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 const log = createSubsystemLogger('plugin-sources');
 
@@ -546,7 +547,7 @@ async function cloneGitSource(url: string, ref: string | undefined, slug: string
     await assertGitCheckout(stagingDir);
     await fsp.rename(stagingDir, finalDir);
   } catch (error) {
-    await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    await removeTree(stagingDir).catch(() => undefined);
     throw new Error(`git clone failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
@@ -597,7 +598,7 @@ export async function addSource(url: string, ref?: string): Promise<PluginSource
       });
       log.info('plugin source added', { slug, url: maskSourceUrl(url), sha });
     } catch (error) {
-      if (installed) await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      if (installed) await removeTree(dir).catch(() => undefined);
       await updateState((current) => { delete current[slug]; }).catch(() => undefined);
       throw error;
     }
@@ -663,7 +664,7 @@ export async function addNpmSource(rawSpec: string): Promise<PluginSourceView> {
       });
       log.info('npm plugin source added', { slug, resolved: installed.resolved });
     } catch (error) {
-      if (installedOnDisk) await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      if (installedOnDisk) await removeTree(dir).catch(() => undefined);
       await updateState((current) => { delete current[slug]; }).catch(() => undefined);
       throw error;
     }
@@ -978,7 +979,7 @@ export async function removeSource(slug: string): Promise<void> {
     if (!source) throw new Error(`Plugin source "${slug}" was not found.`);
 
     const dir = cloneDirFor(slug);
-    await fsp.rm(dir, { recursive: true, force: true });
+    await removeTree(dir);
     await mutateConfiguredSources((current) => current.filter((item) => slugForSource(item) !== slug));
     await updateState((state) => { delete state[slug]; }).catch((error) => {
       log.warn('could not remove stale Plugin source state', { slug, error: String(error) });

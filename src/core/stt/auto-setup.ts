@@ -27,6 +27,7 @@ import { installLlama, isLlamaInstalled, downloadPinned, llamaDownloadBytes, typ
 import type { SetupEvent } from './setup-stream.js';
 import { extractTarGz } from './untar.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 
 export type QwenSetupState = 'idle' | 'skipped' | 'installing' | 'ready' | 'failed';
@@ -126,13 +127,13 @@ async function ensureUvOnce(signal?: AbortSignal): Promise<string> {
   const archive = join(dir, UV_MAC.name);
   await downloadPinned(UV_MAC, archive, () => {}, signal);
   const staging = join(dir, `uv-staging-${process.pid}`);
-  await rm(staging, { recursive: true, force: true });
+  await removeTree(staging);
   await mkdir(staging, { recursive: true });
   await extractTarGz(archive, staging);
   const unpacked = join(staging, 'uv-aarch64-apple-darwin', 'uv');
   await chmod(unpacked, 0o755);
   await rename(unpacked, uv);
-  await rm(staging, { recursive: true, force: true });
+  await removeTree(staging);
   await rm(archive, { force: true });
   await rm(`${archive}.verified`, { force: true });
   return uv;

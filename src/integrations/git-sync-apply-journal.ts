@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { GitStatusRunner } from './git-sync-rewrite-carry.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 export const NOT_THERE = new Set(['ENOENT', 'ENOTDIR']);
 export const errCode = (e: unknown): string => (e as NodeJS.ErrnoException)?.code ?? '';
@@ -235,12 +236,12 @@ export async function readJournal(dir: string): Promise<Journal | 'unreadable' |
 
 /** The journal and every backup gone; an empty directory ready for the next apply. */
 export async function resetApplyDir(gitDir: string): Promise<void> {
-  await fsp.rm(applyDir(gitDir), { recursive: true, force: true });
+  await removeTree(applyDir(gitDir));
   await fsp.mkdir(applyDir(gitDir), { recursive: true, mode: 0o700 });
 }
 
 export async function clearApplyDir(gitDir: string): Promise<void> {
-  await fsp.rm(applyDir(gitDir), { recursive: true, force: true });
+  await removeTree(applyDir(gitDir));
 }
 
 // ── Rollback ──

@@ -23,6 +23,7 @@ import {
   resolveSkillDirName,
 } from './skill-loader.js';
 import { sortedNames } from '../lib/dir-order.js';
+import { removeTree } from '../utils/remove-tree.js';
 
 /** Where a skill's directory lives. One union, so the field and the resolver can't drift. */
 export type SkillSource = 'workspace' | 'walnut' | 'claude' | 'plugin';
@@ -360,7 +361,7 @@ export async function deleteSkill(requested: string): Promise<void> {
     throw new Error(SHIPPED_SKILL_READ_ONLY_DELETE);
   }
 
-  await fsp.rm(entry.dir, { recursive: true, force: true });
+  await removeTree(entry.dir);
   clearSkillsCache();
 }
 

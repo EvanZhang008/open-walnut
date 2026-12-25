@@ -16,6 +16,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { SPOOL_NAME, removeDeadOwners } from './scratch.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export interface SpoolOptions {
   /** The spools' folder on this machine (rebuildable: `tmp/standby-spool` in the home). */
@@ -170,6 +171,6 @@ export class ChunkSpool {
     this.closed = true
     this.failed ??= err
     this.pump()
-    void this.settle().then(() => fs.rm(this.dir, { recursive: true, force: true })).catch(() => {})
+    void this.settle().then(() => removeTree(this.dir)).catch(() => {})
   }
 }

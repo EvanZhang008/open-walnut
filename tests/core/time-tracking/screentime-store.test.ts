@@ -296,6 +296,7 @@ describe('a day file is never deleted', () => {
     expect(source).not.toMatch(/\bunlink\b/);
     expect(source).not.toMatch(/\brmdir\b/);
     expect(source).not.toMatch(/\brmSync\b/);
+    expect(source).not.toMatch(/\bremoveTree/);
     // The only removal in the module is the temp file of a write that failed.
     const removals = [...source.matchAll(/\.rm\(([^)]*)\)/g)].map((m) => m[1]!.trim());
     expect(removals).toEqual(['tmp, { force: true }']);

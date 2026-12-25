@@ -30,6 +30,7 @@ import { readMarkerAsync, stampLooked } from './task-dir-markers.js'
 import { MAX_DIRS, defaultGitRunner, findRepos, hasLocalChanges, inspectTaskDir, type FoundRepo, type GitRunner } from './task-dir-inspect.js'
 import { isDisposableIgnored, isRebuildableIgnored, pruneBuildsUnder } from './task-dir-builds.js'
 import { newestMtime, real, realAll, within } from './task-dir-paths.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export { taskDirRoot, taskDirPath, isTaskDirId, TASK_DIR_MARKER } from '../lib/task-dir.js'
 export { ensureTaskDir, listTaskDirs, type TaskDirEntry } from './task-dir-markers.js'
@@ -92,9 +93,9 @@ export type RemoveItem = string | { taskId: string; usedBefore?: number }
 /** Everything but the marker first, then the marker and the directory. */
 async function removeDir(dir: string): Promise<void> {
   for (const name of await fsp.readdir(dir)) {
-    if (name !== TASK_DIR_MARKER) await fsp.rm(path.join(dir, name), { recursive: true, force: true })
+    if (name !== TASK_DIR_MARKER) await removeTree(path.join(dir, name))
   }
-  await fsp.rm(dir, { recursive: true, force: true })
+  await removeTree(dir)
 }
 
 /**
@@ -270,7 +271,7 @@ async function removeCleanRepo(repoDir: string, ctx: {
   if ([...ctx.borrowed].some((b) => within(b, repoReal))) return 'kept'
   if (!(await ctx.unused())) return 'stop'
   try {
-    if (!ctx.dryRun) await fsp.rm(repoDir, { recursive: true, force: true })
+    if (!ctx.dryRun) await removeTree(repoDir)
     for (const owner of worktreeOwners) await cleanupGitOf(ctx)(path.dirname(owner), ['--git-dir', owner, 'worktree', 'prune']).catch(() => {})
     return 'removed'
   } catch { return 'kept' /* left for the whole-directory removal */ }

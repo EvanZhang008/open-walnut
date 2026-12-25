@@ -20,6 +20,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { WALNUT_HOME } from '../../constants.js'
 import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-writes.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 /** A plugin that was not bundled for this long gives its files back. */
 export const BUNDLE_STORE_STALE_MS = 14 * 24 * 60 * 60_000
@@ -77,7 +78,7 @@ export function openBundleStore(plugin: string, root = path.join(WALNUT_HOME, 'c
         await fsp.utimes(dir, now, now)
         for (const other of await fsp.readdir(root)) {
           const at = path.join(root, other)
-          if (now.getTime() - (await fsp.stat(at)).mtimeMs > BUNDLE_STORE_STALE_MS) await fsp.rm(at, { recursive: true, force: true })
+          if (now.getTime() - (await fsp.stat(at)).mtimeMs > BUNDLE_STORE_STALE_MS) await removeTree(at)
         }
       } catch { /* no store, or another process at work in it: the next bundle tidies */ }
     },

@@ -18,6 +18,7 @@ import { isUnder, platformProvider, type ProcProvider, type ProcRow } from '../.
 import { clearPrefDecoy, prefDecoyPlist, prefProbeRefusal } from './pref-probe.js'
 import { selfTestDecoys } from '../../mac-written.js'
 import { declareOwnKills } from '../../own-kills.js'
+import { removeTreeSync } from '../../../../src/utils/remove-tree.js'
 
 export interface CleanupOptions {
   keepRoot?: boolean
@@ -126,13 +127,13 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   if (o.keepRoot) { say(`cleanup: ${root} kept (--keep-root)`); return { lines, code: 0 } }
   const writable = (p: string) => { try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.isSymbolicLink()) continue; try { fs.chmodSync(f, e.isDirectory() ? 0o700 : 0o600) } catch { /* gone */ } if (e.isDirectory()) writable(f) } fs.chmodSync(p, 0o700) } catch { /* gone */ } }
   writable(root)
-  fs.rmSync(root, { recursive: true, force: true })
+  try { removeTreeSync(root) } catch { /* said below */ }
   if (fs.existsSync(root)) { say(`cleanup: ${root} could not be removed`); return { lines, code: 3 } }
   say(`cleanup: ${root} removed`)
   // S5's write decoy beside the root (prepare.sh makes and removes it; left only when prepare stopped in between).
   const decoys = selfTestDecoys(root)
   const dw = decoys.write
-  if (fs.existsSync(dw)) { fs.rmSync(dw, { recursive: true, force: true }); say(`cleanup: ${dw} removed (the self test's write decoy)`) }
+  if (fs.existsSync(dw)) { removeTreeSync(dw); say(`cleanup: ${dw} removed (the self test's write decoy)`) }
   // S5's preference decoy (prepare.sh clears it; left only when prepare stopped in between): a Mac's, of a run root's name only.
   const dp = decoys.prefDomain
   // A clear that throws (CoreFoundation's call) is said and fails the cleanup: every line above is kept.

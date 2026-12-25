@@ -507,12 +507,12 @@ describe('with the sandbox refusing writes outside the root (the self test showe
     const R = '/private/tmp/wrb-ab12cd'
     for (const p of [psSocketOf(R), psBrokerPidFile(R), psSocketOf(`${R}/`)]) expect(p.startsWith(`${R}/`), p).toBe(true)
     const src = (f: string) => fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch', f), 'utf8')
-    const WRITES = /\bfs\.(writeFileSync|appendFileSync|mkdirSync|openSync|createWriteStream|rmSync|unlinkSync|renameSync|chmodSync|symlinkSync|copyFileSync|cpSync|truncateSync)\(([^,)]*)|\.listen\(([^,)]*)/g
+    const WRITES = /\b(?:fs\.)?(removeTreeSync|writeFileSync|appendFileSync|mkdirSync|openSync|createWriteStream|rmSync|unlinkSync|renameSync|chmodSync|symlinkSync|copyFileSync|cpSync|truncateSync)\(([^,)]*)|\.listen\(([^,)]*)/g
     const writes = (f: string) => [...src(f).matchAll(WRITES)].map((m) => `${m[1] ?? 'listen'}(${(m[2] ?? m[3] ?? '').trim()}`)
     // Every write of each, as it is now: a new one fails here until it is shown to stay in the root.
     expect(writes('real/mac/ps-broker.ts')).toEqual(['writeFileSync(pidFile'])
     expect(writes('mac-ps-broker.ts')).toEqual(['unlinkSync(o.socket', 'listen(o.socket', 'chmodSync(o.socket', 'unlinkSync(socket', 'mkdirSync(`${R}/psbin`', 'writeFileSync(`${R}/psbin/ps`', 'chmodSync(`${R}/psbin/ps`', 'mkdirSync(`${R}/bin`', 'rmSync(`${R}/bin/ps`', 'symlinkSync(\'../psbin/ps\''])
-    expect(writes('real/mac/cleanup.ts')).toEqual(['chmodSync(f', 'chmodSync(p', 'rmSync(root', 'rmSync(dw'])
+    expect(writes('real/mac/cleanup.ts')).toEqual(['chmodSync(f', 'chmodSync(p', 'removeTreeSync(root', 'removeTreeSync(dw'])
   })
   it('red: without the self test\'s lines (old evidence), with the refusal failed or its control missing, or with a run denial, nothing changes: the files stay of unknown source', () => {
     const bad = [

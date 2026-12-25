@@ -14,6 +14,7 @@ import crypto from 'node:crypto'
 import type { createCodeServer } from './vscode-server-core.js'
 import { isCredentialFileName, refusedWithCopies } from './credential-files-core.js'
 import { ok, fail, type Answer, type Answers, type DaemonEnv, type DaemonLog } from './daemon-module-deps.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface DaemonFsWriteDeps {
   daemonEnv: DaemonEnv
@@ -469,7 +470,9 @@ export function createDaemonFsWrite<W>(deps: DaemonFsWriteDeps) {
       if (st.isDirectory() && !recursive) {
         return fail('fs.rm failed: target is a directory (EISDIR)')
       }
-      await fs.promises.rm(target, { recursive, force: false })
+      // What is no folder goes with a plain rm: it could never take a folder put there since the look above.
+      if (st.isDirectory()) await removeTree(target, { mustExist: true })
+      else await fs.promises.rm(target)
       return ok({ removed: true })
     } catch (err: unknown) {
       const e = err as NodeJS.ErrnoException
@@ -499,7 +502,7 @@ export function createDaemonFsWrite<W>(deps: DaemonFsWriteDeps) {
         // to every retry forever. `to` was verified absent moments ago, so whatever
         // is there now is ours to remove. Best effort: the original error is what
         // the caller needs to see.
-        await fs.promises.rm(to, { recursive: true, force: true }).catch(() => {})
+        await removeTree(to).catch(() => {})
         throw cpErr
       }
       return ok({ copied: true })

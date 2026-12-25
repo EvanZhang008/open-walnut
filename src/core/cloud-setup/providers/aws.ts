@@ -30,6 +30,7 @@ import type {
 } from './types.js'
 import { incompleteTargetError } from './types.js'
 import type { CloudSetupTarget } from '../job-types.js'
+import { removeTree } from '../../../utils/remove-tree.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -105,7 +106,7 @@ async function refreshInfraCopy(src: string, dest: string): Promise<void> {
   await fsp.mkdir(dest, { recursive: true })
   for (const name of await fsp.readdir(dest)) {
     if (INFRA_STATE.has(name)) continue
-    await fsp.rm(path.join(dest, name), { recursive: true, force: true })
+    await removeTree(path.join(dest, name))
   }
   for (const name of await fsp.readdir(src)) {
     if (INFRA_STATE.has(name)) continue
@@ -437,7 +438,7 @@ async function createVM(params: CreateVMParams, onLog: (line: string) => void): 
   }
 
   const outputs = await readOutputs(outputsFile)
-  await fsp.rm(path.dirname(outputsFile), { recursive: true, force: true }).catch(() => {})
+  await removeTree(path.dirname(outputsFile)).catch(() => {})
   if (!outputs.ElasticIp) throw new Error('cdk deploy succeeded but produced no ElasticIp output')
   log.web.info('cloud-setup: aws stack deployed', { instanceId: outputs.InstanceId })
   // In sslip mode the stack's Domain output is the literal 'sslip-auto'

@@ -85,7 +85,7 @@ describe('a server the ephemeral launcher gives up on', () => {
     const spawned = src.indexOf('// 6. Poll for ephemeral.json')
     expect(spawned).toBeGreaterThan(0)
     const after = src.slice(spawned, src.indexOf('\n}\n', spawned))
-    expect(after).not.toMatch(/rmSync\(tmpDir|rm\(tmpDir|process\.kill\(childPid/)
+    expect(after).not.toMatch(/rmSync\(tmpDir|rm\(tmpDir|removeTree(?:Sync)?\(tmpDir|process\.kill\(childPid/)
     expect(after).toMatch(/await endServerThenRemove\(ended \? 0 : childPid, tmpDir\)/)
     expect(after).toMatch(/if \(gone\) unregisterEphemeralDir\(registryFile, tmpDir\)/)
   })

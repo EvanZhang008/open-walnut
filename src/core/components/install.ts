@@ -30,6 +30,7 @@ import { assetUrl, getManifest, manifestComponent, manifestEntry } from './manif
 import { downloadsDir, installDir, lockFile, MARKER, type InstallMarker } from './paths.js';
 import { ComponentError, PLATFORMS, type ComponentName, type ComponentsManifest, type ManifestComponent, type ManifestPlatformEntry, type Platform } from './types.js';
 import { compareVersions } from './version.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export interface InstalledComponent {
   name: ComponentName;
@@ -178,12 +179,12 @@ async function installLocked(
     try {
       const r = await extractTarGz(archive, staging, { maxBytes: entry.tarSize, maxTarBytes: entry.tarSize, fsync: true });
       if (r.tarSha256 !== entry.tarSha256 || r.tarBytes !== entry.tarSize) {
-        await rm(staging, { recursive: true, force: true });
+        await removeTree(staging);
         return null;
       }
       return staging;
     } catch (err) {
-      await rm(staging, { recursive: true, force: true });
+      await removeTree(staging);
       if (isDiskError(err)) throw err;
       // Not a gzip or a tar, cut short, longer than pinned: not the pinned archive.
       return null;
@@ -212,12 +213,12 @@ async function installLocked(
       if (await exists(final)) {
         const trash = path.join(versionDir, `.trash-${randomBytes(4).toString('hex')}`);
         await rename(final, trash);
-        await rm(trash, { recursive: true, force: true });
+        await removeTree(trash).catch(() => {}); // the next sweep takes it: the new one goes in all the same
       }
       await rename(staging, final);
       await fsyncPath(versionDir);
     } finally {
-      await rm(staging, { recursive: true, force: true });
+      await removeTree(staging);
     }
     await pruneOld(name, opts.root, comp.version, opts.inUse?.() ?? []);
     const installed = await findInstalled(name, { root: opts.root, platform: opts.platform, manifest });
@@ -270,21 +271,21 @@ async function installLocked(
  * newer one: another Walnut build uses it, and never one in `inUse`: this
  * process still loads from it), crashed installs' leftovers, and archives and
  * partial downloads in .downloads/ that are not this version's or that no live
- * installer is writing.
+ * installer is writing. One that does not go stays for the next prune: the new version is in
+ * place by now, so a leftover never fails its install.
  */
 export async function pruneOld(name: ComponentName, root: string, keep: string, inUse: Iterable<string> = []): Promise<string[]> {
   const removed: string[] = [];
   const using = new Set(inUse);
   for (const v of await otherVersions(name, root, keep)) {
     if (compareVersions(v, keep) >= 0 || using.has(v)) continue;
-    await rm(path.join(root, name, v), { recursive: true, force: true });
-    removed.push(v);
+    if (await removeTree(path.join(root, name, v)).then(() => true, () => false)) removed.push(v);
   }
   const old = async (p: string) => stat(p).then((s) => Date.now() - s.mtimeMs > LEFTOVER_MS, () => false);
   const keepDir = path.join(root, name, keep);
   for (const e of await readdir(keepDir).catch(() => [] as string[])) {
     const p = path.join(keepDir, e);
-    if (e.startsWith('.trash-') || (e.startsWith('.staging-') && await old(p))) await rm(p, { recursive: true, force: true });
+    if (e.startsWith('.trash-') || (e.startsWith('.staging-') && await old(p))) await removeTree(p).catch(() => {});
   }
   const downloads = downloadsDir(root);
   for (const f of await readdir(downloads).catch(() => [] as string[])) {
@@ -311,5 +312,5 @@ function assetVersion(file: string, name: ComponentName): string | null {
 
 /** Remove a component entirely (every version and platform). */
 export async function removeComponent(name: ComponentName, root: string): Promise<void> {
-  await rm(path.join(root, name), { recursive: true, force: true });
+  await removeTree(path.join(root, name));
 }

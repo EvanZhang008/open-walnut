@@ -34,6 +34,7 @@ import type { AgentMemory } from '../sessions/agent-memory.js';
 import { artifactsDir, legacyArtifactsDir, legacyNotesDirOf, legacySkillsFileOf, NOTE_NAME_RE, notesDirOf, SHARED_KEY, skillsDirOf, SKILL_NAME_RE, TASK_ID_RE } from './paths.js';
 import { markSkillDirMoved, readSkillDir, writeSkillFile, type SkillFile } from './skill-files.js';
 import type { StoredMemory } from './node-memory.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export interface MoveReport { backup: string | null; renamed: boolean; skillScopes: number; skills: number; notes: number; memories: number }
 
@@ -58,7 +59,7 @@ async function keepTaken(from: string, rel: string): Promise<void> {
     await fsp.rename(from, dest);
   } catch {
     await fsp.cp(from, dest, { recursive: true });
-    await fsp.rm(from, { recursive: true, force: true });
+    await removeTree(from);
   }
 }
 
@@ -230,7 +231,7 @@ async function takeAllNotes(report: MoveReport): Promise<void> {
 
 async function removeIfEmpty(dir: string): Promise<void> {
   const left = await fsp.readdir(dir).catch(() => null);
-  if (left && left.every((n) => n.endsWith('.lock'))) await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  if (left && left.every((n) => n.endsWith('.lock'))) await removeTree(dir).catch(() => {});
 }
 
 // ── MEMORY.md ─────────────────────────────────────────────────────────────

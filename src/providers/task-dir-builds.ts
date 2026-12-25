@@ -12,6 +12,7 @@ import type { ChildProcessUse } from './daemon-child-spawn.js'
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { LSTAT_BATCH, exists, newestMtime, real, realAll, within } from './task-dir-paths.js'
 import { MAX_DIRS, defaultGitRunner, type GitRunner } from './task-dir-inspect.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** How deep the build-output walk goes (findBuildDirs); the repo walk has no depth limit, only MAX_DIRS. */
 const MAX_DEPTH = 6
@@ -322,7 +323,7 @@ export async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise
         // Put the parent's time back: a removal is not a use, and a sibling build folder judged next must not read new.
         let parent: fs.Stats | null = null
         try { parent = await fsp.stat(path.dirname(b)) } catch { /* gone */ }
-        await fsp.rm(b, { recursive: true, force: true })
+        await removeTree(b)
         if (parent) try { await fsp.utimes(path.dirname(b), parent.atime, parent.mtime) } catch { /* left new: the next round waits */ }
       }
       removed.push(path.relative(dir, b))

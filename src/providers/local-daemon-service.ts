@@ -31,6 +31,7 @@ import { parseProbing, probingCheckScript } from './daemon-update-probation.js'
 import { daemonBusyRefusal } from './exec-runs-hold.js'
 import { OVER_BUSY_FLAG } from './daemon-over-busy.js'
 import { STAGING_PREFIX } from './daemon-update-staging.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** The runner's own dir: the name every update path checks (daemon-net-update-io.ts STAGING). */
 /** How long the revive waits for a daemon after it loaded the service. */
@@ -109,7 +110,7 @@ export async function updateLocalService(executable: string, scope: 'user' | 'cr
     if (opts.record && (error as { buildFailed?: unknown } | null)?.buildFailed === true) await holdBuild(opts.record, error)
     throw error
   } finally {
-    if (!keep) await fsp.rm(directory, { recursive: true, force: true }).catch(() => {})
+    if (!keep) await removeTree(directory).catch(() => {})
     // Read here (and a failed build held above), so not left to read back.
     if (opts.record && launched && !keep) void unreadUpdates.write(opts.record.key, null)
   }

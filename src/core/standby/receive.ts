@@ -35,6 +35,7 @@ import { compareBatchPaths, type BatchFile, type BatchManifest, type BatchUpload
 import { verifyStandby, type VerifyResult } from './verify.js'
 import { parseStandbyWatchPointer, standbyPointerFresh, standbyWatchFiles, type StandbyWatchPointer } from '../../providers/standby-watch-files.js'
 import { log } from '../../logging/index.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 const gzip = promisify(zlib.gzip)
 const gunzip = promisify(zlib.gunzip)
@@ -82,7 +83,7 @@ async function sweepIncoming(dir: string, now: number): Promise<void> {
     const p = path.join(dir, name)
     const st = await fs.lstat(p).catch(() => null)
     const stale = name.startsWith('export-') ? EXPORT_STALE_MS : INCOMING_STALE_MS
-    if (st && now - st.mtimeMs > stale) await fs.rm(p, { recursive: true, force: true }).catch(() => {})
+    if (st && now - st.mtimeMs > stale) await removeTree(p).catch(() => {})
   }
 }
 

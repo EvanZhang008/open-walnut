@@ -21,6 +21,7 @@
 import type fsType from 'node:fs'
 import type pathType from 'node:path'
 import type cryptoType from 'node:crypto'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface TransferChild {
   pid?: number
@@ -292,7 +293,7 @@ export function createTransferCore(deps: TransferCoreDeps) {
         if (parts.length === 0) {
           if (!ownerless) continue
           var newest = await newestChange(dir, names)
-          if (newest !== null && now() - newest > UPLOAD_OWNERLESS_KEEP_MS) await deps.fs.promises.rm(dir, { recursive: true, force: true })
+          if (newest !== null && now() - newest > UPLOAD_OWNERLESS_KEEP_MS) await removeTree(dir, { fs: deps.fs })
           continue
         }
         var stale = 0
@@ -301,7 +302,7 @@ export function createTransferCore(deps: TransferCoreDeps) {
           if (now() - st.mtimeMs > UPLOAD_STALE_MS) { await deps.fs.promises.unlink(deps.path.join(dir, parts[j])); stale++ }
         }
         if (stale > 0 && names.length === stale + (names.indexOf(UPLOAD_RECORD) >= 0 ? 1 : 0)) {
-          await deps.fs.promises.rm(dir, { recursive: true, force: true })
+          await removeTree(dir, { fs: deps.fs })
         }
       } catch (_e) { /* the next first chunk tries again */ }
     }

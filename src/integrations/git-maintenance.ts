@@ -61,6 +61,7 @@ import type { DiskReservation, ReserveResult } from '../core/disk-reserve.js';
 import { ensureHubGcHook } from './git-hub-gc.js';
 import { estimateLooseBytes, freeLooseSpace } from './git-loose-space.js';
 import { BRAKE_POLL_MS, GC_TIMEOUT_MS, packBytesToRewrite, liveGc, packWriterAt, reachableBytes, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
+import { removeTreeSync } from '../utils/remove-tree.js';
 
 /** Run at most once per this many days (unless the size trigger fires). */
 export const MAINTENANCE_INTERVAL_DAYS = 7;
@@ -177,7 +178,7 @@ export function sweepGitDebris(gitDir: string, now = Date.now(), opts: { scanLoo
   let swept = 0;
   const rm = (p: string, recursive = false): void => {
     try {
-      if (recursive) fs.rmSync(p, { recursive: true, force: true });
+      if (recursive) removeTreeSync(p);
       else fs.unlinkSync(p);
       swept++;
       log.git.warn('git-maintenance swept stale debris', { path: p });

@@ -18,6 +18,7 @@ import type { PackMeta, PackReply } from './daemon-transfer-client.js';
 import { LOCAL_HOST } from './planner.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { readHostProfile, recordReach } from '../hosts/host-profile.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 /**
  * Where a host keeps transfer files: beside this server's own data dir here (an
@@ -54,7 +55,7 @@ export async function pruneLocalTransfers(now = Date.now()): Promise<number> {
     const stat = await fsp.stat(path.join(dir, name)).catch(() => null);
     if (!stat || now - stat.mtimeMs < KEEP_TRANSFER_FILES_MS) continue;
     if (await fsp.lstat(path.join(dir, name, '.attempt')).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT')) continue;
-    await fsp.rm(path.join(dir, name), { recursive: true, force: true }).catch(() => {});
+    await removeTree(path.join(dir, name)).catch(() => {});
     removed++;
   }
   return removed;

@@ -54,6 +54,7 @@ import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS } from './host-history-delta.js'
 import { decodeKept, encodeKept, type KeptFileRows, type KeptOnDisk } from './host-history-kept-file.js'
 import { sideOf, sideVersionOf, writeSide } from './host-history-kept-side.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export { KEPT_DISK_FORMAT, type KeptOnDisk } from './host-history-kept-file.js'
 export { KEPT_SIDE_FORMAT } from './host-history-kept-side.js'
@@ -494,5 +495,5 @@ export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): 
   rowsOnDiskWords = 0
   fileGen.clear()
   lastPruneAt = 0
-  if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }
+  if (o.files) { try { await removeTree(HOST_ANSWERS_CACHE_DIR) } catch { /* none, or no folder in this test's constants */ } }
 }

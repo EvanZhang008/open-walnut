@@ -261,7 +261,7 @@ describe('event-loop blocking ratchet', () => {
     const problems: string[] = [];
     for (const f of clean) {
       const text = fs.readFileSync(path.join(repoRoot, f), 'utf8');
-      for (const call of ['writeFileSync', 'renameSync', 'utimesSync', 'unlinkSync', 'appendFileSync', 'copyFileSync', 'rmSync']) {
+      for (const call of ['writeFileSync', 'renameSync', 'utimesSync', 'unlinkSync', 'appendFileSync', 'copyFileSync', 'rmSync', 'removeTreeSync']) {
         const n = (text.match(new RegExp(`\\b${call}\\(`, 'g')) ?? []).length;
         if (n > 0) problems.push(`${f}: ${n} ${call}( call(s); a trigger file is written through state-file-writer-core.ts, off the event loop`);
       }

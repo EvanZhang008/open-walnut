@@ -71,6 +71,7 @@ import { rehearseLateWriter, rehearseLauncherRace, rehearseServerKilledInFinalBa
 import { KILL_POINTS, TRIAL_FAILURES, rehearseCancel, rehearseCancelAfterCommit, rehearseFlagOff, rehearseHomePrefix, rehearseNoWitnesses, rehearseRestart, rehearseLedgerControl, rehearseKill, rehearseSwitchAndBack, rehearseTrialFailure, type Check } from './leader-switch/rehearsal.js'
 
 import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem, REMOTE_DIR } from './leader-switch/socket-room.js'
+import { removeTreeSync } from '../src/utils/remove-tree.js'
 
 declareOwnKills()
 const args = process.argv.slice(2)
@@ -91,7 +92,7 @@ const root = given ?? pickWorkRoot(stamp)
 const work = path.resolve(root, stamp)
 // The run's own folders that hold no file at its end (a refusal or a failure before anything was written): gone at exit,
 // so KEPT (keptLine) names only what holds evidence.
-if (dialRun) process.on('exit', () => { for (const p of ownPlaces()) if (noFileIn(p)) fs.rmSync(p, { recursive: true, force: true }) })
+if (dialRun) process.on('exit', () => { for (const p of ownPlaces()) if (noFileIn(p)) removeTreeSync(p) })
 function noFileIn(dir: string): boolean {
   try { return fs.readdirSync(dir, { withFileTypes: true }).every((e) => e.isDirectory() && noFileIn(path.join(dir, e.name))) } catch { return true }
 }
@@ -99,7 +100,7 @@ if (dialRun) {
   // B's roots: the Mac's (the plan's), the fake Mac's folder here, and S0's own fake Mac (in the work dir: s0FakeDir).
   const bRoots: string[] = []
   const planFile = flagOf('--real-plan')
-  const refuse = (why: string) => { console.error(`REFUSED  ${why}; nothing was done (no stage, no ssh, nothing on the Mac)`); if (!given) fs.rmSync(root, { recursive: true, force: true }); process.exit(2) }
+  const refuse = (why: string) => { console.error(`REFUSED  ${why}; nothing was done (no stage, no ssh, nothing on the Mac)`); if (!given) removeTreeSync(root); process.exit(2) }
   // A plan that does not read is refused below with the other arguments (realWorld), still before anything is done.
   if (planFile) { try { bRoots.push(String((JSON.parse(fs.readFileSync(planFile, 'utf8')) as { root: unknown }).root)) } catch { /* realWorld refuses it */ } }
   if (flagOf('--real-dial-fake')) bRoots.push(path.join(path.resolve(flagOf('--real-dial-fake')!), 'b2b-real'))
@@ -559,7 +560,7 @@ function finish(): never {
   makeWritable(work)
   const voided = !failed && voidedBy !== ''
   const passed = !failed && !voided
-  if (passed && !has('--keep')) for (const p of ownPlaces()) fs.rmSync(p, { recursive: true, force: true })
+  if (passed && !has('--keep')) for (const p of ownPlaces()) removeTreeSync(p)
   console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `${ownPlaces().join(' and ')} removed (--keep keeps it)`}`)
   if (!passed || has('--keep')) console.log(keptLine())
   process.exit(failed ? 1 : voided ? 4 : 0)

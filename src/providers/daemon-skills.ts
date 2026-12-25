@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ok, fail, type Answer, type Answers, type DaemonEnv, type DaemonLog } from './daemon-module-deps.js'
 import { daemonServiceConfigFiles } from './daemon-service-config.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export interface DaemonSkillsDeps {
   daemonEnv: DaemonEnv
@@ -204,7 +205,7 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
               return
             }
           }
-          fs.rmSync(link, { recursive: true, force: true })
+          removeTreeSync(link)
         }
         fs.mkdirSync(skillsDir, { recursive: true })
         fs.symlinkSync(canonicalDir, link)

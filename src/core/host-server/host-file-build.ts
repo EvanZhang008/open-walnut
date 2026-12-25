@@ -37,6 +37,7 @@ import { killChildGroup } from '../process-group-kill.js'
 import { DAEMON_SOURCE_FILES } from '../../providers/daemon-version-check.js'
 import { daemonVersionAt, staleDependencies } from './clone-deps.js'
 import type { HostFileTarget } from './host-target.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export interface CloneBuild {
   /** The git checkout this server's dist was built in. */
@@ -165,7 +166,7 @@ async function chooseDependencies(b: CloneBuild, tree: string, reuseWeb: boolean
     const linked = await daemonVersionAt(tree, b.daemonSources ?? DAEMON_SOURCE_FILES)
     if (linked === want) return webStale.length ? { install: 'web', why: `the checkout's web/node_modules lacks what this commit declares (${webStale.join(', ')})` } : { install: null, why: '' }
     // Links only (to the checkout's entries and the clone's own packages): removing them touches neither.
-    await fs.promises.rm(path.join(tree, 'node_modules'), { recursive: true, force: true })
+    await removeTree(path.join(tree, 'node_modules'))
     await fs.promises.rm(path.join(tree, 'web', 'node_modules'), { force: true })
     const rules = stale.length ? `; ${stale.join(', ')}` : ''
     return { install: 'root', why: `the checkout's install builds ${linked ?? 'a Walnut of unknown version'}, not this server's ${want}${rules}` }
@@ -277,7 +278,7 @@ export async function pruneAbandonedWork(dir: string, prefix: string, now = Date
     const old = now - at > 2 * BUILD_MS
     // A dir without its owner file is one being made right now, unless it is old.
     if (old || (owner && !alive(owner.pid))) {
-      await fs.promises.rm(work, { recursive: true, force: true }).catch(() => undefined)
+      await removeTree(work).catch(() => undefined)
       removed.push(work)
     }
   }

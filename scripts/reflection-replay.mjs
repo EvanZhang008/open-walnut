@@ -160,6 +160,7 @@ out.counts = out.candidates.reduce((acc, c) => ({ ...acc, [c.kind]: (acc[c.kind]
 out.countsByNode = out.candidates.reduce((acc, c) => ({ ...acc, [c.node]: { ...acc[c.node], [c.kind]: (acc[c.node]?.[c.kind] ?? 0) + 1 } }), {});
 out.transcripts = { found: transcripts.found.size, missing: transcripts.missing.size };
 process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
-fs.rmSync(scratch, { recursive: true, force: true });
+// It holds copies of the user's threads: gone, or the run says so.
+(await import(src('utils/remove-tree.ts'))).removeTreeSync(scratch);
 // The logger and other modules keep timers: the replay is done.
 process.exit(0);

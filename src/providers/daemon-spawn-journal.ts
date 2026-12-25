@@ -16,6 +16,7 @@ import path from 'node:path'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { SpawnInfo } from './daemon-session-types.js'
 import type { DaemonEnv } from './daemon-module-deps.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export interface DaemonSpawnJournalDeps {
   daemonEnv: DaemonEnv
@@ -293,7 +294,7 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     }
     const ids = journaledIds()
     if (legacy.length > 0 && legacy.every((name) => !isJournalSid(name) || ids.has(name))) {
-      try { fs.rmSync(LEGACY_SPAWN_LEDGER_DIR, { recursive: true, force: true }) } catch { /* retried next start */ }
+      try { removeTreeSync(LEGACY_SPAWN_LEDGER_DIR) } catch { /* retried next start */ }
     }
   }
 

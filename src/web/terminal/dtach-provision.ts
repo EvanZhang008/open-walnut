@@ -56,6 +56,7 @@ import {
 } from './dtach-probe-script.js'
 import { readPrebuiltDtach } from './dtach-prebuilt.js'
 import { log } from '../../logging/index.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export type { DtachResolution, DtachSource, HostOs } from './dtach-probe-script.js'
 
@@ -216,7 +217,7 @@ async function provisionLocal(): Promise<DtachResolution> {
     log.web.info('dtach provisioned (local)', { path: LOCAL_BIN, version: DTACH_VERSION })
     return { kind: 'ok', path: LOCAL_BIN, source: 'built' }
   } finally {
-    await fs.rm(srcDir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(srcDir).catch(() => {})
   }
 }
 

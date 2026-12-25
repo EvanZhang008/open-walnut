@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { WALNUT_HOME } from '../../constants.js'
 import { cloneOrCopyFile } from '../../lib/clone-file.js'
 import { createSubsystemLogger } from '../../logging/index.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 const log = createSubsystemLogger('plugin-loader')
 
@@ -393,10 +394,10 @@ export async function createPluginGeneration(options: {
         break
       }
     } catch (error) {
-      await fs.rm(root, { recursive: true, force: true })
+      await removeTree(root)
       throw error
     }
-    await fs.rm(root, { recursive: true, force: true })
+    await removeTree(root)
     if (attempt >= COPY_ATTEMPTS) {
       throw new Error(`plugin source changed while it was being copied (${COPY_ATTEMPTS} copies in a row: something keeps writing in ${srcRoot})`)
     }
@@ -548,7 +549,7 @@ async function adoptOrphanGeneration(id: string, dir: string, srcRoot: string, e
         await fs.writeFile(path.join(root, STAMP), JSON.stringify(next))
       } catch {
         // Not ours yet: removed, so the copy below starts in an empty folder.
-        await fs.rm(root, { recursive: true, force: true }).catch(() => {})
+        await removeTree(root).catch(() => {})
         return null
       }
       log.info('plugin copy taken over from a stopped process: source unchanged', { id })
@@ -622,7 +623,7 @@ export async function disposePluginGeneration(generation: PluginGeneration): Pro
   set.delete(generation.root)
   if (set.size === 0) liveRoots.delete(generation.id)
   if ((await readStamp(generation.root))?.pid !== process.pid) return
-  await fs.rm(generation.root, { recursive: true, force: true })
+  await removeTree(generation.root)
 }
 
 export async function pruneOrphanGenerations(id: string, cacheRoot?: string): Promise<void> {
@@ -642,7 +643,7 @@ export async function pruneOrphanGenerations(id: string, cacheRoot?: string): Pr
       if (!Number.isInteger(pid) || (pid as number) <= 0) continue
       if (!processGone(pid as number)) continue
       // A prune never fails a load: a folder it cannot remove stays for the next one.
-      await fs.rm(root, { recursive: true, force: true }).catch((error) => {
+      await removeTree(root).catch((error) => {
         log.warn('could not remove a stopped process\'s plugin copy', { id, root, error: String(error) })
       })
     }

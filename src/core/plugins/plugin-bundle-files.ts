@@ -37,6 +37,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { createSubsystemLogger } from '../../logging/index.js'
 import { isProcessAlive } from '../../utils/process.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 const log = createSubsystemLogger('plugin-loader')
 
@@ -178,7 +179,7 @@ export async function pruneDeadBundles(dir: string, now = Date.now()): Promise<n
   }
   let removed = 0
   for (const name of doomed) {
-    await fsp.rm(path.join(dir, name), { recursive: true, force: true }).then(() => { removed++ }, () => undefined)
+    await removeTree(path.join(dir, name)).then(() => { removed++ }, () => undefined)
   }
   if (removed) log.info('plugin bundles: removed the bundles no running process keeps', { dir, removed })
   return removed
@@ -196,7 +197,7 @@ export function resetBundleFilesForTesting(): void {
 /** The folder of the bundle whose entry is `outfile` (newBundleEntry), whatever part of it a failed build wrote. */
 export async function removeBundleOf(outfile: string): Promise<void> {
   const dir = ownDirOf(outfile)
-  if (dir) await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  if (dir) await removeTree(dir).catch(() => undefined)
 }
 
 /** Delete these files now. Only for a bundle never evaluated, or a one-file bundle once evaluated. */

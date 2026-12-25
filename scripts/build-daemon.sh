@@ -118,6 +118,7 @@ SOURCES=(
   src/lib/no-answer-report.ts
   src/lib/awake-deadline.ts
   src/utils/in-flight.ts
+  src/utils/remove-tree.ts
   src/lib/sleep-ledger.ts
   src/providers/machine-record.ts
   src/core/machine-starved-ledger.ts

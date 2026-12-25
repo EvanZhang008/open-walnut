@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rename, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { hasCapability } from '../capabilities.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export const VOICE_CHUNK_BYTES = 256 * 1024
 export const VOICE_MAX_CHUNK_BYTES = 512 * 1024
@@ -328,7 +329,7 @@ export class VoiceArchiveStore {
     const out: Array<{ id: string; record?: VoiceRecord; bytes: number; modifiedMs: number }> = []
     for (const name of entries) {
       // A discard a crash interrupted.
-      if (name.startsWith('.discard-')) { await rm(join(this.root, name), { recursive: true, force: true }); continue }
+      if (name.startsWith('.discard-')) { await removeTree(join(this.root, name)); continue }
       if (!UUID.test(name)) continue
       const id = name.toLowerCase()
       let bytes = 0
@@ -371,7 +372,7 @@ export class VoiceArchiveStore {
       // Out of the way in one step, so a crash never leaves half a take that still lists.
       const trash = join(this.root, `.discard-${randomUUID()}`)
       try { await rename(this.dir(id), trash) } catch (err) { if (missing(err)) return false; throw err }
-      await rm(trash, { recursive: true, force: true })
+      await removeTree(trash)
       return true
     })
     this.locks.set(id, current)

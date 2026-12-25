@@ -66,6 +66,7 @@ import { Router, type Request, type Response } from 'express'
 import { autoGcHub } from '../../integrations/git-hub-gc.js'
 import { isDiskBulkWriteBlocked } from '../../core/disk-watermark.js'
 import { log } from '../../logging/index.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 /** Fixed repo name inside the hub dir — one data repo per companion box. */
 const HUB_REPO_NAME = 'walnut-data.git'
@@ -227,7 +228,7 @@ export function resumeMismatchReason(
 
 async function evictSession(s: UploadSession, why: string): Promise<void> {
   sessions.delete(s.id)
-  await fsp.rm(s.dir, { recursive: true, force: true }).catch(() => {})
+  await removeTree(s.dir).catch(() => {})
   log.web.warn('bundle-push: dropped upload lease', { uploadId: s.id, bytes: s.bytes, why })
 }
 
@@ -286,7 +287,7 @@ async function sweepStaleSessions(now = Date.now(), force = false): Promise<void
     const touched = meta?.touchedAt
       || await fsp.stat(dir).then((st) => st.mtimeMs).catch(() => 0)
     if (!touched || now - touched > SESSION_TTL_MS) {
-      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {})
+      await removeTree(dir).catch(() => {})
       log.web.warn('bundle-push: swept abandoned lease dir', { uploadId: id, ageMs: touched ? now - touched : null })
       continue
     }
@@ -608,7 +609,7 @@ gitBundlePushRouter.post('/bundle/finish', async (req: Request, res: Response) =
   }
   sessions.delete(uploadId) // single-shot: success or failure, session is spent
   const bundlePath = bundlePathFor(session.dir)
-  const cleanup = (): void => { fs.rm(session.dir, { recursive: true, force: true }, () => {}) }
+  const cleanup = (): void => { void removeTree(session.dir).catch(() => {}) }
 
   try {
     // 1. Integrity: whole-file hash must match what the client computed.
@@ -688,11 +689,11 @@ gitBundlePushRouter.post('/bundle/finish', async (req: Request, res: Response) =
 /** Test hook: forget all sessions and remove staging (fresh state per test). */
 export async function _resetBundlePushForTesting(): Promise<void> {
   for (const s of sessions.values()) {
-    await fsp.rm(s.dir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(s.dir).catch(() => {})
   }
   sessions.clear()
   lastSweepAt = 0
-  await fsp.rm(stagingDir(), { recursive: true, force: true }).catch(() => {})
+  await removeTree(stagingDir()).catch(() => {})
 }
 
 /** Test hook: drop the in-memory lease map WITHOUT touching disk — the exact

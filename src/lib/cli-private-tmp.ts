@@ -17,6 +17,7 @@
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { removeTree } from '../utils/remove-tree.js'
 
 export const CLI_TMP_PREFIX = 'walnut-cli-tmp-'
 
@@ -35,7 +36,7 @@ async function sweepStale(root: string, now: number): Promise<void> {
     try {
       const st = await fsp.lstat(dir)
       if (!st.isDirectory() || now - st.mtimeMs < STALE_MS) continue
-      await fsp.rm(dir, { recursive: true, force: true })
+      await removeTree(dir)
     } catch { /* raced or pinned: the next process tries again */ }
   }
 }
@@ -54,7 +55,7 @@ export async function withPrivateTmp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJ
   try {
     return await run({ ...env, TMPDIR: dir, TMP: dir, TEMP: dir })
   } finally {
-    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(dir).catch(() => {})
   }
 }
 

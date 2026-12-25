@@ -111,7 +111,7 @@ describe('nothing ages or removes what is kept', () => {
 
   it('the upkeep module removes no file itself: its only unlink is the link to a kept dir that is gone', () => {
     const own = code.get('src/core/kept-sent-files.ts')!
-    expect(own).not.toMatch(/\.(?:rm|rmdir|rmSync|truncate)\(/)
+    expect(own).not.toMatch(/\.(?:rm|rmdir|rmSync|truncate)\(|\bremoveTree/)
     expect(own.match(/\.unlink\(/g)).toHaveLength(1)
     expect(own).toContain('.unlink(scratch)')
   })

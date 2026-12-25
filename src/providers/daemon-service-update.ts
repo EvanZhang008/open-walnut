@@ -20,6 +20,7 @@ import { parseServiceSetLine } from './service-set.js'
 import { clearPiecesLine, joinPiecesLine, PIECE_LIST, pieceListBytes, sendPieces } from './daemon-update-pieces.js'
 import { CHUNK_BYTES, chunkDirName, removeStaging, sendChunks, slices, type PayloadKind } from './daemon-update-chunks.js'
 import type { NamedPiece } from './content-pieces.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 // Judged and read in daemon-update-readback.ts, which tests do not replace with a double.
 export { judgeServiceUpdate, sshUpdateHost }
@@ -201,7 +202,7 @@ async function stageRemoteDaemonBinary(
     }
     return await sendAndBuild(whole, expectedVersion, io)
   } finally {
-    if (temporary) await fsp.rm(temporary, { recursive: true, force: true })
+    if (temporary) await removeTree(temporary)
   }
 }
 

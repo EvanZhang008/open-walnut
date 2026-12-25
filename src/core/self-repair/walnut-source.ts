@@ -26,6 +26,7 @@ import { getConfig } from '../config-manager.js';
 import { log } from '../../logging/index.js';
 import { isFollower } from '../server-role.js';
 import { clause } from '../../utils/format.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export type WalnutSourceKind =
   /** The checkout the running server was built from. */
@@ -170,7 +171,7 @@ export async function ensureWalnutSource(opts: { timeoutMs?: number } = {}): Pro
 async function cloneUpstream(timeoutMs: number): Promise<WalnutSource> {
   const target = defaultCloneDir();
   const staging = `${target}.cloning-${process.pid}`;
-  await fsp.rm(staging, { recursive: true, force: true });
+  await removeTree(staging);
   log.notif.info('self-repair: cloning Walnut source', { repoUrl: WALNUT_REPO_URL, target });
   const startedAt = Date.now();
   try {
@@ -191,14 +192,14 @@ async function cloneUpstream(timeoutMs: number): Promise<WalnutSource> {
     });
     // The user may have cloned by hand while ours ran: theirs wins.
     if (isWalnutCheckout(target)) {
-      await fsp.rm(staging, { recursive: true, force: true });
+      await removeTree(staging);
     } else {
       await fsp.rename(staging, target);
     }
     log.notif.info('self-repair: Walnut source cloned', { target, ms: Date.now() - startedAt });
     return { dir: target, kind: 'clone' };
   } catch (err) {
-    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+    await removeTree(staging).catch(() => {});
     log.notif.warn('self-repair: clone failed', { error: err instanceof Error ? err.message : String(err), ms: Date.now() - startedAt });
     throw err;
   }

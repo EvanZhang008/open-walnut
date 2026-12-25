@@ -21,6 +21,7 @@ import path from 'node:path';
 import { machineIdPath } from './local-state.js';
 import { homeRecordFile } from '../home-move.js';
 import { pidAlive, processStart } from '../self-update/install-lock.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export interface PendingSwitch {
   /** The restored folder (absolute). */
@@ -141,7 +142,7 @@ export async function deletePreviousData(home: string): Promise<string> {
   if (!named || aside === h) throw new Error(`${aside} is not the folder a switch set aside; Walnut leaves it alone.`);
   const st = await fs.lstat(aside).catch(() => null);
   if (st?.isSymbolicLink()) throw new Error(`${aside} is a link; Walnut leaves it alone.`);
-  if (st) await fs.rm(aside, { recursive: true, force: true });
+  if (st) await removeTree(aside);
   await fs.rm(switchDonePath(h), { force: true });
   return aside;
 }

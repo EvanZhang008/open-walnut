@@ -40,6 +40,7 @@ import { spawn, execFile, execFileSync } from 'node:child_process'
 import { gitChildEnv } from '../lib/git-env.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** Pinned release — bump deliberately. */
 export const CODE_SERVER_VERSION = '4.98.2'
@@ -256,7 +257,7 @@ export function createCodeServer(use: CodeServerUse = {}) {
       curl.on('exit', (code) => resolve(code === 0 ? { ok: true } : { ok: false, error: `curl exit ${code}` }))
     })
     if (!dl.ok) {
-      await fsp.rm(tmp, { recursive: true, force: true })
+      await removeTree(tmp)
       return dl
     }
 
@@ -266,14 +267,14 @@ export function createCodeServer(use: CodeServerUse = {}) {
       p.on('exit', (code) => resolve(code === 0 ? { ok: true } : { ok: false, error: `tar exit ${code}` }))
     })
     if (!untar.ok) {
-      await fsp.rm(tmp, { recursive: true, force: true })
+      await removeTree(tmp)
       return untar
     }
 
     // Tarball unpacks as code-server-<ver>-<plat>-<arch>/ — normalize the name.
     const unpacked = (await fsp.readdir(tmp)).find((d) => d.startsWith('code-server-') && !d.endsWith('.tar.gz'))
     if (!unpacked) {
-      await fsp.rm(tmp, { recursive: true, force: true })
+      await removeTree(tmp)
       return { ok: false, error: 'tarball unpacked to unexpected layout' }
     }
     const dest = path.join(libDir(), `code-server-${CODE_SERVER_VERSION}`)
@@ -287,7 +288,7 @@ export function createCodeServer(use: CodeServerUse = {}) {
         p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`cp exit ${code}`))))
       })
     }
-    await fsp.rm(tmp, { recursive: true, force: true })
+    await removeTree(tmp)
     const entry = path.join(dest, 'out', 'node', 'entry.js')
     try {
       await fsp.access(entry)

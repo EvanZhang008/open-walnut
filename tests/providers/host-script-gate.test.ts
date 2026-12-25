@@ -1142,15 +1142,15 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
   })
 
   it('a folder in its place is removed in one place, prune, once its result is old; every other removal is of a temp name', () => {
-    const removed = [...scripts.matchAll(/fs\.promises\.rm\(([^,)]+)/g)].map((m) => m[1])
+    const removed = [...scripts.matchAll(/\bremoveTree\(([^,)]+)/g)].map((m) => m[1])
     expect(removed).toEqual(['run.made', 'made', 'made', 'dir'])
-    expect(scripts).not.toMatch(/\b(rmSync|rmdir|rmdirSync)\(/)
+    expect(scripts).not.toMatch(/\b(rm|rmSync|rmdir|rmdirSync|removeTreeSync)\(/)
     const prune = bodyOf(scripts, 'async function prune(')
-    inOrder(prune, ['await removeStaleTemps(deps.root, deps.pidAlive, RESULT_KEEP_MS, now())', 'at = (await fs.promises.stat(files(dir).result)).mtimeMs', 'if (now() - at > RESULT_KEEP_MS) {', 'await fs.promises.rm(dir, { recursive: true, force: true })'])
+    inOrder(prune, ['await removeStaleTemps(deps.root, deps.pidAlive, RESULT_KEEP_MS, now())', 'at = (await fs.promises.stat(files(dir).result)).mtimeMs', 'if (now() - at > RESULT_KEEP_MS) {', 'await removeTree(dir)'])
     // What is under a temp name is taken out of that name first, then removed: a writer still at
     // work loses its own rename as a whole.
     const sweep = bodyOf(text('providers/detached-registry.ts'), 'export async function removeStaleTemps(')
-    inOrder(sweep, ['const m = TEMP_RE.exec(name)', 'const taken = tempBeside(p)', 'await fs.promises.rename(p, taken)', 'await fs.promises.rm(taken, { recursive: true, force: true })'])
-    expect(sweep.match(/fs\.promises\.rm\(/g) ?? []).toHaveLength(1)
+    inOrder(sweep, ['const m = TEMP_RE.exec(name)', 'const taken = tempBeside(p)', 'await fs.promises.rename(p, taken)', 'await removeTree(taken)'])
+    expect(sweep.match(/\bremoveTree\(/g) ?? []).toHaveLength(1)
   })
 })

@@ -34,6 +34,7 @@ import zlib from 'node:zlib'
 import { binaryLinkOf, type BinaryInstall } from './install-kind.js'
 import { clearBad, markBad } from './held-versions.js'
 import { pidAlive, takeLock } from './install-lock.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export { pidAlive, takeLock }
 
@@ -263,7 +264,7 @@ export interface PruneOptions {
  * Remove a directory tree without holding the event loop: a live install runs
  * inside a serving server, and the old Node archive is thousands of files.
  */
-const rmTree = (dir: string): Promise<void> => fs.promises.rm(dir, { recursive: true, force: true })
+const rmTree = (dir: string): Promise<void> => removeTree(dir)
 
 /**
  * Remove every version but `keep` and the ones a running Walnut sits in, and
@@ -283,14 +284,19 @@ export async function pruneVersions(root: string, keep: Array<string | null>, op
     if (name.startsWith('.')) {
       if (!name.startsWith('.download-') || full === opts.ownWork) continue
     } else if (kept.includes(name) || !fs.existsSync(path.join(full, 'walnut'))) continue
-    await rmTree(full)
-    removed.push(path.join('versions', name))
+    // Under a leftover's name first: one that does not go whole is known to the next prune without its `walnut` file. The new
+    // version is linked by now, so a leftover fails no update.
+    let going = full
+    if (!name.startsWith('.')) {
+      going = path.join(versions, `.download-old-${name}-${process.pid}`)
+      try { await fs.promises.rename(full, going) } catch { going = full }
+    }
+    if (await rmTree(going).then(() => true, () => false)) removed.push(path.join('versions', name))
   }
   // The self-contained archive install.sh used to put here, once it is neither and nothing runs from it.
   const app = path.join(root, 'app')
   if (!kept.includes('app') && opts.appInUse === false && fs.existsSync(path.join(app, 'bin', 'walnut'))) {
-    await rmTree(app)
-    removed.push('app')
+    if (await rmTree(app).then(() => true, () => false)) removed.push('app')
   }
   return removed
 }

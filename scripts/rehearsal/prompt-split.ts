@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeTreeSync } from '../../src/utils/remove-tree.js';
 
 const NEW_TREE = path.resolve(import.meta.dir, '../..');
 const args = new Map<string, string>();
@@ -283,7 +284,7 @@ const A_TREE = args.get('a') ?? '';
 
 function homeFrom(name: string, from: string): string {
   const home = path.join(WORK, name);
-  fs.rmSync(home, { recursive: true, force: true });
+  removeTreeSync(home);
   fs.mkdirSync(path.join(home, 'runtime'), { recursive: true });
   for (const s of ['', '-wal', '-shm']) if (fs.existsSync(from + s)) fs.copyFileSync(from + s, path.join(home, `sessions.sqlite${s}`));
   return home;

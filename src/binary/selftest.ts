@@ -15,6 +15,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { RUNTIME_MARKER } from './runtime-tree.js'
 import { singleFile } from '../lib/single-file.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 type Check = { name: string; required: boolean; run: () => Promise<string> }
 
@@ -235,6 +236,6 @@ export async function runSelftest(): Promise<number> {
       console.log(JSON.stringify({ check: check.name, ok: false, required: check.required, ms: Date.now() - started, error: message.slice(0, 300) }))
     }
   }
-  fs.rmSync(tmp, { recursive: true, force: true })
+  removeTreeSync(tmp)
   return failed === 0 ? 0 : 1
 }

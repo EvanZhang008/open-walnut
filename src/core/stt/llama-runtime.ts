@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import type { LlamaTarget, QwenSize } from './qwen-plan.js';
 import { extractTarGz } from './untar.js';
 import { downloadFile, sha256File } from '../components/download.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export const LLAMA_TAG = 'b11756';
 const RUNTIME_BASE = `https://github.com/EvanZhang008/open-walnut/releases/download/stt-runtime-${LLAMA_TAG}`;
@@ -169,7 +170,7 @@ async function pruneOld(size: QwenSize, home: string): Promise<void> {
     if (!keepModels.has(base)) await rm(join(home, 'models', name), { force: true });
   }
   for (const name of await readdir(join(home, 'runtime')).catch(() => [] as string[])) {
-    if (name !== LLAMA_TAG && name !== `${LLAMA_TAG}.verified`) await rm(join(home, 'runtime', name), { recursive: true, force: true });
+    if (name !== LLAMA_TAG && name !== `${LLAMA_TAG}.verified`) await removeTree(join(home, 'runtime', name));
   }
 }
 
@@ -187,10 +188,10 @@ export async function installLlama(target: LlamaTarget, size: QwenSize, onProgre
     const archive = join(home, 'downloads', runtime.name);
     await downloadPinned(runtime, archive, onProgress, signal);
     const staging = `${runtimeDir}.extract`;
-    await rm(staging, { recursive: true, force: true });
+    await removeTree(staging);
     await mkdir(staging, { recursive: true });
     await extractTarGz(archive, staging);
-    await rm(runtimeDir, { recursive: true, force: true });
+    await removeTree(runtimeDir);
     await rename(staging, runtimeDir);
     await writeFile(markerOf(runtimeDir), runtime.sha256);
     await rm(archive, { force: true });

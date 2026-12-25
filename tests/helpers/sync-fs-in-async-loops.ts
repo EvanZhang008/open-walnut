@@ -9,6 +9,9 @@ const ARRAY_CALLBACKS = new Set(['forEach', 'map', 'filter', 'flatMap', 'some', 
 const isLoop = (n: ts.Node) => ts.isForStatement(n) || ts.isForOfStatement(n) || ts.isForInStatement(n) || ts.isWhileStatement(n) || ts.isDoStatement(n)
 const isAsync = (f: ts.Node) => (ts.getCombinedModifierFlags(f as ts.Declaration) & ts.ModifierFlags.Async) !== 0
 
+/** node:fs, and removeTreeSync (src/utils/remove-tree.ts), which is an rmSync by another name. */
+const NODE_FS = /^(?:node:)?fs$|\/remove-tree\.js$/
+
 /** The `<line>:<callee>` of every hit in one file's text. */
 export function syncFsInAsyncLoops(text: string, name = 'x.ts'): string[] {
   const sf = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
@@ -17,7 +20,7 @@ export function syncFsInAsyncLoops(text: string, name = 'x.ts'): string[] {
   const syncNames = new Set<string>()
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue
-    if (!/^(node:)?fs$/.test(st.moduleSpecifier.text) || !st.importClause) continue
+    if (!NODE_FS.test(st.moduleSpecifier.text) || !st.importClause) continue
     const c = st.importClause
     if (c.name) fsNames.add(c.name.text)
     if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) fsNames.add(c.namedBindings.name.text)
@@ -102,7 +105,7 @@ export function syncFsCalls(text: string, name = 'x.ts'): string[] {
   const syncNames = new Set<string>()
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue
-    if (!/^(node:)?fs$/.test(st.moduleSpecifier.text) || !st.importClause) continue
+    if (!NODE_FS.test(st.moduleSpecifier.text) || !st.importClause) continue
     const c = st.importClause
     if (c.name) fsNames.add(c.name.text)
     if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) fsNames.add(c.namedBindings.name.text)

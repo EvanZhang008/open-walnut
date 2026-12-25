@@ -23,6 +23,7 @@ import { chunkStream, SMALL_FILE_BYTES } from './chunker.js';
 import { chunkMapOffLoop } from './chunk-worker.js';
 import { packIdFromKey, type PackInfo, type Snapshot, type TreeEntry } from './format.js';
 import { PackCache, PackWriter, RepoError, Repository, shouldCompress, treeChunks, type LoadedIndex } from './repository.js';
+import { removeTree } from '../../../utils/remove-tree.js';
 
 /** A file whose bytes no longer match the chunk map its worker made (it changed while read). */
 class FileMovedError extends Error {}
@@ -96,7 +97,7 @@ export async function runRepoBackup(
   }
 
   // Where runs before the kept copies (sqlite-mirror.ts) staged theirs: a leftover goes.
-  await fs.rm(path.join(opts.dataDir, 'tmp', 'backup-staging-repo'), { recursive: true, force: true });
+  await removeTree(path.join(opts.dataDir, 'tmp', 'backup-staging-repo'));
   const scanned = await scanDataDir(opts.dataDir);
   const sqlite = await mirrorSqliteDbs(opts.dataDir);
   const all: ManifestEntry[] = [...scanned, ...sqlite.entries].sort((a, b) => a.path.localeCompare(b.path));

@@ -39,6 +39,7 @@ import { endServerThenRemove, ephemeralStartTimeoutMs, failedStartLines } from '
 import { reserveEphemeralDisk, watchEphemeralDisk } from './ephemeral-disk.js'
 import { ephemeralLoadWaitMs, ephemeralMaxLoad, waitForCalmMachine } from './ephemeral-load.js'
 import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
 const EPHEMERAL_IDLE_TTL_MS = ephemeralIdleTtlMs()
@@ -111,7 +112,7 @@ export async function runEphemeralLauncher(): Promise<void> {
   const runtimeDir = ephemeralRuntimeDir(tmpDir)
   if (!runtimeDir) {
     process.stderr.write(`ephemeral: unexpected snapshot dir name ${tmpDir}\n`)
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     process.exit(1)
     return
   }
@@ -126,7 +127,7 @@ export async function runEphemeralLauncher(): Promise<void> {
   } catch (err) {
     process.stderr.write(`ephemeral: cannot create runtime dir ${runtimeDir}: ${(err as Error).message}\n`)
     for (const dir of [tmpDir, ...createdRuntimeDirs]) {
-      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
+      try { removeTreeSync(dir) } catch { /* best-effort */ }
     }
     process.exit(1)
     return
@@ -148,7 +149,7 @@ export async function runEphemeralLauncher(): Promise<void> {
     snapshot = copyDataSnapshot(WALNUT_HOME, tmpDir)
   } catch (err) {
     process.stderr.write(`ephemeral: could not write the snapshot: ${err instanceof Error ? err.message : String(err)}\n`)
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
     unregisterEphemeralDir(registryFile, tmpDir)
     process.exit(1)
@@ -161,7 +162,7 @@ export async function runEphemeralLauncher(): Promise<void> {
     fs.writeFileSync(path.join(tmpDir, DATA_COPY_MARKER), JSON.stringify({ copiedFrom: WALNUT_HOME, at: new Date().toISOString() }))
   } catch (err) {
     process.stderr.write(`ephemeral: could not mark the snapshot as a copy: ${err instanceof Error ? err.message : String(err)}\n`)
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
     unregisterEphemeralDir(registryFile, tmpDir)
     process.exit(1)
@@ -186,7 +187,7 @@ export async function runEphemeralLauncher(): Promise<void> {
     droppedQueuedMessages = dropSnapshotQueuedMessages(tmpDir)
   } catch (err) {
     process.stderr.write(`ephemeral: ${err instanceof Error ? err.message : String(err)}\n`)
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
     unregisterEphemeralDir(registryFile, tmpDir)
     process.exit(1)
@@ -206,7 +207,7 @@ export async function runEphemeralLauncher(): Promise<void> {
 
   child.on('error', (err) => {
     process.stderr.write(`ephemeral: spawn failed — ${err.message}\n`)
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
     unregisterEphemeralDir(registryFile, tmpDir)
     process.exit(1)
@@ -223,7 +224,7 @@ export async function runEphemeralLauncher(): Promise<void> {
   }
   if (childPid == null) {
     process.stderr.write('ephemeral: child.pid is undefined — spawn may have failed\n')
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    try { removeTreeSync(tmpDir) } catch { /* best-effort */ }
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
     unregisterEphemeralDir(registryFile, tmpDir)
     process.exit(1)
@@ -455,7 +456,7 @@ export async function runEphemeralChild(): Promise<void> {
     // caps the wait, after which the dirs are removed regardless.
     const removeAll = async (waitMs: number) => {
       for (const dir of snapshotDirsToRemove(tmpDir!)) {
-        try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
+        try { removeTreeSync(dir) } catch { /* best-effort */ }
       }
       if (!runtimeDir) return
       await Promise.race([removeEphemeralRuntimeDirs(runtimeDir), new Promise((r) => setTimeout(r, waitMs))])

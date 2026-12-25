@@ -35,6 +35,7 @@ import { pcmToWav, joinSegmentTexts, SAMPLE_RATE } from './wav-segment.js';
 import type { SttResult } from './types.js';
 import { log } from '../../logging/index.js';
 import { markSwitchRunning, clearSwitchRunning } from '../sessions/running-switches.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 /** Hears one 16 kHz WAV through the normal engine path (transcribeAudio). */
 export type HearWav = (wav: Buffer) => Promise<SttResult>;
@@ -276,7 +277,7 @@ async function prepareDir(): Promise<void> {
     const path = join(dir, name);
     if (held.has(path)) continue;
     const info = await stat(path).catch(() => null);
-    if (info && Date.now() - info.mtimeMs > TAKE_IDLE_MS) await rm(path, { force: true, recursive: true }).catch(() => {});
+    if (info && Date.now() - info.mtimeMs > TAKE_IDLE_MS) await removeTree(path).catch(() => {});
   }
 }
 

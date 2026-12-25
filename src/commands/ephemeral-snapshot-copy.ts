@@ -15,6 +15,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 export type SnapshotCopyOptions = {
   /** Force the mode (tests); by default one probe file decides. */
@@ -175,7 +176,7 @@ export function copySnapshotTree(home: string, dest: string, filter: (src: strin
   })
   for (const s of skipped) {
     // After a partial clone a left-out folder may hold part of itself: make it empty, as reported.
-    fs.rmSync(path.join(dest, s.entry), { recursive: true, force: true })
+    removeTreeSync(path.join(dest, s.entry))
     fs.mkdirSync(path.join(dest, s.entry), { recursive: true })
   }
   if (skipped.length > 0) {

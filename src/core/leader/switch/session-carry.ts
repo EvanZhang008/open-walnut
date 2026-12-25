@@ -33,6 +33,7 @@ import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from '../../../providers/transcript-a
 import { engineFolderName, homeSessionRows, moveRefusal, realPath } from './home-sessions.js'
 import { cliHostOf } from '../../sessions/session-row-owner.js'
 import { engineCaps } from '../../agents/engine-registry.js'
+import { removeTreeSync } from '../../../utils/remove-tree.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UUID_JSONL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i
@@ -526,7 +527,7 @@ export async function placeCarriedRecords(o: { switchId: string; home: string; s
   }
   if (!keepCarry) {
     if (fs.existsSync(carryTargetDir(o.standbyDir))) ownerWritable(carryTargetDir(o.standbyDir))
-    fs.rmSync(carryTargetDir(o.standbyDir), { recursive: true, force: true })
+    removeTreeSync(carryTargetDir(o.standbyDir))
   }
   o.deps.log(keepCarry ? 'warn' : 'info', 'leader switch: the sessions\' records are in place on this machine', { switchId: o.switchId, sessions: out.sessions, bytes: out.bytes, folders: out.folders, conflicts: out.conflicts, missing: out.missing, setAside: out.setAside, carryKept: keepCarry })
   return out

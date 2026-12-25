@@ -30,6 +30,7 @@ import { limiter, placeOf, scanHome, type ScanResult } from './scan.js'
 import { STAGING_NAME, removeDeadOwners } from './scratch.js'
 import { stageFile, type StageOutcome } from './stage.js'
 import { STANDBY_FORMAT, STANDBY_VERSION, compareBatchPaths, type BatchManifest } from './types.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export { VoidBatch, RoundFailed, databaseStat, type BatchOptions, type BatchOutcome, type BatchStats } from './batch-run.js'
 
@@ -134,7 +135,7 @@ export async function takeBatch(opts: BatchOptions): Promise<BatchOutcome> {
     if (err instanceof VoidBatch) return { ok: false, reason: err.message, stats }
     return { ok: false, reason: err instanceof Error ? err.message : String(err), stats }
   } finally {
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+    await removeTree(stagingDir).catch(() => {})
   }
 }
 

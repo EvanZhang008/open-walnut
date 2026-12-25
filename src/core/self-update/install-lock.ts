@@ -20,6 +20,7 @@ import { execFile } from '../../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { removeTreeSync } from '../../utils/remove-tree.js'
 
 /** An owner line that was never written is a lock being made, for at most this long. */
 const UNOWNED_STALE_MS = 60_000
@@ -86,7 +87,7 @@ async function takeOver(lock: string, d: Required<LockDeps>): Promise<boolean> {
     // A taker that died inside it: its takeover directory goes after a minute.
     const st = statOf(gate)
     if (st && d.now() - st.mtimeMs < UNOWNED_STALE_MS) return false
-    fs.rmSync(gate, { recursive: true, force: true })
+    removeTreeSync(gate)
     try { fs.mkdirSync(gate) } catch { return false }
   }
   try {
@@ -103,13 +104,13 @@ async function takeOver(lock: string, d: Required<LockDeps>): Promise<boolean> {
     if (!moved || moved.ino !== judged.ino || moved.dev !== judged.dev) {
       // A new lock replaced the stale one after the judging: it goes back.
       if (!fs.existsSync(lock)) { try { fs.renameSync(aside, lock) } catch { /* below */ } }
-      fs.rmSync(aside, { recursive: true, force: true })
+      removeTreeSync(aside)
       return false
     }
-    fs.rmSync(aside, { recursive: true, force: true })
+    removeTreeSync(aside)
     return true
   } finally {
-    fs.rmSync(gate, { recursive: true, force: true })
+    removeTreeSync(gate)
   }
 }
 
@@ -159,6 +160,6 @@ export async function takeLock(root: string, deps: LockDeps = {}): Promise<() =>
   }
   fs.writeFileSync(ownerFile, `${token}\n`)
   return () => {
-    if (readText(ownerFile)?.trim() === token) fs.rmSync(lock, { recursive: true, force: true })
+    if (readText(ownerFile)?.trim() === token) removeTreeSync(lock)
   }
 }

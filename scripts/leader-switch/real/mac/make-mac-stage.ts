@@ -24,6 +24,7 @@ import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
 import { distTarArgs, sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from './stage-sqlite.js'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from './stage.js'
+import { removeTreeSync } from '../../../../src/utils/remove-tree.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const args = process.argv.slice(2)
@@ -97,11 +98,11 @@ const tgz = (name: string, cmd: string, a: string[], cwd = REPO) => new Promise<
 await tgz('code.tgz', 'git', ['archive', '--format=tar', commit])
 // The library goes in beside dist (unpacked into <root>/code, it is <root>/code/vendor/sqlite/darwin), copied from --sqlite as checked above.
 const sqliteStage = path.join(stg, 'sqlite')
-fs.rmSync(sqliteStage, { recursive: true, force: true })
+removeTreeSync(sqliteStage)
 fs.mkdirSync(path.join(sqliteStage, STAGE_SQLITE_DIR), { recursive: true, mode: 0o700 })
 for (const f of STAGE_SQLITE_FILES) fs.copyFileSync(path.join(sqliteDir, f), path.join(sqliteStage, STAGE_SQLITE_DIR, f))
 await tgz('dist.tgz', 'tar', distTarArgs(REPO, sqliteStage))
-fs.rmSync(sqliteStage, { recursive: true, force: true })
+removeTreeSync(sqliteStage)
 console.error(`SQLite packed: ${sqliteDir}/libsqlite3.dylib sha256 ${createHash('sha256').update(fs.readFileSync(path.join(sqliteDir, 'libsqlite3.dylib'))).digest('hex')}`)
 if (args.includes('--no-node-modules')) await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--files-from=/dev/null'])
 else await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--exclude=node_modules/.cache', '--exclude=node_modules/onnxruntime-node', '--exclude=node_modules/onnxruntime-web', '--exclude=node_modules/@huggingface', '--exclude=node_modules/playwright-core/.local-browsers', 'node_modules'])
@@ -110,7 +111,7 @@ if (!fs.existsSync(cache)) { console.error(`no ${cache}: the darwin cross-compil
 fs.copyFileSync(cache, path.join(stg, 'bun'))
 // The run folder: staged on the Mac into <root>/run, the token 0600.
 const runDir = path.join(stg, 'run')
-fs.rmSync(runDir, { recursive: true, force: true })
+removeTreeSync(runDir)
 fs.mkdirSync(runDir, { mode: 0o700 })
 const token = randomBytes(32).toString('hex')
 fs.writeFileSync(path.join(runDir, 'token'), `${token}\n`, { mode: 0o600 })

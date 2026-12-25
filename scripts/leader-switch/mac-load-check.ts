@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database, { sqliteLibrary, sqliteLibraryProblem } from '../../src/lib/sqlite.js'
 import { loadedSqliteRefusal, STAGE_SQLITE_DIR } from './real/mac/stage-sqlite.js'
+import { removeTreeSync } from '../../src/utils/remove-tree.js'
 
 await import('../../src/web/server.js')
 await import('./machine-ops.js')
@@ -41,7 +42,7 @@ try {
 } catch (e) {
   console.error(`mac-load-check: a SQLite database file under ${dir}: ${e instanceof Error ? e.message : String(e)}`)
   process.exitCode = 1
-} finally { fs.rmSync(dir, { recursive: true, force: true }) }
+} finally { removeTreeSync(dir) }
 if (process.exitCode) process.exit(1)
 console.log('loaded')
 process.exit(0)

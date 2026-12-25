@@ -17,6 +17,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
+import { removeTreeSync } from '../../src/utils/remove-tree.js'
 
 const port = Number(process.env.RESTART_MEASURE_PORT ?? 3561)
 if (port === 3456) throw new Error('Production port is forbidden')
@@ -139,7 +140,7 @@ const end = async () => {
   try { process.kill(-launcher.pid!, 'SIGTERM') } catch { /* gone */ }
   await Promise.race([exited, sleep(20_000)])
   try { process.kill(-launcher.pid!, 'SIGKILL') } catch { /* gone */ }
-  fs.rmSync(root, { recursive: true, force: true })
+  removeTreeSync(root)
   fs.rmSync(manifest, { force: true })
   process.exit(0)
 }

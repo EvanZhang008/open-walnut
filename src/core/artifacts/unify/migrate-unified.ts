@@ -24,6 +24,7 @@ import path from 'node:path';
 import { log } from '../../../logging/index.js';
 import { linksIntoTree, unlinkVaultPlaces } from './old-places.js';
 import { artifactRules, invertMap, mapPath, mapVaultPath, numbered, planArtifacts, planVault, TREE_TOP_NAMES, vaultRules, type MoveMap, type MoveRule } from './layout.js';
+import { removeTree } from '../../../utils/remove-tree.js';
 
 export const UNIFIED_FILE = '.unified.json';
 export const STAGE = '.unify-stage';
@@ -138,7 +139,7 @@ export async function unifyTree(dirs: UnifyDirs, input: UnifyInput, placed?: Pla
 
   // 1. The shadow.
   const stage = path.join(dirs.artifacts, STAGE);
-  await fsp.rm(stage, { recursive: true, force: true });
+  await removeTree(stage);
   const all: Array<{ from: string; to: string }> = [
     ...vPlan.moves.map(([f, t]) => ({ from: path.join(dirs.notes, f), to: path.join(stage, t) })),
     ...aPlan.moves.map(([f, t]) => ({ from: path.join(dirs.artifacts, f), to: path.join(stage, t) })),
@@ -151,7 +152,7 @@ export async function unifyTree(dirs: UnifyDirs, input: UnifyInput, placed?: Pla
   const staged = await filesUnder(stage);
   if (staged.length !== all.length) bad.push(`the shadow holds ${staged.length} files, the move ${all.length}`);
   if (bad.length) {
-    await fsp.rm(stage, { recursive: true, force: true });
+    await removeTree(stage);
     throw new Error(`the shadow does not match: ${bad.slice(0, 5).join('; ')}${bad.length > 5 ? ` (+${bad.length - 5})` : ''}`);
   }
 
@@ -247,7 +248,7 @@ export async function mergeInto(from: string, to: string): Promise<void> {
 /** Whatever a merge could not place stays, in the backups: never deleted. */
 async function keepLeftovers(stage: string, to: string): Promise<void> {
   if ((await filesUnder(stage)).length) { await fsp.mkdir(path.dirname(to), { recursive: true }); await fsp.rename(stage, `${to}-${stamp()}`); }
-  else await fsp.rm(stage, { recursive: true, force: true });
+  else await removeTree(stage);
 }
 
 export async function writeRecord(dirs: UnifyDirs, record: UnifiedRecord): Promise<void> {
@@ -313,7 +314,7 @@ export async function rollbackUnified(dirs: UnifyDirs, placed?: Placed): Promise
   const back = backPlanner(record);
   const live = await filesUnder(dirs.artifacts, (r) => r === '.backup' || r === STAGE || r === UNIFIED_FILE || r.startsWith(`${UNIFIED_FILE}.tmp`) || r.endsWith('.lock') || r === '.moved.json');
   const stage = path.join(dirs.artifacts, STAGE);
-  await fsp.rm(stage, { recursive: true, force: true });
+  await removeTree(stage);
   const movedSince = new Set(record.moves.map(([, t]) => t));
   let madeSince = 0;
   const plan: Array<{ rel: string; to: string }> = live.map((rel) => {
@@ -334,7 +335,7 @@ export async function rollbackUnified(dirs: UnifyDirs, placed?: Placed): Promise
   }
   for (const p of plan) await cloneFile(path.join(dirs.artifacts, p.rel), p.to);
   for (const p of plan) {
-    if ((await hashOf(path.join(dirs.artifacts, p.rel))) !== (await hashOf(p.to))) { await fsp.rm(stage, { recursive: true, force: true }); throw new Error(`roll back copy differs: ${p.rel}`); }
+    if ((await hashOf(path.join(dirs.artifacts, p.rel))) !== (await hashOf(p.to))) { await removeTree(stage); throw new Error(`roll back copy differs: ${p.rel}`); }
   }
   const tops = [...new Set(live.map((r) => r.split('/')[0]!))];
   const next: UnifiedRecord = { ...record, state: 'rolling-back', kept: path.join('.backup', `unified-tree-${stamp()}`), tops };

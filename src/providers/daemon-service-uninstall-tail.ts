@@ -28,6 +28,7 @@ import { HOST_SERVER_STATE_DIR } from './daemon-service-state-move.js'
 import { stopOldFollowers } from './stop-followers.js'
 import { standbyWatchFiles } from './standby-watch-files.js'
 import type { ServicePlatform, ServiceSet } from './service-set.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface UninstallTailInput {
   home: string
@@ -82,7 +83,7 @@ async function stopStandbyWatchOf(o: UninstallTailInput): Promise<void> {
 export async function afterServiceUninstall(o: UninstallTailInput): Promise<SetRemoveResult | null> {
   const root = o.set.installRoot
   await fs.rm(path.join(root, LAUNCHER_SCRIPT_NAME), { force: true }).catch(() => {})
-  await fs.rm(path.join(root, LAUNCHER_DIR_NAME), { recursive: true, force: true }).catch(() => {})
+  await removeTree(path.join(root, LAUNCHER_DIR_NAME)).catch(() => {})
   await stopFollowersOf(root, o)
   await stopStandbyWatchOf(o)
   await removeServiceMode(root).catch(() => { /* the entry reads a doubt as the daemon */ })

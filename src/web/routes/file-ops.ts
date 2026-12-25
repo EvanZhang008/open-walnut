@@ -65,6 +65,7 @@ import { log } from '../../logging/index.js'
 import { isPersonInOwnWindow } from './person-caller.js'
 import { isCredentialFileName, refusedWithCopies } from '../../providers/credential-files-core.js'
 import { CONFIG_HISTORY_DIR_NAME } from '../../core/config-history-name.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export type FileOpName = 'mkdir' | 'create' | 'rename' | 'duplicate' | 'delete'
 
@@ -441,7 +442,9 @@ async function execLocal(prepared: PreparedOp): Promise<{ path?: string }> {
             `${filePath} is a folder — deleting it removes everything inside`,
           )
         }
-        await fsp.rm(filePath, { recursive, force: false })
+        // What is no folder goes with a plain rm: it could never take a folder put there since the look above.
+        if (st.isDirectory()) await removeTree(filePath, { mustExist: true })
+        else await fsp.rm(filePath)
         return {}
       }
     }

@@ -24,6 +24,7 @@ import { programRegistryFile } from '../../src/providers/session-registry-path.j
 import { kindOf, snapshotFromRows } from './mac-judge.js'
 import { MAC_GATE_IN_ROOT, macWatch, type DialogAnswer, type WatchAnswer, type WatchStartArgs } from './mac-watch.js'
 import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
+import { removeTreeSync } from '../../src/utils/remove-tree.js'
 
 /** This repo's root on the machine the operation runs on (its own checkout, or B's staged code). */
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -388,7 +389,7 @@ export const OPS = {
   write: (p: string, content: string): void => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, content) },
   mkdir: (p: string): void => { fs.mkdirSync(p, { recursive: true }) },
   rename: (from: string, to: string): void => fs.renameSync(from, to),
-  rm: (p: string): void => fs.rmSync(p, { recursive: true, force: true }),
+  rm: (p: string): void => removeTreeSync(p),
   chmod: (p: string, mode: number): void => fs.chmodSync(p, mode),
   /** `bytes` random bytes written over `p` at `offset` (a database broken on purpose). */
   corrupt: (p: string, offset: number, bytes: number): void => {

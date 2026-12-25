@@ -26,6 +26,7 @@ import { defaultReadStartTime } from './daemon-core.js'
 import { DETACHED_RUNS_STATE_DIR, HOST_SERVER_STATE_DIR } from './daemon-service-state-move.js'
 import { DETACHED_KINDS, processStart, readRegistry } from './detached-registry.js'
 import { serviceRegistryFile } from './session-registry-path.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export interface SetRemoveDeps {
   /** kill(pid, 0): true unless the pid is gone (EPERM counts as alive). */
@@ -130,11 +131,11 @@ export async function removeServiceSetDir(home: string, set: ServiceSet, uid: nu
   if (!st.isDirectory() || st.isSymbolicLink()) return { removed: false, dir, why: 'it is not a plain directory' }
   const runs = await stillRuns(set, runtimeDirs, d)
   if (runs) return { removed: false, dir, why: runs }
-  await fs.rm(dir, { recursive: true, force: true })
+  await removeTree(dir)
   // The /tmp fallback of a home too long for sockets lives outside the set's dir: only this set's own.
   for (const rt of runtimeDirs) {
     if (rt.startsWith(dir + path.sep) || !isServiceSetRuntimeDir(rt, home, uid) || !rt.endsWith(`-${set.id}`)) continue
-    await fs.rm(rt, { recursive: true, force: true }).catch(() => {})
+    await removeTree(rt).catch(() => {})
   }
   return { removed: true, dir }
 }

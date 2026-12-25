@@ -41,6 +41,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { computeContentHash } from '../utils/file-ops.js'
 import { log } from '../logging/index.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** Who produced a snapshot. Drives the source pill in the UI, nothing else. */
 export type SnapshotWriter = 'baseline' | 'user' | 'live' | 'merge' | 'agent'
@@ -191,7 +192,7 @@ export async function pruneFileHistoryDirs(maxDirs = MAX_FILE_DIRS): Promise<num
   const doomed = stamped.slice(0, stamped.length - maxDirs)
   for (const d of doomed) {
     try {
-      await fsp.rm(d.dir, { recursive: true, force: true })
+      await removeTree(d.dir)
     } catch { /* best effort */ }
   }
   return doomed.length
@@ -307,6 +308,6 @@ export async function readSnapshot(
 /** Drop all history for one file (tests, and a future "forget this file" action). */
 export async function forgetFile(ref: SnapshotRef): Promise<void> {
   try {
-    await fsp.rm(dirFor(ref), { recursive: true, force: true })
+    await removeTree(dirFor(ref))
   } catch { /* best effort */ }
 }

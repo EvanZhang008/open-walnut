@@ -980,7 +980,7 @@ describe('source guards', () => {
 
   it('every function in demo-home.ts that removes anything runs the sweep first', () => {
     const fns = src('demo-home.ts').split(/\n(?=export (?:async )?function |(?:async )?function )/)
-    const removal = /\b(?:fs\.rm|fs\.rmdir|fs\.unlink|rmSync|unlinkSync|rmdirSync|removeDemoTerminalDir)\(/
+    const removal = /\b(?:fs\.rm|fs\.rmdir|fs\.unlink|rmSync|unlinkSync|rmdirSync|removeTree|removeTreeSync|removeDemoTerminalDir)\(/
     const removers = fns.filter(fn => removal.test(fn))
     expect(removers.map(fn => /function (\w+)/.exec(fn)?.[1])).toEqual(['clearDemoHome'])
     for (const fn of removers) {

@@ -72,6 +72,7 @@ import { evictGenerations, sweepWorkDirs, type Eviction } from './static-mirror-
 import {
   GENS_DIR, bundleIdInHtml, isUsableGeneration, inPool, listGenerations, listTree, workDirFor, type Generation,
 } from './static-mirror-generations.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 export { bundleIdInHtml } from './static-mirror-generations.js'
 
@@ -201,10 +202,10 @@ async function refreshNow(opts: MirrorRefreshOptions, evict: MirrorEvictOptions 
     if (!(await isUsableGeneration(dest))) {
       // A half-written directory from a killed deploy must not be adopted as a
       // generation, and must not block this one: replace it wholesale.
-      await fs.promises.rm(dest, { recursive: true, force: true })
+      await removeTree(dest)
       await fs.promises.mkdir(path.dirname(dest), { recursive: true })
       staging = workDirFor(dest, 'partial')
-      await fs.promises.rm(staging, { recursive: true, force: true })
+      await removeTree(staging)
       const before = (await listGenerations(mirrorDir, currentId))[0]
       await copyTree(staticDir, staging, before?.dir)
       // Publish by rename, so neither this server's requests nor another
@@ -219,7 +220,7 @@ async function refreshNow(opts: MirrorRefreshOptions, evict: MirrorEvictOptions 
   } catch (err) {
     result.warnings.push(`copy: ${err instanceof Error ? err.message : String(err)}`)
     // The copy that failed is this refresh's own: nothing is left of it for a later pass to find.
-    if (staging) await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => {})
+    if (staging) await removeTree(staging).catch(() => {})
   }
 
   try {
@@ -319,7 +320,7 @@ async function adoptLegacyLayout(mirrorDir: string): Promise<void> {
   const names = (await fs.promises.readdir(mirrorDir)).filter((name) => name !== GENS_DIR)
   if (await exists(dest)) {
     // Already adopted (or a name clash): the top-level copy is redundant.
-    for (const name of names) await fs.promises.rm(path.join(mirrorDir, name), { recursive: true, force: true })
+    for (const name of names) await removeTree(path.join(mirrorDir, name))
     return
   }
   await fs.promises.mkdir(dest, { recursive: true })

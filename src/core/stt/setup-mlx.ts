@@ -18,13 +18,14 @@
 
 import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
-import { readdir, stat, rm, unlink } from 'node:fs/promises';
+import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { log } from '../../logging/index.js';
 import { sttSpawnEnv } from './spawn-env.js';
 import { DEFAULT_MLX_MODEL } from './engine-mlx.js';
 import { runStreaming, creepingProgress, type SetupEvent, type StreamRunResult } from './setup-stream.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -437,7 +438,7 @@ async function* setupMlxEnvInner(opts: MlxSetupOptions): AsyncGenerator<SetupEve
 
   // A venv dir without a working interpreter is a half-made one of ours: start clean.
   if (!(await isFile(python))) {
-    await rm(venv, { recursive: true, force: true }).catch(() => {});
+    await removeTree(venv).catch(() => {});
     yield { type: 'progress', percent: 5, message: 'Creating the Python environment...' };
     let created = false;
     let last: StreamRunResult | null = null;
@@ -453,7 +454,7 @@ async function* setupMlxEnvInner(opts: MlxSetupOptions): AsyncGenerator<SetupEve
         onTick: creepingProgress(5, 1, 12, 'Creating the Python environment...'),
       }));
       if (last.code === 0 && await isFile(python)) { created = true; break; }
-      await rm(venv, { recursive: true, force: true }).catch(() => {});
+      await removeTree(venv).catch(() => {});
     }
     if (!created) {
       yield last ? failure('Creating the Python environment', last) : { type: 'error', message: 'Setup stopped' };

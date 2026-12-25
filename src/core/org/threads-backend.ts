@@ -23,6 +23,7 @@ import { isFollower } from '../server-role.js'
 import { dbNodes, dirtyNodes, getMeta, readNodeForCheck, replaceNode, setMeta, threadsDb, threadsDbGeneration, threadsDbPath } from './threads-db.js'
 import type { ThreadsFile } from './threads-model.js'
 import { exportDirtyNodes, flushThreadsExports, jsonNodes, parseThreadsText, sha256, syncFromJson, threadsDir, threadsJsonFile } from './threads-sync.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 // ── The switch: the experiment, cached, read again on every config change ──
 
@@ -199,7 +200,7 @@ async function importAll(): Promise<boolean> {
       await fs.cp(threadsDir(), backup, { recursive: true, errorOnExist: true, force: false })
     } catch (err) {
       // A copy cut short is no backup: it goes, and the move waits for the next start.
-      await fs.rm(backup, { recursive: true, force: true }).catch(() => {})
+      await removeTree(backup).catch(() => {})
       log.task.warn('org threads: the backup of the threads files failed; Threads stay in their JSON files', { error: err instanceof Error ? err.message : String(err) })
       return false
     }
@@ -213,7 +214,7 @@ async function importAll(): Promise<boolean> {
       files.push({ node, file: parseThreadsText(text, node), mark: { hash: sha256(text), mtime: st.mtimeMs, size: st.size } })
     } catch (err) {
       log.task.warn('org threads: a threads file did not read; Threads stay in their JSON files', { node, error: err instanceof Error ? err.message : String(err) })
-      if (backup) await fs.rm(backup, { recursive: true, force: true }).catch(() => {})
+      if (backup) await removeTree(backup).catch(() => {})
       return false
     }
   }
@@ -236,7 +237,7 @@ async function importAll(): Promise<boolean> {
       ...(m ? { node: m.node, difference: m.difference } : { error: err instanceof Error ? err.message : String(err) }),
     })
     // Its files were never touched: the copy made for this try goes, so tries at each start never pile up.
-    if (backup) await fs.rm(backup, { recursive: true, force: true }).catch(() => {})
+    if (backup) await removeTree(backup).catch(() => {})
     return false
   }
   log.task.info('org threads: moved to the database', { nodes: files.length, threads: files.reduce((n, f) => n + f.file.threads.length, 0), backup })

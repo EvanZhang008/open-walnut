@@ -35,6 +35,7 @@ import type { BackupConfig, BackupDestinationConfig, RestoreStatus } from '../..
 import { log } from '../../logging/index.js';
 import { getBackupScheduler } from './backup.js';
 import { isPersonAtThisMachine } from './expose.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export const encryptedBackupRouter = Router();
 
@@ -268,7 +269,7 @@ encryptedBackupRouter.post('/restore', async (req: Request, res: Response) => {
       if (abort.signal.aborted) {
         // The folder was new or empty when this restore began (checked above): all in it is
         // this restore's, so it goes, and no half-restored data is left to be taken for whole.
-        await fs.rm(await fs.realpath(targetDir).catch(() => targetDir), { recursive: true, force: true }).catch(() => {});
+        await removeTree(await fs.realpath(targetDir).catch(() => targetDir)).catch(() => {});
         log.web.info('backup: restore cancelled', { targetDir });
         setRestore({ ...status, running: false, cancelled: true, finishedAt: new Date().toISOString() });
         return;

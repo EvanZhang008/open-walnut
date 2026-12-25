@@ -33,6 +33,7 @@ import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { isThrowawayDataDir } from '../helper-build.js'
 import { resolveStaticDir } from '../../web/static-dir.js'
 import { appLaunchEnv } from '../../providers/session-env.js'
+import { removeTree } from '../../utils/remove-tree.js'
 
 export type ExtBrowser = 'chrome' | 'firefox'
 export const EXT_BROWSERS: readonly ExtBrowser[] = ['chrome', 'firefox']
@@ -191,7 +192,7 @@ export function installExtension(browser: ExtBrowser, root = installRoot(), from
     await fsp.mkdir(root, { recursive: true })
     const next = `${key}.new-${process.pid}`
     const old = `${key}.old-${process.pid}`
-    await fsp.rm(next, { recursive: true, force: true })
+    await removeTree(next)
     for (const f of files) {
       const to = path.join(next, f.name)
       await fsp.mkdir(path.dirname(to), { recursive: true })
@@ -199,10 +200,10 @@ export function installExtension(browser: ExtBrowser, root = installRoot(), from
     }
     await fsp.writeFile(path.join(next, MARKER), JSON.stringify(await markerFor(browser, root, serverUrl, await readMarker(key))))
     // The browser reads the folder at its own times: it moves aside and back in one rename each.
-    await fsp.rm(old, { recursive: true, force: true })
+    await removeTree(old)
     if (await there(key)) await fsp.rename(key, old)
     await fsp.rename(next, key)
-    await fsp.rm(old, { recursive: true, force: true })
+    await removeTree(old)
     return { dir: key, build: await installedBuild(browser, root) }
   })()
   inFlight.set(key, work)

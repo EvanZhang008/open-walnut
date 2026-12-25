@@ -27,6 +27,7 @@ import path from 'node:path'
 import { XCODE_PROJECT_PARTS, XCODE_STORES, scanBuild } from './task-dir-builds.js'
 import { exists, real, realAll, within } from './task-dir-paths.js'
 import type { SweepStop } from './task-dir-sweep-gate.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** Where bun keeps its transpiler cache on this host (the folders that exist are pruned). */
 export function bunTranspilerCacheDirs(env: NodeJS.ProcessEnv, home: string, platform: string = process.platform): string[] {
@@ -163,7 +164,7 @@ export async function pruneCacheEntries(dirs: readonly string[], olderThanMs: nu
       if (Math.max(st.mtimeMs, st.atimeMs) >= cutoff) continue
       try {
         const bytes = await bytesUnder(p)
-        await fsp.rm(p, { recursive: true, force: true })
+        await removeTree(p)
         out.removedFiles++
         out.removedBytes += bytes
       } catch { /* gone or busy: next time */ }
@@ -291,5 +292,5 @@ export async function pruneXcodeCaches(dirs: readonly string[], olderThanMs: num
 /** Deletes what a removal moved aside in this cache folder; what stays is met again next round. */
 async function clearRemoving(top: string): Promise<void> {
   const names = await fsp.readdir(top).catch(() => [] as string[])
-  for (const n of names) if (n.startsWith(REMOVING)) await fsp.rm(path.join(top, n), { recursive: true, force: true }).catch(() => {})
+  for (const n of names) if (n.startsWith(REMOVING)) await removeTree(path.join(top, n)).catch(() => {})
 }

@@ -22,6 +22,7 @@ import path from 'node:path'
 import {
   GENS_DIR, isWorkDir, listGenerations, measureGenerations, sortGenerations, workDirFor, type Generation,
 } from './static-mirror-generations.js'
+import { removeTree } from '../utils/remove-tree.js'
 
 /** A build no connected window runs stays servable this long after its stamp (subject to MIN_GENERATIONS). */
 export const RETENTION_MS = 72 * 60 * 60 * 1000
@@ -156,7 +157,7 @@ export async function sweepWorkDirs(mirrorDir: string): Promise<void> {
   try {
     for (const name of await fs.promises.readdir(gensDir)) {
       if (!isWorkDir(name) || workDirOwnerRuns(name)) continue
-      await fs.promises.rm(path.join(gensDir, name), { recursive: true, force: true })
+      await removeTree(path.join(gensDir, name))
     }
   } catch { /* nothing to sweep */ }
 }
@@ -220,7 +221,7 @@ export async function evictGenerations(pass: EvictionPass): Promise<{ generation
         await fs.promises.rename(victim.dir, away)
         evictions.push(step)
         removed.push(victim.id)
-        await fs.promises.rm(away, { recursive: true, force: true })
+        await removeTree(away)
       } catch { /* best effort */ }
     }
     // A victim with a kept build after it in the list: that build's size counted only the files no

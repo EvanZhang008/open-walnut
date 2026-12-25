@@ -30,7 +30,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { rename, rm } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,6 +44,7 @@ import { componentsRoot, lockFile } from './paths.js';
 import { currentPlatform, currentPlatformSync } from './platform.js';
 import { COMPONENT_NAMES, componentErrorCode, isPermanentFailure, type ComponentName, type ComponentStatus } from './types.js';
 import { compareVersions } from './version.js';
+import { removeTree } from '../../utils/remove-tree.js';
 
 export * from './types.js';
 export { COMPONENTS } from './catalog.js';
@@ -438,7 +439,7 @@ export function markInstalledBroken(name: ComponentName, err: unknown): void {
       const lock = await acquireLock(lockFile(componentsRoot(), name), { waitMs: 60_000 });
       try {
         const trash = path.join(path.dirname(inst.dir), `.trash-${randomBytes(4).toString('hex')}`);
-        if (await rename(inst.dir, trash).then(() => true, () => false)) await rm(trash, { recursive: true, force: true });
+        if (await rename(inst.dir, trash).then(() => true, () => false)) await removeTree(trash);
       } finally {
         await lock.release();
       }

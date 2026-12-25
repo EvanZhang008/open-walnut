@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import Database, { sqliteLibrary, sqliteLibraryProblem } from '../../src/lib/sqlite.ts';
 import { SPLIT_PROMPT_ROWS_SQL } from '../../src/core/session-prompts.ts';
 import { STORE_FORMAT_PROBE_TIMEOUT_MS, isolatedBuildEnv, probeStoreFormats } from '../../src/core/store-format-probe.ts';
+import { removeTree } from '../../src/utils/remove-tree.ts';
 
 // Load Walnut's library before any raw bun:sqlite open, including a caller's test fixture.
 if (process.platform === 'darwin') sqliteLibrary();
@@ -89,7 +90,7 @@ async function checkTaskStore({ file, home, tmpDir, run }) {
       throw new Error(refusal ?? `The last-known-good build could not read a copy of task schema ${version}; rollback was not started.`);
     }
     return { checked: true, version };
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await removeTree(root); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

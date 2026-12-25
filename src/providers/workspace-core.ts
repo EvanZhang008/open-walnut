@@ -44,6 +44,8 @@
  * Imported by daemon-standalone.ts (createWorkspaceCore). The factory body references NOTHING at module scope: every helper lives inside it and every capability comes from `deps`.
  */
 
+import { removeTree } from '../utils/remove-tree.js'
+
 /** What the daemon needs from its host process (node or bun). */
 /** One entry of `git worktree list --porcelain` (types are erased, so the injected body stays self-contained). */
 export interface WorktreeEntry { path: string; branch?: string }
@@ -953,7 +955,7 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
         if ((await realish(afterEntries[k].path)) === targetReal) registered = true
       }
       if (!registered && isInside(target, wt) && target !== wt && (await exists(target))) {
-        await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
+        await removeTree(target, { fs: deps.fs }).catch(() => {})
       }
       if (!branchExisted && !registered) {
         var tip = await git(['rev-parse', '--verify', '-q', 'refs/heads/' + branch], tl.mainTop)

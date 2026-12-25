@@ -348,6 +348,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/host-exec-wait.ts': { max: 6, why: 'a wait_for\'s looks at the log (host_exec_read with wait_for), not a start or an adoption: left for its own change' },
   'src/providers/host-exec-matcher.ts': { max: 2, why: 'runWaitMatcher\'s heartbeat runs in the matcher child process, not the daemon; cpuOfPid reads /proc at once on purpose (the thread pool may be held by a mount that stopped answering, see there)' },
   'src/providers/host-exec-probe.ts': { max: 1, why: 'the WSL check: one read of /proc/sys/kernel/osrelease per process, its answer kept' },
+  'src/utils/remove-tree.ts': { max: 5, why: 'removeTreeSync\'s own rm, the looks around it and its hold on the folder: its callers are counted where they call it, and a run or a restore calls removeTree' },
   'src/providers/host-script-detached.ts': { max: 12, why: 'a detached plugin script\'s result and output tails (exec.script, a command of its own): left for its own change' },
   'src/providers/host-script-core.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-guards.ts': { max: 0, why: CLEAN },

@@ -25,6 +25,7 @@
 
 import { NODE_DISCOVERY_SHELL } from './host-runtime-core.js'
 import { shellQuote } from './host-exec-line.js'
+import { removeTreeSync } from '../utils/remove-tree.js'
 
 /** A shell that reads no rc file of its own: a login shell from passwd is preferred over it. */
 const PLAIN_SH = new Set(['sh', 'dash'])
@@ -218,9 +219,9 @@ export function createShellSetupStore(deps: ShellSetupStoreDeps) {
       const file = path.join(tmpDir, 'setup')
       fs.writeFileSync(file, text, { mode: 0o600 })
       fs.chmodSync(file, 0o600)
-      return { file, remove: () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* gone */ } } }
+      return { file, remove: () => { try { removeTreeSync(tmpDir) } catch { /* gone */ } } }
     } catch (err) {
-      if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* gone */ } }
+      if (tmpDir) { try { removeTreeSync(tmpDir) } catch { /* gone */ } }
       deps.log?.('warn', 'shell_setup: could not write it for host.preflight', { error: String(err) })
       return null
     }
