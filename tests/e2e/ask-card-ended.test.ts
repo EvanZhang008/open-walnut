@@ -499,7 +499,8 @@ const unknown = (how: string) => how.startsWith('gone from')
 /** Words with the ids and the number of their own case taken out: two cases told the same read the same. */
 const sameFor = (c: Case, text: string) => text.replace(/\b[0-9a-z]{8}-[0-9a-f]{4}\b/g, 'ID').replaceAll(c.th.slice(-4), 'NNNN').replace(/\d\d(:\d\d)+/g, 'HH')
 
-describe('a card that lists another task and has another title since', () => {
+// Each case runs one or two whole notes through the server: 20 to 57 s each on a busy host, over the default 60 s.
+describe('a card that lists another task and has another title since', { timeout: 180_000 }, () => {
   /** One subtask of each kind, each on its own card, and the cards end so. */
   async function each(start: () => Promise<Case>, end: (c: Case) => Promise<unknown>): Promise<[hidden: Case, team: Case, plain: Case]> {
     const cases = [await start(), await start(), await start()] as [Case, Case, Case]
