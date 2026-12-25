@@ -487,7 +487,9 @@ export async function addAgain(nodeId: string, nodeName: string, date: string, f
     const read = await readDayJson(nodeId, date);
     if (read.state !== 'ok' || !read.entries.some(isFirst)) return false;
     await writeDayJson(nodeId, nodeName, date, (d) => { const e = d.entries.find(isFirst)!; e.again = [...(e.again ?? []), again]; });
-    await fsp.appendFile(file, `> Again at ${again.at.slice(11, 16)}: the complaint of ${first.at.slice(11, 16)} in ${first.task.title} (${first.task.id}).\n\n`, 'utf-8');
+    const line = `> Again at ${again.at.slice(11, 16)}: the complaint of ${first.at.slice(11, 16)} in ${first.task.title} (${first.task.id}).\n\n`;
+    await fsp.appendFile(file, line, 'utf-8');
+    noteDiskAppend(file, Buffer.byteLength(line));
     return true;
   });
 }
