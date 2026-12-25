@@ -160,6 +160,18 @@ describe('fit drops the entries `first` names before any other', () => {
     expect(lru.keys()).toEqual(['tail-b', 'tail-c'])
   })
 
+  it('an entry that stays is dropped for no room, one-off or not, and goes under memory pressure', () => {
+    const lru = new BudgetLru<{ oneOff: boolean }>({ stays: (key) => key.startsWith('held') })
+    lru.set('held-range', { oneOff: true }, 10)
+    lru.set('held-tail', { oneOff: false }, 10)
+    lru.set('tail-a', { oneOff: false }, 10)
+    lru.set('tail-b', { oneOff: false }, 10)
+    expect(lru.fit(10, 0, 'budget', undefined, (v) => v.oneOff)).toBe(1)
+    expect(lru.keys()).toEqual(['held-range', 'held-tail', 'tail-b'])
+    expect(lru.fit(10, 0, 'shed', undefined, (v) => v.oneOff)).toBe(2)
+    expect(lru.keys()).toEqual(['tail-b'])
+  })
+
   it('the spare stays even when it is a one-off', () => {
     const lru = new BudgetLru<{ oneOff: boolean }>()
     lru.set('tail-a', { oneOff: false }, 10)

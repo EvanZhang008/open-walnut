@@ -107,7 +107,7 @@ export function currentReadAsk(): ReadAsk | undefined {
  * A link that serves later callers is made outside (session-channel/person-call.ts outsidePersonCall).
  */
 export function outsideCallerReads<T>(fn: () => T): T {
-  return askStore.exit(() => store.exit(() => tallyStore.exit(() => pageProbeStore.exit(fn))))
+  return askStore.exit(() => store.exit(() => tallyStore.exit(() => heldStore.exit(() => pageProbeStore.exit(fn)))))
 }
 
 /** Whether the work running now is inside a caller's read (its ask or its progress). */
@@ -163,6 +163,9 @@ export interface PageTally {
   /** What the host said it spent on the reads asked or joined: reading, and writing the answer (none: it said nothing). */
   hostReadMs?: number
   hostEncodeMs?: number
+  /** An open's whole read of a host's chat: `used` when it was answered from what this side holds with
+   *  no ask of the host, else why not (sessions/history-held-proof.ts HeldOutcome). */
+  held?: string
 }
 
 const tallyStore = new AsyncLocalStorage<PageTally>()
@@ -188,6 +191,21 @@ export function currentPageTally(): PageTally | undefined {
 export function countForPage(add: (tally: PageTally) => void): void {
   const tally = tallyStore.getStore()
   if (tally) add(tally)
+}
+
+/**
+ * Whether the reads running now are an open's, which a page fetched before the click may answer, or
+ * the fetch of such a page, which notes each host read it makes by key (sessions/history-held-proof.ts).
+ */
+export interface HeldScope { sid: string; startedAt: number; reads?: Map<string, { member: string; version: string }> }
+const heldStore = new AsyncLocalStorage<HeldScope>()
+export function runWithHeldScope<T>(scope: HeldScope, fn: () => T): T {
+  return heldStore.run(scope, fn)
+}
+/** The scope the work running now is in, when it is of `sid`. */
+export function currentHeldScope(sid: string): HeldScope | undefined {
+  const scope = heldStore.getStore()
+  return scope?.sid === sid ? scope : undefined
 }
 
 /** The size probe an older page planned from (the file's size and incarnation, as its host said),

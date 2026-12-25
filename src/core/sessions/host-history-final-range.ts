@@ -53,6 +53,11 @@ export function noteHostConfirmed(key: string, at = Date.now()): void {
   if (confirmedAt.size > RECHECKS_MAX * 2) confirmedAt.delete(confirmedAt.keys().next().value!)
 }
 
+/** Whether the host answered (or confirmed) `key` at `at` or later. */
+export function hostConfirmedSince(key: string, at: number): boolean {
+  return (confirmedAt.get(key) ?? -1) >= at
+}
+
 /**
  * The session's size probe as its host answered it within `maxAgeMs` (undefined: none that recent,
  * or the host answered null). An older page may plan from it instead of asking again.

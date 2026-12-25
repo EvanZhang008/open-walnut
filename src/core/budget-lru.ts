@@ -31,6 +31,8 @@ export interface BudgetLruOptions<V> {
   now?: () => number;
   /** Called for every entry a fit or an idle sweep drops, after it left the cache. */
   onDrop?: (key: string, value: V, why: DropWhy) => void;
+  /** Entries a fit for room ('budget') never drops; whoever names them bounds what they hold. */
+  stays?: (key: string) => boolean;
 }
 
 export class BudgetLru<V> {
@@ -102,6 +104,7 @@ export class BudgetLru<V> {
    */
   fit(budget: number, reserved = 0, why: 'budget' | 'shed' = 'budget', spare?: string, first?: (value: V, key: string) => boolean): number {
     const max = this.opts.maxEntries ?? Infinity;
+    const stays = why === 'budget' ? this.opts.stays : undefined;
     // The common case (it already fits) costs no copy of the keys.
     if (this.map.size <= max && this.held + reserved <= budget) return 0;
     spare ??= this.newestKey();
@@ -109,13 +112,13 @@ export class BudgetLru<V> {
     if (first) {
       for (const key of this.keys()) {
         if (this.map.size <= max && this.held + reserved <= budget) return dropped;
-        if (key === spare || !first(this.map.get(key)!.value, key)) continue;
+        if (key === spare || stays?.(key) || !first(this.map.get(key)!.value, key)) continue;
         dropped += this.drop(key, why);
       }
     }
     for (const key of this.keys()) {
       if (this.map.size <= max && this.held + reserved <= budget) break;
-      if (key === spare) continue;
+      if (key === spare || stays?.(key)) continue;
       dropped += this.drop(key, why);
     }
     return dropped;

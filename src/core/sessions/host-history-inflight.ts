@@ -57,7 +57,7 @@ const hostChange = new Map<string, number>()
  * end, an error, a system event, the human's line taken by the CLI, the process gone), and the status
  * change that starts or ends a turn (running: rows are being written until it ends).
  */
-const CHANGE_EVENTS = [
+export const HISTORY_CHANGE_EVENTS = [
   EventNames.SESSION_RESULT, EventNames.SESSION_BATCH_COMPLETED, EventNames.SESSION_ERROR, EventNames.SESSION_SYSTEM_EVENT,
   EventNames.SESSION_USER_LINE, EventNames.SESSION_ENDED, EventNames.SESSION_STATUS_CHANGED,
 ]
@@ -82,6 +82,8 @@ function noteStatus(sid: string, status: unknown): void {
 }
 /** Learns `sid`'s process status from its record once, when no status change of it came this run. */
 export async function knowTurnState(sid: string): Promise<void> {
+  // Heard from here on: a turn that starts after the row is read is a change event.
+  watchChanges()
   if (statusSeen.has(sid)) return
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
@@ -89,6 +91,10 @@ export async function knowTurnState(sid: string): Promise<void> {
     // A status change that came meanwhile is newer than the record.
     if (!statusSeen.has(sid)) noteStatus(sid, status)
   } catch { /* unknown: none stands for it */ }
+}
+/** Whether no turn of `sid` runs, as its last process status says (undefined: none seen in this run, knowTurnState). */
+export function knownIdle(sid: string): boolean | undefined {
+  return statusSeen.has(sid) ? !turnsInFlight.has(sid) : undefined
 }
 let watching = false
 function watchChanges(): void {
@@ -106,7 +112,7 @@ function watchChanges(): void {
       if (same) return
     }
     noteSessionHistoryChanged(sid)
-  }, { global: true, interest: CHANGE_EVENTS })
+  }, { global: true, interest: HISTORY_CHANGE_EVENTS })
 }
 
 /** How long a whole answer of the host stands for the next read of it (freshHostAnswer). */

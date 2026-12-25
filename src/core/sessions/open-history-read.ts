@@ -28,6 +28,8 @@ export interface OpenHistoryAsk {
   tailed: boolean
   /** The main conversation's turns the page shows (0: rows alone, no older window). */
   turns: number
+  /** A read nobody waits on: the older window is read however long the first part took. */
+  background?: boolean
 }
 
 /** The reader's arguments for such a read; they key its kept answer (history-copy-first.ts). */
@@ -47,7 +49,7 @@ export async function readOpenHistory(sessionId: string, record: SessionRecord |
   const wantsBackfill = ask.turns > 0 && history.windowed && record
     && engineCaps(record.engine).historySource !== 'acp-journal'
     && history.messages.filter(isMainTurn).length < ask.turns
-  if (wantsBackfill && readMs >= BACKFILL_AFTER_SLOW_READ_MS) backfill = { skipped: 'slow-read' }
+  if (wantsBackfill && !ask.background && readMs >= BACKFILL_AFTER_SLOW_READ_MS) backfill = { skipped: 'slow-read' }
   else if (wantsBackfill && record) {
     const before = history.messages[0]?.timestamp
     if (before) {

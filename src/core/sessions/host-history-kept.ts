@@ -12,6 +12,7 @@ import type { HistoryWire } from './host-history-answer.js'
 import { ONE_OFF_READS, slowLineDue } from './host-history-delta.js'
 import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, keptOnDisk, keptVersionOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
+import { isHeldResident } from './history-held-proof.js'
 
 /**
  * The kept answers share the budget of this server's parsed history cache (session-history.ts
@@ -43,7 +44,7 @@ export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
 const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 
 /** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
-export const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => { staleLoad(key); keptAnswerDropped(key) } })
+export const kept = new BudgetLru<KeptAnswer>({ stays: (key) => isHeldResident(key), onDrop: (key) => { staleLoad(key); keptAnswerDropped(key) } })
 /** Disk loads in flight, by key: an answer kept or dropped meanwhile makes the load's copy out of date. */
 const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
 export const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
@@ -234,6 +235,9 @@ export function keep(key: string, entry: KeptAnswer, chars: number): void {
  * once per argument list). 2026-12-10 on the Mac: a thread read paging back through a lead's chat
  * filled the budget with range answers and pushed out the tails the transcript sweep polls, 293
  * drops in 11 minutes, each dropped tail pulled whole from its host again (176 MB of tail answers).
+ * The pages held for a click (history-held-proof.ts isHeldResident, a bounded part of the budget) are
+ * not dropped for room: fetched before the click, they are the least recently read of all. Under
+ * memory pressure they go as any other.
  */
 function evict(why: 'budget' | 'shed', spare?: string): void {
   const { budget, other } = budgetNow()
