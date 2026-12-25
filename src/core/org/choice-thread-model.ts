@@ -23,8 +23,12 @@ const TITLE_MAX = 120;
 const OPTIONS_MAX = 8;
 const LABEL_MAX = 200;
 
-/** What a Board choice asks, as its thread says it; none with no title. */
-export const choiceAsks = (title: string | undefined): string | undefined => clip(title?.trim() ?? '', TITLE_MAX) || undefined;
+/** What a Board choice asks now, as its thread says it. With no title those words are every such choice's, so its options (`offers`) tell which question it is. */
+export function choiceAsks(spec: { title?: string; options: ThreadChoice['options'] }): { asks: string; offers?: ThreadChoice['options'] } {
+  const title = clip(spec.title?.trim() ?? '', TITLE_MAX);
+  return title ? { asks: title } : { asks: 'Answer the choice on its Board.', offers: optionsKept(spec.options) };
+}
+const optionsKept = (options: ThreadChoice['options']): ThreadChoice['options'] => options.slice(0, OPTIONS_MAX).map((o) => ({ value: o.value, label: clip(o.label, LABEL_MAX) }));
 
 /** The one thread id of a Board choice's thread. */
 export function choiceThreadId(board: string, choiceId: string): string {
@@ -37,10 +41,8 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 export function normalizeThreadChoice(v: unknown): ThreadChoice | undefined {
   const x = v as Partial<ThreadChoice> | undefined;
   if (!x || typeof x !== 'object' || !isStr(x.board) || !x.board || !isStr(x.id) || !x.id) return undefined;
-  const options = (Array.isArray(x.options) ? x.options : [])
-    .filter((o): o is ThreadChoice['options'][number] => !!o && typeof o === 'object' && isStr(o.value) && isStr(o.label))
-    .slice(0, OPTIONS_MAX)
-    .map((o) => ({ value: o.value, label: clip(o.label, LABEL_MAX) }));
+  const options = optionsKept((Array.isArray(x.options) ? x.options : [])
+    .filter((o): o is ThreadChoice['options'][number] => !!o && typeof o === 'object' && isStr(o.value) && isStr(o.label)));
   return {
     board: x.board, id: x.id, options,
     ...(isStr(x.task) && x.task ? { task: x.task } : {}),
@@ -87,12 +89,12 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
 export type ChoiceOutcome = HeldOutcome;
 
 /** The Board's answer record, in the words its thread says it with. `asks`: what the Board asks there now (choiceAsks). Pure. */
-export function choiceOutcome(answer: { option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: string): ChoiceOutcome {
+export function choiceOutcome(answer: { option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: ReturnType<typeof choiceAsks>): ChoiceOutcome {
   const said = [answer.option ? (answer.label || answer.option) : '', answer.text?.trim() ? `“${clip(answer.text, 300)}”` : ''].filter(Boolean).join(' ');
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
-  if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}`, ...(asks ? { asks } : {}) };
-  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...(asks ? { asks } : {}) };
+  if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}`, ...asks };
+  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...asks };
 }
 
 /** The user's own words as the whole answer of a choice (no option picked), or undefined: his message on its thread (held-his-words.ts). Pure. */

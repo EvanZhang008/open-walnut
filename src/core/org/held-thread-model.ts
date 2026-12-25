@@ -13,7 +13,7 @@ import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
-import { itemPicked, itemPickMoved } from './thread-picked.js';
+import { itemPicked, itemPickMoved, type ItemEnd } from './thread-picked.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -48,12 +48,14 @@ export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fr
   return { file: { ...file, threads: [...file.threads, thread] }, thread, changed: 'opened' };
 }
 
+type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;
+
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
-  /** He answered it himself: nothing new for him, so the thread closes as known. `pick`: the choice he pressed; none when he wrote back. `asks`: the title its Board asks it under now. */
-  | { kind: 'his'; words: string; pick?: Picked; asks?: string }
+  /** He answered it himself: nothing new for him, so the thread closes as known. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
+  | { kind: 'his'; words: string; pick?: Picked } & BoardAsks
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
-  | { kind: 'for_him'; words: string; asks?: string }
+  | { kind: 'for_him'; words: string } & BoardAsks
   /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped. */
   | { kind: 'moot'; words: string; byHim?: boolean }
   /** The experiment went off: closed, and opened again when it comes back. */

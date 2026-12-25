@@ -118,7 +118,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     if (answer || !keeps) {
       if (!holder) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
-      const outcome: ChoiceOutcome = answer ? choiceOutcome(answer, choiceAsks(spec.title)) : { kind: 'off' };
+      const outcome: ChoiceOutcome = answer ? choiceOutcome(answer, choiceAsks(spec)) : { kind: 'off' };
       // Answered before, and another option picked on the Board since: its question keeps the one that stands.
       if (!liveHeld(holder.thread, 'choice') && !itemPickMoved(holder.thread, 'choice', outcome)) continue;
       // On another task's card now, the Board's own session answers him, not that card's: it only ends there.
@@ -133,7 +133,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     const about = ref ? resolveChoiceRef(ref, allIds) : undefined;
     const input = {
       choice: {
-        board: owner, id, title: choiceAsks(spec.title) ?? 'Answer the choice on its Board.', options: spec.options,
+        board: owner, id, title: choiceAsks(spec).asks, options: spec.options,
         ...(about ? { task: about } : {}), ...(spec.recommended ? { recommended: spec.recommended } : {}),
       },
       by: `task:${owner}` as const, at,

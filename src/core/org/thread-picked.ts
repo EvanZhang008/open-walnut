@@ -41,27 +41,30 @@ function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
   return asks.find((r) => JSON.stringify(r.choices) === its) ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
 }
 
-/** How a letter or Board choice ended, as far as its question keeps it: his pick, and the title the Board asks it under now (`asks`; none on a Board choice with no title, or on a letter). */
-interface ItemEnd { kind: string; pick?: Picked; asks?: string }
+/** How a letter or Board choice ended, as far as its question keeps it: his pick, and what a Board asks there now (`asks`; with no title of its own, its options too, `offers`). A letter has neither. */
+export interface ItemEnd { kind: string; pick?: Picked; asks?: string; offers?: ReadonlyArray<{ value: string; label: string }> }
 type Question = Pick<ThreadReply, 'ask' | 'text' | 'choices' | 'options'>;
 
 const plain = (words: string): string => words.replace(/\s+/g, ' ').trim();
 
-/** The Board asks `q` still, by its title: its page may ask something else under the same id later, with the same Yes and No. */
-const asksStill = (q: Question, asks: string | undefined): boolean => !!asks && [q.ask, q.text].some((w) => typeof w === 'string' && plain(w) === plain(asks));
+const pairs = (options: ReadonlyArray<{ id?: string; label: string }>): string => JSON.stringify(options.map((o) => [o.id, o.label]).sort());
+
+/** The Board asks `q` still, by its title, or with none by the very same options: its page may ask something else under the same id later, with the same Yes and No. */
+const asksStill = (q: Question, { asks, offers }: Pick<ItemEnd, 'asks' | 'offers'>): boolean => !!asks && [q.ask, q.text].some((w) => typeof w === 'string' && plain(w) === plain(asks))
+  && (!offers || pairs(offers.map((o) => ({ id: o.value, label: o.label }))) === pairs(choicesOf(q)));
 
 /** `said`, words written as a Board choice ended (choice-thread-model.ts choiceOutcome), name the option `label`, alone or with his own words after it. */
 const saysPick = (said: string | undefined, label: string): boolean => said === `You answered: ${label}` || !!said?.startsWith(`You answered: ${label} \u201c`);
 
 /**
  * His pick on the item of `kind`, when it surely answers its question `q`; THE one rule, live and in the repair. The Board
- * asks it still by its title: any option there, its label reworded or itself added since. Else the thread's own last words
+ * asks it still (asksStill): any option there, under its title also one reworded or added since. Else the thread's own last words
  * about it (`said`) must name the pick, and `q` must have been asked with it. A letter never asks something else: one it was
  * asked with. An answer kept with no label says the option's id.
  */
-export function pickOn(q: Question, kind: HeldKind, end: Pick<ItemEnd, 'pick' | 'asks'>, said?: string): Picked | undefined {
+export function pickOn(q: Question, kind: HeldKind, end: Omit<ItemEnd, 'kind'>, said?: string): Picked | undefined {
   const { pick } = end, choices = choicesOf(q);
-  if (!pick || asksStill(q, end.asks)) return pick;
+  if (!pick || asksStill(q, end)) return pick;
   const offered = !choices.length || choices.some((c) => c.label === pick.label || (pick.id === pick.label && c.id === pick.id));
   return offered && (kind === 'letter' || saysPick(said, pick.label)) ? pick : undefined;
 }
@@ -80,7 +83,7 @@ export function itemPickMoved(t: OrgThread, kind: HeldKind, end: ItemEnd): boole
   if (end.kind !== 'his' && end.kind !== 'for_him') return false;
   const q = itemQuestion(t, kind), acted = q?.acted, kept = acted?.pick, now = pickIn(end);
   // Its last words are of the pick it holds: only the Board still asking it makes another answer there one on it.
-  if (!q || (kind === 'choice' && !asksStill(q, end.asks)) || (now && !pickOn(q, kind, end))) return false;
+  if (!q || (kind === 'choice' && !asksStill(q, end)) || (now && !pickOn(q, kind, end))) return false;
   return acted?.how === 'choice' && (kept && (kept.id ?? kept.label)) !== (now && (now.id ?? now.label));
 }
 
