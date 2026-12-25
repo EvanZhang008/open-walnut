@@ -124,6 +124,13 @@ describe('the field of a card of a task below', () => {
     expect(times('Mind the last tree'), 'his line is said once').toBe(1)
     expect(host.querySelectorAll('[data-chosen]').length, 'the option he picked stays marked').toBe(1)
   })
+  it('his answer in words, with two answers still his to read: it is said under the field, and the field takes his next words', async () => {
+    await draw(DECIDES)
+    const field = () => host.querySelector(`[data-testid="${FIELD}"]`)!
+    await line('Net it, but not the last tree')
+    expect(times('Net it, but not the last tree')).toBe(1)
+    expect(field().closest('[inert], [hidden], .thread-stay-field'), host.innerHTML).toBeNull()
+  })
   it('two sends in a row, his answer and then a line: each stands on the card once', async () => {
     await draw(DECIDES)
     await line('Net it, but not the last tree')

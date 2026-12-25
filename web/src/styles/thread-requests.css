@@ -77,6 +77,8 @@
 /* The card has no padding of its own, so the pinned row's room (thread-keys-below.css) is given back whole, and its last words' own space with it. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-last { margin: 0 0 calc(-10px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
+/* As tall as a key, with one in it or its menu alone: the Acknowledge of a lone answer goes to that answer's row once its reply has an id, and the row gave up 4 px on cards he did not press. */
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end { min-height: 28px; }
 /* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation: 2026-12-25, 26 px). */
 :is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 26px; }
 
