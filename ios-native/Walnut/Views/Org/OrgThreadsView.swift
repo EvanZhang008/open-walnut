@@ -1818,7 +1818,7 @@ struct OrgThreadCard: View {
     private var wordKeys: [String] {
         let own = [OrgThreadDescriptionRow.draftKey(card: followUpKey)]
         guard canFollowUp else { return own }
-        return own + [followUpKey] + ((boxes?.open ?? []) + (boxes?.earlier ?? [])).map { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) }
+        return own + [followUpKey] + ((boxes?.open ?? []) + (boxes?.earlier ?? []) + [boxes?.decision].compactMap { $0 }).map { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) }
     }
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
@@ -2051,10 +2051,12 @@ struct OrgThreadCard: View {
         // Each live box has its own field instead (threads_box_input): the card draws none of its own.
         // A card waiting on his decision: this field is the decision's, inert while his choice holds.
         if canFollowUp, !closed, !boxFieldsOn {
-            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
+            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, (ackStayed || choiceHeld) && !keepsWords)
                 .background {
                     if keysBelow {
                         OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
+                            .onAppear(perform: rehomeAnswer)
+                            .onChange(of: decisionLock) { _, _ in rehomeAnswer() }
                     }
                 }
             if keysBelow, let line = fieldLine ?? ((ackStayed || choiceHeld) && sentWords != nil ? sentLine : nil) {
@@ -2711,6 +2713,15 @@ struct OrgThreadCard: View {
         fieldLock = holds ? fieldLock ?? OrgThreadFollowUpDraft.lock(card: followUpKey) ?? newLock : nil
         OrgThreadFollowUpDraft.setLock(fieldLock, card: followUpKey)
     }
+    /// The card's field holds words that did not go with his press: they stay his to finish and send on a card
+    /// that press greyed (2026-12-24: a reply he had typed was locked till he left the page).
+    private var keepsWords: Bool { keysBelow && fieldLock != nil && (sentWords ?? "").isEmpty }
+    /// Out of a question that is over, into the field he sees; never under his fingers, nor while they are on their way.
+    private func rehomeAnswer() {
+        guard keysBelow, canFollowUp, !closed, !boxFieldsOn, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey),
+              list?.isWriting(in: t.id) != true else { return }
+        OrgThreadFollowUpDraft.rehomeAnswer(card: followUpKey, open: decisionLock)
+    }
     private var fieldLine: String? {
         OrgKeysBelow.fieldLine(fieldTarget, lock: fieldLock, newest: newLock, question: t.ask ?? t.title, options: !choices.isEmpty)
     }
@@ -2773,7 +2784,7 @@ struct OrgThreadCard: View {
             // A picture alone is a Follow up too.
             requiresWords: false,
             // Greyed: its own Follow up lets go of the keyboard; another card's he types in keeps it.
-            letsGo: ackStayed,
+            letsGo: ackStayed && !keepsWords,
             failureWords: target.flatMap { boxRefusals[$0.key] }, focusRequest: fieldFocus,
             // Pressed Reply and left with no word: nothing is held for that conversation.
             onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },

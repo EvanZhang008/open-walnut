@@ -25,6 +25,8 @@ import Foundation
 /// the unread dot. An older summary under a newer answer he has not read keeps its own box with its
 /// own Acknowledge (an update and an answer are two things).
 enum OrgThreadBoxes {
+    /// The key of the box of the question a card asks, whichever question that is.
+    static let decisionKey = "decision"
     static let experimentID = "threads_card_boxes"
 
     /// In force as the web reads it: the switch and "the reply is the card" (web OrgThreads.tsx `boxed`).
@@ -286,7 +288,7 @@ enum OrgThreadBoxes {
                 drawn.insert("opener")
                 // On a decision card, a first post that is its question is the decision box (samewords).
                 if x.decision && decision == nil && e.described {
-                    decision = Box(key: "decision", kind: .decision, messages: [], text: e.text, at: e.at)
+                    decision = Box(key: decisionKey, kind: .decision, messages: [], text: e.text, at: e.at)
                     continue
                 }
                 var b = Box(key: "opener", kind: .opener, messages: [], text: e.text, at: e.at)
@@ -296,7 +298,7 @@ enum OrgThreadBoxes {
             }
             // The node's own news, no question of his: an update; on a decision card, the question (never a result a merge brought).
             if x.decision && decision == nil && !e.joined {
-                decision = Box(key: "decision", kind: .decision, messages: [], text: e.text, at: e.at)
+                decision = Box(key: decisionKey, kind: .decision, messages: [], text: e.text, at: e.at)
                 continue
             }
             var b = Box(key: "description", kind: .update, messages: [], text: e.text, at: e.at)
@@ -316,7 +318,7 @@ enum OrgThreadBoxes {
         if x.decision && decision == nil {
             let d = x.decisionText
             let words = d?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            decision = Box(key: "decision", kind: .decision, messages: [], text: words.isEmpty ? nil : words, at: d?.at ?? "")
+            decision = Box(key: decisionKey, kind: .decision, messages: [], text: words.isEmpty ? nil : words, at: d?.at ?? "")
         }
         var earlier: [Box] = []
         for ex in x.exchanges {

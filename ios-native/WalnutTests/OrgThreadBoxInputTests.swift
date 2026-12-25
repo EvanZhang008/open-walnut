@@ -134,6 +134,33 @@ final class OrgThreadBoxInputTests: XCTestCase {
         XCTAssertEqual(drafts.draft(gone), "")
     }
 
+    /// Written under a question, then out of sight once it was answered, and under the next question as if for it (2026-12-24).
+    func testWordsUnderAQuestionThatIsOverGoToTheCardsFieldNeverToTheNextQuestion() {
+        let card = "thread-follow-up:test-\(UUID().uuidString)/th-1", under = OrgThreadFollowUpDraft.boxKey(card: card, box: OrgThreadBoxes.decisionKey)
+        let first = OrgKeysBelow.decisionLock("Which stain?"), next = OrgKeysBelow.decisionLock("One can or two?")
+        let drafts = ComposerDrafts.shared
+        defer { for k in [card, under] { drafts.clear(k); OrgThreadFollowUpDraft.setLock(nil, card: k) } }
+        drafts.setDraft("call me first", key: under)
+        OrgThreadFollowUpDraft.setLock(first, card: under)
+        OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: first)
+        XCTAssertEqual(drafts.draft(under), "call me first", "still asked: they stay under it")
+        for open in [nil, next] {
+            OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: open)
+            XCTAssertEqual(drafts.draft(card), "call me first")
+            XCTAssertEqual(drafts.draft(under), "")
+            XCTAssertNil(OrgThreadFollowUpDraft.lock(card: under))
+            XCTAssertEqual(OrgThreadFollowUpDraft.lock(card: card), first, "never the next question's answer")
+            drafts.setDraft("call me first", key: under)
+            OrgThreadFollowUpDraft.setLock(first, card: under)
+            drafts.clear(card)
+        }
+        drafts.setDraft("for the newest", key: card)
+        OrgThreadFollowUpDraft.setLock("tm-aaaa02", card: card)
+        OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: nil)
+        XCTAssertEqual(drafts.draft(card), "for the newest\ncall me first", "after his own words there, which keep their target")
+        XCTAssertEqual(OrgThreadFollowUpDraft.lock(card: card), "tm-aaaa02")
+    }
+
     func testTheFocusAfterASendGoesToHisNewQuestionsBoxElseHisOwnElseNowhere() {
         XCTAssertEqual(OrgThreadBoxes.fieldAfterWords(["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"], before: ["tm-aaaa01", "tm-aaaa02"], typed: "tm-aaaa01"), "tm-aaaa03")
         XCTAssertEqual(OrgThreadBoxes.fieldAfterWords(["tm-aaaa01", "tm-aaaa02"], before: ["tm-aaaa01", "tm-aaaa02"], typed: "tm-aaaa02"), "tm-aaaa02", "his words joined its waiting question")

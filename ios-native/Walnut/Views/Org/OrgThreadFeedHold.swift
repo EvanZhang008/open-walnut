@@ -89,6 +89,7 @@ final class OrgThreadFeedHold {
     private var last: OrgThreadModel.Sections?
     /// The card he is in now.
     private var writingIn: String? { typing ? wroteLast : nil }
+    func isWriting(in id: String) -> Bool { writingIn == id }
     /// The keyboard, or his voice, is in card `id`.
     /// `row`: the field's own row (`fieldKey`), which holds the screen meanwhile.
     func writes(in id: String, row: String) { wrote.insert(id); wroteLast = id; fieldRow = row; pickAnchor() }

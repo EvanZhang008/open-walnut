@@ -143,4 +143,17 @@ extension OrgThreadFollowUpDraft {
             drafts.clear(key)
         }
     }
+
+    /// His unsent words under a question that is no longer asked (`open`: the one asked now) go to the card's own
+    /// field, with what they were begun for: every question's Reply is one key, so they were out of sight once it was
+    /// answered and stood under the next question as if written for it (2026-12-24).
+    @MainActor
+    static func rehomeAnswer(card: String, open: String?, drafts: ComposerDrafts = .shared) {
+        let from = boxKey(card: card, box: OrgThreadBoxes.decisionKey)
+        guard let began = lock(card: from, drafts: drafts), began != open,
+              !drafts.draft(from).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images(from).isEmpty else { return }
+        if drafts.draft(card).isEmpty, drafts.images(card).isEmpty { setLock(began, card: card, drafts: drafts) }
+        rehome([from], into: card, drafts: drafts)
+        setLock(nil, card: from, drafts: drafts)
+    }
 }
