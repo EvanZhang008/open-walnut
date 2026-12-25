@@ -43,7 +43,7 @@ import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 
 export { HostRequestNotSent, requestNotSent, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 export { HostRevoked } from './leader-apply.js'
-export { reportCarriesQuietNotes, reportHostChecks, reportJudges, reportReadsHistory, reportRecoversRestarts, reportResumes, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows } from './report-caps.js'
+export { reportCarriesQuietNotes, reportHostChecks, reportJudges, reportBindsSessions, reportReadsHistory, reportRecoversRestarts, reportResumes, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows } from './report-caps.js'
 
 export interface LeaderSideDeps {
   walnutId(): Promise<string>

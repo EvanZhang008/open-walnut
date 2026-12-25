@@ -16,6 +16,9 @@
  *   pick   changeSessionModel, changeSessionEffort on the host (session-controls.ts): the model or
  *          effort on its row, the live apply, an agent pick's one-turn mark; the pick remembered
  *          for the next Ask Walnut follows here
+ *   bind   bindSession on the host (session-binding.ts): the lane, the task and the project on
+ *          its row and its live session; this server's copy is written first, as the host's
+ *          writer, and taken back when the host did not confirm
  */
 import type { InPlaceRewindCut, SessionEffort, SessionMode, SessionRecord } from '../types.js'
 import type { EffortChangeResult, ModelChangeResult } from './session-controls.js'

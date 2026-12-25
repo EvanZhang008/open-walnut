@@ -142,6 +142,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.discardQueuedRow': 'a queued row\'s Discard on the host that keeps it (host-queue-rows.ts), as the route `drop` is for the leader\'s rows',
   'lifecycle.takeCompletionStop': 'the leader\'s stop of a completed task\'s session, decided by the completion and carried out by the host (host-judged-complete.ts), not a control a person calls',
   'lifecycle.completionSummaryDone': 'the leader\'s word that a completed task\'s last turn is summarized, so its host may stop the session (host-judged-complete.ts), not a control a person calls',
+  'lifecycle.bindSession': 'the leader\'s step inside a side question that takes a prewarmed copy, and inside a side thread made a task: the session\'s lane, task and project, written by the host that runs it (sessions/session-binding.ts). Side threads are the leader\'s own routes (501 on a replica), so no person calls it over a connection',
 }
 
 /**

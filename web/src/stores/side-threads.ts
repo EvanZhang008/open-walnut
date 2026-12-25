@@ -474,6 +474,9 @@ export async function createSideThreadOptimistic(
   }
 }
 
+/** How a promote's failure line opens: the next try of a promote takes that line off. */
+const PROMOTE_FAILED = 'Promote failed: ';
+
 /**
  * Promote a thread into a task: a SIBLING of the parent session's task, filed in
  * a shared folder (server-side fork semantics). Optimistic ✓ badge, reconciled in
@@ -484,6 +487,10 @@ export async function promoteSideThreadOptimistic(
   threadId: string,
 ): Promise<void> {
   if (!parentSessionId) return;
+  // A new try answers the last one: its failure line goes at the click, so "Promote failed ...
+  // Nothing was promoted." never stands beside the mark of the try that worked (a session whose
+  // host did not hold it yet at the first click, 2026-12-25).
+  if (read(parentSessionId).error?.startsWith(PROMOTE_FAILED)) patch(parentSessionId, { error: null });
   const mark = (id: string, promotedTaskId: string | undefined, promotedGroupId?: string) => {
     const cur = read(parentSessionId);
     patch(parentSessionId, {
@@ -511,7 +518,7 @@ export async function promoteSideThreadOptimistic(
           ? { ...t, promotedTaskId: undefined, promotedGroupId: undefined }
           : t
       )),
-      error: `Promote failed: ${msg}`,
+      error: `${PROMOTE_FAILED}${msg}`,
     });
     log.warn('sideThreads', 'promote failed', { sessionId: parentSessionId, threadId, error: msg });
   }

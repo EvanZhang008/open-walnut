@@ -29,16 +29,38 @@ import {
 } from './side-thread-fork.js';
 import { SessionControlError } from './session-controls.js';
 import { inheritedMode } from './imported-mode.js';
-import { judgeOfRecord, judgeOfStart } from './judge-of.js';
+import { hostServiceKeyOf, judgeOfRecord, judgeOfStart } from './judge-of.js';
+import { hostBindsSessions, bindSession, handOverLookup, startOnItsWay } from './session-binding.js';
 import type { SideQuestion } from '../side-questions.js';
-import { armKept, keptWork } from '../../lib/kept-work.js';
+import { armKept, keepRunning, keptWork } from '../../lib/kept-work.js';
 
 const STANDBY_TTL_MS = 120_000;
 /** A standby's expiry reads its record and retires it: kept work (src/lib/kept-work.ts), so a test's end cancels one still waiting and waits out one running. */
 const standbyTtlWork = keptWork('sideThreadStandbyTtl');
+/** The boot sweep and each idle sweep: nobody awaits them, and they read the thread store from
+ *  disk, so a test's end waits them out by their own promise (lib/kept-work.ts). */
+const sweepWork = keptWork('sideThreadSweep');
 const MAX_LIVE_THREADS = 3;
 const IDLE_SWEEP_INTERVAL_MS = 5 * 60_000;
 const THREAD_IDLE_MS = 30 * 60_000;
+/** The most taken copies remembered (SideThreadManager.taken): past it only the newest stays. */
+const TAKEN_MEMO_MAX = 2000;
+
+/**
+ * Could a copy of `parent` started now be taken for a question later? One this server would
+ * judge: yes. One the service of its host would judge: only when that service renames a lane
+ * of its own when asked (session-binding.ts). A parent whose host cannot be asked now gets none.
+ */
+function standbyTakeable(parent: SessionRecord): boolean {
+  const hostKey = hostServiceKeyOf(parent.host);
+  if (hostKey !== null) return hostBindsSessions(hostKey);
+  return judgeOfRecord(parent) === 'here';
+}
+
+/** Would the service of a host run `r`, now or once its start is handed over? Then only that host can rename or stop it. */
+function runsOnAHost(r: Pick<SessionRecord, 'judge' | 'host'>): boolean {
+  return judgeOfRecord(r) === 'host' || judgeOfStart(r.host) === 'host';
+}
 
 /** Record-level liveness: a process the daemon may still own. */
 function isLive(r: SessionRecord): boolean {
@@ -61,7 +83,7 @@ export interface SideThread {
 class SideThreadManager {
   /** parentSid → TTL timer for its unconsumed standby. */
   /** Each standby's expiry, by what cancels it while it waits. */
-  private standbyTimers = new Map<string, () => void>();
+  private standbyTimers = new Map<string, { sid: string; cancel: () => void }>();
   /** parentSid → the parent's consumedOffset when its standby was forked.
    *  In-memory only: a server restart loses it, but the boot sweep archives
    *  every standby anyway, so a record can never outlive its map entry. */
@@ -69,6 +91,10 @@ class SideThreadManager {
   /** One in-flight standby/create op per parent — two concurrent asks must not
    *  both consume the same standby (they would collide on its lane rename). */
   private inFlight = new Map<string, Promise<unknown>>();
+  /** Copies known to be a thread's (heldByThread). None is a standby again, whatever lane this
+   *  server's copy of its row reads: a row record its host sent before the rename can arrive
+   *  after it. A memo: the thread store is what says so for good. */
+  private taken = new Set<string>();
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private sweeping = false;
   private started = false;
@@ -78,19 +104,19 @@ class SideThreadManager {
     this.started = true;
     // Boot sweep: a standby is in-memory bookkeeping (its TTL timer died with
     // the previous process), so any standby record found at boot is an orphan.
-    void this.sweepOrphanStandbys().catch((err) => log.session.warn('side thread: boot sweep failed', {
+    void keepRunning(sweepWork, this.sweepOrphanStandbys().catch((err) => log.session.warn('side thread: boot sweep failed', {
       error: err instanceof Error ? err.message : String(err),
-    }));
+    })));
     this.sweepTimer = setInterval(() => {
       // Reentrancy guard: a sweep awaits daemon terminates serially, so a wedged
       // host could push one tick past the interval — never stack a second sweep.
       if (this.sweeping) return;
       this.sweeping = true;
-      void this.sweepIdleThreads()
+      void keepRunning(sweepWork, this.sweepIdleThreads()
         .catch((err) => log.session.warn('side thread: idle sweep failed', {
           error: err instanceof Error ? err.message : String(err),
         }))
-        .finally(() => { this.sweeping = false; });
+        .finally(() => { this.sweeping = false; }));
     }, IDLE_SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
     log.session.info('side-thread manager started');
@@ -100,9 +126,10 @@ class SideThreadManager {
     this.started = false;
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.sweepTimer = null;
-    for (const cancel of [...this.standbyTimers.values()]) cancel();
+    for (const timer of [...this.standbyTimers.values()]) timer.cancel();
     this.standbyTimers.clear();
     this.standbyParentOffsets.clear();
+    this.taken.clear();
     // NOTE: clears without draining — an op chained before stop() and one issued
     // after can overlap. Acceptable: stop() only runs at shutdown/test teardown,
     // and surviving standbys self-heal via the next start()'s boot sweep.
@@ -120,12 +147,13 @@ class SideThreadManager {
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       const parent = await getSessionByClaudeId(parentSid);
       if (!parent) return null;
-      // No standby for a parent another server judges, or whose copy one would: it could not be
-      // taken for a question (isStandbyUsable says why), so the ask forks fresh.
-      if (judgeOfRecord(parent) === 'host' || judgeOfStart(parent.host) === 'host') return null;
+      // No standby that could not be taken for a question (standbyState says why): the ask forks fresh.
+      if (!standbyTakeable(parent)) return null;
       const existing = await this.findStandby(parentSid);
       if (existing) {
-        if (await this.isStandbyUsable(parentSid, existing)) {
+        // One still on its way to its host is kept too: nothing can stop it yet, and a second
+        // copy beside it would be one more process for the same question.
+        if (await this.standbyState(parentSid, existing) !== 'gone') {
           this.armStandbyTtl(parentSid, existing.claudeSessionId);
           return existing.claudeSessionId;
         }
@@ -144,53 +172,101 @@ class SideThreadManager {
 
   private async findStandby(parentSid: string): Promise<SessionRecord | null> {
     const { getSessionByLane } = await import('../session-tracker.js');
-    return getSessionByLane(sideThreadLaneKey(parentSid, STANDBY_THREAD_ID));
+    const found = await getSessionByLane(sideThreadLaneKey(parentSid, STANDBY_THREAD_ID));
+    return found && !(await this.heldByThread(parentSid, found.claudeSessionId)) ? found : null;
   }
 
-  /** Usable = its CLI is (still) parked AND the parent's TRANSCRIPT has not
-   *  grown since the fork. Staleness keys off `consumedOffset` (advances only
-   *  when stream events land), NOT `lastActiveAt` — the latter is stamped by
-   *  every bookkeeping write (~2/min on a busy parent), which judged nearly
-   *  every standby stale and turned the prewarm into pure overhead. */
-  private async isStandbyUsable(parentSid: string, standby: SessionRecord): Promise<boolean> {
+  /**
+   * Does a thread of `parentSid` hold `sid`? Then it is no standby, whatever its lane reads. A
+   * copy taken on a host before that host renamed lanes kept "standby" on its rows, and one of
+   * those made a task later was stopped and archived as a stale standby the next time its
+   * parent's drawer opened (2026-12-25).
+   */
+  private async heldByThread(parentSid: string, sid: string): Promise<boolean> {
+    if (this.taken.has(sid)) return true;
+    try {
+      const { listSideQuestions } = await import('../side-questions.js');
+      if (!(await listSideQuestions(parentSid)).some((q) => q.threadSessionId === sid)) return false;
+    } catch (err) {
+      // Nothing is retired on a guess, and nothing is remembered from a read that failed.
+      log.session.warn('side thread: the thread store could not be read, the session counts as a thread\'s for now', {
+        parentSid, sessionId: sid, error: err instanceof Error ? err.message : String(err),
+      });
+      return true;
+    }
+    this.noteTaken(sid);
+    return true;
+  }
+
+  private noteTaken(sid: string): void {
+    this.taken.add(sid);
+    if (this.taken.size > TAKEN_MEMO_MAX) this.taken = new Set([sid]);
+  }
+
+  /**
+   * What a standby is for the next question.
+   *
+   *   'take'  its CLI is (still) parked AND the parent's TRANSCRIPT has not grown since the
+   *           fork. Staleness keys off `consumedOffset` (advances only when stream events
+   *           land), NOT `lastActiveAt` — the latter is stamped by every bookkeeping write
+   *           (~2/min on a busy parent), which judged nearly every standby stale and turned
+   *           the prewarm into pure overhead.
+   *   'wait'  its start is still on its way to the host that will run it (startOnItsWay). Not
+   *           this question's, and not retired either: retired now, its row was archived
+   *           while the start went on, and the CLI it left parked on the host was skipped by
+   *           every reaper. It is a good copy a moment from now, and its TTL retires it then.
+   *   'gone'  dead, stale, or on a host that cannot rename it: to be retired.
+   */
+  private async standbyState(parentSid: string, standby: SessionRecord): Promise<'take' | 'wait' | 'gone'> {
     // A never-turned fork has no transcript of its own, so a dead standby is
     // unresumable — it must be replaced, never consumed.
-    if (!isLive(standby)) return false;
+    if (!isLive(standby)) return 'gone';
+    if (startOnItsWay(standby, await handOverLookup())) return 'wait';
     // A standby is taken by renaming its lane, and on a row its host's own service judges the lane
-    // is that host's field (session-row-owner.ts): the rename written here is left out, the session
+    // is that host's field (session-row-owner.ts): a rename written here is left out, the session
     // stays "the standby", and the next prewarm retires it under the question it is answering
-    // (2026-12-25: 5 of 5 on a host; the follow-up read "side thread is archived"). Such a parent
-    // gets no standby (ensureStandby), and one found is not taken: the ask forks fresh.
-    if (judgeOfRecord(standby) === 'host') return false;
+    // (2026-12-25: 5 of 5 on a host; the follow-up read "side thread is archived"). So that host
+    // is asked to rename it (session-binding.ts), which an older one cannot: its parent gets no
+    // standby (ensureStandby), and one found is not taken.
+    if (judgeOfRecord(standby) === 'host' && !hostBindsSessions(standby.host)) return 'gone';
     // No offset captured (map lost, e.g. standby minted by an older code path)
     // → can't prove freshness → stale. Safe direction: worst case a fresh fork.
-    if (!this.standbyParentOffsets.has(parentSid)) return false;
+    if (!this.standbyParentOffsets.has(parentSid)) return 'gone';
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const parent = await getSessionByClaudeId(parentSid);
-    if (!parent) return false;
+    if (!parent) return 'gone';
     // The mode is a spawn argument too: a standby forked before the parent's mode changed would
     // answer in the old one (a parent set to Default after the prewarm, its aside not asking).
-    if ((standby.modeChosen === true ? standby.mode : undefined) !== inheritedMode(parent)) return false;
-    return parent.consumedOffset === this.standbyParentOffsets.get(parentSid);
+    if ((standby.modeChosen === true ? standby.mode : undefined) !== inheritedMode(parent)) return 'gone';
+    return parent.consumedOffset === this.standbyParentOffsets.get(parentSid) ? 'take' : 'gone';
   }
 
   private armStandbyTtl(parentSid: string, sessionId: string, ttlMs = STANDBY_TTL_MS): void {
-    this.standbyTimers.get(parentSid)?.();
-    this.standbyTimers.set(parentSid, armKept(standbyTtlWork, ttlMs, () => {
+    this.standbyTimers.get(parentSid)?.cancel();
+    this.standbyTimers.set(parentSid, { sid: sessionId, cancel: armKept(standbyTtlWork, ttlMs, () => {
       this.standbyTimers.delete(parentSid);
-      // Through serialize + a lane re-read: `clearTimeout` cannot cancel a
-      // callback that already FIRED, so a consume landing inside this callback's
-      // async window would otherwise send the question into a session that is
-      // being terminated + archived. The rename is the commit point — once the
-      // lane is no longer `:standby`, this expiry has nothing to retire.
-      return this.serialize(parentSid, async () => {
-        const { getSessionByClaudeId } = await import('../session-tracker.js');
-        const record = await getSessionByClaudeId(sessionId).catch(() => null);
-        if (!record || parseSideLaneKey(record.lane)?.threadId !== STANDBY_THREAD_ID) return;
-        this.standbyParentOffsets.delete(parentSid);
-        await this.retireSession(sessionId, 'side_thread_standby_ttl');
-      }).catch(() => {});
-    }, () => this.standbyTimers.delete(parentSid)));
+      return this.retireStandby(parentSid, sessionId, 'side_thread_standby_ttl').catch(() => {});
+    }, () => this.standbyTimers.delete(parentSid)) });
+  }
+
+  /**
+   * Retire `sessionId` if it is still its parent's unconsumed standby.
+   *
+   * Through serialize + a lane re-read: `clearTimeout` cannot cancel a callback that already
+   * FIRED, and a sweep runs beside the asks, so a consume landing inside this async window would
+   * otherwise send the question into a session that is being terminated + archived. The rename
+   * is the commit point — once a thread holds it, there is nothing here to retire.
+   */
+  private retireStandby(parentSid: string, sessionId: string, reason: string): Promise<void> {
+    return this.serialize(parentSid, async () => {
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      const record = await getSessionByClaudeId(sessionId).catch(() => null);
+      if (!record || record.archived || parseSideLaneKey(record.lane)?.threadId !== STANDBY_THREAD_ID) return;
+      if (await this.heldByThread(parentSid, sessionId)) return;
+      if (this.standbyTimers.get(parentSid)?.sid === sessionId) this.standbyTimers.get(parentSid)!.cancel();
+      this.standbyParentOffsets.delete(parentSid);
+      await this.retireSession(sessionId, reason);
+    });
   }
 
   /**
@@ -370,7 +446,14 @@ class SideThreadManager {
   ): Promise<string | null> {
     const standby = await this.findStandby(parentSid);
     if (!standby) return null;
-    if (!(await this.isStandbyUsable(parentSid, standby))) {
+    const state = await this.standbyState(parentSid, standby);
+    if (state === 'wait') {
+      log.session.info('side thread: standby declined (its start is still on its way to its host)', {
+        parentSid, standbySid: standby.claudeSessionId, host: standby.host,
+      });
+      return null;
+    }
+    if (state === 'gone') {
       // Fire-and-forget: the caller is about to fork fresh; the stale standby's
       // teardown (a daemon RPC) must not sit in the user's ask path.
       void this.retireSession(standby.claudeSessionId, 'side_thread_standby_stale');
@@ -386,22 +469,32 @@ class SideThreadManager {
       });
       return null;
     }
-    this.standbyTimers.get(parentSid)?.();
+    this.standbyTimers.get(parentSid)?.cancel();
     this.standbyParentOffsets.delete(parentSid);
-    const lane = sideThreadLaneKey(parentSid, threadId);
-    const { updateSessionRecord } = await import('../session-tracker.js');
-    await updateSessionRecord(standby.claudeSessionId, {
-      lane,
-      ...(title ? { title } : {}),
-    });
-    // Sync the LIVE instance too: the runner echoes `_lane` into the record on
-    // every turn result, so a stale in-memory copy would revert this rename the
-    // moment the thread's first answer lands (and the reverted "standby" would
-    // then be retired or re-consumed under the user).
+    // The rename is the commit point, made where the session's row is written: here, or on the
+    // host that runs it, with its live session (session-binding.ts).
     try {
-      const { sessionRunner } = await import('../../providers/claude-code-session.js');
-      sessionRunner.syncLane(standby.claudeSessionId, lane);
-    } catch { /* runner unavailable (tests) — the record write above still holds */ }
+      await bindSession(standby.claudeSessionId, { lane: sideThreadLaneKey(parentSid, threadId) });
+    } catch (err) {
+      // Not renamed, or not known to be (its host did not answer): it is not this question's.
+      // Retired by its id, so a rename that did land there is no thread left running unseen.
+      log.session.warn('side thread: the standby could not be taken, the ask forks', {
+        parentSid, standbySid: standby.claudeSessionId, host: standby.host,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      void this.retireSession(standby.claudeSessionId, 'side_thread_standby_stale');
+      return null;
+    }
+    this.noteTaken(standby.claudeSessionId);
+    if (title) {
+      // The copy is this question's already: a title that could not be written never fails the ask.
+      const { updateSessionRecord } = await import('../session-tracker.js');
+      await updateSessionRecord(standby.claudeSessionId, { title }).catch((err: unknown) => {
+        log.session.warn('side thread: the taken copy kept its old title', {
+          sessionId: standby.claudeSessionId, error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
     return standby.claudeSessionId;
   }
 
@@ -487,6 +580,8 @@ class SideThreadManager {
       await this.retireSession(entry.threadSessionId, 'side_thread_retired');
     }
     await removeSideThread(parentSid, threadId);
+    // A promoted thread's session is its task's: it stays known as taken, never a standby again.
+    if (!entry.promotedTaskId) this.taken.delete(entry.threadSessionId);
   }
 
   /**
@@ -609,7 +704,12 @@ class SideThreadManager {
         continue;
       }
       const record = await getSessionByClaudeId(entry.threadSessionId!).catch(() => null);
-      threads.push({ ...entry, archived: !record || !!record.archived });
+      // A stamped promote whose session never joined its task is listed as not promoted, so
+      // Promote is offered again and finishes it (side-thread-promote.ts promoteOwedTo).
+      const owed = entry.promotedTaskId
+        ? await (await import('./side-thread-promote.js')).promoteOwedTo(entry.promotedTaskId, record).catch(() => undefined)
+        : undefined;
+      threads.push({ ...entry, ...(owed ? { promotedTaskId: undefined } : {}), archived: !record || !!record.archived });
     }
     return { threads, legacy };
   }
@@ -637,9 +737,20 @@ class SideThreadManager {
 
   private async sweepIdleThreads(): Promise<void> {
     const now = Date.now();
+    const watched = new Set([...this.standbyTimers.values()].map((t) => t.sid));
     for (const r of await this.threadRecords()) {
       const ids = parseSideLaneKey(r.lane);
-      if (!ids || ids.threadId === STANDBY_THREAD_ID) continue;
+      if (!ids) continue;
+      // A copy a thread holds follows the thread rules below, whatever its lane reads (heldByThread).
+      if (ids.threadId === STANDBY_THREAD_ID && !(await this.heldByThread(ids.parentSid, r.claudeSessionId))) {
+        // A standby no timer watches: its retire was not answered by its host (retireSession), or
+        // this server restarted while that host was away. Tried again here, once it is past its TTL.
+        const started = Date.parse(r.startedAt);
+        if (watched.has(r.claudeSessionId)) continue;
+        if (Number.isFinite(started) && now - started < STANDBY_TTL_MS) continue;
+        await this.retireStandby(ids.parentSid, r.claudeSessionId, 'side_thread_standby_orphan');
+        continue;
+      }
       // Awake time: the hours this machine slept are no idle thread (session-health-monitor.ts quietMsOf).
       const lastActive = Date.parse(r.lastActiveAt);
       // A record with no readable time is past any cutoff, as it was when the cutoff compared strings.
@@ -668,8 +779,9 @@ class SideThreadManager {
     for (const r of await this.threadRecords()) {
       const ids = parseSideLaneKey(r.lane);
       if (!ids || ids.threadId !== STANDBY_THREAD_ID) continue;
+      if (await this.heldByThread(ids.parentSid, r.claudeSessionId)) continue;
       log.session.info('side thread: archiving orphaned standby', { sessionId: r.claudeSessionId });
-      await this.retireSession(r.claudeSessionId, 'side_thread_standby_orphan');
+      await this.retireStandby(ids.parentSid, r.claudeSessionId, 'side_thread_standby_orphan');
     }
   }
 
@@ -693,8 +805,8 @@ class SideThreadManager {
 
   // ── Primitives ─────────────────────────────────────────────────────────────
 
-  /** Stop the CLI, keep the record (the next send revives it). */
-  private async terminateProcess(sessionId: string, reason: string): Promise<void> {
+  /** Stop the CLI, keep the record (the next send revives it). True: the stop was answered as done. */
+  private async terminateProcess(sessionId: string, reason: string): Promise<boolean> {
     try {
       const { sessionRunner } = await import('../../providers/claude-code-session.js');
       // Mark first — an unmarked kill surfaces as a spurious error toast.
@@ -712,25 +824,57 @@ class SideThreadManager {
       kill.catch((err) => log.session.warn('side thread: terminate failed (late)', {
         sessionId, reason, error: err instanceof Error ? err.message : String(err),
       }));
-      await Promise.race([
+      const result = await Promise.race([
         kill,
-        new Promise<void>((resolve) => { setTimeout(resolve, 8_000).unref?.(); }),
+        new Promise<null>((resolve) => { setTimeout(() => resolve(null), 8_000).unref?.(); }),
       ]);
+      return result?.status === 'terminated';
     } catch (err) {
       log.session.warn('side thread: terminate failed', {
         sessionId, reason, error: err instanceof Error ? err.message : String(err),
       });
+      return false;
     }
   }
 
-  /** Stop the CLI and archive the record — for good. */
+  /**
+   * Stop the CLI and archive the record — for good.
+   *
+   * A session a host runs is archived only once that host answered the stop. Every reaper here
+   * skips an archived row, so one archived while its CLI still ran there (the host away when this
+   * server restarted, a start still on its way) left a process nothing ever stopped. Left
+   * unarchived, the sweeps try again: a standby at the next idle sweep, a thread once it is idle.
+   */
   private async retireSession(sessionId: string, reason: string): Promise<void> {
-    await this.terminateProcess(sessionId, reason);
+    const pending = await handOverLookup();
+    const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js');
+    const before = await getSessionByClaudeId(sessionId).catch(() => null);
+    if (before && startOnItsWay(before, pending)) {
+      log.session.info('side thread: its start is still on its way to its host, the record stays for the next sweep', {
+        sessionId, reason, host: before.host,
+      });
+      return;
+    }
+    const stopped = await this.terminateProcess(sessionId, reason);
+    if (!before) return;
+    if (!stopped && runsOnAHost(before)) {
+      log.session.warn('side thread: its host did not confirm the stop, the record stays for the next sweep', {
+        sessionId, reason, host: before.host,
+      });
+      return;
+    }
     try {
-      const { updateSessionRecord } = await import('../session-tracker.js');
-      // updateSessionRecord, not patchSession: patchSession 400s when archiving a
-      // live session, which would turn a failed terminate into a failed retire.
-      await updateSessionRecord(sessionId, { archived: true, archive_reason: reason });
+      // Not patchSession: it 400s when archiving a live session, which would turn a failed
+      // terminate into a failed retire. Judged in the write's own section: a start handed to a
+      // host while the stop above ran is that host's to stop first, so the row must still be
+      // whose it was when it was read.
+      const archived = await updateSessionRecordConditionally(sessionId, { archived: true, archive_reason: reason },
+        (row) => row.judge === before.judge && row.host === before.host);
+      if (!archived) {
+        log.session.warn('side thread: the session changed hands while it was stopped, the record stays for the next sweep', {
+          sessionId, reason, host: before.host,
+        });
+      }
     } catch (err) {
       log.session.warn('side thread: archive failed', {
         sessionId, reason, error: err instanceof Error ? err.message : String(err),

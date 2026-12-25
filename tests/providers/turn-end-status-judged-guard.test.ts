@@ -555,12 +555,17 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
   ['src/core/session-snapshot-apply.ts > applySnapshot', { args: ['updatesasParameters<typeofupdateSessionRecordConditionally>[1]'], reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
   ['src/core/sessions/instruction-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
   ['src/core/sessions/place-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+  ['src/core/sessions/session-binding.ts > bindHere', { args: ['patch'], reason: 'the binding\'s fields (lane, task, project), built before the write: a value, run by nothing' }],
+  ['src/core/sessions/session-binding.ts > bindOnHost', { args: ['next', 'back'], reason: 'the binding\'s fields and the ones the row had before, both built before the first write: values, run by nothing' }],
   ['src/core/sessions/session-lifecycle.ts > patchSession', { args: ['updates'], reason: 'the fields the client sent, checked and built before the write: a value, run by nothing' }],
 ])
 
 /** Conditional writes judged since CHECKED was last counted whose functions change nothing: the site, and why it is one. */
 const JUDGED_CLEAN = new Map<string, string>([
   ['src/core/sessions/kept-session-patch.ts > patchKeptSession', 'the patch is the note alone, no status, so a person\'s end stands; its predicate only compares the note with the one the text was settled against, and a lost race is read from the write\'s answer and settled again'],
+  ['src/core/sessions/session-binding.ts > bindHere', 'the patch is the binding alone (lane, task, project), no status; its predicate only compares who judges the row and where it runs with the row its caller read, and a row that changed hands is read from the write\'s answer and bound once more on the row as it is'],
+  ['src/core/sessions/session-binding.ts > bindOnHost > onCopy', 'the same comparison on the leader\'s copy of a row its host judges; a null answer ends the bind before the host is asked, or leaves the copy as the host\'s next record says'],
+  ['src/core/sessions/side-thread-manager.ts > SideThreadManager > retireSession', 'the patch is the archive mark alone; its predicate only compares who judges the row and where it runs with the row read before the stop, and a null answer leaves the record for the next sweep'],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */

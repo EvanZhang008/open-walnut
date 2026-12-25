@@ -11,7 +11,7 @@
  */
 import { log } from '../../logging/index.js'
 import { bus, EventNames } from '../event-bus.js'
-import { createLeaderSide, reportCarriesQuietNotes, reportHostChecks, reportJudges, reportReadsHistory, reportResumes, reportRecoversRestarts, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows, type LeaderSide } from './leader-side.js'
+import { createLeaderSide, reportCarriesQuietNotes, reportHostChecks, reportJudges, reportBindsSessions, reportReadsHistory, reportResumes, reportRecoversRestarts, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows, type LeaderSide } from './leader-side.js'
 import { noteHostTakesTaskRows } from './start-task-rows.js'
 import { noteHostReadsHistory, setHostHistoryCaller } from '../sessions/host-history-reads.js'
 import { noteHostSessionSide } from './host-side-health.js'
@@ -23,6 +23,7 @@ import { noteHostTakesChecks } from '../sessions/session-command-gate.js'
 import { noteHostRecoversRestarts } from '../sessions/restart-recovery-side.js'
 import { noteHostQuietFact } from '../sessions/quiet-turn.js'
 import { noteHostQuietNotes } from '../sessions/host-quiet-notes.js'
+import { noteHostBindsSessions } from '../sessions/session-binding.js'
 import { takeHostCatalog } from './leader-catalog.js'
 import { leaderDropHosts, leaderDropsOf } from './leader-drops.js'
 import { forgetHostResumes, noteHostResumes, noteSwitchAnyHost, setHostSwitchProbe } from './resume-hosts.js'
@@ -332,6 +333,8 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     if (view.phase === 'running') noteHostRecoversRestarts(view.hostKey, reportRecoversRestarts(view.server))
     // Whether it carries a quiet turn of held notes itself (sessions/host-quiet-notes.ts); a view that is not running says nothing.
     if (view.phase === 'running') noteHostQuietNotes(view.hostKey, reportCarriesQuietNotes(view.server))
+    // Whether it changes what a session of its own is bound to when asked (sessions/session-binding.ts); a view that is not running says nothing.
+    if (view.phase === 'running') noteHostBindsSessions(view.hostKey, reportBindsSessions(view.server))
     noteHostReadsHistory(view.hostKey, view.phase !== 'running' ? 'down' : reportReadsHistory(view.server) ? 'answers' : 'old')
     // Whether it takes a completed task's stop itself; the asks that waited to know go now (sessions/host-judged-complete.ts).
     void import('../sessions/host-judged-complete.js').then((m) => m.noteHostCompleteStop(view.hostKey,

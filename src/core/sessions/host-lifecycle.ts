@@ -52,6 +52,18 @@ export async function changeSessionEffort(sid: string, effort?: unknown): Promis
   return applySessionEffortChange(sid, effort, { remember: false })
 }
 
+/**
+ * What a session this host runs is bound to (its lane, its task and project), on its own row and
+ * its live session (session-binding.ts bindOwnSession): a side thread's prewarmed copy taken for a
+ * question, a side thread made a task. Answers what its row is bound to after; a binding that
+ * names nothing only reads it. The leader wrote the same on its copy of the row before it asked,
+ * and takes that back when this does not answer. Only asked of a host naming SESSION_BIND_CAP.
+ */
+export async function bindSession(sid: string, binding?: unknown): Promise<unknown> {
+  const { bindOwnSession } = await import('./session-binding.js')
+  return bindOwnSession(sid, binding)
+}
+
 /** Did the line already run in this host's CLI of `sid` (resend-already-ran.ts)? */
 export async function lineAlreadyRan(sid: string, lineUuid?: string, messageIds?: string[]): Promise<boolean> {
   const { resendAlreadyRan } = await import('./resend-already-ran.js')

@@ -3643,6 +3643,8 @@ export async function updateSessionRecordConditionally(
       }
       session ??= decodeSessionRow(row, read);
       const patch = typeof updates === 'function' ? updates(session) : updates;
+      // As a plain update: a task has one active session (sessions/one-session-per-task.ts).
+      if (patch.taskId && patch.taskId !== session.taskId) assertTaskSessionFree(handle, patch.taskId, claudeSessionId);
       const lastActiveAt = session.lastActiveAt;
       const contentBefore = searchContentProjection(session);
       const permissionBefore = canonicalStatusProjection(session).pendingPermissionTool;

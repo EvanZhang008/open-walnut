@@ -57,6 +57,8 @@ export const HOST_CALL_ALLOWLIST = {
     'rewindSessionInPlace',
     // A model or effort pick, kept and applied where the session runs: the pick and its one-turn mark are its row's (sessions/session-controls.ts).
     'changeSessionModel', 'changeSessionEffort',
+    // What a session is bound to (its lane, task and project), written where the session runs: they are its row's (sessions/session-binding.ts).
+    'bindSession',
   ],
   // Each of these may reach the host while its leader believes it did not (a read goes with its
   // stream's open, leader-links.ts isSessionRead): a member here changes nothing a second ask, or

@@ -329,6 +329,34 @@ describe('side-threads store — promote / delete', () => {
     expect(getSideThreadsState(PARENT).threads[0].promotedTaskId).toBe('task-77');
   });
 
+  it('the next try takes a failed promote\'s line off, at the click', async () => {
+    // A session its host did not hold yet is refused, then promoted at the second click: the
+    // first click's "Nothing was promoted." must not stand beside the mark of the one that worked.
+    api.promoteSideThread.mockRejectedValueOnce(new Error('The host does not hold this session now. Nothing was promoted.'));
+    await promoteSideThreadOptimistic(PARENT, 'st-1');
+    expect(getSideThreadsState(PARENT).error).toContain('Promote failed');
+
+    const d = deferred<{ taskId: string }>();
+    api.promoteSideThread.mockReturnValue(d.promise);
+    const p = promoteSideThreadOptimistic(PARENT, 'st-1');
+    expect(getSideThreadsState(PARENT).error).toBeNull();
+    d.resolve({ taskId: 'task-78' });
+    await p;
+    expect(getSideThreadsState(PARENT).threads[0].promotedTaskId).toBe('task-78');
+    expect(getSideThreadsState(PARENT).error).toBeNull();
+  });
+
+  it('a promote leaves another action\'s failure line where it is', async () => {
+    api.deleteSideThread.mockRejectedValueOnce(new Error('nope'));
+    await deleteSideThreadOptimistic(PARENT, 'st-1');
+    const line = getSideThreadsState(PARENT).error;
+    expect(line).toContain('Delete failed');
+
+    api.promoteSideThread.mockResolvedValue({ taskId: 'task-79' });
+    await promoteSideThreadOptimistic(PARENT, 'st-1');
+    expect(getSideThreadsState(PARENT).error).toBe(line);
+  });
+
   it('a failed promote clears the optimistic mark and surfaces the error', async () => {
     api.promoteSideThread.mockRejectedValue(new Error('nope'));
     await promoteSideThreadOptimistic(PARENT, 'st-1');

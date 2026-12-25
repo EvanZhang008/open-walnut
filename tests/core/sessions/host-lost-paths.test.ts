@@ -80,6 +80,7 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
       'src/web/routes/engines.ts': { count: 3, way: "an engine's settings on a host that timed out: no session involved" },
       'src/core/agents/engine-sign-in.ts': { count: 2, way: "an engine CLI's sign-in or install on a host that does not answer: no session involved; its status reads unknown, saying why" },
       'src/core/subagents/types.ts': { count: 1, way: 'the light subagent error code type' },
+      'src/core/sessions/session-binding.ts': { count: 2, way: 'a change of what a session on a host is bound to (a prewarmed side copy taken, a side thread made a task), the code type and the refusal: the side question forks a copy of its own instead, and a promote says nothing was promoted and can be asked again once the host is connected' },
     },
   },
   'ACP session on a gone host': {

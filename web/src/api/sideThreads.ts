@@ -115,7 +115,8 @@ export function promoteSideThread(
   sessionId: string,
   threadId: string,
 ): Promise<{ taskId: string; sessionId: string; siblingOfTaskId?: string; groupId?: string }> {
-  return apiPost(`/api/sessions/${sessionId}/side-threads/${threadId}/promote`);
+  // A thread a host runs is bound to its task by that host, asked up to three times of 8 s each.
+  return apiPost(`/api/sessions/${sessionId}/side-threads/${threadId}/promote`, {}, { timeoutMs: 40_000 });
 }
 
 /**

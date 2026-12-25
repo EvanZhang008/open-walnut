@@ -15,13 +15,17 @@ import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 const mocks = vi.hoisted(() => ({
-  terminateSession: vi.fn(async (sessionId: string) => ({ status: 'terminated' as const, sessionId })),
+  terminateSession: vi.fn(async (sessionId: string): Promise<{ status: 'terminated' | 'pending'; sessionId: string }> => ({ status: 'terminated', sessionId })),
   markExpectedTeardown: vi.fn(),
   // Typed args (unused): the output-mode assertions below read call[1], which a
   // zero-arg vi.fn() would type as never.
   sendMessageToSession: vi.fn(async (
     _sessionId: string, _message: string, _opts?: { source?: string },
   ) => ({ id: 'qm-test' })),
+  // A lifecycle call to the host that runs a session (no host exists here): what it was asked.
+  onJudgingHost: vi.fn(async (
+    _sessionId: string, _member: string, _args?: unknown[], _opts?: { timeoutMs?: number },
+  ): Promise<unknown> => ({ lane: null, taskId: '', project: '' })),
 }))
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-side-mgr'))
@@ -38,6 +42,10 @@ vi.mock('../../src/providers/claude-code-session.js', () => ({
 }))
 vi.mock('../../src/core/session-message-queue.js', () => ({
   sendMessageToSession: mocks.sendMessageToSession,
+}))
+vi.mock('../../src/core/sessions/host-judged-controls.js', async (orig) => ({
+  ...(await orig<object>()),
+  onJudgingHost: mocks.onJudgingHost,
 }))
 
 /**
@@ -61,6 +69,8 @@ import {
 import { launchPromptFor } from '../../src/core/sessions/launch-prompts.js'
 import { sideThreadManager } from '../../src/core/sessions/side-thread-manager.js'
 import { _resetJudgeOfForTesting, setHostJudgeProbe } from '../../src/core/sessions/judge-of.js'
+import { _resetHostBindsForTesting, noteHostBindsSessions } from '../../src/core/sessions/session-binding.js'
+import { writingAsHost } from '../../src/core/sessions/session-row-owner.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../src/core/sessions/output-mode.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
 
@@ -68,6 +78,7 @@ import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.j
 const RICH_ON = renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION)
 const shown = (text: string) => parseHinted(text).text
 import { listSideQuestions } from '../../src/core/side-questions.js'
+import { keptWork } from '../../src/lib/kept-work.js'
 import type { SessionStartEvent } from '../../src/core/event-types.js'
 
 const PARENT = '11111111-1111-4111-8111-111111111111'
@@ -97,6 +108,7 @@ beforeEach(async () => {
   mocks.terminateSession.mockClear()
   mocks.markExpectedTeardown.mockClear()
   mocks.sendMessageToSession.mockClear()
+  mocks.onJudgingHost.mockClear()
   scope.read = { sharing: 'shared' }
   scope.asked = 0
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -123,14 +135,29 @@ afterEach(async () => {
 })
 
 /**
- * Let the manager's fire-and-forget tails settle. Those chains are long (dynamic
- * imports + sqlite reads/writes) but purely microtask-bound — no real I/O — so
- * spinning the microtask queue is enough; the timer flushes cover any 0ms hop.
+ * Let the manager's fire-and-forget tails settle. Most of those chains are long (dynamic
+ * imports + sqlite reads/writes) but purely microtask-bound, so spinning the microtask queue
+ * covers them; the timer flushes cover any 0ms hop.
+ *
+ * A standby's expiry and the two sweeps are not among them: each reads the thread store from disk
+ * before it retires anything, and a file read ends in no fixed number of spins (2026-12-25: three
+ * runs of this file beside other tests found the stop not made yet, in a different test each
+ * time). They are kept work (src/lib/kept-work.ts), so they are waited out by their own promises.
  */
+const MANAGER_WORK = ['sideThreadStandbyTtl', 'sideThreadSweep']
 async function settle(): Promise<void> {
-  for (let round = 0; round < 12; round++) {
-    for (let i = 0; i < 25; i++) await Promise.resolve()
-    await vi.advanceTimersByTimeAsync(0)
+  const spin = async (): Promise<void> => {
+    for (let round = 0; round < 12; round++) {
+      for (let i = 0; i < 25; i++) await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  }
+  await spin()
+  for (;;) {
+    const running = MANAGER_WORK.flatMap((kind) => [...keptWork(kind).running])
+    if (running.length === 0) return
+    await Promise.all(running)
+    await spin()
   }
 }
 
@@ -189,13 +216,16 @@ describe('standby prewarm', () => {
  * A standby is taken by renaming its lane. On a session its host's own service judges, the lane is
  * that host's field: the leader's rename is left out, the session stays "the standby", and the
  * next prewarm retired it under the question it was answering (2026-12-25: 5 of 5 on a host, the
- * follow-up read "side thread is archived"). So such a parent gets no standby and every ask forks.
+ * follow-up read "side thread is archived"). So the host is asked to rename it; a parent whose
+ * host cannot (an older one) gets no standby, and every ask there forks.
  */
 describe('a parent another server judges', () => {
   const HOSTED = '22222222-2222-4222-8222-222222222222'
+  const STANDBY_LANE = `side:${HOSTED}:standby`
 
   beforeEach(async () => {
     _resetJudgeOfForTesting()
+    _resetHostBindsForTesting()
     setHostJudgeProbe((host) => host === 'devbox')
     // Its own task: a task has one active session, and the parent on this machine holds task-77.
     await createSessionRecord(HOSTED, 'task-78', 'proj', '/repo/walnut', {
@@ -208,6 +238,155 @@ describe('a parent another server judges', () => {
   afterEach(() => {
     setHostJudgeProbe(null)
     _resetJudgeOfForTesting()
+    _resetHostBindsForTesting()
+  })
+
+  /** A prewarmed copy of the hosted parent, its row the host's as the start's hand-over leaves it. */
+  async function hostedStandby(): Promise<string> {
+    const sid = await sideThreadManager.ensureStandby(HOSTED)
+    expect(sid).toBeTruthy()
+    await updateSessionRecord(sid!, { judge: 'host' })
+    return sid!
+  }
+
+  describe('whose host renames a lane when asked', () => {
+    beforeEach(() => noteHostBindsSessions('devbox', true))
+
+    it('takes the prewarmed copy by asking the host, and this server\'s copy of the row follows', async () => {
+      const standby = await hostedStandby()
+      expect(started).toHaveLength(1)
+      expect(started[0]!.lane).toBe(STANDBY_LANE)
+
+      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+
+      expect(thread.threadSessionId).toBe(standby)
+      expect(started).toHaveLength(1)
+      const lane = `side:${HOSTED}:${thread.id}`
+      expect(mocks.onJudgingHost).toHaveBeenCalledTimes(1)
+      expect(mocks.onJudgingHost.mock.calls[0]!.slice(0, 3)).toEqual([standby, 'bindSession', [{ lane }]])
+      expect((await getSessionByClaudeId(standby))?.lane).toBe(lane)
+      expect(mocks.sendMessageToSession.mock.calls[0]![0]).toBe(standby)
+    })
+
+    it('leaves the taken copy alone at the page\'s next prewarm, which makes a new one', async () => {
+      const standby = await hostedStandby()
+      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      expect(thread.threadSessionId).toBe(standby)
+
+      const next = await sideThreadManager.ensureStandby(HOSTED)
+      await settle()
+
+      expect(next).not.toBe(standby)
+      expect(started).toHaveLength(2)
+      expect(started[1]!.lane).toBe(STANDBY_LANE)
+      expect(mocks.terminateSession).not.toHaveBeenCalled()
+      expect((await getSessionByClaudeId(standby))?.archived).toBeFalsy()
+    })
+
+    it('never retires a taken copy whose row reads "standby" again for a moment', async () => {
+      const standby = await hostedStandby()
+      await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      // A row record the host sent before the rename, applied after it.
+      await writingAsHost(() => updateSessionRecord(standby, { lane: STANDBY_LANE }))
+      expect((await getSessionByClaudeId(standby))?.lane).toBe(STANDBY_LANE)
+
+      const next = await sideThreadManager.ensureStandby(HOSTED)
+      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      await settle()
+
+      expect(next).not.toBe(standby)
+      expect(second.threadSessionId).not.toBe(standby)
+      expect(mocks.terminateSession).not.toHaveBeenCalledWith(standby, expect.anything())
+      expect((await getSessionByClaudeId(standby))?.archived).toBeFalsy()
+    })
+
+    it('forks for the question when the host does not answer, and retires the copy it could not take', async () => {
+      const standby = await hostedStandby()
+      mocks.onJudgingHost.mockRejectedValueOnce(new Error('the host did not answer in time'))
+
+      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      await settle()
+
+      expect(thread.threadSessionId).not.toBe(standby)
+      expect(started).toHaveLength(2)
+      expect(started[1]!.lane).toBe(`side:${HOSTED}:${thread.id}`)
+      expect(started[1]!.message).toContain('why hasPipe?')
+      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+      // Nothing of the rename was written here: the row is not this question's.
+      expect((await getSessionByClaudeId(standby))?.lane).toBe(STANDBY_LANE)
+    })
+
+    it('neither takes nor retires a copy whose start is still on its way to the host, and keeps it for the next question', async () => {
+      // Its row does not say whose it is yet (the start's hand-over marks it): the host holds no
+      // session of it, so it could neither rename nor stop it. Archived now, the CLI that start
+      // parks there would be one no reaper looks at.
+      const standby = await sideThreadManager.ensureStandby(HOSTED)
+      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      await settle()
+
+      expect(thread.threadSessionId).not.toBe(standby)
+      expect(mocks.onJudgingHost).not.toHaveBeenCalled()
+      expect(started[1]!.lane).toBe(`side:${HOSTED}:${thread.id}`)
+      expect(mocks.terminateSession).not.toHaveBeenCalled()
+      expect((await getSessionByClaudeId(standby!))?.archived).toBeFalsy()
+
+      // The page's next prewarm keeps it: no second copy beside it.
+      expect(await sideThreadManager.ensureStandby(HOSTED)).toBe(standby)
+      expect(started).toHaveLength(2)
+
+      // Handed over, it is the next question's.
+      await updateSessionRecord(standby!, { judge: 'host' })
+      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      expect(second.threadSessionId).toBe(standby)
+      expect(started).toHaveLength(2)
+    })
+
+    it('keeps the record of a copy its host did not confirm stopped, and the next sweep stops it', async () => {
+      sideThreadManager.start()
+      await settle()
+      const standby = await hostedStandby()
+      mocks.terminateSession.mockResolvedValueOnce({ status: 'pending', sessionId: standby })
+
+      // Its TTL: the host is away, the stop is not answered.
+      await vi.advanceTimersByTimeAsync(120_000)
+      await settle()
+      expect(mocks.terminateSession).toHaveBeenCalledTimes(1)
+      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+      // Not archived: every reaper skips an archived row, and its CLI may still run there.
+      expect((await getSessionByClaudeId(standby))?.archived).toBeFalsy()
+
+      // The idle sweep tries again, and the host answers this time.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await settle()
+      expect(mocks.terminateSession).toHaveBeenCalledTimes(2)
+      const row = await getSessionByClaudeId(standby)
+      expect(row?.archived).toBe(true)
+      expect(row?.archive_reason).toBe('side_thread_standby_orphan')
+    })
+
+    it('never takes or retires a copy a thread holds, though its rows still read "standby"', async () => {
+      const standby = await hostedStandby()
+      const thread = await sideThreadManager.createThread(HOSTED, { question: 'why hasPipe?' })
+      expect(thread.threadSessionId).toBe(standby)
+      // As on a host from before it renamed lanes: both rows kept the standby lane for good.
+      await writingAsHost(() => updateSessionRecord(standby, { lane: STANDBY_LANE }))
+      // A restart forgets what this server took; the thread store still says whose the copy is.
+      sideThreadManager.stop()
+      sideThreadManager.start()
+      await settle()
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      const next = await sideThreadManager.ensureStandby(HOSTED)
+      const second = await sideThreadManager.createThread(HOSTED, { question: 'and the FIFO?' })
+      // Past the idle sweep too.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await settle()
+
+      expect(next).not.toBe(standby)
+      expect(second.threadSessionId).not.toBe(standby)
+      expect(mocks.terminateSession).not.toHaveBeenCalledWith(standby, expect.anything())
+      expect((await getSessionByClaudeId(standby))?.archived).toBeFalsy()
+    })
   })
 
   it('is given no standby, however often the page asks for one', async () => {

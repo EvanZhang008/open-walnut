@@ -97,6 +97,15 @@ export const SESSION_RESTART_RECOVERY_CAP = 'session-restart-recovery-v1'
  */
 export const SESSION_QUIET_NOTES_CAP = 'session-quiet-notes-v1'
 
+/**
+ * Capability a host's service names when it changes what a session of its own is bound to (its
+ * lane, its task and project) on its own row and live session when its leader asks (the
+ * `bindSession` lifecycle member, sessions/session-binding.ts). Those fields are the host's, so a
+ * leader's own write of them is left out. Without it a side question on that host's session forks
+ * a copy of its own (no prewarmed one can be taken), and a side thread there cannot be made a task.
+ */
+export const SESSION_BIND_CAP = 'session-bind-v1'
+
 type SwitchConfig = Pick<Config, 'experimental' | 'hosts' | 'hosts_run_sessions'>
 
 function forced(): boolean | null {

@@ -3303,7 +3303,8 @@ function sendSideThreadError(err: unknown, res: Response, next: NextFunction): v
       res.status(409).json({ error: 'fork_unsupported' })
       return
     }
-    res.status(err.statusCode).json({ error: err.message })
+    const code = typeof err.extra?.code === 'string' ? err.extra.code : undefined
+    res.status(err.statusCode).json({ error: err.message, ...(code ? { code } : {}) })
     return
   }
   next(err)

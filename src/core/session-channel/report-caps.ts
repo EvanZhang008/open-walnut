@@ -3,7 +3,7 @@
  * read by the leader to judge what a host's own service takes. Split from leader-side.ts, which
  * re-exports them.
  */
-import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP } from './switch.js'
+import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP, SESSION_BIND_CAP } from './switch.js'
 
 /** Does a host's last report say its service runs and judges sessions? */
 export function reportJudges(report: { capabilities?: unknown } | null | undefined): boolean {
@@ -53,6 +53,11 @@ export function reportRecoversRestarts(report: { capabilities?: unknown } | null
 /** Does it carry a quiet line of held notes in a quiet turn of its own (sessions/host-quiet-notes.ts, SESSION_QUIET_NOTES_CAP)? */
 export function reportCarriesQuietNotes(report: { capabilities?: unknown } | null | undefined): boolean {
   return reportJudges(report) && reportNames(report, SESSION_QUIET_NOTES_CAP)
+}
+
+/** Does it change what a session of its own is bound to when its leader asks (sessions/session-binding.ts, SESSION_BIND_CAP)? */
+export function reportBindsSessions(report: { capabilities?: unknown } | null | undefined): boolean {
+  return reportJudges(report) && reportNames(report, SESSION_BIND_CAP)
 }
 
 function reportNames(report: { capabilities?: unknown } | null | undefined, cap: string): boolean {

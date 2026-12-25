@@ -1625,6 +1625,42 @@ one a session it runs is a copy of). No answer (away, an older leader, 5 s) with
 the message waits parked for the next try. 2026-12-23: read as "scoped", a copy of a session made
 seconds after its task was refused on its host. Tests: `tests/core/sessions/copy-scope.test.ts`.
 
+### What a session is bound to is written by the host that runs it
+
+A session's lane, its task and that task's project are host fields of its row
+(`src/core/sessions/session-row-owner.ts`), so a leader's own write of them is left out. Whoever
+changes one goes through `src/core/sessions/session-binding.ts`:
+
+- `bindSession(sid, { lane?, taskId?, project? })` writes a session this server judges on its own
+  row and its live session. For one its host judges, the leader writes its own copy first (as the
+  host's writer, because the leader's copy of a session's task never follows the host's records),
+  then asks the host with the `bindSession` lifecycle member, and takes its own write back when the
+  host did not confirm. The refusal says which: `host_needs_update`, `host_unreachable`,
+  `host_not_ready`, `host_unconfirmed`.
+- `hostBindingOf(sid)` asks the host what the row is bound to and writes nothing: the check a
+  caller makes before it creates anything the binding must follow.
+- A session whose start is still on its way to its host (`startOnItsWay`: seeded on the leader
+  moments ago and not handed over, or handed over and unanswered) is bound by nobody, and answers
+  `host_not_ready`: that host holds no session of it yet, and a binding written on the leader would
+  be overwritten by the row the host is about to send.
+- Every write is judged in its own section (`updateSessionRecordConditionally`), since a row can
+  change hands between a caller's read and the write.
+- A host names `SESSION_BIND_CAP` (`session-bind-v1`) when it answers the member. Without it a
+  side question on its sessions is answered by a fresh fork (no prewarmed copy is made), and a
+  promote is refused with nothing written.
+
+Two callers today: a side question that takes the prewarmed copy renames its lane
+(`side-thread-manager.ts`), and a side thread made a task takes the task and loses the lane
+(`side-thread-promote.ts`). 2026-12-25: both wrote on the leader only. The prewarmed copy stayed
+"the standby" on its host and the page's next prewarm retired it under the question it was
+answering (5 of 5 on a host); a promoted session stayed a hidden side thread with no task. A
+promote stamps its thread before the bind, so one the host did not confirm is listed as not
+promoted and the next promote finishes it with the same task. A copy a thread holds is never a
+standby again, whatever its lane reads (`heldByThread`). Guard:
+`tests/core/sessions/session-binding-guard.test.ts` (no record update names `lane`; the files that
+name `taskId` or `project` in one are listed). Tests: `tests/core/sessions/session-binding.test.ts`,
+`tests/core/side-thread-promote-host.test.ts`, `tests/core/side-thread-manager.test.ts`.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)
