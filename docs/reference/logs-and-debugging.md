@@ -20,6 +20,7 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 | Server exit trace | `~/.local/state/open-walnut/logs/exit.log` (the kept log dir, 8 MB at most); `/tmp/open-walnut-exit.log` links to it, so a writer of the old path (an ephemeral server's exit record) adds to it. A host replica keeps its run dir's `exit.log` (under `$HOME`, which a reboot keeps) |
 | Incidents (`/api/incidents`, the bell) and their evidence | `~/.local/state/open-walnut/logs/incidents.json`, the bundles in `incidents/<sessionId>-<ms>/` and the browser's evidence in `client-evidence/` (30 days and 1 GB per folder); their old places under `/tmp/open-walnut` link to them |
 | Phone app logs (`POST /api/v1/client-logs`) | `~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log` on the box the phone talks to (the cloud companion, or the Mac): the kept log dir, which a reboot does not empty, 30 days and 1 GB at most (`src/lib/kept-log-dir.ts`). `/tmp/open-walnut/ios-client` links to it |
+| How each scroll of the Threads list went on the phone (late frames, the longest, empty cards; numbers alone) | lines `org: threads scroll` in the phone app logs (`OrgScrollRecord.swift`); `bun scripts/ios-perf/phone-scrolls.mjs` on that box sums them up by build |
 
 Besides them, the **kept log dir** `${XDG_STATE_HOME:-~/.local/state}/open-walnut/logs` holds the logs that must
 outlive a reboot (`src/lib/kept-log-dir.ts`): on a cloud host /tmp is a tmpfs, and the companion's

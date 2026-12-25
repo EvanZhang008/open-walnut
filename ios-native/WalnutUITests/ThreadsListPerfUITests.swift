@@ -269,7 +269,10 @@ final class ThreadsListPerfUITests: XCTestCase {
             for _ in 0..<4 { fling(app, up: true) }
             for _ in 0..<4 { fling(app, up: false) }
         }
+        // His fingers' scrolls are recorded, a line of numbers each, a second after the list stands still.
+        XCTAssertTrue(poll(10) { (Int((perf(app)["record"] ?? "").split(separator: "/").first ?? "") ?? 0) > 0 }, "no scroll was recorded: \(perf(app)["record"] ?? "nil")")
         let after = perf(app)
+        print("[evidence] the last scroll's record (frames/late/worstMs/empty): \(after["record"] ?? "none")")
         report("scroll (\(options.iterationCount + 1) rounds of 4 flings up and 4 down)", before, after)
         fling(app, up: true)
         shot(app, "heavy-scrolled")

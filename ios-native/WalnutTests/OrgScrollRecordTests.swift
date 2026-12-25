@@ -1,0 +1,117 @@
+import XCTest
+@testable import Walnut
+
+/// The line of numbers each scroll of the Threads list leaves in the app's log (`OrgScrollRecord`).
+@MainActor
+final class OrgScrollRecordTests: XCTestCase {
+    private var record: OrgScrollRecord!
+    private var lines: [[String: String]] = []
+    private var now = 100.0
+    private var y: CGFloat = 0
+    private let sixtieth = 1.0 / 60
+
+    override func setUp() async throws {
+        lines = []
+        now = 100
+        y = 0
+        record = OrgScrollRecord()
+        record.write = { [weak self] in self?.lines.append($0) }
+        record.list = { .init(cards: 42, screens: 61.4) }
+    }
+
+    /// `count` frames, the list moving at each.
+    private func scroll(_ count: Int, gap: TimeInterval? = nil) {
+        for _ in 0..<count {
+            y += 20
+            record.moved(to: y, at: now)
+            now += gap ?? sixtieth
+            record.frame(at: now, expected: sixtieth)
+        }
+    }
+    /// The list stands still for `seconds`.
+    private func rest(_ seconds: TimeInterval) {
+        for _ in 0..<Int(seconds * 60) {
+            now += sixtieth
+            record.frame(at: now, expected: sixtieth)
+        }
+    }
+
+    func testAScrollLeavesOneLineOfItsLateFramesAndItsWorst() {
+        scroll(60)
+        scroll(1, gap: 0.3)
+        scroll(1, gap: 0.06)
+        scroll(60)
+        XCTAssertEqual(lines.count, 0, "nothing is written while he scrolls")
+        rest(1.2)
+        XCTAssertEqual(lines.count, 1)
+        let l = lines[0]
+        XCTAssertEqual(l["late"], "2")
+        XCTAssertEqual(l["worstMs"], "300")
+        XCTAssertEqual(l["over250"], "1")
+        XCTAssertEqual(l["over50"], "2")
+        XCTAssertEqual(l["hz"], "60")
+        XCTAssertEqual(l["cards"], "42")
+        XCTAssertEqual(l["listScreens"], "61")
+        rest(5)
+        XCTAssertEqual(lines.count, 1, "a list that stands still writes nothing")
+    }
+
+    func testQuickFlingsAreOneScrollAndTheRestBetweenThemIsNotCounted() {
+        for _ in 0..<4 { scroll(30); rest(0.5) }
+        rest(1)
+        XCTAssertEqual(lines.count, 1)
+        // Only the first moments of each rest are part of the scroll.
+        XCTAssertLessThan(Int(lines[0]["frames"]!)!, 4 * 30 + 4 * 9)
+    }
+
+    func testAnEmptySpaceIsTimedAsLongAsItStands() {
+        scroll(30)
+        record.showsEmpty = { true }
+        scroll(12)
+        record.showsEmpty = { false }
+        scroll(30)
+        record.showsEmpty = { true }
+        scroll(3)
+        record.showsEmpty = { false }
+        rest(1.2)
+        XCTAssertEqual(lines.first?["empty"], "15")
+        XCTAssertEqual(lines.first?["worstEmptyMs"], "200")
+    }
+
+    func testATouchThatHardlyMovesLeavesNothing() {
+        scroll(5)
+        rest(1.2)
+        XCTAssertEqual(lines.count, 0)
+    }
+
+    /// Numbers alone: a word or an id of a thread must never get into the line.
+    func testTheLineHoldsNumbersAlone() {
+        scroll(60)
+        rest(1.2)
+        XCTAssertEqual(lines.count, 1)
+        for (key, value) in lines[0] { XCTAssertNotNil(Int(value), "\(key)=\(value)") }
+    }
+
+    /// What the record itself takes of a frame, on a list as long as his longest: far under a tenth of a
+    /// frame at 120 a second, or it would cause what it measures.
+    func testTheRecordTakesNothingFromAScroll() {
+        let cards = OrgCardWindow()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = UIScrollView(frame: window.bounds)
+        window.addSubview(scroll)
+        cards.scroll = scroll
+        // Every place an empty one, which takes the longest to look over.
+        cards.opens = true
+        var views: [OrgCardWindow.Visit] = []
+        for i in 0..<700 {
+            let view = OrgCardWindow.Visit(), key = "th-\(i)"
+            views.append(view)
+            let slot = cards.slot(key, thread: key, shows: i, view: view)
+            cards.laidOut(slot, by: view, frame: CGRect(x: 0, y: CGFloat(i) * 300, width: 400, height: 300), shows: i)
+        }
+        XCTAssertEqual(cards.record.list().cards, 700)
+        let passes = PerfGate.passes(5) { _ in PerfGate.ms { for _ in 0..<100 { _ = cards.showsHole } } }
+        print("[evidence] the scroll record, 100 frames on 700 places: \(PerfGate.summary(passes))")
+        XCTAssertLessThan(PerfGate.median(passes), 80)
+    }
+}

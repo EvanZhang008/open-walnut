@@ -90,21 +90,10 @@ enum OrgThreadsPerf {
         /// When the probe's label was last read: a test's own snapshot holds the main thread, and the
         /// gap it makes is the test's, not the list's.
         var readAt: CFTimeInterval = 0
-        private(set) var frames = 0
-        private(set) var hitches = 0
-        private(set) var hitchMs = 0.0
-        private(set) var over50 = 0
-        private(set) var over100 = 0
-        private(set) var over250 = 0
-        private(set) var worstMs = 0.0
+        private(set) var n = OrgScrollFrames()
         private(set) var skipped = 0
         private(set) var taps: [Int] = []
-        /// Frames that showed him an empty space while the list moved, and how long in all and at a time.
         nonisolated(unsafe) weak var cards: OrgCardWindow?
-        private(set) var holes = 0
-        private(set) var holeMs = 0.0
-        private(set) var worstHoleMs = 0.0
-        private var holeFor = 0.0
 
         func start() {
             guard link == nil else { return }
@@ -121,28 +110,14 @@ enum OrgThreadsPerf {
                 tapAt = nil
             }
             guard last > 0 else { return }
-            let gap = now - last
-            frames += 1
-            if MainActor.assumeIsolated({ cards?.showsHole == true }) {
-                holes += 1
-                holeMs += gap * 1000
-                holeFor += gap * 1000
-                worstHoleMs = max(worstHoleMs, holeFor)
-            } else {
-                holeFor = 0
-            }
+            let gap = now - last, ms = gap * 1000
             let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120)
-            guard gap > expected * 1.5 else { return }
             // A snapshot the test took in this gap: not counted.
-            if readAt >= last && readAt <= now { skipped += 1; return }
-            let ms = gap * 1000
+            let looked = readAt >= last && readAt <= now
+            if looked, gap > expected * 1.5 { skipped += 1 }
+            guard n.add(gap: gap, expected: expected, empty: MainActor.assumeIsolated { cards.map { $0.isMoving && $0.showsHole } == true }, counts: !looked) else { return }
             worstSinceTapMs = max(worstSinceTapMs, ms)
-            hitches += 1
-            hitchMs += ms - expected * 1000
-            if ms > 50 { over50 += 1 }
-            if ms > 100 { over100 += 1 }
-            if ms > 250 { over250 += 1; OrgThreadsPerf.step("gap\(Int(ms))ms") }
-            worstMs = max(worstMs, ms)
+            if ms > 250 { OrgThreadsPerf.step("gap\(Int(ms))ms") }
         }
     }
 
@@ -151,9 +126,10 @@ enum OrgThreadsPerf {
         let f = Frames.shared
         let now = { lock.lock(); defer { lock.unlock() }; return counts }()
         let c = Counter.allCases.map { "\($0.rawValue)=\(now[$0] ?? 0)" }
-        let t = ["frames=\(f.frames)", "hitches=\(f.hitches)", "hitchMs=\(Int(f.hitchMs))", "over50=\(f.over50)",
-                 "over100=\(f.over100)", "over250=\(f.over250)", "worstMs=\(Int(f.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
-                 "holes=\(f.holes)", "holeMs=\(Int(f.holeMs))", "worstHoleMs=\(Int(f.worstHoleMs))",
+        let t = ["frames=\(f.n.frames)", "hitches=\(f.n.late)", "hitchMs=\(Int(f.n.lateMs))", "over50=\(f.n.over50)",
+                 "over100=\(f.n.over100)", "over250=\(f.n.over250)", "worstMs=\(Int(f.n.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
+                 "holes=\(f.n.empty)", "holeMs=\(Int(f.n.emptyMs))", "worstHoleMs=\(Int(f.n.worstEmptyMs))",
+                 "record=\(f.cards?.record.wrote.map { "\($0.frames)/\($0.late)/\(Int($0.worstMs))/\($0.empty)" } ?? "none")",
                  "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)",
                  "typed=\(Typer.shared.stats)",
                  "steps=\({ lock.lock(); defer { lock.unlock() }; return steps.joined(separator: ",") }())"]
@@ -205,8 +181,7 @@ enum OrgThreadsPerf {
 
         /// Its own frames while it scrolls: "frames/hitches/hitchMs/over50/over100/over250/worstMs/points".
         private(set) var stats = "none"
-        private var frames = 0, hitches = 0, over50 = 0, over100 = 0, over250 = 0
-        private var hitchMs = 0.0, worstMs = 0.0, points: CGFloat = 0
+        private var n = OrgScrollFrames(), points: CGFloat = 0
 
         /// Starts 8 s after the first read, so the test's launch and its first read have ended.
         func arm(in window: UIWindow) {
@@ -273,17 +248,8 @@ enum OrgThreadsPerf {
             // A frame that began in the fling is the fling's, however long it took.
             if flings, (last - startAt).truncatingRemainder(dividingBy: 2) >= 1 { return }
             let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120)
-            frames += 1
-            if gap > expected * 1.5 {
-                let ms = gap * 1000
-                hitches += 1
-                hitchMs += ms - expected * 1000
-                if ms > 50 { over50 += 1 }
-                if ms > 100 { over100 += 1 }
-                if ms > 250 { over250 += 1 }
-                worstMs = max(worstMs, ms)
-            }
-            stats = "\(frames)/\(hitches)/\(Int(hitchMs))/\(over50)/\(over100)/\(over250)/\(Int(worstMs))/\(Int(points))"
+            n.add(gap: gap, expected: expected)
+            stats = "\(n.frames)/\(n.late)/\(Int(n.lateMs))/\(n.over50)/\(n.over100)/\(n.over250)/\(Int(n.worstMs))/\(Int(points))"
             let top = -s.adjustedContentInset.top
             let bottom = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
             // At most two frames' worth a step, so a long frame never jumps the page by a screen.

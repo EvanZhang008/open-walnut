@@ -88,6 +88,17 @@ final class OrgCardWindow {
     /// `OrgThreadFeedHold`, holds what he sees as they take their own heights). Off without it.
     var opens = false
     private var next: Task<Void, Never>?
+    /// How his scrolls went, a line of numbers each in the app's log.
+    private(set) lazy var record: OrgScrollRecord = {
+        let r = OrgScrollRecord()
+        r.showsEmpty = { [weak self] in self?.showsHole == true }
+        r.list = { [weak self] in
+            guard let self else { return .init() }
+            let cards = slots.values.filter { $0.card == nil && $0.view != nil }.count
+            return .init(cards: cards, screens: scroll.map { Double($0.contentSize.height / max(1, $0.bounds.height)) } ?? 0)
+        }
+        return r
+    }()
     /// The width and text size the heights were laid out at: on another, everything is laid out again.
     private var measuredAt: (width: CGFloat, text: UIContentSizeCategory)?
     weak var scroll: UIScrollView? {
@@ -190,7 +201,9 @@ final class OrgCardWindow {
 
     /// The view moved. Cheap when it moved little.
     func scrolled() {
-        guard let y = scroll?.contentOffset.y else { return }
+        guard let scroll else { return }
+        let y = scroll.contentOffset.y
+        record.moved(scroll)
         let now = Date(), took = now.timeIntervalSince(movedAt)
         let v = movedTo.map { (y - $0) / max(took, 1.0 / 120) } ?? 0
         // Up at once, down slowly: between two flings he is as good as on his way.
@@ -204,7 +217,10 @@ final class OrgCardWindow {
     }
 
     /// The list's keeper moved the scroll by `dy` as rows above changed height: he did not.
-    func shifted(by dy: CGFloat) { movedTo? += dy }
+    func shifted(by dy: CGFloat) {
+        movedTo? += dy
+        record.shifted(by: dy)
+    }
 
     /// Another look is on its way (the unit tests wait for none).
     var isLooking: Bool { next != nil }
@@ -236,7 +252,7 @@ final class OrgCardWindow {
         let view = paging ? seen.map { ($0.lowerBound + 1)...max($0.lowerBound + 1, $0.upperBound - 1) } ?? y...y : y...(y + s.bounds.height)
         var blank: [(key: String, away: CGFloat)] = [], built: [(key: String, away: CGFloat)] = []
         var again = false
-        let moving = s.isTracking || s.isDecelerating || Date().timeIntervalSince(movedAt) < Self.stillAfter
+        let moving = s.isTracking || s.isDecelerating || isMoving
         let reach = Self.reach(moving ? speed : nil, height: view.upperBound - view.lowerBound)
         for (key, slot) in slots {
             if slot.view == nil {
@@ -296,16 +312,16 @@ final class OrgCardWindow {
         if plan.more || again || moving { lookSoon() }
     }
 
-    #if DEBUG
-    /// He scrolls and sees an empty space where a card or a conversation belongs (`OrgThreadsPerf`).
+    /// The list moved a moment ago.
+    var isMoving: Bool { Date().timeIntervalSince(movedAt) < Self.stillAfter }
+    /// An empty space shows where a card or a conversation belongs (`OrgScrollRecord`).
     var showsHole: Bool {
-        guard Date().timeIntervalSince(movedAt) < Self.stillAfter, let seen else { return false }
+        guard let seen else { return false }
         return slots.values.contains { slot in
             guard slot.view != nil, slot.blank != nil, let f = slot.frame, slot.card.flatMap({ slots[$0]?.blank }) == nil else { return false }
             return min(f.maxY, seen.upperBound) - max(f.minY, seen.lowerBound) > 40
         }
     }
-    #endif
 
     /// The card of thread `id` was brought to him: built from now on, as one he touched.
     func keep(_ id: String) {
