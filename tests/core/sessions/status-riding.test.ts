@@ -12,10 +12,11 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-riding'))
 /** A slow disk: the next write waits for `free`. */
-const disk = vi.hoisted(() => ({ slow: undefined as Promise<void> | undefined, begun: () => {} }))
+const disk = vi.hoisted(() => ({ slow: undefined as Promise<void> | undefined, begun: () => {}, free: () => {}, landed: Promise.resolve() as Promise<unknown> }))
 vi.mock('../../../src/core/config-store.js', async (original) => {
   const real = await original<typeof import('../../../src/core/config-store.js')>()
-  return { ...real, writeFileAtomic: async (...a: Parameters<typeof real.writeFileAtomic>) => { const wait = disk.slow; disk.slow = undefined; if (wait) { disk.begun(); await wait } return real.writeFileAtomic(...a) } }
+  const slowly = async (wait: Promise<void>, a: Parameters<typeof real.writeFileAtomic>) => { disk.begun(); await wait; await real.writeFileAtomic(...a) }
+  return { ...real, writeFileAtomic: (...a: Parameters<typeof real.writeFileAtomic>) => { const wait = disk.slow; disk.slow = undefined; return wait ? disk.landed = slowly(wait, a) : real.writeFileAtomic(...a) } }
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -140,36 +141,35 @@ describe('a move a notice told is not told again', () => {
 })
 
 describe('a save slower than the next one', () => {
+  // A test that fails halfway lets the write and its own wait go too.
+  afterEach(() => { disk.free(); disk.begun() })
   /** A save by the timer that hangs in the disk, then what `later` tells; the hung one goes on at `free`. */
   const hung = async () => {
-    let free = () => {}
     const begun = new Promise<void>((r) => { disk.begun = r })
-    disk.slow = new Promise<void>((r) => { free = r })
+    disk.slow = new Promise<void>((r) => { disk.free = r })
     rideNotice('s', 't1', 'stopped', notice('FIRST'), Date.now(), 'first')
     pendingRiding('s')!.markTold()
     await begun
     rideNotice('s', 't1', 'stopped', notice('SECOND'), Date.now(), 'second')
     pendingRiding('s')!.markTold()
-    return free
   }
   it.each([['a flush', flushRidingForTest], ['a stop', stopRiding]] as const)('never puts the older state back over it (%s)', async (_how, last) => {
-    const free = await hung(), written = last()
+    await hung()
+    const written = last()
     // The later one has all the time it needs, were it not to wait for the one before it.
-    await new Promise((r) => setTimeout(r, 100))
-    free(); await written
-    await new Promise((r) => setTimeout(r, 100))
+    for (let turn = 0; turn < 200; turn++) await new Promise((r) => setImmediate(r))
+    disk.free(); await written; await disk.landed
     clearRiding(); await loadRiding()
     expect(decisionToldTo('s', 't1')).toBe('second')
   })
 
   it('is waited for by a stop with nothing newer to write', async () => {
-    let free = () => {}
     const begun = new Promise<void>((r) => { disk.begun = r })
-    disk.slow = new Promise<void>((r) => { free = r })
+    disk.slow = new Promise<void>((r) => { disk.free = r })
     rideNotice('s', 't1', 'completed', notice('LAST'), Date.now())
     await begun
     const written = stopRiding()
-    free(); await written
+    disk.free(); await written
     expect(await loadRiding()).toBe(1)
   })
 })
