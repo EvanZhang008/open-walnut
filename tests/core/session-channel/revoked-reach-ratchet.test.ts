@@ -174,7 +174,8 @@ describe('every way a host reaches this leader is classified for a revoke', () =
     // A stream's opening never passes the command gate: both stream endpoints to a host check each frame the same way.
     expect(bodyOf(daemon, 'private streamEndpoint(')).toMatch(/send: \(frame\) => \{\n\s*assertPersonOnlyReach\(this\.hostKey, String\(frame\.cmd\), frame\)/)
     expect(bodyOf(read('src/providers/stream-lane.ts'), 'private connect(')).toMatch(/send: \(frame\) => \{\n\s*assertPersonOnlyReach\(this\.opts\.hostKey, String\(frame\.cmd\), frame\)/)
-    expect(read('src/web/server.ts')).toMatch(/app\.use\('\/api', \(req, res, next\) => \{(\n\s*(\/\/[^\n]*|takeForwardProof\(req\)|const origin = [^\n]*|noteRemoteClaim\([^\n]*\)|stampUnproven\([^\n]*\)))*\n\s*if \(isPersonCaller\(req, \{ quiet: true \}\)\) markPersonRequest\(res, next\); else next\(\)\n\s*\}\)/)
+    // (Between the two only the time of a person's remote call is noted: no host is reached, nothing awaited.)
+    expect(read('src/web/server.ts')).toMatch(/app\.use\('\/api', \(req, res, next\) => \{(\n\s*(\/\/[^\n]*|takeForwardProof\(req\)|const origin = [^\n]*|noteRemoteClaim\([^\n]*\)|stampUnproven\([^\n]*\)))*\n\s*if \(!isPersonCaller\(req, \{ quiet: true \}\)\) \{ next\(\); return \}\n\s*noteRemoteUse\([^\n]*\)\n\s*markPersonRequest\(res, next\)\n\s*\}\)/)
     // A daemon link is dialed outside any person mark, on both paths (R3-S1).
     expect(bodyOf(daemon, 'async connect(')).toMatch(/\{\s*(\/\/[^\n]*\n\s*)*if \(inCallerContext\(\)\) return outsidePersonCall\(\(\) => this\.connect\(\)\)/)
     expect(bodyOf(daemon, 'async connectDirect(')).toMatch(/\{\s*if \(inCallerContext\(\)\) return outsidePersonCall\(\(\) => this\.connectDirect\(wsUrl\)\)/)
