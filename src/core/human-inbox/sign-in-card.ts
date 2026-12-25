@@ -17,6 +17,7 @@
  */
 import crypto from 'node:crypto';
 import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
+import { descriptionOf } from '../org/thread-reply-view.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { credentialAfterFold, credentialScopes, signInAskOpen, type CredentialAsk } from './credential-ask.js';
@@ -110,7 +111,7 @@ export function signInCardPlan<L extends Asking>(cards: readonly OrgThread[], le
 export function shownCard(t: OrgThread, words: CardWords, letters: readonly string[], at: string): OrgThread | null {
   const live = isLive(t);
   // The whole words: past the store's length `reply` holds them cut (setReply), and each sync would write them again.
-  if (live && t.title === words.title && (t.replyWhole ?? t.reply) === words.reply && shows(t).join() === letters.join()) return null;
+  if (live && t.title === words.title && descriptionOf(t) === words.reply && shows(t).join() === letters.join()) return null;
   const { closed: _c, snoozed, ackedAt: _a, ackedResult: _r, ackDone: _d, ackPlaced: _p, ...rest } = t;
   // Its one post says what is owed now, never beside what it said before.
   const { replies: _old, ...opener } = t.opener!;

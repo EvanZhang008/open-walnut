@@ -92,6 +92,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
   'src/core/org/thread-one-record.ts descriptionOf': [3, 'the one conversion: which entry an older card drew as its decision, the summary filed as the message it is, and the words filed with a decision that asks by its title alone'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
+  'src/core/human-inbox/sign-in-card.ts descriptionOf': [1, 'the sign-in card: whether it says today\'s sign-ins already, so a list longer than `reply` holds is not written again at each look'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [2, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
   'src/core/org/thread-requests-replies.ts descriptionOf': [4, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],

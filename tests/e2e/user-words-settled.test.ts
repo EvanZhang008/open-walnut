@@ -128,7 +128,7 @@ describe('after a compaction, a message of his', () => {
     expect(readCall(done, design('hedge'))).toBeTruthy()
 
     await hisMessage(t, 'Not done, go on.')
-    await vi.waitFor(async () => expect((await getTask(t.id)).phase).not.toBe('COMPLETE'), { timeout: 10_000, interval: 50 })
+    await vi.waitFor(async () => expect(['IN_PROGRESS', 'NEED_ACTION'], 'open again').toContain((await getTask(t.id)).phase), { timeout: 10_000, interval: 50 })
     await newerMessages(t)
     expect((await readUserAsks(t.id)).asks.find((a) => a.text === design('hedge'))?.closedBy).toBe('complete')
     expect(await wordsAfterCompaction(t)).toContain(design('hedge'))

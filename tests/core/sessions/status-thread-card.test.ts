@@ -15,7 +15,6 @@
  *                 itself (withoutRestated): writes that put new words on more than CARDS_RESTATED_MAX
  *                 cards that hold say the list again, none of those words is written (2026-11-26)
  */
-import { listedState } from '../../../src/lib/card-line-words.js'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,6 +22,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-card'))
 
+import { listedState } from '../../../src/lib/card-line-words.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { listForQuestion, patchForLine, planThreadWrites, settleStateFromThreads, threadQuestionBlock, type ListedThread, type StatusThreadLine } from '../../../src/core/sessions/status-threads.js'
 import { CARD_KEEPS_LINE, CARD_SHOWN_MAX, CARDS_RESTATED_MAX, cardPart, cardWords, keepsCardWords, restatesCard, withoutRestated } from '../../../src/core/sessions/status-thread-card.js'

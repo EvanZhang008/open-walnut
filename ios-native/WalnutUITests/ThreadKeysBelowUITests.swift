@@ -364,8 +364,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "5-at-the-question")
         // He types on: his field comes back over the keyboard.
         app.typeText(" now")
-        XCTAssertTrue(poll { input.exists && input.frame.maxY <= app.keyboards.element.frame.minY && input.frame.minY > app.navigationBars.element(boundBy: 0).frame.maxY },
-                      "he types out of sight at \(input.frame), the keyboard at \(app.keyboards.element.frame)")
+        XCTAssertTrue(poll { input.exists && input.frame.maxY <= (keyboardTop(app) ?? 0) && input.frame.minY > app.navigationBars.element(boundBy: 0).frame.maxY },
+                      "he types out of sight at \(input.frame), the keyboard from y \(keyboardTop(app).map { "\($0)" } ?? "none")")
         XCTAssertTrue(waitForValue(input, "Fit it tonight now"))
         shot(app, "6-back-at-his-words")
     }

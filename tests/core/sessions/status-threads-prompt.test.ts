@@ -6,7 +6,6 @@
  * list stops at THREAD_LIST_MAX, by need first (status-thread-pick.ts). Main and the leads keep their own thread rules and
  * get no block; a task that keeps no Threads gets none either.
  */
-import { listedState } from '../../../src/lib/card-line-words.js'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -14,6 +13,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-threads-prompt'))
 
+import { listedState } from '../../../src/lib/card-line-words.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { threadQuestionFor, THREAD_LIST_MAX } from '../../../src/core/sessions/status-threads.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
