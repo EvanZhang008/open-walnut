@@ -60,7 +60,13 @@ const say = (name, ok, detail = '') => { results.push(ok); console.log(`  ${ok =
 // The answers a person gives macOS once, for the test copy's own id.
 const grant = (db, services) => tried('/usr/bin/sudo', ['/usr/bin/sqlite3', db, services.map((s) => `insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags,last_modified) values ('kTCCService${s}','${ID}',0,2,4,1,0,'UNUSED',0,strftime('%s','now'));`).join('')])
 const TCC = 'Library/Application Support/com.apple.TCC/TCC.db'
-console.log(`  permissions: ${grant(path.join(os.homedir(), TCC), ['Microphone', 'Camera']) || 'given'}, ${grant(`/${TCC}`, ['Accessibility', 'ListenEvent', 'PostEvent']) || 'given'}; ${tried(keys, []).trim()}`)
+// A CI Mac nobody signed in to has no store of the person's own yet: made here as the system's is, and macOS reads it afresh.
+const own = path.join(os.homedir(), TCC)
+if (tried('/usr/bin/sudo', ['/bin/ls', own]).startsWith('failed')) {
+  fs.mkdirSync(path.dirname(own), { recursive: true, mode: 0o700 })
+  console.log(`  a store of permissions: ${tried('/bin/bash', ['-c', 'set -e -o pipefail; sudo sqlite3 "$1" .schema | grep -v sqlite_ | sqlite3 "$2"; sudo sqlite3 "$1" "select * from admin" | tr "|" " " | while read -r k v; do sqlite3 "$2" "insert or replace into admin values (\'$k\',$v)"; done; killall tccd; sqlite3 "$2" "select count(*) from sqlite_master"', 'store', `/${TCC}`, own]).trim() || 'made'}`)
+}
+console.log(`  permissions: ${grant(own, ['Microphone', 'Camera']) || 'given'}, ${grant(`/${TCC}`, ['Accessibility', 'ListenEvent', 'PostEvent']) || 'given'}; ${tried(keys, []).trim()}`)
 const input = () => /Input Channels: [1-9]/.test(tried('/usr/sbin/system_profiler', ['SPAudioDataType']))
 if (!input()) {
   console.log(`  a microphone that hears nothing: ${tried('/bin/bash', ['-c', 'HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask blackhole-2ch && sudo launchctl kickstart -k system/com.apple.audio.coreaudiod']).trim().split('\n').pop()}`)
