@@ -55,3 +55,24 @@ describe('no type size of its own in a style', () => {
     expect(literals('fontSize: place.fontSize, tone')).toBe(0);
   });
 });
+
+/**
+ * 2026-12-25: the same size on no scale stood in the style sheets as `rem`: twelve rules (0.8rem,
+ * 0.85rem, 0.9rem: 12.8, 13.6 and 14.4 px), eleven of them left from the speech settings before
+ * the settings redesign. One still drew: the "whisper-cli is not installed" row read its help
+ * 13.6 px in an orange box of its own, where every other warning row reads 13 px amber words.
+ * A style sheet writes a size as a token of the scale; `em` stays for a mark sized by its line.
+ */
+describe('no type size in rem in a style sheet', () => {
+  const REM = /font-size\s*:\s*[0-9.]+rem\b/g;
+  it('finds a rem size and passes a token, px and em', () => {
+    expect('a { font-size: 0.85rem; }'.match(REM)).toHaveLength(1);
+    expect('a { font-size: var(--font-size-md); } b { font-size: 13px; } c { font-size: 0.9em; }'.match(REM)).toBeNull();
+  });
+  /** A third party's part, sized in that library's own unit beside its own rules. */
+  const THEIRS = new Set(['components/drawing/drawing-workspace.css: font-size: 0.625rem']);
+  it('no style sheet writes one', () => {
+    const found = walk(WEB, ['.css']).flatMap((f) => (readFileSync(f, 'utf8').match(REM) ?? []).map((m) => `${rel(f)}: ${m}`)).filter((m) => !THEIRS.has(m));
+    expect(found, 'write the size as a token of the scale (--font-size-xs to --font-size-2xl)').toEqual([]);
+  });
+});

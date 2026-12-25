@@ -130,8 +130,6 @@ const SMALL_BOX: Record<string, string> = {
   'styles/change-card.css | .change-card .change-card-seg | padding': BOX,
   'styles/globals.css | @keyframes todo-recently-done-out | border-width, margin-bottom, margin-top, max-height, padding-bottom, padding-top': ROW,
   'styles/globals.css | @keyframes filter-override-fade-out | margin, max-height, padding': ROW,
-  'styles/globals.css | .stt-model-tab | all': CONTROL,
-  'styles/globals.css | .stt-progress-bar-fill | width': FILL,
   'styles/globals.css | .todo-section-tab-label | max-width': BOX,
   'styles/globals.css | .todo-panel-toggle-completed | all': CONTROL,
   'styles/globals.css | .model-picker-rail | width': BOX,

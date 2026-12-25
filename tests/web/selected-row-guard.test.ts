@@ -33,7 +33,6 @@ const KNOWN: Record<string, string> = {
   'styles/globals.css | .qp-option-selected': 'the answer picked on an ask: an option key, opaque over its card',
   'styles/draft-v6-menus.css | .draft-v6-wm-row.is-active': 'the row the arrows or the pointer are on in the new-task menus: a highlight, not a selection',
   'styles/draft-v6-where.css | .draft-v6-wc-item.is-on': 'the parents of the folder being browsed, in the quiet fill of a path; the folder itself is the light accent',
-  'styles/globals.css | .stt-model-row-active': 'the speech model in use: a settings row marked in the success tint',
   'styles/globals.css | .session-diff-tree-file.is-selected': 'the changed-files tree keeps its stronger fill and bold name: among its coloured names the light fill was hard to find (the design review of 2026-12-12, said to the user with the question)',
   "styles/phone-settings.css | .app-shell-navigation .settings-container .settings-layout[data-phone-settings] .settings-nav-item[aria-current='page']":
     'the phone’s settings list is a list of links to pages: no page is open beside it',

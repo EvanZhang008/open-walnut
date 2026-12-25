@@ -82,8 +82,6 @@ function ModelCatalogRows({ models, downloaded, active, busy, onDownload, onActi
           <SettingsRow
             key={m.name}
             indent
-            // Not `stt-model-row`: that legacy class in globals.css stacks a
-            // row in a column and centres its copy.
             className={`stt-catalog-row${isActive ? ' stt-catalog-row-active' : ''}`}
             data-testid={`stt-model-${m.name}`}
             label={m.displayName}

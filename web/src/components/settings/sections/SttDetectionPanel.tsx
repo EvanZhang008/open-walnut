@@ -310,7 +310,7 @@ export function SttDetectionPanel({ config, onSave, onConfigured, draft, onDraft
       {engine === 'whisper-cpp' && !loading && detection && !cliReady && !progressJob && (
         <SettingsRow
           indent
-          className="stt-install-banner"
+          data-testid="stt-install-row"
           state="warning"
           label="whisper-cli is not installed."
           help={detection.homebrew.found ? 'Walnut can install it with Homebrew.' : 'Install Homebrew first, then retry.'}

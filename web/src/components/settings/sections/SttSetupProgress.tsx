@@ -3,10 +3,6 @@
  * model downloads): one row per step, then one row of actions. The steps run in
  * stt-setup-job.ts, outside React, so this view can unmount and mount again
  * without touching them.
- *
- * Class names are `stt-run-*`, NOT the old `stt-setup-progress`/`stt-setup-step`:
- * globals.css still styles those as a bordered, padded box from before the
- * settings redesign, which pushed the bar and tags past the card's edge.
  */
 
 import type { SttSetupJob, StepStatus } from './stt-setup-job';

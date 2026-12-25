@@ -151,8 +151,8 @@ test('unconfigured Mac: Qwen3-ASR preselected, three engines, its install row, n
   await expect(qwen.locator('.settings-row-help')).toHaveText('Walnut downloads Qwen3-ASR to this server and turns dictation on.')
   await expect(qwen.getByRole('button', { name: 'Install' })).toBeVisible()
   await expect(page.getByTestId('stt-setup-row')).toHaveCount(0)
-  // No model catalog, no install banner: one row, one button.
-  await expect(page.locator('.stt-install-banner')).toHaveCount(0)
+  // No model catalog, no install row: one row, one button.
+  await expect(page.getByTestId('stt-install-row')).toHaveCount(0)
   await expect(page.locator('.stt-model-manager')).toHaveCount(0)
   await shot(page, 'unconfigured')
 
