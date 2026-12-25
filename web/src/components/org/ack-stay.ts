@@ -49,7 +49,7 @@
  */
 import { changedForHimAt, typedInBox, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
-import type { LeaveHow } from './thread-left';
+import type { AckSeen, LeaveHow } from './thread-left';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
@@ -214,7 +214,7 @@ const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; r
  * reads too (words that only say the decision again): the server files them with it, so they grey with it and never go
  * on saying "Needs you" (2026-12-25). Pure.
  */
-export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string, reads: readonly { id: string; at: string }[] = []): AckStays {
+export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string, reads: readonly AckSeen[] = []): AckStays {
   const deadline = now + ACK_STAY_MS;
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
