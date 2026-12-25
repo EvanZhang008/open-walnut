@@ -43,6 +43,8 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
 import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
+import { eachOf } from './request-each';
+import { ownWords } from './request-more-answers';
 import { MESSAGE_KEYS } from './message-keys';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
@@ -75,12 +77,15 @@ export interface BoxReplyTo {
  * What a reply from box `b` names: the box, and the time its Acknowledge drew when it has one. A box with
  * no id of its own on the thread (a decision drawn apart) names the summary, so the words still go as a
  * box's, which the server never takes for the decision's answer. Typed under words of his, they are part of the
- * Request those are in (thread-requests-write.ts askedIn). None on a closed thread. Pure.
+ * Request those are in (thread-requests-write.ts askedIn). Where the box says one reply, that reply by its id with its own
+ * time: his words read it alone, whatever else the box holds. None on a closed thread. Pure.
  */
-export function boxReplyRef(t: OrgThread, b: Pick<Box, 'ackId' | 'ack' | 'messages'>): ThreadBox | undefined {
+export function boxReplyRef(t: OrgThread, b: Box): ThreadBox | undefined {
   if (!takesBoxInput(t)) return undefined;
   const ref: ThreadBox = boxRefOf(b, t.messages);
-  return namesBoxOf(t, ref.re) ? ref : { re: 'description' };
+  if (!namesBoxOf(t, ref.re)) return { re: 'description' };
+  const one = b.kind === 'decision' ? undefined : eachOf(t, b, ownWords(b)).reply;
+  return one ? { ...ref, at: one.at, reply: one.id } : ref;
 }
 
 /** His words from box `b`, through the card's one leave path; `send` gets what they name. */

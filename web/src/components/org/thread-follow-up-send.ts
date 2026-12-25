@@ -20,7 +20,7 @@ import { randomId } from '@/utils/random-id';
  * none). `replies`: a Reply from one card of the retired request view names the replies it answers
  * (["A1"], or a fold's names): filed under their request, those alone read (core/org/box-ref.ts BoxRef.replies).
  */
-export interface ThreadBox { re: string; at?: string; replies?: string[] }
+export interface ThreadBox { re: string; at?: string; replies?: string[]; /** The one reply he pressed Reply on, by its id. */ reply?: string }
 
 /**
  * Send a message filed under a thread (from one of its boxes: `box`); null when the node has no chat

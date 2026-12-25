@@ -25,7 +25,7 @@ import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
-import { seenWire } from '../../../src/core/org/box-ref';
+import { boxWire, seenWire } from '../../../src/core/org/box-ref';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
 import { clientBudgets, eventStart, type BudgetMeasure } from '@/utils/client-budgets';
 
@@ -57,7 +57,7 @@ export interface SessionSendOptions {
   /** Sent from this thread's Follow up on an Org node's Threads: the message is filed under it. */
   threadId?: string;
   /** With `threadId`: the box of its card he typed it in (threads_box_input; core/org/thread-box-follow-up.ts BoxRef). */
-  threadBox?: { re: string; at?: string; replies?: string[] };
+  threadBox?: { re: string; at?: string; replies?: string[]; reply?: string };
   /**
    * With `threadId`: every entry the card's boxes drew at his press (his choice or reply on a decision
    * reads them in the same write that files it, core/org/choice-reads-seen.ts). On the wire one field,
@@ -586,7 +586,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.hints ? { hints: opts.hints } : {}),
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
-        ...(opts?.threadId && opts.threadBox ? { threadRe: opts.threadBox.re, ...(opts.threadBox.at !== undefined ? { threadReAt: opts.threadBox.at } : {}), ...(opts.threadBox.replies?.length ? { threadReplies: opts.threadBox.replies.join(',') } : {}) } : {}),
+        ...(opts?.threadId ? boxWire(opts.threadBox) : {}),
         ...(opts?.threadId ? seenWire(opts.threadSeen) : {}),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };

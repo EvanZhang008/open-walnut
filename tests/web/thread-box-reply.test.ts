@@ -230,10 +230,10 @@ describe('a reply from a box while the card waits on his decision', () => {
     await vi.waitFor(() => expect(own(boxOf(OLD)), 'sent: its field closes').toBeNull())
     // The focus stays on this box, never the resting field, where his next words would answer the decision.
     expect(document.activeElement).toBe(keysOf(boxOf(OLD))[0]!)
-    if (which === CARDS[0]) expect(sent).toEqual([{ text: 'And for the tulips?', box: { re: OLD }, seen: undefined }])
+    if (which === CARDS[0]) expect(sent).toEqual([{ text: 'And for the tulips?', box: { re: OLD, reply: expect.stringMatching(/^rp-/), at: expect.any(String) }, seen: undefined }])
     else {
       expect(writes).toHaveLength(1)
-      expect(writes[0]!.body).toMatchObject({ text: 'And for the tulips?', thread: ID, threadRe: OLD, owner: BELOW.task_id })
+      expect(writes[0]!.body).toMatchObject({ text: 'And for the tulips?', thread: ID, threadRe: OLD, threadReply: expect.stringMatching(/^rp-/), owner: BELOW.task_id })
       expect(Object.keys(writes[0]!.body).filter((k) => k === 'ask_id' || k === 'card_seen')).toEqual([])
     }
   })
@@ -350,7 +350,7 @@ describe('words he began on a card the AI merged into this one', () => {
     await vi.waitFor(() => expect(boxWith('Add a fourth wire')?.textContent).toContain('Three wires.'))
     expect(host.querySelectorAll('[data-testid="org-thread-box-reply-field"]').length).toBe(1)
     await press(boxWith('Add a fourth wire')!.querySelector('[data-testid="org-thread-box-follow-send"]')!)
-    await vi.waitFor(() => expect(sent).toEqual([expect.objectContaining({ text: 'Add a fourth wire', box: { re: THEIRS, at: at(8) } })]))
+    await vi.waitFor(() => expect(sent).toEqual([expect.objectContaining({ text: 'Add a fourth wire', box: { re: THEIRS, at: at(8), reply: expect.stringMatching(/^rp-/) } })]))
     await vi.waitFor(() => expect(readDraft(key)).toBe(''))
   })
   it('under a question that waits beside another one in one box: in that box, for that question', async () => {

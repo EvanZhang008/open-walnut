@@ -114,6 +114,14 @@ describe('what a send from the card\'s field names for its box', () => {
     expect(boxReplyRef(t, box('answer', { ackId: 'opener' }))).toEqual({ re: 'opener' })
     expect(boxReplyRef(t, box('decision', { ackId: 'tm-aaaaaaaaaaa3' }))).toEqual({ re: 'tm-aaaaaaaaaaa3' })
   })
+  it('his Reply on one reply names that reply by its id, with its own time; none for a question he is asked, or words no reply says', () => {
+    const his = { id: 'tm-aaaaaaaaaaa1', at: iso(-20), text: 'Is it on?' }, reply = { name: 'A3', id: 'rp-aaaaaaaaaa03', kind: 'answer', text: 'It is on.', at: iso(-12) }
+    const on = (r: object) => ({ id: 'th-aaaaaaaaaaa1', state: 'answered', status5: { messages: { 'rp-aaaaaaaaaa03': 'read' }, boxes: {} }, messages: [{ ...his, req: 4, replies: [{ ...reply, ...r }] }] }) as unknown as OrgThread
+    const its = (text: string, at = iso(-12)) => box('answer', { ackId: his.id, messages: [his], text, at, ack: { id: his.id, at: iso(-10) } } as never)
+    expect(boxReplyRef(on({}), its('It is on.'))).toEqual({ re: his.id, at: iso(-12), reply: 'rp-aaaaaaaaaa03' })
+    expect(boxReplyRef(on({ kind: 'ask' }), its('It is on.'))).toEqual({ re: his.id, at: iso(-10) })
+    expect(boxReplyRef(on({}), its('It was off all week.', iso(-3)))).toEqual({ re: his.id, at: iso(-10) })
+  })
 })
 
 describe('words wait under ONE key per card', () => {
